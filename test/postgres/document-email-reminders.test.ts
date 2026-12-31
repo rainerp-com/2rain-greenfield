@@ -15,7 +15,9 @@ import {
 } from '../../packages/canonical-model/src/customer-statement.js';
 import { REMINDERS_SOURCE } from '../../packages/canonical-model/src/reminder-source.js';
 import * as customization from '../../packages/customization/src/index.js';
+import { NO_MAIL_SERVICE } from '../../packages/runtime/src/mail-sender.js';
 import { documentDeadline } from '../../packages/runtime/src/document-gateway.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { oneListAway } from '../helpers/one-list-away.js';
 import { customerStatementTemplate } from '../helpers/customer-statement-fixture.js';
@@ -821,6 +823,99 @@ test(
               assert.deepEqual(
                 (await w.outbox(first)).map(({ events }) => events.at(-1)),
                 ['sent', 'stopped:statementReplaced'],
+              );
+              // LOOK-ONLY-1: customers have no company of their own. Somebody who
+              // may send a statement in one company alone, and is not shown the
+              // customer, hears that, and not that they may not send it.
+              const buyer = {
+                headers: { cookie: 'northstar-demo-actor=buyer' },
+              };
+              const person = await w.runtime.entry.run(buyer, (view) =>
+                Promise.resolve(view.principalId),
+              );
+              const role = randomUUID();
+              await pool.query(
+                'UPDATE platform.current_policy_memberships SET revoked_at=now() WHERE principal_id=$1 AND revoked_at IS NULL',
+                [person],
+              );
+              await pool.query(
+                'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,$4)',
+                [...w.scope.slice(0, 2), role, 'sends-statements'],
+              );
+              // The three doors everybody passes, and the right to issue.
+              await pool.query(
+                `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+                 SELECT DISTINCT $1::uuid,$2::uuid,$3::uuid,permission_id,resource_id FROM platform.current_policy_permission_grants
+                  WHERE (tenant_id,environment_id)=($1,$2) AND revoked_at IS NULL
+                    AND (permission_id LIKE 'northstar.runtime:permission.%' OR permission_id=$4)`,
+                [
+                  ...w.scope.slice(0, 2),
+                  role,
+                  statementIssuePermission(balanceSurface),
+                ],
+              );
+              await pool.query(
+                'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)',
+                [...w.scope.slice(0, 2), person, role, COMPANY],
+              );
+              const operationId =
+                balanceSurface.replace(
+                  ':surface.',
+                  ':operation.issue_statement_',
+                ) + '.send_email';
+              const said = await w.runtime.entry.run(buyer, async (view) => {
+                const input = {
+                  recordId: first,
+                  expectedRevision: 1,
+                  arguments: {
+                    to: 'office@aspen.test',
+                    toFieldId: ACCOUNT_EMAIL,
+                    subject: 'Statement',
+                    words: 'Hello',
+                    versionId: randomUUID(),
+                    digest: '0'.repeat(64),
+                    earlier: 0,
+                    earlierGone: 0,
+                    standingSend: 0,
+                    reminder: null,
+                    owed: null,
+                    sender: NO_MAIL_SERVICE.id,
+                  },
+                };
+                return w.runtime.operationGateway
+                  .invoke(
+                    view,
+                    {
+                      schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                      operationId,
+                      input,
+                      idempotencyKey: randomUUID(),
+                      confirmationGrant:
+                        w.runtime.operationMediation.issueConfirmationGrant(
+                          view,
+                          operationId,
+                          input,
+                        ),
+                    },
+                    w.runtime.operationMediation.issueInvocation(view, 'UI'),
+                  )
+                  .then(
+                    ({ outcome }) => outcome,
+                    (error: Error) => error.message,
+                  );
+              });
+              assert.match(
+                said,
+                /emailCustomerNotShown/u,
+                'who may send in one company is told they may not',
+              );
+              const { rows: kept } = await pool.query<{ outcome: string }>(
+                'SELECT outcome FROM platform.trust_action_invocations WHERE action_id=$1 AND execution_principal_id=$2',
+                [operationId, person],
+              );
+              assert.deepEqual(
+                kept.map(({ outcome }) => outcome),
+                ['FAILED'],
               );
             },
           );

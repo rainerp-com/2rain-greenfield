@@ -248,11 +248,11 @@ export async function persistWorkflowDefinitions(
         tenant_id, environment_id, release_id, workflow_id, event_type,
         body_digest, executable, executable_digest, sdk_digest, engine_build,
         host_version, sdk_version, automation_principal_id, authored_by, grants,
-        record_type, to_state, from_state, fact_id, field_id, schedule, condition, clock, drawn
+        record_type, to_state, from_state, fact_id, field_id, schedule, condition, clock, drawn, mail
       ) SELECT $1::uuid, $2::uuid, $3::uuid, $4::text, $5::text, $6::text,
                $7::bytea, $8::text, $9::text, $10::text, $11::text, $12::text,
                $13::uuid, $14::uuid, $15::jsonb, $16::text, $17::text, $18::text, $19::text,
-               $20::text, $21::jsonb, $22::jsonb, $23::jsonb, $24::jsonb
+               $20::text, $21::jsonb, $22::jsonb, $23::jsonb, $24::jsonb, $25::jsonb
         WHERE NOT EXISTS (
           SELECT 1 FROM platform.workflow_definitions
            WHERE (tenant_id, environment_id, release_id, workflow_id) = ($1, $2, $3, $4)
@@ -280,6 +280,7 @@ export async function persistWorkflowDefinitions(
         source.condition ? JSON.stringify(source.condition) : null,
         source.clock ? JSON.stringify(source.clock) : null,
         one.drawn && JSON.stringify(one.drawn),
+        source.mail ? JSON.stringify(source.mail) : null,
       ],
     );
     // Only the verifier's connection can read the authoritative digest.
@@ -297,7 +298,8 @@ export async function persistWorkflowDefinitions(
          AND field_id IS NOT DISTINCT FROM $19::text
          AND schedule IS NOT DISTINCT FROM $20::jsonb
          AND condition IS NOT DISTINCT FROM $21::jsonb
-         AND clock IS NOT DISTINCT FROM $22::jsonb`,
+         AND clock IS NOT DISTINCT FROM $22::jsonb
+         AND mail IS NOT DISTINCT FROM $23::jsonb`,
       [
         ...scope,
         binding.workflowId,
@@ -319,6 +321,7 @@ export async function persistWorkflowDefinitions(
         source.schedule && JSON.stringify(source.schedule),
         source.condition ? JSON.stringify(source.condition) : null,
         source.clock ? JSON.stringify(source.clock) : null,
+        source.mail ? JSON.stringify(source.mail) : null,
       ],
     );
     if (!rows[0])
@@ -370,6 +373,7 @@ export async function assertWorkflowEvidence(
     schedule: unknown;
     condition: unknown;
     clock: unknown;
+    mail: unknown;
     /** Null: there is no definition. */
     body_digest: string | null;
     executable_digest: string;
@@ -378,7 +382,7 @@ export async function assertWorkflowEvidence(
     result_bytes: Buffer;
     matches: boolean;
   }>(
-    `SELECT e.workflow_id, d.body_digest, d.event_type, d.record_type, d.to_state, d.from_state, d.fact_id, d.field_id, d.schedule, d.condition, d.clock, d.executable_digest, d.sdk_digest, d.grants,
+    `SELECT e.workflow_id, d.body_digest, d.event_type, d.record_type, d.to_state, d.from_state, d.fact_id, d.field_id, d.schedule, d.condition, d.clock, d.mail, d.executable_digest, d.sdk_digest, d.grants,
        e.result_bytes, e.binding_digest = platform.workflow_definition_digest(d) AS matches
      FROM platform.workflow_verification_evidence e
      LEFT JOIN platform.workflow_definitions d
@@ -412,6 +416,8 @@ export async function assertWorkflowEvidence(
           ) ||
         canonicalize(row.clock) !==
           canonicalize(workflowTriggerSource(binding.trigger).clock ?? null) ||
+        canonicalize(row.mail) !==
+          canonicalize(workflowTriggerSource(binding.trigger).mail ?? null) ||
         canonicalize(row.grants) !== canonicalize(binding.grants) ||
         !row.result_bytes.equals(
           workflowEvidenceBytes(binding, row.executable_digest, row.sdk_digest),

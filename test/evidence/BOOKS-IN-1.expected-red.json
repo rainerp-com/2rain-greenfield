@@ -1,0 +1,519 @@
+{
+  "version": 1,
+  "packet": "BOOKS-IN-1",
+  "entries": [
+    {
+      "name": "books-in-not-as-read",
+      "claim": "What a list posts is what was read: a paper that would post something else since is not made.",
+      "file": "packages/postgres-provider/src/record-with-lines.ts",
+      "original": "                  if (mark !== job.follow.mark) throw new CameOutOtherwise();\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/books-in-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-in-papers.test.ts",
+          "name": "what it would post changed since it was read: nothing is posted",
+          "expected": "another entry was posted"
+        }
+      ]
+    },
+    {
+      "name": "books-in-undone-is-gone",
+      "claim": "An entry that was turned back is not taken for one that stands: its row comes in again. The later cases of the file start from that list and fall with it.",
+      "file": "packages/postgres-provider/src/file-import-jobs.ts",
+      "original": "        if (now.kind === 'refused' && now.reason === 'already' && !now.planned)\n          gone.add(recordId);\n",
+      "replacement": "        void now;\n",
+      "test": {
+        "files": ["test/postgres/books-in-entries.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-in-entries.test.ts",
+          "name": "and the same list comes in anew",
+          "expected": "New 0 records"
+        },
+        {
+          "file": "test/postgres/books-in-entries.test.ts",
+          "name": "one whose month was closed stays, and goes back on a day a person names",
+          "expected": "Each is posted to the books with all its lines"
+        },
+        {
+          "file": "test/postgres/books-in-entries.test.ts",
+          "name": "two presses at one moment post it once",
+          "expected": "New 0 records"
+        },
+        {
+          "file": "test/postgres/books-in-entries.test.ts",
+          "name": "one that somebody turned back by hand counts as gone",
+          "expected": "reading 'id'"
+        },
+        {
+          "file": "test/postgres/books-in-entries.test.ts",
+          "name": "a month that is closed after the check is not posted",
+          "expected": "New 0 records"
+        }
+      ]
+    },
+    {
+      "name": "books-in-later-day-for-closed-only",
+      "claim": "A later day takes only an entry that stayed because the month of its own day was closed. One whose turn never came, or that stayed for another reason, never goes back on that day.",
+      "file": "db/migrations/0452_books_in.sql",
+      "original": "CASE WHEN later IS NOT NULL AND tried.stays='closed' THEN",
+      "replacement": "CASE WHEN later IS NOT NULL THEN",
+      "test": {
+        "files": ["test/postgres/books-in-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-in-back.test.ts",
+          "name": "a day to come: it stays, with the reason, and another day can be named",
+          "expected": "the day does not stand on the page before the yes"
+        },
+        {
+          "file": "test/postgres/books-in-back.test.ts",
+          "name": "the untried ones go back on their own day, the closed one on the later",
+          "expected": "the day does not stand on the page before the yes"
+        },
+        {
+          "file": "test/postgres/books-in-back.test.ts",
+          "name": "what stayed can be tried again, on its own day",
+          "expected": "back: 1 record"
+        }
+      ]
+    },
+    {
+      "name": "books-in-twice-is-asked",
+      "claim": "An entry whose rows stand twice in one file is not posted with double the amount without a word.",
+      "file": "packages/postgres-provider/src/file-rows.ts",
+      "original": "      if (together && !same) continue;\n",
+      "replacement": "      if (group.rows.length > 0) continue;\n",
+      "test": {
+        "files": ["test/postgres/books-in-twice.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-in-twice.test.ts",
+          "name": "it is named with its rows before anything is checked",
+          "expected": "nobody was asked"
+        },
+        {
+          "file": "test/postgres/books-in-twice.test.ts",
+          "name": "without an answer they stay out, and are named",
+          "expected": "4 of 4 can be saved"
+        },
+        {
+          "file": "test/postgres/books-in-twice.test.ts",
+          "name": "one answer for all, and another for two of them",
+          "expected": "New 4 records with 12 lines"
+        },
+        {
+          "file": "test/postgres/books-in-twice.test.ts",
+          "name": "the same file again brings nothing, whatever is said",
+          "expected": "4 of 4 can be saved"
+        },
+        {
+          "file": "test/postgres/books-in-twice.test.ts",
+          "name": "rows that count as one record are said",
+          "expected": "4 of 4 can be saved"
+        },
+        {
+          "file": "test/postgres/books-in-twice.test.ts",
+          "name": "an answer is for the records that were asked about",
+          "expected": "4 of 4 can be saved"
+        }
+      ]
+    },
+    {
+      "name": "books-in-chat-money-limit",
+      "claim": "A file whose records are posted is what a limit on money moving is about, both ways. The later cases of the file start from books that nothing was posted in and fall with it.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "            kinds: [\n              runs ? confirmationClassOf(runs, risk) : ('moneyMoving' as const),\n            ],\n",
+      "replacement": "            kinds: [],\n",
+      "test": {
+        "files": ["test/postgres/books-in-chat.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-in-chat.test.ts",
+          "name": "“never” on what moves money refuses the plan",
+          "expected": "the plan was made"
+        },
+        {
+          "file": "test/postgres/books-in-chat.test.ts",
+          "name": "one that is set between the card and the yes stops it",
+          "expected": "does not let the AI do this"
+        },
+        {
+          "file": "test/postgres/books-in-chat.test.ts",
+          "name": "the card says that it posts, and what comes to",
+          "expected": "There is nothing to do with"
+        },
+        {
+          "file": "test/postgres/books-in-chat.test.ts",
+          "name": "taking back says what is posted, and is limited",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "books-in-second-press",
+      "claim": "Two lists that are the same, both read before the first yes, post each entry once. The other cases that bring a list a second time fall with it.",
+      "file": "packages/postgres-provider/src/record-with-lines.ts",
+      "original": "      if (!record?.archived) throw new ThereAlready('source', made, record);\n",
+      "replacement": "      void record;\n",
+      "test": {
+        "files": ["test/postgres/books-in-told.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-in-told.test.ts",
+          "name": "a corrected day is said before the yes",
+          "expected": "New 2 records with 4 lines"
+        },
+        {
+          "file": "test/postgres/books-in-told.test.ts",
+          "name": "decimals with a comma, to the cent",
+          "expected": "158856"
+        },
+        {
+          "file": "test/postgres/books-in-told.test.ts",
+          "name": "the same list twice, both read before the yes",
+          "expected": "it was posted twice"
+        },
+        {
+          "file": "test/postgres/books-in-told.test.ts",
+          "name": "an entry that ended on a day it named itself is still in",
+          "expected": "was brought in a second time"
+        }
+      ]
+    },
+    {
+      "name": "books-in-back-needs-the-right",
+      "claim": "Who lost the right to post is asked for no yes to taking an import back.",
+      "file": "packages/postgres-provider/src/file-import-jobs.ts",
+      "original": "          { owned: true, input: { ...target, company: job.companyId } },\n          [undo.operationId],\n        ))\n",
+      "replacement": "          { owned: true, input: { ...target, company: job.companyId } },\n          [undo.operationId],\n        ).then(() => true))\n",
+      "test": {
+        "files": ["test/postgres/books-in-told.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-in-told.test.ts",
+          "name": "without the right to post nothing is taken back",
+          "expected": "who may not post is asked for a yes to taking it back"
+        }
+      ]
+    },
+    {
+      "name": "moving-over-papers-agree",
+      "claim": "Balances come in only where open papers hold what the list says of them; else what is missing would vanish into opening balances. The later cases of the file start from other books then and fall with it.",
+      "file": "db/migrations/0453_moving_over.sql",
+      "original": "WHEN jsonb_path_exists(compared, '$[*] ? (@.listed != @.here)') THEN 'differs'\n    ",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/moving-over.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/moving-over.test.ts",
+          "name": "without the open bills nothing is booked",
+          "expected": "1 of 1 can be saved"
+        },
+        {
+          "file": "test/postgres/moving-over.test.ts",
+          "name": "the open bills",
+          "expected": "1 of 1 can be saved"
+        },
+        {
+          "file": "test/postgres/moving-over.test.ts",
+          "name": "what a customer paid too much, from a workbook",
+          "expected": "120000 !== 170000"
+        },
+        {
+          "file": "test/postgres/moving-over.test.ts",
+          "name": "the balances, held against the bills",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/moving-over.test.ts",
+          "name": "papers under the balances do not go back",
+          "expected": "ROUTE_NOT_FOUND"
+        },
+        {
+          "file": "test/postgres/moving-over.test.ts",
+          "name": "taken back, and a corrected list comes in",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "moving-over-papers-once",
+      "claim": "What customers owe is in the books by its open papers and is not posted a second time. The later cases of the file start from other books then and fall with it.",
+      "file": "db/migrations/0453_moving_over.sql",
+      "original": "    WHERE north_star_internal.ledger_opening_holder(company, a.account_id) IS NULL;\n  -- What papers",
+      "replacement": "    WHERE true;\n  -- What papers",
+      "test": {
+        "files": ["test/postgres/moving-over.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/moving-over.test.ts",
+          "name": "the balances, held against the bills",
+          "expected": "control role refused"
+        },
+        {
+          "file": "test/postgres/moving-over.test.ts",
+          "name": "a second list is refused, the same one is known",
+          "expected": "Wrong, not saved 1 record"
+        },
+        {
+          "file": "test/postgres/moving-over.test.ts",
+          "name": "papers under the balances do not go back",
+          "expected": "Take back 1 record"
+        },
+        {
+          "file": "test/postgres/moving-over.test.ts",
+          "name": "accounts that were used stay, the others go",
+          "expected": "Taken back: 8"
+        },
+        {
+          "file": "test/postgres/moving-over.test.ts",
+          "name": "taken back, and a corrected list comes in",
+          "expected": "ROUTE_NOT_FOUND"
+        }
+      ]
+    },
+    {
+      "name": "moving-over-reads-the-books",
+      "claim": "Who may not read the books is not told what accounts hold by the page of balances.",
+      "file": "db/migrations/0453_moving_over.sql",
+      "original": "    AND north_star_internal.ledger_may(company, 'northstar.ledger:permission.journal_read', 'northstar.ledger:capability.journal')\n    AND EXISTS",
+      "replacement": "    AND EXISTS",
+      "test": {
+        "files": ["test/postgres/moving-over-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/moving-over-edges.test.ts",
+          "name": "who may, and in which company",
+          "expected": "Read the file"
+        }
+      ]
+    },
+    {
+      "name": "moving-over-own-accounts",
+      "claim": "An account number of a list is one of that company alone. A list of the first company falls with it, once the other one has accounts of the same numbers.",
+      "file": "db/migrations/0453_moving_over.sql",
+      "original": "    JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_code) = (t, e, company, g.code)\n",
+      "replacement": "    JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.account_code) = (t, e, g.code)\n",
+      "test": {
+        "files": ["test/postgres/moving-over-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/moving-over-edges.test.ts",
+          "name": "another company has its own accounts and balances",
+          "expected": "account unavailable"
+        },
+        {
+          "file": "test/postgres/moving-over-edges.test.ts",
+          "name": "typed without a list: one row takes the rest",
+          "expected": "account unavailable"
+        }
+      ]
+    },
+    {
+      "name": "moving-over-machine-not-twice",
+      "claim": "A machine that came in with its account is no new cost for the list of equipment, which would write off again what is worn already.",
+      "file": "db/migrations/0453_moving_over.sql",
+      "original": "     OR coalesce(x.reason_code, '') LIKE 'opening.%'\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/moving-over-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/moving-over-edges.test.ts",
+          "name": "a machine of old books is no new cost",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "moving-over-matched-stays",
+      "claim": "Balances that a bank statement was matched with stay until that match is undone.",
+      "file": "db/migrations/0453_moving_over.sql",
+      "original": "        WHEN matched <> '[]' THEN 'matched' WHEN months",
+      "replacement": "        WHEN months",
+      "test": {
+        "files": ["test/postgres/moving-over-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/moving-over-edges.test.ts",
+          "name": "taken back, a row written twice counts once",
+          "expected": "Taken back: 1. Stay: 0."
+        }
+      ]
+    },
+    {
+      "name": "moving-over-papers-stay-under",
+      "claim": "Open papers are not taken back from under the balances that were held against them. The later cases of the file start from other books then and fall with it.",
+      "file": "packages/postgres-provider/src/file-import-jobs.ts",
+      "original": "    if (held) return stays(held);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/moving-over.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/moving-over.test.ts",
+          "name": "papers under the balances do not go back",
+          "expected": "Taken back: 1. Stay: 0."
+        },
+        {
+          "file": "test/postgres/moving-over.test.ts",
+          "name": "taken back, and a corrected list comes in",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "moving-over-month-has-its-opposite",
+      "claim": "A month of old books cannot stand without its exact opposite on the day before the books start: every day after would have it.",
+      "file": "db/migrations/0453_moving_over.sql",
+      "original": "  IF opposites <> 1 THEN RAISE EXCEPTION 'ledger.historyUnpaired'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/moving-over-months.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/moving-over-months.test.ts",
+          "name": "an entry of a month never stands alone",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "moving-over-month-as-listed",
+      "claim": "A month stands only where all accounts then stand as the list says: one that failed keeps those after it out.",
+      "file": "db/migrations/0453_moving_over.sql",
+      "original": "      RAISE EXCEPTION 'ledger.openingRefused: stood'; END IF; END IF;\n",
+      "replacement": "      NULL; END IF; END IF;\n",
+      "test": {
+        "files": ["test/postgres/moving-over-months.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/moving-over-months.test.ts",
+          "name": "a month that is refused keeps those after it out",
+          "expected": "Saved: 10"
+        }
+      ]
+    },
+    {
+      "name": "moving-over-balances-under-months",
+      "claim": "Balances are not taken back from under the months that were held against them. The two cases after it start from balances that are gone and fall with it.",
+      "file": "db/migrations/0453_moving_over.sql",
+      "original": " WHEN months <> '[]' THEN 'months' END)",
+      "replacement": " END)",
+      "test": {
+        "files": ["test/postgres/moving-over-months.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/moving-over-months.test.ts",
+          "name": "once: the same list again, and the balances under it",
+          "expected": "Taken back: 1"
+        },
+        {
+          "file": "test/postgres/moving-over-months.test.ts",
+          "name": "taken back, and what moved says the same",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/moving-over-months.test.ts",
+          "name": "a month that is refused keeps those after it out",
+          "expected": "Nothing is left to take back"
+        }
+      ]
+    },
+    {
+      "name": "moving-over-month-under-later",
+      "claim": "A month of old books does not come in under a later one that stands: what was before would be in that later month end a second time. The later cases of the file start from books without old months and fall with it.",
+      "file": "db/migrations/0453_moving_over.sql",
+      "original": "      WHEN later <> '[]' THEN 'laterStands'\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/moving-over-order.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/moving-over-order.test.ts",
+          "name": "half a year, and the whole year read before it came in",
+          "expected": "Saved: 3\\. Not saved: 3"
+        },
+        {
+          "file": "test/postgres/moving-over-order.test.ts",
+          "name": "said before the yes, and then the whole year",
+          "expected": "are in already"
+        },
+        {
+          "file": "test/postgres/moving-over-order.test.ts",
+          "name": "one month in the middle stays, and so do all before it",
+          "expected": "Taken back: 2\\. Stay: 1\\."
+        },
+        {
+          "file": "test/postgres/moving-over-order.test.ts",
+          "name": "later months of another list stand on it",
+          "expected": "Saved: 0\\. Not saved: 6"
+        },
+        {
+          "file": "test/postgres/moving-over-order.test.ts",
+          "name": "the balances changed since the list was read",
+          "expected": "2 of 6 can be saved"
+        },
+        {
+          "file": "test/postgres/moving-over-order.test.ts",
+          "name": "months: stopped, and gone on with",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "moving-over-month-back-last-first",
+      "claim": "A month of old books does not go back from under a later one: that later month end would no longer say what its list says. The later cases of the file start from books without old months and fall with it.",
+      "file": "db/migrations/0453_moving_over.sql",
+      "original": " OR h.accounting_date > x.accounting_date;",
+      "replacement": ";",
+      "test": {
+        "files": ["test/postgres/moving-over-order.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/moving-over-order.test.ts",
+          "name": "one month in the middle stays, and so do all before it",
+          "expected": "Taken back: 5\\. Stay: 1\\."
+        },
+        {
+          "file": "test/postgres/moving-over-order.test.ts",
+          "name": "later months of another list stand on it",
+          "expected": "April 2026 is in already"
+        },
+        {
+          "file": "test/postgres/moving-over-order.test.ts",
+          "name": "the balances changed since the list was read",
+          "expected": "April 2026 is in already"
+        },
+        {
+          "file": "test/postgres/moving-over-order.test.ts",
+          "name": "months: stopped, and gone on with",
+          "expected": "type uuid"
+        }
+      ]
+    }
+  ]
+}

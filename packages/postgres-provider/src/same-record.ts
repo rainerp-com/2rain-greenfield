@@ -164,3 +164,32 @@ export async function noOtherFact({
         { recordId: other.id, title, stateId: other.state },
       ]);
 }
+
+export type SameStorage = Asked<NoOther>['storage'];
+export const quotedName = (name: string) => q(name);
+/**
+ * BILL-IN-1: the same question for a record that was made just now, against
+ * EVERY other one that is not archived, whatever its stage: two drafts of one
+ * paper are one too many. It is asked under the same key as the rule itself.
+ * Which one it is, is never told here. Else the part that is empty.
+ */
+export async function anotherSays(
+  at: At,
+): Promise<'yes' | 'no' | (string & {})> {
+  const says = await whatItSays(at);
+  if (!says) throw new Error('a record that is not there says nothing');
+  const empty = says.said.findIndex((one) => one === null);
+  if (empty >= 0) return at.condition.parts[empty]!.label;
+  await at.client.query(
+    'SELECT pg_advisory_xact_lock(hashtextextended($1,0))',
+    [keyOf(at, says)],
+  );
+  const { own, company, said, from } = partsOf(at);
+  const { rows } = await at.client.query(
+    `SELECT 1 ${from} AND ${company} = $2 AND s.${q(own.recordIdentity.column)} <> $1
+        AND s.archived_at IS NULL
+        AND ${said.map((one, i) => `${one} = ($3::text[])[${String(i + 1)}]`).join(' AND ')} LIMIT 1`,
+    [at.recordId, says.company, says.said],
+  );
+  return rows.length ? 'yes' : 'no';
+}

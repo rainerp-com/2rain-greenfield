@@ -9,6 +9,7 @@ import {
   buttonNamed,
   whereButton,
 } from '../../canonical-model/src/button-words.js';
+import { openingLeft } from './opening-balances-step.js';
 import type { Pool } from 'pg';
 import {
   isOpenItemCarryIn,
@@ -36,6 +37,18 @@ import { getOf } from './line-stock-position-read.js';
 import { openingBillSentence } from './opening-bill-words.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
 import { withRecordRead } from './record-writer-transaction.js';
+import {
+  currencySentence,
+  RULE_WORTH_SEEN,
+  worthWords,
+  type CurrencyWorth,
+} from '../../canonical-model/src/currency-words.js';
+import {
+  pressAtWorth,
+  worthAtHome,
+  WorthChanged,
+  type Abroad,
+} from './worth-before-yes.js';
 import type {
   StepAnswers,
   StepEngine,
@@ -88,25 +101,57 @@ const press = async (
     SemanticOperationMediationAuthority['issueConfirmationGrant']
   >[2],
   yes: StepYes,
+  /** CURRENCY-1: the pool, and what was read of its worth at home. */
+  abroad?: {
+    readonly pool: Pool;
+    readonly asked: Abroad;
+    readonly worth: CurrencyWorth;
+  },
 ) => {
-  const done = await operationGateway.invoke(
-    view as OperationView,
-    {
-      schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-      operationId,
-      input,
-      idempotencyKey: yes.requestKey,
-      // The person's one yes covers what `agreed` holds; it is compared first.
-      confirmationGrant: mediation.issueConfirmationGrant(
-        view as OperationView,
+  const act = (own: RequestRuntimeView) =>
+    operationGateway.invoke(
+      own as OperationView,
+      {
+        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
         operationId,
         input,
-      ),
-    },
-    mediation.issueInvocation(view as OperationView, 'UI', thing.company),
-  );
+        idempotencyKey: yes.requestKey,
+        // The person's one yes covers what `agreed` holds; it is compared first.
+        confirmationGrant: mediation.issueConfirmationGrant(
+          own as OperationView,
+          operationId,
+          input,
+        ),
+      },
+      mediation.issueInvocation(own as OperationView, 'UI', thing.company),
+    );
+  let done: Awaited<ReturnType<typeof act>>;
+  try {
+    done = await (abroad
+      ? pressAtWorth(
+          abroad.pool,
+          view,
+          yes.requestKey,
+          abroad.asked,
+          abroad.worth,
+          act,
+        )
+      : act(view));
+  } catch (error) {
+    if (error instanceof WorthChanged)
+      return {
+        kind: 'refused' as const,
+        reason: 'changed',
+        sentence: error.sentence,
+      };
+    throw error;
+  }
   return done.outcome === 'succeeded'
-    ? { kind: 'done' as const, says: [] }
+    ? {
+        kind: 'done' as const,
+        says: [],
+        ...(done.readBack && { revision: done.readBack.revision }),
+      }
     : { kind: 'refused' as const, reason: 'unavailable' };
 };
 const CHANGED = {
@@ -116,6 +161,11 @@ const CHANGED = {
 } as const;
 const UNAVAILABLE = { kind: 'refused', reason: 'unavailable' } as const;
 
+/** One that is not used yet lowers what is owed. */
+const LOWERS = {
+  receivable: 'Lowers what customers owe, against opening balances',
+  payable: 'Lowers what you owe suppliers, against opening balances',
+} as const;
 const WORDS = {
   receivable: {
     onto: 'Comes onto what customers owe, against opening balances',
@@ -140,6 +190,12 @@ interface Standing {
   readonly bills: readonly {
     readonly currency: string;
     readonly amount: string;
+  }[];
+  /** Balances of that day that were held against them (BOOKS-IN-1). */
+  readonly balances: readonly {
+    readonly currency: string;
+    readonly entryNumber: number;
+    readonly left: string | null;
   }[];
 }
 
@@ -211,8 +267,11 @@ export function carryInEngine(
       .find(
         (one) => isOpenItemCarryIn(one) && one.item.entityId === thing.entityId,
       );
+    const since = now.balances.flatMap(({ currency, left }) =>
+      left === null ? [] : [openingLeft(currency, left)],
+    );
     if (!binding || !('item' in binding) || !now.day || !now.bills.length)
-      return [];
+      return since;
     const { direction } = binding.item;
     const { owed, account } = WORDS[direction];
     const sums = new Map<string, { cents: bigint; count: number }>();
@@ -236,10 +295,12 @@ export function carryInEngine(
     if (asked.kind !== 'accounts' || asked.ledger?.kind !== 'compared')
       return [
         ...said,
+        ...since,
         `It was not compared with ${account}: that needs the right to read the books.`,
       ];
     return [
       ...said,
+      ...since,
       ...asked.ledger.rows.map((row) => {
         const listed = `On ${asked.day}, ${row.currency ?? ''} ${money(row.listed)} is ${owed} in all, `;
         return row.difference !== null && /^-?0(?:\.0+)?$/u.test(row.difference)
@@ -251,6 +312,14 @@ export function carryInEngine(
   return {
     kind: 'carryIn',
     may: mayDo(options),
+    async holds(view, thing, currency) {
+      const on = ((await standing(view, thing))?.balances ?? []).filter(
+        (one) => currency === null || one.currency === currency,
+      );
+      return on.length
+        ? `${on.map((one) => `The balances in ${one.currency} were held against these: journal entry ${String(one.entryNumber)}.`).join(' ')} Take the balances back first.`
+        : null;
+    },
     async read(view, thing, answers, { filled }) {
       const found = operationOf(view, thing, answers);
       if (!found || !isOpenItemCarryIn(found.binding)) return UNAVAILABLE;
@@ -322,7 +391,24 @@ export function carryInEngine(
           reason: 'unavailable',
           sentence: `It is due on ${due}, before its own date, ${date}.`,
         };
+      // CURRENCY-1: what it comes to at home on that day, before the yes and bound by it.
+      const asked: Abroad = {
+        company: thing.company!,
+        currency: currency.trim().toUpperCase(),
+        day: now.day!,
+        amount: outstanding,
+        operationId: found.operationId,
+      };
+      let worth: CurrencyWorth | null;
+      try {
+        worth = await worthAtHome(options.pool, view, asked);
+      } catch (error) {
+        const why = error instanceof Error && currencySentence(error.message);
+        if (!why) throw error;
+        return { kind: 'refused', reason: 'unavailable', sentence: why };
+      }
       const agreed = {
+        ...(worth && { worth }),
         operation: found.operationId,
         day: now.day,
         number,
@@ -336,14 +422,26 @@ export function carryInEngine(
             kind: 'totals',
             rows: [
               {
-                label: WORDS[found.item.direction].onto,
+                label:
+                  found.item.side === 'credit'
+                    ? LOWERS[found.item.direction]
+                    : WORDS[found.item.direction].onto,
                 amount: outstanding,
                 currency,
               },
             ],
           },
-          follows,
+          worth
+            ? {
+                ...follows,
+                sentences: [
+                  worthWords(asked.currency, worth),
+                  ...follows.sentences,
+                ],
+              }
+            : follows,
         ],
+        moves: { currency, amount: outstanding },
         agreed,
         locks: null,
         run: async (yes) =>
@@ -359,6 +457,7 @@ export function carryInEngine(
                   arguments: { mode: 'create', number, outstanding },
                 },
                 yes,
+                worth ? { pool: options.pool, asked, worth } : undefined,
               )
             : CHANGED,
       };
@@ -403,6 +502,12 @@ export function issueEngine(options: Acting): StepEngine {
             rows: review.rows.map((row) => row.map(String)),
           },
         ],
+        ...(review.money && {
+          moves: {
+            currency: review.money.currency,
+            amount: review.money.total,
+          },
+        }),
         agreed,
         locks: null,
         run: async (yes) =>
@@ -455,15 +560,27 @@ export function moveEngine(options: Acting): StepEngine {
               thing.company,
             )
           : [];
+      // CURRENCY-1: what a posting rule books at home on this step.
+      const worth =
+        filled && thing.recordId
+          ? await options.operationGateway.previewRuleWorth(
+              view as OperationView,
+              move.operationId,
+              thing.recordId,
+              thing.company,
+            )
+          : null;
+      const sentences = [...warnings, ...(worth === null ? [] : [worth])];
       const agreed = {
         operation: move.operationId,
         ...(warnings.length && { warnings }),
+        ...(worth !== null && { worth }),
       };
       return filled
         ? {
             kind: 'review' as const,
-            parts: warnings.length
-              ? [{ kind: 'follows' as const, sentences: warnings }]
+            parts: sentences.length
+              ? [{ kind: 'follows' as const, sentences }]
               : [],
             agreed,
             locks: null,
@@ -478,6 +595,7 @@ export function moveEngine(options: Acting): StepEngine {
                     {
                       recordId: thing.recordId,
                       expectedRevision: Number(answers.revision),
+                      ...(worth !== null && { [RULE_WORTH_SEEN]: worth }),
                     },
                     yes,
                   ),

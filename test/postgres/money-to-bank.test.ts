@@ -28,6 +28,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { useOtherCurrencies } from '../helpers/other-currency.js';
 
 const ns = 'northstar.app:';
 const role = (name: string) => `northstar.ledger:role.${name}`;
@@ -396,6 +397,7 @@ test('waiting payments are offered once and by company, and cash moves only thro
         );
 
         // One currency in one deposit.
+        await useOtherCurrencies(pool, COMPANY, { USD: [[DAY, '1.35']] });
         const dollars = await write('posting', 500, COMPANY, 'USD');
         assert.match(
           await refusal(`${second}, ${dollars}`, '30.00'),

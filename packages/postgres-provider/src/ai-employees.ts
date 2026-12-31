@@ -29,6 +29,7 @@ import type { Pool } from 'pg';
 
 import { withTrustedRequestTransaction } from './request-context.js';
 import { PostgresRequestRuntimeViewService } from './request-runtime-view-service.js';
+import { VERSIONED_ID_ANY_CASE } from '../../canonical-model/src/record-id.js';
 
 /** The confirmation classes of the settings (§5.1), riskiest last. */
 export const AI_CONFIRMATION_CLASSES = Object.freeze([
@@ -129,9 +130,6 @@ export class AiEmployeeRefusedError extends Error {
     super(`AI employee request refused: ${code}`);
   }
 }
-
-const uuid =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export function createAiEmployeeDirectory(
   pool: Pool,
@@ -255,7 +253,10 @@ export function createAiEmployeeDirectory(
     settings: (request, principalId) =>
       asPerson(request, (query) => readSettings(query, principalId)),
     async open(request, principalId, companyId) {
-      if (!uuid.test(principalId) || !uuid.test(companyId))
+      if (
+        !VERSIONED_ID_ANY_CASE.test(principalId) ||
+        !VERSIONED_ID_ANY_CASE.test(companyId)
+      )
         throw new AiEmployeeRefusedError('ai_employee.unknown');
       const { issuanceId, person } = await asPerson(
         request,

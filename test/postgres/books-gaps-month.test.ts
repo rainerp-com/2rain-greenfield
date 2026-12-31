@@ -53,7 +53,7 @@ function monthEnd(chain: readonly Json[]): Json {
   const known = knownForPages(authored)(
     authored.surfaces.find(({ surfaceId }) => surfaceId === PAGE) as never,
   );
-  const compared = (of: typeof OWED_BESIDE) => [
+  const compared = (of: typeof OWED_BESIDE | typeof STOCK_BESIDE) => [
     of.what,
     of.own,
     of.books,

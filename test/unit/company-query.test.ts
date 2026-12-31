@@ -11,6 +11,7 @@ import {
   type CompanyAnswer,
   type LogicBlockDefinition,
 } from '../../packages/canonical-model/src/index.js';
+import { MAIL_PROVIDER } from '../../packages/canonical-model/src/mail-source-ids.js';
 import {
   answerCompanyQuery,
   companyQuestions,
@@ -32,7 +33,10 @@ import '../helpers/company-code-here.js';
 const sourcesOf = (design: unknown) => {
   const { sources, problems } = engineCatalogue(design);
   assert.deepEqual(problems, []);
-  return [...sources.values()];
+  // MAIL-2: the two lists of mail stand in every design with a type.
+  return [...sources.values()].filter(
+    ({ provider }) => provider !== MAIL_PROVIDER,
+  );
 };
 const COMPANY = '10000000-0000-4000-8000-000000000001';
 const IDS = [1, 2, 3].map(

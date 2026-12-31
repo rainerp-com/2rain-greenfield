@@ -3,7 +3,7 @@
  * receipts, bills and orders where they are there, all of them, exactly as
  * before; otherwise every record type an owner built that does.
  */
-import '../helpers/use-orders-design.js';
+import { ordersDesign } from '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -68,10 +68,32 @@ const OWN = [ARRIVAL, `${ARRIVAL}_lines`, DELIVERY, `${DELIVERY}_lines`].map(
 const without = withPurchases(withoutOrderingFor(false, withoutOrders()));
 const both = changed(without, deliveriesChange(without));
 
+/** What the application that ships declares and the frozen design does not know
+ * (this file reads its release folder): bound as every right of an action is. */
+const before = new Set(
+  (ordersDesign().permissions as Row[]).map(({ permissionId }) => permissionId),
+);
+const newer = (authored: Json) =>
+  (authored.permissions as Row[])
+    .filter(
+      ({ permissionId, action }) =>
+        action === 'transition' &&
+        !before.has(permissionId) &&
+        !String(permissionId).includes('custom_'),
+    )
+    .map(({ permissionId, action, resource }) => ({
+      action,
+      permissionId,
+      resource: (resource as Row).targetId,
+    }));
+
 /** The reads the released cost queries name, by query. */
 function named(authored: Json) {
   const { application } = parseCompiledApplication(
-    rentalApplication(authored as never, customPermissionBindings(authored)),
+    rentalApplication(authored as never, [
+      ...customPermissionBindings(authored),
+      ...newer(authored),
+    ]),
   );
   const { queries } = projectionPayload<{ queries: Row[] }>(
     application.compiled,

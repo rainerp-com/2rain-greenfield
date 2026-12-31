@@ -17,12 +17,21 @@ import {
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import type { CurrencyWorth } from '../../canonical-model/src/currency-words.js';
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import { storageOf } from './charge-so-far.js';
 import { postOf } from './journal-turn-back.js';
-import { withConfirmedStepRequest } from './record-writer-transaction.js';
+import {
+  withConfirmedStepRequest,
+  withRecordWrite,
+} from './record-writer-transaction.js';
 import { journalShapeOf, type JournalShape } from './repeating-journals.js';
 import { withTrustedRequestRead } from './request-context.js';
+import {
+  requireWorthRead,
+  wordsAtHome,
+  worthAtHome,
+} from './worth-before-yes.js';
 
 export interface OwnMoney {
   readonly booksStart: string;
@@ -41,7 +50,7 @@ export interface Journal {
   readonly shape: JournalShape;
   readonly post: string;
   readonly ready: string;
-  /** Its Post takes only a yes from the server's own review. */
+  /** Its Post wants the digest of what it posts. */
   readonly reviewed: boolean;
 }
 
@@ -56,7 +65,7 @@ export function ownMoneyJournal({
   readonly pool: Pool;
   readonly operationGateway: Pick<
     SemanticOperationGateway,
-    'invoke' | 'previewTaskEligibility' | 'prepareIssueConfirmation'
+    'invoke' | 'previewTaskEligibility'
   >;
   readonly mediation: SemanticOperationMediationAuthority;
 }) {
@@ -107,6 +116,15 @@ export function ownMoneyJournal({
           ),
       )
     ).rows[0]!.told;
+  /** CURRENCY-1: what an amount in another currency is worth at home that day, with the rate
+   * it takes; null in the money of the books. Said, and bound, before any yes. */
+  const worthOf = (
+    view: RequestRuntimeView,
+    company: string,
+    currency: string,
+    day: string,
+    amount: string,
+  ) => worthAtHome(pool, view, { company, currency, day, amount });
   const mayIn = async (view: RequestRuntimeView, company: string) => {
     const journal = await journalOf(view);
     if (!journal) return false;
@@ -137,6 +155,9 @@ export function ownMoneyJournal({
       readonly day: string;
       readonly memo: string;
       readonly amount: string;
+      /** CURRENCY-1: what was agreed, null in the money of the books. In another its Post
+       * wants the digest too, and nothing is booked at another worth than this one. */
+      readonly worth: CurrencyWorth | null;
       readonly lines: readonly (readonly [string, 'debit' | 'credit'])[];
     },
     channel: 'UI' | 'AGENT' = 'UI',
@@ -149,24 +170,13 @@ export function ownMoneyJournal({
       part: string,
       operationId: string,
       inputOf: (child: RequestRuntimeView) => Promise<ImmutableJsonValue>,
-      /** The record whose own review gives the input and its yes. */
-      issued: string | null = null,
+      confirmed = false,
     ) =>
       withConfirmedStepRequest(
         view,
         openedRecordKey(key, `${part} request`),
         async (child) => {
-          const issue =
-            issued === null
-              ? null
-              : await operationGateway.prepareIssueConfirmation(
-                  child as View,
-                  operationId,
-                  issued,
-                  company,
-                );
-          const input = (issue?.review.input ??
-            (await inputOf(child))) as unknown as ImmutableJsonValue;
+          const input = await inputOf(child);
           const done = await operationGateway.invoke(
             child as View,
             {
@@ -175,16 +185,21 @@ export function ownMoneyJournal({
               input,
               idempotencyKey: openedRecordKey(key, part),
               // The person's one yes covers every step of it.
-              confirmationGrant:
-                operationId !== post
-                  ? null
-                  : issue
-                    ? issue.grant
-                    : mediation.issueConfirmationGrant(
-                        child as View,
-                        operationId,
-                        input as never,
-                      ),
+              // Where its lines name what they cost, the digest of the server's
+              // own reading is what the yes is to.
+              confirmationGrant: !confirmed
+                ? null
+                : reviewed
+                  ? mediation.issueJournalGrant(
+                      child as View,
+                      operationId,
+                      input,
+                    )
+                  : mediation.issueConfirmationGrant(
+                      child as View,
+                      operationId,
+                      input as never,
+                    ),
             },
             mediation.issueInvocation(child as View, channel, company),
           );
@@ -227,11 +242,40 @@ export function ownMoneyJournal({
     await step(
       'journal post',
       post,
-      () => Promise.resolve({ recordId, expectedRevision: 2 }),
-      // Where its lines name what they cost, only a review of the server gives
-      // its Post the yes.
-      reviewed ? recordId : null,
+      async (child) => {
+        if (!reviewed && !wanted.worth)
+          return { recordId, expectedRevision: 2 };
+        const { rows } = await withRecordWrite(
+          pool,
+          trustedContextForRequestRuntimeView(child),
+          (client) =>
+            client.query<{
+              plan: {
+                revision: number;
+                postingDigest: string;
+                worth?: CurrencyWorth;
+              };
+            }>('SELECT platform.ledger_manual_review($1,$2,$3,$4) AS plan', [
+              view.release.releaseId,
+              post,
+              company,
+              recordId,
+            ]),
+        );
+        const { revision, postingDigest, worth = null } = rows[0]!.plan;
+        // The digest binds the entry to this very reading, so it is compared here.
+        requireWorthRead(
+          wordsAtHome(wanted.currency, wanted.worth),
+          wordsAtHome(wanted.currency, worth),
+        );
+        return {
+          recordId,
+          expectedRevision: revision,
+          arguments: { postingDigest },
+        };
+      },
+      true,
     );
   }
-  return { journalOf, moneyOf, mayIn, write };
+  return { journalOf, moneyOf, mayIn, worthOf, write };
 }

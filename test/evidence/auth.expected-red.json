@@ -6,8 +6,8 @@
       "name": "revoked-grant-treated-as-current",
       "claim": "A grant revoked after a request view is issued must deny the next decision on that same release-pinned view.",
       "file": "packages/postgres-provider/src/current-policy.ts",
-      "original": "              OR (permission_grant.permission_id, permission_grant.resource_id) = ($9, $10))\n            AND permission_grant.revoked_at IS NULL`,",
-      "replacement": "              OR (permission_grant.permission_id, permission_grant.resource_id) = ($9, $10))`,",
+      "original": "              OR (permission_grant.permission_id, permission_grant.resource_id) IN (SELECT * FROM unnest($9::text[], $10::text[])))\n            AND permission_grant.revoked_at IS NULL`,",
+      "replacement": "              OR (permission_grant.permission_id, permission_grant.resource_id) IN (SELECT * FROM unnest($9::text[], $10::text[])))`,",
       "test": {
         "files": ["test/postgres/current-policy.test.ts"],
         "namePattern": "current policy evaluates live grants and scope"

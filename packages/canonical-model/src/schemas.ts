@@ -1,3 +1,4 @@
+import { PAPER_FILL_TYPES, PaperFillSchema } from './paper-fill.js';
 import { MOST_DAYS_BACK } from './engine-sources.js';
 import { CustodyBinding } from './custody-schema.js';
 import { LIST_FILE_DATES } from './list-file.js';
@@ -107,6 +108,7 @@ import {
 import { noBillYetSchemas } from './no-bill-yet.js';
 import { monthlyBookSchemas } from './monthly-books.js';
 import { placedThingSchemas } from './placed-things-schema.js';
+import { readySetSchemas } from './ready-set-schema.js';
 import { ownCompanyBillSchemas } from './own-company-bills.js';
 import { catalogPricingSchemas } from './catalog-pricing.js';
 import { orderedCostSchemas } from './ordered-cost.js';
@@ -4027,6 +4029,7 @@ const monthlyBooks = {
 };
 // BOOKS-PARTS-1: the pages and statements of engines' parts that are placed.
 const placedThings = placedThingSchemas(CanonicalIdSchema);
+const readySets = readySetSchemas(CanonicalIdSchema);
 // INTERCO-BILL-1: which bill type an invoice becomes in our other companies.
 const ownCompanyBills = ownCompanyBillSchemas(CanonicalIdSchema);
 // PRICES-HOME-1: how the catalog prices a line, where no document says it.
@@ -4406,6 +4409,60 @@ export const ClockTriggerSchema = z.strictObject({
     })
     .optional(),
 });
+const mailWords = z
+  .array(z.string().trim().min(1).max(200))
+  .min(1)
+  .max(20)
+  .optional();
+/**
+ * MAIL-2: an email that comes to a mailbox of the company starts it, once. AT
+ * WHICH mailbox is no part of the release: it is a row of the shared schedule
+ * store, as a clock is. The conditions are, and each has to hold; `takes` names
+ * what starts it although nobody vouches for the email, and is read by whoever
+ * approves it.
+ */
+export const MAIL_TAKES = [
+  'failedCheck',
+  'notChecked',
+  'automatic',
+  'own',
+] as const;
+export const MailTriggerSchema = z.strictObject({
+  kind: z.literal('mail'),
+  triggerVersion: z.literal('v1'),
+  where: z
+    .strictObject({
+      /** Whole addresses, or everything after an @: `@example.com`. */
+      sender: z
+        .array(
+          z
+            .string()
+            .max(200)
+            .regex(/^(?:[^@\s<>,;]+)?@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/u),
+        )
+        .min(1)
+        .max(20)
+        .optional(),
+      /** One of these stands in it; letter case does not count. */
+      subject: mailWords,
+      text: mailWords,
+      files: z.enum(['with', 'without']).optional(),
+    })
+    .optional(),
+  takes: z.array(z.enum(MAIL_TAKES)).max(4).optional(),
+});
+export type MailTrigger = z.infer<typeof MailTriggerSchema>;
+/**
+ * BILL-IN-1: a person puts a file on this files field of a record of the type,
+ * by its form, its page or the camera of a phone. A file that a workflow, a
+ * customer's page or the program itself puts there starts nothing.
+ */
+export const FileTriggerSchema = z.strictObject({
+  kind: z.literal('file'),
+  triggerVersion: z.literal('v1'),
+  recordTypeId: CanonicalIdSchema,
+  fieldId: CanonicalIdSchema,
+});
 export const WORKFLOW_TRIGGER_MEMBERS = Object.freeze({
   goodsReceiptPosted: z.literal('goodsReceiptPosted'),
   recordCreated: RecordCreatedTriggerSchema,
@@ -4414,6 +4471,8 @@ export const WORKFLOW_TRIGGER_MEMBERS = Object.freeze({
   scheduledOnField: ScheduledOnFieldTriggerSchema,
   conditionOnRecord: ConditionOnRecordTriggerSchema,
   clock: ClockTriggerSchema,
+  mail: MailTriggerSchema,
+  file: FileTriggerSchema,
 });
 export const WorkflowTriggerSchema = z.union([
   WORKFLOW_TRIGGER_MEMBERS.goodsReceiptPosted,
@@ -4423,6 +4482,8 @@ export const WorkflowTriggerSchema = z.union([
   WORKFLOW_TRIGGER_MEMBERS.scheduledOnField,
   WORKFLOW_TRIGGER_MEMBERS.conditionOnRecord,
   WORKFLOW_TRIGGER_MEMBERS.clock,
+  WORKFLOW_TRIGGER_MEMBERS.mail,
+  WORKFLOW_TRIGGER_MEMBERS.file,
 ]);
 export type WorkflowTrigger = z.infer<typeof WorkflowTriggerSchema>;
 export type WorkflowTriggerMember = keyof typeof WORKFLOW_TRIGGER_MEMBERS;
@@ -4431,8 +4492,8 @@ export function workflowTriggerMember(
 ): WorkflowTriggerMember {
   return typeof trigger === 'string' ? trigger : trigger.kind;
 }
-/** The record type whose records start it; none: a posted receipt, or a clock
- * that looks for no record. */
+/** The record type whose records start it; none: a posted receipt, an email, or
+ * a clock that looks for no record. */
 export const workflowTriggerRecordType = (
   trigger: WorkflowTrigger,
 ): string | undefined =>
@@ -4440,7 +4501,9 @@ export const workflowTriggerRecordType = (
     ? undefined
     : trigger.kind === 'clock'
       ? trigger.each?.recordTypeId
-      : trigger.recordTypeId;
+      : trigger.kind === 'mail'
+        ? undefined
+        : trigger.recordTypeId;
 export const WorkflowDefinitionSchema = z.strictObject({
   schemaVersion: z.literal('v6'),
   workflowId: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u),
@@ -4460,6 +4523,21 @@ export const WorkflowDefinitionSchema = z.strictObject({
      * body may read, as `queries` are. Absent: none.
      */
     reads: workflowGrantIds.min(1).optional(),
+    /**
+     * BILL-IN-1: the record types a paper may be read into, each with what may
+     * be filled and what it may cost. Absent: the body reads no paper.
+     */
+    papers: z
+      .array(PaperFillSchema)
+      .min(1)
+      .max(PAPER_FILL_TYPES)
+      .refine(
+        (fills) =>
+          new Set(fills.map(({ recordTypeId }) => recordTypeId)).size ===
+          fills.length,
+        'Each record type once',
+      )
+      .optional(),
   }),
 });
 export type WorkflowDefinition = z.infer<typeof WorkflowDefinitionSchema>;
@@ -4639,6 +4717,7 @@ const v6NormalizedShape = {
   ...companyBudget,
   ...monthlyBooks,
   ...placedThings,
+  ...readySets,
   ...ownCompanyBills,
   ...catalogPricing,
   ...documentEmails,
@@ -4851,6 +4930,7 @@ const v6AuthoredShape = {
   ...companyBudget,
   ...monthlyBooks,
   ...placedThings,
+  ...readySets,
   ...ownCompanyBills,
   ...catalogPricing,
   ...documentEmails,

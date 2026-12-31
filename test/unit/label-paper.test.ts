@@ -251,4 +251,10 @@ test('on the PDF stand the very squares and bars of the code, and only what fits
       /does not fit on its size/u,
     );
   assert.throws(() => drawnCode('bars', 'Krähe'), /Print it as a QR code/u);
+  // A no-break space keeps its number in one piece: smaller, never broken.
+  const number = '12\u00a0345\u00a0678,90\u00a0CAD\u00a0plus\u00a0taxes';
+  const priced = documentPdfText(
+    await print('LABEL_50X25', { kind: 'text', text: number }),
+  );
+  assert.ok(priced.includes(number), JSON.stringify(priced));
 });

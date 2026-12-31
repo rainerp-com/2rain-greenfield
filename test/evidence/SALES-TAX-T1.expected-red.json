@@ -5,7 +5,7 @@
     {
       "name": "t1-newest-wins-on-a-bill",
       "claim": "A bill is worked out with the version entered last for its day.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "w.effective_from <= point\n      ORDER BY w.version DESC LIMIT 1",
       "replacement": "w.effective_from <= point\n      ORDER BY w.version LIMIT 1",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "t1-newest-wins-in-the-list",
       "claim": "The list of codes shows the version entered last for a day.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "ORDER BY w.version DESC LIMIT 1) v\n",
       "replacement": "ORDER BY w.version LIMIT 1) v\n",
       "test": {
@@ -44,7 +44,7 @@
     {
       "name": "t1-newest-wins-for-one-code",
       "claim": "One code reads as the version entered last for a day.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "ORDER BY v.version DESC LIMIT 1;",
       "replacement": "ORDER BY v.version LIMIT 1;",
       "test": {
@@ -83,7 +83,7 @@
     {
       "name": "t1-second-name",
       "claim": "A tax never gets a second name.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "IF held.label <> btrim(part->>'label') THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -100,7 +100,7 @@
     {
       "name": "t1-tax-twice",
       "claim": "One version holds a tax once, and says so.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "RAISE EXCEPTION 'tax.taxTwice'; END IF;",
       "replacement": "NULL; END IF;",
       "test": {
@@ -312,7 +312,7 @@
     {
       "name": "t1-settings-one-company",
       "claim": "A company-bound person reads only the own company.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "IF company IS NULL OR NOT north_star_internal.tax_granted(company, 'northstar.tax:permission.tax_catalog_read', 'company')\n     OR NOT north_star_internal.tax_granted(company, 'northstar.tax:permission.registration_read', 'company') THEN",
       "replacement": "IF company IS NULL THEN",
       "test": {
@@ -329,7 +329,7 @@
     {
       "name": "t1-numbers-one-company",
       "claim": "A number never shows for another company.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "FROM platform.tax_registrations g WHERE (g.tenant_id, g.environment_id, g.company_id) = (t, e, company)),",
       "replacement": "FROM platform.tax_registrations g WHERE (g.tenant_id, g.environment_id) = (t, e)),",
       "test": {
@@ -346,7 +346,7 @@
     {
       "name": "t1-history-one-company",
       "claim": "Another company's changes never show in the history.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "ELSE north_star_internal.tax_id(q.details->>'companyId') = company END",
       "replacement": "ELSE true END",
       "test": {
@@ -368,7 +368,7 @@
     {
       "name": "t1-settings-one-customer",
       "claim": "Another customer reads nothing of this one.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "FROM platform.tax_places p WHERE (p.tenant_id, p.environment_id) = (t, e)),",
       "replacement": "FROM platform.tax_places p),",
       "test": {
@@ -424,7 +424,7 @@
     {
       "name": "t1-tax-account-changed",
       "claim": "A tax account somebody else chose is not replaced unseen.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0454_ready_sets.sql",
       "original": "IF prior_tax.account_code IS DISTINCT FROM nullif(args->>'expectedTaxAccount', '') THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -441,7 +441,7 @@
     {
       "name": "t1-tax-account-kind",
       "claim": "Put account chooses for the two tax roles only.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0454_ready_sets.sql",
       "original": "IF kind_id <> tax_role THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -458,7 +458,7 @@
     {
       "name": "t1-tax-account-active",
       "claim": "A switched-off account is never the one for a tax.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0454_ready_sets.sql",
       "original": "IF args->>'active' <> 'yes' THEN RAISE EXCEPTION 'ledger.taxAccountInactive'; END IF;",
       "replacement": "",
       "test": {
@@ -475,7 +475,7 @@
     {
       "name": "t1-tax-account-known-tax",
       "claim": "An account is chosen for a tax that is in the list, and the refusal says so.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0454_ready_sets.sql",
       "original": "RAISE EXCEPTION 'ledger.taxUnknown'; END IF;",
       "replacement": "NULL; END IF;",
       "test": {
@@ -560,7 +560,7 @@
     {
       "name": "t1-history-compares-ids",
       "claim": "A change is in the history of its company, however its ID was typed.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "AND g.registration_id = north_star_internal.tax_id(q.details->>'registrationId'))",
       "replacement": "AND g.registration_id::text = lower(q.details->>'registrationId'))",
       "test": {

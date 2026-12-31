@@ -45,13 +45,29 @@ const TAKES_BACK: Readonly<
     held: 'its own act',
     noRecord: true,
   },
+  // Its two entries name no record: the money that changed does, and a payment through the
+  // account in between stands for its paper by its own entry (`openItem.void`).
+  'currency.exchangeVoid': {
+    pair: 'r.undo_from_entry',
+    held: 'guard',
+    noRecord: true,
+  },
 };
+/** BOOKS-IN-1: they name what they take back by `reverses_entry_id`, as a journal that is
+ * turned back does, and the guard holds them by it. */
+const BY_THE_LINK = new Set([
+  'opening.balancesBack',
+  'opening.historyBackOut',
+  'opening.historyOut',
+]);
 /** They take something back, and on accounts no bank sends a statement of: goods, months
- * of income or cost, and wear. Their two entries stay two open amounts if ever listed. */
+ * of income or cost, wear, and what a rate did to what is owed. Their two entries stay two open amounts if ever listed. */
 const NO_BANK_SHOWS_IT = new Set([
   'credit.void',
+  'currency.monthEndBack',
   'fixedAsset.depreciationReversal',
   'recognition.reverse',
+  'settlement.exchangeBack',
   'stock.companyMoveMirror',
   'stock.costWaitsBack',
   'stock.differenceMirror',
@@ -65,20 +81,28 @@ const NO_BANK_SHOWS_IT = new Set([
   'stock.supplierTakeBack',
   'stock.takeBack',
 ]);
+/** BOOKS-IN-1: the way back of a month of old books names no entry. It nets all the same: a
+ * month nets with its own opposite, and its way back with the opposite of that. */
+const NETS_BY_ITSELF = new Set(['opening.historyBack']);
 const STANDS = new Set([
   'bank.deposit',
   'bank.difference',
   'bank.fee',
   'bank.interest',
   'credit.issue',
+  'currency.exchange',
+  'currency.monthEnd',
   'fixedAsset.depreciation',
   'fixedAsset.disposal',
   'intercompany.post',
   'openItem.carryIn',
   'openItem.issue',
+  'opening.balances',
+  'opening.history',
   'postingRule.post',
   'recognition.end',
   'recognition.run',
+  'settlement.exchange',
   'stock.companyMove',
   'stock.costWaits',
   'stock.difference',
@@ -88,6 +112,8 @@ const STANDS = new Set([
   'stock.receipt',
   'stock.release',
   'stock.shipment',
+  // TAX-BOXES-1: taken back by a reversal, which names its entry.
+  'tax.returnFiled',
 ]);
 
 const root = join(__dirname, '../..');
@@ -122,7 +148,13 @@ test('every reason of an entry is known, and says whether it takes one back', ()
   assert.ok(said.size > 25, 'the reasons were not found');
   assert.deepEqual(
     [...said].sort(),
-    [...Object.keys(TAKES_BACK), ...NO_BANK_SHOWS_IT, ...STANDS].sort(),
+    [
+      ...Object.keys(TAKES_BACK),
+      ...BY_THE_LINK,
+      ...NETS_BY_ITSELF,
+      ...NO_BANK_SHOWS_IT,
+      ...STANDS,
+    ].sort(),
   );
 });
 

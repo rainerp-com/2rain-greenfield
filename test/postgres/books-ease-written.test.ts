@@ -23,6 +23,7 @@ import {
 } from '../helpers/books-gaps-world.js';
 import { ledgerFileWorld } from '../helpers/ledger-file-world.js';
 import { firstOf, withMonthlyBooks } from '../helpers/monthly-books-world.js';
+import { setUpOtherCurrencies } from '../helpers/other-currency.js';
 
 const KINDS = [
   'putAccount',
@@ -298,6 +299,13 @@ test('no question of the books is without a way to answer it', async (t) => {
     await t.test(
       'two open statements on one account, each in its own currency',
       async () => {
+        // CURRENCY-1: these books are in CAD, so dollars are set up first.
+        await setUpOtherCurrencies(
+          { query: (text, values) => w.asOwner(text, values) },
+          COMPANY,
+          { USD: [[early, '1.35']] },
+          ['6970', '6980'],
+        );
         // The till has one in CAD already, with “Something else” of -9.00.
         const till = w.accounts.get(`${COMPANY} 1000`)!;
         await done(
@@ -372,7 +380,9 @@ test('no question of the books is without a way to answer it', async (t) => {
               ),
             );
             assert.match(seen.text, /Fee in dollars, -3\.00 USD/u);
-            assert.doesNotMatch(seen.text, /Something else|CAD/u);
+            // What it is worth in the books stands there before the yes.
+            assert.match(seen.text, /4\.05/u);
+            assert.doesNotMatch(seen.text, /Something else/u);
           }
           const other = await press(
             chosen.html,

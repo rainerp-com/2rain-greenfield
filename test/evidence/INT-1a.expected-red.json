@@ -122,7 +122,7 @@
     {
       "name": "int1a-wall-connection-secret-read",
       "claim": "platform.connection_secret_read reaches only rows of the trusted tenant and environment and the named company (I4).",
-      "file": "db/migrations/0433_outside_rows.sql",
+      "file": "db/migrations/0465_online_payments.sql",
       "original": "   WHERE (o.tenant_id,o.environment_id,o.company_id,o.connection_id,o.slot) =\n         (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),scope_company,scope_connection,scope_slot)",
       "replacement": "   WHERE (o.connection_id,o.slot) = (scope_connection,scope_slot) AND scope_company IS NOT NULL",
       "test": {

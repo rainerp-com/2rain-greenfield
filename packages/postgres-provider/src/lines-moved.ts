@@ -85,6 +85,7 @@ import {
 import { withRecordWrite } from './record-writer-transaction.js';
 import { generationsOf } from './step-locks.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
+import { WHOLE_ID } from '../../canonical-model/src/record-id.js';
 
 type Entity = StorageTargetPayloadV1['entities'][number];
 type Context = Parameters<typeof withRecordWrite>[1];
@@ -1132,14 +1133,13 @@ export function lineMoveChoice(value: unknown): LineMoveChoice | null {
   const lines = given?.[MOVED_LINES];
   const into = given?.[MOVED_INTO];
   const name = given?.[MOVED_NAME];
-  const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
   const ids =
     typeof lines === 'string' ? lines.split(',').filter(Boolean) : null;
   if (
     !ids ||
-    ids.some((id) => !uuid.test(id)) ||
+    ids.some((id) => !WHOLE_ID.test(id)) ||
     typeof into !== 'string' ||
-    !(into === NEW_RECORD || into === MOVE_BACK || uuid.test(into)) ||
+    !(into === NEW_RECORD || into === MOVE_BACK || WHOLE_ID.test(into)) ||
     (name !== undefined && typeof name !== 'string')
   )
     return null;

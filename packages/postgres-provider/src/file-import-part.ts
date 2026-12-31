@@ -27,34 +27,44 @@ export interface ServedFileImport extends Omit<
   readonly step?: RowStep;
 }
 
+/** The step of a type as this release and the catalogue have it now. */
+export function rowStepNow(
+  view: RequestRuntimeView,
+  entityId: string,
+  operationId: string,
+  /** Which one, where the operation has several. */
+  kind?: string,
+): RowStep | undefined {
+  const operations = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  return pinnedRowStep(
+    operations as Parameters<typeof pinnedRowStep>[0],
+    entityId,
+    operationId,
+    (fieldId) =>
+      operations.some(
+        ({ effect, lifecycle, inputContract }) =>
+          effect.kind === 'createRecordEffect' &&
+          lifecycle === 'active' &&
+          effect.entity.targetId === entityId &&
+          inputContract?.fields.some(
+            (field) =>
+              field.fieldId === fieldId && field.fieldKind === 'textFieldType',
+          ),
+      ),
+    kind,
+  );
+}
+
 export function servedFileImport(
   view: RequestRuntimeView,
   page: BoundFileImport | undefined,
 ): ServedFileImport | null {
   if (!page) return null;
   const { columns, step: chosen, ...rest } = page;
-  const operations = parsePinnedOperationCatalog(
-    view.projections.operation.payload,
-  );
   const step =
-    chosen &&
-    pinnedRowStep(
-      operations as Parameters<typeof pinnedRowStep>[0],
-      page.entityId,
-      chosen.operationId,
-      (fieldId) =>
-        operations.some(
-          ({ effect, lifecycle, inputContract }) =>
-            effect.kind === 'createRecordEffect' &&
-            lifecycle === 'active' &&
-            effect.entity.targetId === page.entityId &&
-            inputContract?.fields.some(
-              (field) =>
-                field.fieldId === fieldId &&
-                field.fieldKind === 'textFieldType',
-            ),
-        ),
-    );
+    chosen && rowStepNow(view, page.entityId, chosen.operationId, chosen.kind);
   if (chosen && (!step || !stepStands(page, step))) return null;
   return {
     ...rest,

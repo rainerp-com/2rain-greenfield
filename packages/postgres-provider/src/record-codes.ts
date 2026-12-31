@@ -32,8 +32,7 @@ import {
   withRecordRead,
   withRecordWrite,
 } from './record-writer-transaction.js';
-
-const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
+import { WHOLE_ID } from '../../canonical-model/src/record-id.js';
 const REASONS: readonly RecordCodeRefusalReason[] = [
   'notAllowed',
   'tooShort',
@@ -95,7 +94,7 @@ export function createRecordCodesGateway(options: {
     company: string | null,
     { entityId, recordId }: CodedRecord,
   ) =>
-    UUID.test(recordId) &&
+    WHOLE_ID.test(recordId) &&
     (await recordReadState(queries, view, {
       recordType: entityId,
       recordId,
@@ -408,7 +407,7 @@ export function createRecordCodesGateway(options: {
 
     async takeOff(view, company, record, codeId, form) {
       const { type, owner } = await changeable(view, company, record);
-      if (!UUID.test(codeId)) return false;
+      if (!WHOLE_ID.test(codeId)) return false;
       const { rows } = await write(view, (client) =>
         client.query<{ off: boolean }>(
           'SELECT platform.record_code_remove($1,$2,$3,$4,$5,$6) AS off',
@@ -429,7 +428,7 @@ export function createRecordCodesGateway(options: {
       const from = await changeable(view, company, record);
       const other = await changeable(view, company, to);
       await live(view, company, to);
-      if (!UUID.test(codeId)) throw new RecordCodeRefusal('gone');
+      if (!WHOLE_ID.test(codeId)) throw new RecordCodeRefusal('gone');
       await write(view, (client) =>
         client.query(
           'SELECT platform.record_code_move($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
@@ -450,7 +449,7 @@ export function createRecordCodesGateway(options: {
     },
 
     async did(view, form) {
-      if (!UUID.test(form)) return [];
+      if (!WHOLE_ID.test(form)) return [];
       const { rows } = await withRecordRead(
         pool,
         trustedContextForRequestRuntimeView(view),

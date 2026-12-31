@@ -8,6 +8,7 @@ import {
 } from './staff-customize.js';
 import { readFileSync } from 'node:fs';
 import type { StarterDefinition } from '../../../packages/customization/src/starter.js';
+import type { ReadyRole } from '../../../packages/customization/src/ready-role.js';
 import {
   raisedFromRead,
   recordInvoicedRead,
@@ -38,8 +39,10 @@ import { chargesSoFar } from '../../../packages/postgres-provider/src/charge-so-
 import { priceOfTime } from '../../../packages/postgres-provider/src/price-of-time.js';
 import { unbilledLinesRead } from '../../../packages/postgres-provider/src/unbilled-lines-read.js';
 import { journalReversalsRead } from '../../../packages/postgres-provider/src/journal-reversals.js';
-import { NO_MAIL_SERVICE } from '../../../packages/runtime/src/mail-sender.js';
-import { documentEmailReader } from '../../../packages/postgres-provider/src/document-email.js';
+import {
+  companySenderReader,
+  documentEmailReader,
+} from '../../../packages/postgres-provider/src/document-email.js';
 import { documentSendReader } from '../../../packages/postgres-provider/src/document-send.js';
 import { openItemVoids } from '../../../packages/postgres-provider/src/open-item-voids.js';
 import { stockNumberTraceRead } from '../../../packages/postgres-provider/src/stock-number-trace.js';
@@ -77,8 +80,6 @@ import {
   type FormFillServices,
 } from './form-fill-services.js';
 import { stagedScannerClient } from './staged-scanner-client.js';
-import { hostedCardGateway } from '../../../packages/postgres-provider/src/hosted-card-gateway.js';
-import { hostedCardProvider } from '../../../packages/postgres-provider/src/hosted-card-provider.js';
 import { ObservabilityMetrics } from '../../../packages/observability/src/index.js';
 import { SYSTEM_EXECUTION_PRINCIPAL } from '../../../packages/platform-runtime/src/index.js';
 import {
@@ -125,6 +126,13 @@ const STARTERS = JSON.parse(
     'utf8',
   ),
 ) as readonly StarterDefinition[];
+/** LOOK-ONLY-1: the roles that are ready to be given, written beside them. */
+const READY_ROLES = JSON.parse(
+  readFileSync(
+    new URL('../../web/release/ready-roles.json', import.meta.url),
+    'utf8',
+  ),
+) as readonly ReadyRole[];
 
 /**
  * HELD-SESSION-2: how long one staff request may wait for a row another
@@ -195,7 +203,6 @@ export async function createPilotApplication(options: {
   rateKey: Buffer;
   trustedIngress?: readonly string[];
   localDemoIdentity?: boolean;
-  fakeHostedCheckout?: { directory: string };
 }) {
   check(!options.localDemoIdentity);
   validateRealm(options.realm);
@@ -317,13 +324,6 @@ export async function createPilotApplication(options: {
         options.chat,
       );
     if (chat) beforeClose = () => chat.close();
-    const hosted =
-      options.fakeHostedCheckout &&
-      hostedCardProvider(
-        'fake',
-        options.fakeHostedCheckout.directory,
-        Date.now,
-      );
     const server = createSurfaceRuntimeServer(
       entry,
       {
@@ -396,7 +396,7 @@ export async function createPilotApplication(options: {
         // SEND-MAIL-1: the emails of a document and what became of each.
         documentEmails: {
           read: documentEmailReader(pool, queryGateway),
-          sender: NO_MAIL_SERVICE,
+          senderOf: companySenderReader(pool),
         },
         // STAFF-APPROVAL-MERGE-1 (review M2): Withdraw on the status line.
         ...(options.drafting && {
@@ -467,6 +467,7 @@ export async function createPilotApplication(options: {
             submit: options.drafting.requestStaffReview,
             withheld: options.drafting.staffReviewWithheld,
             losses: options.drafting.staffRoleHolderLosses,
+            readyRoles: READY_ROLES,
             waiting: options.drafting.staffRoleWaiting,
             openedKinds: options.drafting.staffOpenedKinds,
           }),
@@ -550,15 +551,6 @@ export async function createPilotApplication(options: {
         ),
         figuresOfRecord,
         rowsOfRecord,
-        ...(hosted
-          ? {
-              hostedCards: hostedCardGateway(
-                pool,
-                r.identityOrigin,
-                (merchant, session) => hosted.checkoutUrl(merchant, session),
-              ),
-            }
-          : {}),
         ...(documents ? { documents } : {}),
       },
       null,

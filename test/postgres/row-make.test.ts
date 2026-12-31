@@ -1,4 +1,4 @@
-// postgres-suite: postgres-866 (estimate 120 s)
+// postgres-suite: postgres-924 (estimate 120 s)
 /**
  * BANK-RULES-1 on real pages: a company says what is made of a line of its bank and
  * of a record of a harbour log, which no code names. A person books the rent, the fuel

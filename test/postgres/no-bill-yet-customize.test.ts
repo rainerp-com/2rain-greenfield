@@ -29,7 +29,7 @@ test(
       'no-bill-yet-customize',
       'bill',
       async (w) => {
-        const x = noBillYetWorld(w);
+        const x = await noBillYetWorld(w);
         const company = await w.company();
         await sixBills(w).six(company);
         const customize = await openCustomizeService({

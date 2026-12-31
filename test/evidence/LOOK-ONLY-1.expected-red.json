@@ -1,0 +1,211 @@
+{
+  "version": 1,
+  "packet": "LOOK-ONLY-1",
+  "entries": [
+    {
+      "name": "look-only-box-gives-an-act",
+      "file": "db/migrations/0457_look_only.sql",
+      "claim": "The box for the bank lists brings a right to read them, never the right of matching.",
+      "original": "UNION SELECT 'northstar.ledger:permission.bank_read','northstar.ledger:capability.bank' FROM ticks",
+      "replacement": "UNION SELECT unnest(ARRAY['northstar.ledger:permission.bank_read','northstar.ledger:permission.bank_reconcile']),'northstar.ledger:capability.bank' FROM ticks",
+      "test": {
+        "files": ["test/postgres/look-only-walk.test.ts"],
+        "namePattern": "a role that looks at the books"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/look-only-walk.test.ts",
+          "name": "her role holds the right of no act",
+          "expected": "her role holds the right of an act"
+        },
+        {
+          "file": "test/postgres/look-only-walk.test.ts",
+          "name": "the bank’s list is read by its box, and by no other",
+          "expected": "the database gives the lines of the bank to anybody"
+        }
+      ]
+    },
+    {
+      "name": "look-only-bank-gate",
+      "file": "db/migrations/0457_look_only.sql",
+      "claim": "The database gives the lines of the bank to nobody without a right to them.",
+      "original": "     AND NOT north_star_internal.bank_may_read(company, released, pinned_fence, 'northstar.ledger:permission.bank_read')",
+      "replacement": "     AND false",
+      "test": {
+        "files": ["test/postgres/look-only-walk.test.ts"],
+        "namePattern": "a role that looks at the books"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/look-only-walk.test.ts",
+          "name": "the bank’s list is read by its box, and by no other",
+          "expected": "the database gives the lines of the bank to anybody"
+        }
+      ]
+    },
+    {
+      "name": "look-only-refusal-tells",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "claim": "A refusal of an act does not say whether another company has the record.",
+      "original": "    if (await may(null)) return false;",
+      "replacement": "    if ((await may(null)) || entityId !== '') return false;",
+      "test": {
+        "files": ["test/postgres/look-only-walk.test.ts"],
+        "namePattern": "a role that looks at the books"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/look-only-walk.test.ts",
+          "name": "every act is refused, by the right",
+          "expected": "SEMANTIC_OPERATION_POLICY_DENIED"
+        },
+        {
+          "file": "test/postgres/look-only-walk.test.ts",
+          "name": "an act on a record of the other says what it says of none",
+          "expected": "tells a record of the other company from none"
+        },
+        {
+          "file": "test/postgres/look-only-walk.test.ts",
+          "name": "and presses nothing of all the rest",
+          "expected": "SEMANTIC_OPERATION_POLICY_DENIED"
+        }
+      ]
+    },
+    {
+      "name": "look-only-refusal-of-shared-type",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "claim": "Who may press in one company hears what went wrong about a record that all companies share, and not that they may not press.",
+      "original": "    if (read && !read.legalEntityScope && !isCompanyEntity(entityId))\n      return false;\n",
+      "replacement": "    void read;\n",
+      "test": {
+        "files": ["test/postgres/document-email-reminders.test.ts"],
+        "namePattern": "SEND-MAIL-1: reminders on the chosen days and a statement by email, each after its own yes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-email-reminders.test.ts",
+          "name": "a statement goes to its own customer as it was issued, until a corrected one replaces it",
+          "expected": "who may send in one company is told they may not"
+        }
+      ]
+    },
+    {
+      "name": "look-only-page-of-any-company",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "claim": "The box that opens the page of a company opens it in the company where the role is held, and in no other.",
+      "original": "          (row) => row.legal_entity_id?.toLowerCase() === asked.companyId,",
+      "replacement": "          (row) => row.legal_entity_id !== null,",
+      "test": {
+        "files": ["test/postgres/look-only-walk.test.ts"],
+        "namePattern": "a role that looks at the books"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/look-only-walk.test.ts",
+          "name": "the statements stand on the page of her company",
+          "expected": "tells of Zanzibar"
+        },
+        {
+          "file": "test/postgres/look-only-walk.test.ts",
+          "name": "every query: her company, and no other",
+          "expected": "tells of Zanzibar"
+        },
+        {
+          "file": "test/postgres/look-only-walk.test.ts",
+          "name": "a link typed by hand to a record of the other",
+          "expected": "legal_entity"
+        }
+      ]
+    },
+    {
+      "name": "look-only-ready-role-act",
+      "file": "packages/customization/src/ready-role.ts",
+      "claim": "The ready role never ticks a right that an act asks, whatever it is called.",
+      "original": "      !acts.has(id) &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/ready-role.test.ts"],
+        "namePattern": "a right to read that an act asks as well is not in it"
+      },
+      "kills": [
+        {
+          "file": "test/unit/ready-role.test.ts",
+          "name": "a right to read that an act asks as well is not in it",
+          "expected": "an act asks this right"
+        }
+      ]
+    },
+    {
+      "name": "look-only-ready-role-by-name",
+      "file": "packages/customization/src/ready-role.ts",
+      "claim": "What is given by its name only, such as what an hour of a person costs, is never in the ready role.",
+      "original": "      !byName.has(id) &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/ready-role.test.ts"],
+        "namePattern": "people a paper names are said apart, and what is given by name only never"
+      },
+      "kills": [
+        {
+          "file": "test/unit/ready-role.test.ts",
+          "name": "people a paper names are said apart, and what is given by name only never",
+          "expected": "what an hour of a person costs was given away"
+        }
+      ]
+    },
+    {
+      "name": "look-only-page-box-carries-a-press",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "claim": "A box that opens the page of a company, or that is there for another press, carries no press, whatever rights the role has by name.",
+      "original": "            ...(tickCompanyId && tick ? { pressTick: tick } : {}),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/look-only-walk.test.ts"],
+        "namePattern": "a role that looks at the books"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/look-only-walk.test.ts",
+          "name": "a role made this morning keeps what it has",
+          "expected": "the box that opens the page brings in a bank statement"
+        }
+      ]
+    },
+    {
+      "name": "look-only-close-opens-more",
+      "file": "db/migrations/0457_look_only.sql",
+      "claim": "In the database the box closes the books and opens nothing else that asks at the same door.",
+      "original": "     AND NOT (permission = 'northstar.ledger:permission.books_close'\n",
+      "replacement": "     AND NOT (true\n",
+      "test": {
+        "files": ["test/postgres/look-only-walk.test.ts"],
+        "namePattern": "a role that looks at the books"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/look-only-walk.test.ts",
+          "name": "she closes the month of her company, and no other",
+          "expected": "the database opens books_reopen to who may only close"
+        }
+      ]
+    },
+    {
+      "name": "look-only-second-role-shared-right",
+      "file": "packages/customization/src/ready-role.ts",
+      "claim": "The role that keeps the books gets no right by which something else than an entry can be pressed.",
+      "original": "      !others.has(id) &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/ready-role.test.ts"],
+        "namePattern": "a right of the journals that another act asks as well is not in it"
+      },
+      "kills": [
+        {
+          "file": "test/unit/ready-role.test.ts",
+          "name": "a right of the journals that another act asks as well is not in it",
+          "expected": "the right to post an entry would make a bill too"
+        }
+      ]
+    }
+  ]
+}

@@ -137,7 +137,7 @@
     {
       "name": "going-out-rule-closed-in-sign-in",
       "claim": "A rule about money, and a hand-over that moves a booked end, wait for their own review in the real sign-in; the database says so too.",
-      "file": "db/migrations/0445_explain_closed.sql",
+      "file": "db/migrations/0458_first_guess.sql",
       "original": "      ('guardMove','$.**.kind ? (@ == \"billsPaid\")'),",
       "replacement": "",
       "test": {

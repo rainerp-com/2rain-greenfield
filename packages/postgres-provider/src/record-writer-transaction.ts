@@ -938,6 +938,41 @@ export function rehearseConfirmedSteps<T>(
 }
 
 /**
+ * BOOKS-START-1: one step of a rehearsal that may be refused without ending it:
+ * what it did is undone alone, and the next one starts as if it had never been.
+ * Only for a step that posts nothing. The checks of a posting compare the writer
+ * of a row with the transaction itself, which a row under a savepoint does not
+ * match; so never in a list that commits.
+ */
+export async function triedInRehearsal<T>(
+  pool: Pool,
+  context: TrustedRequestContext,
+  step: () => Promise<T>,
+): Promise<T> {
+  const writer = held.getStore();
+  if (
+    !writer?.active ||
+    writer.pending ||
+    writer.pool !== pool ||
+    writer.context !== context ||
+    writer.attempt?.mode !== 'rehearsal'
+  )
+    throw new Error('Only a step of a rehearsal can be tried');
+  const { client } = writer;
+  const back = await takenSavepoint(client, 'rehearsed_step');
+  try {
+    const value = await step();
+    await client.query('RELEASE SAVEPOINT rehearsed_step');
+    return value;
+  } catch (error) {
+    // With what the step noted of limits: a set may hold an act that writes records.
+    await back();
+    await client.query('RELEASE SAVEPOINT rehearsed_step');
+    throw error;
+  }
+}
+
+/**
  * RECORD-FOLLOWS-1: a list, or a step that opens a record, may itself be the
  * press whose followers are done with it: it is then a part of that commit.
  */

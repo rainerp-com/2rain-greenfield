@@ -6,12 +6,17 @@
  */
 import type { Pool } from 'pg';
 
-import type { ProvidedSource } from '../../canonical-model/src/engine-sources.js';
 import { fitsRows, type RowRule } from '../../canonical-model/src/row-rule.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
+import type {
+  DraftedRules,
+  RowRuleTrial,
+  RuleLook,
+  RuleTried,
+} from '../../runtime/src/row-rule-trial.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import { RowRefusal } from './row-hosts.js';
@@ -41,39 +46,10 @@ const ROWS_SHOWN = 500;
 /** Each reads a balance as it stood on a day of its own. */
 const BALANCES_READ = 40;
 
-/** The rules of a change nobody agreed to yet, beside those of its design. */
-export interface DraftedRules {
-  readonly changed: readonly RowRule[];
-  readonly all: readonly RowRule[];
-  /** What they read, as the changed design has it. */
-  readonly sources: readonly ProvidedSource[];
-  /** What the design calls the fields, links and choices they fill in. */
-  readonly labels: Readonly<Record<string, string>>;
-}
-export interface RuleTried {
-  readonly label: string;
-  /** What it comes to, a sentence each. */
-  readonly says: readonly string[];
-  readonly rows: readonly {
-    readonly day: string;
-    readonly what: string;
-    readonly amount: string;
-    readonly would: string;
-  }[];
-  /** The rule, where all of what it would have done in this company is told here: only
-   * then may it go by itself there, once that is noted. */
-  readonly whole: RowRule | null;
-}
-/** A rule that was shown whole for a company. */
-export interface RuleLook {
-  readonly company: string;
-  readonly rule: RowRule;
-}
-
 export const rowRuleTrial = (options: {
   readonly pool: Pool;
   readonly rowsOf: SourceRowsOfRecord;
-}) => ({
+}): RowRuleTrial => ({
   /** Notes what was shown, all of it or nothing. Who may not read in one of these
    * companies what the rule makes leaves no note. */
   looked: async (

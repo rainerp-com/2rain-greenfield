@@ -42,8 +42,17 @@ import {
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 
 const NS = 'invented.yard:column.';
-const names = ['bundle', 'day', 'kind', 'place', 'unit', 'back', 'amount'];
-const source: EngineSourceDeclaration = {
+const names = [
+  'bundle',
+  'day',
+  'kind',
+  'place',
+  'unit',
+  'back',
+  'amount',
+  'part',
+];
+const plain: EngineSourceDeclaration = {
   sourceId: 'invented.yard:source.moves',
   label: 'Moves',
   row: 'one move',
@@ -81,6 +90,7 @@ const source: EngineSourceDeclaration = {
       adds: true,
       empty: true,
     },
+    { columnId: `${NS}part`, label: 'Half', value: { kind: 'text' } },
   ],
   parts: [
     {
@@ -95,6 +105,11 @@ const source: EngineSourceDeclaration = {
   takesBack: { columnId: `${NS}back` },
   order: [],
   limits: { rows: 1000 },
+};
+/** The same, where a slip can be two halves of one act. */
+const halves: EngineSourceDeclaration = {
+  ...plain,
+  together: { columnId: `${NS}bundle`, several: `${NS}part` },
 };
 const TODAY = '2027-06-15';
 const NOW = {
@@ -140,6 +155,7 @@ const rowsOf = (d: Dice): SourceRow[] =>
       [`${NS}back`]: d.one(['no', 'no', 'yes']),
       // Mostly whole slips that come to nothing, as entries do.
       [`${NS}amount`]: d.chance(0.05) ? null : d.one(AMOUNTS),
+      [`${NS}part`]: d.one(['1', '1', '2']),
     };
   });
 /** Slips whose rows balance, so that something can be sorted at all. */
@@ -158,10 +174,18 @@ const balanced = (d: Dice): SourceRow[] =>
       [`${NS}unit`]: 't',
       [`${NS}back`]: back,
       [`${NS}amount`]: `${String(amount)}.00`,
+      [`${NS}part`]: '1',
     });
+    // What passes between two halves of one act, and comes to nothing.
+    const between = d.chance(0.5)
+      ? [move('clay', 5), { ...move('clay', -5), [`${NS}part`]: '2' }].map(
+          (row) => ({ ...row, [`${NS}place`]: null }),
+        )
+      : [];
     return [
       ...parts.map((part) => move(d.one(KINDS), part)),
       move('sand', -parts.reduce((a, b) => a + b, 0)),
+      ...between,
     ];
   }).flat();
 const schemaVersion = 'v6' as const;
@@ -251,7 +275,7 @@ const condition = (d: Dice): BoundCondition => {
     second && JSON.stringify(first) !== JSON.stringify(second)
       ? { kind: d.one(['all', 'any']), schemaVersion, terms }
       : first!,
-    sourceValues(source),
+    sourceValues(plain),
   );
 };
 const some = <T>(count: number, one: () => T) =>
@@ -265,6 +289,7 @@ void test('the database and the reader of rows add up the same', async () => {
     try {
       for (let seed = 1; seed <= 300; seed += 1) {
         const d = dice(seed * 7919);
+        const source = seed % 2 ? plain : halves;
         const rows = [...rowsOf(d), ...balanced(d)];
         const lined = d.chance(0.7);
         const lines = 1 + d.below(3);
@@ -408,14 +433,14 @@ void test('a name with a quote in it is a value, never a part of the statement',
     try {
       const odd = `a'); DROP TABLE x; --`;
       const choices = SourceReportChoicesSchema.parse({
-        sourceId: source.sourceId,
+        sourceId: plain.sourceId,
         keep: { where: isOneOf(`${NS}kind`, [odd]) },
         rows: { kind: 'by', columns: [{ columnId: `${NS}kind` }] },
         figures: [{ columnId: ROWS_COLUMN, label: 'Rows', show: 'net' }],
         csv: false,
       });
       const found = await sortSourceStatement(client, {
-        source,
+        source: plain,
         choices,
         now: NOW,
         relation: {

@@ -5073,6 +5073,44 @@
       "versions": []
     }
   },
+  "declareReadySet": {
+    "change": {
+      "kind": "declareReadySet",
+      "show": true,
+      "set": {
+        "setId": "northstar.app:ready_set.custom_open_the_berth_yard",
+        "label": "Open the berth yard",
+        "about": "The first day of a new yard.",
+        "status": "active",
+        "questions": [
+          {
+            "questionId": "day",
+            "label": "First day",
+            "type": "day",
+            "required": true
+          }
+        ],
+        "steps": [
+          {
+            "stepId": "start",
+            "label": "First day",
+            "act": "setBooksStart",
+            "answers": [
+              {
+                "ask": "date",
+                "answer": "day"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "writes": {
+      "ids": ["northstar.app:ready_set.custom_open_the_berth_yard"],
+      "types": {},
+      "versions": []
+    }
+  },
   "declareRowRule": {
     "change": {
       "kind": "declareRowRule",

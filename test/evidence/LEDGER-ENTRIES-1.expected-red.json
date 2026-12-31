@@ -5,7 +5,7 @@
     {
       "name": "entry-outside-the-plan",
       "claim": "In a transaction with a plan, an entry whose rows are not in it is refused. The mutant asks only the marker, so an entry of a series nobody locked is written.",
-      "file": "db/migrations/0326_result_marks.sql",
+      "file": "db/migrations/0450_currency_month_end.sql",
       "original": "  IF NOT planned OR (planned IS NULL",
       "replacement": "  IF (planned IS NULL",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "plan-books-row-left-out",
       "claim": "The books row of the company is held before the first entry. Without it the two transactions of two entries stop each other.",
-      "file": "db/migrations/0272_ledger_entry_plans.sql",
+      "file": "db/migrations/0451_currency_uses.sql",
       "original": "(t, e, company) FOR NO KEY UPDATE;\n",
       "replacement": "(t, e, company);\n",
       "test": {
@@ -44,7 +44,7 @@
     {
       "name": "plan-books-row-shared",
       "claim": "The books row is held alone. Shared, two plans go on together and wait for each other at the counter.",
-      "file": "db/migrations/0272_ledger_entry_plans.sql",
+      "file": "db/migrations/0451_currency_uses.sql",
       "original": "(t, e, company) FOR NO KEY UPDATE;\n",
       "replacement": "(t, e, company) FOR SHARE;\n",
       "test": {
@@ -66,7 +66,7 @@
     {
       "name": "plan-series-key-left-out",
       "claim": "The plan holds the key Issue by hand takes for the number series. The mutant takes another key, so Issue holds the series and waits for the books of the plan.",
-      "file": "db/migrations/0272_ledger_entry_plans.sql",
+      "file": "db/migrations/0451_currency_uses.sql",
       "original": "'northstar.openitem:number:' || t",
       "replacement": "'northstar.openitem:numbers:' || t",
       "test": {
@@ -83,7 +83,7 @@
     {
       "name": "plan-second-company",
       "claim": "One plan, one company: a second is refused by name and not locked out of order.",
-      "file": "db/migrations/0272_ledger_entry_plans.sql",
+      "file": "db/migrations/0451_currency_uses.sql",
       "original": "  IF stored.company_id <> company THEN",
       "replacement": "  IF false AND stored.company_id <> company THEN",
       "test": {
@@ -100,7 +100,7 @@
     {
       "name": "plan-after-a-hidden-entry",
       "claim": "A plan after an entry is refused also when the marker setting was cleared: the counter’s own row tells.",
-      "file": "db/migrations/0272_ledger_entry_plans.sql",
+      "file": "db/migrations/0451_currency_uses.sql",
       "original": "n.xmin = pg_current_xact_id()::xid",
       "replacement": "n.xmin = '0'::xid",
       "test": {
@@ -117,7 +117,7 @@
     {
       "name": "planned-credit-side",
       "claim": "A credit note and a receipt carry the reason of Issue and lock more rows than the plan names: only the debit of the receivable is an invoice.",
-      "file": "db/migrations/0428_bank_match_papers.sql",
+      "file": "db/migrations/0465_online_payments.sql",
       "original": "= 'northstar.ledger:role.receivable' AND l->>'side' = 'D')",
       "replacement": "= 'northstar.ledger:role.receivable' AND l->>'side' IN ('D','C'))",
       "test": {
@@ -134,7 +134,7 @@
     {
       "name": "planned-supplier-bill",
       "claim": "A supplier’s bill locks clearing rows the plan does not name.",
-      "file": "db/migrations/0428_bank_match_papers.sql",
+      "file": "db/migrations/0465_online_payments.sql",
       "original": "NOT EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' = 'northstar.ledger:role.payable')",
       "replacement": "NOT EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' = 'northstar.ledger:role.nobody')",
       "test": {
@@ -151,7 +151,7 @@
     {
       "name": "planned-series",
       "claim": "The series of the invoice’s own number is one the plan locked.",
-      "file": "db/migrations/0428_bank_match_papers.sql",
+      "file": "db/migrations/0465_online_payments.sql",
       "original": " AND n.sequence_id = ANY (s.sequences))",
       "replacement": ")",
       "test": {
@@ -168,7 +168,7 @@
     {
       "name": "planned-origin-key",
       "claim": "An invoice that bills what was taken holds the key of its order line, which no plan has.",
-      "file": "db/migrations/0428_bank_match_papers.sql",
+      "file": "db/migrations/0465_online_payments.sql",
       "original": "AND o.origin_line_id IS NOT NULL AND o.released_at IS NULL)",
       "replacement": "AND o.origin_line_id IS NULL AND o.released_at IS NULL)",
       "test": {
@@ -185,7 +185,7 @@
     {
       "name": "second-entry-balance",
       "claim": "Each entry balances on its own, the second one too.",
-      "file": "db/migrations/0071_ledger_journal_core.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "RAISE EXCEPTION 'ledger.unbalanced",
       "replacement": "RAISE NOTICE 'ledger.unbalanced",
       "test": {
@@ -202,7 +202,7 @@
     {
       "name": "plan-item-row-left-out",
       "claim": "The item rows are held before the books. Without them freight has the item and wants the books, and the list the other way round.",
-      "file": "db/migrations/0272_ledger_entry_plans.sql",
+      "file": "db/migrations/0451_currency_uses.sql",
       "original": "ORDER BY record_id FOR NO KEY UPDATE) i'",
       "replacement": "ORDER BY record_id) i'",
       "test": {
@@ -239,7 +239,7 @@
     {
       "name": "plan-item-row-shared",
       "claim": "Item rows are held as the stock engine takes them. Shared, two holders each keep a share and wait for the other.",
-      "file": "db/migrations/0272_ledger_entry_plans.sql",
+      "file": "db/migrations/0451_currency_uses.sql",
       "original": "ORDER BY record_id FOR NO KEY UPDATE) i'",
       "replacement": "ORDER BY record_id FOR KEY SHARE) i'",
       "test": {
@@ -271,7 +271,7 @@
     {
       "name": "plan-period-row-left-out",
       "claim": "The stock period row of the company is held before the books, as a slip by hand holds it.",
-      "file": "db/migrations/0272_ledger_entry_plans.sql",
+      "file": "db/migrations/0451_currency_uses.sql",
       "original": "' AND archived_at IS NULL FOR NO KEY UPDATE) p'",
       "replacement": "' AND archived_at IS NULL) p'",
       "test": {
@@ -303,7 +303,7 @@
     {
       "name": "planned-slip-item",
       "claim": "A slip is in the plan only when each item it took is.",
-      "file": "db/migrations/0428_bank_match_papers.sql",
+      "file": "db/migrations/0465_online_payments.sql",
       "original": "(m.effect <> 'issue' OR m.item_id <> ALL (s.items))",
       "replacement": "(m.effect <> 'issue')",
       "test": {
@@ -369,7 +369,7 @@
     {
       "name": "plan-series-key-beside-issue",
       "claim": "Issue by hand holds the number series and then wants the books. The mutant’s plan takes another key, holds the books and then wants the series.",
-      "file": "db/migrations/0272_ledger_entry_plans.sql",
+      "file": "db/migrations/0451_currency_uses.sql",
       "original": "'northstar.openitem:number:' || t",
       "replacement": "'northstar.openitem:numbers:' || t",
       "test": {
@@ -396,7 +396,7 @@
     {
       "name": "plan-period-row-shared",
       "claim": "The stock period row is held alone, as the stock engine takes it: shared, two plans go on together and wait for each other there.",
-      "file": "db/migrations/0272_ledger_entry_plans.sql",
+      "file": "db/migrations/0451_currency_uses.sql",
       "original": "' AND archived_at IS NULL FOR NO KEY UPDATE) p'",
       "replacement": "' AND archived_at IS NULL FOR SHARE) p'",
       "test": {

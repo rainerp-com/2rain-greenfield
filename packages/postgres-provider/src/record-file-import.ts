@@ -129,6 +129,7 @@ import {
   type StepEngines,
   type StepPart,
 } from './step-engines.js';
+import { placeOfTotal, sideColumn, sideFields } from './two-sided-amount.js';
 import {
   cleanWords,
   comparedAs,
@@ -198,6 +199,8 @@ export interface Target {
     readonly create: unknown;
     readonly fieldIds: readonly string[];
   };
+  /** What the engine of the step gives each record: its day, its text. */
+  readonly start?: Readonly<Record<string, string>>;
 }
 export type Linked = Readonly<Record<string, string>>;
 /** A row that a step follows, before it is tried. */
@@ -284,6 +287,7 @@ export function recordFileImport(
       ),
     );
     if (!part) return null;
+    if (part.step?.act) return acting(view, input, part);
     const creates = parsePinnedOperationCatalog(
       view.projections.operation.payload,
     ).flatMap((o) =>
@@ -304,8 +308,27 @@ export function recordFileImport(
         input.entityId
     )
       return null;
-    const shown = new Map(input.fields.map((field) => [field.fieldId, field]));
-    const written = new Set(part.step?.writes);
+    const money = new Map(
+      part.step?.amounts?.map((one) => [one.fieldId, one.currencyFieldId]),
+    );
+    const sided = new Set(part.sides && [part.sides.amount, part.sides.side]);
+    const shown = new Map(
+      input.fields.map((field) => [
+        field.fieldId,
+        {
+          ...field,
+          ...(money.has(field.fieldId) && {
+            currency: null,
+            currencyFieldId: money.get(field.fieldId)!,
+          }),
+        },
+      ]),
+    );
+    const written = new Set([
+      ...(part.step?.writes ?? []),
+      // What every record has is no column of the list.
+      ...(part.fixed ?? []).map(({ column }) => column),
+    ]);
     const lineCreate = part.lines && createOf(view, part.lines.entityId);
     const lineContract = lineCreate?.inputContract;
     if (part.lines && !lineContract) return null;
@@ -383,7 +406,9 @@ export function recordFileImport(
       fieldId: ask.column,
       label: ask.label,
       kind: ask.kind,
-      required: true,
+      required: ask.optional !== true,
+      ...(ask.options && { options: ask.options }),
+      ...(ask.ofLine && part.lines && { line: part.lines.entityId }),
       ...(ask.currencyFieldId && {
         currency: null,
         currencyFieldId: ask.currencyFieldId,
@@ -392,7 +417,11 @@ export function recordFileImport(
     }));
     const needed = new Set(part.step?.needs);
     const all = [...asked, ...links, ...fields].map((field) =>
-      needed.has(field.fieldId) ? { ...field, required: true } : field,
+      sided.has(field.fieldId)
+        ? { ...field, required: false }
+        : needed.has(field.fieldId)
+          ? { ...field, required: true }
+          : field,
     );
     const currencies = all.filter(({ fieldId }) =>
       all.some((field) => field.currencyFieldId === fieldId),
@@ -410,15 +439,105 @@ export function recordFileImport(
           }
         : {};
     if (!part.columns)
-      return { create, contract, part, fields: all, currencies, ...lines };
+      return withSides({
+        create,
+        contract,
+        part,
+        fields: all,
+        currencies,
+        ...lines,
+      });
     // The company's own columns, in its order and under its names.
     const chosen = part.columns.flatMap(({ column, label, month }) => {
       const field = all.find((one) => one.fieldId === column);
       return field ? [{ ...field, label, ...(month && { month }) }] : [];
     });
     return chosen.length === part.columns.length
-      ? { create, contract, part, fields: chosen, currencies, ...lines }
+      ? withSides({
+          create,
+          contract,
+          part,
+          fields: chosen,
+          currencies,
+          ...lines,
+        })
       : null;
+  }
+
+  /** BOOKS-IN-1: rows that make no record: each is an act on the company. What the
+   * step asks is all a row says, and its own operation is all it takes. */
+  function acting(
+    view: RequestRuntimeView,
+    input: Omit<FileImportTarget, 'company'>,
+    part: ServedFileImport,
+  ) {
+    const { step } = part;
+    const act = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).find(
+      (one) =>
+        one.operationId === step?.operationId && one.lifecycle === 'active',
+    );
+    if (
+      !step ||
+      !act ||
+      registeredQueryFromPinnedView(view, input.listQueryId)?.sourceEntityId !==
+        input.entityId
+    )
+      return null;
+    const chosen = part.columns ?? step.asks.map(({ column }) => ({ column }));
+    return {
+      create: act,
+      contract: { systemInput: true, assignedFields: undefined },
+      part,
+      currencies: [],
+      fields: chosen.flatMap(({ column, ...own }) => {
+        const ask = step.asks.find((one) => one.column === column);
+        return ask
+          ? [
+              {
+                fieldId: ask.column,
+                label: 'label' in own ? own.label : ask.label,
+                kind: ask.kind,
+                required: ask.optional !== true,
+                ...(ask.options && { options: ask.options }),
+                scalar: null,
+              },
+            ]
+          : [];
+      }),
+    };
+  }
+
+  /** BOOKS-IN-1: beside an amount and its choice, a column for each choice and
+   * one for both; a total is then asked for each of the two. */
+  function withSides<
+    F extends ImportField,
+    T extends {
+      readonly part: ServedFileImport;
+      readonly fields: readonly F[];
+    },
+  >(found: T): T {
+    const { part, fields } = found;
+    const { sides } = part;
+    if (!sides) return found;
+    return {
+      ...found,
+      part: {
+        ...part,
+        ...(part.totals && {
+          totals: part.totals.flatMap((total) =>
+            total.column === sides.amount
+              ? ([0, 1] as const).map((which) => ({
+                  ...total,
+                  column: sideColumn(sides, which),
+                }))
+              : [total],
+          ),
+        }),
+      },
+      fields: [...fields, ...sideFields(fields, sides)],
+    };
   }
 
   async function target(
@@ -428,7 +547,8 @@ export function recordFileImport(
     assertRequestRuntimeView(view);
     const found = uuid.test(input.company) ? creating(view, input) : null;
     if (!found) throw new FileImportUnavailable();
-    const { create, contract, fields, part, currencies, lines } = found;
+    const { create, contract, fields, part, currencies } = found;
+    const lines = 'lines' in found ? found.lines : undefined;
     const owned = Boolean(contract.systemInput);
     const owner = owned ? input.company : null;
     const role =
@@ -463,6 +583,20 @@ export function recordFileImport(
       throw error;
     }
     const context = trustedContextForRequestRuntimeView(view);
+    const first =
+      part.step?.dated === undefined
+        ? undefined
+        : await options.engines.of(part.step.kind)?.read(
+            view,
+            {
+              entityId: input.entityId,
+              company: input.company,
+              recordId: null,
+              rowId: null,
+            },
+            { operation: part.step.operationId },
+            { filled: false, search: {} },
+          );
     const { labels, companyName } = await withTrustedRequestRead(
       pool,
       context,
@@ -494,6 +628,7 @@ export function recordFileImport(
       coded: codedLinks(view, fields),
       ...(await editing(view, input, part, owner)),
       ...(lines && { lines }),
+      ...(first?.kind === 'ask' && { start: first.starts }),
       operationId: create.operationId,
       readBackQueryId: create.readBackQueryId,
       provisional: scalarCreateProvisional(contract.assignedFields),
@@ -1643,6 +1778,8 @@ export function recordFileImport(
           (f) =>
             f.required &&
             !matched.has(f.fieldId) &&
+            // The person is asked for it beside the amounts.
+            !t.currencies.some(({ fieldId }) => fieldId === f.fieldId) &&
             // Lines without a number get the next one.
             f.fieldId !==
               `${f.line?.replace(':entity.', ':field.') ?? ''}_line_number`,
@@ -1668,8 +1805,10 @@ export function recordFileImport(
       : { ...companyOf(t), stage: 'file', problem: job.problem };
   }
   const asksJob = (t: Target, { bytes, name }: FileImportFile): boolean =>
+    t.part.step?.act === true ||
     t.part.lines !== undefined ||
     t.part.links !== undefined ||
+    (t.part.sides !== undefined && !t.part.step) ||
     bytes.length > FILE_IMPORT_LIMITS.bytes ||
     ['xlsx', 'ole'].includes(
       detectSpreadsheet(Buffer.from(bytes), undefined, name) ?? '',
@@ -1683,9 +1822,9 @@ export function recordFileImport(
     const t = await target(view, input);
     if (file.job !== undefined && !files) throw new FileImportUnavailable();
     // A workbook, and rows that are lines, are read as a job from the start.
-    if (files && file.job === undefined && !t.part.step && asksJob(t, file))
+    if (files && file.job === undefined && asksJob(t, file))
       return { t, state: await asJob(view, t, file) };
-    if (t.part.lines)
+    if (t.part.lines || t.part.step?.act)
       return {
         t,
         state: {
@@ -1699,7 +1838,6 @@ export function recordFileImport(
     } catch (error) {
       if (
         files &&
-        !t.part.step &&
         error instanceof RecordImportInputError &&
         ['import.tooManyRecords', 'import.fileTooLarge'].includes(error.code)
       )
@@ -2397,6 +2535,7 @@ export function recordFileImport(
       );
     },
     givenBackText: (headers, lines) => givenBackText(headers, lines),
+    currencyStored,
   };
   const files = options.jobs
     ? fileImportJobs({
@@ -2406,6 +2545,7 @@ export function recordFileImport(
         mediation,
         jobs: options.jobs.bulk,
         withLines: options.jobs.withLines,
+        engines: options.engines,
         storage: options.storage,
         target,
         rows: rowsOfFile,
@@ -2448,7 +2588,7 @@ export function recordFileImport(
         ...companyOf(t),
         start: {
           ...startOf(t),
-          ...(files && !step && { many: true as const }),
+          ...(files && { many: true as const }),
           ...standingOf(reading),
           ...(reading?.kind === 'nothing' && { closed: reading.says }),
           ...(reading?.kind === 'ask' && {
@@ -2844,6 +2984,8 @@ export interface RowsOfFile {
     values: Readonly<Record<string, unknown>>,
   ): Readonly<Record<string, string>>;
   givenBackText(headers: readonly string[], lines: readonly string[]): string;
+  /** The code of a currency, where a record holds it as a choice. */
+  currencyStored(t: Target, fieldId: string, value: string): string;
 }
 
 class ConfirmedCheckChanged extends Error {}
@@ -2881,6 +3023,10 @@ export interface Replacing {
 const CHANGED_MEANWHILE =
   'Somebody changed the record meanwhile. Check the rows again.';
 
+const waysOf = (sides: ServedFileImport['sides']): readonly string[] =>
+  sides
+    ? ([0, 1, 'signed'] as const).map((which) => sideColumn(sides, which))
+    : [];
 function startOf(t: Target): FileImportStart {
   const { part, fields } = t;
   const label = (column: string) =>
@@ -2894,8 +3040,18 @@ function startOf(t: Target): FileImportStart {
       ...(f.formLabel ? [f.formLabel] : []),
     ]),
     money: fields
-      .filter(asksCurrency)
-      .map((f) => ({ column: f.fieldId, label: f.label })),
+      .filter(
+        (f) =>
+          asksCurrency(f) &&
+          !waysOf(part.sides).includes(f.fieldId) &&
+          // A column of the page says it of each row, if the list has it.
+          !part.columns?.some(({ column }) => column === f.currencyFieldId),
+      )
+      .map((f) => ({
+        column: f.fieldId,
+        label: f.label,
+        ...(f.fieldId === part.sides?.amount && { also: waysOf(part.sides) }),
+      })),
     totals: (part.totals ?? []).map(({ column, must }) => ({
       column,
       label: label(column),
@@ -2911,7 +3067,7 @@ function startOf(t: Target): FileImportStart {
 }
 
 const rowsAtOnce = (part: ServedFileImport): number =>
-  part.step
+  part.step && !part.lines
     ? FILE_IMPORT_LIMITS.stepRecords
     : part.same
       ? FILE_IMPORT_LIMITS.keyedRecords
@@ -3080,14 +3236,15 @@ function sameValue(field: ImportField, now: unknown, cell: string): boolean {
 }
 
 /** The currency a person said of the amounts goes onto each record, where no
- * column of the list names it. */
+ * column of the list names it; and what the company says every record has. */
 function saidCurrencies(
   t: Target,
   choices: readonly (ImportField | null)[],
   file: FileImportFile,
 ): Readonly<Record<string, string>> {
-  return Object.fromEntries(
-    t.currencies.flatMap((currency) => {
+  return Object.fromEntries([
+    ...(t.part.fixed ?? []).map(({ column, value }) => [column, value]),
+    ...t.currencies.flatMap((currency) => {
       if (choices.some((one) => one?.fieldId === currency.fieldId)) return [];
       const at = choices.findIndex(
         (one) => one?.currencyFieldId === currency.fieldId,
@@ -3099,7 +3256,7 @@ function saidCurrencies(
       );
       return [[currency.fieldId, option?.optionId ?? code]];
     }),
-  );
+  ]);
 }
 
 /** What a person typed as the total of their list, against every row of it:
@@ -3232,8 +3389,23 @@ function saidProblem(
     `“${t.fields.find((f) => f.fieldId === column)?.label ?? column}”`;
   const chosen = new Set(choices.map((field) => field?.fieldId));
   const without = (t.part.same?.columns ?? []).filter(
-    (column) => !chosen.has(column),
+    (column) =>
+      !chosen.has(column) &&
+      // The currency that is said for all rows is no column.
+      !(
+        t.part.step?.known === 'byEngine' &&
+        choices.some((field) => field?.currencyFieldId === column)
+      ),
   );
+  const { sides } = t.part;
+  if (
+    sides &&
+    !(chosen.has(sides.amount) && chosen.has(sides.side)) &&
+    !([0, 1, 'signed'] as const).some((which) =>
+      chosen.has(sideColumn(sides, which)),
+    )
+  )
+    return `Say where the amounts stand: ${([0, 1] as const).map((which) => label(sideColumn(sides, which))).join(' and ')}, or one column for both.`;
   if (without.length)
     return `Match a column to ${without.map(label).join(' and ')}: by ${without.length === 1 ? 'it' : 'them'} a row is known again.`;
   const untold = (t.part.totals ?? []).filter(
@@ -3243,7 +3415,13 @@ function saidProblem(
     return `Type the total of ${untold.map(({ column }) => label(column)).join(' and ')} as your list has it. Nothing is saved unless the rows add up to it.`;
   // A total that was typed is compared, or nothing goes on.
   const uncounted = (t.part.totals ?? []).filter(
-    ({ column }) => (file.typed?.[column] ?? '').trim() && !chosen.has(column),
+    ({ column }) =>
+      (file.typed?.[column] ?? '').trim() &&
+      placeOfTotal(
+        choices.map((field) => field?.fieldId),
+        t.part.sides,
+        column,
+      ) < 0,
   );
   if (uncounted.length)
     return `You typed the total of ${uncounted.map(({ column }) => label(column)).join(' and ')}, and no column goes to ${uncounted.length === 1 ? 'it' : 'them'}, so the rows cannot be compared with it. Match the column${uncounted.some(({ must }) => must) ? '' : ', or leave the total empty'}. Nothing is saved.`;

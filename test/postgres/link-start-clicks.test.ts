@@ -236,6 +236,16 @@ test(
               assert.match(words, /Nothing was saved yet\./u);
               assert.match(words, /Suggested from “Salesperson of Customer”/u);
               assert.equal(await pick(JOBS, 'lead').inputValue(), ida);
+              // The line is tied to its box: a screen reader says both.
+              assert.match(
+                await pick(JOBS, 'lead').evaluate((one) =>
+                  (one.getAttribute('aria-describedby') ?? '')
+                    .split(' ')
+                    .map((id) => document.getElementById(id)?.textContent ?? '')
+                    .join(' '),
+                ),
+                /Suggested from “Salesperson of Customer”/u,
+              );
               assert.equal(
                 (await world.list(`${N}query.${JOBS}_list`)).length,
                 0,

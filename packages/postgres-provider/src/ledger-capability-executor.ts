@@ -2,6 +2,11 @@ import {
   buttonNamed,
   whereButton,
 } from '../../canonical-model/src/button-words.js';
+import {
+  currencySentence,
+  worthWords,
+  type CurrencyWorth,
+} from '../../canonical-model/src/currency-words.js';
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import { storageOf } from './charge-so-far.js';
 import { noBillYetPostProblem } from './no-bill-yet-post.js';
@@ -30,6 +35,10 @@ import {
   FIXED_ASSET_ARGUMENTS,
   FIXED_ASSET_CAPABILITY_IDS,
 } from '../../canonical-model/src/fixed-asset-capabilities.js';
+import {
+  CURRENCY_ARGUMENTS,
+  CURRENCY_CAPABILITY_IDS,
+} from '../../canonical-model/src/currency-capabilities.js';
 import {
   STOCK_COST_ACTS,
   STOCK_COST_ARGUMENTS,
@@ -79,6 +88,8 @@ import {
   reviewedReversal,
   TURNED_BACK_ON,
 } from './journal-reversals.js';
+import { ledgerOwnerType } from './ledger-owner-type.js';
+import { APPLY_TAX_RETURN, TAX_RETURN } from './tax-return-apply.js';
 import { authorisedStockBooksSource } from './published-stock-books-choices.js';
 import {
   parseConfirmedAccount,
@@ -258,6 +269,16 @@ export const LEDGER_ASSETS_DISPOSE_GRANT = Object.freeze({
   resourceId: 'northstar.ledger:capability.fixed_assets',
 } as const satisfies CurrentPolicyPermissionBinding);
 
+/**
+ * CURRENCY-1: typing an exchange rate. Its own permission, given to nobody
+ * until a company names it on a role; no other ledger grant implies it.
+ */
+export const LEDGER_CURRENCY_RATES_GRANT = Object.freeze({
+  action: 'type',
+  permissionId: 'northstar.ledger:permission.currency_rates_write',
+  resourceId: 'northstar.ledger:capability.currency',
+} as const satisfies CurrentPolicyPermissionBinding);
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const object = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -322,7 +343,15 @@ const BANK_ACTIONS: readonly LedgerAction[] = Object.freeze([
   bankAction(
     'deposit',
     'platform.bank_apply_deposit',
-    ['depositId', 'date', 'bankAccountId', 'receipts', 'expectedTotal'],
+    [
+      'depositId',
+      'date',
+      'bankAccountId',
+      'receipts',
+      'expectedTotal',
+      // PAY-ONLINE-1: a payout of a payment service, whose parts the database reads.
+      'payout',
+    ],
     LEDGER_BANK_DEPOSIT_GRANT,
   ),
   bankAction(
@@ -571,6 +600,53 @@ async function postFixedAssetRun(
   if (unexpected !== null) throw new Error(message, { cause: unexpected });
   refused(message);
 }
+
+/** CURRENCY-1: other currencies set up, and one rate typed. */
+const CURRENCY_ACTIONS: readonly LedgerAction[] = Object.freeze([
+  Object.freeze({
+    capabilityId: CURRENCY_CAPABILITY_IDS.setup,
+    apply: 'platform.currency_apply_setup',
+    argumentKeys: CURRENCY_ARGUMENTS.setup,
+    engineGrants: Object.freeze([LEDGER_BOOKS_CONFIGURE_GRANT]),
+    target: 'company' as const,
+  }),
+  Object.freeze({
+    capabilityId: CURRENCY_CAPABILITY_IDS.rate,
+    apply: 'platform.currency_apply_rate',
+    argumentKeys: CURRENCY_ARGUMENTS.rate,
+    engineGrants: Object.freeze([LEDGER_CURRENCY_RATES_GRANT]),
+    explicitRoleOnly: true,
+    target: 'company' as const,
+  }),
+  Object.freeze({
+    capabilityId: CURRENCY_CAPABILITY_IDS.account,
+    apply: 'platform.currency_apply_account',
+    argumentKeys: CURRENCY_ARGUMENTS.account,
+    engineGrants: Object.freeze([LEDGER_BOOKS_CONFIGURE_GRANT]),
+    target: 'company' as const,
+  }),
+  Object.freeze({
+    capabilityId: CURRENCY_CAPABILITY_IDS.exchange,
+    apply: 'platform.currency_apply_exchange',
+    argumentKeys: CURRENCY_ARGUMENTS.exchange,
+    engineGrants: Object.freeze([LEDGER_JOURNAL_POST_GRANT]),
+    target: 'company' as const,
+  }),
+  Object.freeze({
+    capabilityId: CURRENCY_CAPABILITY_IDS.exchange_void,
+    apply: 'platform.currency_apply_exchange_void',
+    argumentKeys: CURRENCY_ARGUMENTS.exchange_void,
+    engineGrants: Object.freeze([LEDGER_JOURNAL_POST_GRANT]),
+    target: 'company' as const,
+  }),
+  Object.freeze({
+    capabilityId: CURRENCY_CAPABILITY_IDS.month_end,
+    apply: 'platform.currency_apply_month_end',
+    argumentKeys: CURRENCY_ARGUMENTS.month_end,
+    engineGrants: Object.freeze([LEDGER_JOURNAL_POST_GRANT]),
+    target: 'company' as const,
+  }),
+]);
 
 const BOOKS_START: LedgerAction = Object.freeze({
   capabilityId: LEDGER_BOOKS_START_CAPABILITY,
@@ -830,6 +906,9 @@ export function manualJournalSummary(
   plan: {
     readonly date: string;
     readonly reverseOn?: string | null;
+    /** CURRENCY-1: only of a journal in another currency than the books. */
+    readonly currency?: string;
+    readonly worth?: CurrencyWorth;
   },
   byItself = false,
 ): string {
@@ -840,7 +919,8 @@ export function manualJournalSummary(
       ? (byItself
           ? ', reversing automatically on '
           : ', to be reversed by hand on ') + plan.reverseOn
-      : '')
+      : '') +
+    (plan.worth ? `. ${worthWords(plan.currency!, plan.worth)}` : '')
   );
 }
 
@@ -951,6 +1031,28 @@ function confirmsReversal(definition: object, args: unknown): boolean {
 /** BOOKS-GAPS-1: the same on a day the person named, for any journal. */
 const turnsBack = (action: LedgerAction, args: unknown): boolean =>
   action === DOCUMENT_POST && object(args) && TURNED_BACK_ON in args;
+/** TAX-BOXES-1: a tax return filed, or taken back, by the same Post: its right,
+ * its confirmation and its receipt. The record it is about is the company. */
+const filesReturn = (action: LedgerAction, args: unknown): boolean =>
+  action === DOCUMENT_POST && object(args) && TAX_RETURN in args;
+
+interface ManualPlan {
+  readonly revision: number;
+  readonly date: string;
+  readonly currency: string;
+  readonly rows: string[][];
+  readonly postingDigest: string;
+  readonly reverseOn?: string;
+  readonly worth?: CurrencyWorth;
+}
+/** BOOKS-IN-1: balances that are brought in as a journal of the kind Opening, or
+ * taken back; its own function posts it, and no other does. */
+const OPENING_DIGESTS = ['openingDigest', 'openingBackDigest'] as const;
+const opensBooks = (action: LedgerAction, args: unknown): string | undefined =>
+  action === DOCUMENT_POST && object(args)
+    ? OPENING_DIGESTS.find((name) => name in args)
+    : undefined;
+const APPLY_OPENING = 'platform.ledger_apply_opening';
 
 class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
   readonly capabilityId: string;
@@ -975,31 +1077,8 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
       !UUID.test(request.company)
     )
       return refused();
-    if (request.turnBackOn !== undefined) return this.#turnBackReview(request);
     let notReady: unknown;
-    // Inside the one transaction of a list it reads what the list just made.
-    const plan = await withRecordWrite(
-      this.service.pool,
-      request.context,
-      async (client) =>
-        (
-          await client.query<{
-            plan: {
-              revision: number;
-              date: string;
-              currency: string;
-              rows: string[][];
-              postingDigest: string;
-              reverseOn?: string;
-            };
-          }>('SELECT platform.ledger_manual_review($1,$2,$3,$4) AS plan', [
-            request.view.release.releaseId,
-            request.definition.operationId,
-            request.company,
-            request.recordId,
-          ])
-        ).rows[0]!.plan,
-    ).catch((error: unknown) => {
+    const plan = await this.#manualPlan(request).catch((error: unknown) => {
       if ((error as Error).message !== 'ledger.notReady') throw error;
       notReady = error;
       return null;
@@ -1030,10 +1109,11 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         expectedRevision: plan.revision,
         arguments: { postingDigest: plan.postingDigest },
       },
+      ...(plan.worth && { worth: worthWords(plan.currency, plan.worth) }),
       summary: manualJournalSummary(
         plan,
         plan.reverseOn !== undefined &&
-          (await withTrustedRequestTransaction(
+          (await withRecordWrite(
             this.service.pool,
             request.context,
             reversesByItself,
@@ -1049,54 +1129,62 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
     };
   }
 
-  /** BANK-RULES-1: the exact opposite of a posted journal on a day, for the yes
-   * of the act that turns it back (`journal-turn-back.ts`). */
-  async #turnBackReview(request: IssueReviewRequest): Promise<OperationReview> {
-    const day = request.turnBackOn!;
-    const { rows } = await withRecordWrite(
+  /**
+   * CURRENCY-1: a journal whose lines carry no marks has no review of its own.
+   * One in another currency says its rate and what it is worth at home, and the
+   * yes binds them; null for every other journal, whose page stays as it was.
+   * What stands in the way of the post is said by the post itself.
+   */
+  async reviewWorth(
+    request: Omit<IssueReviewRequest, 'readBackDefinition'>,
+  ): Promise<OperationReview | null> {
+    if (
+      this.action !== DOCUMENT_POST ||
+      declaresJournalCostObject(request.definition) ||
+      !UUID.test(request.recordId) ||
+      !UUID.test(request.company)
+    )
+      return null;
+    const plan = await this.#manualPlan(request).catch((error: unknown) => {
+      if (error instanceof Error && currencySentence(error.message))
+        throw error;
+      return null;
+    });
+    return plan?.worth
+      ? {
+          input: {
+            recordId: request.recordId,
+            expectedRevision: plan.revision,
+            arguments: { postingDigest: plan.postingDigest },
+          },
+          summary: manualJournalSummary(plan),
+          worth: worthWords(plan.currency, plan.worth),
+          columns: [],
+          rows: [],
+        }
+      : null;
+  }
+
+  async #manualPlan(
+    request: Omit<IssueReviewRequest, 'readBackDefinition'>,
+  ): Promise<ManualPlan> {
+    // BOOKS-IN-1: beside the record it is about, where one is being made.
+    return withRecordWrite(
       this.service.pool,
       request.context,
-      (client) =>
-        client.query<{
-          told: {
-            readonly state: string;
-            readonly revision: number;
-            readonly currency: string;
-            readonly digest: string | null;
-            readonly rows: readonly (readonly string[])[];
-          } | null;
-        }>(
-          'SELECT platform.ledger_turn_back_review($1,$2,$3,$4,$5::date) AS told',
-          [
-            request.view.release.releaseId,
-            request.definition.operationId,
-            request.company,
-            request.recordId,
-            day,
-          ],
-        ),
+      async (client) =>
+        (
+          await client.query<{ plan: ManualPlan }>(
+            'SELECT platform.ledger_manual_review($1,$2,$3,$4) AS plan',
+            [
+              request.view.release.releaseId,
+              request.definition.operationId,
+              request.company,
+              request.recordId,
+            ],
+          )
+        ).rows[0]!.plan,
     );
-    const told = rows[0]?.told;
-    if (told?.state !== 'open' || !told.digest)
-      return refused('ledger.previewChanged');
-    return {
-      input: {
-        recordId: request.recordId,
-        expectedRevision: told.revision,
-        arguments: {
-          [REVERSAL_DIGEST]: told.digest,
-          [TURNED_BACK_ON]: day,
-        },
-      },
-      summary: `Turned back on ${day}`,
-      columns: [
-        'Account',
-        `Debit ${told.currency}`,
-        `Credit ${told.currency}`,
-        ...dimensionColumns(request.definition, resultKinds(request.view)),
-      ],
-      rows: told.rows.map((row) => [...row]),
-    };
   }
 
   /**
@@ -1291,15 +1379,21 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
   async prepareAuthorization(request: Preparation): Promise<Authorization> {
     const input = request.input;
     const args = object(input) ? input.arguments : undefined;
-    const argumentKeys = turnsBack(this.action, args)
-      ? [REVERSAL_DIGEST, TURNED_BACK_ON]
-      : declaresJournalCostObject(request.definition)
-        ? [
-            confirmsReversal(request.definition, args)
-              ? REVERSAL_DIGEST
-              : 'postingDigest',
-          ]
-        : this.action.argumentKeys;
+    const files = filesReturn(this.action, args);
+    const opening = opensBooks(this.action, args);
+    const argumentKeys = files
+      ? [TAX_RETURN]
+      : opening
+        ? [opening, ...(opening === 'openingDigest' ? ['stood', 'held'] : [])]
+        : turnsBack(this.action, args)
+          ? [REVERSAL_DIGEST, TURNED_BACK_ON]
+          : declaresJournalCostObject(request.definition)
+            ? [
+                confirmsReversal(request.definition, args)
+                  ? REVERSAL_DIGEST
+                  : 'postingDigest',
+              ]
+            : this.action.argumentKeys;
     if (
       request.definition.effect.capability.targetId !== this.capabilityId ||
       request.readBackDefinition.queryType !== 'get' ||
@@ -1314,7 +1408,13 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
       input.expectedRevision < 1 ||
       (argumentKeys.length === 0
         ? args !== undefined &&
-          !(object(args) && Object.keys(args).length === 0)
+          !(
+            object(args) &&
+            Object.keys(args).every(
+              // CURRENCY-1: the yes to a journal in another currency.
+              (key) => this.action === DOCUMENT_POST && key === 'postingDigest',
+            )
+          )
         : !object(args) ||
           Object.keys(args).some((key) => !argumentKeys.includes(key)))
     )
@@ -1326,7 +1426,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
     // binding (missing, archived and foreign drafts are one refusal); the
     // apply re-derives it under the header lock.
     const company =
-      this.action.target === 'company'
+      this.action.target === 'company' || files
         ? record
         : await this.#documentCompany(request, record);
     const scope = request.readBackDefinition.legalEntityScope;
@@ -1497,11 +1597,16 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         arguments: page.arguments as unknown as typeof ledgerInput,
       };
     }
-    const apply = turnsBack(this.action, request.input.arguments)
-      ? APPLY_TURN_BACK
-      : confirmsReversal(request.definition, request.input.arguments)
-        ? APPLY_REVERSAL
-        : this.action.apply;
+    const files = filesReturn(this.action, request.input.arguments);
+    const apply = files
+      ? APPLY_TAX_RETURN
+      : opensBooks(this.action, request.input.arguments)
+        ? APPLY_OPENING
+        : turnsBack(this.action, request.input.arguments)
+          ? APPLY_TURN_BACK
+          : confirmsReversal(request.definition, request.input.arguments)
+            ? APPLY_REVERSAL
+            : this.action.apply;
     // BOOKS-GAPS-1: as one of several steps it holds for that transaction alone.
     const attempt = recordWriterAttempt(this.service.pool, request.context);
     await this.service.approvalPool.query(
@@ -1539,7 +1644,8 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
           fence: request.view.pointer.fence,
         },
         async (client) => {
-          await this.action.review?.(client, request, company, this.service);
+          if (!files)
+            await this.action.review?.(client, request, company, this.service);
           const applied = appliedFacts(
             (
               await client
@@ -1605,7 +1711,10 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
                 changeDocumentId: randomUUID(),
                 // The receipt check binds this to the grant's input.recordId.
                 recordId: record,
-                recordType: request.readBackDefinition.sourceEntityId,
+                recordType: files
+                  ? (ledgerOwnerType(request.view) ??
+                    request.readBackDefinition.sourceEntityId)
+                  : request.readBackDefinition.sourceEntityId,
                 // A company operation: the company record's revision as the
                 // apply read it under its lock, equal to the one confirmed. A
                 // document post: the draft's revision after its state flip.
@@ -1779,6 +1888,7 @@ export const LEDGER_CAPABILITY_EXECUTOR_FACTORIES: readonly PostgresCapabilityOp
     ledgerFactory(INTERCOMPANY_POST),
     ledgerFactory(INTERCOMPANY_REVERSE),
     ...FIXED_ASSET_ACTIONS.map(ledgerFactory),
+    ...CURRENCY_ACTIONS.map(ledgerFactory),
     ...STOCK_COST_ACTIONS.map(ledgerFactory),
     ...GATHERED_COST_ACTIONS.map(ledgerFactory),
   ]);

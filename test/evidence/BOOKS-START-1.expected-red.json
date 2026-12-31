@@ -1,0 +1,573 @@
+{
+  "version": 1,
+  "packet": "BOOKS-START-1",
+  "entries": [
+    {
+      "name": "bs1-answers-without-every-right",
+      "claim": "Who lacks one of the rights of a set reads no answer and no amount. The mutant answers them as anybody.",
+      "file": "db/migrations/0454_ready_sets.sql",
+      "original": "  IF missing<>'{}' THEN RETURN jsonb_build_object('missing',to_jsonb(missing),'begun',v.run_id IS NOT NULL,'passed',passed); END IF;\n",
+      "replacement": "  missing:='{}';\n",
+      "test": {
+        "files": ["test/postgres/ready-set-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-people.test.ts",
+          "name": "who lacks a right learns which, and no answer",
+          "expected": "\\+ +answers|\\+ +run:"
+        }
+      ]
+    },
+    {
+      "name": "bs1-a-step-under-anothers-yes",
+      "claim": "A step is done only by the person whose yes it is. The mutant lets anybody with the rights go on under it.",
+      "file": "db/migrations/0454_ready_sets.sql",
+      "original": "    IF v.state NOT IN ('agreed','back') OR v.principal_id<>me THEN RAISE EXCEPTION 'readySet.notYourYes'; END IF;\n    SELECT s.one",
+      "replacement": "    IF v.state NOT IN ('agreed','back') THEN RAISE EXCEPTION 'readySet.notYourYes'; END IF;\n    SELECT s.one",
+      "test": {
+        "files": ["test/postgres/ready-set-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-people.test.ts",
+          "name": "a second person gives an own yes to what is left",
+          "expected": "Somebody else gave the yes"
+        },
+        {
+          "file": "test/postgres/ready-set-people.test.ts",
+          "name": "the database lets nothing else through",
+          "expected": "2 !== 3"
+        }
+      ]
+    },
+    {
+      "name": "bs1-an-assistant-says-yes",
+      "claim": "Neither an AI employee nor a robot ever says yes to a set, whatever rights it holds.",
+      "file": "db/migrations/0454_ready_sets.sql",
+      "original": "  IF north_star_internal.is_not_a_person(tn,en,me) THEN",
+      "replacement": "  IF false THEN",
+      "test": {
+        "files": ["test/postgres/ready-set-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-people.test.ts",
+          "name": "the database lets nothing else through",
+          "expected": "is_standing_robot"
+        }
+      ]
+    },
+    {
+      "name": "bs1-what-is-done-rewritten",
+      "claim": "A new yes carries on what is done, all of it and unchanged. The mutant takes a rewritten step.",
+      "file": "db/migrations/0454_ready_sets.sql",
+      "original": "        OR EXISTS (SELECT FROM jsonb_array_elements(stands) s(one)\n          WHERE NOT EXISTS (SELECT FROM jsonb_array_elements(body->'plan') p(one) WHERE p.one=s.one)) THEN\n",
+      "replacement": "        OR false AND EXISTS (SELECT FROM jsonb_array_elements(stands) s(one)\n          WHERE NOT EXISTS (SELECT FROM jsonb_array_elements(body->'plan') p(one) WHERE p.one=s.one)) THEN\n",
+      "test": {
+        "files": ["test/postgres/ready-set-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-people.test.ts",
+          "name": "the database lets nothing else through",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bs1-other-than-agreed",
+      "claim": "An act that says something else than before the yes is not done: it stops and shows both.",
+      "file": "packages/postgres-provider/src/ready-set-run.ts",
+      "original": "      if (agreed && digest !== agreed.digest)",
+      "replacement": "      if (agreed && digest === '')",
+      "test": {
+        "files": ["test/postgres/ready-set-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-clicks.test.ts",
+          "name": "a taking back that is cut off is put back",
+          "expected": "not what was agreed to"
+        },
+        {
+          "file": "test/postgres/ready-set-clicks.test.ts",
+          "name": "a row that is done and then changed says that this does nothing",
+          "expected": "no form for reviewBack|!== 200|200 !=="
+        },
+        {
+          "file": "test/postgres/ready-set-clicks.test.ts",
+          "name": "once all is done it can be done once more, unless an act is done once",
+          "expected": "All of it is done"
+        },
+        {
+          "file": "test/postgres/ready-set-clicks.test.ts",
+          "name": "an old page changes nothing of a newer run, and that one can be put away",
+          "expected": "no form for again"
+        }
+      ]
+    },
+    {
+      "name": "bs1-a-yes-to-something-else",
+      "claim": "A yes is to exactly what was read. The mutant does not compare it.",
+      "file": "packages/postgres-provider/src/ready-set-run.ts",
+      "original": "      if (review.problems.length || review.digest !== digest)",
+      "replacement": "      if (review.problems.length)",
+      "test": {
+        "files": ["test/postgres/ready-set-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-clicks.test.ts",
+          "name": "all it does is read before the one yes",
+          "expected": "not known yet|All of it is done"
+        },
+        {
+          "file": "test/postgres/ready-set-clicks.test.ts",
+          "name": "it goes on where it was cut off, once",
+          "expected": "no form for goOn|Step 3 of 3"
+        }
+      ]
+    },
+    {
+      "name": "bs1-another-companys-run",
+      "claim": "What was filled in and done in one company is not there in another.",
+      "file": "db/migrations/0454_ready_sets.sql",
+      "original": "    WHERE (r.tenant_id,r.environment_id,r.company_id,r.set_id)=(north_star_internal.trusted_tenant_id(),\n        north_star_internal.trusted_environment_id(),company,wanted)\n      AND",
+      "replacement": "    WHERE (r.tenant_id,r.environment_id,r.set_id)=(north_star_internal.trusted_tenant_id(),\n        north_star_internal.trusted_environment_id(),wanted)\n      AND",
+      "test": {
+        "files": ["test/postgres/ready-set-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-clicks.test.ts",
+          "name": "an answer that never came is said, and the page knows",
+          "expected": "no form for save"
+        },
+        {
+          "file": "test/postgres/ready-set-clicks.test.ts",
+          "name": "another company sees and gets nothing of it",
+          "expected": "began this"
+        }
+      ]
+    },
+    {
+      "name": "bs1-taken-back-in-another-order",
+      "claim": "What stands is told in the order it was done, also halfway a taking back. The mutant tells it from the plan as it lies.",
+      "file": "db/migrations/0454_ready_sets.sql",
+      "original": "CASE WHEN state='back' THEN -s.at ELSE s.at END",
+      "replacement": "s.at",
+      "test": {
+        "files": ["test/postgres/ready-set-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "stopped halfway, what is left is read again and goes",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "a second person finishes the taking back of the first",
+          "expected": "no form for save"
+        },
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "the answer to the last step is lost, and the set can begin again",
+          "expected": "no form for save"
+        },
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "what the books use by now stays, with the reason",
+          "expected": "no form for save"
+        },
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "what a setting names inside its words stays too, by whichever name",
+          "expected": "no form for save"
+        },
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "used between the yes and the step, it stays too, and that ends it",
+          "expected": "no form for save"
+        },
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "only who may set up the accounts learns that one is used",
+          "expected": "'entry'"
+        }
+      ]
+    },
+    {
+      "name": "bs1-a-taking-back-that-never-ends",
+      "claim": "Once nothing is left to take back the company may begin again. The mutant keeps the run.",
+      "file": "db/migrations/0454_ready_sets.sql",
+      "original": "(v.state<>'back' OR EXISTS",
+      "replacement": "(true OR EXISTS",
+      "test": {
+        "files": ["test/postgres/ready-set-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "a second person finishes the taking back of the first",
+          "expected": "no form for save"
+        },
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "the answer to the last step is lost, and the set can begin again",
+          "expected": "no form for save"
+        },
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "what the books use by now stays, with the reason",
+          "expected": "no form for save"
+        },
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "what a setting names inside its words stays too, by whichever name",
+          "expected": "no form for save"
+        },
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "used between the yes and the step, it stays too, and that ends it",
+          "expected": "no form for save"
+        },
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "only who may set up the accounts learns that one is used",
+          "expected": "'entry'"
+        }
+      ]
+    },
+    {
+      "name": "bs1-taken-back-while-used",
+      "claim": "What the books use by now stays on. The mutant does not listen to the answer of the ledger.",
+      "file": "packages/postgres-provider/src/ready-set-run.ts",
+      "original": "if (used !== null) throw",
+      "replacement": "if (used === '') throw",
+      "test": {
+        "files": ["test/postgres/ready-set-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "what the books use by now stays, with the reason",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "what a setting names inside its words stays too, by whichever name",
+          "expected": "no form for save"
+        },
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "used between the yes and the step, it stays too, and that ends it",
+          "expected": "no form for save"
+        }
+      ]
+    },
+    {
+      "name": "bs1-used-told-to-anybody",
+      "claim": "Only who may set up the accounts learns whether one is used.",
+      "file": "db/migrations/0454_ready_sets.sql",
+      "original": "  IF NOT coalesce(north_star_internal.ledger_may(",
+      "replacement": "  IF false AND NOT coalesce(north_star_internal.ledger_may(",
+      "test": {
+        "files": ["test/postgres/ready-set-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "only who may set up the accounts learns that one is used",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bs1-rights-of-the-set-of-today-alone",
+      "claim": "Who lacks a right to what was done reads nothing, also when the set was changed since. The mutant asks what its caller names.",
+      "file": "db/migrations/0454_ready_sets.sql",
+      "original": "  missing:=north_star_internal.ready_set_missing(company,needs||coalesce(v.needs,'[]'));",
+      "replacement": "  missing:=north_star_internal.ready_set_missing(company,needs);",
+      "test": {
+        "files": ["test/postgres/ready-set-changed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-changed.test.ts",
+          "name": "who lacks the right to what was done reads none of it",
+          "expected": "\\+ +run:|\\+ +answers"
+        }
+      ]
+    },
+    {
+      "name": "bs1-another-act-in-the-same-place",
+      "claim": "Another act that is put in the same place of a set is a step of its own. The mutant names a step by its place alone.",
+      "file": "packages/canonical-model/src/ready-set.ts",
+      "original": "[one(`${step.stepId}:${step.act}`, null)]",
+      "replacement": "[one(step.stepId, null)]",
+      "test": {
+        "files": ["test/postgres/ready-set-changed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-changed.test.ts",
+          "name": "another act in the same place is not done yet",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "bs1-named-inside-json",
+      "claim": "An account that a repeating journal or a chosen cost way names inside its JSON is in use. The mutant asks only what has a key.",
+      "file": "db/migrations/0454_ready_sets.sql",
+      "original": "  SELECT * INTO books FROM platform.ledger_companies c WHERE (c.tenant_id,c.environment_id,c.company_id)=(tn,en,company);\n  -- A journal that repeats",
+      "replacement": "  RETURN NULL;\n  -- A journal that repeats",
+      "test": {
+        "files": ["test/postgres/ready-set-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "what a setting names inside its words stays too, by whichever name",
+          "expected": "1440: "
+        },
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "used between the yes and the step, it stays too, and that ends it",
+          "expected": "no form for save"
+        }
+      ]
+    },
+    {
+      "name": "bs1-rights-of-before-to-write",
+      "claim": "Whoever writes to a run holds every right of what was done before too, whatever the caller leaves out. The mutant asks those of today alone.",
+      "file": "db/migrations/0454_ready_sets.sql",
+      "original": "  IF north_star_internal.ready_set_missing(company,needs||coalesce(v.needs,'[]')) IS DISTINCT FROM '{}'::text[] THEN\n    RAISE EXCEPTION 'readySet.notAllowed'; END IF;\n  RETURN v;",
+      "replacement": "  RETURN v;",
+      "test": {
+        "files": ["test/postgres/ready-set-changed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-changed.test.ts",
+          "name": "who lacks the right to what was done reads none of it",
+          "expected": "fewer rights than before: yes"
+        }
+      ]
+    },
+    {
+      "name": "bs1-first-day-over-an-own-entry",
+      "claim": "The first day of the books never moves or goes once the company has an entry of its own, also where its entries come to nothing.",
+      "file": "db/migrations/0454_ready_sets.sql",
+      "original": "AND coalesce(o.entry_kind, x.entry_kind) <> 'opening')",
+      "replacement": "AND false)",
+      "test": {
+        "files": ["test/postgres/ready-set-first-day.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-first-day.test.ts",
+          "name": "an entry of the company itself, for good",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bs1-first-day-by-the-whole-sum",
+      "claim": "Openings that were taken back come to nothing on every single day. The mutant adds up all days together.",
+      "file": "db/migrations/0454_ready_sets.sql",
+      "original": "GROUP BY x.accounting_date, l.account_id",
+      "replacement": "GROUP BY l.account_id",
+      "test": {
+        "files": ["test/postgres/ready-set-first-day.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-first-day.test.ts",
+          "name": "an opening and its opposite, day by day",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bs1-accounts-go-without-their-day",
+      "claim": "Where the first day has to stay, the accounts stay with it, so that the company can go on issuing.",
+      "file": "packages/postgres-provider/src/ready-set-run.ts",
+      "original": "passed.has(key) && !!undoes",
+      "replacement": "passed.has(key) && !undoes",
+      "test": {
+        "files": ["test/postgres/ready-set-first-day.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-first-day.test.ts",
+          "name": "another first day; an entry before the step keeps all of it",
+          "expected": "!== 4|3 !== "
+        }
+      ]
+    },
+    {
+      "name": "bs1-begun-over-issued-papers",
+      "claim": "Books are not begun by a set over papers that were issued before and stand in no books, also when one is issued after the set was begun.",
+      "file": "packages/postgres-provider/src/ready-set-run.ts",
+      "original": "      ...(held ? [held] : []),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/books-start-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-start-clicks.test.ts",
+          "name": "who issued papers already is told why not",
+          "expected": "200 !== 422"
+        },
+        {
+          "file": "test/postgres/books-start-clicks.test.ts",
+          "name": "a start half taken back is not put back over papers issued since",
+          "expected": "200 !== 422"
+        }
+      ]
+    },
+    {
+      "name": "bs1-first-day-over-a-carried-paper",
+      "claim": "The first day stays while a paper that was carried in stands, also when two of them come to nothing together.",
+      "file": "db/migrations/0454_ready_sets.sql",
+      "original": "    OR EXISTS (SELECT FROM platform.open_item_carry_ins i\n      WHERE (i.tenant_id, i.environment_id, i.company_id) = (t, e, company) AND i.released_at IS NULL)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/open-item-carry-in.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-carry-in.test.ts",
+          "name": "the first day stays while a paper that was carried in stands, also when two come to nothing together",
+          "expected": "the first day went while a carried paper stands"
+        }
+      ]
+    },
+    {
+      "name": "bs1-go-on-over-issued-papers",
+      "claim": "A yes of which nothing is done yet does not begin books over papers that were issued since.",
+      "file": "packages/postgres-provider/src/ready-set-run.ts",
+      "original": "        if (run.state === 'agreed') {\n          const held",
+      "replacement": "        if (run.state === 'open') {\n          const held",
+      "test": {
+        "files": ["test/postgres/books-start-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-start-clicks.test.ts",
+          "name": "a yes of last week does not begin books over papers issued since",
+          "expected": "200 !== 409"
+        },
+        {
+          "file": "test/postgres/books-start-clicks.test.ts",
+          "name": "nor by a yes to putting back that was cut off before its step",
+          "expected": "200 !== 409"
+        }
+      ]
+    },
+    {
+      "name": "bs1-put-back-over-issued-papers",
+      "claim": "A start that was half taken back does not begin books over papers issued since. The mutant asks only whether anything of the run stands.",
+      "file": "packages/postgres-provider/src/ready-set-run.ts",
+      "original": "    if (standing.length && (await hasRow(view, company, begins)) === true)\n",
+      "replacement": "    if (standing.length && begins)\n",
+      "test": {
+        "files": ["test/postgres/books-start-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-start-clicks.test.ts",
+          "name": "a start half taken back is not put back over papers issued since",
+          "expected": "200 !== 422"
+        },
+        {
+          "file": "test/postgres/books-start-clicks.test.ts",
+          "name": "nor by a yes to putting back that was cut off before its step",
+          "expected": "200 !== 409"
+        }
+      ]
+    },
+    {
+      "name": "bs1-switched-on-without-books",
+      "claim": "Without a first day an account can be switched off and nothing else. The mutant lets it be switched on.",
+      "file": "db/migrations/0454_ready_sets.sql",
+      "original": "OR args->>'active' = 'no' AND args->>'expectedActive' = 'yes')",
+      "replacement": "OR args->>'expectedActive' IS NOT NULL)",
+      "test": {
+        "files": ["test/postgres/ledger-books-by-hand.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "an account put before books start refuses by name",
+          "expected": "an account was switched on before books start"
+        }
+      ]
+    },
+    {
+      "name": "bs1-first-day-over-a-closed-month",
+      "claim": "The first day neither moves nor goes once a month is closed.",
+      "file": "db/migrations/0454_ready_sets.sql",
+      "original": "    IF books.closed_through IS NOT NULL OR EXISTS",
+      "replacement": "    IF EXISTS",
+      "test": {
+        "files": ["test/postgres/ready-set-first-day.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-first-day.test.ts",
+          "name": "nothing closed, no statement, no stock",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/ready-set-first-day.test.ts",
+          "name": "an entry of the company itself, for good",
+          "expected": "ledger\\.[a-zA-Z]+"
+        }
+      ]
+    },
+    {
+      "name": "bs1-first-day-over-a-statement",
+      "claim": "The first day neither moves nor goes once a statement of a bank is begun.",
+      "file": "db/migrations/0454_ready_sets.sql",
+      "original": "AND b.state <> 'discarded') THEN",
+      "replacement": "AND false) THEN",
+      "test": {
+        "files": ["test/postgres/ready-set-first-day.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-first-day.test.ts",
+          "name": "nothing closed, no statement, no stock",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/ready-set-first-day.test.ts",
+          "name": "an entry of the company itself, for good",
+          "expected": "ledger\\.[a-zA-Z]+"
+        }
+      ]
+    },
+    {
+      "name": "bs1-what-is-done-put-away",
+      "claim": "A run of which something is done is never put away: it could not be taken back any more.",
+      "file": "db/migrations/0454_ready_sets.sql",
+      "original": "    IF v.state NOT IN ('open','agreed') OR jsonb_array_length(stands)<>0 THEN",
+      "replacement": "    IF v.state NOT IN ('open','agreed') THEN",
+      "test": {
+        "files": ["test/postgres/ready-set-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-people.test.ts",
+          "name": "the database lets nothing else through",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    }
+  ]
+}
