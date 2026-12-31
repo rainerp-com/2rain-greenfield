@@ -119,6 +119,7 @@ import './repeat-months-read.js';
 import { figuresOfRecord } from './engine-figure-read.js';
 import { createSourceListReader } from './engine-source-list.js';
 import { recordChangesRead } from './record-changes-read.js';
+import { recordStaysRead } from './record-stays-read.js';
 import {
   carryInEngine,
   issueEngine,
@@ -1192,6 +1193,12 @@ export function composeServingGateways(
     queryGateway,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
+  // RECORD-TREE-4: what stood in a record and where it stood, by its trees.
+  const recordStays = recordStaysRead({
+    pool: runtimePool,
+    queryGateway,
+    storage: async (releaseId) => (await servingFor(releaseId)).storage,
+  });
   // SCAN-1: which record a barcode, a QR code or a tag belongs to.
   const recordCodes: RecordCodesGateway = createRecordCodesGateway({
     pool: runtimePool,
@@ -1593,6 +1600,7 @@ export function composeServingGateways(
     heldRoles,
     ownResult,
     recordChanges,
+    recordStays,
     recordCodes,
     readyBefore,
     fileImports,

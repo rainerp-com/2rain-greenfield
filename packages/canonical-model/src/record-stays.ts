@@ -1,117 +1,78 @@
 /**
- * EVERY-LINKED-1: `stays` on a condition about what hangs on a record. The
- * action that looked keeps being true afterwards: while the record stands in
- * a stage it could only come to through that action, nothing that hangs on it
- * is made, reopened, brought back or linked in a stage that would have refused
- * the action. The writer of the linked record asks (`record-stays.ts` of the
- * provider), under a lock on the record.
+ * RECORD-TREE-4: from the changes of one link of one record, the stays it tells
+ * of. A change the platform did not record leaves a stay whose beginning or end
+ * is not known; it is said so and never guessed.
  */
-import {
-  active,
-  rows,
-  stateFieldIdOf,
-  target,
-  type Json,
-} from './record-fact.js';
-
-/** An older runtime would let an open record onto a finished one. */
-export const STAYS_FINISHED_OPERATION_READER = 198;
-
-export interface CompiledStays {
-  /** The record's own stage field, and the stages that are behind the action. */
-  readonly stateFieldId: string;
-  readonly stateIds: string[];
+export interface LinkStep {
+  readonly at: string;
+  /** What the link led to before and after; null for nothing. */
+  readonly from: string | null;
+  readonly to: string | null;
+}
+export interface Stay {
+  readonly place: string;
+  /** Null: it was not recorded when. */
+  readonly from: string | null;
+  readonly until: string | null | 'now';
 }
 
-/** Every stage the record reaches only through the stage this move leads to. */
-export function stagesBehind(machine: unknown, transition: unknown): string[] {
-  const end = target((transition as Json).toState);
-  const reached = new Set<string>();
-  const next = [target((machine as Json).initialState)];
-  for (let at = next.pop(); at !== undefined; at = next.pop()) {
-    if (at === end || reached.has(at)) continue;
-    reached.add(at);
-    for (const move of rows(machine, 'transitions'))
-      if (target(move.fromState) === at) next.push(target(move.toState));
+/** `steps` in the order they were stored; `now`: what the link leads to today. */
+export function staysOf(
+  steps: readonly LinkStep[],
+  now: string | null,
+): readonly Stay[] {
+  const stays: Stay[] = [];
+  let at: { readonly place: string | null; readonly since: string | null } = {
+    place: steps[0]?.from ?? null,
+    since: null,
+  };
+  const leave = (until: Stay['until']) => {
+    if (at.place !== null)
+      stays.push({ place: at.place, from: at.since, until });
+  };
+  for (const step of steps) {
+    if (at.place !== step.from) {
+      leave(null);
+      at = { place: step.from, since: null };
+    }
+    // A change of something else that names the link again moves nothing.
+    if (step.to === step.from) continue;
+    leave(step.at);
+    at = { place: step.to, since: step.at };
   }
-  return target((machine as Json).initialState) === end
-    ? []
-    : rows(machine, 'states')
-        .map((state) => String(state.stateId))
-        .filter((id) => !reached.has(id));
+  if (at.place !== now) {
+    leave(null);
+    at = { place: now, since: null };
+  }
+  leave('now');
+  return stays;
 }
 
-export const compiledStays = (
-  machine: unknown,
-  transition: unknown,
-): CompiledStays => ({
-  stateFieldId: stateFieldIdOf(machine as Json),
-  stateIds: stagesBehind(machine, transition),
-});
+/** What is there now first, then what left last; a stay nobody saw end stands
+ * by its beginning. */
+export const newestStayFirst = (a: Stay, b: Stay): number => {
+  const key = ({ from, until }: Stay) =>
+    until === 'now' ? '~' : (until ?? from ?? '');
+  const [x, y] = [key(a), key(b)];
+  if (x !== y) return x < y ? 1 : -1;
+  const [f, g] = [a.from ?? '', b.from ?? ''];
+  return f === g ? 0 : f < g ? 1 : -1;
+};
 
-/**
- * Whether what hangs on a record can be kept so: only people's own actions
- * move and make such records. `guardable` are the machines only a person's
- * generic move moves, `written` the types a server writer makes.
- */
-export function keptByPeople(
-  revision: unknown,
-  sourceEntityId: string,
-  guardable: ReadonlySet<string>,
-  written: ReadonlySet<string>,
-): boolean {
-  const decided = new Set(
-    rows(revision, 'customerLinks').flatMap((link) =>
-      (link.purpose as Json | undefined)?.kind === 'decide'
-        ? [String(link.entityId)]
-        : [],
-    ),
-  );
-  return (
-    !written.has(sourceEntityId) &&
-    !decided.has(sourceEntityId) &&
-    rows(revision, 'stateMachines')
-      .filter((m) => active(m) && target(m.entity) === sourceEntityId)
-      .every((m) => guardable.has(String(m.machineId)))
-  );
+/** One stay as a person may be told it. */
+export interface ToldStay extends Stay {
+  readonly entityId: string;
+  readonly trees: readonly string[];
+  /** Null where this person may not open the other record now. */
+  readonly name: string | null;
 }
-
-interface Staying {
-  readonly kind: string;
-  readonly relationId?: string | undefined;
-  readonly otherwise: string;
-  readonly stays?: true | undefined;
+export interface RecordStays {
+  readonly stays: readonly ToldStay[];
+  /** More of what this person may see stands behind these. */
+  readonly older: boolean;
+  /** So many records were asked for that the rest was not looked at. */
+  readonly stopped: boolean;
+  /** Links this person is not shown on a type were passed over. */
+  readonly passed: boolean;
+  readonly zone: string;
 }
-/** Why a declared `stays` cannot be kept, or null. */
-export function staysProblem(
-  revision: unknown,
-  machine: unknown,
-  transition: unknown,
-  condition: Staying,
-  guardable: ReadonlySet<string>,
-  written: () => ReadonlySet<string>,
-): string | null {
-  if (!condition.stays) return null;
-  if (condition.otherwise !== 'refuse')
-    return 'only an action that is refused can keep what hangs on its record so';
-  if (!stagesBehind(machine, transition).length)
-    return 'an action that leads to the first stage finishes nothing, so nothing can stay so afterwards';
-  const source = target(
-    rows(revision, 'relations').find(
-      (r) => r.relationId === condition.relationId,
-    )?.sourceEntity,
-  );
-  return keptByPeople(revision, source, guardable, written())
-    ? null
-    : 'a record type the system itself makes or moves cannot be kept so on a finished record';
-}
-
-/** Presence is decided from the declaration, never from a floor. */
-export const declaresStays = (revision: unknown): boolean =>
-  rows(revision, 'stateMachines').some(
-    (machine) =>
-      active(machine) &&
-      rows(machine, 'transitions').some((t) =>
-        rows(t, 'conditions').some((c) => c.stays === true),
-      ),
-  );
