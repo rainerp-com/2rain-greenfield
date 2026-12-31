@@ -291,7 +291,32 @@ test('answers are sent, prepared and approved by nobody who may not, and never o
         'somebody else withdrew it',
       );
 
+      // The worker stops in the middle: the version is made and not put up yet. The
+      // next pass begins again, and nothing is there twice.
+      await review.activations({
+        release: {
+          authored: next.authored as Record<string, unknown>,
+          compiled: next.envelope as unknown,
+          acknowledgement: next.acknowledgement,
+        },
+        staging: new Map(),
+        seams: {
+          afterStagedStorage: () => {
+            throw new Error('the worker stopped here');
+          },
+        },
+      });
+      assert.equal((await answersRequest(pool)).status, 'REQUESTED');
+      const versions = async () =>
+        (
+          await pool.query<{ n: number }>(
+            'SELECT count(*)::int AS n FROM platform.customization_upgrades WHERE authored_by=$1',
+            [owner.principalId],
+          )
+        ).rows[0]!.n;
+      assert.equal(await versions(), 1);
       await pass();
+      assert.equal(await versions(), 1);
       const asked = await answersRequest(pool);
       assert.deepEqual(
         [asked.status, asked.refusal, asked.detail],
