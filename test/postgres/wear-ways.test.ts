@@ -1,4 +1,4 @@
-// postgres-suite: postgres-859 (estimate 14 s)
+// postgres-suite: postgres-463 (estimate 12 s)
 /**
  * WEAR-1 on PostgreSQL: what an asset wears in each month, by every way, on
  * both sides to the cent; a way that changes in the middle; and the books when

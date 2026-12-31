@@ -1,4 +1,4 @@
-// postgres-suite: postgres-959 (estimate 420 s)
+// postgres-suite: postgres-884 (estimate 420 s)
 /**
  * UPGRADE-REPAIR-1, slice 3, clicked in a real browser on a narrow phone and
  * without any script: a bakery reads what stops a new version of ours, answers

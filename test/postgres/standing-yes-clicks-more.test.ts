@@ -1,4 +1,4 @@
-// postgres-suite: postgres-981 (estimate 260 s)
+// postgres-suite: postgres-875 (estimate 260 s)
 /**
  * STANDING-YES-1, slice 2, clicked in a real browser: an owner lets an app of
  * theirs fill in one field and press one button by itself. A paused app does

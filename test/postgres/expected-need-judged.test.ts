@@ -1,4 +1,4 @@
-// postgres-suite: postgres-809 (estimate 220 s)
+// postgres-suite: postgres-809 (estimate 77 s)
 /**
  * DEMAND-1 on PostgreSQL, was it right: 10 a week were expected for four weeks,
  * and 12, 8, 15 and 14 were really ordered: wrong by 13 / 4 = 3.25 a week. Goods

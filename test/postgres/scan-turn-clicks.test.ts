@@ -1,4 +1,4 @@
-// postgres-suite: postgres-220 (estimate 60 s)
+// postgres-suite: postgres-220 (estimate 55 s)
 /**
  * AI-JOIN-1 (SCAN-TURN): one scan is one turn. A company's own button that a
  * scan starts opens its review at once; after the yes the browser's Back key, a

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-862 (estimate 120 s)
+// postgres-suite: postgres-91 (estimate 165 s)
 /**
  * TOGETHER-1, slice 2, on PostgreSQL: a credit between two own companies that is
  * used, but on nothing the two share: it is paid back, or used on a bill that is

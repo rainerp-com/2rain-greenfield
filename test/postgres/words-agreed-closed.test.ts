@@ -1,4 +1,4 @@
-// postgres-suite: postgres-920 (estimate 20 s)
+// postgres-suite: postgres-209 (estimate 9 s)
 /**
  * OUTSIDE-1-A4, the database alone: a rule that asks a person to agree to words
  * waits in the real sign-in for a review of its own, alone and inside a set of

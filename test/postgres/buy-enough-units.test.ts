@@ -1,4 +1,4 @@
-// postgres-suite: postgres-858 (estimate 200 s)
+// postgres-suite: postgres-440 (estimate 345 s)
 /**
  * BUY-ENOUGH-1 on PostgreSQL: a minimum is judged by what will really be there.
  * An order in another unit reads on the Buying worklist as if it were the item's

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-891 (estimate 240 s)
+// postgres-suite: postgres-367 (estimate 278 s)
 /**
  * COST-LATER-1 on PostgreSQL: a step and a button copied what an item costs,
  * and what a customer agreed to pay, onto other records. Taken off, or gone

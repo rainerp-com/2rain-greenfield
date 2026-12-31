@@ -1,4 +1,4 @@
-// postgres-suite: postgres-866 (estimate 80 s)
+// postgres-suite: postgres-171 (estimate 66 s)
 /**
  * SAY-ENTRY-1 on PostgreSQL: what a company lets the AI do holds for an act of
  * the catalogue as for every other deed, the history says who did it, and the

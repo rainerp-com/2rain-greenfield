@@ -1,4 +1,4 @@
-// postgres-suite: postgres-880 (estimate 300 s)
+// postgres-suite: postgres-864 (estimate 381 s)
 // AI-BASE-1: the worker of the AI's runs, on the real database and the real
 // operation gateway. The model is scripted: it goes by what it reads in the
 // conversation, never by how often it was called, as a new process would.

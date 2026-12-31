@@ -2,7 +2,7 @@
 
 Status: BUILDING
 CI tier: pull request
-Branch `packet/BATCH-304`, on batch 303 at c020bf2887 (with main and batch 298). Integrator: no new feature. Critical: rights, money, stock, migrations. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Its own record types, trees, price rules, buttons, parts, work plans, roles, lists and sets, all added, changed and taken off in Customize (records of the pieces). The join adds no page, block, button, table or right.
+Branch `packet/BATCH-304`, on batch 303 at a8f372434a (with main and batch 298). Integrator: no new feature. Critical: rights, money, stock, migrations. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Its own record types, trees, price rules, buttons, parts, work plans, roles, lists and sets, all added, changed and taken off in Customize (records of the pieces). The join adds no page, block, button, table or right.
 
 ## For the owner: everything new, checked against the picture of the database
 **Four new tables; no login reads or writes them. No new login, role of the database, tick of a clock or night job.** 31 new functions; a login may call the fourteen below, the others work inside.
@@ -58,9 +58,9 @@ Changed, each in the text that stands, compared function by function after each 
 - `record-parts-budget` was red: the list of the goods used on a record (GOODS-ODD-1) reads by itself, as every list does that a company places on a page. It is on no page until a company places it. The test counts it with the lists now; no limit was raised.
 - Architecture: green but for `ci-checkout`, `dependency-boundaries`, `repository-hygiene`, `test-lock-observability` and one of `preflight`, which need a whole clone, a real Docker or more memory than this machine has.
 - PostgreSQL, 0 failed, each alone, at a commit of the join after its piece: `record-under`, `-companies`, `-costs`, `record-tree` with `-lists`, `-rows`, `-page`, `-clicks`, `-moves`, `role-tree`, `role-tree-place`, `role-reads`, `-approvals`, `role-sends-links`, `role-choices-role`, `engine-figures`, `link-later`, `-follows`, `step-buttons-clicks`, `closed-parts-in-sets`, `kept-at-change`, `standing-authority`, `lot-buttons`, `lot-expiry-arrival`, `shop-stock-ship`, `pick-sheet`, `ready-set-lists-home`, `-back`, `goods-beyond`, `goods-work-cost`, `goods-odd-clicks`, `refused-goods`, `-clicks`, `erasing-columns`, `time-price`, `-lines`, `asked-short`, `-stock`, `work-plan-waits`, `upgrade-answers`, `workflow-prepared-acts`.
-- Read of the join: `reviews/BATCH-304-join-1.md`, one must, cured. A test that reads a function as its last migration leaves it now reads the form of 0497, and refuses that of 0489 instead of passing over it.
+- Read of the join: `reviews/BATCH-304-join-1.md`, one must, cured; `reviews/BATCH-304-join-2.md`: ACCEPT at b058cad449. After it only the dates of one test, a line in `staff-signin.md`, and batch 303 with fewer database shards. A test that reads a function as its last migration leaves it now reads the form of 0497, and refuses that of 0489 instead of passing over it.
 - The early check on GitHub: 55 database files green, one red, `ai-five-together`: a helper named the acts that are an owner's alone, and the join brought two more. It looks for the two it is about now, and holds that an owner alone is offered them.
-- The new controls `b304-costs-under-at-home`, `b304-rows-under-by-the-record-itself`, `b304-currency-told-before-the-yes` were run red and put back.
+- The new controls `b304-costs-under-at-home`, `b304-rows-under-by-the-record-itself`, `b304-currency-told-before-the-yes`, `b304-nothing-ended-it-yet` and `b304-the-assistant-searches` were run red and put back.
 - Still running when this was written: the units of the whole tree and the other database files of the pieces; what they find comes on top.
 
 ## Open, none a must of its read

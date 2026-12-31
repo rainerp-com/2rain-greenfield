@@ -1,4 +1,4 @@
-// postgres-suite: postgres-724 (estimate 200 s)
+// postgres-suite: postgres-724 (estimate 165 s)
 /**
  * MADE-COST-1, part 4, example D: a cart made for 450.00 is kept as own
  * equipment and goes back into stock after 60.00 of wear, by hand:

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-866 (estimate 45 s)
+// postgres-suite: postgres-456 (estimate 41 s)
 /**
  * CURRENCY-1 slice 3 on PostgreSQL: a company in CAD with a dollar and a euro
  * account. Every report of the books adds up in CAD, with the figures worked

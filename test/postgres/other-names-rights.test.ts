@@ -1,4 +1,4 @@
-// postgres-suite: postgres-899 (estimate 90 s)
+// postgres-suite: postgres-597 (estimate 96 s)
 /**
  * OTHER-NAMES-1: another name gives nobody a right. Who may not open the names,
  * or the record that is called so, is told what somebody is told who typed a

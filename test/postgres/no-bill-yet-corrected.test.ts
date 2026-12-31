@@ -1,4 +1,4 @@
-// postgres-suite: postgres-868 (estimate 120 s)
+// postgres-suite: postgres-226 (estimate 85 s)
 /**
  * ACCRUE-1 on PostgreSQL: what became of the record after its entry was posted.
  * An entry is known by its record alone, so finished work whose day, supplier or

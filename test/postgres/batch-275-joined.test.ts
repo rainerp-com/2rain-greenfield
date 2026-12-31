@@ -1,4 +1,4 @@
-// postgres-suite: postgres-600 (estimate 400 s)
+// postgres-suite: postgres-600 (estimate 172 s)
 /**
  * BATCH-275: what the joined pieces come to together, the units of one order.
  * Two companies, each on a database of its own. Orders and shops are a test case

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-979 (estimate 90 s)
+// postgres-suite: postgres-871 (estimate 90 s)
 /**
  * STANDING-YES-1: the one judge of what an owner may sign beforehand, asked of many
  * designs: what closes an act, which fields a program may fill in and what works with

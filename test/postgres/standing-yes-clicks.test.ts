@@ -1,4 +1,4 @@
-// postgres-suite: postgres-980 (estimate 240 s)
+// postgres-suite: postgres-888 (estimate 240 s)
 /**
  * STANDING-YES-1, slice 2, clicked in a real browser: an owner lets an app of
  * theirs settle a late fee by itself, up to 200.00 each. 85.00 is done and history
