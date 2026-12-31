@@ -643,6 +643,51 @@ test('work that cannot wait keeps its time, is marked, and what is full stays fu
   assert.equal(one(used, 'used').stands!.at[0]!.until, at(1, 13, 15));
 });
 
+test('a quote with its hours used takes its place after agreed work, and never moves it', () => {
+  const both = (phase: 'quoted' | 'agreed') =>
+    places(
+      [
+        work('used', 'one', 2, {
+          phase,
+          done: 2 * H,
+          priority: 1,
+          ...after('rack', 24),
+        }),
+        work('next', 'two', 2, after('rack', 24)),
+      ],
+      [rack('rack', 1)],
+    );
+  assert.deepEqual(starts(both('quoted')), {
+    next: '06-08 08:00',
+    used: 'nothing left',
+  });
+  assert.ok(one(both('quoted'), 'used').marks.includes('noPlaceAfter'));
+  // Agreed work with its hours used is there already, so the other one waits.
+  assert.notEqual(starts(both('agreed')).next, '06-08 08:00');
+});
+
+test('as the approver reads: work that goes on the next day does not hold its place by night against what only stands there', () => {
+  // Twelve hours at the place, Monday to Tuesday noon; the other one ends on
+  // Monday at 16:00 and stands in the same place for 16 hours. In both orders.
+  for (const first of ['lies', 'stands']) {
+    const result = places(
+      [
+        work('lies', 'rack', 12, { priority: first === 'lies' ? 1 : 2 }),
+        work('stands', 'two', 8, {
+          priority: first === 'stands' ? 1 : 2,
+          ...after('rack', 16),
+        }),
+      ],
+      [rack('rack', 1)],
+    );
+    assert.deepEqual(
+      starts(result),
+      { lies: '06-08 08:00', stands: '06-08 08:00' },
+      first,
+    );
+  }
+});
+
 test('booked work has its place before other work is planned', () => {
   const held = places(
     [

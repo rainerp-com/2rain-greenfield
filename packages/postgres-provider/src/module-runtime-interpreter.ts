@@ -119,6 +119,8 @@ import {
 } from '@north-star/canonical-model';
 import {
   hoursToSeconds,
+  MOST_PASSING_HOURS,
+  passingSeconds,
   planAroundDiary,
   planToday,
   standOf,
@@ -23940,7 +23942,7 @@ async function stillStanding(
              FROM platform.trust_business_change_documents d
             CROSS JOIN LATERAL jsonb_array_elements(d.changes) c
             WHERE d.tenant_id = $1 AND d.environment_id = $2 AND d.record_type = $3
-              AND d.recorded_at > to_timestamp($4::numeric - $5::numeric * 3600)
+              AND d.recorded_at > to_timestamp($4::numeric - least($5::numeric, ${String(MOST_PASSING_HOURS)}) * 3600)
               AND d.invocation_outcome = 'SUCCEEDED'
               AND c->>'fieldId' = $6
               AND (c#>>'{newState,value}' = ANY($7::text[])) IS TRUE
@@ -24363,7 +24365,7 @@ async function readWorkPlan(
               done: {
                 // Its last move to done is read below, where nothing says it.
                 since: done.since ?? NaN,
-                pass: hoursToSeconds(done.passes) ?? 0,
+                pass: passingSeconds(done.passes) ?? 0,
                 within: hoursToSeconds(done.within),
               },
             }),

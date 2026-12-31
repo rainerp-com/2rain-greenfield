@@ -9,6 +9,7 @@ import {
   dayRoom,
   DIARY_READS,
   hoursToSeconds,
+  passingSeconds,
   planAroundDiary,
   planToday,
   workingHours,
@@ -34,6 +35,11 @@ test('stored hours become whole seconds, a part of one rounded up', () => {
     [12 * H, 900, 1, 0, 0, 27000],
   );
   assert.equal(hoursToSeconds(null), null);
+  // Time that passes has an end that a day can be named for.
+  assert.deepEqual(
+    ['12', '-3', '0', '1000001', '5901234123457', null].map(passingSeconds),
+    [12 * H, 0, 0, 1_000_000 * H, 1_000_000 * H, null],
+  );
 });
 
 test('a day is the working hours in the business’s zone, today only the rest', () => {
@@ -959,6 +965,18 @@ test('a place is read with its bookings uncut, and done work there is told by na
   assert.equal(hidden.standing, undefined);
   assert.deepEqual(rack(hidden)[0]!.stands, { work: [], other: true });
   assert.ok(!/HIDDEN/u.test(JSON.stringify(hidden)));
+  // In a place that is not on this page: nothing is said without its name.
+  const elsewhere = await page({
+    standing: [
+      { ...door, recordId: 'door', resourceId: 'far' },
+      { ...door, recordId: 'door' },
+    ],
+  });
+  assert.deepEqual(elsewhere.standing, told.standing);
+  const far = await page({
+    standing: [{ ...door, recordId: 'door', resourceId: 'far' }],
+  });
+  assert.equal(far.standing, undefined);
   // Its own booking of the place, by night too, is not a second one.
   const twice = await page({ standing: [{ ...door, recordId: 'door' }] }, [
     booked('2026-11-01T09:00:00Z', '2026-11-03T10:30:00Z', 'door'),

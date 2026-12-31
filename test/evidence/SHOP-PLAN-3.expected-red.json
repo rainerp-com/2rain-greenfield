@@ -181,6 +181,42 @@
           "expected": "other: false"
         }
       ]
+    },
+    {
+      "name": "sp3-typed-code-stops-nobody",
+      "claim": "One mistyped number of hours on done work, also of another company, leaves everybody their plan. Red: it goes uncut into a moment that the database cannot hold.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "least($5::numeric, ${String(MOST_PASSING_HOURS)}) * 3600)",
+      "replacement": "$5::numeric * 3600)",
+      "test": {
+        "files": ["test/postgres/work-plan-waits.test.ts"],
+        "namePattern": "^a bar code typed as hours stops nobody’s plan"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-plan-waits.test.ts",
+          "name": "a bar code typed as hours stops nobody’s plan: over a hundred years are as good as for ever",
+          "expected": "timestamp out of range"
+        }
+      ]
+    },
+    {
+      "name": "sp3-used-quote-moves-nobody",
+      "claim": "A quote with its hours used takes no place before agreed work. Red: it is laid with the agreed work and moves it.",
+      "file": "packages/canonical-model/src/work-plan.ts",
+      "original": "      if (w.phase !== 'quoted' && !refused.has(w.id)) placer.standIdle(w);",
+      "replacement": "      if (!refused.has(w.id)) placer.standIdle(w);",
+      "test": {
+        "files": ["test/unit/work-plan-waits.test.ts"],
+        "namePattern": "^a quote with its hours used takes its place after agreed work, and never moves it$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/work-plan-waits.test.ts",
+          "name": "a quote with its hours used takes its place after agreed work, and never moves it",
+          "expected": "06-09"
+        }
+      ]
     }
   ]
 }

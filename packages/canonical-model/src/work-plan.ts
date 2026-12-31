@@ -567,7 +567,10 @@ export function planWork(input: {
   const standing = placer?.standDone(input.standing ?? []) ?? [];
   const inOrder = placer ? [...input.work].sort(compareWork) : [];
   if (placer)
-    for (const w of inOrder) if (!refused.has(w.id)) placer.standIdle(w);
+    // A quote does not come before agreed work here either: it takes its places
+    // when its turn comes.
+    for (const w of inOrder)
+      if (w.phase !== 'quoted' && !refused.has(w.id)) placer.standIdle(w);
   // A booking stands, so all that agreed work needs then is held for it first,
   // and then the places in which it stands afterwards.
   const promised: WorkItem[] = [];

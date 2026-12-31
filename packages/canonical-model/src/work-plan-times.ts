@@ -1315,7 +1315,8 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
     const booked = all.filter((w) => !idle.includes(w) && holdBooked(w));
     const open = all.filter((w) => !idle.includes(w) && !booked.includes(w));
     const ids = all.map((w) => w.id);
-    for (const w of idle)
+    for (const w of idle) {
+      if (!stood.has(w.id)) standIdle(w);
       host.finish(
         w,
         {
@@ -1331,6 +1332,7 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
         stood.get(w.id),
         null,
       );
+    }
     for (const w of booked)
       placeBooked(w, Math.max(...host.floorsOf([w], []).map((f) => f.t)));
     if (host.holdBack(ids) || !open.length) return;

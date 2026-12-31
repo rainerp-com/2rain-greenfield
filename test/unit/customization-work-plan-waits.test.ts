@@ -110,7 +110,13 @@ test('two trades name several ways to wait; the plan adds no right and no action
       null,
     );
     assert.match(
-      String(timelineBindingsProblem(manifest, WORK_PLAN_WAITS_SURFACE_READER - 1, {})),
+      String(
+        timelineBindingsProblem(
+          manifest,
+          WORK_PLAN_WAITS_SURFACE_READER - 1,
+          {},
+        ),
+      ),
       /reader floor/u,
     );
     assert.equal(parseCustomizationPatch(revision).status, 'parsed');
@@ -226,6 +232,10 @@ test('a place for afterwards only is chosen in the form, for both trades', () =>
         `After its end a ${work} stands at the ${second} in “${second}” for the hours in “Hours it stands”, on as many places of the ${second} as “Places it takes” says \\(empty: one\\)\\. It is not needed there before\\. Where nobody chose one, the plan chooses a ${second} whose “Clean” is yes`,
         'u',
       ),
+    );
+    assert.match(
+      said(plain.authored, after),
+      /Work that goes on the next day does not hold its place by night against what only stands there: the plan can put both in one place then\./u,
     );
     const [now] = workPlanOffers(after);
     const kept = draftWorkPlan(

@@ -1072,7 +1072,7 @@ export function workPlanSentences(
     }),
     ...(standing.length
       ? [
-          `What stands there does so round the clock: nights, closed days and days off end nothing, only bookings of the place are counted. No ${Owner} is planned to start that has no place at its end. One that has begun or is booked keeps its time and is marked. A ${Owner} that is done keeps its place until its time is over, also one this person may not read; where the plan had chosen the place, nothing says which it was, and the page says so.`,
+          `What stands there does so round the clock: nights, closed days and days off end nothing, only bookings of the place are counted. Work that goes on the next day does not hold its place by night against what only stands there: the plan can put both in one place then. No ${Owner} is planned to start that has no place at its end. One that has begun or is booked keeps its time and is marked. A ${Owner} that is done keeps its place until its time is over, also one this person may not read; where the plan had chosen the place, nothing says which it was, and the page says so.`,
         ]
       : []),
     ...((s.also ?? []).some((p) => p.stands?.how !== 'only')

@@ -475,6 +475,70 @@ test('what is done still stands in its place: also hidden, with its own booking 
   );
 });
 
+test('a bar code typed as hours stops nobody’s plan: over a hundred years are as good as for ever', async () => {
+  const w = await world();
+  const { shop } = BAKED;
+  const code = '5901234123457';
+  const oven = await thing(w, 'oven', 'Scanned oven');
+  const [ours, theirs, clear] = [
+    await thing(w, 'trolley', 'Scanned'),
+    await thing(w, 'trolley', 'Scanned by others'),
+    await thing(w, 'trolley', 'Not scanned'),
+  ];
+  const soon = day(1) + 'T10:30:00';
+  const door = await baked(
+    w,
+    'Scanned door',
+    { on: oven, links: { trolley: ours } },
+    soon,
+  );
+  await edit(w, 'batch', door, { hours_it_stands: code });
+  // Of another company, whose records nobody here can see or mend.
+  const other = await baked(
+    w,
+    'HIDDEN-SCAN',
+    { on: oven, company: w.companyB, links: { trolley: theirs } },
+    soon,
+  );
+  const { table, field } = await stored(w, 'batch');
+  const typed = (value: string) =>
+    w.admin.query(
+      `UPDATE north_star_module."${table}" SET "${field('hours_it_stands')}"=$1 WHERE record_id=$2`,
+      [value, other],
+    );
+  await typed(code);
+  const next = async (trolley: string) =>
+    work(w, shop, 'Beside it', {
+      on: await thing(w, 'oven', 'Another oven'),
+      links: { trolley },
+      more: { hours_it_stands: '24' },
+    });
+  const three = [await next(ours), await next(theirs), await next(clear)];
+  const page = await plan(w, shop);
+  assert.equal(page.noPlan, null);
+  assert.deepEqual(
+    three.slice(0, 2).map((x) => line(page, x).notPlanned),
+    ['placeNever', 'placeNever'],
+  );
+  assert.equal(start(page, three[2]!), '0 08:00');
+  const told = page.standing!.find((s) => s.recordId === door)!;
+  assert.match(told.until.day, /^21\d\d-\d\d-\d\d$/u);
+  assert.match(told.until.at, /^\d\d:\d\d$/u);
+  assert.ok(!/HIDDEN/u.test(JSON.stringify(page)));
+  // The same for the time that must pass, and less than nothing is none.
+  await edit(w, 'batch', door, { hours_it_stands: '-5' });
+  await typed('-5');
+  await edit(w, 'batch', three[2]!, { hours_after_it: code });
+  const behind = await work(w, shop, 'Behind', { on: oven, after: three[2]! });
+  const again = await plan(w, shop);
+  assert.equal(again.noPlan, null);
+  assert.deepEqual(
+    three.map((x) => start(again, x)),
+    ['0 08:00', '0 08:00', '0 08:00'],
+  );
+  assert.ok(line(again, behind).notPlanned);
+});
+
 test('in the real sign-in each part stays closed by its own word, alone and inside a set', async () => {
   const w = await world();
   const closed = async (member: Row) =>

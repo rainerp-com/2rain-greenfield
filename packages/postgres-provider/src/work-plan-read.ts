@@ -105,7 +105,7 @@ export function standOf(
   passes: string | null | undefined,
 ): WorkStand | null {
   if (!row) return null;
-  const seconds = hoursToSeconds(row.hours ?? passes ?? null) ?? 0;
+  const seconds = passingSeconds(row.hours ?? passes ?? null) ?? 0;
   const places = row.places === null ? 1 : Math.floor(Number(row.places));
   return seconds > 0 && places > 0 ? { seconds, places } : null;
 }
@@ -176,6 +176,15 @@ export function hoursToSeconds(hours: string | null): number | null {
   const scale = 10n ** BigInt(part.length);
   const total = BigInt(read[2]! + part) * 3600n;
   return Number((total + scale - 1n) / scale);
+}
+
+/** The longest time that work stands or must pass, in hours: over a hundred
+ * years. A bar code typed there would name no day, and stop the plan of all. */
+export const MOST_PASSING_HOURS = 1_000_000;
+/** Hours that pass by the clock, whether anybody works or not, as seconds. */
+export function passingSeconds(hours: string | null): number | null {
+  const seconds = hoursToSeconds(hours);
+  return seconds && Math.min(seconds, MOST_PASSING_HOURS * 3600);
 }
 
 /** Today in the business's zone. */
@@ -510,7 +519,7 @@ export function placeWork(
     name: w.label,
     booked: booked.get(w.recordId) ?? [],
     ...(facts.timed && {
-      ...(w.passes != null && { pass: hoursToSeconds(w.passes) }),
+      ...(w.passes != null && { pass: passingSeconds(w.passes) }),
       ...(w.within != null && { within: hoursToSeconds(w.within) }),
       of: w.of ?? null,
       also: (w.also ?? []).map((p, n) => {
@@ -772,7 +781,7 @@ export function workPlanPage(
         : undefined;
     /** Only of work the reader may read, as `after` itself. */
     const passes = (): Pick<NonNullable<WorkPlanLine['after']>, 'passes'> => {
-      const seconds = isDone?.pass ?? hoursToSeconds(before?.passes ?? null);
+      const seconds = isDone?.pass ?? passingSeconds(before?.passes ?? null);
       if (!seconds || (before && !before.visible)) return {};
       const its = before && planned.get(before.recordId);
       if (!isDone && !its) return {};
@@ -929,6 +938,26 @@ export function workPlanPage(
                   return label === undefined ? null : { recordId: id, label };
                 });
                 const named = who.filter((w) => w !== null);
+                /** Done work that this reader may read, in a place that has a name here. */
+                const standing = (plan.standing ?? []).flatMap(
+                  ({ id, resourceId, until, unknown }) => {
+                    const label = names.get(id);
+                    const listed =
+                      resourceId === null ||
+                      facts.resources.some((r) => r.recordId === resourceId);
+                    return label === undefined || !listed
+                      ? []
+                      : [
+                          {
+                            recordId: id,
+                            label,
+                            resourceId,
+                            until: momentOf(until),
+                            ...(unknown && { unknown }),
+                          },
+                        ];
+                  },
+                );
                 return {
                   total,
                   other: promised + (hidden.get(key) ?? 0),
@@ -967,22 +996,7 @@ export function workPlanPage(
     unlisted: facts.unlisted,
     outside: facts.outside,
     someBookingsHidden: someHidden,
-    ...(plan.standing?.some((s) => names.has(s.id)) && {
-      standing: plan.standing.flatMap(({ id, resourceId, until }, n) => {
-        const label = names.get(id);
-        return label === undefined
-          ? []
-          : [
-              {
-                recordId: id,
-                label,
-                resourceId,
-                until: momentOf(until),
-                ...(plan.standing![n]!.unknown && { unknown: true as const }),
-              },
-            ];
-      }),
-    }),
+    ...(standing.length && { standing }),
   };
 }
 

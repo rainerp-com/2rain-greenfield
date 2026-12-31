@@ -269,24 +269,13 @@ class Slow {
         w.priority ?? 9,
         w.id,
       ].join(' ');
-    // What has no hours left stands there now.
+    // What has no hours left stands there now; a quote only when its turn comes.
     const byRule = (a: Job, b: Job) => {
       const [x, y] = [a, b].map((w) => rank(w).split(' ').slice(1).join(' '));
       return x! < y! ? -1 : 1;
     };
     for (const w of [...work].sort(byRule))
-      if (w.done > 0) {
-        const main = w.stands?.seconds ? [[w.resourceId!, w.stands]] : [];
-        for (const [id, s] of main as [string, { seconds: number }][])
-          this.take(id, 0, s.seconds / Q);
-        for (const p of w.also!)
-          if (p.only && p.stands!.seconds) {
-            const until = p.stands!.seconds / Q;
-            const id =
-              p.resourceId ?? p.of!.find((one) => this.free(one, 0, until));
-            if (id) this.take(id, 0, until);
-          }
-      }
+      if (w.done > 0 && w.phase !== 'quoted') this.stay(w);
     let left = [...work].sort((a, b) => (rank(a) < rank(b) ? -1 : 1));
     const known = (w: Job) => this.awaited(w).every((a) => a.id in this.result);
     while (left.length) {
@@ -297,9 +286,22 @@ class Slow {
         /never|waits/u.test(this.result[a.id]!),
       );
       if (lost) this.result[w.id] = 'waitsUnplanned';
-      else if (w.done > 0) this.result[w.id] = 'nothing left';
-      else this.place(w);
+      else if (w.done > 0) {
+        this.result[w.id] = 'nothing left';
+        if (w.phase === 'quoted') this.stay(w);
+      } else this.place(w);
     }
+  }
+  /** With no hours left: its places are taken from now. */
+  private stay(w: Job) {
+    if (w.stands?.seconds) this.take(w.resourceId!, 0, w.stands.seconds / Q);
+    for (const p of w.also!)
+      if (p.only && p.stands!.seconds) {
+        const until = p.stands!.seconds / Q;
+        const id =
+          p.resourceId ?? p.of!.find((one) => this.free(one, 0, until));
+        if (id) this.take(id, 0, until);
+      }
   }
   /** Walks through the work from this quarter: when it ends, or null. */
   private walk(w: Job, q: number, helper: string | null) {
