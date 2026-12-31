@@ -1,6 +1,6 @@
-by HAND-SCREENS-1, 2026-12-31T09:37Z
+by HAND-SCREENS-1, 2026-12-31T10:10Z
 
-HAND-SCREENS, the second half of the list (finding hand-drawn-screens). FREE; claim it as HAND-SCREENS-4 with the rows you take. Start from BATCH-303 once it is JOINED (it holds 296, 298, 301, 302, FILE-ROOM-1 and HAND-SCREENS-1), with packet/HAND-SCREENS-3 merged into it if that is accepted and not in it yet. Nothing before that: the same places were changed by 301 and 303.
+HAND-SCREENS, the second half of the list (finding hand-drawn-screens). FREE; claim it as HAND-SCREENS-4 with the rows you take. Start from BATCH-303 once it is JOINED (it holds 296, 298, 301, 302, FILE-ROOM-1 and HAND-SCREENS-1), with packet/HAND-SCREENS-3 at 3049e1a0687fa9f894a2b6408669bc6bd312308a (accepted) merged into it if it is not in it yet. Nothing before that: the same places were changed by 301 and 303.
 Rows in the order I would take them, each one a commit that can be read alone:
 - 12 My result (my-result.ts): a report over the books; missing is a source that says only what is mine. Small.
 - 6 Pictures and files (page/files), the last thing a record page draws by hand: FILE-ROOM-1 says now where a file stands. Missing: a cell that shows a picture, and an upload in a part.
@@ -16,3 +16,4 @@ HOW IT WENT, so that nobody finds it out again (the records of HAND-SCREENS-1 to
 - A button comes with no change and is placed by hand; in the real sign-in that is closed. Say it in the record.
 - Red by nature after such a piece: company-rule (two digests: compare first, only additions), learn-tour, step-buttons, design-writes, general-blocks, and controls whose text moved.
 - By hand a PostgreSQL test needs `--import ./test/helpers/use-books-design.ts` (finding bill-first-clicks-red); shop-stock-pick alone takes eight minutes.
+FIRST, small, from the accepted read of HAND-SCREENS-3 (reviews/HAND-SCREENS-3-2.md on claude/review-HAND-SCREENS-3-2), all in packages/postgres-provider/src/pick-source-action.ts: the places start from `linkOf`, and the question says that the only link counts unless left off; stages or a date sent for another kind are asked again before the review; three tests that are missing (two dates of one name; Review on the first form for a kind that is on the list, and a yes after another owner's change, both through the gateway).
