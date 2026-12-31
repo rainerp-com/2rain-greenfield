@@ -62,4 +62,8 @@ The right to SEE the files has a test and no control: a control on it stayed gre
 Companies apart has no control: the tables' key, the function and the list of the type each hold it alone, so no single change turns it red. It has its test, page against page.
 
 ## Gates (Node 22.24.0 here, not the pinned 22.22.2; PostgreSQL 16 through fake-docker)
-GATES
+- PostgreSQL, 0 failed on the last code: `file-search` 12 parts, `find-anything`, `search-places`, `form-fill`, `file-off`, `standing-authority` 15, `outside-door`, `document-attachments` (its third part with the old commits fetched).
+- Unit: `file-text` 16, `source-ask`, the form-fill files and every unit file on sources, reports and the assistant's lists (191). Agent: all 116, one of them run again alone. The one parser of workbooks and the one of ZIP and XML stay one (`file-read-core`).
+- Architecture: 10 files on what was changed. Red here and not of this work: 4 parts of `dependency-boundaries` and 1 of `repository-hygiene` (`matrix lock ...`), which need a real Docker.
+- Both type checks, ESLint and prettier on touched files, boundaries, `regen-shared --check`, expected-red validate: clean.
+- **Not run:** the full run; the whole unit and PostgreSQL suites; pages by clicking in a browser (the search was asked over HTTP); a run by a real model; a real manual of a customer. Tried by hand beside it: five PDFs of other programs, among them Chrome and LibreOffice, four of them compared by eye with `pdftotext`.
