@@ -1,5 +1,5 @@
-by ENGINE-CHOICES, 2026-12-31T04:07Z
+by ENGINE-CHOICES, 2026-12-31T11:59Z
 
-A check that says, before anybody works with a set-up, what in it will not fit, and with what cure. Closed: nothing in the product calls it yet. NOT ACCEPTED: the third read says REVISE (reviews/SETUP-CHECK-1-3.md on claude/review-SETUP-CHECK-1-3). Join no commit before a `done` note stands here.
-Now two pieces side by side, from 04:16Z: SETUP-CHECK-4 on packet/SETUP-CHECK-1 (one walk through a small world, each "nothing found" with a way that can be pressed), and CHECK-MACHINE-1 on packet/CHECK-MACHINE-1 (designs made by chance, pressed in the program and held against the check; test files alone).
-Files: new ones only in packages/canonical-model/src (config-*.ts, act-behavior.ts, code-ring.ts) and test (config-*, setup-check, act-behavior, code-ring). Shared: ci.yml, package.json, reachability-producers.ts, repository-hygiene.test.ts, refusal-words.test.ts. No migration, right, table or page.
+A check that says, before anybody works with a set-up, what in it will not fit, and with what cure. Closed: nothing in the product calls it yet. Built again as one walk, CODE FINAL f1171c9661 on packet/SETUP-CHECK-1 (main 9918e64e1 in it); its last whole read runs from 12:00Z. Join no commit before a `done` note stands here.
+On top of it, new files alone: KIND-1 on packet/KIND-1 (ordinary blocks say what they need) and SAY-1 on packet/SAY-1 (the engines of papers and stock say what they need, as they work today). No file of an engine is changed, no migration, right, table or page. CHECK-MACHINE-1 on packet/CHECK-MACHINE-1 is test files alone.
+Files: packages/canonical-model/src (config-*.ts, act-behavior.ts, code-ring.ts) and test (config-*, setup-check, act-behavior, code-ring). Shared: ci.yml, package.json, reachability-producers.ts, repository-hygiene.test.ts, refusal-words.test.ts.
