@@ -1,4 +1,4 @@
-by HAND-SCREENS-1, 2026-12-31T09:37Z
+by HAND-SCREENS-1, 2026-12-31T10:10Z
 
 WHAT IS STILL DRAWN BY HAND, read at c110f6b0bc (BATCH-296), nothing run. It takes the place of the list of 27 December (HAND-MADE-SCREENS.md on claude/lane-briefs, 93 rows): since then SMART-LIST, TICK-ACT, BOOKS-REPORT, BUTTON-ACTS and RECORD-PARTS took most of them. File names are in apps/web/src.
 
@@ -6,7 +6,7 @@ WHAT IS STILL DRAWN BY HAND, read at c110f6b0bc (BATCH-296), nothing run. It tak
 |---|---|---|---|
 | 1. **DONE.** Where did this number go; the note "how this item is followed" on an item | stock-number-page.ts, surface-composition.ts renderStockNumberTrace, component-registry.ts renderHandMade | part of a record page, which can hold a box to look for something | a source for the movements of one number |
 | 2. **DONE.** Expiry dates of lots: the rule of a company, days from a file, on and off for an item | daily-stock.ts | buttons with questions, list of lots | acts of the catalogue for the rule and for on/off; `lotDate` and `takeExpired` are there |
-| 3. **BUILT, being read.** What is to be taken from stock | daily-stock.ts | Customize | a kind of change for it; today it is stored beside the design |
+| 3. **DONE.** What is to be taken from stock | daily-stock.ts | Customize | a kind of change for it; today it is stored beside the design |
 | 4. **DONE.** Pay rates on a person | surface-composition.ts | part of a record page, button | a source of rates, an act "add a rate" |
 | 5. **DONE.** Notices: reversal of a journal, credit for what came back and for time not used, compare saved prices, choose the account first | component-registry.ts renderHandMade | part of a record page, button | sources; acts "post the reversal" and "draft the credit" where the catalogue has none |
 | 6. Pictures and files, taken off | component-registry.ts | part of a record page | a cell that shows a picture; upload in a part. FILE-ROOM-1 decides the store first |
@@ -24,5 +24,5 @@ WHAT IS STILL DRAWN BY HAND, read at c110f6b0bc (BATCH-296), nothing run. It tak
 | 18. Work plan ("Work", "Day by day", "Not planned", "Use these dates") | work-plan.ts, work-plan-form.ts | list, timeline, ticked rows | its rows as sources |
 | 19. Templates of a form; signatures; customer access | surface-runtime.ts, component-registry.ts, apps/api/src/staff-identity-http.ts | list, part, button | sources; the page of customer access asks for typed IDs |
 
-STATE, 31 December, 10:00Z. Rows 1, 4 and 5: HAND-SCREENS-1, accepted, in BATCH-303. Row 2: HAND-SCREENS-2, accepted (done-HAND-SCREENS-2). Row 3: packet/HAND-SCREENS-3, being read. Row 16: nothing to build; `?recordApprovals` leads to the company's own list since SOURCES-MORE-1 and names only what that list may not tell.
+STATE, 31 December, 10:00Z. Rows 1, 4 and 5: HAND-SCREENS-1, accepted, in BATCH-303. Row 2: HAND-SCREENS-2, accepted (done-HAND-SCREENS-2). Row 3: HAND-SCREENS-3, accepted (done-HAND-SCREENS-3; it holds the two before). Row 16: nothing to build; `?recordApprovals` leads to the company's own list since SOURCES-MORE-1 and names only what that list may not tell.
 WHAT IS LEFT, and when it can start: note open hand-screens-rest.
