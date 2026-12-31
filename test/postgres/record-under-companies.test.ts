@@ -14,6 +14,7 @@ import {
   underFigureId,
 } from '../../packages/canonical-model/src/record-under-source.js';
 import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
+import { sharedRecordPermissionId } from '../../packages/canonical-model/src/role-choices.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { layoutCommand } from '../../packages/customization/src/index.js';
 import { knownForPages } from '../../packages/customization/src/known-for-page.js';
@@ -24,6 +25,8 @@ import { entity, field, relation } from '../helpers/role-reads-fixture.js';
 import { COMPANY, roleReadsWorld } from '../helpers/role-reads-world.js';
 
 const SITE = 'custom_site';
+/** A built-in type every company shares; a role can open one by a tick. */
+const PLACE = 'location';
 const CRATE = 'custom_crate';
 const TREE = `${NS}:record_tree.custom_belongs_to`;
 const under = (type: string, fieldId: string) =>
@@ -32,6 +35,7 @@ const COST = under(CRATE, field(`${CRATE}_cost`));
 const WEIGHT = under(CRATE, field(`${CRATE}_weight`));
 const SITE_COST = under(SITE, field(`${CRATE}_cost`));
 const SITE_WEIGHT = under(SITE, field(`${CRATE}_weight`));
+const PLACE_WEIGHT = under(PLACE, field(`${CRATE}_weight`));
 const SITE_AREA = under(SITE, field(`${SITE}_area`));
 
 const type = (label: string, companyOwnership: string, fields: unknown[]) => ({
@@ -46,36 +50,36 @@ const link = (of: string, target: string, label: string) => ({
   target: entity(target),
   label,
 });
-/** The page of a site shows the three in one part, as a company places them. */
-const placed = (authored: Record<string, unknown>) => {
-  const page = `${NS}:surface.${SITE}_detail`;
-  const known = knownForPages(
-    authored,
-    engineCatalogue(authored),
-  )(
-    (authored.surfaces as Record<string, unknown>[]).find(
-      (one) => one.surfaceId === page,
-    )!,
-  );
-  return layoutCommand(
-    { ...layoutOf(authored, page, 'detail'), known },
-    {
-      action: 'addPart',
-      part: {
-        label: 'All of it',
-        entries: [
-          {
-            source: 'page:figures',
-            show: 'figures',
-            columns: [SITE_COST, SITE_WEIGHT, SITE_AREA].map((columnId) => ({
-              columnId,
-            })),
-          },
-        ],
+/** The page of a type shows these in one part, as a company places them. */
+const placed =
+  (type: string, figures: readonly string[]) =>
+  (authored: Record<string, unknown>) => {
+    const page = `${NS}:surface.${type}_detail`;
+    const known = knownForPages(
+      authored,
+      engineCatalogue(authored),
+    )(
+      (authored.surfaces as Record<string, unknown>[]).find(
+        (one) => one.surfaceId === page,
+      )!,
+    );
+    return layoutCommand(
+      { ...layoutOf(authored, page, 'detail'), known },
+      {
+        action: 'addPart',
+        part: {
+          label: 'All of it',
+          entries: [
+            {
+              source: 'page:figures',
+              show: 'figures',
+              columns: figures.map((columnId) => ({ columnId })),
+            },
+          ],
+        },
       },
-    },
-  );
-};
+    );
+  };
 
 test('sums from below, for each company its own', async (t) => {
   const w = await roleReadsWorld(
@@ -95,6 +99,7 @@ test('sums from below, for each company its own', async (t) => {
     link(SITE, SITE, 'Inside'),
     link(CRATE, SITE, 'On site'),
     link(CRATE, CRATE, 'In crate'),
+    link(CRATE, PLACE, 'At place'),
     {
       kind: 'declareRecordTree',
       stands: 'yes',
@@ -103,6 +108,7 @@ test('sums from below, for each company its own', async (t) => {
         relation(`${SITE}_inside`),
         relation(`${CRATE}_on_site`),
         relation(`${CRATE}_in_crate`),
+        relation(`${CRATE}_at_place`),
       ],
     },
     {
@@ -113,7 +119,8 @@ test('sums from below, for each company its own', async (t) => {
       sort: [],
       filters: [],
     },
-    placed,
+    placed(SITE, [SITE_COST, SITE_WEIGHT, SITE_AREA]),
+    placed(PLACE, [PLACE_WEIGHT]),
   );
   try {
     const add = async (
@@ -242,7 +249,47 @@ test('sums from below, for each company its own', async (t) => {
       assert.deepEqual(
         await told(),
         [['withheld', 'withheld', 'withheld'], '1.125'],
-        'where a shared record stands was told by a sum',
+        'a right in one company told where a shared record stands',
+      );
+
+      const recordId = randomUUID();
+      const made = await w.invokeAs(w.ana, `${PLACE}_create`, {
+        recordId,
+        values: {
+          [field('location_code')]: 'RACK',
+          [field('location_name')]: 'Rack',
+          [field('location_type')]: `${NS}:option.warehouse`,
+        },
+        relations: {},
+      });
+      assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+      await crate('Shelved', ['', '', '3'], { at_place: recordId });
+      const weighs = async () =>
+        (await page(COMPANY, recordId, [PLACE_WEIGHT], w.ben))[0]![0];
+      await w.holdsOnly(w.ben, every);
+      assert.equal(await weighs(), '3');
+      // Every right but the one to the list of places, and a tick for that.
+      await w.holdsOnly(w.ben, {
+        key: 'ticked',
+        may: (id) => id !== `${NS}:permission.${PLACE}_read`,
+      });
+      await w.admin.query(
+        `INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
+         SELECT tenant_id, environment_id, role_id, $2, $3
+           FROM platform.current_policy_memberships
+          WHERE principal_id = $1 AND revoked_at IS NULL`,
+        [
+          w.ben.principal,
+          sharedRecordPermissionId(entity(PLACE))!,
+          entity(PLACE),
+        ],
+      );
+      const { records } = await w.ask(w.ben, `${PLACE}_get`, { recordId });
+      assert.equal(records.length, 1, 'the tick opens the place itself');
+      assert.equal(
+        await weighs(),
+        'withheld',
+        'a tick told what stands under a shared record',
       );
     });
 

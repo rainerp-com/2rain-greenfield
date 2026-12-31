@@ -2,7 +2,7 @@
 
 Status: CODE FINAL, to be read (number fields, hours, and the cost of the books)
 CI tier: pending
-Branch `packet/RECORD-TREE-5` from `packet/RECORD-TREE-1`, with ec702cbef6 of it. Critical: rights, companies apart, money. Contract: `RECORD-TREE-1.md`, "From below" and "Rights" 2 and 3.
+Branch `packet/RECORD-TREE-5` from `packet/RECORD-TREE-1`, with ded98e2578 of it. Critical: rights, companies apart, money. Contract: `RECORD-TREE-1.md`, "From below" and "Rights" 2 and 3.
 
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The figure of the shared catalogue (`engine-sources.ts`), offered for every type in whose records something may stand. A company picks it as a column of a list, sorts by it, asks a condition of it, or puts it into a part of a record's page, as any other figure. No type, field or tree is named in the code; the tests use made-up types.
 
@@ -16,7 +16,7 @@ One migration (0448, provisional), one function, `ledger_costs_of`: "what do the
 - Hours are added up in whole seconds and rounded once. A clock that still runs, and the clock of a whole day, are not in it, as in "Hours clocked".
 
 ## The rules, and where each is held
-1. **Never a part as the whole.** `rests` names the list of every type the sum goes through as one of which each record counts (`wholeQueryIds`), the field, its currency, the links, and the right to the time of each type. Whoever is kept to their own of one of them, or does not see the field, reads "not shown". The type at the top is not asked whole when none of its kind can stand under it: that person sees their own rows, each with its whole sum.
+1. **Never a part as the whole.** `rests` names the list of every type the sum goes through as one of which each record counts (`wholeQueryIds`), the field, its currency, the links, and the right to the time of each type. Of a type every company shares the right to the list itself is asked (`sharedQueryIds`, RECORD-TREE-1): a tick that shows one record does not tell what stands under it. Whoever is kept to their own of one of them, or does not see the field, reads "not shown". The type at the top is not asked whole when none of its kind can stand under it: that person sees their own rows, each with its whole sum.
 2. **Never over two currencies or units.** One figure is one field, so one unit. Where each record says its own currency and two differ, or one is missing, there is no value and the note says so. An amount whose currency another record says is not offered.
 3. **Each company its own.** Under a record that all companies share only the company of the page is counted, and what all share.
 4. **Nobody adds the figure up over records.** What is in an engine is in its machine too, so a sum under a list would count it twice. A figure may now say `overlaps`; `figureAdds` answers for Customize and for the gateway.
@@ -33,9 +33,9 @@ Each table is read once, without a join, and added up from the lowest to the hig
 - A figure that is refused inside a list of records said "module provider rejected the operation"; the page now says why (`providerBoundaryFailure`).
 
 ## Gates (Node 22.22.2, PostgreSQL 16)
-- PostgreSQL, 0 failed: `record-under` (9), `record-under-companies` (4), `record-under-costs` (7); neighbours `engine-figures`, `time-sources`, `paper-source`, `record-parts-rows`, `record-parts-budget`, `approval-source`, `record-tree-lists`, `record-tree-rows`. Each of the three has `oneListAway` or its like: every right taken away in turn changes no value.
-- Controls red for the reason they name, and restored: the nine of `RECORD-TREE-5.expected-red.json`.
-- Both type checks, eslint and prettier on what changed, `regen-shared --check`, `check-expected-red.sh`, both pictures of the database. UNITS_HERE
+- PostgreSQL, 0 failed: `record-under` (9), `record-under-companies` (5), `record-under-costs` (7); neighbours `engine-figures`, `time-sources`, `paper-source`, `record-parts-rows`, `record-parts-budget`, `approval-source`, `record-tree-lists`, `record-tree-rows`. Each of the three has `oneListAway` or its like: every right taken away in turn changes no value.
+- Controls red for the reason they name, and restored: the ten of `RECORD-TREE-5.expected-red.json`.
+- Type checks (one line of `record-tree-rows.test.ts`, RECORD-TREE-1's, is red in the one for PostgreSQL tests; told to them), eslint and prettier on what changed, `regen-shared --check`, `check-expected-red.sh`, both pictures of the database. 59 unit files that list what a design or an engine has, 18 architecture files, `workflow-flow`: green. Red here alone: `repository-hygiene` part 10 and three of `dependency-boundaries`, which want a real `docker ps`.
 - NOT VERIFIED: the whole suites, preflight as one run, a page in a browser, a live model.
 
 ## Decisions taken, for the owner to see

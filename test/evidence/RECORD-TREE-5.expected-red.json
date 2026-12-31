@@ -87,6 +87,11 @@
         },
         {
           "file": "test/postgres/record-under-companies.test.ts",
+          "name": "a shared type is asked for as a whole",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/record-under-companies.test.ts",
           "name": "two currencies are not added up, and it says so",
           "expected": "SOURCE_LIST_TOO_MANY"
         },
@@ -166,8 +171,8 @@
       ]
     },
     {
-      "name": "under-shared-type-by-a-part-of-a-right",
-      "claim": "Where a record that all companies share stands is told by a sum only to somebody who may open the list of that type itself, not by a right in one company or a tick.",
+      "name": "under-shared-type-by-a-tick",
+      "claim": "What stands under a record that all companies share is told by a sum only to somebody who may open the list of that type itself; a tick that shows such a record is not enough.",
       "file": "packages/canonical-model/src/record-under-source.ts",
       "original": "                shared ? [id] : [],",
       "replacement": "                shared && !id ? [id] : [],",
@@ -178,7 +183,7 @@
         {
           "file": "test/postgres/record-under-companies.test.ts",
           "name": "a shared type is asked for as a whole",
-          "expected": "where a shared record stands was told by a sum"
+          "expected": "a tick told what stands under a shared record"
         }
       ]
     }
