@@ -285,3 +285,24 @@ export const withLists = (
     },
     LINEAGE_INSTALL_VOLUME,
   );
+
+interface Asked {
+  query(sql: string): Promise<unknown>;
+}
+/** Something in the way of every job as it begins; the answer takes it off. */
+async function asJobsBegin(pool: Asked, does: string) {
+  await pool.query(
+    `CREATE FUNCTION public.jobs_begin() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF NEW.state='running' AND OLD.state<>'running' THEN ${does} END IF; RETURN NEW; END $$`,
+  );
+  await pool.query(
+    'CREATE TRIGGER jobs_begin BEFORE UPDATE ON platform.bulk_jobs FOR EACH ROW EXECUTE FUNCTION public.jobs_begin()',
+  );
+  return () => pool.query('DROP FUNCTION public.jobs_begin() CASCADE');
+}
+/** The server goes away as a list is begun. */
+export const cutJobs = (pool: Asked) =>
+  asJobsBegin(pool, "RAISE EXCEPTION 'gone' USING ERRCODE='57P01';");
+/** A list takes longer to begin than one press has. */
+export const slowJobs = (pool: Asked) =>
+  asJobsBegin(pool, 'PERFORM pg_sleep(8.5);');

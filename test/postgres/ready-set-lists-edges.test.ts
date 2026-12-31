@@ -9,8 +9,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { COMPANY } from '../agent/agent-world.js';
-import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 import { INVOICE } from '../helpers/move-in-world.js';
 import { withLists } from '../helpers/ready-set-lists-world.js';
 
@@ -48,12 +46,6 @@ test('lists of a set at their edges', { timeout: 900_000 }, async (t) =>
   withLists('ready-set-lists-edges', async (w) => {
     await w.party('C-01', 'Aspen');
     const at = w.set();
-    const closed = (day: string | null) =>
-      setClosedThroughAsOwner(
-        w.pool as never,
-        'UPDATE platform.ledger_companies SET closed_through=$2 WHERE company_id=$1',
-        [COMPANY, day],
-      );
     /** Everything filled in but the balances. */
     const filled = async () => {
       let page = await at.save(await at.open(), {
@@ -127,7 +119,7 @@ test('lists of a set at their edges', { timeout: 900_000 }, async (t) =>
         /1020: 4,900\.00 was typed before, and the list does not have it/u,
         review.text.slice(-3000),
       );
-      const heal = await refusedBalances(w);
+      const heal = await refused(w, 'opening.balances');
       const waits = await w.toEnd(at, await at.yes(review));
       await heal();
       assert.match(
@@ -185,40 +177,56 @@ test('lists of a set at their edges', { timeout: 900_000 }, async (t) =>
     });
 
     await t.test('back: the first that has to stay stops it', async () => {
-      await closed('2026-01-14');
+      const stood = { '1010': 500000, '1100': 124000, '3000': -624000 };
+      // A paper of the company itself stands, so nothing goes and there is no yes.
       const stays = await at.press((await at.open()).form('reviewBack'));
-      const goes = await w.toEnd(at, await at.yesBack(stays));
+      assert.equal(stays.status, 422, stays.text.slice(0, 900));
       assert.match(
-        goes.text,
-        /books are closed through 2026-01-14/u,
-        goes.text.slice(0, 2500),
+        stays.text,
+        /“First day”: In the books stands what does not go with this: journal entry/u,
+        stays.text.slice(0, 2500),
       );
-      // Nothing before it went.
-      assert.equal((await w.net())['1010'], 500000);
-      assert.equal(await w.firstDay(), DAY);
-      await closed(null);
+      assert.deepEqual(await w.net(), stood);
+      const [{ id }] = (await w.asOwner<{ id: string }>(
+        "SELECT record_id AS id FROM platform.open_item_carry_ins WHERE legacy_number='INV-99'",
+      )) as [{ id: string }];
+      const voided = await w.world.invoke(`${INVOICE}_action_void`, {
+        recordId: id,
+        expectedRevision: (await w.world.read(INVOICE, id)).revision,
+        arguments: {},
+      });
+      assert.equal(voided.outcome, 'succeeded');
       const again = await at.press((await at.open()).form('reviewBack'));
       assert.equal(again.status, 200, again.text.slice(0, 900));
-      const gone = await w.toEnd(at, await at.yesBack(again));
-      // A paper of the company itself stands: those of the start went, and the
-      // first day stays and says why.
-      assert.deepEqual(await w.net(), { '1100': 4000, '3900': -4000 });
+      // The balances are refused as they go: what is under them stays too.
+      const heal = await refused(w, 'opening.balancesBack');
+      const stops = await w.toEnd(at, await at.yesBack(again));
+      await heal();
+      assert.match(stops.text, /1 of 1 stay/u, stops.text.slice(0, 2500));
+      assert.deepEqual(await w.net(), {
+        ...stood,
+        '1100': 120000,
+        '3900': 4000,
+      });
       assert.equal(await w.firstDay(), DAY);
-      assert.match(
-        gone.text,
-        /It stopped here\. “First day”/u,
-        gone.text.slice(0, 2500),
-      );
+      const more = await at.press((await at.open()).form('reviewBack'));
+      assert.equal(more.status, 200, more.text.slice(0, 900));
+      const gone = await w.toEnd(at, await at.yesBack(more));
+      assert.match(gone.text, /taken back/iu, gone.text.slice(0, 2500));
+      assert.deepEqual(await w.net(), {});
+      assert.equal(await w.firstDay(), null);
     });
   }),
 );
-/** The balances are refused by the database when they are written for good. */
-async function refusedBalances(w: {
-  readonly pool: { query(sql: string): Promise<unknown> };
-}) {
+/** Entries for that reason are refused by the database when they are written for
+ * good. */
+async function refused(
+  w: { readonly pool: { query(sql: string): Promise<unknown> } },
+  reason: string,
+) {
   await w.pool
     .query(`CREATE FUNCTION public.lists_cut() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN
-    IF NEW.reason_code='opening.balances' AND EXISTS (SELECT FROM platform.bulk_jobs b WHERE b.state='running') THEN
+    IF NEW.reason_code='${reason}' AND EXISTS (SELECT FROM platform.bulk_jobs b WHERE b.state='running') THEN
       RAISE EXCEPTION 'ledger.periodClosed'; END IF; RETURN NEW; END $$`);
   await w.pool.query(
     'CREATE TRIGGER lists_cut BEFORE INSERT ON platform.ledger_entries FOR EACH ROW EXECUTE FUNCTION public.lists_cut()',

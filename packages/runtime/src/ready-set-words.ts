@@ -14,6 +14,8 @@ const SENTENCES: Readonly<Record<string, string>> = {
     'What was answered, agreed to and done is kept as it was. Nothing was changed.',
   'readySet.stopped':
     'This step was not done. Read the set again: it says why it stopped.',
+  'readySet.listUnderWay':
+    'A list of this is still coming in, or going back. Press “Go on” until it is over, or stop it on its own page; then change what is left. Nothing was done.',
   'readySet.tooLong': 'These answers are too long to be kept.',
 };
 

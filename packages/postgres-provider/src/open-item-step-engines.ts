@@ -9,7 +9,7 @@ import {
   buttonNamed,
   whereButton,
 } from '../../canonical-model/src/button-words.js';
-import { openingLeft } from './opening-balances-step.js';
+import { dayBefore, openingLeft } from './opening-balances-step.js';
 import type { Pool } from 'pg';
 import {
   isOpenItemCarryIn,
@@ -294,6 +294,15 @@ export function carryInEngine(
         currency,
         amount: credit ? `-${amount}` : amount,
       }));
+    },
+    async restsOn(view, thing) {
+      return dayBefore((await standing(view, thing))?.day ?? null);
+    },
+    async stays(view, thing) {
+      const now = await standing(view, thing);
+      return now?.day && !now.open
+        ? `They are booked on ${now.day}, the day before the books start, and that day is closed. Ask who may to open it again.`
+        : null;
     },
     async holds(view, thing, currency) {
       const on = ((await standing(view, thing))?.balances ?? []).filter(

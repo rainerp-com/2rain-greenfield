@@ -40,7 +40,7 @@ import {
   composedTaskInputReview,
 } from './bank-completion-review.js';
 import { bankDepositTaskInputReview } from './bank-deposit-review.js';
-import { booksRefused } from './books-refused.js';
+import { booksRefused, FIRST_DAY_STAYS } from './books-refused.js';
 import { fixedAssetTaskInputReview } from './fixed-asset-review.js';
 import { intercompanyTaskInputReview } from './intercompany-review.js';
 import { recordChoices } from './record-choices.js';
@@ -182,6 +182,35 @@ const THERE: Readonly<
       foldedKey(String(label)) === foldedKey(answers.label ?? '')
         ? `Account ${String(code)} “${String(label)}” is here already with this name and kind, so nothing is done.`
         : null,
+  },
+};
+/** How the ledger is asked what holds something that all books rest on, and what
+ * its answer is in words. */
+interface Holding {
+  readonly why: string;
+  readonly count: number;
+  readonly entries: readonly {
+    readonly number: number;
+    readonly day: string;
+  }[];
+}
+const HOLDS_ALL: Readonly<
+  Record<
+    NonNullable<BooksAct['holdsAll']>,
+    { readonly asks: string; readonly says: (found: Holding) => string }
+  >
+> = {
+  booksStart: {
+    asks: 'SELECT platform.ledger_start_rests($1::uuid,$2::uuid[]) AS found',
+    says: ({ why, count, entries }) =>
+      [
+        ...(entries.length
+          ? [
+              `In the books stands what does not go with this: ${entries.map(({ number, day }) => `journal entry ${String(number)} of ${day}`).join(', ')}${count > entries.length ? `, and ${String(count - entries.length)} more` : ''}.`,
+            ]
+          : []),
+        FIRST_DAY_STAYS[why] ?? `The books refused it: ${why}`,
+      ].join(' '),
   },
 };
 /** Long text (a pasted statement) is told by how much it is. */
@@ -481,6 +510,22 @@ export function companyActEngines(options: {
           ? (await own(view, operation, [])).map(({ id }) => id)
           : [];
       },
+      ...(act.holdsAll && {
+        stays: async (view, thing, _own, going) => {
+          const { asks, says } = HOLDS_ALL[act.holdsAll!];
+          const { rows } = await withRecordRead(
+            pool,
+            trustedContextForRequestRuntimeView(view),
+            (client) =>
+              client.query<{ found: Holding | null }>(asks, [
+                thing.company,
+                [...going],
+              ]),
+          );
+          const found = rows[0]?.found;
+          return found ? says(found) : null;
+        },
+      }),
       ...(act.makes && {
         usedBy: async (view, thing, answers) => {
           const { thing: what, by } = act.makes!;

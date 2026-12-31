@@ -291,6 +291,14 @@ export const laterRest = (months: readonly string[]) =>
   `${inWords(months)} ${months.length === 1 ? 'stands' : 'stand'} on the months before. Take ${months.length === 1 ? 'it' : 'them'} back first: old books go back last month first.`;
 export const NOT_STARTED =
   'The books of this company have not started yet. Set the day they start on the company page first.';
+/** What a list that is booked on the day before the books start rests on. */
+export const dayBefore = (day: string | null) =>
+  day === null
+    ? null
+    : {
+        rows: [{ label: 'Booked on', value: repeatDayWords(day) }],
+        moved: 'The books start on another day than was agreed.',
+      };
 const notOver = (day: string) =>
   `The balances are those of ${day}, the day before the books start, and that day is not over yet.`;
 const elsewhere = (account: string) =>
@@ -416,12 +424,15 @@ export function openingPresses(options: Acting) {
         `The books are closed through ${found.closedThrough ?? day}, so the balances of ${day} stay. Ask who may to open that month again.`,
       );
     if (refusal === 'months')
-      return refusedAs(
-        'refused',
-        found.old
-          ? laterRest(found.months)
-          : `Old books stand on these balances: ${monthList(found.months).join(', ')}. Take the old books by month back first.`,
-      );
+      return {
+        ...refusedAs(
+          'refused',
+          found.old
+            ? laterRest(found.months)
+            : `Old books stand on these balances: ${monthList(found.months).join(', ')}. Take the old books by month back first.`,
+        ),
+        named: 'months',
+      };
     if (refusal === 'matched')
       return refusedAs(
         'refused',
@@ -456,16 +467,49 @@ export function openingPresses(options: Acting) {
     };
   }
 
-  return { actsOf, invoke, ask, movingIn, review, press, back };
+  /** Of a list as a whole: the day it rests on, and what keeps it. */
+  const whole = {
+    async restsOn(view: RequestRuntimeView, thing: StepThing) {
+      const acts = actsOf(view, thing);
+      const now = acts && (await movingIn(view, thing, acts.post));
+      return dayBefore(now?.booksStart ? now.day : null);
+    },
+    async stays(
+      view: RequestRuntimeView,
+      thing: StepThing,
+      own: readonly string[],
+      going: ReadonlySet<string>,
+    ) {
+      const acts = actsOf(view, thing);
+      if (!acts) return 'Nobody can say whether it can go.';
+      const months = (await movingIn(view, thing, acts.post))?.months ?? [];
+      const said = new Set<string>();
+      for (const recordId of own) {
+        const now = await back(view, { ...thing, recordId }, acts.post);
+        if (now.kind !== 'refused' || now.reason === 'already') continue;
+        // What rests on it and goes before it is no reason.
+        const left =
+          now.named === 'months'
+            ? months.filter((one) => !going.has(one.recordId))
+            : null;
+        if (left && !left.length) continue;
+        said.add(now.sentence ?? 'It cannot be taken back now.');
+      }
+      return said.size ? [...said].join(' ') : null;
+    },
+  };
+
+  return { actsOf, invoke, ask, movingIn, review, press, back, whole };
 }
 
 export function openingBalancesEngine(options: Acting): StepEngine {
   const { pool, operationGateway } = options;
-  const { actsOf, invoke, movingIn, review, press, back } =
+  const { actsOf, invoke, movingIn, review, press, back, whole } =
     openingPresses(options);
   type View = Parameters<typeof operationGateway.invoke>[0];
 
   return Object.freeze({
+    ...whole,
     kind: 'openBooks',
     async may(view, thing) {
       const acts = actsOf(view, thing);

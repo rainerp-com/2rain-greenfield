@@ -221,6 +221,10 @@ function stepsOf(item: Facts): RowStep[] {
       ? ' It lowers what is owed there, and can be used later.'
       : '';
   const gone = { fieldId: item.stateFieldId, values: [item.voided] };
+  const putOnIt = {
+    fieldId: item.appliedFieldId,
+    says: 'a payment or credit is applied to it',
+  };
   const written = [
     item.numberFieldId,
     item.subtotalFieldId,
@@ -274,6 +278,7 @@ function stepsOf(item: Facts): RowStep[] {
       key: ['asked.number', ...(payable ? [item.counterpartyRelationId] : [])],
       undo,
       gone,
+      putOnIt,
       says: `Each becomes an open document and one entry between ${owed} and opening balances, dated the day before the books start.${lowers} No sale, cost or tax is counted, and tax inside an old one is not worked out. A number that is there already is refused.`,
     });
   // One whose amount is typed, or (BOOKS-IN-1) one that comes with its lines: a
@@ -297,6 +302,7 @@ function stepsOf(item: Facts): RowStep[] {
       key: [],
       undo,
       gone,
+      putOnIt,
       says: `Each is issued: it gets its number and is posted onto ${owed}, with the entry a person reads before the yes.`,
     });
   return steps;

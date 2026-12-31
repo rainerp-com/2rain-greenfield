@@ -29,6 +29,9 @@ import {
   keptBy,
   LEFT_OUT,
   LIST_GIVEN,
+  listOfKey,
+  missingKey,
+  nothingGoes,
   plannedSteps,
   postsList,
   READY_SET_STEPS,
@@ -77,9 +80,12 @@ import type { SourceRowsOfRecord } from './engine-source-list.js';
 import type {
   FileListDone,
   FileListGiven,
+  FileListGoes,
   FileListHere,
+  FileListMoves,
   FileLists,
   FileListSeen,
+  FileListStands,
 } from './file-import-lists.js';
 import { anyRecord } from './record-choices.js';
 import {
@@ -96,6 +102,7 @@ import {
   type StepComing,
   type StepEngines,
   type StepPart,
+  type StepStood,
   type StepThing,
 } from './step-engines.js';
 
@@ -113,7 +120,9 @@ export type FilePages = (
 type KeptList = SetListGiven & {
   /** Its rows are acts on the company, of which some may stay. */
   readonly act?: true;
-  readonly seen?: Pick<FileListSeen, 'mark' | 'records' | 'moves'>;
+  readonly seen?: Pick<FileListSeen, 'mark' | 'records' | 'moves' | 'on'>;
+  /** What of it was in already: this step brings the rest. */
+  readonly there?: readonly FileListMoves[];
 };
 /** One step as the yes keeps it. */
 interface KeptStep {
@@ -387,6 +396,10 @@ const notKnown = (error: unknown): boolean =>
   error instanceof AggregateError
     ? error.errors.some(notKnown)
     : uncertainFailure(error);
+/** Nothing goes back before it. */
+const NONE_GOES: FileListGoes = { currencies: new Set(), records: new Set() };
+/** Before the key of a step: it is done, and this is what stayed out. */
+const NOT_WHOLE = 'done ';
 const CHANGES_NOTHING =
   'This is done, as it stands here. What was changed in its answers since does nothing: change it by its own button.';
 const LOOK_AGAIN = 'Look at it again: it says how far it is.';
@@ -853,7 +866,14 @@ export function createReadySetGateway(options: {
       ...(run.state === 'agreed' && !left && { onceBy: onceIn(set) }),
       steps,
       // A stop is of the step it stands at: one that was got over is told no more.
-      stop: run.stop && run.stop.key === next?.key ? run.stop.said : null,
+      // What stayed out of the last one is told for as long as it is done.
+      stop:
+        run.stop &&
+        (next
+          ? run.stop.key === next.key
+          : run.state === 'agreed' && run.stop.key.startsWith(NOT_WHOLE))
+          ? run.stop.said
+          : null,
     };
   };
 
@@ -1004,6 +1024,7 @@ export function createReadySetGateway(options: {
         target: page.target,
         ...(list.given && { given: givenOf(list.given)! }),
         ...(list.typed && { typed: list.typed }),
+        ...(list.there && { there: list.there }),
       });
     } catch (error) {
       if (
@@ -1036,6 +1057,8 @@ export function createReadySetGateway(options: {
       const asks = new Map<string, FileImportState>();
       /** What the lists so far put where; null once one could not be tried. */
       let coming: readonly StepComing[] | null = [];
+      /** Where accounts stand once the lists so far are in. */
+      const stood: StepStood[] = [];
       let stopped: string | null = null;
       let again = false;
       const done = async () => {
@@ -1051,14 +1074,15 @@ export function createReadySetGateway(options: {
             const { list } = way;
             const read =
               list && way.undoes
-                ? () => listGoes(view, company, way.undoes!, true)
+                ? () => listGoes(view, company, way.undoes!, NONE_GOES)
                 : list
                   ? async () => {
                       const seen = await listRead(
                         view,
                         company,
                         way,
-                        (one, here) => one.foresee(view, here, coming, true),
+                        (one, here) =>
+                          one.foresee(view, here, coming, true, stood),
                       );
                       if ('asks' in seen) {
                         asks.set(way.key, seen.page);
@@ -1066,7 +1090,8 @@ export function createReadySetGateway(options: {
                       }
                       if (seen.problems.length)
                         throw new Stopped(way.key, seen.problems.join(' '));
-                      const { mark, records, moves, parts } = seen;
+                      const { mark, on, records, moves, parts } = seen;
+                      stood.push(...seen.stood);
                       coming =
                         seen.untried || !coming
                           ? null
@@ -1077,7 +1102,7 @@ export function createReadySetGateway(options: {
                         list: {
                           ...list,
                           ...(seen.act && { act: true as const }),
-                          seen: { mark, records, moves },
+                          seen: { mark, on, records, moves },
                         },
                       };
                     }
@@ -1168,10 +1193,14 @@ export function createReadySetGateway(options: {
     view: RequestRuntimeView,
     company: string,
     { key, request }: KeptStep,
-    /** What rests on it is asked for: not where that goes before it. */
-    held: boolean,
-  ): Promise<Pick<KeptStep, 'digest' | 'parts'>> => {
-    const now = await options.lists?.()?.stands(view, company, request, held);
+    goes: FileListGoes,
+  ): Promise<
+    Pick<KeptStep, 'digest' | 'parts'> & {
+      readonly records: readonly string[];
+      readonly moves: readonly FileListMoves[];
+    }
+  > => {
+    const now = await options.lists?.()?.stands(view, company, request, goes);
     if (!now || now.stays)
       throw new Stopped(key, now?.stays ?? 'It cannot be taken back here now.');
     const parts: StepPart[] = [
@@ -1193,30 +1222,39 @@ export function createReadySetGateway(options: {
         : []),
       { kind: 'follows', sentences: [now.how] },
     ];
-    return { digest: hash(parts), parts };
+    const { records, moves } = now;
+    return { digest: hash(parts), parts, records, moves };
   };
   /** What taking back comes to where lists were brought in. Each rests on all
-   * that was done before it, so the last goes first, and the first that has to
-   * stay keeps all that is left. What is behind them cannot be tried while they
-   * stand: it is told by its own answers and read again when its turn comes. */
+   * that was done before it, so the last goes first. What is behind them cannot
+   * be tried while they stand, so its engine is asked what would keep it once
+   * they are gone. If one of them has to stay, nothing goes: `blocked` says what
+   * and why. Only an account that is used stays by itself, and is named. */
   const backOverLists = async (
     view: RequestRuntimeView,
     found: Opened,
     company: string,
     kept: (step: Wanted, told: Pick<KeptStep, 'digest' | 'parts'>) => KeptStep,
-  ): Promise<readonly BackStep[]> => {
+  ): Promise<{
+    readonly plan: readonly BackStep[];
+    readonly blocked: readonly string[];
+  }> => {
     const standing = found.stored.run?.standing ?? [];
     const plan: BackStep[] = [];
-    let first = true;
-    let by: string | null = null;
+    const blocked: {
+      readonly key: string;
+      readonly label: string;
+      readonly why: string;
+    }[] = [];
+    const goes = { currencies: new Set<string>(), records: new Set<string>() };
     for (const { key, back } of backOf(standing)) {
       const undoes = standing.find((one) => one.key === key)!;
       const { label, list } = undoes;
       const stay = (stays: string) => plan.push({ key, label, undoes, stays });
-      if (by !== null) {
-        stay(staysWith(by));
-        continue;
-      }
+      const block = (why: string) => {
+        blocked.push({ key, label, why });
+        stay(why);
+      };
       if ('stays' in back) {
         stay(back.stays);
         continue;
@@ -1230,25 +1268,37 @@ export function createReadySetGateway(options: {
         ...backList(list),
       };
       if (!found.operations.has(pressedBy(wanted))) {
-        stay(
+        block(
           `No page of this app has “${nameOf(back.act)}” any more, which would take it back.`,
         );
-        if (list) by = label;
         continue;
       }
       if (list) {
         try {
-          const told = await listGoes(view, company, undoes, first);
+          const { records, moves, ...told } = await listGoes(
+            view,
+            company,
+            undoes,
+            goes,
+          );
           plan.push({ ...kept(wanted, told), undoes });
+          for (const id of records) goes.records.add(id);
+          if (postsList(undoes))
+            for (const { currency } of moves) goes.currencies.add(currency);
         } catch (error) {
           if (!(error instanceof Stopped)) throw error;
-          stay(error.sentence);
-          if (postsList(undoes)) by = label;
+          block(error.sentence);
         }
-        first = false;
         continue;
       }
       const act = undoes.act as StepEngineKind;
+      const why = await engines
+        .of(act)
+        ?.stays?.(view, thing(company), [], goes.records);
+      if (why) {
+        block(why);
+        continue;
+      }
       const used = asksUse(act)
         ? await engines
             .of(act)
@@ -1276,7 +1326,18 @@ export function createReadySetGateway(options: {
           undoes,
         });
     }
-    return plan;
+    const [one] = blocked;
+    return {
+      plan: one
+        ? plan.map(({ key, undoes, ...told }) => ({
+            key,
+            undoes,
+            label: undoes.label,
+            stays: 'stays' in told ? told.stays : nothingGoes(one.label),
+          }))
+        : plan,
+      blocked: blocked.map(({ label, why }) => `“${label}”: ${why}`),
+    };
   };
   /** What a step is told, where it was not read. */
   const answersTold = (step: Pick<Wanted, 'act' | 'answers'>): StepPart => ({
@@ -1391,7 +1452,7 @@ export function createReadySetGateway(options: {
               undoes,
             };
       });
-      const plan = over ?? each;
+      const plan = over?.plan ?? each;
       return {
         plan,
         review: {
@@ -1421,13 +1482,15 @@ export function createReadySetGateway(options: {
             stored.run?.state === 'back' ||
             plan.some((one) => !('stays' in one))
               ? []
-              : ['Nothing of this can be taken back.'],
+              : over?.blocked.length
+                ? over.blocked
+                : ['Nothing of this can be taken back.'],
           digest: digestOf(view, at, way, shown.answers, plan),
         },
       };
     }
     const answers = answersKept(set, changed ?? shown.answers);
-    const all = plannedSteps(set, answers);
+    const all = await withMissing(view, at.company, found, answers);
     const left = new Set(
       all.flatMap(({ key }) => (answers[LEFT_OUT + key] ? [key] : [])),
     );
@@ -1554,13 +1617,71 @@ export function createReadySetGateway(options: {
         : [],
     );
 
+  /** The steps these answers come to, and beside a list of which a part was
+   * taken back one that brings what is missing: what is in of it stays that of
+   * the step before, and both go back when the set does. */
+  const withMissing = async (
+    view: RequestRuntimeView,
+    company: string,
+    { set, stored: { run } }: Opened,
+    answers: SetAnswers,
+  ): Promise<readonly Wanted[]> => {
+    const lists = options.lists?.();
+    const all: Wanted[] = [];
+    for (const step of plannedSteps(set, answers)) {
+      all.push(step);
+      if (!step.list || !lists) continue;
+      const own = (run?.standing ?? []).filter(
+        ({ key }) => listOfKey(key) === step.key,
+      );
+      all.push(...own.filter(({ key }) => key !== step.key));
+      const asked = (run?.plan ?? []).some(
+        (one) =>
+          !one.done && one.key !== step.key && listOfKey(one.key) === step.key,
+      );
+      if (!own.length || (run?.state !== 'back' && !asked)) continue;
+      const stand = await Promise.all(
+        own.map(({ request }) =>
+          lists.stands(view, company, request, NONE_GOES),
+        ),
+      );
+      const [{ count, missing }] = stand as [FileListStands];
+      if (
+        !missing ||
+        count + missing <= stand.reduce((sum, one) => sum + one.count, 0)
+      )
+        continue;
+      all.push({
+        ...step,
+        key: missingKey(step.key, own.length + 1),
+        label: `${step.label}, what is missing`,
+        list: { ...step.list, there: stand.flatMap(({ moves }) => moves) },
+      });
+    }
+    return all;
+  };
+
   /** Why nothing can be read or agreed to just now. */
-  const notNowFor = (found: Opened, at: ReadySetAt, way: 'do' | 'back') =>
-    (found.stored.run?.revision ?? 0) !== at.revision
-      ? refused(readySetSentence('readySet.changed')!)
-      : way === 'do' && found.cannot
-        ? refused(found.cannot)
-        : null;
+  const notNowFor = async (
+    found: Opened,
+    at: ReadySetAt,
+    way: 'do' | 'back',
+  ) => {
+    const { run } = found.stored;
+    if ((run?.revision ?? 0) !== at.revision)
+      return refused(readySetSentence('readySet.changed')!);
+    if (way === 'do' && found.cannot) return refused(found.cannot);
+    // The database asks the same at the yes, also of somebody else's list.
+    for (const one of run?.plan ?? [])
+      if (
+        'list' in one &&
+        one.list &&
+        !one.done &&
+        (await options.lists?.()?.waits(found.at.view, at.company, one.request))
+      )
+        return refused(readySetSentence('readySet.listUnderWay')!);
+    return null;
+  };
   const withPlan = (
     found: Opened,
     more: Partial<NonNullable<Stored['run']>>,
@@ -1703,7 +1824,7 @@ export function createReadySetGateway(options: {
     async review(view, at, way, answers) {
       const found = await find(view, at.company, at.setId);
       if (!opened(found)) return found;
-      const not = notNowFor(found, at, way);
+      const not = await notNowFor(found, at, way);
       if (not) return not;
       try {
         return (await proposal(view, found, at, way, answers)).review;
@@ -1716,7 +1837,7 @@ export function createReadySetGateway(options: {
         return refused(readySetSentence('readySet.onlyAPerson')!);
       const found = await find(view, at.company, at.setId);
       if (!opened(found)) return found;
-      const not = notNowFor(found, at, way);
+      const not = await notNowFor(found, at, way);
       if (not) return not;
       const now = await proposal(view, found, at, way, answers).catch(notNow);
       if ('kind' in now) return now;
@@ -1791,6 +1912,21 @@ export function createReadySetGateway(options: {
               step.key,
               'This app does it in another way since that yes. Read what is left again.',
             );
+          // Asked before the yes, and again before anything more goes: somebody
+          // may have booked something of the company meanwhile.
+          if (run.state === 'back' && run.standing.some(postsList)) {
+            const { blocked } = await backOverLists(
+              view,
+              found,
+              at.company,
+              (wanted, told) => ({ ...step, ...wanted, ...told }),
+            );
+            if (blocked.length)
+              throw new Stopped(
+                step.key,
+                `Not all of this can go, so nothing ${run.plan.some(({ done }) => done) ? 'more ' : ''}went. ${blocked.join(' ')}`,
+              );
+          }
           const enter = () =>
             go(view, at, found.needs, 'step', { key: step.key });
           let left: readonly string[] = [];
@@ -1831,11 +1967,10 @@ export function createReadySetGateway(options: {
             // Whoever gave the yes reads what stayed before anything follows.
             const stop = `“${step.label}” is done, but not whole: ${some(left)}`;
             const next = shown.steps.find(({ state }) => state === 'todo');
-            if (next)
-              await go(view, at, found.needs, 'stop', {
-                key: next.key,
-                said: stop,
-              });
+            await go(view, at, found.needs, 'stop', {
+              key: next?.key ?? NOT_WHOLE + step.key,
+              said: stop,
+            });
             return { ...shown, stop };
           }
           if (shown.state === 'takenBack')
@@ -1897,7 +2032,7 @@ export function createReadySetGateway(options: {
       if (!opened(found)) return found;
       const list = found.set.lists?.find(({ key }) => key === listKey);
       if (!list) return null;
-      const not = notNowFor(found, at, 'do');
+      const not = await notNowFor(found, at, 'do');
       if (not) return not;
       const given = JSON.stringify(file);
       const { run } = found.stored;

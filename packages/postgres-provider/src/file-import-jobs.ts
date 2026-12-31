@@ -132,6 +132,7 @@ import {
   type StepEngines,
   type StepPart,
   type StepRefused,
+  type StepStood,
 } from './step-engines.js';
 import type {
   Linked,
@@ -163,6 +164,7 @@ import { withTrustedRequestRead } from './request-context.js';
 import {
   cleanWords,
   foldedKey,
+  idsWithAmount,
   recordsOfKeys,
   takenIds,
 } from './row-matches.js';
@@ -906,6 +908,7 @@ export function fileImportJobs(parts: FileJobParts): {
     asked: readonly (string | null)[],
     head: PlanHead,
     records: readonly PlannedRecord[],
+    before?: readonly StepStood[],
   ): Promise<{ head: PlanHead; records: readonly PlannedRecord[] }> {
     const { step, sides, same } = t.part;
     const choices = head.choices ?? asked;
@@ -958,6 +961,7 @@ export function fileImportJobs(parts: FileJobParts): {
               : [],
         })),
       },
+      before,
     );
     const own = turned.records.map((one): PlannedRecord => {
       const listed = records[one.at]!;
@@ -2147,7 +2151,10 @@ export function fileImportJobs(parts: FileJobParts): {
    * and count as gone wherever a row asks whether it is here. */
   async function goneOf(
     view: RequestRuntimeView,
-    t: Target,
+    t: {
+      readonly input: Pick<Target['input'], 'entityId' | 'company'>;
+      readonly part: Pick<Target['part'], 'step'>;
+    },
     ids: readonly string[],
   ): Promise<ReadonlySet<string>> {
     const gone = new Set<string>();
@@ -3081,6 +3088,18 @@ export function fileImportJobs(parts: FileJobParts): {
         ? null
         : no('changed', SAYS.notAsLeft);
     };
+    // Somebody took this one back by hand, by its own button: it is done.
+    if (
+      now?.gone &&
+      (
+        await goneOf(
+          view,
+          { input: { entityId, company: job.companyId }, part: { step: now } },
+          [recordId],
+        )
+      ).size
+    )
+      return { ordinal, state: 'done' };
     const held = await heldBy(view, job, [before as unknown as RecordOfJob]);
     if (held) return stays(held);
     try {
@@ -4117,32 +4136,105 @@ export function fileImportJobs(parts: FileJobParts): {
       }
       return problems;
     },
+    turned: async (view, t, file, head, records, before) => {
+      const { head: now, records: own } = await turnedList(
+        view,
+        t,
+        file,
+        file.choices ?? [],
+        { ...head, notes: [] },
+        records,
+        before,
+      );
+      return { notes: now.notes, records: own };
+    },
     plan,
     shown,
-    async standsNow(view, job, held) {
+    async standsNow(view, job, goes) {
       const { step, entityId } = fileOf(job);
       const now = step && rowStepNow(view, entityId, step.run, step.kind);
       const books = movesTogether();
       const first = new Map<string | null, RecordOfJob>();
+      const own = new Map<string, string>();
+      const amounts = new Set<string>();
       let count = 0;
-      for await (const some of allOf(view, job, ['done']))
-        for (const one of some) {
+      let missing = 0;
+      for await (const some of allOf(view, job, ['done'])) {
+        // An act on the company makes no record: it is asked at its turn.
+        const gone =
+          now && !step.act
+            ? await goneOf(
+                view,
+                {
+                  input: { entityId, company: job.companyId },
+                  part: { step: now },
+                },
+                some.map(({ recordId }) => recordId),
+              )
+            : new Set<string>();
+        missing += gone.size;
+        const left = some.filter(({ recordId }) => !gone.has(recordId));
+        for (const one of left) {
           const record = recordOf(one);
           count++;
           books.add(record);
           first.set(record.a?.[1] ?? null, record);
+          if (!step?.act) own.set(one.recordId, one.label ?? '');
         }
+        const { putOnIt } = now ?? {};
+        if (putOnIt && left.length) {
+          const storage = await storageFor(view);
+          for (const id of await withRecordRead(pool, context(view), (client) =>
+            idsWithAmount(
+              client,
+              storage,
+              entityId,
+              left.map(({ recordId }) => recordId),
+              putOnIt.fieldId,
+            ),
+          ))
+            amounts.add(id);
+        }
+      }
       const may = await contract(view, { ...job, undoOf: job.jobId });
+      const staying = async (): Promise<string | null> => {
+        if (may === null || !step) return doer.mayNotGoBack!(job);
+        if (step.act || !own.size) return null;
+        const engine = now && parts.engines.of(now.kind as StepEngineKind);
+        const named = [...amounts].map((id) => own.get(id) ?? '');
+        const why = [
+          ...(named.length
+            ? [
+                `${named.slice(0, TOLD).join(', ')}${named.length > TOLD ? ` and ${String(named.length - TOLD)} more` : ''}: ${now!.putOnIt!.says}. Take that off first.`,
+              ]
+            : []),
+          await heldBy(
+            view,
+            job,
+            [...first]
+              .filter(
+                ([currency]) =>
+                  currency === null || !goes.currencies.has(currency),
+              )
+              .map(([, record]) => record),
+            new Set(own.keys()),
+          ),
+          (await engine?.stays?.(
+            view,
+            { entityId, company: job.companyId, recordId: null, rowId: null },
+            [...own.keys()],
+            goes.records,
+          )) ?? null,
+        ].filter((one) => one !== null);
+        return why.length ? [...new Set(why)].join(' ') : null;
+      };
       return {
         count,
+        missing,
+        records: [...own.keys()],
         moves: books.said().moves ?? [],
         how: now?.undoes ?? SAYS.ownWayBack,
-        stays:
-          may === null || !step
-            ? doer.mayNotGoBack!(job)
-            : held
-              ? await heldBy(view, job, [...first.values()])
-              : null,
+        stays: await staying(),
       };
     },
     toldDiffers,

@@ -121,6 +121,9 @@ export interface RowStep {
     readonly fieldId: string;
     readonly values: readonly string[];
   };
+  /** An amount of the record that others put on it: while it is not nothing, what
+   * was done stays, with the reason in words. */
+  readonly putOnIt?: { readonly fieldId: string; readonly says: string };
   /** What its way back does, for whoever presses it. */
   readonly undoes?: string;
   /** The same of those that go back on another day (`undoneBy.day`), which

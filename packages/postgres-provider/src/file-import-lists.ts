@@ -43,6 +43,7 @@ import type {
   StepComing,
   StepEngine,
   StepPart,
+  StepStood,
   StepThing,
 } from './step-engines.js';
 import { sideColumn } from './two-sided-amount.js';
@@ -65,6 +66,8 @@ export interface FileListHere {
   readonly given?: FileListGiven;
   /** Without a list these are the list; beside one they are held against it. */
   readonly typed?: FileListTyped;
+  /** What of it is in already: only the rest of it comes. */
+  readonly there?: readonly FileListMoves[];
 }
 export interface FileListMoves {
   readonly currency: string;
@@ -78,6 +81,10 @@ export interface FileListSeen {
   readonly coming: readonly StepComing[];
   readonly parts: readonly StepPart[];
   readonly problems: readonly string[];
+  /** What it is booked on, and rests on without saying it. */
+  readonly on: string;
+  /** Where each account stands once it is in, where it is a list of that. */
+  readonly stood: readonly StepStood[];
   /** Its rows are acts on the company, and make no record. */
   readonly act?: true;
   /** Its rows are acts, and too many to be tried now. */
@@ -93,8 +100,18 @@ export type FileListDone =
   | { readonly kind: 'going' }
   | { readonly kind: 'done'; readonly left: readonly string[] }
   | { readonly kind: 'stopped'; readonly why: string };
+/** What goes back before it in the same yes. */
+export interface FileListGoes {
+  /** The currencies in which such a list moved an amount. */
+  readonly currencies: ReadonlySet<string>;
+  /** The records of every list that goes. */
+  readonly records: ReadonlySet<string>;
+}
 export interface FileListStands {
   readonly count: number;
+  /** How many of what it brought in were taken back, by whichever door. */
+  readonly missing: number;
+  readonly records: readonly string[];
   readonly moves: readonly FileListMoves[];
   /** Why it stays; none: it goes back, and how. */
   readonly stays: string | null;
@@ -114,23 +131,29 @@ export interface FileLists {
     /** Before the yes, in a transaction that is undone: rows that are acts are
      * tried, so that what comes after them finds what they make. */
     trying?: boolean,
+    /** Where accounts will stand by a list before it in the same yes. */
+    stood?: readonly StepStood[],
   ): Promise<FileListSeen | FileListAsks>;
   bring(
     view: RequestRuntimeView,
     list: FileListHere,
-    agreed: Pick<FileListSeen, 'mark' | 'records' | 'moves'>,
+    agreed: Pick<FileListSeen, 'mark' | 'records' | 'moves' | 'on'>,
     request: string,
     enter: FileListEnter,
     milliseconds: number,
   ): Promise<FileListDone>;
+  /** Whether what was begun under the key is still under way, or waits. */
+  waits(
+    view: RequestRuntimeView,
+    company: string,
+    request: string,
+  ): Promise<boolean>;
   /** What the key brought in and is there still. */
   stands(
     view: RequestRuntimeView,
     company: string,
     request: string,
-    /** Whether something that rests on it is asked for as well: not where all of
-     * that goes first. */
-    held: boolean,
+    goes: FileListGoes,
   ): Promise<FileListStands>;
   takeBack(
     view: RequestRuntimeView,
@@ -187,8 +210,21 @@ export interface FileListParts {
   standsNow(
     view: RequestRuntimeView,
     job: BulkJob,
-    held: boolean,
+    goes: FileListGoes,
   ): Promise<FileListStands>;
+  /** A list whose step reads it as a whole: what it would make of it, and what
+   * it says of the whole. */
+  turned(
+    view: RequestRuntimeView,
+    t: Target,
+    file: FileImportFile,
+    head: PlanHead,
+    records: readonly PlannedRecord[],
+    before: readonly StepStood[],
+  ): Promise<{
+    readonly notes: readonly string[];
+    readonly records: readonly PlannedRecord[];
+  }>;
   /** What was typed and the list has otherwise, or not at all. */
   toldDiffers(
     told: NonNullable<FileImportFile['told']>,
@@ -381,10 +417,19 @@ export function fileLists(parts: FileListParts): FileLists {
     list: FileListHere,
     coming: readonly StepComing[] | null,
     trying = false,
+    stood: readonly StepStood[] = [],
   ): Promise<FileListSeen | FileListAsks> {
     const t = await parts.target(view, list.target);
     const file = await fileOfList(view, t, list, coming ?? []);
-    const nothing = { mark: '', records: 0, moves: [], coming: [], parts: [] };
+    const nothing = {
+      mark: '',
+      on: '',
+      records: 0,
+      moves: [],
+      coming: [],
+      stood: [],
+      parts: [],
+    };
     if ('why' in file) return { ...nothing, problems: [file.why] };
     const read = await parts.readWhole(view, t, file, coming !== null);
     if ('page' in read)
@@ -441,6 +486,35 @@ export function fileLists(parts: FileListParts): FileLists {
       currency,
       total: toDecimalString(debit),
     }));
+    const rests = await engine?.restsOn?.(view, thingOf(t.input));
+    // What its step makes of the whole of it is said before the yes too. While
+    // what comes before it is too long to be tried, it is said at its turn.
+    let notes: readonly string[] = [];
+    if (step?.turned && coming && !problems.length) {
+      const turned = await parts.turned(view, t, file, head, good, stood);
+      notes = turned.notes;
+      problems.push(
+        ...new Set(
+          turned.records.flatMap(({ why, rows: [first] }) =>
+            why === undefined ? [] : [`Row ${String(first?.row ?? 0)}: ${why}`],
+          ),
+        ),
+      );
+    } else if (step?.turned && !coming)
+      notes = ['What is made of the whole of it is read when its turn comes.'];
+    // Of what is in already nothing comes a second time.
+    const { there = [] } = list;
+    const comes = moves.flatMap(({ currency, total }) => {
+      const rest = there
+        .filter((one) => one.currency === currency)
+        .reduce(
+          (left, one) => add(left, negated(number(one.total))),
+          number(total),
+        );
+      return rest.units === 0n
+        ? []
+        : [{ currency, amount: toDecimalString(rest) }];
+    });
     const seats = chosen.flatMap((id, at) => (id === null ? [] : [at]));
     const labelOf = (at: number) =>
       t.fields.find(({ fieldId }) => fieldId === chosen[at])?.label ??
@@ -471,12 +545,12 @@ export function fileLists(parts: FileListParts): FileLists {
       ]),
       records: good.length,
       moves,
-      coming:
-        engine?.comes?.(
-          view,
-          thingOf(t.input),
-          moves.map(({ currency, total }) => ({ currency, amount: total })),
-        ) ?? [],
+      coming: engine?.comes?.(view, thingOf(t.input), comes) ?? [],
+      on: digest(rests?.rows.map(({ label, value }) => [label, value]) ?? null),
+      stood:
+        sides && engine?.against && !step?.turned
+          ? [...by].map(([currency, rows]) => ({ currency, rows }))
+          : [],
       ...(step?.act && { act: true as const }),
       ...(untried && { untried: true as const }),
       problems,
@@ -486,6 +560,7 @@ export function fileLists(parts: FileListParts): FileLists {
           rows: [
             { label: 'List', value: file.name },
             { label: 'Rows', value: String(rows.length) },
+            ...(rests?.rows ?? []),
           ],
         },
         ...(sums.size
@@ -549,6 +624,11 @@ export function fileLists(parts: FileListParts): FileLists {
                 )
               : []),
             ...head.notes,
+            ...notes,
+            ...there.map(
+              ({ currency, total }) =>
+                `${grouped(total)} ${currency} of it is in already and stays. Only what is missing comes in.`,
+            ),
           ],
         },
       ],
@@ -645,12 +725,24 @@ export function fileLists(parts: FileListParts): FileLists {
   async function bring(
     view: RequestRuntimeView,
     list: FileListHere,
-    agreed: Pick<FileListSeen, 'mark' | 'records' | 'moves'>,
+    agreed: Pick<FileListSeen, 'mark' | 'records' | 'moves' | 'on'>,
     request: string,
     enter: FileListEnter,
     milliseconds: number,
   ): Promise<FileListDone> {
     const { company } = list.target;
+    /** Why it rests on something else than was agreed; null while it does not. */
+    const moved = async (): Promise<string | null> => {
+      const t = await parts.target(view, list.target);
+      const now = await parts
+        .engine(t.part.step?.kind ?? '')
+        ?.restsOn?.(view, thingOf(t.input));
+      return digest(
+        now?.rows.map(({ label, value }) => [label, value]) ?? null,
+      ) === agreed.on
+        ? null
+        : `${now?.moved ?? 'What this list rests on is not there any more.'} Read what is left again.`;
+    };
     const until = performance.now() + milliseconds;
     const before = await madeUnder(view, company, request);
     let job = before.find(({ startKey }) => startKey === request);
@@ -667,6 +759,8 @@ export function fileLists(parts: FileListParts): FileLists {
           return stopped(
             'This list was tried too often under one yes. Read what is left again.',
           );
+        const other = await moved();
+        if (other) return stopped(other);
         const seen = await foresee(view, list, []);
         if ('asks' in seen) return stopped(seen.asks);
         if (seen.problems.length) return stopped(some(seen.problems));
@@ -727,6 +821,10 @@ export function fileLists(parts: FileListParts): FileLists {
         return stopped(
           `It is not what was agreed to any more. Agreed: ${String(agreed.records)} ${told(agreed.moves)}. Now: ${String(review.new + review.change)} new, ${String(review.same)} in already ${told(review.moves ?? [])}.`,
         );
+      // It was checked for a while: what it was checked against stands beside
+      // each of its records, and is held to that again as each comes in.
+      const other = await moved();
+      if (other) return stopped(other);
       await begin(view, now, request, enter);
       job = await jobs.look(view, company, now.jobId);
     }
@@ -757,23 +855,49 @@ export function fileLists(parts: FileListParts): FileLists {
   return {
     foresee,
     bring,
-    async stands(view, company, request, held) {
+    async waits(view, company, request) {
+      const job = await brought(view, company, request);
+      return job?.state === 'running' || job?.state === 'paused';
+    },
+    async stands(view, company, request, goes) {
       const job = await brought(view, company, request);
       return job && !job.emptied
-        ? parts.standsNow(view, job, held)
-        : { count: 0, moves: [], stays: NOT_YOURS, how: '' };
+        ? parts.standsNow(view, job, goes)
+        : {
+            count: 0,
+            missing: 0,
+            records: [],
+            moves: [],
+            stays: NOT_YOURS,
+            how: '',
+          };
     },
     async takeBack(view, company, of, request, enter, milliseconds) {
       const until = performance.now() + milliseconds;
-      let job = (await jobs.mine(view, company, 100)).find(
-        ({ startKey }) => startKey === request,
-      );
+      // Found by its own key, however many jobs this person began since.
+      const before = await madeUnder(view, company, request);
+      let job = before.find(({ startKey }) => startKey === request);
       if (!job) {
         const own = await brought(view, company, of);
         if (!own || own.emptied) return stopped(NOT_YOURS);
-        const { stays } = await parts.standsNow(view, own, true);
+        const { stays } = await parts.standsNow(view, own, {
+          currencies: new Set(),
+          records: new Set(),
+        });
         if (stays) return stopped(stays);
-        const made = (await jobs.undo(view, company, own.jobId)).job;
+        if (before.length >= TRIES)
+          return stopped(
+            'This was tried too often under one yes. Read what is left again.',
+          );
+        const made = (
+          await jobs.undo(
+            view,
+            company,
+            own.jobId,
+            null,
+            parts.numbered(request, before.length + 1),
+          )
+        ).job;
         // All of it was taken back elsewhere: then nothing is left to begin.
         if (!made.total) return { kind: 'done', left: [] };
         await begin(view, made, request, enter);

@@ -360,9 +360,9 @@
     {
       "name": "bs1-first-day-over-an-own-entry",
       "claim": "The first day of the books never moves or goes once the company has an entry of its own, also where its entries come to nothing.",
-      "file": "db/migrations/0414_ready_sets.sql",
-      "original": "AND coalesce(o.entry_kind, x.entry_kind) <> 'opening')",
-      "replacement": "AND false)",
+      "file": "db/migrations/0415_ready_set_lists.sql",
+      "original": "AND coalesce(o.entry_kind,x.entry_kind)<>'opening')\n    OR",
+      "replacement": "AND false)\n    OR",
       "test": {
         "files": ["test/postgres/ready-set-first-day.test.ts"]
       },
@@ -377,8 +377,8 @@
     {
       "name": "bs1-first-day-by-the-whole-sum",
       "claim": "Openings that were taken back come to nothing on every single day. The mutant adds up all days together.",
-      "file": "db/migrations/0414_ready_sets.sql",
-      "original": "GROUP BY x.accounting_date, l.account_id",
+      "file": "db/migrations/0415_ready_set_lists.sql",
+      "original": "GROUP BY x.accounting_date,l.account_id",
       "replacement": "GROUP BY l.account_id",
       "test": {
         "files": ["test/postgres/ready-set-first-day.test.ts"]
@@ -433,8 +433,8 @@
     {
       "name": "bs1-first-day-over-a-carried-paper",
       "claim": "The first day stays while a paper that was carried in stands, also when two of them come to nothing together.",
-      "file": "db/migrations/0414_ready_sets.sql",
-      "original": "    OR EXISTS (SELECT FROM platform.open_item_carry_ins i\n      WHERE (i.tenant_id, i.environment_id, i.company_id) = (t, e, company) AND i.released_at IS NULL)\n",
+      "file": "db/migrations/0415_ready_set_lists.sql",
+      "original": "    OR EXISTS (SELECT FROM platform.open_item_carry_ins i\n      WHERE (i.tenant_id,i.environment_id,i.company_id)=(t,e,company) AND i.released_at IS NULL AND i.record_id<>ALL(going))\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/open-item-carry-in.test.ts"]
@@ -511,9 +511,9 @@
     {
       "name": "bs1-first-day-over-a-closed-month",
       "claim": "The first day neither moves nor goes once a month is closed.",
-      "file": "db/migrations/0414_ready_sets.sql",
-      "original": "    IF books.closed_through IS NOT NULL OR EXISTS",
-      "replacement": "    IF EXISTS",
+      "file": "db/migrations/0415_ready_set_lists.sql",
+      "original": "AND c.closed_through IS NOT NULL)\n      OR",
+      "replacement": "AND false)\n      OR",
       "test": {
         "files": ["test/postgres/ready-set-first-day.test.ts"]
       },
@@ -533,8 +533,8 @@
     {
       "name": "bs1-first-day-over-a-statement",
       "claim": "The first day neither moves nor goes once a statement of a bank is begun.",
-      "file": "db/migrations/0414_ready_sets.sql",
-      "original": "AND b.state <> 'discarded') THEN",
+      "file": "db/migrations/0415_ready_set_lists.sql",
+      "original": "AND b.state<>'discarded') THEN",
       "replacement": "AND false) THEN",
       "test": {
         "files": ["test/postgres/ready-set-first-day.test.ts"]
@@ -701,6 +701,118 @@
           "file": "test/postgres/ready-set-lists.test.ts",
           "name": "one yes does all of it",
           "expected": "It stopped here"
+        }
+      ]
+    },
+    {
+      "name": "bs3-back-over-an-own-entry",
+      "claim": "A set with lists begins to go back only when the first day can go too. The mutant does not ask, so the balances are reversed under books that are in use.",
+      "file": "packages/postgres-provider/src/company-act-step.ts",
+      "original": "return found ? says(found) : null;",
+      "replacement": "return found && says(found) === \"\" ? \"\" : null;",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-back.test.ts",
+          "name": "a closed month: nothing goes, and no yes",
+          "expected": "x"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-back.test.ts",
+          "name": "an own invoice between the yes and the first step",
+          "expected": "x"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-back.test.ts",
+          "name": "an own invoice is told before the yes",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "bs3-asked-only-before-the-yes",
+      "claim": "What has to stay is asked again before the first thing goes. The mutant trusts what was read before the yes.",
+      "file": "packages/postgres-provider/src/ready-set-run.ts",
+      "original": "if (run.state === 'back' && run.standing.some(postsList))",
+      "replacement": "if (run.stop?.key === '' && run.standing.some(postsList))",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-back.test.ts",
+          "name": "an own invoice between the yes and the first step",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "bs3-back-over-a-paid-paper",
+      "claim": "A paper on which a payment stands is named, and its list stays whole. The mutant does not look.",
+      "file": "packages/postgres-provider/src/file-import-jobs.ts",
+      "original": "if (putOnIt && left.length) {",
+      "replacement": "if (putOnIt && !left.length) {",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-back.test.ts",
+          "name": "a payment on one of two opening bills",
+          "expected": "INV-71"
+        }
+      ]
+    },
+    {
+      "name": "bs3-missing-not-put-back",
+      "claim": "What went of a list comes back when the rest is put back. The mutant takes a list of which something stands for whole.",
+      "file": "packages/postgres-provider/src/ready-set-run.ts",
+      "original": "        !missing ||\n",
+      "replacement": "        missing >= 0 ||\n",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-back.test.ts",
+          "name": "what is missing of a list is put back",
+          "expected": "what is missing"
+        }
+      ]
+    },
+    {
+      "name": "bs3-another-first-day",
+      "claim": "A list is booked on the day that was agreed to. The mutant books it on whatever day the books start on by then.",
+      "file": "packages/postgres-provider/src/file-import-lists.ts",
+      "original": ") === agreed.on\n",
+      "replacement": ") !== agreed.mark\n",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-told.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-told.test.ts",
+          "name": "the first day moved since the yes",
+          "expected": "another day than was agreed"
+        }
+      ]
+    },
+    {
+      "name": "bs3-a-second-job-over-the-first",
+      "claim": "No new yes comes over a list that is under way. The mutant lets the database take it.",
+      "file": "db/migrations/0415_ready_set_lists.sql",
+      "original": "THEN RAISE EXCEPTION 'readySet.listUnderWay'; END IF;",
+      "replacement": "THEN RETURN NEW; END IF;",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-told.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-told.test.ts",
+          "name": "no new yes while a list is under way",
+          "expected": "Missing expected rejection"
         }
       ]
     }

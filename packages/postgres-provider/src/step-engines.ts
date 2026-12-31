@@ -348,6 +348,12 @@ export interface StepComing {
   readonly currency: string;
   readonly amount: string;
 }
+/** BOOKS-START-1: a whole list of two sides in one currency, credit below
+ * nothing: where each account stands once it is in. */
+export interface StepStood {
+  readonly currency: string;
+  readonly rows: readonly { readonly of: string; readonly amount: string }[];
+}
 /** A whole list of two sides, held against what is there and what is still to
  * come before it. */
 export interface StepHeldAgainst {
@@ -418,6 +424,9 @@ export interface StepEngine {
     view: RequestRuntimeView,
     thing: StepThing,
     list: StepList,
+    /** BOOKS-START-1: before the yes: where each account will stand once a list
+     * that comes before this one is in. */
+    before?: readonly StepStood[],
   ): Promise<StepTurned>;
   /** BOOKS-IN-1: what in this company rests on what it did to such records, so
    * that a list of them is not taken back from under it; in words, with what to
@@ -430,6 +439,29 @@ export interface StepEngine {
     currency: string | null,
     own?: ReadonlySet<string>,
   ): Promise<string | null>;
+  /** BOOKS-START-1: why what it did has to stay, although all of `going` goes
+   * back in the same yes; null: nothing that is known by now. `own`: the records
+   * of its list that stand; none where it is an act on the company. Asked before
+   * the yes and before anything goes, so that nothing goes where not all can. */
+  stays?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+    own: readonly string[],
+    going: ReadonlySet<string>,
+  ): Promise<string | null>;
+  /** BOOKS-START-1: what the rows of a list rest on here that the list itself
+   * does not say: it is read before the yes, and a list that would rest on
+   * something else by then does not come in, with `moved`. */
+  restsOn?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+  ): Promise<{
+    readonly rows: readonly {
+      readonly label: string;
+      readonly value: string;
+    }[];
+    readonly moved: string;
+  } | null>;
   /** BOOKS-START-1: what records worth these amounts would put where, before any
    * of them is made. */
   comes?(

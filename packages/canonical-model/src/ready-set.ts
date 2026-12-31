@@ -335,6 +335,11 @@ export const askedOf = (
 
 /** The mark of a step a person left out of the proposal: `-` and its key. */
 export const LEFT_OUT = '-';
+/** The key of a step that brings what is missing of a list of which a part was
+ * taken back: that of the list, and which time it is. */
+export const missingKey = (key: string, time: number): string =>
+  `${listOfKey(key)}+${String(time)}`;
+export const listOfKey = (key: string): string => key.replace(/\+\d+$/u, '');
 /** So long is what was said of one list, at most. */
 const LIST_SAID = 60_000;
 /** Only what the set asks, without spaces at the ends, and what is left out. */
@@ -348,8 +353,15 @@ export const answersKept = (set: SetHere, given: SetAnswers): SetAnswers => {
     const said = given[LIST_GIVEN + key];
     if (said && said.length <= LIST_SAID) kept[LIST_GIVEN + key] = said;
   }
-  for (const { key } of plannedSteps(set, kept))
-    if (given[LEFT_OUT + key] === 'yes') kept[LEFT_OUT + key] = 'yes';
+  const planned = new Set(plannedSteps(set, kept).map(({ key }) => key));
+  for (const [key, value] of Object.entries(given))
+    if (
+      value === 'yes' &&
+      key.startsWith(LEFT_OUT) &&
+      /^[^+]*(?:\+\d{1,3})?$/u.test(key) &&
+      planned.has(listOfKey(key.slice(LEFT_OUT.length)))
+    )
+      kept[key] = 'yes';
   return kept;
 };
 
@@ -469,6 +481,9 @@ export const postsList = ({ act, list }: Pick<SetStepPlan, 'act' | 'list'>) =>
 /** Why a step stays with another one that stays. */
 export const staysWith = (label: string): string =>
   `It stays, because “${label}” stays and needs it.`;
+/** And why nothing goes where not all of it can. */
+export const nothingGoes = (label: string): string =>
+  `It stays for now: “${label}” has to stay, and lists go back only together with all that came after and before them.`;
 /**
  * How the done steps of a set are taken back: first the lists that post, last
  * first, because each rests on all that was done before it; then those that
