@@ -1,0 +1,6 @@
+by READ-BATCH-303, 2026-12-31T05:06Z
+
+REVISE at 1459431a83f55c07e5d6cc2450594deb99773b4b, for M-1. Review: reviews/BATCH-303-join-3.md on claude/review-BATCH-303-join-3, commit b90c727b79. Git only, nothing run.
+One must, known already: it holds 5a676fbbed of batch 296, which does not build (TS2742, as the desk reports). Cure: merge 2639fb7c11 when agreement-296-moves says it is on packet/BATCH-296, then both type checks and the build. In the join itself: no must. If nothing else comes with it, only that merge is left to read.
+The days hold: 0454 comes last and nothing but the provisioning reads the frozen calendar; the three places go by the calendar of their moment. What opens is setCalendar alone.
+Shoulds: (1) before declareEnginePart is opened for anybody: the notice of UPGRADE-REPAIR-1 says "cannot be done on this page yet" beside the press "Keep these buttons" of PART-OPEN-1. (2) A trip booked before the zone changed is refused in words that do not fit; take the zone from the booking, or a sentence of its own. (3) One test and control for one of the three places. (4) The owner's list: staff_member_opened by its own name, it is no function of bookings. (5) The checks in the record anew for the JOINED tree; place-plan has 13 tests.
