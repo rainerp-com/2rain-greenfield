@@ -376,14 +376,24 @@ test(
                   ]);
                 assert.equal(await may(), true);
                 // In the companies where its owner works, and the robot in none.
+                const other = randomUUID();
+                await client.query(
+                  'SET LOCAL session_replication_role=replica',
+                );
+                for (const company of [COMPANY, other])
+                  await client.query(
+                    `INSERT INTO platform.current_policy_memberships
+                       SELECT (jsonb_populate_record(m,jsonb_build_object('membership_id',gen_random_uuid(),'legal_entity_id',$2::uuid))).*
+                         FROM platform.current_policy_memberships m WHERE m.principal_id=$1 AND m.revoked_at IS NULL LIMIT 1
+                       ON CONFLICT DO NOTHING`,
+                    [standing.holderId, company],
+                  );
+                await client.query('SET LOCAL session_replication_role=origin');
                 assert.deepEqual(
                   await said(
-                    '(SELECT array_agg(c::text ORDER BY c) FROM north_star_internal.standing_companies() c)',
+                    '(SELECT array_agg(c::text ORDER BY c::text) FROM north_star_internal.standing_companies() c)',
                   ),
-                  await said(
-                    '(SELECT array_agg(DISTINCT m.legal_entity_id::text ORDER BY m.legal_entity_id::text) FROM platform.current_policy_memberships m WHERE m.principal_id=$1 AND m.revoked_at IS NULL AND m.legal_entity_id IS NOT NULL)',
-                    [standing.holderId],
-                  ),
+                  [COMPANY, other].sort(),
                 );
                 // What an earlier transaction used answers for nothing in this one; a person
                 // answers for what they did, with no use beside it.
