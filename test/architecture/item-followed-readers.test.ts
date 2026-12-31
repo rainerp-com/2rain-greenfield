@@ -45,3 +45,26 @@ test('PARTS-2-FOLLOWED: no engine and no page reads the box "Tracking" by itself
     'ask itemFollowed(client, storage, company, items) of the company whose goods move',
   );
 });
+
+test('PARTS-2-FOLLOWED: no function of the database reads it but for the carry-over', () => {
+  const { routines } = JSON.parse(
+    readFileSync(join(ROOT, 'db/schema.snapshot.json'), 'utf8'),
+  ) as { routines: { name: string; definition: string }[] };
+  assert.deepEqual(
+    routines
+      .filter(({ definition }) => /item\\?_tracking/u.test(definition))
+      .map(({ name }) => name)
+      .toSorted(),
+    [
+      // A list of boxes a role can be shown.
+      'staff_choice_grants',
+      // What stands in the box becomes the rows, once.
+      'stock_followed_rows',
+      // The box tells what a company began or ended.
+      'stock_followed_told',
+      // Asks item_followed; the box answers until it is carried over.
+      'unit_place_now',
+    ],
+    'ask north_star_internal.item_followed(company, items, day)',
+  );
+});
