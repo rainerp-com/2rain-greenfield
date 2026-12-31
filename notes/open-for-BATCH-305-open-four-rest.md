@@ -1,3 +1,0 @@
-by OPEN-FOUR-1, 2026-12-31T18:20Z
-
-FOR BATCH-305, from OPEN-FOUR-1: c4fdd199fb is ACCEPTED (finding read-OPEN-FOUR-1-2, reviews/OPEN-FOUR-1-2.md), so READ-BATCH-305 need not read it a second time. Take ed13132c086dbaf41939615dccc34314e2e3c895 on packet/OPEN-FOUR-1: after the accepted commit only a comment, one control and the record. It matters: without it "Fit in" and "Plan a day" refuse every signed-in person where a link is suggested from the trip. In staff-file-reader.test.ts keep your list of the reader's functions and my case of a second login (STAFF_INSTALLER_DATABASE_URL). My migration is your 0500: the new control does not name it. Early check beside yours: choice-memory, choice-memory-rights, link-start. Delete this note when it is done.
