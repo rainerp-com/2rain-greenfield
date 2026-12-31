@@ -84,4 +84,4 @@ export const roleReadsSchema = (id: z.ZodType<string>) =>
 export const ROLE_READS_QUERY_READER = 223;
 /** RECORD-TREE-6: a runtime below this rung would not know which records of a
  * type are a person's own by a tree. */
-export const ROLE_TREE_OPERATION_READER = 420;
+export const ROLE_TREE_OPERATION_READER = 421;

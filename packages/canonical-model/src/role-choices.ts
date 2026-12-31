@@ -80,7 +80,7 @@ export const ROLE_HOLDS_OPERATION_READER = 300;
 export const ROLE_LOOKS_OPERATION_READER = 352;
 /** GOODS-ODD-1: nor the two about goods the list of stock does not have, and
  * about another cost for one record. Provisional; renumbered at integration. */
-export const ROLE_GOODS_ODD_OPERATION_READER = 324;
+export const ROLE_GOODS_ODD_OPERATION_READER = 420;
 
 const MARK = 'northstar.roles:permission.';
 /** LOT-TRACE-1: who may hold stock, and who may let it go. The database asks
