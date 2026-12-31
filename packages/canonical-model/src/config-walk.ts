@@ -1375,6 +1375,19 @@ export class World {
     );
     return this.slots[0]!.stages.filter((one) => there.has(one));
   }
+  /** Whether a record comes to a stage without this value, or may lose it. */
+  lacks(stage: string, id: string): boolean {
+    const slot = this.slots[0]!;
+    const place = slot.links.get(id) ?? slot.vals.get(id);
+    return (
+      !place ||
+      this.cut ||
+      this.reached.some(
+        ({ state }) =>
+          this.#stage(slot, state) === stage && state[place.at]! <= EMPTY,
+      )
+    );
+  }
   /** Answers of an open box with which an act never passes, in no state that is
    * reached, though its checks by themselves would take them. */
   hopeless(act: Act): readonly { id: string; value: string }[] {

@@ -23,7 +23,7 @@ import {
   type,
   waits,
 } from '../helpers/config-made-up.js';
-import { DESIGNS, type Made } from '../helpers/config-reader-three.js';
+import { DESIGNS, step, type Made } from '../helpers/config-reader-three.js';
 
 const said = ({ answer, question, block }: Finding) =>
   `${answer} ${question} ${block}`;
@@ -210,4 +210,75 @@ test('what another person does in between is a step like any other: a permit tha
 test('“nothing asks for it” is said in one place, by what was looked at', () => {
   // @ts-expect-error only `whereAsked` says it, and it is handed the needs
   assert.ok(met('notAsked'));
+});
+
+/** A saw is lent out and brought back by a job that may name none. */
+const saws = () =>
+  designOf([
+    type('Saw'),
+    stages(
+      'saw',
+      ['Free', 'Out', 'Give out'],
+      ['Out', 'Free', 'Take in'],
+      ['Free', 'Sold', 'Sell'],
+    ),
+    type('Job'),
+    link('job', 'Saw', 'saw'),
+    stages('job', ['Planned', 'Begun', 'Begin'], ['Begun', 'Done', 'End']),
+    step('job', 'Begin', 'job_saw', 'saw_action_give_out'),
+    step('job', 'End', 'job_saw', 'saw_action_take_in'),
+  ]);
+test('what an earlier act needed is there: only the first one is told', () => {
+  const told = checkConfig(saws()).findings.filter(
+    ({ question }) => question === 'marked',
+  );
+  assert.deepEqual(
+    told.map(({ subject }) => subject),
+    [operation('job_action_begin')],
+  );
+});
+
+test('what has a record that can be booked is never refused for where it stands; who else frees it is not known', () => {
+  const plain = checkConfig(saws());
+  assert.ok(
+    plain.findings.some(
+      ({ subject, question }) =>
+        subject === operation('job_action_end') && question === 'when',
+    ),
+  );
+  const design = structuredClone(saws()) as {
+    operations: Record<string, unknown>[];
+    stateMachines: {
+      entity: { targetId: string };
+      stateField: { fieldId: string };
+      states: { stateId: string; label: string }[];
+    }[];
+  };
+  const machine = design.stateMachines.find(
+    ({ entity: of }) => of.targetId === entity('saw'),
+  )!;
+  design.operations[0]!.booking = {
+    resourceEntity: entity('saw'),
+    resourceBlocks: {
+      fieldId: machine.stateField.fieldId,
+      values: machine.states
+        .filter(({ label }) => label === 'Out')
+        .map(({ stateId }) => stateId),
+    },
+  };
+  const { findings } = checkConfig(design);
+  assert.ok(
+    !findings.some(
+      ({ subject, question }) =>
+        subject === operation('job_action_end') && question === 'when',
+    ),
+  );
+  assert.ok(
+    findings.some(
+      ({ subject, answer, block }) =>
+        subject === operation('saw_action_take_in') &&
+        answer === 'notKnown' &&
+        block === 'held',
+    ),
+  );
 });

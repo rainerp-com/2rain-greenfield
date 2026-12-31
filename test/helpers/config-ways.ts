@@ -5,6 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 
+import type { Finding } from '../../packages/canonical-model/src/config-check.js';
 import type { WayStep } from '../../packages/canonical-model/src/config-walk.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
@@ -132,6 +133,44 @@ export async function pressWay(
       return `step ${String(n + 1)} of ${String(way.length)}, “${act.label}” on ${record} by ${by}: ${said.slice(0, 600)}`;
   }
   return null;
+}
+/** A fault that says where it stops: its way has to go, and the act after it has
+ * to be refused. What the application says to that act, and whether it is so. */
+export async function pressFault(
+  at: ConfigWorld,
+  driver: ConfigDriver,
+  { subject, way = [] }: Finding,
+): Promise<{ readonly told: boolean; readonly said: string }> {
+  const act = driver.actOf(subject);
+  const last = (entityId: string | undefined) =>
+    way.findLast((one) => one.entityId === entityId)?.record;
+  const record = act.makes ? 'the new one' : last(act.entityId)!;
+  const links = act.makes ? act.shows.filter(({ must }) => must) : [];
+  const steps = [
+    ...way,
+    {
+      ...{ act, record, entityId: act.entityId, by: 'the owner' },
+      values: Object.fromEntries(
+        act.to === undefined
+          ? []
+          : act.shows.flatMap(({ value, must }) =>
+              must ? [[value, true] as const] : [],
+            ),
+      ),
+      links: Object.fromEntries(
+        links.flatMap(({ value }) => {
+          const to = last(driver.linkTo(value));
+          return to === undefined ? [] : [[value, to] as const];
+        }),
+      ),
+    },
+  ];
+  const said = await pressWay(at, driver, steps);
+  const count = String(steps.length);
+  return {
+    told: said?.startsWith(`step ${count} of ${count},`) === true,
+    said: said ?? 'it went through',
+  };
 }
 /** What names a row of a section. */
 const idOf = (row: Row): string =>

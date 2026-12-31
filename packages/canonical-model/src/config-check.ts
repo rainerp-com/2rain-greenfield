@@ -2980,6 +2980,15 @@ function walked(
       else count(said.because);
       return [];
     };
+    /** Boxes that say nothing, where a record comes there without the value: an
+     * act before this one may have needed it already. */
+    const silent = (what: Act, need: Need): readonly Act[] => {
+      const boxes = each(real.unmarked(what, need), need);
+      if (!boxes.length || stage === null) return boxes;
+      if (world(act.entityId).lacks(stage, valueOf(need.want))) return boxes;
+      count('act');
+      return [];
+    };
     const now = real.stoppedAt(act, stage);
     const primary = stopsOf(now);
     if (primary.length) broken.add(act.entityId);
@@ -3012,7 +3021,7 @@ function walked(
         continue;
       const { want, block, says, cure } = need;
       const value = valueOf(want);
-      const boxes = stands ? each(real.unmarked(act, need), need) : [];
+      const boxes = stands ? silent(act, need) : [];
       // An engine's refusal of a box that stands there and may be used.
       if (
         stands &&
@@ -3120,7 +3129,7 @@ function walked(
             'Make two checks of it.',
           )) {
         if (told.has(oneOf)) continue;
-        const boxes = each(real.unmarked(asItStood(act), must), must);
+        const boxes = silent(asItStood(act), must);
         if (!boxes.length) continue;
         told.add(oneOf);
         const name = `“${real.name(valueOf(must.want))}”`;

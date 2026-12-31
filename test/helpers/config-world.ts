@@ -715,6 +715,10 @@ export class ConfigDriver {
   actOf(actId: string): Act {
     return this.#acts.get(actId)!.act;
   }
+  linkTo(id: string): string | undefined {
+    const link = this.#relations.get(id);
+    return link && this.target(link.targetEntity);
+  }
   isField(id: string): boolean {
     return this.#fields.has(id);
   }

@@ -1,10 +1,13 @@
 /**
  * SETUP-CHECK-4: every “nothing found” is pressed. For each design: every type of
  * which the check found nothing, and on it each way the check gives, step by
- * step. Not one step may be refused. By hand; `PART=0 OF=3` takes a share, and
- * `ONLY=T04` the designs whose name has that in it.
+ * step. Not one step may be refused. And every fault that says where it stops:
+ * its way goes, and the act after it is refused. By hand; `PART=0 OF=3` takes a
+ * share, `ONLY=T04` the designs whose name has that in it, and `FOLDER` those
+ * that `config-designs.ts` wrote there, each fault of them once.
  */
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -19,6 +22,7 @@ import { SECOND } from '../helpers/config-reader-two.js';
 import { PAIRS } from '../helpers/config-reader.js';
 import { WORKED } from '../helpers/config-worked.js';
 import {
+  pressFault,
   pressWay,
   prefixOf,
   sayWay,
@@ -31,7 +35,7 @@ import {
 } from '../helpers/config-world.js';
 
 type Made = readonly [Row, CheckInput?];
-const { PART = '0', OF = '1', ONLY = '' } = process.env;
+const { PART = '0', OF = '1', ONLY = '', FOLDER } = process.env;
 /** The ten designs of the repository with the most types that read “nothing
  * found”. */
 const MOST = [
@@ -65,7 +69,7 @@ const twins = (
         ]
       : [],
   );
-const ALL: readonly (readonly [string, () => Promise<Made>])[] = [
+const OWN = (): readonly (readonly [string, () => Promise<Made>])[] => [
   ...MADE_UP.map(
     ({ name, patches }) =>
       [
@@ -81,6 +85,25 @@ const ALL: readonly (readonly [string, () => Promise<Made>])[] = [
   ...WORKED.flatMap(({ key, wrong, right }) =>
     twins({ key, wrong: () => [wrong()], right: () => [right()] }),
   ),
+];
+/** Of the designs in a folder, those with a fault that none before them has. */
+const seen = new Set<string>();
+const faulty = (FOLDER ? readdirSync(FOLDER) : []).flatMap((file) => {
+  if (!/^[0-9a-f]{16}\.json$/u.test(file)) return [];
+  const design = JSON.parse(readFileSync(`${FOLDER!}/${file}`, 'utf8')) as Row;
+  const told = checkConfig(design, HERE).findings.filter((one) => one.way);
+  const fresh = told.filter(
+    ({ subject, block, of }) => !seen.has(`${subject} ${block} ${of ?? ''}`),
+  );
+  for (const { subject, block, of } of fresh)
+    seen.add(`${subject} ${block} ${of ?? ''}`);
+  return fresh.length
+    ? [[`real: ${file}`, () => Promise.resolve([design] as const)] as const]
+    : [];
+});
+const ALL: readonly (readonly [string, () => Promise<Made>])[] = [
+  ...faulty,
+  ...(FOLDER ? [] : OWN()),
 ].filter(([name]) => new RegExp(ONLY, 'u').test(name));
 /** So many small designs stand side by side in one application. */
 const BESIDE = 16;
@@ -134,6 +157,17 @@ for (const [at, share] of shares.entries()) {
               if (!said) continue;
               refused += 1;
               no.push(`${of}: ${sayWay(way)}\n    ${said}`);
+            }
+            const faults = report.findings.filter(
+              ({ way, subject }) =>
+                way &&
+                !subject.includes(' ') &&
+                subject.includes(alone ? 'custom_' : prefixOf(n)),
+            );
+            for (const one of faults) {
+              const { told, said } = await pressFault(world, driver, one);
+              t.diagnostic(`${of}: ${told ? 'told' : 'FALSE'}: ${said}`);
+              if (!told) no.push(`${of}: ${one.story}\n    ${said}`);
             }
             t.diagnostic(
               `${of}: ${String(own.length)} types, ${String(ways.length)} ways, ${String(steps)} steps, ${String(refused)} refused`,
