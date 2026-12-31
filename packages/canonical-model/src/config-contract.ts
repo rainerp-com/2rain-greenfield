@@ -360,7 +360,8 @@ export interface Act {
   readonly also?: readonly {
     readonly actId: string;
     readonly where: Where;
-    /** The act goes on when this one is refused. */
+    /** The act goes on when that record's own rules refuse this one; a right that
+     * is missing refuses it all the same. */
     readonly mayStay?: true;
     /** A program answers whether it is done: a yes it can never carry out is
      * an answer without a way on. Its name. */
