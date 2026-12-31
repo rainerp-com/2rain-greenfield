@@ -111,6 +111,59 @@ test('a plan is changed, keeps what fits, and is taken off with it', () => {
   );
 });
 
+test('what counts when a whole day is planned is said, changed and taken off', () => {
+  const day = placed(types, [
+    {
+      kind: 'addField',
+      entity: n.stopType,
+      field: { label: 'Rush', type: 'number' },
+    },
+  ]);
+  const plain = placed(day, [placePlan(HAULAGE)]);
+  const said = after(
+    plain,
+    placePlan(HAULAGE, {
+      urgent: n.stop('Rush'),
+      keep: n.stop('Up front'),
+      tripCosts: '30',
+      waitCosts: '0.5',
+      unevenCosts: '2',
+    }),
+  );
+  assert.equal(said.status, 'applied', said.message);
+  assert.deepEqual(bindPlacePlans(said.authored)[0]!.day, {
+    urgentFieldId: n.stop('Rush'),
+    keepFieldId: n.stop('Up front'),
+    tripCosts: 30,
+    waitCosts: '0.5',
+    unevenCosts: '2',
+  });
+  const words = placePlanSentences(plain, said.authored).join(' ');
+  for (const one of [
+    /the higher “Rush” goes first/u,
+    /yes in “Up front” stays where it is/u,
+    /one Runs less is worth 30 minutes/u,
+    /waiting counts as 0\.5 of driving/u,
+    /longer than the shortest counts as 2 of driving/u,
+    /It plans nothing by itself/u,
+  ])
+    assert.match(words, one);
+  // Said again without them, it is the design from before.
+  assert.deepEqual(after(said.authored!, placePlan(HAULAGE)).authored, plain);
+  for (const [more, says] of [
+    [{ urgent: n.stop('Name') }, /whole number that says how urgent/u],
+    [{ urgent: n.stop('Turn') }, /numbers of their own/u],
+    [{ keep: n.stop('Rush') }, /the yes\/no that says it stays/u],
+    [{ tripCosts: '1441' }, /1440 minutes at most/u],
+  ] as const)
+    refused(
+      plain,
+      placePlan(HAULAGE, more),
+      says,
+      'CUSTOMIZE_PLACE_PLAN_INVALID',
+    );
+});
+
 test('what a plan cannot be made of is refused in words', () => {
   const plan = (more: Json) => placePlan(HAULAGE, more);
   const code = 'CUSTOMIZE_PLACE_PLAN_INVALID';
@@ -299,6 +352,29 @@ test('the form and the scripted assistant propose the same member', async () => 
     ),
     [`leftOut:${n.gone}`]: 'yes',
   });
+  // What counts for a whole day, by the same form.
+  const counted = {
+    ...plan,
+    keep: n.stop('Up front'),
+    tripCosts: '30',
+    waitCosts: '0.5',
+  };
+  await same(
+    placePlanKind,
+    types,
+    counted,
+    (offer) => offer.trip === n.tripLink,
+    {
+      ...Object.fromEntries(
+        Object.entries(counted).flatMap(([key, value]) =>
+          typeof value === 'string' && !['kind', 'entity', 'trip'].includes(key)
+            ? [[key, value]]
+            : [],
+        ),
+      ),
+      [`leftOut:${n.gone}`]: 'yes',
+    },
+  );
   const limits = whatFits(HAULAGE);
   const pulled = limits.find(({ limit }) => limit === 'Pulled') as Json & {
     amount: string[];

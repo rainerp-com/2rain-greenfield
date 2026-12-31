@@ -807,6 +807,7 @@ export const reachabilityProducers = [
     'test/unit/first-stock-live-bodies.test.ts',
     'test/unit/outside-view-customize.test.ts',
     'test/unit/place-plan-route.test.ts',
+    'test/unit/place-plan-day.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

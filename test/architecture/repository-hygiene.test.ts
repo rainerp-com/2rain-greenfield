@@ -506,6 +506,7 @@ const suiteDefinitions = [
       'test/unit/pay-file-customize.test.ts',
       'test/unit/pick-sheet.test.ts',
       'test/unit/picture.test.ts',
+      'test/unit/place-plan-day.test.ts',
       'test/unit/place-plan-route.test.ts',
       'test/unit/placed-things.test.ts',
       'test/unit/plan-dates.test.ts',

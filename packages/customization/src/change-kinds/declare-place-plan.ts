@@ -244,7 +244,7 @@ export const placePlanKind = defineChangeKind({
     code: 'CUSTOMIZE_PLACE_PLAN_INVALID',
     repairable: true,
     rules: [
-      `declarePlacePlan names a listed record type with its listed trip link, and needs order (a whole number), place (an address), leaves and start (a date with a time and an address of what goes out) and speed from 1 to ${String(MOST_PLAN_SPEED)} km an hour as text; every field is one listed for that offer. from and until are two different dates with a time. A record type has one place plan. Stating it again replaces it and keeps what fits; remove: "yes", with entity and trip alone, takes it off with what fits, unless an action waits for it. It is refused when it changes nothing.`,
+      `declarePlacePlan names a listed record type with its listed trip link, and needs order (a whole number), place (an address), leaves and start (a date with a time and an address of what goes out) and speed from 1 to ${String(MOST_PLAN_SPEED)} km an hour as text; every field is one listed for that offer. from and until are two different dates with a time. tripCosts is 1 to ${String(MOST_TRIP_COSTS)} minutes; waitCosts and unevenCosts are 0 to 100 with two decimals at most. A record type has one place plan. Stating it again replaces it and keeps what fits; remove: "yes", with entity and trip alone, takes it off with what fits, unless an action waits for it. It is refused when it changes nothing.`,
     ],
   },
   replayEntity: (patch) => patch.entity,
