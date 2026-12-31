@@ -357,7 +357,7 @@ test(
             }
             assert.equal(
               sentence(await pressed),
-              'There is a second place now: Back room. Say which one you mean. Nothing was changed.',
+              'There is a second place now: Back room (BACK-ROOM). Say which one you mean. Nothing was changed.',
             );
             assert.equal(await w.onHand(peas), before);
           },

@@ -797,8 +797,17 @@ export function stockCorrectEngines(options: {
           )
         : null;
     // No cost asked for: it is not open, has no account, or is theirs to say.
-    if (books?.kind === 'refused' && !books.asks)
-      return no('refused', books.message);
+    if (books?.kind === 'refused' && !books.asks) {
+      // The books speak of a cost they cannot tell; the plain reason goes first.
+      const there =
+        whole && way === 'takeOff' ? await onHand(view, target, whole) : null;
+      return no(
+        'refused',
+        there !== null && sumOf(there, quantity, -1).startsWith('-')
+          ? `${POST_REFUSES.INVENTORY_STOCK_NEGATIVE!} Nothing was changed.`
+          : books.message,
+      );
+    }
     // It stays drawn while what was typed there is what makes it known.
     const costs =
       books?.kind === 'refused' ||
