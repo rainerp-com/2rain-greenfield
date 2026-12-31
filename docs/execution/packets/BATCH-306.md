@@ -40,7 +40,6 @@ The worst it could do: a version goes live that only its makers looked at. If th
 - **OWNER-WHEN-STUCK-1 meets ANSWERS-SIGNED-1** in `staff-decisions.ts` and `staff-identity-http.ts`, in different lines. An owner who approves when stuck goes the same way through the verifier, which makes the whole text again; whoever answered a new version counts as one who made a part of it (`staff_upgrade_maker`).
 - **0506 makes a table and asks `program_guard_tables` behind it;** no later migration makes one.
 - The picture of the database was made anew from all 506 migrations and is, byte for byte, what git had joined.
-- The four papers of the packing (`postgres-shards`) are at 907 shards.
 
 ## Checked in the lane
 GATES-HERE
