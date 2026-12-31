@@ -615,7 +615,7 @@ export function workflowEngines(
             ),
           ),
           hints: [
-            `The act asks this of whoever does it. ${proposal.app ? 'The app' : 'The workflow'} did not fill it in.`,
+            'The act asks this of whoever does it. Neither a workflow nor an app fills it in.',
           ],
           problem: filled && 'says' in given ? given.says : null,
           ...(filled && 'says' in given && { problemAt: given.at }),
