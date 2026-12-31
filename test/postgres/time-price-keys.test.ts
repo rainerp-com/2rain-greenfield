@@ -57,6 +57,19 @@ const STEPS = [
     name,
     draft: (authored: Json) => weekly(kind)(authored, rule(name)),
   })),
+  {
+    name: 'The last day of the extra, as a date',
+    draft: () => ({
+      kind: 'addField',
+      entity: entity(ORDER),
+      field: { label: 'Last day', type: 'date' },
+    }),
+  },
+  {
+    name: 'An extra until a day',
+    draft: (authored: Json) =>
+      weekly(undefined, field(`${ORDER}_last_day`))(authored, rule('Extra')),
+  },
 ];
 
 test('six keys, and what ends the week', { timeout: 1_200_000 }, (t) =>
@@ -70,7 +83,7 @@ test('six keys, and what ends the week', { timeout: 1_200_000 }, (t) =>
       const one = await s.ordered(
         ...Array.from(
           { length: keys },
-          () => [start, '2028-01-01T09:00'] as const,
+          () => [start, '2028-02-01T09:00'] as const,
         ),
       );
       await w.edit(ORDER, one.id, {
@@ -80,6 +93,7 @@ test('six keys, and what ends the week', { timeout: 1_200_000 }, (t) =>
       if (!priced) {
         await w.publish(ORDER, one.id, 'Lockers', { price: '5' });
         await w.publish(ORDER, one.id, 'Watch', { price: '2' });
+        await w.publish(ORDER, one.id, 'Extra', { price: '3' });
       }
       priced = true;
       for (const unit of one.units) await unit.out();
@@ -96,7 +110,12 @@ test('six keys, and what ends the week', { timeout: 1_200_000 }, (t) =>
       const found = await w.charges(id, INVOICE);
       const of = (component: string) =>
         found.filter((c) => c.component === component).map((c) => c.cents);
-      return { lockers: of('lockers'), watch: of('watch'), found };
+      return {
+        lockers: of('lockers'),
+        watch: of('watch'),
+        extra: of('extra'),
+        found,
+      };
     };
     const said = async (found: readonly { readonly invoice: string }[]) =>
       (await Promise.all([...new Set(found.map((c) => c.invoice))].map(s.said)))
@@ -140,13 +159,32 @@ test('six keys, and what ends the week', { timeout: 1_200_000 }, (t) =>
       assert.deepEqual([lockers, watch], [['500'], ['200']]);
     });
 
+    await t.test(
+      'until a day on the record, which is still charged',
+      async () => {
+        const one = await loan('10', 1);
+        await w.edit(ORDER, one.id, { last_day: '2027-10-08' });
+        await w.clock(on('10', '20'));
+        const { extra, found } = await bill(one.id);
+        // From the 1st: a week, and the one that has the 8th in it.
+        assert.deepEqual(extra, ['300', '300']);
+        assert.match(
+          await said(found),
+          /Ended with 8 Oct, the day on the record/u,
+        );
+        const none = await loan('11', 1);
+        await w.clock(on('11', '28'));
+        assert.deepEqual((await bill(none.id)).extra, ['300', '300']);
+      },
+    );
+
     await t.test('exchanged for another one: no return', async () => {
-      const one = await loan('10', 1);
-      await w.clock(on('10', '03'));
+      const one = await loan('12', 1);
+      await w.clock(on('12', '03'));
       await one.units[0]!.exchange(await s.pump('Another'));
-      await w.clock(on('10', '10'));
+      await w.clock(on('12', '10'));
       await one.units[0]!.back();
-      await w.clock(on('11', '20'));
+      await w.clock(on('12', '30'));
       const { lockers, watch, found } = await bill(one.id);
       assert.deepEqual(
         [lockers, watch],
@@ -157,7 +195,7 @@ test('six keys, and what ends the week', { timeout: 1_200_000 }, (t) =>
       );
       assert.match(
         await said(found),
-        /Ended on 10 Oct, 09:00, when it was back/u,
+        /Ended on 10 Dec, 09:00, when it was back/u,
       );
     });
   }),

@@ -4,11 +4,28 @@ Status: BUILDING
 CI tier: pull request
 Branch `packet/TIME-PRICE-1` from `packet/BATCH-296` b20d36da9. Critical: money, one migration.
 
-## Plan, before code
-**RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Blocks that stand, widened: the price rule (`addRatePlanVersion`, `bindRatePlan`) and the bill button (`declareDocumentGeneration`, what its lines are). Yes, on any record type it makes itself. No page, block, kind of change, login or right is new.
-1. **Block of hours:** a sixth price period, `hourBlock`, beside hour, day, week, 4 weeks and month, with its number of hours on the time price. The search for the cheapest mix takes it as one more price. A started block is charged whole.
-2. **When a repeating fee ends:** one answer on the binding of a rule that charges only amounts that repeat. The service of that rule then ends at that moment, so periods, bills and corrections go on as they are. The moment and what ended it stand in the evidence of the bill.
-3. **A line worked out from other lines:** a part of the rules of a bill button (`rules`). It counts the lines on the same draft, of this button and of others the owner names, in the currency of that draft. It is worked out again at each press and asked again at Issue.
-- **Calculation:** 1 and 2 are version 6. A plan without them keeps its bytes, digest and version.
-- **Files:** `canonical-model/billing*.ts`, `domain/billing/cover.ts` and `quote.ts`, `postgres-provider/billing-quote.ts`, the bill buttons (`docgen-*.ts`), Issue; Customize form, approver's text, assistant; one migration for the parts that stay closed.
-- **Not built:** a percentage over rent and other lines together (a price rule has percentages of its own time); two sizes of block in one rule.
+## FOR THE OWNER
+**What a company can say now, once you open it.** Without these choices no page, date or bill changes.
+1. **A price for a block of hours.** A studio at 30.00 an hour, 80.00 for 4 hours, 140.00 a day: 3 hours cost 80.00, 5 hours 110.00, 9 hours 140.00. A started block counts whole; the cheapest mix is taken, and the page says why.
+2. **What ends an amount that repeats:** a day on the record (that day is still charged), the first thing back, all things back, or the agreed end, as today. Six lockers at 5.00 a week, agreed for two weeks, last key back on day 17: 15.00, and the bill says “Ended on 18 Jun, 14:05, when the last of 6 was back.”
+3. **A line worked out from the other lines of the bill:** 6 % small materials on 500.00 is 30.00; 2.50 for each of 8 hours is 20.00. It has its own tax code, follows the other lines, is left out where a person typed such a line or an agreed total stands, and goes back with the lines it came from.
+
+**New in the database:** one function, `platform.billing_things_back`: of what was handed over for some records, how many things are back and when the first and the last came back. It names no thing, booking or person. Changed: the two functions that hold what waits for its review. No table, no right, no setting, no login. Checked against `db/schema.snapshot.json`.
+**Stays closed** in the real sign-in, each by its own word, alone and in a set of changes: `blockHours`, `serviceEnds`, `workedOut`. Opening them is your yes. Until then no form offers them; the assistant drafts them where they are open.
+**To know:** a credit typed by hand that takes back a line, but not its part of a worked-out line, is refused with the exact amount to add.
+
+## RULE ZERO
+Which blocks make this, and can a company build the same in Customize without us? The price rule (`addRatePlanVersion`, `bindRatePlan`) and the bill button (`declareDocumentGeneration`, what its lines are), each with one more answer, on any record type a company makes. No page, block, kind of change, login or right is new; no engine knows a page.
+
+## How it works
+- **Block:** a sixth price period, `hourBlock`, with its hours (2 to 23, one size in a rule), in the exact search for the cheapest cover (`cover.ts`).
+- **End:** the service of a rule that holds only repeating amounts ends at that moment (`service-end.ts`), so periods, bills and corrections go on as they are. Things are those of the record and of its lines; an exchange is no return; nothing handed over: the agreed end. The moment, its cause and the count stand in the evidence and the draft; Issue asks again.
+- **Worked-out line** (`worked-line.ts`, `worked-lines.ts`, `worked-credits.ts`): part of the rules of any bill button. It counts the lines of the record on the SAME draft, so one currency, and never a worked-out line. Each press settles it; Issue refuses a draft on which it is out of date. It keeps what it counted, so credits add up to the last cent in any order. Rounded once, half a cent to even.
+- **Calculation v6** only for a plan with 1 or 2 (ADR-0083); every other plan keeps its bytes, digest and version, and every issued bill its figures.
+- Provisional numbers: migration 0447, readers 324 and 325, suites 910 to 914.
+
+## Not built, and limits
+- Two sizes of block in one rule; a percentage over rent and other lines together (a price rule has percentages of its own time); worked-out lines on a button that bills a customer for each line.
+- An amount an hour does not count lines billed in shares or from stock, nor the hours a correction adds to time that is billed; the press says so.
+- No form of Customize offers the three choices yet; the form for the other rules of a bill keeps a worked-out line. The form for prices has no weekly fixed amount; a rate plan has.
+@@REST@@

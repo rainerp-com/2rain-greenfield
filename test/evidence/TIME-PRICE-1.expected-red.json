@@ -1,0 +1,176 @@
+{
+  "version": 1,
+  "packet": "TIME-PRICE-1",
+  "entries": [
+    {
+      "name": "tp1-block-as-long-as-said",
+      "claim": "A block buys as many hours as its price says (silent harm: 5 hours at 80.00 for 4 hours billed 80.00 instead of 110.00).",
+      "file": "packages/domain/src/billing/cover.ts",
+      "original": "        ? blockHours!\n",
+      "replacement": "        ? blockHours! + 1\n",
+      "test": {
+        "files": ["test/unit/time-price.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/time-price.test.ts",
+          "name": "30.00 an hour, 80.00 for 4 hours, 140.00 a day: the figures by hand",
+          "expected": "8000"
+        }
+      ]
+    },
+    {
+      "name": "tp1-own-version",
+      "claim": "A price with a block, or an end of its own, has a calculation of its own, so no older one is taken for it.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "  if (hasBillingBlockKeys(plan) !== blocks)\n",
+      "replacement": "  if (hasBillingBlockKeys(plan) !== blocks && plan.id === '')\n",
+      "test": {
+        "files": ["test/unit/time-price.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/time-price.test.ts",
+          "name": "a rule without a block keeps its calculation and its reader; an older calculation refuses one",
+          "expected": "Missing expected"
+        }
+      ]
+    },
+    {
+      "name": "tp1-last-key-ends-it",
+      "claim": "The amount goes on while one thing is out (silent harm: three weeks of six lockers billed as two).",
+      "file": "packages/postgres-provider/src/service-end.ts",
+      "original": "kind === 'firstBack' ? first : out > 0 && out === back ? last : null;",
+      "replacement": "kind === 'firstBack' ? first : last;",
+      "test": {
+        "files": ["test/postgres/time-price-keys.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-price-keys.test.ts",
+          "name": "the first on day 9, the last on day 17",
+          "expected": "200|500"
+        }
+      ]
+    },
+    {
+      "name": "tp1-end-asked-at-issue",
+      "claim": "A draft made before a return was put right is not issued.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "        if ((await this.#sourceCell(client, request, cell)) !== cell.value)\n",
+      "replacement": "        if (\n          !isEndCell(cell.key) &&\n          (await this.#sourceCell(client, request, cell)) !== cell.value\n        )\n",
+      "test": {
+        "files": ["test/postgres/time-price.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-price.test.ts",
+          "name": "a return put right after the draft",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "tp1-worked-out-again-at-issue",
+      "claim": "A draft whose worked-out line is out of date is not issued (silent harm: the percentage and what a person typed for it both billed).",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "      if (moved) throw refusedInWords('openItem.lineSourceChanged', moved);\n",
+      "replacement": "      if (moved === '') throw refusedInWords('openItem.lineSourceChanged', moved);\n",
+      "test": {
+        "files": ["test/postgres/time-price-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-price-lines.test.ts",
+          "name": "typed after the draft: it is not issued so",
+          "expected": "done"
+        }
+      ]
+    },
+    {
+      "name": "tp1-credited-with-its-lines",
+      "claim": "Lines are not credited without what was worked out from them (silent harm: 200.00 back and 12.00 kept).",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "        creditId,\n        told,\n      ));\n    if (problem) return refused(problem);\n",
+      "replacement": "        creditId,\n        told,\n      ));\n    if (problem === '') return refused(problem);\n",
+      "test": {
+        "files": ["test/postgres/time-price-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-price-lines.test.ts",
+          "name": "credited with what it came from",
+          "expected": "done"
+        }
+      ]
+    },
+    {
+      "name": "tp1-credit-button-adds-it",
+      "claim": "The button that gives time back adds the part of the worked-out line.",
+      "file": "packages/postgres-provider/src/docgen-credit.ts",
+      "original": "        ...left.map(({ invoiceLineId, name, cents }) => ({\n",
+      "replacement": "        ...left.slice(left.length).map(({ invoiceLineId, name, cents }) => ({\n",
+      "test": {
+        "files": ["test/postgres/time-price-corrected.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-price-corrected.test.ts",
+          "name": "an amount for each hour, billed on the page and given back",
+          "expected": "32\\.00"
+        }
+      ]
+    },
+    {
+      "name": "tp1-figures-only-to-readers",
+      "claim": "Who may not read the bill is not told what the line comes to.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "          about: toldWorked,\n",
+      "replacement": "          about: [],\n",
+      "test": {
+        "files": ["test/postgres/time-price-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-price-lines.test.ts",
+          "name": "told in figures only to who may read the bill",
+          "expected": "500\\.00"
+        }
+      ]
+    },
+    {
+      "name": "tp1-tax-code-of-its-own",
+      "claim": "The line is taxed by the code its rule names (silent harm: 30.00 billed without its tax).",
+      "file": "packages/postgres-provider/src/worked-lines.ts",
+      "original": "                ...(make.taxCode !== null && { taxCode: make.taxCode }),\n",
+      "replacement": "                ...(make.taxCode !== null && { taxCode: 'ZERO' }),\n",
+      "test": {
+        "files": ["test/postgres/time-price-taxed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-price-taxed.test.ts",
+          "name": "30.00 has its own tax, billed and credited",
+          "expected": "ZERO"
+        }
+      ]
+    },
+    {
+      "name": "tp1-closed-in-a-set",
+      "claim": "A worked-out line waits for its review inside a set of changes too.",
+      "file": "db/migrations/0447_time_price.sql",
+      "original": "exists(@.taxCode) || exists(@.workedOut))')$b$),",
+      "replacement": "exists(@.taxCode))')$b$),",
+      "test": {
+        "files": ["test/postgres/closed-parts-in-sets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "TIME-PRICE-1: each of its choices, in a set",
+          "expected": "a set is admitted with workedOut"
+        }
+      ]
+    }
+  ]
+}

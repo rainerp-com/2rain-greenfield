@@ -6,7 +6,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { withAllParts } from '../helpers/books-design.js';
 import { BILL } from '../helpers/proof-jobs.js';
 import { workshop } from '../helpers/proof2-repair-shop.js';
 import { withRepairWorld } from '../helpers/proof2-repair-world.js';
@@ -58,6 +57,5 @@ test('30.00 has its own tax, billed and credited', { timeout: 600_000 }, () =>
       assert.equal((await w.ledger())['2100'], '-0.90');
       assert.equal(await w.owed(), '318.90');
     },
-    (authored) => Object.assign(authored, withAllParts(authored)),
   ),
 );

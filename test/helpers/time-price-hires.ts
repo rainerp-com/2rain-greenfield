@@ -27,7 +27,7 @@ export const STUDIOS: HireRule = {
 };
 /** 5.00 for each started week, by the agreed dates unless `ends` says more. */
 export const weekly =
-  (kind?: Exclude<ServiceEndKind, 'onDay'>) =>
+  (kind?: Exclude<ServiceEndKind, 'onDay'>, day?: string) =>
   (authored: Row, rule: PriceRuleChoice): CustomizationPatch => {
     const drafted = draftPriceRule(authored, {
       ...rule,
@@ -35,6 +35,7 @@ export const weekly =
       also: [],
       schedule: 'days28',
       ...(kind && { serviceEnds: { kind } }),
+      ...(day && { serviceEnds: { kind: 'onDay' as const, fieldId: day } }),
     });
     // The form has no week for an amount that repeats; a rate plan has.
     return JSON.parse(
