@@ -105,6 +105,7 @@ export function sharedListBindingDigest(
     | 'matchMode'
     | 'parentScope'
     | 'referenceScope'
+    | 'treeScope'
     | 'recordIds'
     | 'afterRecordId'
     | 'fieldFilters'
@@ -132,6 +133,7 @@ export function sharedListBindingDigest(
     // minted under one parent scope must not decode under another.
     parentScope: query.parentScope,
     ...(query.referenceScope ? { referenceScope: query.referenceScope } : {}),
+    ...(query.treeScope ? { treeScope: query.treeScope } : {}),
     ...(query.recordIds ? { recordIds: query.recordIds } : {}),
     // Nor is what stands behind one record what stands behind another.
     ...(query.afterRecordId ? { afterRecordId: query.afterRecordId } : {}),

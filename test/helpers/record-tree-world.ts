@@ -32,7 +32,9 @@ interface Outcome {
   readonly readBack?: Placed | null;
   readonly error?: { code?: string; message?: string };
 }
-type Kind = 'cabin' | 'nook' | 'trinket' | 'chart' | 'shelf';
+type Kind = 'cabin' | 'nook' | 'trinket' | 'chart' | 'shelf' | 'bay';
+/** Every company shares the bays. */
+const companyOf = (kind: string) => (kind === 'bay' ? null : COMPANY);
 const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
 
 /** "CODE: message" of a refused result or a thrown typed error. */
@@ -109,7 +111,11 @@ export async function shoreWorld(
                 )
               : null,
         },
-        app.runtime.operationMediation.issueInvocation(view, 'UI', COMPANY),
+        app.runtime.operationMediation.issueInvocation(
+          view,
+          'UI',
+          companyOf(local.split('_')[0]!),
+        ),
       );
     }) as Promise<Outcome>;
   const done = (result: Outcome): Placed => {
@@ -123,7 +129,7 @@ export async function shoreWorld(
   ) =>
     invoke(`${kind}_create`, {
       recordId: randomUUID(),
-      legalEntityId: COMPANY,
+      ...(companyOf(kind) && { legalEntityId: COMPANY }),
       values: { [`${N}field.custom_${kind}_name`]: name },
       relations: Object.fromEntries(
         Object.entries(places).map(([at, { recordId }]) => [
@@ -163,6 +169,7 @@ export async function shoreWorld(
       at,
       one.recordId,
       place?.recordId ?? null,
+      companyOf(kind),
     );
     const seen = await pages.look(ask);
     return async () =>

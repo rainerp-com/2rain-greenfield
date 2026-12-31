@@ -125,8 +125,8 @@
       "name": "le271-new-record-of-somebody-else",
       "claim": "A waiting step that makes a record for somebody else is nothing to a person who sees only their own.",
       "file": "packages/postgres-provider/src/serving-gateways.ts",
-      "original": "        start.relationIds.every((id) => links[id] === start.recordId))",
-      "replacement": "        start.relationIds.every((id) => links[id] !== null))",
+      "original": "      if (rule.relationId && links[rule.relationId] === start.recordId)",
+      "replacement": "      if (rule.relationId && links[rule.relationId] !== null)",
       "test": {
         "files": ["test/postgres/role-reads-approvals.test.ts"]
       },

@@ -77,7 +77,7 @@
       "name": "cs1-own-records-on-a-page",
       "claim": "A row read together with the others of its page is held to the person's own records as one read by itself is (silent harm: a page reads somebody else's order; the reads after it still refuse the amount, so the words alone differ).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "        request.filterPlans.map((plan) =>\n          plan.kind === 'ownRecordsPlan'\n            ? resolveOwnRecords(storage, plan)\n            : plan,\n        ),\n        values,\n        predicates,\n      );\n      const { rows }",
+      "original": "        request.filterPlans.map((plan) =>\n          plan.kind === 'ownRecordsPlan'\n            ? resolveOwnRecords(storage, plan, true)\n            : plan,\n        ),\n        values,\n        predicates,\n      );\n      const { rows }",
       "replacement": "        request.filterPlans.filter((plan) => plan.kind !== 'ownRecordsPlan'),\n        values,\n        predicates,\n      );\n      const { rows }",
       "test": {
         "files": ["test/postgres/charge-speed-kinds.test.ts"]

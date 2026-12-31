@@ -41,6 +41,19 @@ export const shoreTypes = (): Record<string, unknown>[] => [
     change: 'yes',
   })),
 ];
+/** Bays every company shares: a bay in a bay, and cabins on one. */
+export const bayTypes = (): Record<string, unknown>[] => [
+  { ...type('Bay'), companyOwnership: 'tenantShared' },
+  stands('bay', 'bay', 'In bay'),
+  stands('cabin', 'bay', 'On bay'),
+  {
+    kind: 'declareLinkLater',
+    entity: entity('bay'),
+    links: [link('bay_in_bay')],
+    change: 'yes',
+  },
+];
+export const BAY_LINKS = [link('bay_in_bay'), link('cabin_on_bay')];
 export const WHERE_IT_IS = {
   kind: 'declareRecordTree',
   stands: 'yes',

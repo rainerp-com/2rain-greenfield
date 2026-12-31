@@ -133,8 +133,6 @@ const OWN_PARTS: ReadonlySet<string> = new Set([
   'rowRules',
   // GOING-OUT-1: says how far ahead a date lies; it reads no record.
   'farDates',
-  // RECORD-TREE-1: says which links lead up; it opens no record to anybody.
-  'recordTrees',
   // NEW-BESIDE-1: says which form opens beside a link; it reads no record.
   'newBeside',
   'fields',
@@ -178,8 +176,6 @@ const OWN_NAMED_BY_OTHERS: readonly RegExp[] = [
   // is withheld whole, or says that it is worked out from those alone.
   /^logicBlocks\[\]\.looksUp\./u,
   /^relations\[\]\.(?:relationId|sourceEntity\.targetId|targetEntity\.targetId)$/u,
-  // RECORD-TREE-1: which links lead up; it opens no record to anybody.
-  /^recordTrees\[\]\.links\[\]$/u,
   /^rollups\[\]\./u,
   /^surfaces\[\]\.report\.body\./u,
   /^surfaces\[\]\.list\.columns\[\]\./u,
@@ -187,6 +183,10 @@ const OWN_NAMED_BY_OTHERS: readonly RegExp[] = [
   /^surfaces\[\]\.composition\.(?:fields|children)\[\]\./u,
   /^surfaces\[\]\.composition\.actions\[\]\.navigate\./u,
   /^surfaces\[\]\.documentEditor\.(?:header|line)(?:Fields|Relations)\[\]\./u,
+  // RECORD-TREE-1: a tree says which links lead up, and opens no record. A list
+  // kept to what stands under one record asks this rule of its own rows, of the
+  // record at the top and of the records its rows link to.
+  /^recordTrees\[\]\.links\[\]$/u,
   // OUTSIDE-1: a field of a linked record, for people outside. Staff who look
   // read it through the gateway, which says of others that they are not shown.
   /^outsideViews\[\]\.parts\[\](?:\.parts\[\])?\.(?:fieldId|relationId)$/u,

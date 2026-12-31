@@ -23,9 +23,9 @@ import {
 } from '../../canonical-model/src/record-tree.js';
 import {
   aboveSql,
-  belowSql,
   filledSql,
   treeTypes,
+  walkBelow,
 } from './record-tree-walk.js';
 
 export const RECORD_TREE_REFUSED = 'MODULE_RECORD_TREE_REFUSED';
@@ -134,25 +134,23 @@ export async function recordTreeRefused(
       throw new Error(
         'record tree guard requires a read committed transaction',
       );
-    const { rows } = await client.query<{
-      up: number;
-      met: boolean;
-      down: number;
-    }>(
-      `WITH RECURSIVE ${aboveSql('above', types, at, '$1::uuid', '$2::uuid')}${
-        how.created
-          ? ''
-          : `, ${belowSql('below', types, at, '$1::uuid', '$2::uuid')}`
-      }
+    const { rows } = await client.query<{ up: number; met: boolean }>(
+      `WITH RECURSIVE ${aboveSql('above', types, at, '$1::uuid', '$2::uuid')}
        SELECT max(d) AS up,
-              bool_or(d > 0 AND t = ${String(at)} AND id = $1::uuid) AS met,
-              ${how.created ? '0' : '(SELECT max(d) FROM below)'} AS down
+              bool_or(d > 0 AND t = ${String(at)} AND id = $1::uuid) AS met
          FROM above`,
       [recordId, row.company],
     );
     const walk = rows[0]!;
     if (walk.met) return RECORD_TREE_SENTENCES.loop(tree.label);
-    if (walk.up + 1 + walk.down > RECORD_TREE_LEVELS)
+    // A new record has nothing under it.
+    const down = how.created
+      ? 0
+      : (await walkBelow(client, types, at, recordId, row.company)).reduce(
+          (deepest, { d }) => Math.max(deepest, d),
+          0,
+        );
+    if (walk.up + 1 + down > RECORD_TREE_LEVELS)
       return RECORD_TREE_SENTENCES.deep(tree.label);
   }
   return null;
