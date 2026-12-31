@@ -834,6 +834,8 @@ const PINNED_UNCLASSIFIED = [
   // TOGETHER-1 (0444): it changes staff_part_waits by its text, in a DO; what 0469 and
   // 0470 put in after it stands elsewhere in that text. Read by hand.
   'b296-closed-part-inside-a-set',
+  'b298-app-closes-a-month', // DO-block exchange (0469 role_press_held; run red, nothing later restates it)
+  'b298-app-gets-the-box', // DO-block exchange (0469 staff_choice_grants; run red, nothing later restates it)
   'b299-old-months-net-at-once', // DO-block phrase of bank_undone_pairs (0453; read by hand: nothing later says that function anew)
   'b302-files-row-read-in-place', // DO block (0473, the row of a6-files-closed, read by the tests' own reader)
   'b303-booked-hours-told-in-one-zone', // DO block (0479 changes booking_move_open in place; nothing later restates it)

@@ -113,3 +113,25 @@ test('what adds up asks which currency', () => {
   );
   assert.deepEqual(without('apart', /\bcurrency(?:_code)?\b/u), []);
 });
+
+test('a reading that keeps off nested loops is not compiled anew for every call', () => {
+  // Where a loop cannot be avoided PostgreSQL then prices the statement so high
+  // that it compiles it (JIT): 0.7 s for each call of a sum that takes 0.02 s.
+  const { routines } = JSON.parse(
+    readFileSync('db/schema.snapshot.json', 'utf8'),
+  ) as {
+    routines: readonly {
+      readonly name: string;
+      readonly configuration: readonly string[] | null;
+    }[];
+  };
+  const slow = routines.filter(
+    ({ configuration: set }) =>
+      set?.includes('enable_nestloop=off') && !set.includes('jit=off'),
+  );
+  assert.deepEqual(
+    slow.map(({ name }) => name),
+    [],
+    'say SET jit = off beside SET enable_nestloop = off',
+  );
+});

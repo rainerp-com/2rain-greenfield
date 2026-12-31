@@ -9,7 +9,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { useOtherCurrencies } from '../helpers/other-currency.js';
+import {
+  useOtherCurrencies,
+  withoutHomeCurrency,
+} from '../helpers/other-currency.js';
 import { ownBillsDesign } from '../helpers/own-company-bills-design.js';
 import {
   BILL,
@@ -194,31 +197,44 @@ test('papers between companies as one', { timeout: 900_000 }, async (t) => {
         await w.press(INVOICE, late.recordId, 'action_void');
       });
 
-      await t.test('two currencies are refused before any figure', async () => {
-        const dollars = randomUUID();
-        await useOtherCurrencies(
-          w.pool,
-          w.rental,
-          { USD: [[today(), '1.35']] },
-          { accounts: { '1020': [dollars, 'USD'] } },
-        );
-        w.accounts.set(`${w.rental} 1020`, dollars);
-        await h.entry(
-          w.rental,
-          [
-            ['1020', 'D', 55_55],
-            ['4500', 'C', 55_55],
-          ],
-          'USD',
-        );
-        const { text, rows } = await h.read(BALANCE);
-        assert.match(
-          text,
-          /not all in one currency, and nothing is converted here: Default legal entity in CAD; Quayside Rentals in CAD and USD/u,
-        );
-        assert.deepEqual(rows, []);
-        assert.doesNotMatch(text, /55\.55|314/u);
-      });
+      await t.test(
+        'dollars are told at home; books of two currencies are refused before any figure',
+        async () => {
+          const dollars = randomUUID();
+          await useOtherCurrencies(
+            w.pool,
+            w.rental,
+            { USD: [[today(), '1.35']] },
+            { accounts: { '1020': [dollars, 'USD'] } },
+          );
+          w.accounts.set(`${w.rental} 1020`, dollars);
+          await h.entry(
+            w.rental,
+            [
+              ['1020', 'D', 55_55],
+              ['4500', 'C', 55_55],
+            ],
+            'USD',
+          );
+          // CURRENCY-1: books with a currency of their own are told in it.
+          const told = (await h.read(BALANCE)).text;
+          for (const account of ['1020 Bank in USD', '4500 Quay fees'])
+            assert.ok(
+              told.includes(`${account} of Quayside Rentals, 74.99 CAD`),
+              told,
+            );
+          assert.doesNotMatch(told, /55\.55|\d USD/u);
+          // Books of before that held two have none.
+          await withoutHomeCurrency(w.pool, w.rental);
+          const { text, rows } = await h.read(BALANCE);
+          assert.match(
+            text,
+            /not all in one currency, and nothing is converted here: Default legal entity in CAD; Quayside Rentals in CAD and USD/u,
+          );
+          assert.deepEqual(rows, []);
+          assert.doesNotMatch(text, /55\.55|314/u);
+        },
+      );
     },
     [placesType(), BALANCE, DIFFERS],
   );
