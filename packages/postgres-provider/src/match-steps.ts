@@ -80,7 +80,6 @@ import {
   withTrustedRequestTransaction,
 } from './request-context.js';
 import { cashChoices, holdOpenRows } from './settle-rows.js';
-import { lockStepRecords } from './step-locks.js';
 import {
   requireWorthRead,
   WorthChanged,

@@ -1154,26 +1154,8 @@ test(
         );
         assert.equal(rows[0]!.n, '0');
       });
-
-      await t.test(
-        'the card is refused where the books are in another currency than its own',
-        async () => {
-          const other = await f.company('PIER', 'Pier in dollars');
-          await w.asOwner(
-            "UPDATE platform.ledger_companies SET home_currency='USD' WHERE company_id=$1",
-            [other],
-          );
-          await assert.rejects(
-            w.asOwner(
-              `INSERT INTO platform.card_collections (tenant_id,environment_id,company_id)
-                 SELECT tenant_id,environment_id,company_id FROM platform.ledger_companies WHERE company_id=$1`,
-              [other],
-            ),
-            /card\.currencyUnsupported/u,
-            'a card pays into books that are not in its money',
-          );
-        },
-      );
+      // The card connection is gone (PAY-ONLINE-1); a payment online in another currency says its
+      // worth and books it: `online-payment-abroad`.
     });
   },
 );

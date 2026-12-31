@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "packet": "BATCH-301",
+  "entries": [
+    {
+      "name": "b301-list-of-keys-without-the-bank",
+      "claim": "The list of logins that open keys holds the services that bring rows and the mailboxes. The mutant leaves the first out, so the program of the bank opens no key of its own and anybody who may connect signs for it.",
+      "file": "db/migrations/0448_mail_received.sql",
+      "original": "('mail-reads','north_star_mail_reader')\n  UNION ALL SELECT s.connector_id,'north_star_rows_worker'::name FROM platform.outside_services s $$;",
+      "replacement": "('mail-reads','north_star_mail_reader') $$;",
+      "test": {
+        "files": ["test/postgres/one-key-list.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/one-key-list.test.ts",
+          "name": "each login opens the keys of its own kind alone",
+          "expected": "rows"
+        },
+        {
+          "file": "test/postgres/one-key-list.test.ts",
+          "name": "the passkey says what this one connection does",
+          "expected": "Read all movements"
+        }
+      ]
+    },
+    {
+      "name": "b301-passkey-of-whoever-filled-it-in",
+      "claim": "Beside the mailboxes too, a connection that brings rows is signed by whoever filled it in and by nobody for them. The mutant lets another owner sign it.",
+      "file": "db/migrations/0448_mail_received.sql",
+      "original": "    IF f.made_by IS DISTINCT FROM p THEN RETURN NULL; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/one-key-list.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/one-key-list.test.ts",
+          "name": "the passkey says what this one connection does",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "b301-online-compares-behind-the-locks",
+      "claim": "A payment online in another currency is booked, or taken back in part, at the rate that was read or not at all. The mutant books what the rate is by then.",
+      "file": "packages/postgres-provider/src/online-payment-book.ts",
+      "original": "        if (says && 'agreed' in says) requireWorthRead(says.agreed, said!);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/online-payment-abroad.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payment-abroad.test.ts",
+          "name": "it is booked at the rate that was read, or not at all",
+          "expected": "a rate nobody read"
+        },
+        {
+          "file": "test/postgres/online-payment-abroad.test.ts",
+          "name": "a part goes back: what stayed is booked anew at the rate that was read",
+          "expected": "a rate nobody read"
+        }
+      ]
+    },
+    {
+      "name": "b301-payout-compares-behind-the-locks",
+      "claim": "A payout in another currency is brought to the bank at the rate that was read or not at all. The mutant brings it at what the rate is by then.",
+      "file": "packages/postgres-provider/src/online-payout-step.ts",
+      "original": "? pressAtWorth(pool, view, requestKey, abroad, worth, bring)",
+      "replacement": "? bring(view)",
+      "test": {
+        "files": ["test/postgres/online-payment-abroad.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payment-abroad.test.ts",
+          "name": "the payout goes to an account in dollars, at the rate that was read; no other account takes it",
+          "expected": "a rate nobody read"
+        }
+      ]
+    }
+  ]
+}
