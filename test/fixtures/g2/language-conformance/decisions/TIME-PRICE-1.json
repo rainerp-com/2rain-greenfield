@@ -13,7 +13,7 @@
     "authoredLanguage:$.documentGenerations[].rules.workedOut[].of[].kind",
     "authoredLanguage:$.documentGenerations[].rules.workedOut[].of[].only.$presence",
     "authoredLanguage:$.documentGenerations[].rules.workedOut[].role.$presence",
-    "authoredLanguage:$.documentGenerations[].rules.workedOut[].taxCode.$presence",
+    "authoredLanguage:$.documentGenerations[].rules.workedOut[].tax.$presence",
     "authoredLanguage:$.documentGenerations[].rules.workedOut[].unless.$presence"
   ]
 }

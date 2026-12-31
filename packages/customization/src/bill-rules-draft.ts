@@ -493,7 +493,7 @@ export function billRulesSentences(
   const listed = (relationId: string) =>
     `“${type(def.relations.find((r) => r.relationId === relationId)?.sourceEntity.targetId)}”`;
   for (const line of rules.workedOut ?? []) {
-    const { amount, of, unless, taxCode, role } = line;
+    const { amount, of, unless, tax, role } = line;
     const value =
       'number' in amount.value
         ? amount.value.number
@@ -511,13 +511,13 @@ export function billRulesSentences(
       } ${parts.join(' and ')}, as they stand on that same draft before tax, rounded once to the cent. It says so in “${field(line.describeFieldId)}”.${
         role ? ` It is posted to “${postingRoleLabel(role.roleId)}”.` : ''
       } ${
-        taxCode === undefined
+        tax === undefined
           ? 'It names no tax code.'
-          : 'code' in taxCode
-            ? `It is taxed by its own code, ${taxCode.code}.`
-            : 'fieldId' in taxCode
-              ? `It is taxed by the code in “${field(taxCode.fieldId)}” of the ${source_}.`
-              : `It is taxed as a line of the kind “${taxCode.kind}”.`
+          : 'code' in tax
+            ? `It is taxed by its own code, ${tax.code}.`
+            : 'fieldId' in tax
+              ? `It is taxed by the code in “${field(tax.fieldId)}” of the ${source_}.`
+              : `It is taxed as a line of the kind “${tax.kind}”.`
       }${
         unless
           ? ` There is none where the ${source_} has a line of ${listed(unless.relationId)} ${answers(unless)}: a person typed it.`

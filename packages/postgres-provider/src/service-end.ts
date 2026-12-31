@@ -16,10 +16,7 @@ import {
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import { pageSetRead } from './charge-page.js';
-import {
-  fulfillmentTable,
-  quoteFulfillmentIdentifier as identifier,
-} from './fulfillment.js';
+import { quotedIdentifier as identifier, recordTable } from './record-table.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { storageOf } from './release-payload.js';
 import { withTrustedRequestRead } from './request-context.js';
@@ -74,7 +71,7 @@ export async function thingsBack(
     // A removed line counts too: what was handed over for it is still out.
     const { rows } = await withModuleRuntimeRole(client, () =>
       client.query<{ id: string; of: string }>(
-        `SELECT record_id::text AS id, ${parent}::text AS of FROM ${fulfillmentTable(lines)}
+        `SELECT record_id::text AS id, ${parent}::text AS of FROM ${recordTable(lines)}
           WHERE tenant_id=$1 AND environment_id=$2 AND ${parent} = ANY($3::uuid[])`,
         [...scope, [...records]],
       ),

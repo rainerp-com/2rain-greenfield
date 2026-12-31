@@ -1886,7 +1886,7 @@ function workedOutProblem(
         return `${document.label} lines choose their account; choose one it allows for ${said}.`;
     } else if (line.role)
       return `${document.label} has one account for every line; ${said} cannot choose one.`;
-    const code = line.taxCode;
+    const code = line.tax;
     if (code && !issue.tax)
       return `${document.label} is not taxed; leave the tax code of ${said} out.`;
     if (code && 'code' in code && !TAX_CODE_PATTERN.test(code.code))

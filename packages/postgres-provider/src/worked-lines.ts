@@ -9,7 +9,10 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
+import {
+  inTaxCatalog,
+  taxedBy,
+} from '../../canonical-model/src/document-tax.js';
 import { DOCGEN_CAPABILITY } from '../../canonical-model/src/document-generation.js';
 import {
   billedSeconds,
@@ -32,7 +35,7 @@ import { billButtonsOf } from '../../runtime/src/bill-stages.js';
 import { agreedTotalOf } from './bill-rules-read.js';
 import { columnOf, entityOf, HERE, type StandsScope } from './billed-stands.js';
 import { clockedTimeOf } from './corrected-time-plan.js';
-import { fulfillmentTable } from './fulfillment.js';
+import { recordTable } from './record-table.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
   suppliedClaims,
@@ -112,7 +115,7 @@ interface Change {
     readonly made: WorkedMade;
     readonly text: string;
     readonly digest: string;
-    readonly taxCode: string | null;
+    readonly tax: string | null;
     readonly earned: Pick<SuppliedRow, 'earnedThrough' | 'earnedPeriodEnd'>;
   };
 }
@@ -221,14 +224,14 @@ async function settle(
       (
         await client.query<{ id: string; amount: string }>(
           `SELECT record_id::text AS id, ${columnOf(storage, lineEntity, docLines.amountFieldId)}::text AS amount
-             FROM ${fulfillmentTable(lineEntity)} WHERE ${HERE} AND record_id = ANY($1::uuid[])`,
+             FROM ${recordTable(lineEntity)} WHERE ${HERE} AND record_id = ANY($1::uuid[])`,
           [live.map((row) => row.line_id)],
         )
       ).rows.map(({ id, amount }) => [id, cents(amount)]),
     );
     const cellOf = async (fieldId: string): Promise<string | null> => {
       const { rows } = await client.query<{ value: string | null }>(
-        `SELECT ${columnOf(storage, owner, fieldId)}::text AS value FROM ${fulfillmentTable(owner)}
+        `SELECT ${columnOf(storage, owner, fieldId)}::text AS value FROM ${recordTable(owner)}
           WHERE ${HERE} AND record_id = $1`,
         [record.recordId],
       );
@@ -263,7 +266,7 @@ async function settle(
         line.unless &&
         (
           await client.query(
-            `SELECT FROM ${fulfillmentTable(tableOf(line.unless.relationId))}
+            `SELECT FROM ${recordTable(tableOf(line.unless.relationId))}
               WHERE ${HERE} AND archived_at IS NULL
                 AND ${columnOf(storage, tableOf(line.unless.relationId), line.unless.relationId)} = $1
                 AND ${columnOf(storage, tableOf(line.unless.relationId), line.unless.fieldId)}::text = ANY($2::text[]) LIMIT 1`,
@@ -295,7 +298,7 @@ async function settle(
             `SELECT record_id::text AS id,
                     ${kind.only ? `${columnOf(storage, table, kind.only.fieldId)}::text` : 'NULL'} AS option,
                     ${kind.hoursFieldId ? `${columnOf(storage, table, kind.hoursFieldId)}::text` : 'NULL'} AS hours
-               FROM ${fulfillmentTable(table)} WHERE ${HERE} AND record_id = ANY($1::uuid[])`,
+               FROM ${recordTable(table)} WHERE ${HERE} AND record_id = ANY($1::uuid[])`,
             [own.map(from)],
           );
           for (const { id, ...cell } of rows) cells.set(id, cell);
@@ -354,8 +357,8 @@ async function settle(
             ),
           ),
         );
-      const code = line.taxCode;
-      const taxCode =
+      const code = line.tax;
+      const tax =
         code === undefined || 'kind' in code
           ? null
           : 'code' in code
@@ -364,7 +367,7 @@ async function settle(
       const taxed =
         code === undefined ||
         'kind' in code ||
-        (taxCode !== null && TAX_CODE_PATTERN.test(taxCode));
+        (tax !== null && inTaxCatalog(tax));
       if (counted.size && !total && !typed && !taxed)
         notes.push(WORKED_WORDS.noTax(line.name));
       if (counted.size && typed) notes.push(WORKED_WORDS.typed(line.name));
@@ -410,7 +413,7 @@ async function settle(
           of,
           textLength(lineEntity, line.describeFieldId),
         );
-        const digest = workedDigest(line, made, text, taxCode);
+        const digest = workedDigest(line, made, text, tax);
         const same = here.find(
           (row) =>
             row.declaration_digest === digest &&
@@ -435,7 +438,7 @@ async function settle(
               made,
               text,
               digest,
-              taxCode,
+              tax,
               earned: ends.length
                 ? { earnedPeriodEnd: ends.sort().at(-1)! }
                 : { earnedThrough: days.at(-1)! },
@@ -530,9 +533,9 @@ export async function writeWorked(
                 lineId,
                 cents: make.made.cents,
                 ...(line.role && { roleId: line.role.roleId }),
-                ...(make.taxCode !== null && { taxCode: make.taxCode }),
-                ...(line.taxCode &&
-                  'kind' in line.taxCode && { taxKind: line.taxCode.kind }),
+                ...taxedBy(make.tax),
+                ...(line.tax &&
+                  'kind' in line.tax && { taxKind: line.tax.kind }),
                 cells: [{ fieldId: line.describeFieldId, value: make.text }],
                 replaces: old && {
                   lineId: old.line_id,

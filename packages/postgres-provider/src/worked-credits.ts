@@ -17,7 +17,7 @@ import {
 import { sayFor } from '../../runtime/src/press-notes.js';
 import { columnOf, entityOf, HERE } from './billed-stands.js';
 import { creditLinesOn, type CreditReads } from './billing-credited.js';
-import { fulfillmentTable } from './fulfillment.js';
+import { recordTable } from './record-table.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { amountCents, centsText } from './return-credit-plan.js';
 
@@ -58,7 +58,7 @@ export async function workedCreditsLeft(
       await withModuleRuntimeRole(client, () =>
         client.query<{ id: string; amount: string | null }>(
           `SELECT record_id::text AS id, ${columnOf(reads.storage, table, invoice.lines.amountFieldId)}::text AS amount
-             FROM ${fulfillmentTable(table)} WHERE ${HERE} AND record_id = ANY($1::uuid[])`,
+             FROM ${recordTable(table)} WHERE ${HERE} AND record_id = ANY($1::uuid[])`,
           [ids],
         ),
       )
@@ -121,7 +121,7 @@ export async function workedCreditProblem(
               h.${columnOf(reads.storage, header, item.currencyFieldId)}::text AS currency,
               l.${columnOf(reads.storage, table, own.lineRelationId)}::text AS line,
               l.${columnOf(reads.storage, table, lines.amountFieldId)}::text AS amount
-         FROM ${fulfillmentTable(header)} h JOIN ${fulfillmentTable(table)} l
+         FROM ${recordTable(header)} h JOIN ${recordTable(table)} l
            ON (l.tenant_id, l.environment_id, l.${columnOf(reads.storage, table, lines.relationId)}) = (h.tenant_id, h.environment_id, h.record_id)
         WHERE (h.tenant_id, h.environment_id, h.record_id) = ($1, $2, $3) AND l.archived_at IS NULL`,
       [reads.scope.tenantId, reads.scope.environmentId, creditId],

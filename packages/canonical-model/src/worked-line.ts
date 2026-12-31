@@ -55,7 +55,7 @@ export interface WorkedLine {
   /** A text of the bill's line: receives the name and what it was made of. */
   readonly describeFieldId: string;
   readonly role?: { readonly roleId: string } | undefined;
-  readonly taxCode?:
+  readonly tax?:
     | { readonly code: string }
     | { readonly fieldId: string }
     | { readonly kind: string }
@@ -104,7 +104,7 @@ export function workedLinesSchema(id: z.ZodType<string>) {
         unless: z.strictObject({ relationId: id, ...choice }).optional(),
         describeFieldId: id,
         role: z.strictObject({ roleId: id }).optional(),
-        taxCode: z
+        tax: z
           .union([
             z.strictObject({ code: z.string().min(1).max(64) }),
             z.strictObject({ fieldId: id }),
@@ -201,10 +201,10 @@ export const workedDigest = (
   line: WorkedLine,
   made: WorkedMade,
   text: string,
-  taxCode: string | null,
+  tax: string | null,
 ): string =>
   createHash('sha256')
-    .update(canonicalize({ line, made, text, taxCode } as never))
+    .update(canonicalize({ line, made, text, tax } as never))
     .digest('hex');
 
 /** The supply key of one worked-out line: one for each rule on each draft. */

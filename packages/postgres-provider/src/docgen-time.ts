@@ -19,7 +19,10 @@ import {
 } from '../../canonical-model/src/document-generation.js';
 import { COVERED_SENTENCE } from '../../canonical-model/src/bill-rules.js';
 import { approvableAgain } from '../../canonical-model/src/clock-stages.js';
-import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
+import {
+  inTaxCatalog,
+  taxedBy,
+} from '../../canonical-model/src/document-tax.js';
 import { nothingToCredit } from '../../canonical-model/src/let-go.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import {
@@ -955,8 +958,7 @@ export async function executeBillTime(
             : blank(head.cells[`fence:${code.fieldId}`]);
       if (
         (open.length || moreNow.length) &&
-        (taxCode === null ||
-          (taxCode !== undefined && !TAX_CODE_PATTERN.test(taxCode)))
+        (taxCode === null || (taxCode !== undefined && !inTaxCatalog(taxCode)))
       )
         refusals.push(
           both(
@@ -1332,7 +1334,7 @@ export async function executeBillTime(
           lineId: line.lineId,
           cents: line.cents.toString(),
           ...(time.role && { roleId: time.role.roleId }),
-          ...(taxCode != null && { taxCode }),
+          ...taxedBy(taxCode),
           cells: [{ fieldId: time.describeFieldId, value: line.text }],
           replaces: replacedBy(line),
         })),

@@ -245,7 +245,7 @@ test('what cannot be worked out is refused in words', () => {
     [[{ ...good, of: [{ kind: 'lines', relationId: good.id }] }], /./u],
     [[good, { ...van(text), name: good.name }], /a name of its own/u],
     [[good, { ...van(text), id: good.id }], /a name of its own/u],
-    [[{ ...good, taxCode: { code: 'GST' } }], /is not taxed/u],
+    [[{ ...good, tax: { code: 'GST' } }], /is not taxed/u],
     [
       [{ ...good, role: { roleId: 'northstar.ledger:role.revenue' } }],
       /one account for every line/u,

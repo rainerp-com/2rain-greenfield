@@ -27,7 +27,10 @@ import {
   takesDiscount,
   type NamedDiscount,
 } from '../../canonical-model/src/priced-supply.js';
-import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
+import {
+  inTaxCatalog,
+  taxedBy,
+} from '../../canonical-model/src/document-tax.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
 import {
   readablePressNotes,
@@ -2409,7 +2412,7 @@ export async function executeBill(
           }
           // N2, fix round 1: a stored code outside the catalog grammar is a
           // named per-line refusal, so the withdrawals still commit.
-          if (taxCode !== undefined && !TAX_CODE_PATTERN.test(taxCode)) {
+          if (taxCode !== undefined && !inTaxCatalog(taxCode)) {
             refusals.push(
               cannotBill(
                 line,
@@ -2465,7 +2468,7 @@ export async function executeBill(
             lineId: randomUUID(),
             cents: amount.toString(),
             ...(roleId !== undefined && { roleId }),
-            ...(taxCode !== undefined && { taxCode }),
+            ...taxedBy(taxCode),
             ...(code && 'kind' in code && { taxKind: code.kind }),
             ...(copied.length && { cells: copied }),
             replaces: more === undefined ? replaced(line, unit) : undefined,
