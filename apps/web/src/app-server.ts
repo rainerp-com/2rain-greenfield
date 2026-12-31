@@ -36,10 +36,6 @@ import {
 } from '../../../packages/canonical-model/src/record-members.js';
 import { comparisonOfKey } from '../../../packages/canonical-model/src/receipt-comparison.js';
 import { PAID_AHEAD_ROLES } from '../../../packages/canonical-model/src/recognition.js';
-import {
-  STOCK_NUMBER_ITEM_PARAMETER,
-  STOCK_NUMBER_PARAMETER,
-} from './stock-number-page.js';
 import { MAX_BOOKING_BACKDATE_DAYS } from '../../../packages/canonical-model/src/booking-binding-schema.js';
 import {
   CanonicalIdSchema,
@@ -196,7 +192,6 @@ import {
   readMenuCounts,
   renderMyResult,
   renderOpenAccounts,
-  renderStockNumberPage,
   renderListAddress,
   renderGuideTourBanner,
   renderRoleGuidePage,
@@ -2144,38 +2139,6 @@ async function handleRequest(
             (read) => entry.run({ headers: request.headers }, read),
             takeTimeClockOutcome(request, response),
           ),
-          demoActors,
-          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
-            'buyer',
-        ),
-      );
-      return;
-    }
-    // LOT-SERIAL-2 part C: where one lot or serial number went.
-    if (
-      request.method === 'GET' &&
-      gateways?.stockNumbers?.trace &&
-      url.searchParams.has(STOCK_NUMBER_PARAMETER)
-    ) {
-      const itemId = url.searchParams.get(STOCK_NUMBER_ITEM_PARAMETER);
-      const result = await entry.run(
-        { headers: request.headers },
-        async (view) =>
-          renderStockNumberPage(view, gateways, {
-            number: (url.searchParams.get(STOCK_NUMBER_PARAMETER) ?? '')
-              .trim()
-              .slice(0, 80),
-            itemId:
-              itemId &&
-              /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u.test(itemId)
-                ? itemId
-                : null,
-          }),
-      );
-      writeHtml(
-        response,
-        withLocalDemoIdentity(
-          result,
           demoActors,
           (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
             'buyer',

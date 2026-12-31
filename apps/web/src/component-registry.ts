@@ -821,12 +821,6 @@ export type SurfaceDataRenderState =
       /** SERVICE-DUE-1: what falls due on a booked unit before it is back. */
       /** BOOKED-STOCK-1: what bookings hold of the stock shown here. */
       readonly bookedStock?: BookedStock;
-      /** LOT-SERIAL-2: one sentence about this record, shown above its sections. */
-      readonly recordNote?: string;
-      /** LOT-SERIAL-2: the page of a followed item's numbers. */
-      readonly recordNoteHref?: string;
-      /** SHOP-STOCK-1: the page of the expiry dates of this item's lots. */
-      readonly recordNoteExpiry?: string;
       readonly customizeHref?: string;
       /** IMPORT-FILE-1: this List's record type can be filled from a file, by
        * each of the pages its company made. */
@@ -7588,7 +7582,7 @@ function renderKnownEntry(
     if (cell.open) return totalLink(cell.open, escapeHtml(cell.text));
     const page = cell.record && recordPageOf(context, cell.record.entityId);
     return page
-      ? `<a href="${escapeHtml(surfaceHref(page, cell.record!.recordId, false, context))}">${escapeHtml(cell.text)}</a>`
+      ? `<a href="${escapeHtml(surfaceHref(page, cell.record!.recordId, false, cell.record!.companyId ? { view: context.view, legalEntitySelection: [cell.record!.companyId] } : context))}">${escapeHtml(cell.text)}</a>`
       : cell.text.includes('\n')
         ? `<span class="work-log-body">${escapeHtml(cell.text)}</span>`
         : escapeHtml(cell.text);
@@ -7787,10 +7781,7 @@ function renderHandMade(context: SurfaceComponentContext, id: string): string {
   const { data } = context;
   if (data?.status !== 'READY') return '';
   return id === NOTICES_MEMBER
-    ? (data.recordNote
-        ? `<p class="panel" data-record-note>${escapeHtml(data.recordNote)}${data.recordNoteHref ? ` <a href="${escapeHtml(data.recordNoteHref)}">Where did a number go</a>` : ''}${data.recordNoteExpiry ? ` <a href="${escapeHtml(data.recordNoteExpiry)}">Expiry dates of its lots</a>` : ''}</p>`
-        : '') +
-        renderJournalReversal(context) +
+    ? renderJournalReversal(context) +
         renderAccountsAsked(context) +
         renderReturnCredit(context) +
         renderChargeSources(data.chargeSources)

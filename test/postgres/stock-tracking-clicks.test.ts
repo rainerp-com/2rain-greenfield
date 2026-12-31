@@ -3,8 +3,8 @@
  * LOT-SERIAL-2: one company, clicked in a real browser. Five serials and a lot
  * of twenty come in; two serials and seven of the lot are sold; one serial and
  * three of the lot come back; one serial and five of the lot go back to the
- * supplier; a count finds what the books say. "Where did this number go"
- * shows all of it, and the stock and its value agree.
+ * supplier; a count finds what the books say. "Where did a number go" on
+ * the item's page shows all of it, and the stock and its value agree.
  *
  * The orders, the customer's return (it has no page of its own) and the count
  * are saved as records, the way the editor and the assistant save them.
@@ -229,17 +229,21 @@ test('LOT-SERIAL-2 clicks', { timeout: 600_000 }, async (t) => {
           item.searchParams.set('surface', `${ns}:surface.item_detail`);
           item.searchParams.set('record', paint);
           await page.goto(item.href);
-          await page
-            .getByRole('link', { name: 'Where did a number go' })
-            .click();
-          await page.getByLabel('Lot or serial number').fill('l-1');
-          await page.getByRole('button', { name: 'Find' }).click();
+          const moves = page.locator(
+            '[data-known="northstar.numbers:source.moves"]',
+          );
+          // Nothing is asked and nothing is listed before somebody types one.
+          assert.equal(await moves.locator('table').count(), 0);
+          const look = async (number: string) => {
+            await moves.getByRole('searchbox').fill(number);
+            await moves.getByRole('button', { name: 'Look' }).click();
+            await page.waitForLoadState('load');
+          };
+          await look('l-1');
           const rows = async () =>
-            (
-              await page
-                .locator('[data-stock-number-trace] tbody tr')
-                .allInnerTexts()
-            ).map((row) => row.split('\t').map((cell) => cell.trim()));
+            (await moves.locator('tbody tr').allInnerTexts()).map((row) =>
+              row.split('\t').map((cell) => cell.trim()),
+            );
           const lot = await rows();
           assert.deepEqual(
             lot.map((row) => [row[1], row[2]]),
@@ -255,7 +259,9 @@ test('LOT-SERIAL-2 clicks', { timeout: 600_000 }, async (t) => {
           assert.match(await said(), /On hand now: 11 at/u);
           assert.ok(lot[0]![6], 'the supplier is named');
           assert.ok(lot[1]![6], 'the customer is named');
-          await page.goto(`${f.app.baseUrl}/?stockNumber=S-1&item=${drill}`);
+          item.searchParams.set('record', drill);
+          await page.goto(item.href);
+          await look('S-1');
           assert.deepEqual(
             (await rows()).map((row) => [row[1], row[2]]),
             [
@@ -265,12 +271,10 @@ test('LOT-SERIAL-2 clicks', { timeout: 600_000 }, async (t) => {
               ['Counted', '+0'],
             ],
           );
-          await page
-            .locator('[data-stock-number-trace] tbody tr a')
-            .nth(1)
-            .click();
+          await moves.locator('tbody tr a').nth(1).click();
           assert.match(await said(), /order/iu);
-          await page.goto(`${f.app.baseUrl}/?stockNumber=S-99&item=${drill}`);
+          await page.goto(item.href);
+          await look('S-99');
           assert.match(
             await said(),
             /No stock ever moved under S-99 for this item/u,

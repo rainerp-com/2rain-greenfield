@@ -17,8 +17,11 @@ import type {
   SemanticQueryGateway,
   SemanticRecordDto,
 } from '../../../../packages/runtime/src/semantic-query-gateway.js';
+import type { StockNumberTrace } from '../../../../packages/postgres-provider/src/stock-number-trace.js';
+import type { StockTrackingScreens } from '../../../../packages/postgres-provider/src/stock-tracking-screens.js';
 import type { UnbilledLinesGateway } from '../bill-stage-words.js';
 import type { BookedStockGateway } from '../booked-stock.js';
+import type { DailyStockShown } from '../daily-stock.js';
 import type { DuePageGateway } from '../due-again.js';
 import type { JournalReversalsGateway } from '../journal-reversal.js';
 import type {
@@ -53,6 +56,27 @@ interface EngineReads {
   readonly slipStockPosition: SlipStockPositionGateway;
   readonly journalReversals: JournalReversalsGateway;
   readonly itemVoids: ItemVoidsGateway;
+  readonly stockTracking: Pick<StockTrackingScreens, 'itemNote'>;
+  /** LOT-SERIAL-2: every movement of one number; what is kept and on hold. */
+  readonly stockNumbers: {
+    readonly trace?: (
+      view: RequestRuntimeView,
+      asked: {
+        readonly number: string;
+        readonly itemId: string | null;
+        readonly companies: readonly string[];
+      },
+    ) => Promise<StockNumberTrace>;
+    readonly heldFor?: (
+      view: RequestRuntimeView,
+      company: string,
+      entityId: string,
+      recordIds: readonly string[],
+    ) => Promise<ReadonlyMap<string, { readonly long: string }>>;
+  };
+  readonly dailyStock: {
+    shown(view: never): Promise<DailyStockShown>;
+  };
   readonly dueAgain: DuePageGateway;
   readonly recordChanges: RecordChangesGateway;
   readonly recordCodes: Pick<RecordCodesGateway, 'codesOf'>;

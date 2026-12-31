@@ -100,6 +100,29 @@ export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
     ['journal', 'said'],
   ),
   part(
+    'body, every page',
+    'Kept and on hold',
+    'numbers/kept_on_hold',
+    'sentence',
+    ['said'],
+  ),
+  part('body', 'Not marked as usable', 'numbers/marked_place', 'sentence', [
+    'said',
+  ]),
+  part('body', 'How it is followed', 'numbers/how_followed', 'sentence', [
+    'said',
+  ]),
+  part('body', 'Where did a number go', 'numbers/moves', 'table', [
+    'day',
+    'company',
+    'what',
+    'quantity',
+    'place',
+    'document',
+    'for',
+    'party',
+  ]),
+  part(
     'body',
     'Due before this booking ends',
     'service/before_booking_ends',
