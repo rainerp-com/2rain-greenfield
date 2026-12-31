@@ -2,6 +2,7 @@ import {
   loadPersistedDiffRelease,
   releaseDiffBinding,
 } from './release-diff-binding.js';
+import { ReleaseApprovalError } from './release-approval-error.js';
 import { storedAdditions } from './reviewed-additions.js';
 import { reviewedBinding } from './reviewed-text.js';
 import type { CountedAtZero } from './credit-limit-zero.js';
@@ -41,16 +42,7 @@ const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const authorityLockNamespace = 'northstar.release-approval-authority:';
 
-export class ReleaseApprovalError extends Error {
-  override readonly name = 'ReleaseApprovalError';
-
-  constructor(
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-  }
-}
+export { ReleaseApprovalError };
 
 interface PointerRow {
   fence: string;

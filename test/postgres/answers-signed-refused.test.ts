@@ -107,7 +107,7 @@ test('a second approver signs what was answered; other words or other answers ar
             why: 'reviewed text differs',
             approvals: 0,
           },
-          what,
+          'it was refused, and nobody is told',
         );
         await page.clock.fastForward(36_000);
         await expect(
@@ -153,7 +153,10 @@ test('a second approver signs what was answered; other words or other answers ar
         );
       await row(id, upgradeIdOf(others), others);
       await refused('a yes to other answers was recorded');
-      await row(upgradeIdOf(others), id, payload);
+      // The same answers under the ID of the true ones: the row is no upgrade.
+      await row(upgradeIdOf(others), id, others);
+      await refused('a yes to a row that was altered was recorded');
+      await row(id, id, payload);
 
       // The very review that was put up: read, signed, recorded and live.
       const { read, proof } = await readAndConfirm(page, origin, preparation);
