@@ -15,7 +15,11 @@ import {
   type Hint,
 } from '../../packages/canonical-model/src/config-check.js';
 import { conditionsCan } from '../../packages/canonical-model/src/config-condition.js';
-import { met } from '../../packages/canonical-model/src/config-contract.js';
+import {
+  dropConfigBlock,
+  met,
+  registerConfigBlock,
+} from '../../packages/canonical-model/src/config-contract.js';
 import {
   button,
   check,
@@ -24,6 +28,7 @@ import {
   entity,
   field,
   fixed,
+  lines,
   link,
   operation,
   own,
@@ -37,6 +42,7 @@ import {
 } from '../helpers/config-made-up.js';
 import { FOURTH } from '../helpers/config-reader-four.js';
 import {
+  choice,
   f,
   given,
   over,
@@ -399,4 +405,75 @@ test('another one that says the same may leave: then it is no wait for ever', ()
     );
   assert.ok(start());
   assert.ok(!start(['Moored', 'Away', 'Cast off']));
+});
+
+test('a line of a record that is kept: a need on where records stand closes its boxes too', () => {
+  // As packet KIND-1 states it (`kept lines`): no stage of the line itself, but
+  // of the record it stands on, and of the one that record links to.
+  const design = designOf([
+    type('Deal'),
+    stages('deal', ['Open', 'Agreed', 'Agree']),
+    type('Order'),
+    link('order', 'Deal', 'deal', true),
+    lines('order', 'Goods', [
+      f('text', 'Article', true),
+      choice('State', ['Packed', 'Missing']),
+    ]),
+    stages('order', ['New', 'Sent', 'Send']),
+    waits('order', 'Send', {
+      kind: 'linkedIn',
+      link: relation('order_deal'),
+      states: ['Agreed'],
+    }),
+    waits('order', 'Send', {
+      kind: 'linesIn',
+      lines: relation('order_lines_parent'),
+      field: field('order_lines_state'),
+      answers: ['Packed'],
+    }),
+  ]);
+  const outside = (links: readonly string[], of: string, stage: string) =>
+    compare(
+      { ...V, kind: 'path', relationIds: links, fieldId: stageOf(of) },
+      'notEqual',
+      text(state(of, stage)),
+    );
+  const up = relation('order_lines_parent');
+  const stuck = () =>
+    checkConfig(design).findings.some(
+      ({ subject, question, story }) =>
+        subject === operation('order_action_send') &&
+        question === 'when' &&
+        /When “State” is empty, that never comes any more/u.test(story),
+    );
+  assert.ok(!stuck());
+  registerConfigBlock({
+    block: 'a made-up kept line',
+    reads: { stateMachines: 'madeUp' },
+    states: () => ({
+      needs: ['create', 'update', 'archive'].map((does) => ({
+        actId: operation(`order_lines_${does}`),
+        need: {
+          ...{ block: 'a made-up kept line', where: { at: 'own' } as const },
+          says: 'the lines stay as they are while the deal is agreed',
+          want: {
+            ...{ kind: 'holds' as const, strict: false },
+            predicate: {
+              ...{ ...V, kind: 'any' },
+              terms: [
+                outside([up], 'order', 'new'),
+                outside([up, relation('order_deal')], 'deal', 'agreed'),
+              ],
+            },
+          },
+          ...{ otherwise: 'refuse' as const, cure: 'Change them before.' },
+        },
+      })),
+    }),
+  });
+  try {
+    assert.ok(stuck());
+  } finally {
+    dropConfigBlock('a made-up kept line');
+  }
 });
