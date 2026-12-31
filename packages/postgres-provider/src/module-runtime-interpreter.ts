@@ -16986,6 +16986,11 @@ async function prepareMutationBody(
   // or restored with its Sub-list set, a Sub-list set later, a list
   // restored) is checked here, in this write's transaction, under the
   // structure type's advisory key, before anything is written.
+  const lineMove = activeLineMoving({
+    entityId: entity.entityId,
+    recordId: input.recordId,
+    effectKind: kind,
+  });
   await requireAcyclicStructure(
     client,
     storage,
@@ -16996,6 +17001,7 @@ async function prepareMutationBody(
       recordId: input.recordId,
       relations: input.relations,
       linkSet: input.linkSet,
+      movedTo: lineMove?.to,
       company: async () =>
         input.editCompany ??
         writerCompany(entity, input) ??
@@ -17049,11 +17055,6 @@ async function prepareMutationBody(
   // line or archive write waits for the hold's release. Same transaction.
   // LINES-MOVE-1: a line that goes to another record changes nothing its hold
   // stands for; the hold goes with it (`holdsFollowLine`).
-  const lineMove = activeLineMoving({
-    entityId: entity.entityId,
-    recordId: input.recordId,
-    effectKind: kind,
-  });
   const letGo = lineMove
     ? []
     : await applyLineStockHold(

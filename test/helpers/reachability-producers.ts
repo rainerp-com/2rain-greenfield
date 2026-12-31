@@ -109,6 +109,7 @@ export const reachabilityProducers = [
     'test/unit/record-tree-page.test.ts',
     'test/unit/role-tree-customize.test.ts',
     'test/unit/refused-goods.test.ts',
+    'test/unit/lost-right-refused.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-8.test.ts',
@@ -484,6 +485,7 @@ export const reachabilityProducers = [
     'test/unit/record-under.test.ts',
     'test/unit/worked-lines.test.ts',
     'test/unit/upgrade-answers-page.test.ts',
+    'test/unit/fixed-once-examples.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',
