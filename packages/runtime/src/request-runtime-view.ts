@@ -1176,6 +1176,28 @@ export async function issueRecordWriterChildView(
 }
 
 /**
+ * QUERY-TRIAL-1: the same request of the same person on the same release, where
+ * the readers of the engines also find what a draft reads that is tried before
+ * the yes. Nothing else differs: whoever reads through it is asked for the same
+ * rights, and the release serves no operation, list or page more.
+ */
+export function viewWithEngines(
+  view: RequestRuntimeView,
+  engines: EnginesInUse | null,
+): RequestRuntimeView {
+  const context = trustedContextForRequestRuntimeView(view);
+  const { engines: live, ...rest } = view;
+  void live;
+  const beside: RequestRuntimeView = Object.freeze({
+    ...rest,
+    ...(engines && { engines }),
+  });
+  issuedViews.add(beside);
+  issuedViewContexts.set(beside, context);
+  return beside;
+}
+
+/**
  * APP-SIZE-1: the projection sets proved immutable when they were loaded. A
  * release is megabytes, and copying it for every request was the largest part
  * of a page. The payloads of such a set are shared by the requests of its

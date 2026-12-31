@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "QUERY-TRIAL-1",
+  "entries": [
+    {
+      "name": "qt1-draft-read-with-the-live-view",
+      "claim": "A draft that is tried before the yes is read with what it alone reads of the engines: without it the approver is told there are no rows, or sees an error.",
+      "file": "packages/postgres-provider/src/company-query-read.ts",
+      "original": "        for (const read of plan.reads) drafts.set(read, block);\n",
+      "replacement": "        for (const read of plan.reads) void read;\n",
+      "test": {
+        "files": ["test/postgres/company-query.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-query.test.ts",
+          "name": "a query that waits for its yes is tried with what it alone reads of the engines",
+          "expected": "Cannot read properties of undefined"
+        }
+      ]
+    }
+  ]
+}
