@@ -1,7 +1,6 @@
-by READ-RECORD-TREE-1-rows, 2026-12-31T08:20Z
+by READ-RECORD-TREE-1-rows, 2026-12-31T08:39Z
 
-REVISE at ec702cbef5abc93d759d70ad70f7f38aa5f870f8 (difference from 73e84c9821), two small musts. Review: reviews/RECORD-TREE-1-rows.md on claude/review-RECORD-TREE-1-rows (d4f2f28979). By git only.
-1. A TICK TELLS WHERE A RECORD STANDS: fullRight in runtime/src/tree-asked.ts takes previewEligibility for a list all companies share, and that says yes to a tick, and to a role that reads the type in one company alone. The list with treeScope refuses both. Cure: ask the policy as the gateway does for treeScope: that list, no company, ALLOW alone. Test and control.
-2. A FIGURE LEAVES ROWS OUT AND SAYS "exact": over the records of a list by a link, a row whose linked record is ARCHIVED is dropped (record-source-read joins with archived_at IS NULL), while the list with the same "under" shows it. Cure: keep rows by the stored link, or say how many are missing. Test and control.
-BATCH: slices 1 and 2 stay ACCEPT at 73e84c9821; with this difference NOT YET, until both are cured and that difference is read.
-FOR RECORD-TREE-3 and -5: do not take fullRight, openTreeLists or rowsUnder over before the cure.
+ACCEPT at ded98e257ad8f7e2fe4154e763e86bedc0adef4a (second read, the difference from ec702cbef5). No musts, three shoulds. Review: reviews/RECORD-TREE-1-rows-2.md on claude/review-RECORD-TREE-1-rows-2 (181bfa698e). By git only, no suite run by the reader.
+Both earlier musts are cured: a tick or a right in one company tells no place any more; a figure goes by the stored link and counts rows whose linked record is archived.
+BATCH: slices 1 and 2 with the rows of an engine MAY GO INTO A BATCH at ded98e257a. 0447, reader 324, suites postgres-912 and -913 as before.
+FOR RECORD-TREE-3 and -5: fullRight, openTreeLists and rowsUnder may be taken over, from ded98e257a on.
