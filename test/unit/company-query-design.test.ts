@@ -14,6 +14,7 @@ import {
   companyQuerySourceOffers,
   companyQueryProblem,
   engineCatalogue,
+  enginesInUse,
   parseNormalizedApplicationPackageJson,
   type LogicBlockDefinition,
 } from '../../packages/canonical-model/src/index.js';
@@ -33,7 +34,7 @@ import { companyQuerySummary } from '../../packages/customization/src/logic-bloc
 import { relationLabels } from '../../packages/customization/src/relation-labels.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { releaseLogicBlockIssues } from '../../packages/postgres-provider/src/logic-block-runtime.js';
-import { woodByKiln } from '../helpers/company-query-engine.js';
+import { FIRINGS, HEAT, woodByKiln } from '../helpers/company-query-engine.js';
 import { scriptedDrafter } from '../helpers/drafting-kind-choice.js';
 import {
   coldKilns,
@@ -221,6 +222,22 @@ test('a query reads an engine’s rows and figures as declared, and never anothe
   });
   const { authored } = trades(...QUERIES(), save(woodByKiln(true)));
   const queries = companyQueries(authored);
+  // QUERY-FIGURES-1: both are in use by it alone: no list, page or workflow has
+  // them here, and an engine's reader looks for what it is asked among these.
+  const before = enginesInUse(trades(...QUERIES()).authored);
+  const used = enginesInUse(authored);
+  assert.deepEqual(
+    used?.figures.map(({ figureId }) => figureId),
+    [...(before?.figures ?? []).map(({ figureId }) => figureId), HEAT],
+    'the figure a query reads is not in use',
+  );
+  const rowsOf = (one: typeof used) =>
+    (one?.sources ?? []).map(({ sourceId }) => sourceId).sort();
+  assert.deepEqual(
+    rowsOf(used),
+    [...rowsOf(before), FIRINGS].sort(),
+    'the rows a query reads are not in use',
+  );
   const plan = queries.of('wood-and-cost');
   assert.ok(typeof plan === 'object', String(plan));
   // What it rests on holds what the engine's rows, column and figure rest on.
