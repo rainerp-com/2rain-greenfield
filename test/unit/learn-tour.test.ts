@@ -357,10 +357,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // DELIVER-UNIT-1: "Use this time" on the review of an action; it only
     // reads the review again.
     '<button class="secondary-action" type="submit" name="${WHEN_USE}" value=': 1,
-    '<button name="cardRecover" value="\' + escapeHtml(r.inbox) + \'">': 1,
-    '<button name="cardQueue" value="next-\' + String(offset + 64) + \'">': 1,
     anchored: 1,
-    '<button type="submit" name="\' + name + \'" value="\' + escapeHtml(value) +': 1,
     // Review the selected balance and amount before the separate confirmation.
     // CREDIT-PART-1: + Review held money, one per held amount.
     '<button type="submit" class="primary-action">': 2,

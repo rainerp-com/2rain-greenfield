@@ -151,7 +151,6 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     billClaim: 'entitlementUnavailable voidUnavailable',
     bulk: 'unavailable',
     calendar: 'readUnavailable',
-    card: 'recordUnavailable unavailable',
     communication: 'unavailable',
     connection: 'denied notFound',
     costPlan: 'unavailable',
@@ -258,7 +257,6 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
       'evidenceMismatch historyImmutable invalidAvailabilityAnswer invalidImport releaseNeedsReadCommitted requiresReadCommitted scopeRequired unexpectedModuleWrite',
     boundary: 'appendOnly',
     calendar: 'appendOnly mirrorFrozen requiresReadCommitted scopeInvalid',
-    card: 'applicationMismatch balanceMismatch fakeKeyVersion fakeOrigin invalidCaptureTime invalidDelivery invalidReason invalidSignature protectedReceipt providerKeyConflict requestConflict rolesParentRequired scope unknownCheckout wrongMerchant',
     communication: 'invalidScope requiresReadCommitted',
     confirmation: 'grantTooLarge sweepBatch',
     connection: 'transitionRefused',
@@ -825,6 +823,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The entry is in another currency than this bank account. Choose another one.',
   'bank.depositBeforeReceipt':
     'The deposit is dated before some of its money came in. Date it that day or later.',
+  'bank.comesWithPayout':
+    'This payment came online. It is brought to the bank with the payout it comes in, under “Payouts”.',
   'bank.depositExists': 'This deposit was recorded already.',
   'bank.depositReconciled':
     'This deposit is matched with a bank statement. Reopen that month of the bank first.',
@@ -1531,50 +1531,61 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   STOCK_TRACKING_SWITCH_ONE_WAY:
     'Lot and serial numbers cannot be switched off once they are on.',
 
-  // ---- Cards ----------------------------------------------------------------
-  'card.authorityChanged':
-    'Who may collect by card changed since this was started. Start a new collection.',
-  'card.captureExpired':
-    'The payment came after this collection ended. Look at it with the payment service, then record it by hand.',
-  'card.captureMismatch':
-    'The payment service reports another amount or payment than was asked for. Look at it there, then record it by hand.',
-  'card.checkoutExpired': 'The time to pay ran out. Start a new collection.',
-  'card.currencyUnsupported':
-    'A card pays in Canadian dollars, into books that are kept in them. The books of this company are kept in another currency.',
-  'card.collectionPending':
-    'A collection for this invoice is running already. Open that one.',
-  'card.debtChanged':
-    'The invoice changed since this was started. Open it again and start a new collection.',
-  'card.incompatibleBooks':
-    'The books of this company do not take card payments as they are set up. Ask your bookkeeper.',
-  'card.invalidAmount':
-    'The amount cannot be collected by card. Check it and its currency.',
-  'card.merchantChanged':
-    'The account with the payment service changed since. Start a new collection.',
-  'card.merchantUnavailable':
-    'This company has no account with a payment service that is ready. An owner sets it up first.',
-  'card.needsReview':
-    'This collection waits for somebody to look at it, or is booked already. Open it to see.',
-  'card.postingChanged':
-    'The accounts this would be booked on changed since. Look at the collection again.',
-  'card.postingDayChanged':
-    'The payment came on another day than it was to be booked on. Look at the collection again.',
-  'card.providerReferenceChanged':
-    'The payment service names another payment than before. Look at it there before you go on.',
-  'card.providerUnavailable':
-    'The payment service does not answer. Try again in a few minutes.',
-  'card.reconciliationRequired':
-    'It is not known yet whether the customer paid. Look at the collection again in a few minutes, and do not start a second one.',
-  'card.releaseChanged':
-    'The application changed since this was started. Start a new collection.',
-  'card.revisionChanged':
-    'The invoice or its payment changed since. Open it again and look how it stands.',
-  'card.staleDelivery':
-    'A newer message of the payment service was taken already. Look at the collection again.',
-  'card.uncertainDelivery':
-    'It is not known whether the customer was asked to pay. Look at it with the payment service before you start again.',
-  'card.unconfirmed':
-    'This collection was not confirmed. Open it again and confirm it.',
+  // ---- Paying online ---------------------------------------------------------
+  'pay.answer':
+    'The payment service answered something that does not belong to what was asked. Nothing was changed; it is asked again.',
+  'pay.bookFirst':
+    'This payment is not booked yet. Book it first, then take back what came back.',
+  'pay.bookedAlready': 'This payment is booked already.',
+  'pay.bookedOtherwise':
+    'What was to be booked is not what the payment service confirmed. Nothing was booked.',
+  'pay.broughtAlready': 'This payout was brought to the bank already.',
+  'pay.changed':
+    'This paper changed since you looked at it. Open it again and ask once more.',
+  'pay.connection':
+    'This account with the payment service does not take payments in this currency, or is not switched on. Choose another one.',
+  'pay.connectionInput':
+    'A connection that takes payments needs its account there and at least one currency. Fill in both.',
+  'pay.connectionStands':
+    'The account and the currencies of a connection do not change once an owner said yes to it. Make a new connection.',
+  'pay.message':
+    'This message of the payment service cannot be read. Nothing was kept of it.',
+  'pay.more':
+    'That is more than is left to ask for. What was asked for already counts until its page is closed. Ask for less.',
+  'pay.notConfirmed':
+    'The payment service has not confirmed this payment yet. It is asked again by itself.',
+  'pay.nothingBack':
+    'Nothing of this payment went back that is not taken back already.',
+  'pay.otherAccount':
+    'This is of another account than this connection, so it is not booked here.',
+  'pay.partNotBooked':
+    'A payment in this payout is not booked yet. Book it first.',
+  'pay.partNotTakenBack':
+    'Money that went back is in this payout and is not taken back in the books yet. Do that first.',
+  'pay.payoutDiffers':
+    'What the payment service says of this payout and what stands in the books do not agree. Its row says why, and what to do.',
+  'pay.payoutBefore':
+    'This payout holds money from before this company connected the account, so it is not brought here. Its row says what to do.',
+  'pay.payoutOnlyCosts':
+    'This payout holds no payment, only what the payment service charged. Post its line of the bank as a cost.',
+  'pay.payoutNotSent': 'The payment service has not sent this payout yet.',
+  'pay.pagesOpen':
+    'Pages of this connection can still take money. They are being closed; it ends when the last one is.',
+  'pay.payoutsToCome':
+    'Money that this connection took is not paid out yet. End it, and it is over by itself after the last payout.',
+  'pay.requestConflict':
+    'This form was used for another request already. Open the paper again and ask once more.',
+  'pay.rowsStand':
+    'What was asked for and what the payment service confirmed stays as it is.',
+  'pay.ticketGone':
+    'This question to the payment service was answered already, or took too long. It is asked again by itself.',
+  'pay.trial': 'This is a trial: no money came.',
+  'pay.unavailable':
+    'You may not do this for payments of this company. Ask an owner.',
+  'pay.until':
+    'The last day to pay has to be today or later, and within a year. Choose another day.',
+  'pay.wentBack':
+    'All of this went back to the payer, and it is taken back in the books.',
 
   // ---- Settings, sign-in, connections, scheduled work ------------------------
   'calendar.changeNotFutureDayStart':

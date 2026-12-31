@@ -182,6 +182,10 @@ import { moneyMoveEngine } from './money-move-step.js';
 import { companyActEngines } from './company-act-step.js';
 import { bankMatching } from './match-steps.js';
 import { outsideRowsEngines } from './outside-rows-acts.js';
+import { onlinePaymentBooking } from './online-payment-book.js';
+import { onlinePaymentEngines } from './online-payment-steps.js';
+import { onlinePayoutEngine } from './online-payout-step.js';
+import { PAYMENT_SERVICES, type PaymentServices } from './payment-worker.js';
 import { statementEngines } from './statement-steps.js';
 import { postJournalEngine } from './journal-post-step.js';
 import { oldBooksEngine } from './old-books-step.js';
@@ -364,6 +368,8 @@ export function composeServingGateways(
     /** MAIL-1: the app registered at Microsoft. A test hands one in; production
      * never does, so Outlook is closed. */
     readonly outlookApp?: OutlookAppName;
+    /** PAY-ONLINE-1: the services payments are taken at; none ships. */
+    readonly paymentServices?: PaymentServices;
   },
   documentOptions?: {
     scanner?: DocumentScanner | StagedDocumentScanner | undefined;
@@ -1507,6 +1513,14 @@ export function composeServingGateways(
     }),
     ...matching.engines,
     ...outsideRowsEngines({ pool: runtimePool }),
+    ...onlinePaymentEngines({
+      pool: runtimePool,
+      queryGateway,
+      services: options.paymentServices ?? PAYMENT_SERVICES,
+      companyCivilDays,
+    }),
+    ...onlinePaymentBooking({ ...acting, pool: runtimePool, queryGateway }),
+    onlinePayoutEngine({ ...acting, pool: runtimePool, queryGateway }),
     ...statementEngines({
       ...acting,
       pool: runtimePool,

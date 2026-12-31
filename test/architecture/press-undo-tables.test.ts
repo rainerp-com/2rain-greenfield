@@ -91,6 +91,9 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
   open_item_void_undos: AMOUNTS,
   open_item_voids: AMOUNTS,
   outside_pictures: 'a small copy of a file, made by itself; the file is asked',
+  pay_links:
+    'where a paper can be paid online: asked for only on a paper that stands in the books, whose undo its posting answers',
+  pay_payments: POSTED,
   personal_inbox: 'a notice to a person about something that is asked',
   ready_before_answers:
     'what a press waited for, kept for good with the change it made, which is asked',

@@ -117,7 +117,7 @@
     {
       "name": "mail2-keys-of-one-process",
       "claim": "The process that reads mail opens no key of a mailbox that sends, and the one that sends no key of one that is read.",
-      "file": "db/migrations/0446_mailboxes.sql",
+      "file": "db/migrations/0452_online_payments.sql",
       "original": "     AND north_star_internal.connection_key_login(oc.connector_id) = session_user\n",
       "replacement": "\n",
       "test": {

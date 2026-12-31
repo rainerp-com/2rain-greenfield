@@ -45,6 +45,8 @@ const NOT_A_PRESS: Readonly<Record<string, string>> = {
   'connector-secrets.ts': 'connector worker',
   'connector-transport.ts': 'connector worker',
   'guarded-connection.ts': 'mail worker',
+  'payment-listener.ts': 'the door a payment service knocks at',
+  'payment-service.ts': 'the same door, and the connector worker',
   'inventory-reconciliation-service.ts': 'operator command',
   'mail-message.ts': 'mail worker',
   'mail-outbox-work.ts': 'mail worker',

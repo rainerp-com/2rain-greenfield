@@ -967,7 +967,6 @@ export type SurfaceDataRenderState =
       readonly documentEditorSlots?: Readonly<Record<string, string>>;
       readonly addressLayout?: LayoutBody;
       readonly addressMaps?: Readonly<Record<string, string>>;
-      readonly hostedCardActions?: string;
       readonly openBalances?: string;
       /** RENTAL-FORMS-1: the published prices and the price form. */
       readonly ratePrices?: string;

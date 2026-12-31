@@ -1662,9 +1662,9 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'paper',
       'together',
-      'Invoices print and are paid by card. Limit: card payment only for the declared receipt type.',
-      T + 'hosted-card-collection.test.ts',
-      'hosted card collection settles a declared invoice',
+      'An invoice asks for money online at whatever service is connected. Limit: a person books what came.',
+      T + 'online-payments.test.ts',
+      'a payment is asked for online, heard and confirmed',
     ],
     [
       'auto',

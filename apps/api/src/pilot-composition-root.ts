@@ -79,8 +79,6 @@ import {
   type FormFillServices,
 } from './form-fill-services.js';
 import { stagedScannerClient } from './staged-scanner-client.js';
-import { hostedCardGateway } from '../../../packages/postgres-provider/src/hosted-card-gateway.js';
-import { hostedCardProvider } from '../../../packages/postgres-provider/src/hosted-card-provider.js';
 import { ObservabilityMetrics } from '../../../packages/observability/src/index.js';
 import { SYSTEM_EXECUTION_PRINCIPAL } from '../../../packages/platform-runtime/src/index.js';
 import {
@@ -197,7 +195,6 @@ export async function createPilotApplication(options: {
   rateKey: Buffer;
   trustedIngress?: readonly string[];
   localDemoIdentity?: boolean;
-  fakeHostedCheckout?: { directory: string };
 }) {
   check(!options.localDemoIdentity);
   validateRealm(options.realm);
@@ -319,13 +316,6 @@ export async function createPilotApplication(options: {
         options.chat,
       );
     if (chat) beforeClose = () => chat.close();
-    const hosted =
-      options.fakeHostedCheckout &&
-      hostedCardProvider(
-        'fake',
-        options.fakeHostedCheckout.directory,
-        Date.now,
-      );
     const server = createSurfaceRuntimeServer(
       entry,
       {
@@ -552,15 +542,6 @@ export async function createPilotApplication(options: {
         ),
         figuresOfRecord,
         rowsOfRecord,
-        ...(hosted
-          ? {
-              hostedCards: hostedCardGateway(
-                pool,
-                r.identityOrigin,
-                (merchant, session) => hosted.checkoutUrl(merchant, session),
-              ),
-            }
-          : {}),
         ...(documents ? { documents } : {}),
       },
       null,

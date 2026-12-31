@@ -180,7 +180,6 @@
     "test/postgres/hire-corrections-books.test.ts",
     "test/postgres/hire-corrections-edges.test.ts",
     "test/postgres/holds-equal-figures.test.ts",
-    "test/postgres/hosted-card-collection.test.ts",
     "test/postgres/inventory-documents.test.ts",
     "test/postgres/inventory-posting.test.ts",
     "test/postgres/inventory-reconciliation-shipments.test.ts",

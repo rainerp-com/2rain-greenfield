@@ -64,6 +64,8 @@ export function waitsWords(
       return 'It fits. Money between two companies is booked only when a person says yes.';
     case 'otherSide':
       return 'Seen from the other account, that line may stand for something else.';
+    case 'cameOnline':
+      return 'For what fits, money came online already and waits to be booked. This may be that very money: look under the payments online first.';
     case 'outsideDays':
       return `Another answer fits this amount too, ${days(waits.apart)} apart and so outside the days you allow.`;
     case 'several':

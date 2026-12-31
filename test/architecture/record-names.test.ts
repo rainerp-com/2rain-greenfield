@@ -49,6 +49,8 @@ const ADMITTED: readonly {
       // Its papers, and the names of all parties of the type, are read only for who may
       // read every one of them (`readsPapers`).
       'match-papers.ts': 2,
+      // Payments online: each joined with its paper through `typedRecords`.
+      'online-payment-read.ts': 2,
       'open-accounts.ts': 1,
       'open-documents-read.ts': 2,
       'open-item-detail.ts': 2,
@@ -69,7 +71,7 @@ const ADMITTED: readonly {
       'lines-moved.ts': 1,
       // The payment that is taken back, and the papers it comes off: told only to
       // who may do both.
-      'match-steps.ts': 2,
+      'paper-payment.ts': 2,
       'move-approval-service.ts': 1,
       'record-facts.ts': 3,
       'starting-prices.ts': 2,

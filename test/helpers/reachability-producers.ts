@@ -174,6 +174,7 @@ export const reachabilityProducers = [
     'test/unit/declare-matching-customize.test.ts',
     'test/unit/books-in-design.test.ts',
     'test/unit/mail-parts.test.ts',
+    'test/unit/payment-service.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
@@ -648,6 +649,7 @@ export const reachabilityProducers = [
     'test/unit/match-rule.test.ts',
     'test/unit/file-layout.test.ts',
     'test/unit/mail-outlook.test.ts',
+    'test/unit/payment-door.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',

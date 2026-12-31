@@ -52,7 +52,7 @@
     {
       "name": "bank-voided-deposit-on-statement-matched",
       "claim": "1d, a month that cannot complete: a deposit on the statement that is voided after the statement's end is matched (the pair nets only as of the void); refused regardless of the void's date, that month can never complete.",
-      "file": "db/migrations/0427_bank_match_parts.sql",
+      "file": "db/migrations/0452_online_payments.sql",
       "original": "coalesce(p.undone_on <= r.until, true) AS nets",
       "replacement": "true AS nets",
       "test": {
@@ -69,7 +69,7 @@
     {
       "name": "bank-matched-pair-does-not-net",
       "claim": "1d, the next month: a voided deposit whose deposit entry is matched does not net with its void; netted anyway, the void is no open line, the bank's return cannot be matched and that month cannot complete.",
-      "file": "db/migrations/0427_bank_match_parts.sql",
+      "file": "db/migrations/0452_online_payments.sql",
       "original": "          AND y.entry_id IN (p.entry_id, p.undo_id) AND y.live) LOOP",
       "replacement": "          AND false) LOOP",
       "test": {
@@ -125,7 +125,7 @@
     {
       "name": "bank-returned-deposit-matched-alone",
       "claim": "Wrong match (ruling B i): a voided deposit that nets with its void as of the statement end is matched only together with its void in one step; without the pair condition the deposit alone is matched to a bank line although the bank also returned it.",
-      "file": "db/migrations/0427_bank_match_parts.sql",
+      "file": "db/migrations/0452_online_payments.sql",
       "original": "        AND NOT (ARRAY[p.entry_id, p.undo_id] <@ (coalesce(together, '{}') || ARRAY(SELECT (q->>'entryId')::uuid FROM jsonb_array_elements(parts) q)))\n",
       "replacement": "        AND NOT (ARRAY[p.entry_id] <@ (coalesce(together, '{}') || ARRAY(SELECT (q->>'entryId')::uuid FROM jsonb_array_elements(parts) q)))\n",
       "test": {
@@ -152,7 +152,7 @@
     {
       "name": "bank-returned-deposit-same-statement",
       "claim": "A month that cannot complete (review M2, ruling B i): a deposit and its return on the same statement are matched together and the month completes to the cent; refused whenever they net, that month can never complete.",
-      "file": "db/migrations/0427_bank_match_parts.sql",
+      "file": "db/migrations/0452_online_payments.sql",
       "original": "        AND NOT (ARRAY[p.entry_id, p.undo_id] <@ (coalesce(together, '{}') || ARRAY(SELECT (q->>'entryId')::uuid FROM jsonb_array_elements(parts) q)))\n",
       "replacement": "",
       "test": {

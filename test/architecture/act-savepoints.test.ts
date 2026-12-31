@@ -62,6 +62,10 @@ const BY_HAND: Readonly<Record<string, readonly [number, string]>> = {
   'workflow-consumer.ts condition_row': [2, JOBS],
   'workflow-consumer.ts date_firing': [2, JOBS],
   'workflow-consumer.ts date_registration': [2, JOBS],
+  'workflow-papers.ts paper_file': [
+    1,
+    'a file is put on the record that was made just before; no limit counts files',
+  ],
 };
 
 const sources = globSync('{packages,apps}/*/src/**/*.{ts,tsx}')

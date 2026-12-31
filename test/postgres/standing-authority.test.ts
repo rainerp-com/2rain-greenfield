@@ -996,6 +996,11 @@ test('every place that asks whether somebody is a person answers no for a robot'
         'north_star_internal.move_approval_is_person($1)',
         [p],
       ],
+      // PAY-ONLINE-1: who books what came online, or takes it back.
+      'north_star_internal.pay_presser': [
+        'north_star_internal.pay_presser() IS NOT NULL',
+        [],
+      ],
       'north_star_internal.ai_require_owner': [
         'north_star_internal.ai_require_owner()',
         [],

@@ -90,7 +90,7 @@ export async function withMonthlyBooks(
     ...more
   }: Pick<
     ComposedApplicationServerOptions,
-    'assistantModel' | 'assistantRunsAtOnce' | 'formFill'
+    'assistantModel' | 'assistantRunsAtOnce' | 'formFill' | 'paymentServices'
   > & {
     /** The same company on another base, as it is before its changes. */
     authored?: ReturnType<typeof booksAuthored>;

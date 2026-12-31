@@ -5,7 +5,7 @@
     {
       "name": "mail-key-of-a-mailbox-for-the-old-login",
       "claim": "The login that opens the keys of banks and shops opens no key of a mailbox, and the mail login opens no other.",
-      "file": "db/migrations/0446_mailboxes.sql",
+      "file": "db/migrations/0452_online_payments.sql",
       "original": "     AND north_star_internal.connection_key_login(oc.connector_id) = session_user\n",
       "replacement": "\n",
       "test": {

@@ -11,7 +11,6 @@ import type { Pool, PoolClient } from 'pg';
 
 import { worthWords } from '../../canonical-model/src/currency-words.js';
 import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
-import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import { BANK_FITS } from '../../canonical-model/src/standing-open-sources.js';
 import type {
   Answer,
@@ -28,16 +27,11 @@ import {
 } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
-  SEMANTIC_OPERATION_REQUEST_VERSION,
   SemanticOperationPolicyDeniedError,
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
-import {
-  registeredQueryFromPinnedView,
-  SEMANTIC_QUERY_REQUEST_VERSION,
-  type SemanticQueryGateway,
-} from '../../runtime/src/semantic-query-gateway.js';
+import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import {
   TickFiguresChanged,
   TickRowsLeft,
@@ -45,13 +39,10 @@ import {
 import { booksRefused } from './books-refused.js';
 import { storageOf } from './charge-so-far.js';
 import { planJournalEntries } from './entry-plan.js';
-import { counterpartyLockText } from './issue-locks.js';
-import { LineStockStorage } from './line-stock-guard.js';
 import {
   answersFor,
   type AskedOnce,
   entryKey,
-  nameFieldOf,
   paperKey,
   payingShapes,
   ruleOf,
@@ -63,9 +54,20 @@ import {
   type PayingShape,
   type SaidOfAccount,
 } from './match-papers.js';
+import {
+  bookPaperPayments,
+  holdPayments,
+  invoker,
+  mayAll,
+  paymentRecordOf,
+  plainAmount,
+  revisionThere,
+  standingPayments,
+  takePaymentsBack,
+  type PressChannel,
+} from './paper-payment.js';
 import { intercompanyRefusal } from './intercompany-review.js';
 import { ownMoneyMatch, type MirrorTold } from './match-own-money.js';
-import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import type { PlannedFacts } from '../../operations-agent/src/run-rights.js';
 import {
   commitConfirmedSteps,
@@ -104,7 +106,7 @@ type Gateway = Pick<
   | 'reviewUse'
 >;
 type Held = Parameters<Gateway['invoke']>[0];
-type Channel = 'UI' | 'AGENT';
+type Channel = PressChannel;
 interface Operation {
   readonly operationId: string;
   readonly readBackQueryId: string;
@@ -179,16 +181,6 @@ const shown = (minor: string | bigint, places: number): string => {
     .replaceAll(/\B(?=(?:\d{3})+$)/gu, ',');
   return `${units < 0n ? '-' : ''}${whole}${places ? `.${digits.slice(-places)}` : ''}`;
 };
-/** Its stored column, or that of its state or figures the engines keep. */
-const columnOf = (
-  entity: StorageTargetPayloadV1['entities'][number],
-  fieldId: string,
-) =>
-  `"${
-    entity.derivedStateFields?.find((one) => one.fieldId === fieldId)
-      ?.physicalName ??
-    entity.columns.find((one) => one.canonicalFieldId === fieldId)!.physicalName
-  }"`;
 /** A stored amount as an exact decimal with its sign, as a list takes it. */
 const decimalOf = (minor: string, places: number): string =>
   shown(minor, places).replaceAll(',', '');
@@ -279,7 +271,7 @@ function refusalOf(error: unknown): StepRefused | null {
   return null;
 }
 /** What the engines of the payment refuse, in the words of this act. */
-function paymentRefused(error: unknown): StepRefused | null {
+export function paymentRefused(error: unknown): StepRefused | null {
   if (error instanceof WorthChanged) return refused('changed', error.sentence);
   if (error instanceof TickRowsLeft || error instanceof TickFiguresChanged)
     return refused('changed');
@@ -474,68 +466,12 @@ export function bankMatching(options: {
       (client) => toldOn<T>(client, view, company, args),
       'read committed',
     );
-  /** The version of the company's record that a step of its books names. */
-  const revisionOf = async (
+  const revisionOf = (
     view: RequestRuntimeView,
-    { readBackQueryId: queryId }: Operation,
+    { readBackQueryId }: Operation,
     company: string,
-  ): Promise<number | undefined> => {
-    const scope = registeredQueryFromPinnedView(
-      view,
-      queryId,
-    )?.legalEntityScope;
-    const read = await queryGateway.invoke(
-      view as Held,
-      {
-        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId,
-        arguments: {
-          recordId: company,
-          ...(scope && {
-            [scope.operand.parameterId]:
-              scope.cardinality === 'exactlyOne' ? company : [company],
-          }),
-        },
-      } as never,
-    );
-    return read.records[0]?.revision;
-  };
-  /** One operation under the yes of the form; what is refused ends all of it. */
-  const invoke = async (
-    view: RequestRuntimeView,
-    company: string,
-    operationId: string,
-    input: ImmutableJsonValue,
-    idempotencyKey: string,
-    {
-      confirmed = true,
-      ticked = false,
-      channel = 'UI',
-    }: {
-      confirmed?: boolean;
-      ticked?: boolean;
-      channel?: Channel;
-    } = {},
-  ): Promise<void> => {
-    const own = view as Held;
-    const done = await operationGateway.invoke(
-      own,
-      {
-        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-        operationId,
-        input: input as never,
-        idempotencyKey,
-        confirmationGrant: confirmed
-          ? mediation.issueConfirmationGrant(own, operationId, input as never)
-          : null,
-      },
-      ticked
-        ? mediation.issueTickPress(own, company)
-        : mediation.issueInvocation(own, channel, company),
-    );
-    if (done.outcome !== 'succeeded')
-      throw new SemanticOperationPolicyDeniedError(operationId, own);
-  };
+  ) => revisionThere(queryGateway, view, readBackQueryId, company);
+  const invoke = invoker(operationGateway, mediation);
   /** What the match itself is, once it is agreed: with a payment or without. */
   const matched = async (
     view: RequestRuntimeView,
@@ -566,12 +502,6 @@ export function bankMatching(options: {
     );
   };
 
-  /** Minor units as a document has them. */
-  const plain = (units: bigint, places: number) => {
-    const digits = units.toString().padStart(places + 1, '0');
-    const cents = places ? digits.slice(-places).replace(/0+$/u, '') : '';
-    return `${places ? digits.slice(0, -places) : digits}${cents && `.${cents}`}`;
-  };
   const ownMoney = ownMoneyMatch({
     pool,
     operationGateway,
@@ -590,27 +520,15 @@ export function bankMatching(options: {
           key,
           channel,
         ),
-      plain,
+      plain: plainAmount,
     },
   });
 
-  const mayPay = async (
+  const mayPay = (
     view: RequestRuntimeView,
     company: string,
     operationIds: readonly (string | null)[],
-  ): Promise<boolean> => {
-    for (const operationId of operationIds)
-      if (
-        operationId === null ||
-        (await operationGateway.previewTaskEligibility(
-          view as Held,
-          [operationId],
-          company,
-        )) !== 'eligible'
-      )
-        return false;
-    return true;
-  };
+  ) => mayAll(operationGateway, view, company, operationIds);
   /** What the company allows as a difference on this line: never more than the line itself. */
   const allowedOn = ({ most, left }: Line): bigint => {
     const [said, all] = [BigInt(most), size(BigInt(left))];
@@ -702,12 +620,54 @@ export function bankMatching(options: {
     /** The line less all of it. */
     readonly apart: bigint;
   }
+  /** PAY-ONLINE-1: which of the open entries are payouts of a payment service, and what it
+   * kept of each, as the confirmed payout itself says it. */
+  interface Kept {
+    readonly kept: bigint;
+    readonly reference: string;
+  }
+  const keptOf = async (
+    view: RequestRuntimeView,
+    company: string,
+    { entries }: Line,
+  ): Promise<ReadonlyMap<string, Kept>> => {
+    const { rows } = await withTrustedRequestTransaction(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) =>
+        client.query<{ entry: string; kept: string; reference: string }>(
+          'SELECT entry, kept, reference FROM platform.pay_told_kept($1,$2,$3,$4)',
+          [
+            company,
+            view.release.releaseId,
+            view.pointer.fence,
+            entries.map(({ entryId }) => entryId),
+          ],
+        ),
+      'read committed',
+    );
+    return new Map(
+      rows.map(({ entry, kept, reference }) => [
+        entry,
+        { kept: BigInt(kept), reference },
+      ]),
+    );
+  };
   const chosenBy = (
     line: Line,
     papers: readonly OpenPaper[],
     ids: readonly string[],
     partly: boolean,
-  ): (Chosen & { readonly sum: bigint; readonly piece: boolean }) | null => {
+    /** What a payment service kept of an entry that is its payout. */
+    kept: ReadonlyMap<string, Kept> = new Map(),
+  ):
+    | (Chosen & {
+        readonly sum: bigint;
+        readonly piece: boolean;
+        /** All that is apart is what the service kept of this payout. */
+        readonly payout: Kept | null;
+      })
+    | null => {
     const amount = BigInt(line.left);
     const entries = line.entries.filter((one) => ids.includes(entryKey(one)));
     const open = papers.filter((one) => ids.includes(paperKey(one)));
@@ -718,9 +678,14 @@ export function bankMatching(options: {
       ...open.map(({ left }) => signed(left)),
     ].reduce((all, one) => all + one, 0n);
     const apart = amount - sum;
+    const told =
+      !partly && ids.length === 1 && entries[0]
+        ? kept.get(entries[0].entryId)
+        : undefined;
     // More is open of the one thing than came: a part of it.
     const piece =
       ids.length === 1 &&
+      told?.kept !== -apart &&
       sum > 0n === amount > 0n &&
       size(sum) > size(amount) &&
       // What the company allows as a difference is one, also where this person books none.
@@ -738,6 +703,7 @@ export function bankMatching(options: {
       sum,
       piece,
       apart: piece ? 0n : apart,
+      payout: told && told.kept === -apart ? told : null,
     };
   };
 
@@ -836,111 +802,46 @@ export function bankMatching(options: {
           openedRecordKey(requestKey, `${part} request`),
           work,
         );
-      const recordOf = (part: string) =>
-        openedRecordKey(requestKey, `${part} record`);
-      for (const { part, shape, party, amount } of payments)
-        await step(`${part} create`, (child) =>
-          invoke(
-            child,
-            company,
-            shape.create,
-            {
-              recordId: recordOf(part),
-              legalEntityId: company,
-              values: {
-                [nameFieldOf(shape)]:
-                  line.words.replaceAll(/\s+/gu, ' ').trim().slice(0, 80) ||
-                  `Bank ${line.day}`,
-                [shape.pays.currencyFieldId]: line.currency,
-                [shape.pays.posting!.documentDateFieldId]: line.day,
-                [shape.pays.amountFieldId!]: plain(amount, line.minorUnit),
-              },
-              relations: { [shape.pays.counterpartyRelationId]: party.partyId },
-            },
-            openedRecordKey(requestKey, `${part} create`),
-            { confirmed: false, channel },
-          ),
-        );
-      // Every lock of every entry, before the first one is written: that of the
-      // difference is the row of the books, which each of the others has too.
-      const series = payments.map(({ shape }) => shape.pays.number.sequenceId);
-      if (payments.length)
-        await withRecordWrite(pool, context, (client) =>
-          planJournalEntries(client, view.release.releaseId, {
-            companyId: company,
-            slips: 0,
-            items: [],
-            series: chosen.apart === 0n ? series : [...series, series[0]!],
-          }),
-        );
-      for (const { part, shape, own } of payments) {
-        let revisionNow = await step(`${part} issue`, async (child) => {
-          const { review } = await operationGateway.prepareIssueConfirmation(
-            child as Held,
-            shape.issue,
-            recordOf(part),
-            company,
-            undefined,
-            line.accountId,
-            // The one yes of this press covers it: no token of its own leaves.
-            false,
+      const recordOf = (part: string) => paymentRecordOf(requestKey, part);
+      await bookPaperPayments(
+        {
+          operationGateway,
+          invoke,
+          view,
+          company,
+          requestKey,
+          channel,
+          said: says && said,
+        },
+        payments.map(({ part, shape, party, amount, own }) => ({
+          part,
+          shape,
+          partyId: party.partyId,
+          amount,
+          name:
+            line.words.replaceAll(/\s+/gu, ' ').trim().slice(0, 80) ||
+            `Bank ${line.day}`,
+          day: line.day,
+          currency: line.currency,
+          minorUnit: line.minorUnit,
+          cashAccount: line.accountId,
+          uses: own,
+        })),
+        () => {
+          // The lock of the difference is the row of the books, which each of the others has too.
+          const series = payments.map(
+            ({ shape }) => shape.pays.number.sequenceId,
           );
-          if (review.worth) said.push(review.worth);
-          await invoke(
-            child,
-            company,
-            shape.issue,
-            review.input,
-            openedRecordKey(requestKey, `${part} issue`),
-            { channel },
+          return withRecordWrite(pool, context, (client) =>
+            planJournalEntries(client, view.release.releaseId, {
+              companyId: company,
+              slips: 0,
+              items: [],
+              series: chosen.apart === 0n ? series : [...series, series[0]!],
+            }),
           );
-          return (
-            (review.input as { readonly expectedRevision: number })
-              .expectedRevision + 1
-          );
-        });
-        for (const { item, apply } of shape.opens) {
-          const used = own.filter(
-            ({ paper }) => paper.entityId === item.entityId,
-          );
-          if (!used.length) continue;
-          const expectedRevision = revisionNow;
-          revisionNow += 1;
-          await step(`${part} use ${item.entityId}`, async (child) => {
-            const input = {
-              recordId: recordOf(part),
-              expectedRevision,
-              arguments: {
-                lines: used.map(({ paper, amount }) => ({
-                  applicationId: openedRecordKey(
-                    requestKey,
-                    `used ${paper.recordId}`,
-                  ),
-                  target: paper.recordId,
-                  amount: plain(amount, line.minorUnit),
-                })),
-              },
-            };
-            const words =
-              says &&
-              (await operationGateway.reviewUse(
-                child as Held,
-                apply,
-                input,
-                company,
-              ));
-            if (words) said.push(words);
-            await invoke(
-              child,
-              company,
-              apply,
-              input,
-              openedRecordKey(requestKey, `${part} use ${item.entityId}`),
-              { channel },
-            );
-          });
-        }
-      }
+        },
+      );
       const sign = line.left.startsWith('-') ? -1n : 1n;
       await step('match', (child) =>
         matched(
@@ -993,7 +894,7 @@ export function bankMatching(options: {
         company,
         currency,
         day,
-        amount: plain(size(apart), minorUnit),
+        amount: plainAmount(size(apart), minorUnit),
         operationId,
       }),
     );
@@ -1004,8 +905,8 @@ export function bankMatching(options: {
 
   /** What an answer stands for, in the words of the form and of the list. */
   const wordsOf = (line: Line, whose: Answered['whose']) => {
-    const paperWords = ({ party, number }: OpenPaper) =>
-      `${[party, number].filter(Boolean).join(', ')}, not paid yet`;
+    const paperWords = ({ party, number, came }: OpenPaper) =>
+      `${[party, number].filter(Boolean).join(', ')}, ${came ? `${came} ${line.currency} came for it online and waits to be booked` : 'not paid yet'}`;
     return {
       entryWords: (one: Line['entries'][number]) => {
         const paper = whose.get(entryKey(one));
@@ -1121,6 +1022,7 @@ export function bankMatching(options: {
     };
     const read = await answered(view, company, rowId, line);
     const { papers, shapes, whose, found } = read;
+    const kept = await keptOf(view, company, line);
     const [best, ...others] = found.answers;
     // Of several, the only one whose names or numbers stand in the words.
     const named = ({ parts }: NonNullable<typeof best>) =>
@@ -1132,12 +1034,26 @@ export function bankMatching(options: {
       // The text itself says that it is another one.
       found.unsure?.why !== 'namesAnother' &&
       found.unsure?.why !== 'longerName' &&
+      // It was paid online, and that money comes with a payout.
+      found.unsure?.why !== 'cameOnline' &&
       (found.unsure?.why !== 'several' || (named(best) && !others.some(named)));
     const waits = waitsFor(
       found,
       Number(line.left),
       ruleOf(line.rule, line.minorUnit),
     );
+    // A payout of a payment service, less what it kept of it, is this very line.
+    const payouts = line.entries.filter(({ entryId, left }) => {
+      const of = kept.get(entryId);
+      return (
+        of && of.kept !== 0n && BigInt(left) - of.kept === BigInt(line.left)
+      );
+    });
+    const payout = !likely && payouts.length === 1 ? payouts[0]! : null;
+    const keptWords = (units: bigint) =>
+      units < 0n
+        ? `and it gave back ${money(-units)} of its fees`
+        : `of which it kept ${money(units)}`;
     // Of several ticked lines nobody looks at each: only what is sure.
     if (together && found.sure !== 'exact')
       return refused(
@@ -1154,6 +1070,7 @@ export function bankMatching(options: {
       // The likeliest is ticked beforehand, where it is one alone; a person says yes.
       starts: {
         ...(likely && { entries: best.parts.map(({ id }) => id).join(',') }),
+        ...(payout && { entries: entryKey(payout) }),
       },
       choices: {
         entries: [
@@ -1175,9 +1092,13 @@ export function bankMatching(options: {
         ],
       },
       hints: [
-        ...(waits
-          ? [waitsWords(waits, (cents) => money(BigInt(cents)))]
-          : ['It fits exactly.']),
+        ...(payout
+          ? [
+              `Entry ${String(payout.number)} is payout ${kept.get(payout.entryId)!.reference} of a payment service: ${money(payout.left)}, ${keptWords(kept.get(payout.entryId)!.kept)}.`,
+            ]
+          : waits
+            ? [waitsWords(waits, (cents) => money(BigInt(cents)))]
+            : ['It fits exactly.']),
         ...(read.kept
           ? [
               'Invoices or bills that you may not read or pay are not among these.',
@@ -1243,11 +1164,11 @@ export function bankMatching(options: {
         facts,
       );
     }
-    const chosen = chosenBy(line, papers, ticked, answers.part === 'yes');
+    const chosen = chosenBy(line, papers, ticked, answers.part === 'yes', kept);
     if (!chosen) return refused('changed');
     const { apart, sum } = chosen;
-    if (size(apart) > BigInt(most)) {
-      if (!line.mayDiffer && size(apart) <= allowedOn(line))
+    if (size(apart) > BigInt(most) && !(chosen.payout && line.mayDiffer)) {
+      if (!line.mayDiffer && (chosen.payout || size(apart) <= allowedOn(line)))
         return {
           ...asking,
           problem: `What you ticked misses ${money(size(apart))}. That difference would be written into the books, and your role does not do that. Ask your bookkeeper.`,
@@ -1362,6 +1283,13 @@ export function bankMatching(options: {
                 ? []
                 : ['Nothing is written into the books.']
               : [
+                  ...(chosen.payout
+                    ? [
+                        chosen.payout.kept > 0n
+                          ? `${money(size(apart))} is what the payment service kept of payout ${chosen.payout.reference}, as it says itself. It is booked whole, as a cost: ask your accountant whether tax is in it.`
+                          : `${money(size(apart))} is what the payment service gave back of its fees in payout ${chosen.payout.reference}, as it says itself. It is booked whole, as less cost: ask your accountant whether tax is in it.`,
+                      ]
+                    : []),
                   `The difference of ${money(size(apart))} is booked on ${line.differenceAccount ?? 'an account that is not there'}, dated ${line.day}.`,
                   ...abroad.slice(abroad.length - differs),
                 ]),
@@ -1658,63 +1586,14 @@ export function bankMatching(options: {
   };
 
   /** The payments a match made, as they stand now, each with its uses. */
-  const madeWith = async (
+  const madeWith = (
     view: RequestRuntimeView,
     company: string,
     { payments }: Made,
-  ) => {
-    const target = await storageOf(pool, view);
-    const shapes = [true, false].flatMap((into) =>
-      payingShapes(view, target, into),
+  ) =>
+    standingPayments(pool, view, company, payments, (target) =>
+      [true, false].flatMap((into) => payingShapes(view, target, into)),
     );
-    const storage = new LineStockStorage(target);
-    return withTrustedRequestRead(
-      pool,
-      trustedContextForRequestRuntimeView(view),
-      (client) =>
-        withModuleRuntimeRole(client, async () => {
-          const found = [];
-          for (const { entityId, recordId } of payments) {
-            const shape = shapes.find(({ pays }) => pays.entityId === entityId);
-            if (!shape) return null;
-            const own = storage.entity(entityId);
-            const { rows } = await client.query<{
-              revision: number;
-              party: string;
-              number: string;
-              state: string;
-            }>(
-              `SELECT ${storage.revision(own)}::int AS revision, ${storage.relation(own, shape.pays.counterpartyRelationId)}::text AS party,
-                      ${columnOf(own, shape.pays.numberFieldId)}::text AS number, ${columnOf(own, shape.pays.stateFieldId)}::text AS state
-                 FROM ${storage.table(own)} WHERE tenant_id=$1 AND environment_id=$2 AND ${storage.company(own)}=$3 AND ${storage.id(own)}=$4`,
-              [view.tenantId, view.environmentId, company, recordId],
-            );
-            if (!rows[0]) return null;
-            const uses = [];
-            for (const { use, unapply, item } of shape.opens) {
-              const type = storage.entity(use.entityId);
-              const paper = storage.entity(item.entityId);
-              const { rows: live } = await client.query<{
-                id: string;
-                target: string;
-                number: string;
-              }>(
-                `SELECT u.${storage.id(type)}::text AS id, u.${storage.relation(type, use.targetRelationId)}::text AS target,
-                        coalesce(p.${columnOf(paper, item.numberFieldId)}::text, '') AS number
-                   FROM ${storage.table(type)} u JOIN ${storage.table(paper)} p ON p.tenant_id=u.tenant_id AND p.environment_id=u.environment_id
-                    AND p.${storage.id(paper)}=u.${storage.relation(type, use.targetRelationId)}
-                  WHERE u.tenant_id=$1 AND u.environment_id=$2 AND u.${storage.relation(type, use.sourceRelationId)}=$3 AND u.${storage.archived(type)} IS NULL
-                  ORDER BY 1`,
-                [view.tenantId, view.environmentId, recordId],
-              );
-              if (live.length) uses.push({ unapply, live });
-            }
-            found.push({ shape, recordId, ...rows[0], uses });
-          }
-          return found;
-        }),
-    );
-  };
 
   const undo: StepEngine['read'] = async (
     view,
@@ -1876,40 +1755,10 @@ export function bankMatching(options: {
     requestKey: string,
   ): Promise<void> => {
     const context = trustedContextForRequestRuntimeView(view);
-    const scope = {
-      tenantId: view.tenantId,
-      environmentId: view.environmentId,
-    };
     return commitConfirmedSteps(pool, context, requestKey, async () => {
       const target = await storageOf(pool, view);
       await withRecordWrite(pool, context, async (client) => {
-        const parties = [...new Set(payments.map(({ party }) => party))];
-        for (const text of parties
-          .map((party) => counterpartyLockText(scope, company, party))
-          .sort())
-          await client.query(
-            'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
-            [text],
-          );
-        await withModuleRuntimeRole(client, () =>
-          lockStepRecords(
-            client,
-            target,
-            scope,
-            payments.flatMap(({ shape, recordId, uses }) => [
-              { entityId: shape.pays.entityId, recordId },
-              ...uses.flatMap(({ live, unapply }) => {
-                const { item } = shape.opens.find(
-                  (one) => one.unapply === unapply,
-                )!;
-                return live.map((one) => ({
-                  entityId: item.entityId,
-                  recordId: one.target,
-                }));
-              }),
-            ]),
-          ),
-        );
+        await holdPayments(client, target, view, company, payments);
         await client.query(
           'SELECT platform.bank_match_hold($1,$2,$3,NULL,$4)',
           [company, view.release.releaseId, view.pointer.fence, matchSet],
@@ -1938,40 +1787,11 @@ export function bankMatching(options: {
           requestKey,
         ),
       );
-      for (const { shape, recordId, revision, uses } of payments) {
-        let now = revision;
-        for (const { unapply, live } of uses) {
-          const expected = now;
-          now += 1;
-          await step(`${recordId} off ${unapply!}`, (child) =>
-            invoke(
-              child,
-              company,
-              unapply!,
-              {
-                recordId,
-                expectedRevision: expected,
-                arguments: { applicationIds: live.map(({ id }) => id) },
-              },
-              openedRecordKey(requestKey, `${recordId} off ${unapply!}`),
-            ),
-          );
-        }
-        const last = now;
-        await step(`${recordId} void`, (child) =>
-          invoke(
-            child,
-            company,
-            shape.void!,
-            {
-              recordId,
-              expectedRevision: last,
-              arguments: { reason: 'Its match with the bank was undone.' },
-            },
-            openedRecordKey(requestKey, `${recordId} void`),
-          ),
-        );
-      }
+      await takePaymentsBack(
+        { invoke, view, company, requestKey },
+        payments,
+        'Its match with the bank was undone.',
+      );
     });
   };
 

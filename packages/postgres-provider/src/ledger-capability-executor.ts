@@ -338,7 +338,15 @@ const BANK_ACTIONS: readonly LedgerAction[] = Object.freeze([
   bankAction(
     'deposit',
     'platform.bank_apply_deposit',
-    ['depositId', 'date', 'bankAccountId', 'receipts', 'expectedTotal'],
+    [
+      'depositId',
+      'date',
+      'bankAccountId',
+      'receipts',
+      'expectedTotal',
+      // PAY-ONLINE-1: a payout of a payment service, whose parts the database reads.
+      'payout',
+    ],
     LEDGER_BANK_DEPOSIT_GRANT,
   ),
   bankAction(

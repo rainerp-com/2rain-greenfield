@@ -76,6 +76,11 @@ import { numberedParts } from './numbered-parts.js';
 import type { AskList } from './engine-sources.js';
 import { BOOKS_ACTS, type BooksAct, type BooksActKind } from './books-acts.js';
 import { ACCOUNT_KIND_CHOICES } from './account-kinds.js';
+import {
+  PAY_SOURCE,
+  PAYOUTS_SOURCE,
+  paidOnlineTypes,
+} from './online-payment-types.js';
 
 /**
  * How an entry runs: through the booking writer, as the record's own move, or
@@ -147,6 +152,12 @@ export type StepEngineKind =
   | 'endRows'
   | 'rowsKeyGone'
   | 'answerRow'
+  | 'payOnline'
+  | 'endPayLink'
+  | 'bookPayment'
+  | 'bookPayments'
+  | 'takeBackPayment'
+  | 'bringPayout'
   | 'writeOff'
   | 'sayYes'
   | 'sayNo'
@@ -2004,6 +2015,211 @@ const ROWS_ENTRIES = {
     again:
       'A row is answered once, until the service says something new of it.',
     undo: 'Take the line back by its own acts, or bring in a file.',
+  }),
+} as const;
+
+const PAY_WHO_MAY =
+  'Who has the right to ask for a payment online in the company, and may open the paper.';
+const PAY_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notAllowed: 'You do not have the right to ask for payments online here.',
+  changed: 'The paper changed since you looked. Look again. Nothing was asked.',
+  refused: 'This cannot be paid online now. Nothing was asked.',
+} as const;
+const BOOK_WHO_MAY =
+  'Who has the right to ask for a payment online in the company, and there makes, issues and uses such a payment.';
+const BOOK_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notAllowed: 'You do not have the right to book such a payment here.',
+  notFound: 'This is no payment that came, or you may not see it.',
+  changed:
+    'The payment or its paper changed since you looked. Look again. Nothing was booked.',
+  refused: 'This cannot be booked now. Nothing was booked.',
+} as const;
+/** PAY-ONLINE-1: a customer pays a paper online, at whatever service is connected. */
+const PAY_ENTRIES = {
+  payOnline: engine('payOnline', ['record', 'figures'], {
+    onlyByYes: 'sends',
+    notAStep: 'a person reads how much is asked for, and until when',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Pay online',
+      does: 'It has the connected payment service open a page where the customer can pay this paper, whole or in part. The link stands on the paper then; whoever has it can pay. It moves no money and books nothing: what comes is booked by a person.',
+      asks: [
+        ask('amount', 'How much', 'amount', { ...NEEDED, starts: 'now' }),
+        ask('until', 'Open until', 'day', { ...NEEDED, starts: 'now' }),
+        ask('connection', 'Which account there', 'choice', { starts: 'now' }),
+      ],
+      offered: {
+        byDesign: ({ part }) =>
+          paidOnlineTypes(part).map((entityId) => ({
+            entityId,
+            operationIds: [],
+            needs: 'any' as const,
+          })),
+      },
+      whoMay: PAY_WHO_MAY,
+      reads: [
+        'the paper and what is left to pay of it',
+        'what was asked for online already, and what came',
+      ],
+      refusals: PAY_REFUSALS,
+      again: 'One form asks once.',
+      undo: { entry: 'endPayLink' },
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  endPayLink: engine('endPayLink', ['record', 'figures'], {
+    notAStep: 'a person ends what a person asked for',
+    button: {
+      version: 1,
+      on: { row: PAY_SOURCE },
+      label: 'End the link',
+      does: 'It has the service close the page where the customer could pay. Until the service says that it is closed, the amount counts as asked for. If somebody paid meanwhile, that is a payment that came.',
+      asks: [],
+      offered: {
+        byDesign: ({ part }) =>
+          paidOnlineTypes(part).length ? [answers(PAY_SOURCE)] : [],
+      },
+      whoMay: PAY_WHO_MAY,
+      reads: ['the link and how it stands'],
+      refusals: PAY_REFUSALS,
+      again: 'A link is ended once.',
+      undo: 'Ask for the payment again.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  bookPayment: engine('bookPayment', ['record', 'figures'], {
+    onlyByYes: 'posts',
+    notAStep: 'a person says whose it is and what it is used on',
+    button: {
+      version: 1,
+      on: { row: PAY_SOURCE },
+      label: 'Book it',
+      does: 'It books a payment that came online, whole: it makes the payment of the customer and uses it on the paper it was asked for, as far as that goes. It waits to be brought to the bank then. What the service keeps for itself is booked with the payout.',
+      asks: [
+        ask('customer', 'Whose payment it is', 'record'),
+        ask('kind', 'Which kind of payment', 'choice'),
+        ask('use', 'Use it on the paper it was asked for', 'yesNo', {
+          starts: 'now',
+        }),
+      ],
+      offered: {
+        byDesign: ({ part }) =>
+          paidOnlineTypes(part).length ? [answers(PAY_SOURCE)] : [],
+      },
+      whoMay: BOOK_WHO_MAY,
+      reads: ['what the service confirmed, and the paper as it stands'],
+      refusals: BOOK_REFUSALS,
+      again: 'A payment is booked once.',
+      undo: 'Make the payment void on its own page. Then it waits here again.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  takeBackPayment: engine('takeBackPayment', ['record', 'figures'], {
+    onlyByYes: 'posts',
+    notAStep: 'a person reads what is made void',
+    button: {
+      version: 1,
+      on: { row: PAY_SOURCE },
+      label: 'Take back what came back',
+      does: 'It follows in the books what the payment service gave back: the payment comes off its papers and is made void, and what stayed of it is booked anew on the same papers. The paper is open again for what went back. It gives no money back.',
+      asks: [],
+      offered: {
+        byDesign: ({ part }) =>
+          paidOnlineTypes(part).length ? [answers(PAY_SOURCE)] : [],
+      },
+      whoMay:
+        'Who has the right to ask for a payment online in the company, and there makes such a payment void.',
+      reads: ['what the service says went back, and the payment as it stands'],
+      refusals: BOOK_REFUSALS,
+      again: 'What went back is taken back once.',
+      undo: 'It is not undone: the money is not here any more. If the customer pays again, that is a new payment.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  bringPayout: engine('bringPayout', ['record', 'figures'], {
+    onlyByYes: 'posts',
+    notAStep: 'a person says into which account it came',
+    button: {
+      version: 1,
+      on: { row: PAYOUTS_SOURCE },
+      label: 'Bring to the bank',
+      does: 'It books that a payout of the payment service came to a bank account: all its payments at once, less what went back in it. What the service kept is booked when you match the line of the bank. It moves no money.',
+      asks: [
+        ask('account', 'Into which account', 'choice', {
+          ...NEEDED,
+          starts: 'now',
+        }),
+      ],
+      offered: {
+        byDesign: ({ part }) => {
+          const operationIds = runsCapability(
+            part('operations'),
+            'northstar.ledger:capability.bank_deposit',
+          );
+          return operationIds.length && paidOnlineTypes(part).length
+            ? [
+                {
+                  sourceId: PAYOUTS_SOURCE,
+                  operationIds,
+                  needs: 'any' as const,
+                },
+              ]
+            : [];
+        },
+      },
+      whoMay:
+        'Who has the right to bring money to the bank in the company, and may see its payouts.',
+      reads: [
+        'the payout as the service confirmed it, and its parts in the books',
+      ],
+      refusals: BOOK_REFUSALS,
+      again: 'A payout is brought once.',
+      undo: 'Void the deposit on the page of the company. Then the payout waits again.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  bookPayments: engine('bookPayments', ['record', 'figures'], {
+    onlyByYes: 'posts',
+    notAStep: 'a person ticks what is booked',
+    button: {
+      version: 1,
+      on: 'record',
+      anywhere: true,
+      company: { ask: 'company' },
+      label: 'Book what came online',
+      does: 'It books several payments that came online at once: all that you tick, each for its customer and on its own paper, or none of them. Only what fits its paper whole is offered.',
+      asks: [
+        ask('company', 'Company', 'company', { ...NEEDED, starts: 'now' }),
+        ask('payments', 'What came', 'several', { starts: 'now' }),
+      ],
+      offered: {
+        byDesign: ({ part }) =>
+          paidOnlineTypes(part).length
+            ? part('entities')
+                .filter(({ lifecycle }) => lifecycle !== 'retired')
+                .map(({ entityId }) => ({
+                  entityId: String(entityId),
+                  operationIds: [],
+                  needs: 'any' as const,
+                }))
+            : [],
+      },
+      whoMay: BOOK_WHO_MAY,
+      reads: ['what the service confirmed, and the papers as they stand'],
+      refusals: BOOK_REFUSALS,
+      again: 'A payment is booked once.',
+      undo: 'Make a payment void on its own page. Then it waits here again.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
   }),
 } as const;
 
@@ -4867,6 +5083,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   ...STATEMENT_ENTRIES,
   ...MATCH_ENTRIES,
   ...ROWS_ENTRIES,
+  ...PAY_ENTRIES,
   // BOOKS-GAPS-1: what is left of an invoice that will never be paid, through the
   // credit note its company made for that and the account it named.
   writeOff: {

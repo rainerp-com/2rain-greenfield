@@ -110,6 +110,8 @@ export type Unsure =
   | { readonly why: 'mirrorAsks' }
   /** Seen from its other side it is not the only answer, or not sure. */
   | { readonly why: 'otherSide' }
+  /** What was paid online for a paper in it came already, and is not booked yet. */
+  | { readonly why: 'cameOnline' }
   /** An equal answer is open, but not within the days. */
   | { readonly why: 'outsideDays'; readonly apart: number }
   | { readonly why: 'several'; readonly answers: number }

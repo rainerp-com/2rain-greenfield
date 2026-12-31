@@ -313,11 +313,6 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // BOOKS-GAPS-1: the one yes to the opposite of a posted journal, over the
     // digest of the very lines that were read.
     'packages/postgres-provider/src/journal-turn-back.ts',
-    // BANK-MATCH-1: the one yes to a match covers the Issue and the use of the
-    // payments it makes, and to its undo what takes them back, over the figures
-    // that were read. By itself (closed, nothing calls it) nobody reads them: it
-    // stands on the owner's list, and the database asks for the run and the rule.
-    'packages/postgres-provider/src/match-steps.ts',
     // IMPORT-BOOKS-1: the one yes to a list of rows covers the step of each,
     // over everything its engine read, which is compared first.
     'packages/postgres-provider/src/open-item-step-engines.ts',
@@ -325,6 +320,13 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // journal it writes, marks ready and posts, all in one transaction; so does
     // the yes to a match of the two lines that are that money (BANK-MATCH-1).
     'packages/postgres-provider/src/own-money-journal.ts',
+    // The one yes to a match (BANK-MATCH-1) covers the Issue and the use of the
+    // payments it makes, and to its undo what takes them back, over the figures
+    // that were read. By itself (closed, nothing calls it) nobody reads them: it
+    // stands on the owner's list, and the database asks for the run and the rule.
+    // PAY-ONLINE-1: the same runner, one file for both: the one yes to booking what
+    // came online, to taking back what went back, and to bringing a payout to the bank.
+    'packages/postgres-provider/src/paper-payment.ts',
     // BOOKS-MONTH-1: the one yes to a run of supplier payments covers the
     // Issue and the use of each, over the figures whose digest was read.
     // TICK-ACT-1: that run is "settle" over ticked rows now; and the Issue of

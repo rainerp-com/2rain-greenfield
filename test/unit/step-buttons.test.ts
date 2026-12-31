@@ -15,6 +15,10 @@ import {
   OUTSIDE_FEEDS_SOURCE,
   OUTSIDE_ROWS_SOURCE,
 } from '../../packages/canonical-model/src/outside-source-ids.js';
+import {
+  PAY_SOURCE,
+  PAYOUTS_SOURCE,
+} from '../../packages/canonical-model/src/online-payment-types.js';
 import { readyList } from '../helpers/source-lists.js';
 import assert from 'node:assert/strict';
 import { madeCostDesign } from '../helpers/made-cost-designs.js';
@@ -107,7 +111,11 @@ import { flowRelease } from '../helpers/workflow-flow-world.js';
 import { correctionsAuthored } from '../helpers/time-corrections-fixture.js';
 import { booksAuthored } from '../helpers/monthly-books-designs.js';
 import { mailedAuthored } from '../helpers/mailbox-lists.js';
-import { mooringInvoice, neverPaid } from '../helpers/write-off-designs.js';
+import {
+  mooringInvoice,
+  mooringPayment,
+  neverPaid,
+} from '../helpers/write-off-designs.js';
 import { finishDesign } from '../helpers/finish-designs.js';
 
 type Row = Record<string, unknown>;
@@ -217,6 +225,14 @@ const writtenOff = () => {
   chain.push(neverPaid(chain));
   return booksAuthored(chain) as Row;
 };
+/** PAY-ONLINE-1: invoices that can be paid online, and the list of what was asked for. */
+const paidOnline = () => {
+  const chain = [mooringInvoice()];
+  chain.push(mooringPayment(chain, null));
+  for (const source of [PAY_SOURCE, PAYOUTS_SOURCE])
+    chain.push(readyList(source)(booksAuthored(chain) as never) as never);
+  return booksAuthored(chain) as Row;
+};
 /** CODE-FLOW-1: two made-up trades with a workflow that proposes and waits. */
 const flows = (started: unknown = levyOver250().trigger) => {
   const { workflowId, grants } = levyOver250();
@@ -295,6 +311,7 @@ const DESIGNS = [
   preparedAuthored(),
   remindersAuthored(),
   writtenOff(),
+  paidOnline(),
   flows(),
   design([
     ...firings,
@@ -2681,6 +2698,7 @@ const FORGED_IN: Readonly<Record<string, string>> = {
   'countLine.what': 'scan-units-clicks',
   'copyRecord.to': 'record-copy',
   'moveCode.to': 'record-codes',
+  'bookPayment.customer': 'online-payment-book',
 };
 test('every ask for a record has a test that forges its answer', () => {
   const asked = Object.keys(STEP_CATALOG).flatMap((kind) =>

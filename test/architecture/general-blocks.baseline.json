@@ -8,10 +8,6 @@
     "apps/api/src/contact-upload-http.ts": {
       "${escapeHtml(title)}": 1
     },
-    "apps/api/src/fake-hosted-checkout.ts": {
-      "Fake hosted checkout": 1,
-      "Fake payment captured": 1
-    },
     "apps/api/src/staff-erp-transport.ts": {
       "Staff sign-in": 2
     },
@@ -61,7 +57,7 @@
       "${escapeHtml(operation.label)} unavailable": 2,
       "${escapeHtml(operation.label)}: not done": 1,
       "${escapeHtml(selected.label)}": 1,
-      "${escapeHtml(title)}": 4,
+      "${escapeHtml(title)}": 3,
       "${label}": 1,
       "${title}": 1,
       "' +": 1,
