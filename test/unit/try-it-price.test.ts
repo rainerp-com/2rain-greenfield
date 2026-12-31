@@ -15,7 +15,7 @@ import {
 import { firstPageSentences } from '../../packages/customization/src/first-page-words.js';
 import { whyNever } from '../../packages/postgres-provider/src/time-price-question-read.js';
 import { composeHires } from '../helpers/hire-design.js';
-import { pagesThatAsk, questionOf } from '../helpers/try-price-world.js';
+import { pagesThatAsk, questionOf } from '../helpers/try-price-design.js';
 
 const AMBITS = {
   local: 'custom_ambits',
