@@ -518,8 +518,7 @@ test(
               }
               // ADOPT-4: it is in no books, so its void writes no entry.
               await ok(wrong.withdraw());
-              assert.deepEqual(await disp(wrong.recordId), [
-                { not_posted: 'booksNotStarted' },
+              assert.deepEqual(await disp(wrong.recordId, 'openItem.void'), [
                 { not_posted: 'booksNotStarted' },
               ]);
               assert.deepEqual(await journal(wrong.recordId), []);
