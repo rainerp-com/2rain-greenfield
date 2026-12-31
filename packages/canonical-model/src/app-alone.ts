@@ -17,13 +17,12 @@
  */
 import { z } from 'zod';
 
-import { ownMoneyOf } from './approval-amount.js';
 import {
   fieldIsWorkedWith,
   linkIsMoreThanAName,
   linkUses,
 } from './link-start.js';
-import { allSettableFields, fieldsWithMeaning } from './linked-step.js';
+import { allSettableFields } from './linked-step.js';
 import {
   startingValueFields,
   startingValueReads,
