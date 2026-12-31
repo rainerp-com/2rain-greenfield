@@ -12,6 +12,7 @@
  * its revision. The refusal sentences come from the same binder the compiler
  * calls (`documentGenerationProblem`), so an applied generation compiles.
  */
+import { askedOfNobody } from '../../../canonical-model/src/older-may-lack.js';
 import { buttonCondition, factOffers } from '../when-then.js';
 import type { BillRules } from '../../../canonical-model/src/bill-rules.js';
 import { withoutPartner } from '../../../canonical-model/src/created-lists.js';
@@ -426,8 +427,7 @@ function buildGeneration(
     // Collected lines carry no line number, as billed lines do not.
     const lineNumberId = docgenLineNumberFieldId(collect.lineEntityId);
     for (const f of rows(work, 'fields'))
-      if (f.fieldId === lineNumberId && f.presence === 'required')
-        f.presence = 'optional';
+      if (f.fieldId === lineNumberId) askedOfNobody(f);
   } else if (target.kind === 'credit') {
     declaration = {
       schemaVersion: 'v6',

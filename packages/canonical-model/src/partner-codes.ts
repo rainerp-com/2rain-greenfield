@@ -1,3 +1,4 @@
+import { mustBeGiven } from './older-may-lack.js';
 import { z } from 'zod';
 
 import { active, rows, target, type Json } from './record-fact.js';
@@ -299,7 +300,7 @@ export const bindPartnerCodes = (def: unknown): readonly BoundPartnerCodes[] =>
           (one) =>
             active(one) &&
             target(one.entity) === type.entityId &&
-            one.presence === 'required' &&
+            mustBeGiven(one) &&
             one.numbering === undefined &&
             one.defaultValue === undefined &&
             !known.has(String(one.fieldId)),
@@ -308,7 +309,7 @@ export const bindPartnerCodes = (def: unknown): readonly BoundPartnerCodes[] =>
           (one) =>
             active(one) &&
             target(one.sourceEntity) === type.entityId &&
-            one.required === true &&
+            mustBeGiven(one) &&
             !links.has(String(one.relationId)),
         ),
     };

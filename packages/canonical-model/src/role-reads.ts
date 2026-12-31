@@ -1,3 +1,4 @@
+import { mustBeGiven } from './older-may-lack.js';
 import { derivedStateFieldId } from './board.js';
 import {
   engineCatalogue,
@@ -1348,7 +1349,7 @@ function hidingProblem(
       target(operation.effect.entity) === entityId &&
       permissions.includes(target(operation.permission)),
   );
-  if (field?.presence === 'required' && adds)
+  if (mustBeGiven(field) && adds)
     return refused(
       `it must be filled in when a record is added, and this role may add one. Make it optional, take that right from the role, or leave it visible.`,
     );

@@ -1,3 +1,4 @@
+import { mustBeGiven } from './older-may-lack.js';
 import { z } from 'zod';
 
 import { canShowChanges } from './change-history.js';
@@ -658,7 +659,7 @@ export function columnsIn(
         column: String(r.relationId),
         label: labelOf(r),
         kind: 'link',
-        required: r.required === true || r.presence === 'required',
+        required: mustBeGiven(r),
         linkTo: target(r.targetEntity),
       })),
     ...rows(def, 'fields')
@@ -673,7 +674,7 @@ export function columnsIn(
         column: String(f.fieldId),
         label: String(f.label),
         kind: String((f.fieldType as Json).kind),
-        required: f.presence === 'required',
+        required: mustBeGiven(f),
         ...currencyOf(String(f.fieldId)),
         ...((f.fieldType as Json).kind === 'enumFieldType' && {
           options: rows(f.fieldType, 'options').map((option) => ({

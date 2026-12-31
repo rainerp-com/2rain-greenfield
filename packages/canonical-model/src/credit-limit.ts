@@ -9,6 +9,7 @@
  * Every type with this rule and one customer type counts for the others, so a
  * compiled rule carries them all.
  */
+import { mustBeGiven } from './older-may-lack.js';
 import type { BillRules } from './bill-rules.js';
 import { sourceTitleFieldId } from './due-again-title.js';
 import type { CompiledMoveCondition } from './move-condition.js';
@@ -119,7 +120,7 @@ export function creditLimitFieldsOf(
   // A limit must be able to stay empty, which is no limit.
   return moneyOf(revision, entityId).filter(({ fieldId }) =>
     rows(revision, 'fields').some(
-      (f) => f.fieldId === fieldId && f.presence !== 'required',
+      (f) => f.fieldId === fieldId && !mustBeGiven(f),
     ),
   );
 }

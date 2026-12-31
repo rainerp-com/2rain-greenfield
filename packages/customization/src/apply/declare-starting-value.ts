@@ -1,3 +1,4 @@
+import { askedOfNobody } from '../../../canonical-model/src/older-may-lack.js';
 import { normalizeApplicationPackage } from '../../../canonical-model/src/index.js';
 import { bindLineTotals } from '../../../canonical-model/src/line-totals.js';
 import { startingValues } from '../../../canonical-model/src/starting-value-schema.js';
@@ -377,7 +378,7 @@ function placesField(
     onlyBeside(authored, fieldId, price);
   }
   tells(authored, fieldId, price);
-  if (field.presence === 'required') field.presence = 'optional';
+  askedOfNobody(field);
   return fieldId;
 }
 

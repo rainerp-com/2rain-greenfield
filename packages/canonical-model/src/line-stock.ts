@@ -1,3 +1,4 @@
+import { mustBeGiven } from './older-may-lack.js';
 import { z } from 'zod';
 
 import type { ByHand, LineCredits } from './taken-billing-words.js';
@@ -1262,7 +1263,7 @@ export function lineStockSetsProblem(
     !offered &&
     (of?.ownership !== 'reference' ||
       of.cardinality !== 'manyToOne' ||
-      of.required === true ||
+      mustBeGiven(of) ||
       target(of.sourceEntity) !== host.lineEntity ||
       target(of.targetEntity) !== from)
   )
@@ -1277,7 +1278,7 @@ export function lineStockSetsProblem(
   if (
     !offered &&
     (!each ||
-      each.presence === 'required' ||
+      mustBeGiven(each) ||
       worked.has(sets.each) ||
       places(each) < places(held) + SET_PLACES)
   )
@@ -1293,7 +1294,7 @@ export function lineStockSetsProblem(
     fields.some(
       (f) =>
         target(f.entity) === host.lineEntity &&
-        f.presence === 'required' &&
+        mustBeGiven(f) &&
         !f.numbering &&
         // A required text says the item's name (`partDeeds`).
         (f.fieldType as Row | undefined)?.kind !== 'textFieldType' &&
@@ -1302,7 +1303,7 @@ export function lineStockSetsProblem(
     relations.some(
       (r) =>
         target(r.sourceEntity) === host.lineEntity &&
-        r.required === true &&
+        mustBeGiven(r) &&
         r.relationId !== host.lines &&
         r.relationId !== host.item,
     )
@@ -1974,7 +1975,7 @@ export function lineStockDeclarationProblem(
       if (
         !record(returnBlock.lines) ||
         !choice ||
-        choice.presence === 'required' ||
+        mustBeGiven(choice) ||
         again.yes === again.no ||
         options.length !== 2 ||
         !options.includes(again.yes) ||
@@ -1995,7 +1996,7 @@ export function lineStockDeclarationProblem(
       if (
         again.closed === own.quantity ||
         !closed ||
-        closed.presence === 'required' ||
+        mustBeGiven(closed) ||
         !record(closed.fieldType) ||
         !record(back?.fieldType) ||
         closed.fieldType.kind !== 'exactDecimalFieldType' ||
@@ -2243,10 +2244,10 @@ export function lineStockDeclarationProblem(
         const slipLineEntity = String(target(slipLines.sourceEntity));
         if (
           (says?.fieldType as Row | undefined)?.kind !== 'booleanFieldType' ||
-          says?.presence === 'required' ||
+          mustBeGiven(says) ||
           (from?.fieldType as Row | undefined)?.kind !== 'textFieldType' ||
           (to?.fieldType as Row | undefined)?.kind !== 'textFieldType' ||
-          to?.presence === 'required' ||
+          mustBeGiven(to) ||
           posting?.effect !== 'receive' ||
           posting.costing !== 'actual' ||
           issueBlock.costing !== 'movingAverage' ||
@@ -2344,7 +2345,7 @@ export function lineStockDeclarationProblem(
       const { setBy, words } = b.host.itemLater;
       const says = rows(revision, 'fields').find((f) => f.fieldId === words);
       if (
-        relation(b.host.item)?.required === true ||
+        mustBeGiven(relation(b.host.item)) ||
         !setsAsEdit(setBy, b.host.item) ||
         target(says?.entity) !== b.host.lineEntity ||
         (says?.fieldType as Row | undefined)?.kind !== 'textFieldType'

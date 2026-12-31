@@ -9,6 +9,7 @@ import {
   LOGICAL_DECIMAL_MAXIMUM_SCALE,
   UnitLabelSchema,
 } from './logical-field.js';
+import { olderRecords } from './older-may-lack.js';
 import { UniqueScopeSchema } from './unique-scope.js';
 import { slug } from './record-field.js';
 
@@ -220,6 +221,7 @@ export const CustomFieldSchema = z
         'text is one line; longText is paragraphs; number is a whole number; decimal is an exact number with a scale; money is an exact amount with a currency; quantity is an exact amount in a unit; currency is a three-letter currency code (CAD, USD or EUR) that a stored money field reads.',
       ),
     required: z.boolean().optional(),
+    ...olderRecords,
     unique: UniqueScopeSchema.optional().describe(
       'A new text or whole-number field may be unique everywhere in the tenant environment, per company on company-owned types, or per parent on line tables. Text ignores case. Omit to allow duplicates.',
     ),
@@ -240,6 +242,12 @@ export const CustomFieldSchema = z
     ),
   })
   .superRefine((field, context) => {
+    if (field.olderRecords && !field.required)
+      context.addIssue({
+        code: 'custom',
+        message: 'only a required field says what is asked of older records',
+        path: ['olderRecords'],
+      });
     if (field.type === 'choice' && !field.options) {
       context.addIssue({
         code: 'custom',
@@ -292,6 +300,7 @@ export const CustomLineFieldSchema = z.discriminatedUnion('type', [
     type: z.literal('code'),
     label,
     required: z.boolean().optional(),
+    ...olderRecords,
     maximumLength: z.int().min(1).max(4000),
   }),
   z
@@ -299,6 +308,7 @@ export const CustomLineFieldSchema = z.discriminatedUnion('type', [
       type: z.literal('exactDecimal'),
       label,
       required: z.boolean().optional(),
+      ...olderRecords,
       precision: z.int().min(1).max(38),
       scale: z.int().min(0).max(18),
     })
@@ -440,6 +450,7 @@ export const addLink = z.strictObject({
   label,
   target: canonicalId,
   required: z.boolean().optional(),
+  ...olderRecords,
 });
 
 export type RecordTypeMember = z.infer<typeof addRecordType>;

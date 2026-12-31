@@ -173,6 +173,7 @@ import {
   readyBeforeProblem,
 } from '../../canonical-model/src/ready-before.js';
 import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
+import { olderMayLackProblem } from '../../canonical-model/src/older-may-lack.js';
 import { companyBudgetProblem } from '../../canonical-model/src/company-budget.js';
 import { noBillYetProblem } from '../../canonical-model/src/no-bill-yet.js';
 import {
@@ -866,6 +867,22 @@ function compileApplicationInternal(
             budgetProblem.entityId,
           ),
           rule: budgetProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  const olderProblem = olderMayLackProblem(packageRevision);
+  if (olderProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.fields.olderMayLack',
+            olderProblem.id,
+          ),
+          rule: olderProblem.message,
         },
       ],
       maximumDiagnostics,

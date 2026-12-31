@@ -1,3 +1,4 @@
+import { mustBeGiven } from '../../canonical-model/src/older-may-lack.js';
 import { noteUnreadOffer } from './unread-offers.js';
 import { catalogDefinition } from './document-generation-draft.js';
 import { bindOpenItems, isOpenItemIssue } from '@north-star/canonical-model';
@@ -505,7 +506,7 @@ export function ratePlanBindingTargets(
                 (f.fieldType as Row | undefined)?.kind === 'textFieldType' &&
                 Number((f.fieldType as Row).maximumLength) >=
                   BILLING_LINE_WORDS_LIMIT &&
-                f.presence === 'optional' &&
+                !mustBeGiven(f) &&
                 !classifying.includes(String(f.fieldId)),
             )
             .sort((a, b) => Number(a.orderKey) - Number(b.orderKey))

@@ -13,6 +13,7 @@
  * its address, the press, the assistant, the menu and the search. The design
  * keeps them, so that Customize can offer them. No right changes.
  */
+import { mustBeGiven } from './older-may-lack.js';
 import { compareCodeUnits } from './diagnostics.js';
 import { engineParts, type EnginePart } from './engine-parts.js';
 import {
@@ -394,7 +395,7 @@ export function untriedOf(
     [...makes].flatMap(([typeId, can]) => (can ? [] : [typeId])),
   );
   const needs = rows(design, 'relations').filter(
-    (one) => active(one) && one.required === true,
+    (one) => active(one) && mustBeGiven(one),
   );
   for (let size = -1; size !== none.size;) {
     size = none.size;

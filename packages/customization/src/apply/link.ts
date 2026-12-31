@@ -1,7 +1,10 @@
 import { relationLabels } from '../relation-labels.js';
 import { changeMemberTitle } from '../change-member.js';
 import { recordLink } from '../../../canonical-model/src/record-expansion.js';
-import { MAXIMUM_LINE_RELATIONS } from '@north-star/canonical-model';
+import {
+  asDeclared,
+  MAXIMUM_LINE_RELATIONS,
+} from '@north-star/canonical-model';
 import type {
   CustomizationPatch,
   SingleCustomizationPatch,
@@ -121,7 +124,7 @@ const linkLocal = (entityId: string) =>
 export function requiredLinkLaterRefusal(): UnsupportedCustomization {
   return unsupported(
     REQUIRED_LINK_LATER_CAPABILITY,
-    'A link added to a record type that already exists is optional; existing records keep it empty and cannot be given it yet. Add it without "required".',
+    'A link added to a record type that already exists is optional; existing records keep it empty and cannot be given it yet. Add it without "required", or say with "olderRecords" what is asked of the records that are there.',
   );
 }
 
@@ -169,7 +172,8 @@ export function checkCreateTimeLinks(
           : {};
       if (!laterTypes.has(member.entity))
         return { ...addLinkLaterRefusal(), ...named };
-      if (member.required) return { ...requiredLinkLaterRefusal(), ...named };
+      if (member.required && !member.olderRecords)
+        return { ...requiredLinkLaterRefusal(), ...named };
     }
   }
   return null;
@@ -179,6 +183,11 @@ export function addLink(
   authored: Json,
   patch: Extract<SingleCustomizationPatch, { kind: 'addLink' }>,
 ): Outcome | null {
+  if (patch.olderRecords && !patch.required)
+    return unsupported(
+      'an answer for older records without a must',
+      'Say what is asked of older records only for a link that must be filled in.',
+    );
   const entities = list(authored, 'entities');
   const source = entities.find((entity) => entity.entityId === patch.entity);
   const target = entities.find((entity) => entity.entityId === patch.target);
@@ -399,6 +408,7 @@ function addLineLink(
       'additional links on these lines',
       `A line can carry ${String(MAXIMUM_LINE_RELATIONS)} links.`,
     );
+  const declared = asDeclared(patch);
   push(authored, 'relations', {
     archiveBehavior: 'restrict',
     cardinality: 'manyToOne',
@@ -411,7 +421,8 @@ function addLineLink(
     ),
     ownership: 'reference',
     relationId,
-    required: patch.required ?? false,
+    required: declared.required,
+    ...declared.mark,
     schemaVersion: version,
     sourceEntity: {
       kind: 'entityReference',

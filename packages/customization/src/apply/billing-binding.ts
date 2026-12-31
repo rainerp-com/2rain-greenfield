@@ -13,6 +13,10 @@
  * Everything is written on a copy and committed only when every check
  * passes, so a refused binding leaves nothing behind.
  */
+import {
+  askedOfNobody,
+  mustBeGiven,
+} from '../../../canonical-model/src/older-may-lack.js';
 import { isDeepStrictEqual } from 'node:util';
 import {
   bindOpenItems,
@@ -1052,14 +1056,14 @@ export function bindRatePlan(
         (f) =>
           holders.has(f.entity.targetId) &&
           f.lifecycle === 'active' &&
-          f.presence === 'required' &&
+          mustBeGiven(f) &&
           !written.has(f.fieldId),
       ) ??
       after.relations.find(
         (r) =>
           holders.has(r.sourceEntity.targetId) &&
           r.lifecycle === 'active' &&
-          r.required &&
+          mustBeGiven(r) &&
           !writtenLinks.has(r.relationId),
       );
     if (unfilled) {
@@ -1106,9 +1110,5 @@ export function relaxDraftedDocumentFields(
   const lineNumberId =
     lineEntityId.replace(':entity.', ':field.') + '_line_number';
   for (const f of rows(work, 'fields'))
-    if (
-      (f === nameField || f.fieldId === lineNumberId) &&
-      f.presence === 'required'
-    )
-      f.presence = 'optional';
+    if (f === nameField || f.fieldId === lineNumberId) askedOfNobody(f);
 }

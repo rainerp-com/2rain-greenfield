@@ -1,3 +1,4 @@
+import { mustBeGiven } from './older-may-lack.js';
 import { kindsNameTheirMembers } from './booking-kind.js';
 import { inspectPredicateForExecution } from './predicate-kernel.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
@@ -555,7 +556,7 @@ export function documentPostingDeclarationProblem(
             own?.lifecycle !== 'active' ||
             own.cardinality !== 'manyToOne' ||
             own.ownership !== 'reference' ||
-            own.required ||
+            mustBeGiven(own) ||
             !context.storedLink(own) ||
             own.sourceEntity.targetId !== header.entityId ||
             own.targetEntity.targetId !== link.targetEntity.targetId
@@ -574,7 +575,7 @@ export function documentPostingDeclarationProblem(
           (f) =>
             f.fieldId === fieldId &&
             f.lifecycle === 'active' &&
-            f.presence !== 'required' &&
+            !mustBeGiven(f) &&
             f.entity.targetId === lineEntityId &&
             !Object.values(b.roles).includes(fieldId),
         ),

@@ -1,3 +1,4 @@
+import { mustBeGiven } from '../../canonical-model/src/older-may-lack.js';
 import type { VersionedNormalizedApplicationPackage } from '@north-star/canonical-model';
 import {
   BILLING_GENERATE_CAPABILITY,
@@ -494,14 +495,14 @@ function billingDraftProblem(
       (f) =>
         entities.has(f.entity.targetId) &&
         f.lifecycle === 'active' &&
-        f.presence === 'required' &&
+        mustBeGiven(f) &&
         !written.has(f.fieldId),
     ) ||
     def.relations.some(
       (r) =>
         entities.has(r.sourceEntity.targetId) &&
         r.lifecycle === 'active' &&
-        r.required &&
+        mustBeGiven(r) &&
         !writtenLinks.has(r.relationId),
     )
   )

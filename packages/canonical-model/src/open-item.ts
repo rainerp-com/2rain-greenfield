@@ -1,3 +1,4 @@
+import { mustBeGiven } from './older-may-lack.js';
 import { taxedBy, taxFieldOf } from './document-tax-schema.js';
 import { HELD_MONEY_ROLE } from './held-money-role.js';
 import { createHash } from 'node:crypto';
@@ -1555,7 +1556,7 @@ export function bindOpenItems(
           fieldId,
           'The core writes this figure when the item is issued; it is not a total or derived value read from lines.',
         );
-      if (field.presence === 'required')
+      if (mustBeGiven(field))
         return refuse(
           path,
           fieldId,
@@ -1822,7 +1823,7 @@ export function bindOpenItems(
           !gross ||
           scaleOf(gross) !== scale ||
           computed.has(legacyGrossFieldId) ||
-          gross.presence === 'required' ||
+          mustBeGiven(gross) ||
           [
             ...written,
             item.currencyFieldId,
@@ -1963,7 +1964,7 @@ export function bindOpenItems(
       const quantity = fieldOf(own.lines.entityId, quantityFieldId);
       if (
         quantity?.fieldType.kind !== 'exactDecimalFieldType' ||
-        quantity.presence === 'required' ||
+        mustBeGiven(quantity) ||
         quantityFieldId === own.lines.amountFieldId ||
         computed.has(quantityFieldId)
       )
@@ -2159,7 +2160,7 @@ export function bindOpenItems(
       (field) =>
         field.entity.targetId === application.entityId &&
         field.lifecycle === 'active' &&
-        field.presence === 'required' &&
+        mustBeGiven(field) &&
         field.fieldId !== application.amountFieldId,
     );
     if (unwritten)
@@ -2172,7 +2173,7 @@ export function bindOpenItems(
       (relation) =>
         relation.lifecycle === 'active' &&
         relation.sourceEntity.targetId === application.entityId &&
-        relation.required &&
+        mustBeGiven(relation) &&
         relation.relationId !== application.sourceRelationId &&
         relation.relationId !== application.targetRelationId,
     );
@@ -2421,7 +2422,7 @@ export function bindOpenItems(
           ? {
               entityId: field.entity.targetId,
               kind: field.fieldType.kind,
-              required: field.presence === 'required',
+              required: mustBeGiven(field),
             }
           : undefined;
       },
@@ -2581,14 +2582,14 @@ export function bindOpenItems(
         (field) =>
           field.entity.targetId === receipt.entityId &&
           field.lifecycle === 'active' &&
-          field.presence === 'required' &&
+          mustBeGiven(field) &&
           !supplied.has(field.fieldId),
       ) ||
       v6.relations.some(
         (rel) =>
           rel.sourceEntity.targetId === receipt.entityId &&
           rel.lifecycle === 'active' &&
-          rel.required &&
+          mustBeGiven(rel) &&
           rel.relationId !== receipt.counterpartyRelationId,
       );
     if (unsupported)

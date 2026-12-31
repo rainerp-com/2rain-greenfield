@@ -1,3 +1,4 @@
+import { mustBeGiven } from '../../canonical-model/src/older-may-lack.js';
 import {
   isListChoice,
   standardCostFieldIds,
@@ -178,7 +179,7 @@ function neededNotWritten(definition: unknown): readonly string[] {
     ...rows(definition, 'fields').flatMap((field) => {
       const may = field.lifecycle !== 'retired' ? listed(field.entity) : null;
       return may &&
-        field.presence === 'required' &&
+        mustBeGiven(field) &&
         field.numbering === undefined &&
         !may.fields.has(String(field.fieldId)) &&
         !filled.has(String(field.fieldId))
@@ -189,7 +190,7 @@ function neededNotWritten(definition: unknown): readonly string[] {
       const may =
         link.lifecycle !== 'retired' ? listed(link.sourceEntity) : null;
       return may &&
-        link.required === true &&
+        mustBeGiven(link) &&
         link.relationId !== may.relationId &&
         !filled.has(String(link.relationId))
         ? [linkLabel(String(link.relationId))]

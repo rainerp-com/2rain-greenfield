@@ -1,3 +1,4 @@
+import { mustBeGiven } from './older-may-lack.js';
 import { canonicalize } from './canonicalize.js';
 import { isItemEntity, itemAmountCurrency } from './item-costs.js';
 import { itemFlowsOf } from './item-flow.js';
@@ -3790,6 +3791,7 @@ export function bindLineTotals(
         ) ||
         !date(headerId, policy.frozenDateFieldId) ||
         fieldOf(headerId, policy.frozenDateFieldId)?.presence !== 'optional' ||
+        mustBeGiven(fieldOf(headerId, policy.frozenDateFieldId)) ||
         policy.frozenDateFieldId === policy.headerDateFieldId ||
         (owned.has(policy.frozenDateFieldId) &&
           frozenDateSources.get(policy.frozenDateFieldId) !==
@@ -4502,9 +4504,11 @@ export function bindLineTotals(
       return 'A field that starts from a linked record is an active stored field a person may fill.';
     if (
       basis?.fieldType.kind !== 'textFieldType' ||
-      basis.presence !== 'optional' ||
+      basis?.presence !== 'optional' ||
+      mustBeGiven(basis) ||
       !kept ||
-      kept.presence !== 'optional' ||
+      kept?.presence !== 'optional' ||
+      mustBeGiven(kept) ||
       canonicalize(kept.fieldType) !== canonicalize(target.fieldType) ||
       new Set(startingValueFields(start)).size !== 3
     )
@@ -4719,7 +4723,7 @@ export function bindLineTotals(
           'A mark-up table is a record type with an amount “up to” and a percentage, for a field that holds an amount.';
       else if (storedBindingField(amountOf(upTo)?.binding ?? null))
         problem = `${String(upTo.label)} must always be in one currency.`;
-      else if (upTo.presence !== 'optional')
+      else if (upTo?.presence !== 'optional' || mustBeGiven(upTo))
         problem = `${String(upTo.label)} must be optional: the record without it is for everything above.`;
       else if (!rate || rate.currency !== null || rate.unit !== null)
         problem = `${String(percent.label)} must be a plain number.`;
@@ -5150,11 +5154,13 @@ export function bindLineTotals(
         : fieldOf(entityId, start.referenceValueFieldId);
     if (
       basis?.fieldType.kind !== 'textFieldType' ||
-      basis.presence !== 'optional' ||
+      basis?.presence !== 'optional' ||
+      mustBeGiven(basis) ||
       (start.referenceValueFieldId !== undefined &&
         (!target ||
           !kept ||
-          kept.presence !== 'optional' ||
+          kept?.presence !== 'optional' ||
+          mustBeGiven(kept) ||
           canonicalize(kept.fieldType) !== canonicalize(target.fieldType) ||
           kindOf(kept) !== kind)) ||
       new Set(startingValueFields(start)).size !==
@@ -5513,7 +5519,7 @@ export function bindLineTotals(
         id,
         'A derived value is a stored decimal, money or quantity field with a declared currency, or a date or date-time field.',
       );
-    if (target.presence === 'required')
+    if (mustBeGiven(target))
       return refuse(
         path,
         id,

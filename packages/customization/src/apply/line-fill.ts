@@ -10,6 +10,7 @@
  * the binder (`canonical-model/src/line-fill.ts`) stays the authority for
  * the rest (frozen states, priced lines, readers).
  */
+import { mustBeGiven } from '../../../canonical-model/src/older-may-lack.js';
 import { stateFieldIdOf } from '../../../canonical-model/src/record-fact.js';
 import { copyEngineButtons } from './engine-buttons.js';
 import {
@@ -84,7 +85,7 @@ export function lineFillDraftProblem(
       ...list(design, 'fields').flatMap((f) =>
         active(f) &&
         targetOf(f.entity) === line &&
-        f.presence === 'required' &&
+        mustBeGiven(f) &&
         !f.numbering &&
         !workedOut(String(f.fieldId)) &&
         left(String(f.fieldId))
@@ -95,7 +96,7 @@ export function lineFillDraftProblem(
         active(r) &&
         r.ownership === 'reference' &&
         targetOf(r.sourceEntity) === line &&
-        r.required === true &&
+        mustBeGiven(r) &&
         left(String(r.relationId))
           ? [label(String(r.relationId))]
           : [],

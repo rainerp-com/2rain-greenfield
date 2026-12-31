@@ -1,3 +1,4 @@
+import { mustBeGiven } from './older-may-lack.js';
 import { taxReasonFieldIds } from './document-tax-schema.js';
 import {
   pricedValues,
@@ -295,7 +296,7 @@ export function filledAmountProblem(
   )
     return 'amountDecimals';
   // Left empty in another currency, so it must be allowed to be empty.
-  if (to.presence === 'required') return 'amountRequired';
+  if (mustBeGiven(to)) return 'amountRequired';
   return startingValues((pkg as Pkg).resolvedValues).some(
     (rule) => rule.fieldId === to.fieldId,
   )
