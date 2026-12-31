@@ -776,7 +776,8 @@ export class PostgresMoveApprovalService {
 
   /** UPGRADE-REPAIR-1: also where the action asks for no yes any more, which is
    * why it was taken back. Told to whoever asked, and to nobody else. Every
-   * record's page asks it, so it reads in the page's own snapshot. */
+   * record's page asks it, so it reads in the page's own snapshot, and once
+   * where a task stands open over its record. */
   async takenBack(
     view: RequestRuntimeView,
     context: TrustedRequestContext,
@@ -785,13 +786,14 @@ export class PostgresMoveApprovalService {
       readonly recordId: string;
       readonly companyId?: string | null;
     },
-    storage: Pick<StorageTargetPayloadV1, 'entities'>,
+    storage: Pick<StorageTargetPayloadV1, 'entities'> | null,
   ): Promise<readonly RequestTakenBack[]> {
     sameScope(view, context);
-    const entity = storage.entities.find(
+    const entity = storage?.entities.find(
       ({ entityId }) => entityId === record.entityId,
     );
     if (!entity) return [];
+    const company = entity.legalEntity ? (record.companyId ?? null) : null;
     const read = async (client: pg.PoolClient) => {
       const { rows } = await client.query<{
         operation_id: string;
@@ -800,11 +802,7 @@ export class PostgresMoveApprovalService {
       }>(
         `SELECT operation_id, taken_back_at AS at, had_a_yes AS had_yes
            FROM north_star_internal.move_approvals_taken_back($1::text, $2::uuid, $3::uuid)`,
-        [
-          record.entityId,
-          record.recordId,
-          entity.legalEntity ? (record.companyId ?? null) : null,
-        ],
+        [record.entityId, record.recordId, company],
       );
       return rows.map(({ operation_id, at, had_yes }) => ({
         operationId: operation_id,
@@ -817,7 +815,10 @@ export class PostgresMoveApprovalService {
       context,
       (client, snapshot) =>
         snapshot
-          ? read(client)
+          ? snapshot.memo(
+              `approvals-taken-back:${record.entityId}:${record.recordId}:${company ?? ''}`,
+              () => read(client),
+            )
           : withModuleRuntimeRole(client, () => read(client)),
       MODULE_RUNTIME_READ_ROLE,
     );

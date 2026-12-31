@@ -23428,7 +23428,7 @@ async function executeQueryOnClient(
     ].some(({ unheld }) => unheld)
   ) {
     const companies = readScope.legalEntityIds;
-    const ask = () => stockIsHeld(client, companies);
+    const ask = () => stockIsHeld(client, companies, snapshot ?? null);
     // Once for a page: its snapshot sees no hold come or go between two figures.
     if (
       await (snapshot
