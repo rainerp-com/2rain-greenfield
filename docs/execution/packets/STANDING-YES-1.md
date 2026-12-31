@@ -16,7 +16,7 @@ Branch `packet/STANDING-YES-1` from `packet/BATCH-298` at 4e894de20a. Critical: 
 
 ## Where this stands
 - **Slice 1a** is done, here and on `packet/STANDING-YES-1A` (`STANDING-YES-1A.md`). It was carried over by its change and not merged: a merge brings 370 commits of batch 296, which this branch takes from 298.
-- **Slice 0**, the design: `STANDING-YES-1-design.md`, read once (REVISE), corrected as "DESIGN 2".
+- **Slice 0**, the design: `STANDING-YES-1-design.md`, read twice (REVISE, then ACCEPT WITH MUSTS), the musts and rulings taken in as "DESIGN 3".
 - **Slice 1**: every act of the catalogue that is whole in one transaction and stands on one record may be prepared. The closed list is in `test/unit/step-buttons.test.ts`; what an act is (`nature`) and who may state an answer (`said`) stand once, in `step-catalog.ts`.
 
 ## Slice 1: what was run, and what it showed
