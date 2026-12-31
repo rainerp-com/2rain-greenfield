@@ -34,7 +34,7 @@ const HELD = 'What the kind holds is worked out from it.';
 
 const view =
   'body listSurfaceId listQuery tier companyScope recordSurfaceId getQueryId fieldType facts lifecycle';
-const rows = `${view} axis zone sources resourceEntityId resourceListQueryId resourceGetQueryId resourceTitle interval start granularity end endConvention boundaryRule progress afterRelationId overlap windowQueryId neededFieldId withRelationId earliestFieldId fixedFieldId dueFieldId priorityFieldId sinceFieldId resourceHoursFieldId anyOf optionId also hoursFieldId clockedBy whole startFieldId endFieldId stages machineId quoted agreed started done slotId roleLabel kind:iana kind:companyBusinessCalendar kind:relatedInterval kind:pair kind:plannedWork kind:bookingSlot`;
+const rows = `${view} axis zone sources resourceEntityId resourceListQueryId resourceGetQueryId resourceTitle interval start granularity end endConvention boundaryRule progress afterRelationId overlap windowQueryId neededFieldId withRelationId earliestFieldId fixedFieldId dueFieldId priorityFieldId sinceFieldId resourceHoursFieldId anyOf optionId also hoursFieldId clockedBy whole startFieldId endFieldId stages machineId quoted agreed started done slotId roleLabel afterRows rowRelationId intoRelationId passing withinFieldId stands how placesFieldId kind:iana kind:companyBusinessCalendar kind:relatedInterval kind:pair kind:plannedWork kind:bookingSlot`;
 const button =
   'buttons slot actionId status place part target action operationIds needs contractVersion inputs binding source kind:engineAction kind:userEntry';
 
@@ -135,7 +135,9 @@ const PLACED: Partial<Record<Kind, Readonly<Record<string, string>>>> = {
   declareStepDeadline: {
     [TOLD]: 'state dayField days weekdays closedFrom closedTo remove',
   },
-  declareChangeHistory: { [HELD]: 'show' },
+  // ASKED-SHORT-1: what was asked for and not to be had is noted, for whom and
+  // what it was worth; no price, stock or booking goes by it.
+  declareChangeHistory: { [HELD]: 'show', [TOLD]: 'forWhom worth' },
   declareFileImport: {
     [HELD]: 'mustTotal same',
     [OFFERED]:
@@ -167,7 +169,7 @@ const PLACED: Partial<Record<Kind, Readonly<Record<string, string>>>> = {
   declareOtherNames: { [OFFERED]: 'names from writes list name link' },
   declareReadySet: {
     [OFFERED]:
-      'show set setId about status offered noneIn says unless in questions questionId type required options optionId most asks from sourceId where column answer fills ask steps stepId act each answers row',
+      'show set setId about status offered noneIn says unless in questions questionId type required options optionId most asks from sourceId where column answer fills ask steps stepId act each answers row lists typed sides currency',
   },
 };
 
