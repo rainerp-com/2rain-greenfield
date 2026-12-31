@@ -1127,25 +1127,30 @@ export class World {
     this.#boxes.set(acts, known);
     return (known[at] ??= this.#boxesAt(slot, ids, acts));
   }
-  /** Where the stage alone says whether a box is open: what it says there. */
-  readonly #plainly = new Map<Place, (Answer | null)[]>();
-  #openPlainly(val: Place): Answer | null {
+  /** Whether a box is open where the stage alone says it; otherwise the first
+   * value of the record that hangs on the same acts there: one answer for all. */
+  readonly #plainly = new Map<Place, (Answer | Place)[]>();
+  readonly #alike = new Map<string, Place>();
+  #openPlainly(val: Place): Answer | Place {
     const at = this.#now[val.slot.at]!;
     const known = this.#plainly.get(val) ?? [];
     this.#plainly.set(val, known);
-    if (known[at] === undefined) known[at] = this.#stageSays(val);
-    return known[at];
+    return (known[at] ??= this.#stageSays(val));
   }
-  #stageSays(val: Place): Answer | null {
+  #stageSays(val: Place): Answer | Place {
     const { slot, id, agree } = val;
-    if (agree?.length) return null;
+    if (agree?.length) return val;
     const acts = this.#editors(val);
     if (!acts.length) return NO;
-    const [first] = this.#boxesNow(slot, agree ?? [id], acts);
-    if (!first) return NO;
-    const [act, needs, rules] = first;
+    const all = this.#boxesNow(slot, agree ?? [id], acts);
+    if (!all.length) return NO;
+    const [act, needs, rules] = all[0]!;
     const does = this.ground.madeBy(slot.entityId).does.get(act.actId);
-    return needs.length || rules.length || does ? null : YES;
+    if (!needs.length && !rules.length && !does) return YES;
+    const key = `${String(slot.n)} ${this.#stage(slot)} ${all.map(([one]) => one.actId).join(' ')}`;
+    const first = this.#alike.get(key) ?? val;
+    this.#alike.set(key, first);
+    return first;
   }
   #boxesAt(slot: Slot, ids: readonly string[], acts: readonly Act[]) {
     const stage = this.#stage(slot);
@@ -1832,13 +1837,14 @@ export class World {
       const settles = this.#settles(slot);
       for (const place of fresh ? settles.fresh : settles.stood) {
         const was = next[place.at];
-        const open = place.to
-          ? NO
-          : (this.#openPlainly(place) ??
-            this.#openAt(
-              place,
-              (stands ??= this.#opensAt(String.fromCharCode(...next))),
-            ));
+        const plain = place.to ? NO : this.#openPlainly(place);
+        const open =
+          'is' in plain
+            ? plain
+            : this.#openAt(
+                plain,
+                (stands ??= this.#opensAt(String.fromCharCode(...next))),
+              );
         // It is looked at as it was chosen, and is open again after that.
         if (open.is !== 'no') again.push(place.at);
         else if (was === OPEN) {
