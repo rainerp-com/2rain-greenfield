@@ -154,32 +154,29 @@ test('a booking keeps the calendar it was made in, and the next one has the new'
         ]);
         const { rows } = await pages.query<{
           result: { bookingId: string; refused?: string };
-        }>(
-          'SELECT platform.booking_apply($1,1,$2,$3,$4,$5) AS result',
-          [
-            release,
-            'example.booking:operation.hold_unit',
-            randomUUID(),
-            {
-              recordId: fixtureId(`owner${String(n)}`),
-              expectedOwnerRevision: 1,
-              resourceId: fixtureId('resource1'),
-              expectedRevision: 0,
-              quantity: '1',
-              interval: {
-                kind: 'time',
-                start: `${day}T09:00`,
-                end: `${day}T11:00`,
-              },
+        }>('SELECT platform.booking_apply($1,1,$2,$3,$4,$5) AS result', [
+          release,
+          'example.booking:operation.hold_unit',
+          randomUUID(),
+          {
+            recordId: fixtureId(`owner${String(n)}`),
+            expectedOwnerRevision: 1,
+            resourceId: fixtureId('resource1'),
+            expectedRevision: 0,
+            quantity: '1',
+            interval: {
+              kind: 'time',
+              start: `${day}T09:00`,
+              end: `${day}T11:00`,
             },
-            {
-              executionPrincipal: { kind: 'HUMAN', principalId: principal },
-              requestId,
-              channel: 'UI',
-              policyVersion: `northstar.current-policy/${policy}`,
-            },
-          ],
-        );
+          },
+          {
+            executionPrincipal: { kind: 'HUMAN', principalId: principal },
+            requestId,
+            channel: 'UI',
+            policyVersion: `northstar.current-policy/${policy}`,
+          },
+        ]);
         assert.equal(rows[0]!.result.refused, undefined);
         return rows[0]!.result.bookingId;
       };

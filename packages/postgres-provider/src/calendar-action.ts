@@ -184,9 +184,7 @@ export function calendarEngine(
     may: async (view, thing) =>
       thing.recordId !== null && (await of(view, thing).mayChange()),
     read: async (view, thing, answers, { filled }) => {
-      const standing = thing.recordId
-        ? await of(view, thing).standing()
-        : null;
+      const standing = thing.recordId ? await of(view, thing).standing() : null;
       if (!standing) return refused('notAllowed');
       if (standing.own) return refused('ownCalendar');
       if (standing.shared) return refused('sharedPlace');

@@ -234,13 +234,16 @@ test(
           change(randomUUID(), 'Europe/Berlin', from, 2),
           change(randomUUID(), 'Asia/Tokyo', from, 2),
         ]);
-        assert.deepEqual(
-          two.map(String).sort(),
-          ['3', 'calendar.changedSince'],
-        );
+        assert.deepEqual(two.map(String).sort(), [
+          '3',
+          'calendar.changedSince',
+        ]);
         assert.equal((await versions()).length, 3);
         assert.equal(
-          await own('(SELECT count(*) FROM platform.business_calendar_changes)', []),
+          await own(
+            '(SELECT count(*) FROM platform.business_calendar_changes)',
+            [],
+          ),
           'permission denied for table business_calendar_changes',
         );
         for (const touch of [
