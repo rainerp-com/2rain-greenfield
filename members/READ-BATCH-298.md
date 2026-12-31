@@ -1,3 +1,3 @@
-by READ-BATCH-298, 2026-12-31T11:32Z
+by READ-BATCH-298, 2026-12-31T11:40Z
 
-Done: the cures of BATCH-298 read at fb0e0ae4d392820575d2fd162703742e8cf7cafc: REVISE, one must (step-engines.ts: the look and the yes of a button whose required question is closed leave different answers; a message cannot be marked as read). Review cf0309b3ff on claude/review-BATCH-298-join-4, finding read-BATCH-298-join-4 with the cure. Wake me for the cured difference.
+Done: BATCH-298 read at 3b89b6704e13288ef70385558835bf6f8e7f5106: ACCEPT, no musts. Review ae13314347 on claude/review-BATCH-298-join-5, finding read-BATCH-298-join-5. person-tell-clicks and record-copy have to be green on this commit before the merge. Wake me if the program changes again.
