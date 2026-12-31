@@ -246,6 +246,11 @@ export function engineQuestionsGateway(options: {
     const asked = [...groups.values()].filter(
       (group) => (compareDecimal(group.howMany, String(part.most)) ?? 1) <= 0,
     );
+    const tooMany = new Set(
+      [...groups.values()]
+        .filter((group) => !asked.includes(group))
+        .flatMap(({ at }) => at),
+    );
     const answersAt = new Map<number, unknown>();
     if (asked.length) {
       const about: EngineAsked = {
@@ -310,7 +315,10 @@ export function engineQuestionsGateway(options: {
           const given = answersAt.get(at);
           if (!amount) return { asked, words: sentenceOf(part, given) };
           const price = priced[i];
-          const beside = besideOf(amount, given);
+          // A price hides no number: why it was not asked is said.
+          const beside = tooMany.has(at)
+            ? 'More than may be asked for here.'
+            : besideOf(amount, given);
           return {
             asked,
             words: price ? amountWords(price, amount.beside) : part.says.unsure,

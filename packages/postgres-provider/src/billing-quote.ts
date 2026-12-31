@@ -414,8 +414,8 @@ export interface PlannedDates {
   /** OUTSIDE-1: also what a least amount or time of the rule added. */
   readonly asksLeast?: true;
   /** OUTSIDE-1: called right before the calculation, which is the long part of
-   * it; what it throws ends the price. */
-  readonly beforeWork?: () => void;
+   * it; what it throws ends the price. It may give way to others first. */
+  readonly beforeWork?: () => void | Promise<void>;
   /** The last use as a correction would leave it; null when none is left. */
   readonly use?: PlannedUse | null;
   /** RENT-STOPS-1: one stop or collection of it as it would be put right. */
@@ -547,6 +547,9 @@ export interface ServiceRead {
     'recordId' | 'entityId' | 'revision' | 'values'
   >;
   readonly sourceRevision: string;
+  /** OUTSIDE-1-B3: of what nobody saved, what its rule prices by
+   * (`bindings.pricedBy`): the item, or the group of a rule by group alone. */
+  readonly thing?: string;
   /** The record it was read from; absent: nobody saved it. */
   readonly saved?: {
     readonly base: SemanticRecordDto;
@@ -814,6 +817,7 @@ async function workedOut(
     quantity,
     service,
     sourceRevision: revision,
+    thing,
     saved,
   }: ServiceRead,
   prior?: BillingPriorCoverage,
@@ -830,7 +834,11 @@ async function workedOut(
     if (!b || !fields || !sourceQueryId || (!saved && !planned))
       throw new Error('Unbound billing quote');
     // Of what nobody saved these would ask the database about a record.
-    if (!saved && (b.pricedBy || b.rhythm))
+    if (
+      saved
+        ? thing !== undefined
+        : b.rhythm || (thing === undefined) !== (b.pricedBy === undefined)
+    )
       throw new Error('A rule that asks the record itself, and there is none');
     if (!EXACT_QUANTITY.test(quantity)) throw new Error(QUANTITY_INVALID);
     const declared = compileRatePlan(p).plan;
@@ -847,12 +855,13 @@ async function workedOut(
       pricing,
       { company, recordId: service.recordId, customerId },
     );
-    const termsScope = `billing-quote-terms:${view.requestId}:${view.release.releaseId}:${company}:${pricing}`;
+    const termsScope = `billing-quote-terms:${view.requestId}:${view.release.releaseId}:${company}:${pricing}${thing === undefined ? '' : ':things'}`;
     // PRICE-KIND-1: such a plan's prices are the record's own, too.
     const asked: PricedRead = {
-      recordId: service.recordId,
+      recordId: thing ?? service.recordId,
       customerId,
       start: anchor,
+      ...(thing !== undefined && { unsaved: true as const }),
     };
     const askedKey = pricedReadKey(asked);
     const snapshot = await rowRead(
@@ -1311,9 +1320,11 @@ export interface PricedRead {
   readonly customerId: string;
   /** Its agreed start: what a linked thing's group is read at. */
   readonly start: string;
+  /** OUTSIDE-1-B3: no record holds it, and `recordId` is the thing itself. */
+  readonly unsaved?: true;
 }
-const pricedReadKey = ({ recordId, customerId, start }: PricedRead) =>
-  JSON.stringify({ recordId, customerId, start });
+const pricedReadKey = ({ recordId, customerId, start, unsaved }: PricedRead) =>
+  JSON.stringify({ recordId, customerId, start, unsaved });
 /** `platform.billing_quote_terms_for`: the terms of records of a plan that
  * prices by something, by `pricedReadKey`; the same checks as the others. */
 async function readPricedTerms(
@@ -1323,6 +1334,8 @@ async function readPricedTerms(
   pricing: string,
   asked: readonly PricedRead[],
 ): Promise<ReadonlyMap<string, QuoteTerms>> {
+  if (asked.some(({ unsaved }) => unsaved))
+    return readThingTerms(pool, view, company, pricing, asked);
   const rows = await withTrustedRequestRead(
     pool,
     trustedContextForRequestRuntimeView(view),
@@ -1347,6 +1360,41 @@ async function readPricedTerms(
       const terms = byRecord.get(one.recordId);
       return terms ? [[pricedReadKey(one), terms] as const] : [];
     }),
+  );
+}
+/** OUTSIDE-1-B3: `platform.billing_quote_terms_of`: the same for things that no
+ * record holds, each at its own start. */
+async function readThingTerms(
+  pool: Pool,
+  view: ReadModelRequest['view'],
+  company: string,
+  pricing: string,
+  asked: readonly PricedRead[],
+): Promise<ReadonlyMap<string, QuoteTerms>> {
+  // One of a record among them would be read as a thing.
+  if (!asked.every(({ unsaved }) => unsaved))
+    throw new Error('Prices of records and of things are read apart');
+  const { rows } = await withTrustedRequestRead(
+    pool,
+    trustedContextForRequestRuntimeView(view),
+    (client) =>
+      client.query<QuoteTerms & { asked: string }>(
+        'SELECT * FROM platform.billing_quote_terms_of($1,$2,$3,$4,$5,$6)',
+        [
+          view.release.releaseId,
+          company,
+          pricing,
+          asked.map((one) => one.recordId),
+          asked.map((one) => one.customerId),
+          asked.map((one) => one.start),
+        ],
+      ),
+  );
+  return new Map(
+    rows.map(({ asked: at, ...terms }) => [
+      pricedReadKey(asked[Number(at) - 1]!),
+      terms,
+    ]),
   );
 }
 /** The same for one record of the price form. */
@@ -1968,7 +2016,7 @@ async function plannedPrice(
   const whole: NonNullable<
     NonNullable<Parameters<typeof reviewArrearsCharges>[3]>['whole']
   > = { until, asksLeast };
-  beforeWork?.();
+  await beforeWork?.();
   reviewArrearsCharges(plan, evidence, use, {
     whole,
     ...(waived && { waived }),

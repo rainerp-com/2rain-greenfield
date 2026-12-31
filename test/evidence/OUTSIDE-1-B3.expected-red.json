@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "packet": "OUTSIDE-1-B3",
+  "entries": [
+    {
+      "name": "outside-b3-foreign-thing",
+      "claim": "The database prices a thing of this company alone, whoever asks it.",
+      "file": "db/migrations/0421_price_of_a_thing.sql",
+      "original": "      THEN RAISE EXCEPTION 'BILLING_PRICED_ITEM_INVALID'; END IF; END LOOP;",
+      "replacement": "      THEN CONTINUE; END IF; END LOOP;",
+      "test": {
+        "files": ["test/postgres/try-it-price-things.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it-price-things.test.ts",
+          "name": "the thing of another company, one that may not be read and one that is not there: one answer, no price",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "outside-b3-other-customer",
+      "claim": "The prices of one customer never reach the question of another.",
+      "file": "db/migrations/0421_price_of_a_thing.sql",
+      "original": "          OR (p.selector->>'kind' IN ('item','customerItem') AND p.selector->>'itemId'=x.item::text\n            AND coalesce(p.selector->>'customerId',c.customer)=c.customer)",
+      "replacement": "          OR (p.selector->>'kind' IN ('item','customerItem') AND p.selector->>'itemId'=x.item::text)",
+      "test": {
+        "files": ["test/postgres/try-it-price-things.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it-price-things.test.ts",
+          "name": "the database gives a thing the prices its record gets, and none of another customer",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "outside-b3-hidden-thing",
+      "claim": "A thing this person may not read is answered as one that is not there, and nothing is asked about it.",
+      "file": "packages/postgres-provider/src/engine-questions.ts",
+      "original": "      if (!mayAsk || !readable(each.asks, of)) continue;\n",
+      "replacement": "      if (!mayAsk) continue;\n",
+      "test": {
+        "files": ["test/postgres/try-it-price-things.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it-price-things.test.ts",
+          "name": "the thing of another company, one that may not be read and one that is not there: one answer, no price",
+          "expected": "CAD 310.00"
+        }
+      ]
+    },
+    {
+      "name": "outside-b3-group-left-out",
+      "claim": "The group of the thing is found and priced by (silent harm: the price for everyone told where its group is billed).",
+      "file": "db/migrations/0421_price_of_a_thing.sql",
+      "original": "      WHEN priced_by ? 'group' THEN",
+      "replacement": "      WHEN priced_by ? 'nothing' THEN",
+      "test": {
+        "files": ["test/postgres/try-it-price-things.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it-price-things.test.ts",
+          "name": "the closest price, worked out by hand; the fee beside it prices by nothing",
+          "expected": "CAD 220.00"
+        }
+      ]
+    },
+    {
+      "name": "outside-b3-group-of-today",
+      "claim": "A linked thing goes by the group it had when the time begins, as its bill does.",
+      "file": "db/migrations/0421_price_of_a_thing.sql",
+      "original": "        CASE WHEN priced_by #>> '{item,source,kind}' <> 'booked' THEN c.start END) END AS item_group) g",
+      "replacement": "        NULL) END AS item_group) g",
+      "test": {
+        "files": ["test/postgres/try-it-price-things-linked.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it-price-things-linked.test.ts",
+          "name": "a linked one goes by the kind it was of when the time begins; a kind alone is asked for itself",
+          "expected": "CAD 21.00"
+        }
+      ]
+    },
+    {
+      "name": "outside-b3-lines-at-once",
+      "claim": "Between two lines of a long question other people are served.",
+      "file": "packages/postgres-provider/src/time-price-question-read.ts",
+      "original": "              turn = turn.then(() => nextTurn());\n              await turn;\n",
+      "replacement": "              await nextTurn();\n",
+      "test": {
+        "files": ["test/postgres/try-it-price.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it-price.test.ts",
+          "name": "25 lines of five years: others are served between two lines, and what is not begun in time says so",
+          "expected": "strictly equal"
+        }
+      ]
+    }
+  ]
+}

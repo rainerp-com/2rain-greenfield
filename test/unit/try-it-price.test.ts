@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { engineQuestions } from '../../packages/canonical-model/src/engine-sources.js';
+import { pricedAsks } from '../../packages/canonical-model/src/priced-things.js';
 import {
   sharedRoles,
   TIME_ALSO,
@@ -14,8 +15,14 @@ import {
 } from '../../packages/canonical-model/src/time-price-question.js';
 import { firstPageSentences } from '../../packages/customization/src/first-page-words.js';
 import { whyNever } from '../../packages/postgres-provider/src/time-price-question-read.js';
-import { composeHires } from '../helpers/hire-design.js';
+import { composeHires, VISITS } from '../helpers/hire-design.js';
 import { pagesThatAsk, questionOf } from '../helpers/try-price-design.js';
+import {
+  CAVILS,
+  LOANS,
+  THING_OPTIONS,
+  THING_TYPES,
+} from '../helpers/try-things-design.js';
 
 const AMBITS = {
   local: 'custom_ambits',
@@ -63,6 +70,61 @@ test('one question for each type a rule bills by time, and what it is given', ()
   assert.doesNotMatch(words!, /“Yes”|finds how many/u);
 });
 
+test('what a rule prices by is a box of each line; one box for one link or booking, whatever the order of the rules', () => {
+  const { authored } = composeHires(THING_TYPES, false, THING_OPTIONS);
+  const boxes = (type: { readonly local: string }) =>
+    engineQuestions(authored)
+      .get(questionOf(type))!
+      .given.each.asks.map(({ id, label, ofType, required }) => [
+        id,
+        label,
+        ofType?.split('.').at(-1),
+        required,
+      ]);
+  const times = [
+    ['from', 'From', undefined, true],
+    ['until', 'Until', undefined, true],
+    ['howMany', 'How many', undefined, false],
+  ];
+  // The booked one; a linked one; a kind alone. A rule beside it that prices by
+  // nothing brings no box.
+  assert.deepEqual(boxes(CAVILS), [
+    ['thing', 'Cavs', 'custom_cavs', true],
+    ...times,
+  ]);
+  assert.deepEqual(boxes(LOANS), [
+    ['thing', 'Crate', 'custom_crates', true],
+    ...times,
+  ]);
+  assert.deepEqual(boxes(VISITS), [
+    ['thing', 'Kind of work', 'custom_work', true],
+    ...times,
+  ]);
+
+  const named = { entityId: 'x', queryId: 'q', nameFieldId: 'n' };
+  const booked = {
+    item: { source: { kind: 'booked', slotId: 's' }, ...named },
+  } as const;
+  const linked = {
+    item: { source: { kind: 'link', relationId: 'r' }, ...named },
+  } as const;
+  const alone = { group: { relationId: 'g', ...named } } as const;
+  const rules = [linked, alone, {}, booked, linked].map((pricedBy) =>
+    'item' in pricedBy || 'group' in pricedBy ? { pricedBy } : {},
+  );
+  const one = pricedAsks(rules);
+  const other = pricedAsks([...rules].reverse());
+  assert.deepEqual(one.asks, other.asks);
+  assert.deepEqual(
+    one.asks.map(({ id }) => id),
+    ['thing', 'thing2', 'thing3'],
+  );
+  for (const by of [booked, linked, alone])
+    assert.deepEqual(one.askOf(by), other.askOf(by));
+  assert.equal(one.askOf(booked).id, 'thing');
+  assert.equal(one.askOf(linked).relationId, 'r');
+});
+
 test('no reason and no note tells a figure', () => {
   for (const said of [...Object.values(TIME_WHYS), ...Object.values(TIME_ALSO)])
     assert.doesNotMatch(said, /\d|CAD|USD|EUR/u);
@@ -90,7 +152,8 @@ test('a rule that asks what a question cannot say is refused by its own reason',
   const why = (...rules: Rules[number][]) => whyNever(rules, 'UTC');
   assert.equal(why(rule()), null);
   assert.equal(why(rule(), rule()), null);
-  assert.equal(why(rule(), rule({ pricedBy: {} })), 'byThing');
+  // What it is priced by is asked, line by line.
+  assert.equal(why(rule(), rule({ pricedBy: {} })), null);
   assert.equal(why(rule(), rule({ rhythm: {} })), 'byCustomer');
   // A meter without readings rates as no use: it would look like a price.
   assert.equal(why(rule({ meterReadings: [] })), 'meter');

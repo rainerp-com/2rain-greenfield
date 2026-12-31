@@ -341,7 +341,7 @@ export const firstPageKind = defineChangeKind({
           {
             name: 'most',
             label:
-              'Highest number that may be asked of one thing. Up to it, asking for 1, 2, 3 and so on finds how many there are',
+              'Highest number that may be asked of one thing. Where yes or no is answered: up to it, asking for 1, 2, 3 and so on finds how many there are',
             control: 'number',
             starts: '1',
           },
