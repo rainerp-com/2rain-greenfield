@@ -430,7 +430,7 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
     },
     'booking.kindBesideName': {
       sentence: (w) =>
-        `This ${w.owner} takes one ${w.role} only, because it has no lines, and it has one already: booked by its name, or asked for by kind. Say which one that is, or cancel it first. Nothing was held.`,
+        `This ${w.owner} takes one ${w.role} only, because it has no lines, and it has one already: booked by its name, or asked for by kind. Say which one that is, wait until it is back, or cancel it first. Nothing was held.`,
       returnsToEntry: true,
     },
     'booking.classFullyAssigned': {

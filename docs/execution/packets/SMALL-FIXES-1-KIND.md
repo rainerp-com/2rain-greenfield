@@ -6,7 +6,7 @@ Branch `packet/SMALL-FIXES-1-KIND` from `packet/COUNT-BUTTON-1` 447ddddcf2 (acce
 **RULE ZERO. Which blocks make this?** The buttons of a booking role with "Ask by kind", which a company puts on its own records in Customize. No type, trade or role is named in the code; proven on made-up jobs, jigs and job lines.
 
 ## In plain words
-1. A job that is no line takes one jig only. It could still hold one by its name and ask for one more by kind. Then "Choose the jig" was refused for every jig, until one of the two was cancelled, and a jig was kept from everybody meanwhile. Now the second one is refused at once, whichever comes second, with a sentence that says what to do.
+1. A job that is no line takes one jig only. It could still hold one by its name and ask for one more by kind. Then "Choose the jig" was refused for every jig, until one of the two was cancelled or over, and a jig was kept from everybody meanwhile. Now the second one is refused at once, whichever comes second, with a sentence that says what to do.
 2. On such a record "Hold by kind" no longer asks "How many" (only 1 goes through), and "Choose the ..." no longer asks for another line (there is none).
 3. On the lines of a record all stays as it was: a line may have both, and both boxes stand there.
 
@@ -24,12 +24,16 @@ Branch `packet/SMALL-FIXES-1-KIND` from `packet/COUNT-BUTTON-1` 447ddddcf2 (acce
 - `count-button` (unit), both `refusal-words`, `general-blocks`, `proof-refusals`: 29, none failed. Both type checks, eslint, prettier, `regen-shared`: clean.
 - Not run: the whole suites, a browser (pages were pressed over HTTP).
 
-## Not covered
+## What it ends, and what is not covered
+- **One use of today ends:** a job that has one by its name until Friday could ask for one of a kind from Monday. That is refused now until the first is back, over or cancelled, as a second one by name always was. On the lines of a record both stay possible.
 - A record that holds both already keeps both. Cancelling one of them helps, as before.
-- Somebody who may hold but may not read the bookings of the record is not stopped, and not told: it stays as it was for them.
-- A Hold as part of a group (kit), and a use that is recorded afterwards, are not asked. The second is a fact that has happened.
-- A company's own button on such a Task still shows the boxes its owner gave it.
+- Somebody who may hold but may not see the bookings of the record is not stopped, and not told: it stays as it was for them (tested).
+- A hold past its deadline counts until something ends it. Left out here, the pick would be refused for it all the same, because the engine counts it too; "Cancel" ends it.
+- A Hold as part of a group (kit), and a use that is recorded afterwards, are not asked. The second is a fact that has happened. A list of steps that holds by name first and cancels the asking after it is refused; the other order works.
+- A company's own button on such a Task leaves out the same boxes (read, not tested by itself).
 - "Hold ..." by name still stands on a job that has asked by kind, and is refused when pressed.
+
+**After the read** (ACCEPT at f67e890e9a, no must): this part, the case of who may not see the bookings, and "wait until it is back" in the sentence.
 
 ## Test it yourself
 On a record type without a parent, give a role "Ask by kind". Hold one by kind, then try to hold one by its name: it is refused and says why. Press "Choose the ...", pick one: it is booked by its name.
