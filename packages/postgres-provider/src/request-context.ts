@@ -1,3 +1,4 @@
+import { nameProof } from './agent-proof.js';
 import type { MintedUuid } from '@north-star/platform-runtime';
 import { noteLostCommit } from '../../runtime/src/operation-fault.js';
 import { requestDeadline } from '../../runtime/src/request-deadline.js';
@@ -1685,6 +1686,7 @@ export async function setTrustedIdentity(
     );
     if (!result.rowCount)
       throw new AuthenticationRequiredError('staff session expired');
+    if (mode === 'write') await nameProof(client);
     return;
   }
   // ADR-0015 keeps legal entity as explicit business scope. Only tenancy,
@@ -1715,6 +1717,7 @@ export async function setTrustedIdentity(
       standing?.leaseToken ?? '',
     ],
   );
+  if (mode === 'write') await nameProof(client);
 }
 
 /**

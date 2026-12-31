@@ -340,6 +340,25 @@ test('the AI changes many records at once', async (t) => {
           );
           assert.deepEqual(await prices('LOT'), Array(60).fill('105'));
           assert.deepEqual(await prices('FEW'), Array(3).fill('105'));
+          // BOOKS-PROOF-1: one proof for one job, and none without one.
+          const proofPool = new pg.Pool({
+            connectionString: world.databaseUrl,
+            max: 1,
+          });
+          const { rows: proofs } = await proofPool.query<{
+            how: string;
+            n: number;
+          }>(
+            `SELECT t.under->>'how' AS how,count(y.*)::int AS n FROM platform.agent_trail t
+               JOIN platform.agent_trail_ties y USING (tenant_id,environment_id,proof_id)
+              WHERE t.proof_id=$1 OR t.under->>'how'='notWritten' GROUP BY t.proof_id,1`,
+            [bulk.job],
+          );
+          await proofPool.end();
+          assert.equal(proofs.length, 1);
+          assert.equal(proofs[0]!.how, 'alone');
+          // The first of its records, a few where they run side by side.
+          assert.ok(proofs[0]!.n >= 1 && proofs[0]!.n < 60);
 
           await step.test('one word puts it back', async () => {
             const back = await say(once({ job: bulk.job, turn: 'undo' }));

@@ -537,13 +537,52 @@ test(
       );
 
       await t.test(
+        'a file of an account that owes comes with both balances, or with the word that it prints none',
+        async () => {
+          const { id, account } = await books();
+          const card = account['2100']!;
+          await w.step(who, 'statement', id, {
+            act: 'nameAccount',
+            bankAccountId: card,
+            takes: 'yes',
+          });
+          const file = (more: Readonly<Record<string, unknown>>) =>
+            w.bringIn(
+              who,
+              id,
+              w.came([line(May(2), -231040, 'Tyres')], {
+                bankAccountId: card,
+                ...more,
+              }),
+            );
+          assert.equal((await file({})).said, 'bank.balancesRequired');
+          assert.equal(
+            (await file({ closingBalance: -231040 })).said,
+            'bank.balancesRequired',
+          );
+          assert.equal(
+            (await file({ openingBalance: 0, closingBalance: -229040 })).said,
+            'bank.statementDoesNotAddUp: 2000',
+          );
+          assert.deepEqual(await w.standing(who, id), []);
+          // It is an answer, and never one beside a balance.
+          assert.equal(
+            (await file({ noBalances: true, openingBalance: 0 })).said,
+            'ledger.invalidOperation',
+          );
+          assert.equal((await file({ noBalances: true })).said, 'done');
+          assert.equal((await w.standing(who, id)).length, 1);
+        },
+      );
+
+      await t.test(
         'an account of what is owed takes lines once the company says so; another company sees nothing',
         async () => {
           const { id, account } = await books();
           const card = account['2100']!;
           const args = w.came(
             [line(May(2), -231040, 'Tyres'), line(May(9), 100000, 'Paid')],
-            { bankAccountId: card },
+            { bankAccountId: card, openingBalance: 0, closingBalance: -131040 },
           );
           assert.equal(
             (await w.review(who, id, args))!.refused,

@@ -127,6 +127,9 @@ const OWN_PARTS: ReadonlySet<string> = new Set([
   'derivedDecimals',
   'derivedTotals',
   'entities',
+  // BANK-RULES-1: its rows and records are read by the one who presses, through
+  // the reader of every source.
+  'rowRules',
   // GOING-OUT-1: says how far ahead a date lies; it reads no record.
   'farDates',
   // NEW-BESIDE-1: says which form opens beside a link; it reads no record.
@@ -625,6 +628,11 @@ const peopleTypes = (definition: unknown): ReadonlySet<string> =>
       .filter((entity) => active(entity) && entity.accountLinkTarget)
       .map((entity) => String(entity.entityId)),
   );
+
+/** The types whose records stand for somebody who can sign in. */
+export const personTypes = (definition: unknown): readonly string[] => [
+  ...peopleTypes(definition),
+];
 
 /** The links of a type that can name the signed-in person. */
 export function personLinks(

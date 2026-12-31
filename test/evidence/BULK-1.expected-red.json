@@ -151,7 +151,7 @@
     {
       "name": "bulk-undo-beside-a-piece",
       "claim": "An undo is refused while a piece of the stopped job is still under way: none of its records is left changed for good.",
-      "file": "db/migrations/0443_books_in.sql",
+      "file": "db/migrations/0452_books_in.sql",
       "original": "(d.tenant_id,d.environment_id,of_job)\n      AND r.state IN ('open','alone') ORDER BY r.ordinal FOR UPDATE NOWAIT;\n",
       "replacement": "(d.tenant_id,d.environment_id,of_job)\n      AND r.state IN ('open','alone') ORDER BY r.ordinal FOR UPDATE SKIP LOCKED;\n",
       "test": {

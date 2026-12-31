@@ -7,7 +7,7 @@
  * The reader is asked BESIDE the worker's pass: a few at once, one for each
  * customer, with no transaction open. The step then waits for a later pass, so
  * a slow reader holds up nobody's workflow. The bytes are known before anybody
- * is asked, and the same bytes are asked once (0454). What comes back is a value
+ * is asked, and the same bytes are asked once (0463). What comes back is a value
  * and never an instruction: fixed code decides all that follows.
  *
  * This file names no record type, no field and no trade: a company said all of

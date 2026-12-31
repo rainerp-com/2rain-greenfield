@@ -23,6 +23,7 @@ import {
 } from './source-report.js';
 import { bindCondition, type Condition } from './condition.js';
 import { meetingColumns, meetingsOf } from './source-beside.js';
+import { takingColumns, type SourceTaking } from './source-ask.js';
 import { conditionColumns, sourceValues } from './source-condition.js';
 import {
   paperColumn,
@@ -30,6 +31,7 @@ import {
   rowPaperLayouts,
   type RowPaperLayout,
 } from './row-papers.js';
+import { causeColumns, causesMeet } from './source-explain.js';
 
 /** A lower runtime does not know the body and could not run the report. */
 export const SOURCE_REPORT_SURFACE_READER = 275;
@@ -137,9 +139,10 @@ export function sourceReportBindingProblem(
 /** The columns a report uses, and those their figures cannot do without. */
 export function usedSourceColumns(
   source: ProvidedSource,
-  { keep, rows, figures, balance, day }: SourceReportChoices,
+  { keep, rows, figures, balance, day, explain }: SourceReportChoices,
 ): ReadonlySet<string> {
   const used = new Set([
+    ...(explain ? causeColumns(explain) : []),
     ...conditionColumns(keep),
     ...figures.map((one) => one.columnId),
     ...(balance?.by ?? []),
@@ -184,16 +187,13 @@ export const opensBy = (
 const only = (
   source: ProvidedSource,
   choices: SourceReportChoices,
-  /** A figure of two sides opens its rows: what names one is kept too. */
-  opens = false,
-  /** What its rows meet the other side by. */
-  meets: readonly string[] = [],
+  /** Columns to keep beside those the report uses itself. */
+  also: Iterable<string> = [],
 ): ProvidedSource => {
-  const used = new Set([
-    ...usedSourceColumns(source, choices),
-    ...(opens ? opensBy(source) : []),
-    ...meets,
-  ]);
+  const used = new Set([...usedSourceColumns(source, choices), ...also]);
+  for (const { columnId, value } of source.columns)
+    if (used.has(columnId) && value.kind === 'record' && value.title)
+      used.add(value.title.columnId);
   return {
     ...source,
     columns: source.columns.filter((c) => used.has(c.columnId)),
@@ -239,23 +239,30 @@ export function openedSourceReport(
   const beside = theirChoices(choices);
   const theirs = beside && sources.of(beside.sourceId);
   const met = (theirs && meetingsOf(choices, source, theirs)) ?? [];
+  const causes = theirs ? causesMeet(choices, source, theirs) : [];
   return {
     choices,
+    // A figure of two sides opens its rows: what names one is kept too, and
+    // what its rows meet the other side by.
     source: only(
       source,
       choices,
-      beside !== undefined,
-      meetingColumns(source, met, 'ours'),
+      // A figure of two sides opens its rows: what names one is kept too, and
+      // what its rows meet the other side by.
+      beside && [
+        ...opensBy(source),
+        ...meetingColumns(source, met, 'ours'),
+        ...causes.flatMap((one) => one.ours),
+      ],
     ),
     ...(stood && { stood: only(stood, choices) }),
     ...(beside &&
       theirs && {
-        theirs: only(
-          theirs,
-          beside,
-          true,
-          meetingColumns(theirs, met, 'theirs'),
-        ),
+        theirs: only(theirs, beside, [
+          ...opensBy(theirs),
+          ...meetingColumns(theirs, met, 'theirs'),
+          ...causes.flatMap((one) => one.theirs),
+        ]),
       }),
   };
 }
@@ -336,5 +343,31 @@ function behindLine(
       label: line?.label ?? rows.rest,
       turned: line?.turned === true,
     },
+  };
+}
+
+/** BOOKS-ASK-1: a source as somebody asks it, with no more of it than that. */
+export function askedSourceReport(
+  sources: EngineSourceIndex,
+  choices: SourceReportChoices,
+  taking: SourceTaking,
+): SourceReport | null {
+  const source = sources.of(choices.sourceId);
+  if (!source) return null;
+  const stood =
+    choices.balance && source.stoodAt !== undefined
+      ? sources.of(source.stoodAt)
+      : undefined;
+  return {
+    choices,
+    source: taking.rows
+      ? {
+          ...source,
+          columns: source.columns.filter(
+            ({ known, value }) => known !== 'shown' && value.kind !== 'page',
+          ),
+        }
+      : only(source, choices, takingColumns(taking, conditionColumns)),
+    ...(stood && { stood: only(stood, choices) }),
   };
 }

@@ -32,11 +32,13 @@ export const CONDITION_HOWS = [
   ['olderThanDays', 'is more than … days ago', DATED],
   ['laterThanDays', 'is more than … days from today', DATED],
   ['betweenDays', 'is from … to … (days)', DATED],
+  ['daysOfMonth', 'is from the … to the … of its month', DATED],
   ['moreThan', 'is more than …', NUMBERS],
   ['lessThan', 'is less than …', NUMBERS],
   ['between', 'is from … to … (numbers)', NUMBERS],
   ['is', 'is …', SAID],
   ['isNot', 'is not …', SAID],
+  ['hasWords', 'has the words …', ['text']],
   ['filled', 'is filled in', []],
   ['empty', 'is empty', []],
 ] as const satisfies readonly (readonly [string, string, Kinds])[];
@@ -44,6 +46,8 @@ export type ConditionHow = (typeof CONDITION_HOWS)[number][0];
 /** Those that need no company's day. */
 const WITHOUT_TODAY: ReadonlySet<string> = new Set([
   'betweenDays',
+  'daysOfMonth',
+  'hasWords',
   'moreThan',
   'lessThan',
   'between',
@@ -171,6 +175,14 @@ function rowCondition(
       return compare('greaterThan', today(days));
     case 'betweenDays':
       return both(day(a), day(b || a));
+    case 'daysOfMonth': {
+      const first = days;
+      const last =
+        b === '' ? first : /^\d{1,2}$/u.test(b) ? Number(b) : Number.NaN;
+      return { kind: 'dayOfMonth', schemaVersion, operand, first, last };
+    }
+    case 'hasWords':
+      return { kind: 'hasWords', schemaVersion, operand, words: a };
     case 'moreThan':
       return compare('greaterThan', number(a));
     case 'lessThan':
@@ -211,6 +223,8 @@ function rowOf(
       typed.push(String(scalar.value));
       currency = scalar.currency ?? currency;
     }
+    if (key === 'words' || key === 'first' || key === 'last')
+      typed.push(String(one));
     if (key === 'add' && one !== 0) typed.push(String(Math.abs(Number(one))));
     return one;
   });

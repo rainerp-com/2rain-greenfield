@@ -308,8 +308,20 @@ test(
             };
             const wrong = await send({ ...as, closing: '40' });
             assert.match(wrong.text, /-10\.00 is missing|10\.00 is missing/u);
+            // CARD-1: both balances are asked, and that there are none is an answer.
+            const half = await send({ ...as, closing: '' });
+            assert.match(half.text, /Fill in both balances of the statement/u);
+            const both = await send({ ...as, opening: 'none', closing: '30' });
+            assert.match(both.text, /Take one of the two away/u);
+            const unchecked = await send({ ...as, opening: 'None' });
+            assert.equal(unchecked.status, 200, unchecked.text.slice(0, 900));
+            assert.match(
+              unchecked.text,
+              /The statement stands as not checked/u,
+            );
             const right = await send({ ...as, closing: '30.00' });
             assert.equal(right.status, 200, right.text.slice(0, 900));
+            assert.doesNotMatch(right.text, /not checked/u);
             assert.match(
               (await press('bringInStatement').yes(right)).text,
               /2 lines came in/u,
@@ -366,13 +378,21 @@ test(
             assert.match(review.text, /Owed at the end, CAD 100\.40/u);
             assert.match(review.text, /Tea & Co|Tea &amp; Co/u);
             // Turned round: what stood under money out stands under money in.
-            const turned = await send({ ...as, sign: 'out', closing: '' });
+            const turned = await send({
+              ...as,
+              sign: 'out',
+              opening: '100.40',
+              closing: '30',
+            });
             assert.match(turned.text, /Money in, CAD 2 lines, 100\.40/u);
             assert.match(
               (await press('bringInStatement').yes(review)).text,
               /3 lines came in/u,
             );
-            const again = await send({ ...on, sign: 'in' }, file);
+            const again = await send(
+              { ...on, sign: 'in', opening: '30', closing: '100.40' },
+              file,
+            );
             assert.match(again.text, /Nothing in this file is new/u);
           },
         );

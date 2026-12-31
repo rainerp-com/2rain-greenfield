@@ -426,4 +426,9 @@ export const withSeat = (
   books: Books,
   run: (seat: Seat) => Promise<void>,
   changes: readonly Json[] = companyChanges(),
-) => withMonthlyBooks(slug, changes, async (w) => run(await seatOf(w, books)));
+  /** EXPLAIN-1: what a test adds to the company's own changes. */
+  more: readonly Json[] = [],
+) =>
+  withMonthlyBooks(slug, [...changes, ...more], async (w) =>
+    run(await seatOf(w, books)),
+  );

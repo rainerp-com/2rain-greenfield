@@ -1,4 +1,4 @@
-// postgres-suite: postgres-899 (estimate 200 s)
+// postgres-suite: postgres-923 (estimate 200 s)
 /**
  * BUY-ENOUGH-1 on PostgreSQL, through the pages: a thing with 7 days delivery,
  * 3 used a day, 5 always there, packs of 10, 8 in stock and 10 that come on day

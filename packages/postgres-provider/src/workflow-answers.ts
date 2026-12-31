@@ -43,6 +43,8 @@ import {
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import { readByAPerson } from '../../runtime/src/review-warnings.js';
+import { warnsBeforeMove } from '../../operations-agent/src/catalog.js';
 import {
   registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -69,7 +71,11 @@ import {
 
 type Operations = Pick<
   SemanticOperationGateway,
-  'invoke' | 'previewRuleWorth' | 'previewTaskEligibility' | 'mayTouchRecord'
+  | 'invoke'
+  | 'previewRuleWorth'
+  | 'previewTaskEligibility'
+  | 'mayTouchRecord'
+  | 'previewMoveWarnings'
 >;
 type Queries = Pick<
   SemanticQueryGateway,
@@ -135,6 +141,8 @@ export interface FlowProposalShown {
 export interface FlowDoes {
   /** CURRENCY-1: what a posting rule books at home on it, with the rate; bound by the yes. */
   readonly worth?: string;
+  /** AI-WARNS-1: what the company wants read before this act. */
+  readonly warnings?: readonly string[];
   /** The record itself: what it is now and what it becomes. */
   readonly changes: readonly FlowFieldChange[];
   /** What the act makes, with its values. */
@@ -991,6 +999,26 @@ export function createWorkflowAnswers(options: {
     return over.includes(String(values?.[stage]));
   };
 
+  /** AI-WARNS-1: the company's warnings before this act, read apart from the
+   * press: the yes is bound to them. */
+  const warnedOf = async (view: RequestRuntimeView, row: Row) => {
+    const definition = definitionOf(view, row.act);
+    return definition &&
+      warnsBeforeMove(
+        parsePinnedOperationCatalog(view.projections.operation.payload),
+        definition,
+      )
+      ? readByAPerson({
+          warnings: await operations.previewMoveWarnings(
+            view as OwnView,
+            row.act,
+            row.record_id,
+            row.company_id,
+          ),
+        })
+      : null;
+  };
+
   /** What stands before any reading of the act, or null: it may be read. */
   const stopped = async (
     view: RequestRuntimeView,
@@ -1094,6 +1122,7 @@ export function createWorkflowAnswers(options: {
       if (stop) return stop;
       const moved = await movedOf(view, row);
       try {
+        const warnings = await warnedOf(view, row);
         const { does, agreed } = await rehearseConfirmedSteps(
           pool,
           trustedContextForRequestRuntimeView(view),
@@ -1103,9 +1132,12 @@ export function createWorkflowAnswers(options: {
         return {
           status: 'review',
           proposal: shown,
-          does,
+          does: warnings ? { ...does, warnings } : does,
           moved,
-          digest: digestOf(view, row, row.seen_now, agreed),
+          digest: digestOf(view, row, row.seen_now, [
+            ...agreed,
+            ...(warnings ?? []),
+          ]),
         };
       } catch (error) {
         if (error instanceof Unseen)
@@ -1128,6 +1160,7 @@ export function createWorkflowAnswers(options: {
       if (stop) return stop;
       const context = trustedContextForRequestRuntimeView(view);
       try {
+        const warnings = await warnedOf(view, row);
         const does = await commitConfirmedSteps(
           pool,
           context,
@@ -1149,7 +1182,8 @@ export function createWorkflowAnswers(options: {
             );
             if (taken.answer !== 'taken') throw new Standing(taken.answer);
             const done = await pressed(view, row);
-            if (digestOf(view, row, taken.seen, done.agreed) !== digest)
+            const agreed = [...done.agreed, ...(warnings ?? [])];
+            if (digestOf(view, row, taken.seen, agreed) !== digest)
               throw new FiguresChanged();
             return done.does;
           },
@@ -1276,7 +1310,7 @@ export function createWorkflowAnswers(options: {
         company: row.company_id,
         record: namedOf(row),
         kept: false,
-        // A run by an email names no lateness: it began when it came (0453).
+        // A run by an email names no lateness: it began when it came (0462).
         clock:
           row.planned_at && row.late !== null
             ? {

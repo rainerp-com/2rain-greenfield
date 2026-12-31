@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "look-only-box-gives-an-act",
-      "file": "db/migrations/0448_look_only.sql",
+      "file": "db/migrations/0457_look_only.sql",
       "claim": "The box for the bank lists brings a right to read them, never the right of matching.",
       "original": "UNION SELECT 'northstar.ledger:permission.bank_read','northstar.ledger:capability.bank' FROM ticks",
       "replacement": "UNION SELECT unnest(ARRAY['northstar.ledger:permission.bank_read','northstar.ledger:permission.bank_reconcile']),'northstar.ledger:capability.bank' FROM ticks",
@@ -27,7 +27,7 @@
     },
     {
       "name": "look-only-bank-gate",
-      "file": "db/migrations/0448_look_only.sql",
+      "file": "db/migrations/0457_look_only.sql",
       "claim": "The database gives the lines of the bank to nobody without a right to them.",
       "original": "     AND NOT north_star_internal.bank_may_read(company, released, pinned_fence, 'northstar.ledger:permission.bank_read')",
       "replacement": "     AND false",
@@ -173,7 +173,7 @@
     },
     {
       "name": "look-only-close-opens-more",
-      "file": "db/migrations/0448_look_only.sql",
+      "file": "db/migrations/0457_look_only.sql",
       "claim": "In the database the box closes the books and opens nothing else that asks at the same door.",
       "original": "     AND NOT (permission = 'northstar.ledger:permission.books_close'\n",
       "replacement": "     AND NOT (true\n",

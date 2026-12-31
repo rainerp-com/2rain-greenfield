@@ -28,6 +28,8 @@ export interface ReadyRole {
   readonly about: string;
   /** The engines whose lists it reads, by their name in the catalogue. */
   readonly readsListsOf: readonly string[];
+  /** Lists of those engines that it does not read, by their own ID. */
+  readonly butNot?: readonly string[];
   /** The engines whose own papers it makes, changes and posts, by the name of
    * what posts them; none: it presses nothing. */
   readonly writesFor?: readonly string[];
@@ -94,7 +96,9 @@ export function fillReadyRole(
         books.add(target(link.sourceEntity));
   }
   const sources = [...engineCatalogue(definition).sources.values()].filter(
-    ({ provider }) => ready.readsListsOf.includes(provider),
+    ({ provider, sourceId }) =>
+      ready.readsListsOf.includes(provider) &&
+      !ready.butNot?.includes(sourceId),
   );
   if (!sources.length) return null;
   const rests: readonly EngineRests[] = sources.flatMap((source) => [

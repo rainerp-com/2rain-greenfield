@@ -188,7 +188,11 @@ function generated(def: unknown, one: Row, found: DesignWrite[]) {
     'counterRole',
   ).lineRoleFieldId;
   const lines = part(made, 'lines');
-  for (const line of [lines, ...rows(made, 'sources')]) {
+  for (const line of [
+    lines,
+    ...rows(made, 'moreLines'),
+    ...rows(made, 'sources'),
+  ]) {
     to.pairs(rows(line, 'map'));
     to.pairs(rows(line, 'copy'));
     to.value(line.backLinkRelationId, RECORD);

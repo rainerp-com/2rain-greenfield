@@ -5,7 +5,7 @@
     {
       "name": "mail2-taken-twice",
       "claim": "A message that comes back under a new number at the server is known by its bytes and not taken again.",
-      "file": "db/migrations/0452_mail_received.sql",
+      "file": "db/migrations/0461_mail_received.sql",
       "original": "CREATE UNIQUE INDEX mail_received_bytes",
       "replacement": "CREATE INDEX mail_received_bytes",
       "test": {
@@ -27,7 +27,7 @@
     {
       "name": "mail2-second-run",
       "claim": "One email has at most one run of a workflow, also if its mark were lost.",
-      "file": "db/migrations/0453_mail_starts.sql",
+      "file": "db/migrations/0462_mail_starts.sql",
       "original": "CREATE UNIQUE INDEX workflow_instances_mail_once",
       "replacement": "CREATE INDEX workflow_instances_mail_once",
       "test": {
@@ -44,7 +44,7 @@
     {
       "name": "mail2-step-after-the-right-went",
       "claim": "A run makes no further step once its person may not read the mailbox any more.",
-      "file": "db/migrations/0453_mail_starts.sql",
+      "file": "db/migrations/0462_mail_starts.sql",
       "original": "      WHEN NOT north_star_internal.mail_may_read(i.tenant_id,i.environment_id,i.trigger_principal_id,m.connection_id) THEN 'clock-person-no-right'\n",
       "replacement": "",
       "test": {
@@ -61,7 +61,7 @@
     {
       "name": "mail2-tied-in-another-company",
       "claim": "An answer in the mailbox of one company never stands with a record of another.",
-      "file": "db/migrations/0452_mail_received.sql",
+      "file": "db/migrations/0461_mail_received.sql",
       "original": "(x.tenant_id,x.environment_id,x.company_id,x.line_id)=(b.tenant_id,b.environment_id,b.company_id,a.line)",
       "replacement": "(x.tenant_id,x.environment_id,x.line_id)=(b.tenant_id,b.environment_id,a.line)",
       "test": {
@@ -78,7 +78,7 @@
     {
       "name": "mail2-tied-without-our-id",
       "claim": "An email stands with a record by our own ID alone, never because it says it answers something.",
-      "file": "db/migrations/0452_mail_received.sql",
+      "file": "db/migrations/0461_mail_received.sql",
       "original": "x.company_id,x.line_id)=(b.tenant_id,b.environment_id,b.company_id,a.line)",
       "replacement": "x.company_id)=(b.tenant_id,b.environment_id,b.company_id)",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "mail2-stranger-sees",
       "claim": "Who neither connected a mailbox nor was named for it is told nothing of what came.",
-      "file": "db/migrations/0452_mail_received.sql",
+      "file": "db/migrations/0461_mail_received.sql",
       "original": "(b.connected_by = p OR EXISTS",
       "replacement": "(true OR EXISTS",
       "test": {
@@ -117,7 +117,7 @@
     {
       "name": "mail2-keys-of-one-process",
       "claim": "The process that reads mail opens no key of a mailbox that sends, and the one that sends no key of one that is read.",
-      "file": "db/migrations/0456_online_payments.sql",
+      "file": "db/migrations/0465_online_payments.sql",
       "original": "     AND north_star_internal.connection_key_login(oc.connector_id) = session_user\n",
       "replacement": "\n",
       "test": {
@@ -134,7 +134,7 @@
     {
       "name": "mail2-taken-after-the-end",
       "claim": "A message that is on its way while the mailbox is ended is not written down.",
-      "file": "db/migrations/0452_mail_received.sql",
+      "file": "db/migrations/0461_mail_received.sql",
       "original": " OR l.ticket_until <= clock_timestamp() OR NOT north_star_internal.mail_box_reads(b) THEN RETURN NULL",
       "replacement": " OR l.ticket_until <= clock_timestamp() THEN RETURN NULL",
       "test": {
@@ -151,7 +151,7 @@
     {
       "name": "mail2-failed-check-starts",
       "claim": "An email whose sender failed the check starts nothing unless the workflow says so.",
-      "file": "db/migrations/0453_mail_starts.sql",
+      "file": "db/migrations/0462_mail_starts.sql",
       "original": "    WHEN m.sender_check = 'failed' AND NOT takes ? 'failedCheck' THEN 'checkFailed'\n",
       "replacement": "",
       "test": {
@@ -168,7 +168,7 @@
     {
       "name": "mail2-unchecked-sender-starts",
       "claim": "A workflow that asks who the sender is takes nobody’s word for it.",
-      "file": "db/migrations/0453_mail_starts.sql",
+      "file": "db/migrations/0462_mail_starts.sql",
       "original": "    WHEN m.sender_check = 'notChecked' AND wants ? 'sender' AND NOT takes ? 'notChecked' THEN 'notChecked'\n",
       "replacement": "",
       "test": {
@@ -185,7 +185,7 @@
     {
       "name": "mail2-copy-starts",
       "claim": "The same email by a second way starts nothing again.",
-      "file": "db/migrations/0453_mail_starts.sql",
+      "file": "db/migrations/0462_mail_starts.sql",
       "original": "x.became IN ('waits','started')))) THEN 'copy'",
       "replacement": "x.became IN ('waits','started')))) THEN 'waits'",
       "test": {
@@ -202,7 +202,7 @@
     {
       "name": "mail2-over-its-share",
       "claim": "Mail has at most a hundred runs under way at once.",
-      "file": "db/migrations/0453_mail_starts.sql",
+      "file": "db/migrations/0462_mail_starts.sql",
       "original": "every.mail_runs >= 100 OR",
       "replacement": "every.mail_runs >= 100000 OR",
       "test": {

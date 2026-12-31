@@ -5,7 +5,7 @@
     {
       "name": "tb-untaxed-row-not-held",
       "claim": "A return holds every entry its boxes count, also a sale without tax. The mutant holds the taxed ones alone, so the untaxed sale counts again in the next return.",
-      "file": "db/migrations/0446_tax_boxes.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "bool_or(r.late_since IS NOT NULL) FROM unnest(kept) r GROUP BY r.entry_id",
       "replacement": "bool_or(r.late_since IS NOT NULL) FROM unnest(kept) r WHERE r.owes GROUP BY r.entry_id",
       "test": {
@@ -27,7 +27,7 @@
     {
       "name": "tb-late-paper-lost",
       "claim": "A paper that comes late, with a day in a filed return, counts in the next one. The mutant loses it: its tax is in no return and nobody is told.",
-      "file": "db/migrations/0446_tax_boxes.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "AND o.through + 1 BETWEEN since_day AND through_day AND h.entry_id IS NULL",
       "replacement": "AND false AND h.entry_id IS NULL",
       "test": {
@@ -76,7 +76,7 @@
     {
       "name": "tb-changed-since-the-review",
       "claim": "What is filed is what the person read: the rows are worked out again under the lock. The mutant files something else than was shown.",
-      "file": "db/migrations/0446_tax_boxes.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "IF plan->>'digest' IS DISTINCT FROM said->>'digest' THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -110,7 +110,7 @@
     {
       "name": "tb-rows-without-the-right",
       "claim": "The tax of a company is told to whoever may read its ledger reports, and to nobody else.",
-      "file": "db/migrations/0446_tax_boxes.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "seen text[]; BEGIN\n  IF platform.tax_report_access(company, released, pinned_fence, epoch) IS NOT TRUE THEN",
       "replacement": "seen text[]; BEGIN\n  IF false THEN",
       "test": {
@@ -127,7 +127,7 @@
     {
       "name": "tb-owed-called-sales-tax",
       "claim": "On the tax report, tax the company owes itself on a purchase is a figure of its own. The mutant calls it tax on sales.",
-      "file": "db/migrations/0446_tax_boxes.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "CASE WHEN collects AND b.entry_id IS NULL THEN amount ELSE 0 END,\n        CASE WHEN collects AND b.entry_id IS NOT NULL THEN amount ELSE 0 END",
       "replacement": "CASE WHEN collects THEN amount ELSE 0 END,\n        0",
       "test": {
@@ -144,7 +144,7 @@
     {
       "name": "tb-credit-gives-owed-tax-back",
       "claim": "A supplier’s credit never gives back tax the supplier did not charge. The mutant takes the tax the company owed itself off what the supplier is owed.",
-      "file": "db/migrations/0446_tax_boxes.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "          'overBill', before.unrounded + g.unrounded > k.unrounded) END\n        || CASE WHEN k.self_assessed THEN",
       "replacement": "          'overBill', before.unrounded + g.unrounded > k.unrounded) END\n        || CASE WHEN false THEN",
       "test": {
@@ -171,7 +171,7 @@
     {
       "name": "tb-other-currency-tax-lost",
       "claim": "Tax in another currency than the return stops the filing by name. The mutant files without it, and nothing says that its tax is in no return.",
-      "file": "db/migrations/0446_tax_boxes.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "IF held.named IS NOT NULL THEN RAISE",
       "replacement": "IF false THEN RAISE",
       "test": {
@@ -193,7 +193,7 @@
     {
       "name": "tb-bare-purchase-lost",
       "claim": "A purchase on a paper without tax settings is counted. The mutant leaves it out, and no box and no name says so.",
-      "file": "db/migrations/0446_tax_boxes.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "AND l.role_id = 'northstar.ledger:role.payable'\n      AND x.source_type_id <> ALL (moving) GROUP BY 1),",
       "replacement": "AND false GROUP BY 1),",
       "test": {
@@ -215,7 +215,7 @@
     {
       "name": "tb-payment-is-a-purchase",
       "claim": "To pay a supplier is no purchase. The mutant takes the payment off what was bought, and the box that is handed in is too low.",
-      "file": "db/migrations/0446_tax_boxes.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "AND l.role_id = 'northstar.ledger:role.payable'\n      AND x.source_type_id <> ALL (moving) GROUP BY 1),",
       "replacement": "AND l.role_id = 'northstar.ledger:role.payable' GROUP BY 1),",
       "test": {
@@ -232,7 +232,7 @@
     {
       "name": "tb-older-payment-is-asked",
       "claim": "A payment from before the first return is no paper that a tax return may have missed. The mutant counts it among them.",
-      "file": "db/migrations/0446_tax_boxes.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "(h.traded AND x.source_type_id <> ALL (moving) OR",
       "replacement": "(h.traded OR",
       "test": {

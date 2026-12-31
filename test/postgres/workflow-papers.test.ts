@@ -1,4 +1,4 @@
-// postgres-suite: postgres-862 (estimate 330 s)
+// postgres-suite: postgres-922 (estimate 330 s)
 /**
  * BILL-IN-1, slices B and C, on PostgreSQL: papers that come by email become DRAFTS with
  * all their lines, by a workflow, for a company that cuts reeds. The mail server
@@ -852,7 +852,7 @@ test(
                 company: COMPANY,
                 sources,
                 emptied: [PAPER.record, PAPER.title, PAPER.type],
-                saidInstead: {
+                instead: {
                   [PAPER.why]: 'The record is one you may not open.',
                 },
               });

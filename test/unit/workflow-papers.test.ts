@@ -15,7 +15,7 @@ import {
   workflowTriggerDrafterLines,
 } from '../../packages/canonical-model/src/workflow-trigger-events.js';
 import {
-  FILE_TRIGGER_READER,
+  FILE_TRIGGER_SURFACE_READER,
   WORKFLOW_PAPERS_SURFACE_READER,
 } from '../../packages/canonical-model/src/workflows.js';
 import { workflowRestsBecause } from '../../packages/canonical-model/src/workflow-rests.js';
@@ -207,7 +207,7 @@ test('a start by a file names a files field of a type of one company, and no sen
   const refused = (rule: RegExp) => (error: { readonly rule?: string }) =>
     rule.test(error.rule ?? '');
   const own = flowRelease(design('entityOwned'));
-  assert.equal(asked(own, files), FILE_TRIGGER_READER);
+  assert.equal(asked(own, files), FILE_TRIGGER_SURFACE_READER);
   assert.throws(
     () => asked(own, field('handed_name')),
     refused(/not a files field of this record type/u),

@@ -275,6 +275,9 @@ export function workflowEngines(
           ],
         },
         saidOf(proposal.says),
+        ...(does.warnings
+          ? [{ kind: 'follows' as const, sentences: does.warnings }]
+          : []),
       ];
       // What changed comes before what would be done.
       for (const { record, changes } of moved) {

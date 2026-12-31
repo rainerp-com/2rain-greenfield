@@ -1,0 +1,296 @@
+{
+  "version": 1,
+  "packet": "COLLECT-SAYS-1",
+  "entries": [
+    {
+      "name": "collect-says-day",
+      "claim": "Money never billed: a record that can be billed and has no day is on no bill, and no press finds it. Not looked for, nobody is told.",
+      "file": "packages/postgres-provider/src/docgen-collect-blank.ts",
+      "original": "const noDay = `s.${source.earned} IS NULL`;",
+      "replacement": "const noDay = `(s.${source.earned} IS NULL AND false)`;",
+      "test": {
+        "files": ["test/postgres/collect-says.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: an empty day, beside good work and alone",
+          "expected": "\\+   notes: \\[\\],"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: an empty currency, beside good work and alone",
+          "expected": "\\+ .*Neither” is “Signed off” and has no “Money”"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: a type billed in one currency is told on a bill in another",
+          "expected": "\\+ .Nothing new to collect"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: what stands on a bill is not named; taken off its draft, it is",
+          "expected": "- .*“Billed” is “Signed off”"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: five are told in full and the rest by number, to fifty",
+          "expected": "\\+ \\[\\]"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: a name and a number are told only to who may read the type",
+          "expected": "\\+ .Nothing new to collect"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "BATCH-296: a press that only refuses still says how many there are",
+          "expected": "\\+ .*"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "BATCH-296: nothing of another company is told, with a customer or without",
+          "expected": "\\+ .*"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: without a customer, one sentence for all of them",
+          "expected": "\\+ .*"
+        }
+      ]
+    },
+    {
+      "name": "collect-says-currency",
+      "claim": "Money never billed: the same for a record without a currency.",
+      "file": "packages/postgres-provider/src/docgen-collect-blank.ts",
+      "original": "? `coalesce(btrim(s.${source.currency}::text), '') = ''`",
+      "replacement": "? `coalesce(btrim(s.${source.currency}::text), '') = 'none'`",
+      "test": {
+        "files": ["test/postgres/collect-says.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: an empty currency, beside good work and alone",
+          "expected": "\\+ .Nothing new to collect"
+        }
+      ]
+    },
+    {
+      "name": "collect-says-customer",
+      "claim": "Money never billed: a record without a customer is found by no press of any customer. Not looked for, nobody is told.",
+      "file": "packages/postgres-provider/src/docgen-collect-blank.ts",
+      "original": "some(true, `s.${source.party} IS NULL`)",
+      "replacement": "some(true, `s.${source.party} IS NULL AND false`)",
+      "test": {
+        "files": ["test/postgres/collect-says.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: without a customer, one sentence for all of them",
+          "expected": "\\+ .Nothing new to collect"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "BATCH-296: a press that only refuses still says how many there are",
+          "expected": "\\+ .*47 more records|\\+ .*“Dive”"
+        }
+      ]
+    },
+    {
+      "name": "collect-says-whose",
+      "claim": "Crossed customer: an empty day or currency is told only for a record of the customer of this invoice. Without it, the work of another customer is named here.",
+      "file": "packages/postgres-provider/src/docgen-collect-blank.ts",
+      "original": "`s.${source.party} = $4::uuid AND (",
+      "replacement": "`$4::uuid IS NOT NULL AND s.${source.party} IS NOT NULL AND (",
+      "test": {
+        "files": ["test/postgres/collect-says.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: an empty day, beside good work and alone",
+          "expected": "\\+ .*“Of another”"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: an empty currency, beside good work and alone",
+          "expected": "\\+ .*“Dayless”"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: a type billed in one currency is told on a bill in another",
+          "expected": "\\+ .*“Dayless”"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: a day before the period is as it was: nobody is told",
+          "expected": "\\+ .*“Dayless”"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: what stands on a bill is not named; taken off its draft, it is",
+          "expected": "\\+ .*“Dayless”"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: five are told in full and the rest by number, to fifty",
+          "expected": "\\+ .*6 more records"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: a name and a number are told only to who may read the type",
+          "expected": "\\+ .*“Unpriced”"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: without a customer, one sentence for all of them",
+          "expected": "\\+ .*“Unpriced”"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "BATCH-296: a press that only refuses still says how many there are",
+          "expected": "\\+ .*"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "BATCH-296: nothing of another company is told, with a customer or without",
+          "expected": "\\+ .*"
+        }
+      ]
+    },
+    {
+      "name": "collect-says-billed",
+      "claim": "Billed twice: a record that stands on a bill and lost its day later is not told as work on no bill.",
+      "file": "packages/postgres-provider/src/docgen-collect-blank.ts",
+      "original": "             AND s.record_id <> ALL($6::uuid[])\n",
+      "replacement": "             AND $6::uuid[] IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/collect-says.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: what stands on a bill is not named; taken off its draft, it is",
+          "expected": "\\+ .*“Billed” is “Signed off”"
+        }
+      ]
+    },
+    {
+      "name": "collect-says-let-go",
+      "claim": "Money never billed: a line that this very press takes off its draft stands on no bill, so its record is told in the same press.",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "        .filter((row) => !withdraw.includes(row.line_id))\n",
+      "replacement": "        .filter((row) => row.line_id !== '')\n",
+      "test": {
+        "files": ["test/postgres/collect-says.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: what stands on a bill is not named; taken off its draft, it is",
+          "expected": "- .*“Billed” is “Signed off”"
+        }
+      ]
+    },
+    {
+      "name": "collect-says-rights",
+      "claim": "Rights: a person who may read one of two record types is told of that one, by its own number, and of the other only that there is something. Without it one sentence counts both, and what they may read is lost with it.",
+      "file": "packages/postgres-provider/src/docgen-collect-blank.ts",
+      "original": "    asked.readable.has(source.entity.entityId),\n",
+      "replacement": "    asked.readable.has(source.entity.entityId) || true,\n",
+      "test": {
+        "files": ["test/postgres/collect-says.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: without a customer, one sentence for all of them",
+          "expected": "\\+ .Something that can be billed"
+        }
+      ]
+    },
+    {
+      "name": "collect-says-stored",
+      "claim": "Wider right: a stored note keeps which record types it tells about, so a later reader without the right reads the plain sentence.",
+      "file": "packages/postgres-provider/src/docgen-collect-blank.ts",
+      "original": "    ...new Set(rows.map(({ source }) => source.entity.entityId)),\n",
+      "replacement": "    ...new Set(rows.map(({ source }) => source.entity.entityId).slice(0, 0)),\n",
+      "test": {
+        "files": ["test/postgres/collect-says.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: a name and a number are told only to who may read the type",
+          "expected": "\\+ .*“Secret dive”"
+        }
+      ]
+    },
+    {
+      "name": "collect-says-beside",
+      "claim": "Money never billed: told beside good work too, in the notes of a press that drafted lines.",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "            [...notes, ...held, ...refusals, ...unfound.sentences(IN_FULL)],\n",
+      "replacement": "            [...notes, ...held, ...refusals],\n",
+      "test": {
+        "files": ["test/postgres/collect-says.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: an empty day, beside good work and alone",
+          "expected": "\\+   notes: \\[\\],"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: an empty currency, beside good work and alone",
+          "expected": "\\+   notes: \\[\\],"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: what stands on a bill is not named; taken off its draft, it is",
+          "expected": "- .*“Billed” is “Signed off”"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: five are told in full and the rest by number, to fifty",
+          "expected": "\\+ \\[\\]"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: a name and a number are told only to who may read the type",
+          "expected": "\\+   notes: \\[\\],"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: without a customer, one sentence for all of them",
+          "expected": "\\+   notes: \\[\\],"
+        }
+      ]
+    },
+    {
+      "name": "collect-says-other-currency",
+      "claim": "Wrong advice: work in another currency is told with the currency of the bill it belongs on; \"collect again\" here would never find it.",
+      "file": "packages/postgres-provider/src/docgen-collect-blank.ts",
+      "original": "      kept && kept !== currency\n",
+      "replacement": "      kept && kept === ''\n",
+      "test": {
+        "files": ["test/postgres/collect-says.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: an empty currency, beside good work and alone",
+          "expected": "\\+ .*“Dollars”.* and collect again"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: a type billed in one currency is told on a bill in another",
+          "expected": "\\+ .*“Tank”.* and collect again"
+        }
+      ]
+    }
+  ]
+}

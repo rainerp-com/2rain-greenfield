@@ -3,6 +3,7 @@ import {
   linkedReadsOf,
   type SurfaceList,
 } from '../../../packages/canonical-model/src/index.js';
+import { nothingYetWords } from '../../../packages/canonical-model/src/engine-sources.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -23,11 +24,17 @@ export const missingWords = (
   {
     more,
     unread,
-  }: { readonly more?: boolean; readonly unread?: readonly string[] },
+    notYet,
+  }: {
+    readonly more?: boolean;
+    readonly unread?: readonly string[];
+    readonly notYet?: readonly string[];
+  },
   searched?: boolean,
 ): readonly string[] => [
   ...(more ? [BEST_FOUND] : []),
   ...(unread?.length ? [unreadWords(unread, searched)] : []),
+  ...(notYet?.length ? [nothingYetWords(notYet)] : []),
 ];
 export { NOT_ALL_SHOWN } from '../../../packages/canonical-model/src/engine-sources.js';
 

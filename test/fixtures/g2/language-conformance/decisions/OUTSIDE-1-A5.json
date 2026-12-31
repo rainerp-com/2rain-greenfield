@@ -1,0 +1,17 @@
+{
+  "packet": "OUTSIDE-1-A5",
+  "rationale": {
+    "unobserved": "OUTSIDE-1-A5 adds optional shapes no first-party definition carries; absent stays absent, so every recorded definition keeps its bytes. moreLines (further lists of a button that makes a record), only (which lines go into a list, by a choice of theirs) and options (which answer a copied choice becomes) are set by declareDocumentGeneration and proved by test/postgres/button-lists.test.ts and button-lists-clicks.test.ts. What each refuses, says and drafts: test/unit/button-lists.test.ts."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentGenerations[].target.header[].options.$presence",
+    "authoredLanguage:$.documentGenerations[].target.lines.map[].options.$presence",
+    "authoredLanguage:$.documentGenerations[].target.lines.only.$presence",
+    "authoredLanguage:$.documentGenerations[].target.moreLines.$presence",
+    "authoredLanguage:$.documentGenerations[].target.moreLines[].backLinkRelationId.$presence",
+    "authoredLanguage:$.documentGenerations[].target.moreLines[].map[].options.$presence",
+    "authoredLanguage:$.documentGenerations[].target.moreLines[].only.$presence",
+    "authoredLanguage:$.documentGenerations[].target.moreLines[].shortfall.$presence",
+    "authoredLanguage:$.documentGenerations[].target.moreLines[].unit.$presence"
+  ]
+}

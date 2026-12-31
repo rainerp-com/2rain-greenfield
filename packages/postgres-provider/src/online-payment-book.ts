@@ -25,9 +25,14 @@ import type {
   SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import {
+  readByAPerson,
+  type Warned,
+} from '../../runtime/src/review-warnings.js';
 import { TickFiguresChanged } from '../../runtime/src/tick-engine.js';
 import { storageOf } from './charge-so-far.js';
 import { planJournalEntries } from './entry-plan.js';
+import { issueConditionsIn } from './field-changed.js';
 import { counterpartyLockText } from './issue-locks.js';
 import { ledgerOwnerType } from './ledger-owner-type.js';
 import { payingShapes, type PayingShape } from './match-papers.js';
@@ -104,7 +109,12 @@ interface Booking {
  * undone, to be read. `agreed`: what was read and said yes to; the press works it out once
  * more, behind the locks, and books nothing else. */
 type Says =
-  { readonly looks: string[] } | { readonly agreed: readonly string[] };
+  | { readonly looks: string[]; readonly warned: string[] }
+  | {
+      readonly agreed: readonly string[];
+      /** AI-WARNS-1: what the company wants a person to read first, and they read. */
+      readonly warned: readonly string[];
+    };
 /** So many are booked in one press. */
 const MOST_AT_ONCE = 50;
 const refused = (reason: string, sentence?: string): StepRefused => ({
@@ -339,6 +349,7 @@ export function onlinePaymentBooking(options: {
     work: (
       context: ReturnType<typeof trustedContextForRequestRuntimeView>,
       said: string[] | undefined,
+      looked: Warned[],
     ) => Promise<void>,
   ): Promise<void> => {
     const context = trustedContextForRequestRuntimeView(view);
@@ -349,14 +360,20 @@ export function onlinePaymentBooking(options: {
       context,
       requestKey,
       async () => {
-        await work(context, said);
+        const looked: Warned[] = [];
+        await work(context, said, looked);
+        const warned = readByAPerson(...looked) ?? [];
+        if (says && 'looks' in says) says.warned.push(...warned);
+        else if (JSON.stringify(warned) !== JSON.stringify(says?.warned ?? []))
+          throw new TickFiguresChanged();
         // Behind the locks: from the entries on nobody types a rate for this company.
         if (says && 'agreed' in says) requireWorthRead(says.agreed, said!);
       },
     );
   };
-  /** Nothing where all of it is in the money of the books. */
-  const saidAbroad = async (
+  /** What a press says of another currency, and what the company wrote on the Issue of such a
+   * payment: it is done and undone. Nothing where there is neither. */
+  const saidBefore = async (
     view: RequestRuntimeView,
     company: string,
     amounts: readonly {
@@ -367,24 +384,28 @@ export function onlinePaymentBooking(options: {
       readonly shape: PayingShape;
     }[],
     look: (says: Says) => Promise<void>,
-  ): Promise<readonly string[]> => {
-    const looks: string[] = [];
+  ): Promise<{
+    readonly agreed: readonly string[];
+    readonly warned: readonly string[];
+  }> => {
+    const says = { looks: [] as string[], warned: [] as string[] };
+    const { looks: agreed, warned } = says;
+    let asks = amounts.some(({ shape }) =>
+      issueConditionsIn(view, shape.pays.entityId),
+    );
     for (const { currency, places, day, amount, shape } of new Map(
       amounts.map((one) => [one.currency, one]),
     ).values())
-      if (
-        await worthAtHome(pool, view, {
+      asks ||=
+        (await worthAtHome(pool, view, {
           company,
           currency,
           day,
           amount: plainAmount(amount, places),
           operationId: shape.issue,
-        })
-      ) {
-        await look({ looks });
-        break;
-      }
-    return looks;
+        })) !== null;
+    if (asks) await look(says);
+    return { agreed, warned };
   };
   const partOf = (at: number) => `came ${String(at + 1)}`;
   const book = (
@@ -394,7 +415,7 @@ export function onlinePaymentBooking(options: {
     requestKey: string,
     says?: Says,
   ) =>
-    pressed(view, requestKey, says, async (context, said) => {
+    pressed(view, requestKey, says, async (context, said, looked) => {
       const target = await storageOf(pool, view);
       await withRecordWrite(pool, context, (client) =>
         hold(client, view, target, company, bookings),
@@ -421,7 +442,7 @@ export function onlinePaymentBooking(options: {
         }),
       );
       await bookPaperPayments(
-        { operationGateway, invoke, view, company, requestKey, said },
+        { operationGateway, invoke, view, company, requestKey, said, looked },
         payments,
         () =>
           withRecordWrite(pool, context, (client) =>
@@ -454,9 +475,9 @@ export function onlinePaymentBooking(options: {
     bookings: readonly Booking[],
     parts: readonly StepPart[],
   ): Promise<StepReading | StepRefused> => {
-    let abroad: readonly string[];
+    let read: Awaited<ReturnType<typeof saidBefore>>;
     try {
-      abroad = await saidAbroad(
+      read = await saidBefore(
         view,
         company,
         bookings.map(({ came, shape }) => ({
@@ -479,7 +500,12 @@ export function onlinePaymentBooking(options: {
         ...parts,
         {
           kind: 'follows' as const,
-          sentences: [...bookings.flatMap(says), ...abroad, ...AFTER],
+          sentences: [
+            ...read.warned,
+            ...bookings.flatMap(says),
+            ...read.agreed,
+            ...AFTER,
+          ],
         },
       ],
       agreed: {
@@ -491,18 +517,12 @@ export function onlinePaymentBooking(options: {
           party: party.id,
           used: used.toString(),
         })),
-        ...(abroad.length && { abroad }),
+        ...((read.agreed.length || read.warned.length) && { read }),
       },
       locks: null,
       run: async ({ requestKey }: { readonly requestKey: string }) => {
         try {
-          await book(
-            view,
-            company,
-            bookings,
-            requestKey,
-            abroad.length ? { agreed: abroad } : undefined,
-          );
+          await book(view, company, bookings, requestKey, read);
         } catch (error) {
           const why = refusalOf(error);
           if (why) return why;
@@ -708,7 +728,7 @@ export function onlinePaymentBooking(options: {
   ) => {
     const { shape } = standing;
     const rest = BigInt(back.rest);
-    return pressed(view, requestKey, says, async (context, said) => {
+    return pressed(view, requestKey, says, async (context, said, looked) => {
       const target = await storageOf(pool, view);
       await withRecordWrite(pool, context, async (client) => {
         const { rows } = await client.query<{ told: Back | null }>(
@@ -740,7 +760,7 @@ export function onlinePaymentBooking(options: {
       );
       if (rest > 0n)
         await bookPaperPayments(
-          { operationGateway, invoke, view, company, requestKey, said },
+          { operationGateway, invoke, view, company, requestKey, said, looked },
           [
             {
               part: REST,
@@ -802,7 +822,10 @@ export function onlinePaymentBooking(options: {
         'refused',
         'You do not have the right to make such a payment void or to book one. Nothing was changed.',
       );
-    let abroad: readonly string[] = [];
+    let read: Awaited<ReturnType<typeof saidBefore>> = {
+      agreed: [],
+      warned: [],
+    };
     // CURRENCY-1: what its uses gained or lost at home goes with them.
     const turned: string[] = [];
     try {
@@ -819,7 +842,7 @@ export function onlinePaymentBooking(options: {
         if (words) turned.push(words);
       }
       if (rest > 0n)
-        abroad = await saidAbroad(
+        read = await saidBefore(
           view,
           company,
           [{ ...back, amount: rest, shape }],
@@ -850,6 +873,7 @@ export function onlinePaymentBooking(options: {
         {
           kind: 'follows',
           sentences: [
+            ...read.warned,
             `Payment ${number} is ${papers.length ? `taken off ${papers.map((one) => one.number).join(', ')} and ` : ''}made void today.`,
             ...turned,
             ...(rest > 0n
@@ -864,7 +888,7 @@ export function onlinePaymentBooking(options: {
                           .join(', ')}`
                       : ''
                   }.`,
-                  ...abroad,
+                  ...read.agreed,
                 ]
               : []),
             ...(papers.length
@@ -885,7 +909,7 @@ export function onlinePaymentBooking(options: {
         back,
         standing,
         ...(turned.length && { turned }),
-        ...(abroad.length && { abroad }),
+        ...((read.agreed.length || read.warned.length) && { read }),
       },
       locks: null,
       run: async ({ requestKey }) => {
@@ -897,7 +921,7 @@ export function onlinePaymentBooking(options: {
             back,
             standing,
             requestKey,
-            abroad.length ? { agreed: abroad } : undefined,
+            read,
           );
         } catch (error) {
           const why = refusalOf(error);

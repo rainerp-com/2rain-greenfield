@@ -59,7 +59,7 @@
     {
       "name": "books-in-later-day-for-closed-only",
       "claim": "A later day takes only an entry that stayed because the month of its own day was closed. One whose turn never came, or that stayed for another reason, never goes back on that day.",
-      "file": "db/migrations/0443_books_in.sql",
+      "file": "db/migrations/0452_books_in.sql",
       "original": "CASE WHEN later IS NOT NULL AND tried.stays='closed' THEN",
       "replacement": "CASE WHEN later IS NOT NULL THEN",
       "test": {
@@ -209,7 +209,7 @@
     {
       "name": "moving-over-papers-agree",
       "claim": "Balances come in only where open papers hold what the list says of them; else what is missing would vanish into opening balances. The later cases of the file start from other books then and fall with it.",
-      "file": "db/migrations/0444_moving_over.sql",
+      "file": "db/migrations/0453_moving_over.sql",
       "original": "WHEN jsonb_path_exists(compared, '$[*] ? (@.listed != @.here)') THEN 'differs'\n    ",
       "replacement": "",
       "test": {
@@ -251,7 +251,7 @@
     {
       "name": "moving-over-papers-once",
       "claim": "What customers owe is in the books by its open papers and is not posted a second time. The later cases of the file start from other books then and fall with it.",
-      "file": "db/migrations/0444_moving_over.sql",
+      "file": "db/migrations/0453_moving_over.sql",
       "original": "    WHERE north_star_internal.ledger_opening_holder(company, a.account_id) IS NULL;\n  -- What papers",
       "replacement": "    WHERE true;\n  -- What papers",
       "test": {
@@ -288,7 +288,7 @@
     {
       "name": "moving-over-reads-the-books",
       "claim": "Who may not read the books is not told what accounts hold by the page of balances.",
-      "file": "db/migrations/0444_moving_over.sql",
+      "file": "db/migrations/0453_moving_over.sql",
       "original": "    AND north_star_internal.ledger_may(company, 'northstar.ledger:permission.journal_read', 'northstar.ledger:capability.journal')\n    AND EXISTS",
       "replacement": "    AND EXISTS",
       "test": {
@@ -305,7 +305,7 @@
     {
       "name": "moving-over-own-accounts",
       "claim": "An account number of a list is one of that company alone. A list of the first company falls with it, once the other one has accounts of the same numbers.",
-      "file": "db/migrations/0444_moving_over.sql",
+      "file": "db/migrations/0453_moving_over.sql",
       "original": "    JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_code) = (t, e, company, g.code)\n",
       "replacement": "    JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.account_code) = (t, e, g.code)\n",
       "test": {
@@ -327,7 +327,7 @@
     {
       "name": "moving-over-machine-not-twice",
       "claim": "A machine that came in with its account is no new cost for the list of equipment, which would write off again what is worn already.",
-      "file": "db/migrations/0444_moving_over.sql",
+      "file": "db/migrations/0453_moving_over.sql",
       "original": "     OR coalesce(x.reason_code, '') LIKE 'opening.%'\n",
       "replacement": "",
       "test": {
@@ -344,7 +344,7 @@
     {
       "name": "moving-over-matched-stays",
       "claim": "Balances that a bank statement was matched with stay until that match is undone.",
-      "file": "db/migrations/0444_moving_over.sql",
+      "file": "db/migrations/0453_moving_over.sql",
       "original": "        WHEN matched <> '[]' THEN 'matched' WHEN months",
       "replacement": "        WHEN months",
       "test": {
@@ -383,7 +383,7 @@
     {
       "name": "moving-over-month-has-its-opposite",
       "claim": "A month of old books cannot stand without its exact opposite on the day before the books start: every day after would have it.",
-      "file": "db/migrations/0444_moving_over.sql",
+      "file": "db/migrations/0453_moving_over.sql",
       "original": "  IF opposites <> 1 THEN RAISE EXCEPTION 'ledger.historyUnpaired'; END IF;\n",
       "replacement": "",
       "test": {
@@ -400,7 +400,7 @@
     {
       "name": "moving-over-month-as-listed",
       "claim": "A month stands only where all accounts then stand as the list says: one that failed keeps those after it out.",
-      "file": "db/migrations/0444_moving_over.sql",
+      "file": "db/migrations/0453_moving_over.sql",
       "original": "      RAISE EXCEPTION 'ledger.openingRefused: stood'; END IF; END IF;\n",
       "replacement": "      NULL; END IF; END IF;\n",
       "test": {
@@ -417,7 +417,7 @@
     {
       "name": "moving-over-balances-under-months",
       "claim": "Balances are not taken back from under the months that were held against them. The two cases after it start from balances that are gone and fall with it.",
-      "file": "db/migrations/0444_moving_over.sql",
+      "file": "db/migrations/0453_moving_over.sql",
       "original": " WHEN months <> '[]' THEN 'months' END)",
       "replacement": " END)",
       "test": {
@@ -444,7 +444,7 @@
     {
       "name": "moving-over-month-under-later",
       "claim": "A month of old books does not come in under a later one that stands: what was before would be in that later month end a second time. The later cases of the file start from books without old months and fall with it.",
-      "file": "db/migrations/0444_moving_over.sql",
+      "file": "db/migrations/0453_moving_over.sql",
       "original": "      WHEN later <> '[]' THEN 'laterStands'\n",
       "replacement": "",
       "test": {
@@ -486,7 +486,7 @@
     {
       "name": "moving-over-month-back-last-first",
       "claim": "A month of old books does not go back from under a later one: that later month end would no longer say what its list says. The later cases of the file start from books without old months and fall with it.",
-      "file": "db/migrations/0444_moving_over.sql",
+      "file": "db/migrations/0453_moving_over.sql",
       "original": " OR h.accounting_date > x.accounting_date;",
       "replacement": ";",
       "test": {

@@ -19,6 +19,7 @@ import {
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import type { Warned } from '../../runtime/src/review-warnings.js';
 import {
   registeredQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -172,6 +173,7 @@ export async function bookPaperPayments(
     requestKey,
     channel = 'UI',
     said,
+    looked,
   }: {
     readonly operationGateway: Gateway;
     readonly invoke: Invoke;
@@ -182,6 +184,8 @@ export async function bookPaperPayments(
     /** CURRENCY-1: gets, in the order it is booked, what each payment is worth at home and what
      * each use gains or loses, where the money is not that of the books. */
     readonly said?: string[] | undefined;
+    /** AI-WARNS-1: gets each review, for what the company wants a person to read. */
+    readonly looked?: Warned[] | undefined;
   },
   payments: readonly PaymentToBook[],
   /** Every lock of every entry, taken before the first one is written. */
@@ -234,6 +238,7 @@ export async function bookPaperPayments(
         false,
       );
       if (review.worth) said?.push(review.worth);
+      looked?.push(review);
       await invoke(
         child,
         company,

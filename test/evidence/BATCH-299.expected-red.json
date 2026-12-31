@@ -5,7 +5,7 @@
     {
       "name": "b299-matched-on-no-reconciliation",
       "claim": "Balances stay while a line of the bank on no reconciliation yet is matched with them. The mutant sees only a line that a reconciliation holds.",
-      "file": "db/migrations/0444_moving_over.sql",
+      "file": "db/migrations/0453_moving_over.sql",
       "original": "    LEFT JOIN platform.bank_reconciliations r ON (r.tenant_id, r.environment_id, r.reconciliation_id) = (h.tenant_id, h.environment_id, h.reconciliation_id)\n",
       "replacement": "    JOIN platform.bank_reconciliations r ON (r.tenant_id, r.environment_id, r.reconciliation_id) = (h.tenant_id, h.environment_id, h.reconciliation_id)\n",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "b299-old-months-net-at-once",
       "claim": "A month of old books is not offered to a line of a statement that ends before the books start. The mutant lets it net only once its opposite is reached.",
-      "file": "db/migrations/0444_moving_over.sql",
+      "file": "db/migrations/0453_moving_over.sql",
       "original": "CASE WHEN coalesce(v.reason_code, '''') LIKE ''opening.history%'' THEN ''-infinity''::date ELSE v.accounting_date END FROM at'",
       "replacement": "v.accounting_date FROM at'",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "b299-balances-in-another-currency",
       "claim": "Balances in another currency than that of the books are refused when the list is looked at, in words that name both. The mutant leaves it to the writer.",
-      "file": "db/migrations/0444_moving_over.sql",
+      "file": "db/migrations/0453_moving_over.sql",
       "original": "  IF books.home_currency <> doc.currency THEN\n",
       "replacement": "  IF false THEN\n",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "b299-account-that-matching-names",
       "claim": "An account that the design books small differences of the bank on is in use, so a set that is taken back leaves it on.",
-      "file": "db/migrations/0445_ready_sets.sql",
+      "file": "db/migrations/0454_ready_sets.sql",
       "original": " AND code IN (m->>'account',m#>>'{difference,account}')) THEN RETURN 'setting'; END IF;",
       "replacement": " AND false) THEN RETURN 'setting'; END IF;",
       "test": {

@@ -1,0 +1,114 @@
+// postgres-suite: postgres-878 (estimate 10 s)
+/**
+ * OUTSIDE-1-A5, the database alone: a part of a change that is closed when it
+ * comes by itself is closed inside a set as well, also where everything that can
+ * be opened is open. The twin of the same walk in closed-parts-kept.test.ts.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { resolve } from 'node:path';
+import test from 'node:test';
+
+import {
+  loadMigrations,
+  runMigrations,
+} from '../../packages/postgres-provider/src/migrations.js';
+import {
+  STAFF_KINDS_AFTER_OWN_REVIEW,
+  STAFF_KINDS_OPENABLE,
+  STAFF_PARTS_OPENABLE,
+} from '../../packages/postgres-provider/src/staff-review-kinds.js';
+import {
+  closedInSets,
+  OPEN_IN_A_SET,
+  OPENS_BY_NAME,
+} from '../helpers/closed-in-sets.js';
+import { withEphemeralPostgres } from '../helpers/postgres.js';
+
+test('the database closes inside a set what it closes alone', async (t) => {
+  await withEphemeralPostgres('closed-parts-in-sets', async ({ pool }) => {
+    const client = await pool.connect();
+    try {
+      await runMigrations(
+        client,
+        await loadMigrations(resolve('db/migrations')),
+      );
+      const [tenant, environment] = [randomUUID(), randomUUID()];
+      const admitted = async (change: unknown, channel = 'visualBuilder') =>
+        (
+          await client.query<{ said: boolean }>(
+            'SELECT north_star_internal.staff_change_admitted($1,$2,$3,$4) AS said',
+            [tenant, environment, channel, JSON.stringify(change)],
+          )
+        ).rows[0]!.said;
+      const taken = async () => {
+        const names: string[] = [];
+        for (const { name, change } of closedInSets())
+          if (await admitted(change)) names.push(name);
+        return names.sort();
+      };
+
+      await t.test('with nothing opened', async () => {
+        assert.deepEqual(await taken(), Object.keys(OPEN_IN_A_SET).sort());
+      });
+
+      // Every row a later yes could write, the kinds that wait among them. The
+      // sign-in the rows belong to is not needed for the question.
+      await client.query("SET session_replication_role = 'replica'");
+      await client.query(
+        `INSERT INTO north_star_internal.staff_change_admissions
+           (tenant_id,environment_id,change_kind,opened,ruling)
+         SELECT $1,$2,unnest($3::text[]),true,'a test opens everything'`,
+        [
+          tenant,
+          environment,
+          [
+            ...STAFF_KINDS_OPENABLE,
+            ...STAFF_KINDS_AFTER_OWN_REVIEW,
+            ...STAFF_PARTS_OPENABLE,
+          ],
+        ],
+      );
+      await client.query('RESET session_replication_role');
+
+      await t.test('with everything opened', async () => {
+        assert.deepEqual(
+          await taken(),
+          [...Object.keys(OPEN_IN_A_SET), ...Object.keys(OPENS_BY_NAME)].sort(),
+          'the database admits a set with a part that is closed alone',
+        );
+      });
+
+      await t.test(
+        'each new part of a button, beside a new field',
+        async () => {
+          const field = { kind: 'addField', entity: 'x', label: 'Note' };
+          const set = (target: object) => ({
+            kind: 'changeSet',
+            patches: [field, { kind: 'declareDocumentGeneration', target }],
+          });
+          assert.equal(await admitted(set({ kind: 'create' })), true);
+          for (const [part, target] of Object.entries({
+            moreLines: { kind: 'create', moreLines: [{}] },
+            only: { kind: 'create', lines: { only: {} } },
+            answers: { kind: 'create', lines: { answers: [] } },
+            'kind=answers': { kind: 'answers' },
+            addresses: { kind: 'create', addresses: [] },
+            eachCustomer: {
+              kind: 'bill',
+              lines: { kind: 'relation', eachCustomer: true },
+            },
+          }))
+            for (const channel of ['visualBuilder', 'conversationalAi'])
+              assert.equal(
+                await admitted(set(target), channel),
+                false,
+                `a set is admitted with ${part}`,
+              );
+        },
+      );
+    } finally {
+      client.release();
+    }
+  });
+});

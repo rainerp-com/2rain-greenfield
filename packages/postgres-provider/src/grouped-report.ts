@@ -46,6 +46,37 @@ export async function activeReportCompany(
   return rowCount === 1;
 }
 
+/** TOGETHER-1: every company that is in use, for the server alone: nothing of it
+ * is told before this person was asked about in that company. */
+export async function activeReportCompanies(
+  client: PoolClient,
+  entities: readonly StorageEntityTarget[],
+  view: { readonly tenantId: string; readonly environmentId: string },
+): Promise<
+  readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly code: string;
+  }[]
+> {
+  const directory = entities.find((e) => e.legalEntityMaster);
+  const master = directory?.legalEntityMaster;
+  if (!directory || !master) return [];
+  const { name, code, status } = master.fieldColumns;
+  const { rows } = await client.query<{
+    id: string;
+    name: string;
+    code: string;
+  }>(
+    `SELECT record_id::text AS id,${ident(name)}::text AS name,${ident(code)}::text AS code
+       FROM north_star_module.${ident(directory.physicalTableName)}
+      WHERE tenant_id=$1 AND environment_id=$2 AND archived_at IS NULL AND ${ident(status)}=$3
+      ORDER BY ${ident(code)},record_id`,
+    [view.tenantId, view.environmentId, master.activeStatusValue],
+  );
+  return rows;
+}
+
 export async function reportHorizon(
   client: PoolClient,
   tenantId: string,

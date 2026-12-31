@@ -185,13 +185,21 @@ export function ownMoneyJournal({
               input,
               idempotencyKey: openedRecordKey(key, part),
               // The person's one yes covers every step of it.
-              confirmationGrant: confirmed
-                ? mediation.issueConfirmationGrant(
-                    child as View,
-                    operationId,
-                    input as never,
-                  )
-                : null,
+              // Where its lines name what they cost, the digest of the server's
+              // own reading is what the yes is to.
+              confirmationGrant: !confirmed
+                ? null
+                : reviewed
+                  ? mediation.issueJournalGrant(
+                      child as View,
+                      operationId,
+                      input,
+                    )
+                  : mediation.issueConfirmationGrant(
+                      child as View,
+                      operationId,
+                      input as never,
+                    ),
             },
             mediation.issueInvocation(child as View, channel, company),
           );

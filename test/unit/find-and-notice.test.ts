@@ -324,6 +324,10 @@ test('a drawing and the file of a search say alike that it is a part', () => {
     BEST_FOUND,
     'Not everything was searched: Parts could not be read just now. Try again.',
   ]);
+  // EXPLAIN-1: where nothing is kept yet, trying again would not help.
+  assert.deepEqual(missingWords({ notYet: ['Booked twice', 'Round sums'] }), [
+    'There is nothing to ask here yet: Booked twice, Round sums. What this goes by has not begun in this company.',
+  ]);
 });
 
 test('exactly is the whole of one text, in a key and in a plain text', () => {

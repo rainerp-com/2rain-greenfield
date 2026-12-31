@@ -5,7 +5,7 @@
     {
       "name": "ys1-papers-are-the-total",
       "claim": "A set of papers, with what got none, is kept only when it adds up to the total of the report (silent harm: a paper lost or counted twice).",
-      "file": "db/migrations/0447_row_papers.sql",
+      "file": "db/migrations/0456_row_papers.sql",
       "original": "IF wrong THEN RAISE EXCEPTION 'rowPapers.sum'; END IF;",
       "replacement": "IF false THEN RAISE EXCEPTION 'rowPapers.sum'; END IF;",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "ys1-rights-of-the-write",
       "claim": "A set is kept only under the state of rights everything was asked under (silent harm: papers made with a right that was gone).",
-      "file": "db/migrations/0447_row_papers.sql",
+      "file": "db/migrations/0456_row_papers.sql",
       "original": "    OR platform.lock_current_policy_epoch(i.tenant_id,i.environment_id) IS DISTINCT FROM epoch THEN\n",
       "replacement": "    OR platform.lock_current_policy_epoch(i.tenant_id,i.environment_id) IS NULL THEN\n",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "ys1-one-of-two-at-once",
       "claim": "Of two people who make papers of one question at the same moment, the second looks again (silent harm: a paper replaced that nobody saw).",
-      "file": "db/migrations/0447_row_papers.sql",
+      "file": "db/migrations/0456_row_papers.sql",
       "original": "IF last.set_id IS DISTINCT FROM (made->>'seen')::uuid THEN RAISE EXCEPTION 'rowPapers.madeMeanwhile'; END IF;\n  INSERT",
       "replacement": "INSERT",
       "test": {

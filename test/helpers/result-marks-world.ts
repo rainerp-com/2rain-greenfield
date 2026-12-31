@@ -18,7 +18,12 @@ import {
 export * from './result-marks-design.js';
 
 type World = Parameters<Parameters<typeof withJobMonths>[2]>[0];
-export type MarksWorld = World & Awaited<ReturnType<typeof marks>>;
+export type MarksWorld = World &
+  Awaited<ReturnType<typeof marks>> & {
+    /** What it was started with, for a test that changes it in Customize. */
+    readonly compiled?: ReturnType<typeof applicationFromFixture>;
+    readonly authored?: Record<string, unknown>;
+  };
 
 export async function withResultMarks(
   tenantSlug: string,
@@ -30,13 +35,22 @@ export async function withResultMarks(
   added = (authored: Record<string, unknown>) => authored,
   counterparty?: string,
 ) {
-  const { authored, bindings } = markedDesign(papers, plain, counterparty);
+  const { authored: marked, bindings } = markedDesign(
+    papers,
+    plain,
+    counterparty,
+  );
+  const authored = added(marked as Record<string, unknown>);
+  const compiled = applicationFromFixture(
+    withBindings(authored, bindings) as never,
+  );
   await withJobMonths(
     tenantSlug,
     papers === 'bill' ? 'bill' : 'invoice',
-    async (world) => body({ ...world, ...(await marks(world)) }),
+    async (world) =>
+      body({ ...world, ...(await marks(world)), compiled, authored }),
     undefined,
-    applicationFromFixture(withBindings(added(authored), bindings) as never),
+    compiled,
     options,
   );
 }

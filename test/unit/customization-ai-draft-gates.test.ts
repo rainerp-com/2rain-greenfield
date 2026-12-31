@@ -111,8 +111,11 @@ const EXPECTED_REPAIRABLE: Readonly<
   // TOTALS-RULE-1: another listed total or number is all it takes.
   CUSTOMIZE_TAKEN_LIMIT_INVALID: true,
   CUSTOMIZE_MATCHING_INVALID: true,
+  // BANK-RULES-1: every refusal names what to say instead.
+  CUSTOMIZE_ROW_RULE_INVALID: true,
   CUSTOMIZE_FILE_IMPORT_INVALID: true,
   CUSTOMIZE_RECORD_CODES_INVALID: true,
+  CUSTOMIZE_ODD_RULE_INVALID: true,
   CUSTOMIZE_RECORD_COPY_INVALID: true,
   CUSTOMIZE_PARTNER_CODES_INVALID: true,
   CUSTOMIZE_READY_BEFORE_INVALID: true,
@@ -199,6 +202,7 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_OPEN_BILLS_INVALID: false,
   // BOOKS-MONTH-1: another listed pair, or the other choice, can be right.
   CUSTOMIZE_MONTHLY_BOOKS_INVALID: true,
+  CUSTOMIZE_NO_BILL_YET_INVALID: true,
   // INTERCO-BILL-1: another listed pair or other listed cells can be right.
   CUSTOMIZE_OWN_COMPANY_BILLS_INVALID: true,
   // BOOKS-PARTS-1: another listed page, or the other choice, can be right.

@@ -563,6 +563,7 @@ export class PostgresRowPapers implements RowPapersGateway {
         company,
         storage: () => Promise.resolve(storage),
         ask,
+        askIn: (other) => this.queries.askRests(view as never, other),
         queries: this.queries,
         remaining: time.remainingMilliseconds,
         // The page has limits of its own; here only the engine's stand.

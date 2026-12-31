@@ -1,0 +1,233 @@
+{
+  "version": 1,
+  "packet": "BATCH-296",
+  "entries": [
+    {
+      "name": "b296-rule-stops-at-a-warning",
+      "claim": "Where rows are booked by their rules with nobody at each, a move that the company warns of is not done.",
+      "file": "packages/postgres-provider/src/row-make.ts",
+      "original": "          if (words)\n            throw new RowRefusal(",
+      "replacement": "          if (words && looked.length < 0)\n            throw new RowRefusal(",
+      "test": {
+        "files": ["test/postgres/batch-296-warned.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-296-warned.test.ts",
+          "name": "of many rows it is left out, with the words, and nothing of it stays",
+          "expected": "One row is booked"
+        },
+        {
+          "file": "test/postgres/batch-296-warned.test.ts",
+          "name": "at the row itself the words stand before the yes, and the yes is to them",
+          "expected": "Somebody did this just now"
+        }
+      ]
+    },
+    {
+      "name": "b296-row-says-the-warning",
+      "claim": "Who books one row reads what the company warns of before the yes.",
+      "file": "packages/postgres-provider/src/row-make.ts",
+      "original": "                ...(tried.warnings ?? []),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/batch-296-warned.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-296-warned.test.ts",
+          "name": "at the row itself the words stand before the yes, and the yes is to them",
+          "expected": "Findings"
+        }
+      ]
+    },
+    {
+      "name": "b296-cost-right-asked-once",
+      "claim": "A page of several lists asks once whether a person reads everything; asked for each list its time ran out and rows were missing.",
+      "file": "packages/runtime/src/item-costs.ts",
+      "original": "  const asked = known.get(policyVersion);\n",
+      "replacement": "  const asked = undefined as Promise<boolean> | undefined;\n",
+      "test": {
+        "files": ["test/unit/batch-296-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/batch-296-joined.test.ts",
+          "name": "several lists with a cost ask once in a request whether a person reads everything, and again when a right is taken",
+          "expected": "[2-9]\\d"
+        }
+      ]
+    },
+    {
+      "name": "b296-cost-right-of-this-version",
+      "claim": "A right that is taken away in the middle of a request hides the costs at once: the answer holds for one version of the policy.",
+      "file": "packages/runtime/src/item-costs.ts",
+      "original": "known.get(policyVersion)",
+      "replacement": "known.values().next().value",
+      "test": {
+        "files": ["test/unit/batch-296-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/batch-296-joined.test.ts",
+          "name": "several lists with a cost ask once in a request whether a person reads everything, and again when a right is taken",
+          "expected": "0 !== 3"
+        }
+      ]
+    },
+    {
+      "name": "b296-figure-of-several-companies",
+      "claim": "A figure over several companies is told on to nobody but who asked: another person was asked for one company alone.",
+      "file": "packages/runtime/src/sources-answer.ts",
+      "original": " && of.companies !== 'several',",
+      "replacement": ",",
+      "test": {
+        "files": ["test/unit/batch-296-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/batch-296-joined.test.ts",
+          "name": "an old figure of several companies is told to nobody but who asked",
+          "expected": "the right in one company told of the others"
+        }
+      ]
+    },
+    {
+      "name": "b296-match-reads-its-own-lines",
+      "claim": "Whether an entry is matched whole reads that entry and its deposit, never every line of the books: 500 lines took 17 s.",
+      "file": "db/migrations/0446_books_join_plans.sql",
+      "original": "      AND j.entry_id = ANY (ARRAY(SELECT $2 UNION SELECT d.entry_id FROM platform.bank_deposit_items i JOIN platform.bank_deposits d\n          ON (d.tenant_id, d.environment_id, d.deposit_id) = (i.tenant_id, i.environment_id, i.deposit_id)\n        WHERE (i.tenant_id, i.environment_id, i.company_id, i.entry_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), $1, $2) AND i.live))\n",
+      "replacement": "      AND (j.entry_id = $2 OR j.entry_id IN (SELECT d.entry_id FROM platform.bank_deposit_items i JOIN platform.bank_deposits d\n          ON (d.tenant_id, d.environment_id, d.deposit_id) = (i.tenant_id, i.environment_id, i.deposit_id)\n        WHERE (i.tenant_id, i.environment_id, i.company_id, i.entry_id) = (j.tenant_id, j.environment_id, $1, $2) AND i.live))\n",
+      "test": {
+        "files": ["test/postgres/card-asked.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/card-asked.test.ts",
+          "name": "500 lines with 500 posted papers are matched in one press",
+          "expected": "lines of the books were looked at"
+        }
+      ]
+    },
+    {
+      "name": "b296-made-line-is-held",
+      "claim": "A line of a connection that something was made of is not changed or taken back when the service says otherwise.",
+      "file": "db/migrations/0439_row_makes.sql",
+      "original": "  SELECT EXISTS (SELECT FROM platform.row_makes m WHERE (m.tenant_id, m.environment_id, m.thing, m.row_key)\n",
+      "replacement": "  SELECT false AND EXISTS (SELECT FROM platform.row_makes m WHERE (m.tenant_id, m.environment_id, m.thing, m.row_key)\n",
+      "test": {
+        "files": ["test/postgres/batch-296-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-296-joined.test.ts",
+          "name": "the service says another amount, or takes it back: the line stays, its row waits, nothing is booked anew",
+          "expected": "-15.00 Booked"
+        }
+      ]
+    },
+    {
+      "name": "b296-asked-paper-is-no-rule",
+      "claim": "Asking twice for the paper of a line is no way of booking it: no rule is offered that would stand beside those that book.",
+      "file": "packages/postgres-provider/src/row-rule-learnt.ts",
+      "original": "      books === 'yes' ||\n",
+      "replacement": "      books !== null ||\n",
+      "test": {
+        "files": ["test/postgres/card-asked.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/card-asked.test.ts",
+          "name": "what was only asked for, twice with words alike, is no way of booking: no rule is offered",
+          "expected": "Harbour cafe 12"
+        }
+      ]
+    },
+    {
+      "name": "b296-refusal-keeps-its-counts",
+      "claim": "A press that only refuses still says how many records it does not find, however long the rest is.",
+      "file": "packages/postgres-provider/src/docgen-collect.ts",
+      "original": "oneSentenceEach(fits ?? said(0, true), [",
+      "replacement": "oneSentenceEach(said(IN_FULL), [",
+      "test": {
+        "files": ["test/postgres/collect-says.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "BATCH-296: a press that only refuses still says how many there are",
+          "expected": "more records"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "BATCH-296: nothing of another company is told, with a customer or without",
+          "expected": "\\+ .*"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: a name and a number are told only to who may read the type",
+          "expected": "\\+ .*1 record that can be billed"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: without a customer, one sentence for all of them",
+          "expected": "\\+ .*2 records that can be billed"
+        }
+      ]
+    },
+    {
+      "name": "b296-collect-of-this-company",
+      "claim": "A press tells of nothing in another company, not even that it cannot be billed.",
+      "file": "packages/postgres-provider/src/docgen-collect-blank.ts",
+      "original": "AND s.${source.company} = $3",
+      "replacement": "AND $3::uuid IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/collect-says.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "BATCH-296: nothing of another company is told, with a customer or without",
+          "expected": "\\+ .*"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: a name and a number are told only to who may read the type",
+          "expected": "\\+ .*"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: without a customer, one sentence for all of them",
+          "expected": "\\+ .*2 records that can be billed"
+        }
+      ]
+    },
+    {
+      "name": "b296-closed-part-inside-a-set",
+      "claim": "A button that bills each line to its own customer waits for the owner inside a set of changes as well as alone.",
+      "file": "db/migrations/0444_line_customer_closed.sql",
+      "original": "        || exists(@.addresses) || exists(@.eachCustomer) || exists(@.taxCode))')$b$",
+      "replacement": "        || exists(@.addresses) || exists(@.taxCode))')$b$",
+      "test": {
+        "files": ["test/postgres/closed-parts-in-sets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "each new part of a button, beside a new field",
+          "expected": "eachCustomer"
+        },
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "with everything opened",
+          "expected": "eachCustomer"
+        },
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "with nothing opened",
+          "expected": "eachCustomer"
+        }
+      ]
+    }
+  ]
+}

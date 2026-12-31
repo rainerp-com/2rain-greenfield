@@ -1104,6 +1104,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/module-runtime-interpreter.ts',
     // FIND-AND-NOTICE-1: when what a view goes by last changed; see below.
     'packages/postgres-provider/src/notice-read.ts',
+    // EXPLAIN-1: who said that an entry is right, and when; no value.
+    'packages/postgres-provider/src/odd-source-read.ts',
     'packages/postgres-provider/src/open-accounts.ts',
     // LOST-UNIT-1B: which press an undo takes back, and what was credited since,
     // by their operation, key and time only.

@@ -10,6 +10,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   bookButton,
@@ -30,6 +32,7 @@ import {
 } from '../helpers/source-report-designs.js';
 import { withoutHomeCurrency } from '../helpers/other-currency.js';
 
+const NS = 'northstar.app';
 const REPORT = cashFlowReport();
 const dayBefore = (day: string) =>
   new Date(Date.parse(day) - 86_400_000).toISOString().slice(0, 10);
@@ -248,6 +251,106 @@ test(
             );
             const books = await w.books();
             assert.deepEqual([books['1000'], books['1010']], ['0', '100000']);
+          },
+        );
+
+        await t.test(
+          'one that the assistant posted is turned back from its proof',
+          async () => {
+            const { runtime } = w.app;
+            const recordId = await w.journal(day, 'By the assistant', [
+              ['3000', 'D', '25'],
+              ['1010', 'C', '25'],
+            ]);
+            const ready = await w.world.invoke('bookkeeping_draft_ready', {
+              recordId,
+              expectedRevision: 1,
+            } as never);
+            assert.equal(ready.outcome, 'succeeded', JSON.stringify(ready));
+            const proofId = randomUUID();
+            const as = <T>(work: (view: RequestRuntimeView) => Promise<T>) =>
+              runtime.entry.run(
+                { headers: { cookie: 'northstar-demo-actor=manager' } },
+                (view) => work(view as unknown as RequestRuntimeView),
+              );
+            const post = `${NS}:operation.bookkeeping_draft_post`;
+            await as(async (view) => {
+              await runtime.agentTrail.write(
+                view,
+                COMPANY,
+                proofId,
+                {
+                  kind: 'act',
+                  operationId: post,
+                  recordTypeId: `${NS}:entity.bookkeeping_draft`,
+                  recordId,
+                  under: { how: 'yes' },
+                },
+                { given: {} },
+                true,
+              );
+              const input = { recordId, expectedRevision: 2 };
+              const done = await runtime.agentTrail.during(proofId, () =>
+                runtime.operationGateway.invoke(
+                  view as never,
+                  {
+                    schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                    operationId: post,
+                    input,
+                    idempotencyKey: proofId,
+                    confirmationGrant:
+                      runtime.operationMediation.issueOrdinaryGrant(
+                        view as never,
+                        post,
+                        input,
+                      ),
+                  },
+                  runtime.operationMediation.issueInvocation(
+                    view as never,
+                    'AGENT',
+                  ),
+                ),
+              );
+              assert.equal(done.outcome, 'succeeded');
+            });
+            const before = await w.books();
+            const row = {
+              entityId: `${NS}:entity.bookkeeping_draft`,
+              recordId,
+              company: COMPANY,
+              rowId: proofId,
+            };
+            const read = () =>
+              as((view) =>
+                runtime.engines
+                  .of('takeActBack')!
+                  .read(
+                    view,
+                    row,
+                    { day: today() },
+                    { filled: true, search: {} },
+                  ),
+              );
+            await as(async (view) => {
+              const seen = await runtime.engines
+                .of('takeActBack')!
+                .read(
+                  view,
+                  row,
+                  { day: today() },
+                  { filled: true, search: {} },
+                );
+              assert.ok(seen.kind === 'review', JSON.stringify(seen));
+              const done = await seen.run({
+                requestKey: randomUUID(),
+              } as never);
+              assert.equal(done.kind, 'done', JSON.stringify(done));
+            });
+            const after = await w.books();
+            assert.notDeepEqual(after, before);
+            assert.equal(after['1010'], '100000');
+            const again = await read();
+            assert.equal(again.kind, 'refused', JSON.stringify(again));
           },
         );
 

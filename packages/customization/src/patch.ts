@@ -58,6 +58,7 @@ import { CalendarViewRevisionSchema } from './calendar-revision.js';
 import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js';
 import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
+import { OddRulePatch } from './change-kinds/declare-odd-rule.js';
 import { ExpectedNeedPatch } from './change-kinds/declare-expected-need.js';
 import { RecordCopyPatch } from './change-kinds/declare-record-copy.js';
 import { TakenLimitPatch } from './change-kinds/declare-taken-limit.js';
@@ -67,6 +68,7 @@ import { ReadySetPatch } from './change-kinds/declare-ready-set.js';
 import { EnginePartPatch } from './change-kinds/declare-engine-part.js';
 import { ReadyBeforePatch } from './change-kinds/declare-ready-before.js';
 import { MatchingPatch } from './change-kinds/declare-matching.js';
+import { RowRulePatch } from './change-kinds/declare-row-rule.js';
 import { FarDatesPatch } from './change-kinds/declare-far-dates.js';
 import { CompanyLookPatch } from './change-kinds/declare-company-look.js';
 import { OwnCompanyBillsPatch } from './change-kinds/declare-own-company-bills.js';
@@ -95,6 +97,7 @@ import { NumberingPatch } from './change-kinds/declare-numbering.js';
 import { DayClockPatch, TimeCorrectionsPatch } from './clock-patches.js';
 import { ClockStagesPatch } from './change-kinds/declare-clock-stages.js';
 import { PreparedBillsPatch } from './change-kinds/declare-prepared-bills.js';
+import { NoBillYetPatch } from './change-kinds/declare-no-bill-yet.js';
 import { MonthlyBooksPatch } from './change-kinds/declare-monthly-books.js';
 import { StartingValuePatch } from './change-kinds/declare-starting-value.js';
 import { KeptWhilePatch } from './change-kinds/declare-kept-while.js';
@@ -1129,6 +1132,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   PreparedBillsPatch,
   BuyingOrdersPatch,
   MonthlyBooksPatch,
+  NoBillYetPatch,
   MadePlanPatch,
   CostPlanPatch,
   NumberingPatch,
@@ -1154,10 +1158,12 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   ExpectedNeedPatch,
   MenuCountPatch,
   MatchingPatch,
+  RowRulePatch,
   FarDatesPatch,
   RecordCopyPatch,
   TakenLimitPatch,
   NewBesidePatch,
+  OddRulePatch,
   EnginePartPatch,
   ReadyBeforePatch,
   ReadySetPatch,

@@ -22,7 +22,7 @@
     {
       "name": "report-company-facts",
       "claim": "Same account IDs in two companies do not mix their posted figures.",
-      "file": "db/migrations/0440_home_readers.sql",
+      "file": "db/migrations/0449_home_readers.sql",
       "original": "(x.tenant_id,x.environment_id,x.company_id)=(t,e,company) AND x.accounting_date BETWEEN whole_until AND edge_end",
       "replacement": "(x.tenant_id,x.environment_id)=(t,e) AND company IS NOT NULL AND x.accounting_date BETWEEN whole_until AND edge_end",
       "test": {
@@ -44,7 +44,7 @@
     {
       "name": "report-civil-end",
       "claim": "The start of the next business day is excluded.",
-      "file": "db/migrations/0440_home_readers.sql",
+      "file": "db/migrations/0449_home_readers.sql",
       "original": "edge_end := as_of;",
       "replacement": "edge_end := as_of+1;",
       "test": {
@@ -66,7 +66,7 @@
     {
       "name": "report-side",
       "claim": "Debits and credits stay on the account that carried each side.",
-      "file": "db/migrations/0440_home_readers.sql",
+      "file": "db/migrations/0449_home_readers.sql",
       "original": "greatest(debits-credits,0) AS dr,greatest(credits-debits,0) AS cr",
       "replacement": "greatest(credits-debits,0) AS dr,greatest(debits-credits,0) AS cr",
       "test": {
@@ -110,7 +110,7 @@
     {
       "name": "report-gl-fiscal-opening",
       "claim": "An ordinary income or expense opening excludes activity before the fiscal year of the range start.",
-      "file": "db/migrations/0440_home_readers.sql",
+      "file": "db/migrations/0449_home_readers.sql",
       "original": "day<since_day AND (NOT flow OR basis='earnings' OR day>=opening_fiscal)",
       "replacement": "day<since_day",
       "test": {
@@ -127,7 +127,7 @@
     {
       "name": "report-gl-opening-calendar",
       "claim": "The GL opening uses the fiscal calendar version effective on From.",
-      "file": "db/migrations/0440_home_readers.sql",
+      "file": "db/migrations/0449_home_readers.sql",
       "original": "c.fiscal_month)\n    FROM north_star_internal.calendar_for_civil_day(t,e,company,since_day) c) END;",
       "replacement": "c.fiscal_month)\n    FROM north_star_internal.calendar_for_civil_day(t,e,company,as_of) c) END;",
       "test": {
@@ -144,7 +144,7 @@
     {
       "name": "report-one-snapshot",
       "claim": "Every report operand sees the original statement snapshot.",
-      "file": "db/migrations/0440_home_readers.sql",
+      "file": "db/migrations/0449_home_readers.sql",
       "original": "CREATE OR REPLACE FUNCTION platform.ledger_report_page(company uuid, released uuid, pinned_fence bigint, epoch text, detail boolean, as_of date, since_day date, wanted_account uuid, unit text, show_zero boolean, basis text, seek jsonb, page_size integer)\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER",
       "replacement": "CREATE OR REPLACE FUNCTION platform.ledger_report_page(company uuid, released uuid, pinned_fence bigint, epoch text, detail boolean, as_of date, since_day date, wanted_account uuid, unit text, show_zero boolean, basis text, seek jsonb, page_size integer)\n RETURNS jsonb\n LANGUAGE plpgsql\n VOLATILE SECURITY DEFINER",
       "test": {

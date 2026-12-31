@@ -110,7 +110,7 @@ export function publicAddress(
 }
 
 /** A name with a dot, never a number: `10.0.0.1`, `2130706433` and `0x7f.1` are
- * none, because the last label begins with a letter. 0450 holds the same rule. */
+ * none, because the last label begins with a letter. 0459 holds the same rule. */
 const HOST =
   /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/u;
 const LOCAL_NAME =

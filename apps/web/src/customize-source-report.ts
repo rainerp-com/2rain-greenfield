@@ -28,6 +28,7 @@ import {
   type SourceReportChoices,
 } from '../../../packages/canonical-model/src/source-report.js';
 import type { RowPaperLayout } from '../../../packages/canonical-model/src/row-papers.js';
+import { causeColumns } from '../../../packages/canonical-model/src/source-explain-schema.js';
 import {
   answersThereAre,
   conditionColumns,
@@ -44,6 +45,7 @@ import {
   besideFields,
   besideOffer,
 } from './customize-source-beside.js';
+import { explainChoices, explainFields } from './customize-source-explain.js';
 import {
   editing,
   hidden,
@@ -118,7 +120,7 @@ function goneWords(
 ): string {
   if (!choices) return '';
   const there = new Set(reportColumns(source).map((c) => c.columnId));
-  const { rows, figures, keep, balance, day } = choices;
+  const { rows, figures, keep, balance, day, explain } = choices;
   const names = [
     ...figures.filter((f) => !there.has(f.columnId)).map((f) => f.label),
     ...[
@@ -133,6 +135,7 @@ function goneWords(
       ...conditionColumns(keep),
       ...(balance?.by ?? []),
       ...(day ? [day] : []),
+      ...(explain ? causeColumns(explain) : []),
     ]
       .filter((id) => !there.has(id))
       .map(
@@ -294,7 +297,11 @@ ${goneWords(source, choices)}${start.beside && choices?.beside?.sourceId === sta
           'This month',
         )}</p>`
       : ''
-  }${papersPart(source, start.layouts ?? [], choices)}${tick('csv', 'Allow audited CSV', choices?.csv ?? true)}<button class="primary-action" name="status" value="active">Draft report</button>${start.reportId ? `${COPY_REPORT}<button class="secondary-action" name="status" value="retired">Draft retirement</button>` : ''}</form>`;
+  }${papersPart(source, start.layouts ?? [], choices)}${
+    start.beside || source.speaksOf !== 'now' || days.length
+      ? explainFields(source, choices, start.beside)
+      : ''
+  }${tick('csv', 'Allow audited CSV', choices?.csv ?? true)}<button class="primary-action" name="status" value="active">Draft report</button>${start.reportId ? `${COPY_REPORT}<button class="secondary-action" name="status" value="retired">Draft retirement</button>` : ''}</form>`;
 }
 
 /** YEAR-SLIPS-1: a paper for each record the first column names. It is offered
@@ -454,6 +461,27 @@ export function sourceReportChoices(
     const optionId = form[`chosen${String(i)}`];
     return optionId ? [{ choiceId, optionId }] : [];
   });
+  const figures = each(columns('figure'), (i) => {
+    const id = form[`figure${i}.column`];
+    return id
+      ? [
+          {
+            at: i,
+            columnId: id,
+            label: form[`figure${i}.label`]?.trim() || label(id),
+            show: form[`figure${i}.show`] || 'net',
+            ...(form[`figure${i}.turned`] !== undefined && { turned: true }),
+          },
+        ]
+      : [];
+  });
+  const explain = explainChoices(
+    source,
+    form,
+    figures,
+    form.rows === 'lines' ? [] : by.map(({ columnId }) => columnId),
+    theirs,
+  );
   const unsaid = unsaidChoice(source, { chosen }, theirs);
   if (unsaid !== null) throw new Error(unsaid);
   const parsed = SourceReportChoicesSchema.safeParse({
@@ -476,19 +504,12 @@ export function sourceReportChoices(
             ...(sums.length && { sums }),
             ...(ask.length && { ask }),
           },
-    figures: each(columns('figure'), (i) => {
-      const id = form[`figure${i}.column`];
-      return id
-        ? [
-            {
-              columnId: id,
-              label: form[`figure${i}.label`]?.trim() || label(id),
-              show: form[`figure${i}.show`] || 'net',
-              ...(form[`figure${i}.turned`] !== undefined && { turned: true }),
-            },
-          ]
-        : [];
-    }),
+    figures: figures.map(({ columnId, label: called, show, turned }) => ({
+      columnId,
+      label: called,
+      show,
+      ...(turned && { turned }),
+    })),
     ...(theirs && { beside: besideChoices(theirs, form) }),
     ...(form.balance !== undefined && {
       balance: {
@@ -518,6 +539,7 @@ export function sourceReportChoices(
         }),
       },
     }),
+    ...(explain !== undefined && { explain }),
     csv: form.csv !== undefined,
   });
   if (

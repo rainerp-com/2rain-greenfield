@@ -155,9 +155,14 @@ import {
   amountMatchingIn,
   declaresAmountMatching,
 } from '../../canonical-model/src/amount-matching.js';
+import {
+  declaresRowRules,
+  rowRulesIn,
+} from '../../canonical-model/src/row-rule.js';
 import { farDatesProblem } from '../../canonical-model/src/far-dates.js';
 import { changeHistoryProblem } from '../../canonical-model/src/change-history.js';
 import { fileImportStops } from '../../canonical-model/src/file-import.js';
+import { oddRulesStop } from '../../canonical-model/src/odd-source.js';
 import { partnerCodeProblem } from '../../canonical-model/src/partner-codes.js';
 import { recordCodeProblem } from '../../canonical-model/src/record-codes.js';
 import { recordCopyStops } from '../../canonical-model/src/record-copy.js';
@@ -167,6 +172,7 @@ import {
 } from '../../canonical-model/src/ready-before.js';
 import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
 import { companyBudgetProblem } from '../../canonical-model/src/company-budget.js';
+import { noBillYetProblem } from '../../canonical-model/src/no-bill-yet.js';
 import {
   unplacedThings,
   withoutUnplacedPages,
@@ -892,6 +898,24 @@ function compileApplicationInternal(
       ],
       maximumDiagnostics,
     );
+  // EXPLAIN-1: a rule over the company's own records, or its "it is right", that
+  // lost what it goes by; one over an engine is idle by itself instead.
+  const oddProblem = oddRulesStop(packageRevision);
+  if (oddProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.oddRules',
+            oddProblem.id,
+          ),
+          rule: oddProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
   // IMPORT-FILE-1: the same check Customize apply calls.
   const fileProblem = fileImportStops(packageRevision);
   if (fileProblem)
@@ -1013,6 +1037,23 @@ function compileApplicationInternal(
             booksProblem.entityId,
           ),
           rule: booksProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // ACCRUE-1: the same check Customize apply calls.
+  const noBillYetWrong = noBillYetProblem(packageRevision);
+  if (noBillYetWrong)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.noBillYetRules',
+            noBillYetWrong.subject,
+          ),
+          rule: noBillYetWrong.message,
         },
       ],
       maximumDiagnostics,
@@ -2856,6 +2897,10 @@ function decorateV3ProjectionPlans(
           // BANK-MATCH-1: read by the database at each match.
           ...(declaresAmountMatching(packageRevision) && {
             amountMatching: amountMatchingIn(packageRevision),
+          }),
+          // BANK-RULES-1: read where a person or a run books a row.
+          ...(declaresRowRules(packageRevision) && {
+            rowRules: rowRulesIn(packageRevision),
           }),
           ...(postingRules && { postingRules }),
           ...(roleReads && { roleReads }),

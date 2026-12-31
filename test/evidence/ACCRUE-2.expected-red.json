@@ -1,0 +1,226 @@
+{
+  "version": 1,
+  "packet": "ACCRUE-2",
+  "entries": [
+    {
+      "name": "ac2-work-again",
+      "claim": "Finished work that was entered again is one cost: what its old bill left in the books is taken off. Without it the month carries 2,280.00.",
+      "file": "packages/canonical-model/src/no-bill-yet-work.ts",
+      "original": "  return owed > one.left ? owed - one.left : 0n;",
+      "replacement": "  return owed;",
+      "test": {
+        "files": ["test/postgres/no-bill-yet-done.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet-done.test.ts",
+          "name": "the record of the work is archived and made anew, its bill of 1,140.00 names the old one: last month holds 1,140.00 and not 2,280.00",
+          "expected": "228000"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-done.test.ts",
+          "name": "the first bill never named the work, was taken back and entered again with it: last month holds 1,140.00 and not 2,280.00",
+          "expected": "228000"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-done.test.ts",
+          "name": "two real jobs of one day and one name, the billed one is called off: the other one is shown with the reason, and is owed once a person says that it is something else",
+          "expected": "what was taken off whole leaves no trace"
+        }
+      ]
+    },
+    {
+      "name": "ac2-never-guess",
+      "claim": "What only may be the same work is never taken off and never drafted beside: a person looks first.",
+      "file": "packages/canonical-model/src/no-bill-yet-work.ts",
+      "original": "  if (more.length || !one.sure || one.left === null) return null;",
+      "replacement": "  if (one.left === null) return null;",
+      "test": {
+        "files": ["test/postgres/no-bill-yet-done.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet-done.test.ts",
+          "name": "the first bill never named the work, was taken back and entered again with it: last month holds 1,140.00 and not 2,280.00",
+          "expected": "Look first -"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-done.test.ts",
+          "name": "an old record of another day, two that could be meant, or a bill of another amount: looked at first, each is named, and a person says that it is something else",
+          "expected": "Look first -"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-done.test.ts",
+          "name": "one small bill that names no work and was taken back: entries that are posted stand, and one answer about it counts for all work of the supplier",
+          "expected": "Look first -"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-done.test.ts",
+          "name": "the entry is posted and the old bill was for the same work: said so, the opposite is offered",
+          "expected": "no row asks"
+        }
+      ]
+    },
+    {
+      "name": "ac2-pay-again",
+      "claim": "A pay record that was archived later was in the books at the month-end, or it said a wrong day: nobody knows which, so its hours are not offered and a person is asked. Without it they are offered a second time.",
+      "file": "packages/postgres-provider/src/no-bill-yet-read.ts",
+      "original": "          if (oldAt(lastDay).length) return null;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/no-bill-yet-hours.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet-hours.test.ts",
+          "name": "the pay record is archived and entered again on a later day: last month is neither offered 1,200.00 a second time nor taken away, a person says which it is",
+          "expected": "Not here 1200.00"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-hours.test.ts",
+          "name": "our own entry of 1,200.00 is posted and right, then the wrong day of the pay is set right: the entry stands and the row asks",
+          "expected": "Posted for now 1200.00"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-hours.test.ts",
+          "name": "that it was not in the books at one month-end says nothing of a later one",
+          "expected": "Not here 1200.00"
+        }
+      ]
+    },
+    {
+      "name": "ac2-asked-is-shown",
+      "claim": "An entry that is posted, and of which something is asked, stands under To look at until a person has answered. Without a state of its own it is among those that ask nothing, and nobody is led to it.",
+      "file": "packages/canonical-model/src/no-bill-yet-work.ts",
+      "original": "              ? 'asks'\n",
+      "replacement": "              ? 'stands'\n",
+      "test": {
+        "files": ["test/postgres/no-bill-yet-hours.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet-hours.test.ts",
+          "name": "our own entry of 1,200.00 is posted and right, then the wrong day of the pay is set right: the entry stands and the row asks",
+          "expected": "Posted for now 1200.00"
+        }
+      ]
+    },
+    {
+      "name": "ac2-entry-stands",
+      "claim": "While our own entry for a bill that was taken back stands, the new bill is not offered beside it. Without it the month carries 1,270.00.",
+      "file": "packages/canonical-model/src/no-bill-yet-work.ts",
+      "original": "  if (entered.length && earned > 0n) return { papers, entered, owed: null };",
+      "replacement": "  if (entered.length && earned < 0n) return { papers, entered, owed: null };",
+      "test": {
+        "files": ["test/postgres/no-bill-yet-taken-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet-taken-back.test.ts",
+          "name": "our own entry for the old bill still stands: the new one is looked at first and names it, until the opposite is posted",
+          "expected": "the new bill is offered beside our entry for the old one"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-taken-back.test.ts",
+          "name": "a bill on two cost accounts that was booked and taken back on one day: our entry for each account is found, and nothing is offered beside them",
+          "expected": "the new bill is offered beside our entry on one of the accounts"
+        }
+      ]
+    },
+    {
+      "name": "ac2-two-accounts",
+      "claim": "Of a bill on two cost accounts that was booked and taken back on one day our entry for each account is found, so the new bill is offered beside neither.",
+      "file": "packages/postgres-provider/src/no-bill-yet-read.ts",
+      "original": "        ...new Map(nowhere.map((one) => [at(one), one])).values(),",
+      "replacement": "        ...new Map(nowhere.map((one) => [one.record, one])).values(),",
+      "test": {
+        "files": ["test/postgres/no-bill-yet-taken-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet-taken-back.test.ts",
+          "name": "a bill on two cost accounts that was booked and taken back on one day: our entry for each account is found, and nothing is offered beside them",
+          "expected": "the new bill is offered beside our entry on one of the accounts"
+        }
+      ]
+    },
+    {
+      "name": "ac2-says-so",
+      "claim": "Work that was taken off whole is still shown, with its reason and an answer: a cost that is owed is never hidden without a word.",
+      "file": "packages/canonical-model/src/no-bill-yet-work.ts",
+      "original": "        add('dismissed', owed, { takenOff: true });\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/no-bill-yet-done.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet-done.test.ts",
+          "name": "the record of the work is archived and made anew, its bill of 1,140.00 names the old one: last month holds 1,140.00 and not 2,280.00",
+          "expected": "Not expected 0.00"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-done.test.ts",
+          "name": "the first bill never named the work, was taken back and entered again with it: last month holds 1,140.00 and not 2,280.00",
+          "expected": "Not expected 0.00"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-done.test.ts",
+          "name": "two real jobs of one day and one name, the billed one is called off: the other one is shown with the reason, and is owed once a person says that it is something else",
+          "expected": "what was taken off whole leaves no trace"
+        }
+      ]
+    },
+    {
+      "name": "ac2-no-days",
+      "claim": "An old bill that said no days is named on the row of the new one, with its day and its amount.",
+      "file": "packages/postgres-provider/src/no-bill-yet-read.ts",
+      "original": "          if (line.stood?.at(-1)?.amount === 0n) silent.push(came);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/no-bill-yet-taken-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet-taken-back.test.ts",
+          "name": "an old bill that said no days is named on the new row, with its day and its amount",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "ac2-takes-back-more",
+      "claim": "Before the press a person reads that what was said at an earlier month-end is taken back as well.",
+      "file": "packages/postgres-provider/src/no-bill-yet-action.ts",
+      "original": "earlier !== null && earlier !== about",
+      "replacement": "earlier !== null && earlier === ''",
+      "test": {
+        "files": ["test/postgres/no-bill-yet-corrected.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet-corrected.test.ts",
+          "name": "expected again, said on a later row: the review says that what was said earlier is taken back as well",
+          "expected": "the press takes back more than it says"
+        }
+      ]
+    },
+    {
+      "name": "ac2-whose-bill",
+      "claim": "Whose a bill is, is told only to a person who may read that link: the rule asks for it before anything is read.",
+      "file": "packages/canonical-model/src/no-bill-yet-source.ts",
+      "original": "            relationId: done.bill.party.relationId,",
+      "replacement": "            relationId: done.bill.relationId,",
+      "test": {
+        "files": ["test/unit/declare-no-bill-yet-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-no-bill-yet-customize.test.ts",
+          "name": "work that is a line of an order rests on the link to the order and on that of the order to its supplier",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    }
+  ]
+}

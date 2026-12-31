@@ -5110,5 +5110,68 @@
       "types": {},
       "versions": []
     }
+  },
+  "declareRowRule": {
+    "change": {
+      "kind": "declareRowRule",
+      "label": "Rent",
+      "source": "northstar.bank:source.lines",
+      "make": "northstar.app:entity.bookkeeping_draft",
+      "direction": "out",
+      "words": "RENT",
+      "exactly": "850.00",
+      "currency": "CAD",
+      "once": "month",
+      "parts": "6050"
+    },
+    "writes": {
+      "ids": [
+        "northstar.app:rowrule.custom_rent",
+        "northstar.bank:column.line_account_number",
+        "northstar.bank:column.line_currency",
+        "northstar.bank:column.line_words",
+        "northstar.bank:source.lines"
+      ],
+      "types": {},
+      "versions": []
+    }
+  },
+  "declareOddRule": {
+    "change": {
+      "kind": "declareOddRule",
+      "source": "northstar.app:source.records_of_custom_cask_list",
+      "label": "Filled twice",
+      "day": "northstar.app:field.custom_cask_filled_on",
+      "figure": "northstar.app:field.custom_cask_litres",
+      "right": "northstar.app:field.custom_checked_entry_mark",
+      "why": "northstar.app:field.custom_checked_entry_reason",
+      "how": "twice",
+      "by": [
+        "northstar.app:linked.relation.custom_cask_grower.to.field.custom_grower_name",
+        "northstar.app:field.custom_cask_cellar"
+      ],
+      "days": "1"
+    },
+    "writes": {
+      "ids": [
+        "northstar.app:odd.filled_twice",
+        "northstar.app:source.records_of_custom_cask_list"
+      ],
+      "types": {},
+      "versions": []
+    }
+  },
+  "declareNoBillYet": {
+    "change": {
+      "kind": "declareNoBillYet",
+      "label": "Monthly journals",
+      "entity": "northstar.app:entity.bookkeeping_draft",
+      "day": "northstar.app:field.bookkeeping_draft_date"
+    },
+    "writes": {
+      "ids": ["northstar.app:no_bill_yet.monthly_journals"],
+      "types": {},
+      "versions": []
+    }
   }
 }

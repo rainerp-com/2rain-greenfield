@@ -565,3 +565,13 @@ that a rate and its gain or loss come together (CURRENCY-1; IAS 21).
   what of it is turned back the next day. It is proven from the row the press stored, and books only what is missing.
 - **§8.** Close asks for it, by a guard of its own. **§9.** Reports add up at home, or in the one currency they are asked
   for; income when paid, the bank and the tax report keep currencies apart.
+
+### 2026-12-30 amendment to §3 · An account may have statement lines (CARD-1)
+
+- **An account may have statement lines.** A cash account has them. Of any other account of what the company has or owes
+  it is said, by who may match with the bank; it is no kind of its own, and never an account that customers, suppliers
+  or own companies stand on.
+- An account that owes counts the other way round on its paper, not in the books.
+- Moving money between two such accounts writes no income and no cost.
+- Counted by when paid, a purchase on such an account counts on its own day; only on an account for costs still owed
+  does it count on the day that account is paid. Either way it counts once.

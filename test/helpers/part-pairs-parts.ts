@@ -2727,6 +2727,23 @@ part(
   },
 );
 part(
+  'books.rowRule',
+  'A line of the bank with RENT becomes an entry on 6100',
+  'declareRowRule',
+  {
+    kind: 'declareRowRule',
+    label: 'Rent',
+    source: 'northstar.bank:source.lines',
+    make: 'northstar.app:entity.bookkeeping_draft',
+    direction: 'out',
+    words: 'RENT',
+    exactly: '850.00',
+    currency: 'CAD',
+    once: 'month',
+    parts: '6100',
+  },
+);
+part(
   'view.fileImport',
   'The list of places takes a file',
   'declareFileImport',
@@ -2734,6 +2751,21 @@ part(
     kind: 'declareFileImport',
     entity: 'northstar.app:entity.location',
     take: true,
+  },
+);
+part(
+  'list.oddRule',
+  'An entry booked twice is worth a look',
+  'declareOddRule',
+  {
+    kind: 'declareOddRule',
+    source: 'northstar.ledger:source.posted_lines',
+    label: 'Booked twice',
+    how: 'twice',
+    day: 'northstar.ledger:column.day',
+    figure: 'northstar.ledger:column.net',
+    by: ['northstar.ledger:column.account_number'],
+    days: '0',
   },
 );
 part('record.codes', 'A place has codes to scan', 'declareRecordCodes', {
@@ -2823,6 +2855,17 @@ part('view.books', 'A journal can repeat each month', 'declareMonthlyBooks', {
   entity: `${NS}:entity.bookkeeping_draft`,
   show: true,
 });
+part(
+  'view.no_bill_yet',
+  'What comes every month is missed',
+  'declareNoBillYet',
+  {
+    kind: 'declareNoBillYet',
+    label: 'Monthly journals',
+    entity: `${NS}:entity.bookkeeping_draft`,
+    day: `${NS}:field.bookkeeping_draft_date`,
+  },
+);
 part('view.arrange', 'The order list is arranged', 'arrangeLayout', {
   kind: 'arrangeLayout',
   surface: listOf(ORDER),

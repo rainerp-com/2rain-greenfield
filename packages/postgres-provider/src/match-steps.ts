@@ -5,10 +5,10 @@
  * open, adds up what was ticked, says what becomes of the rest, and gives the ledger the
  * person's yes. It knows no bank, no card and no page.
  */
-import { tickedIn } from '../../canonical-model/src/ask-list.js';
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 
+import { tickedIn } from '../../canonical-model/src/ask-list.js';
 import { worthWords } from '../../canonical-model/src/currency-words.js';
 import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
 import { BANK_FITS } from '../../canonical-model/src/standing-open-sources.js';
@@ -69,6 +69,11 @@ import {
 import { intercompanyRefusal } from './intercompany-review.js';
 import { ownMoneyMatch, type MirrorTold } from './match-own-money.js';
 import type { PlannedFacts } from '../../operations-agent/src/run-rights.js';
+import {
+  readByAPerson,
+  type Warned,
+} from '../../runtime/src/review-warnings.js';
+import { issueConditionsIn } from './field-changed.js';
 import {
   commitConfirmedSteps,
   rehearseConfirmedSteps,
@@ -244,6 +249,15 @@ function sentenceOf(code: string, detail = ''): StepRefused {
         'refused',
         'Your company asks a person for this one. Nothing was matched.',
       );
+    case 'bank.countsTwice': {
+      const [entry = '', paper = ''] = detail.split(' ');
+      return refused(
+        'refused',
+        paper === 'will'
+          ? `Entry ${entry} would count beside the paper of this line, and records of that type go into the books too: one purchase would be there twice. Match the line with the entry of its paper once it is booked, or take the paper off the line. Nothing was matched.`
+          : `Entry ${entry} would count beside the paper of this line, which is in the books too, as entry ${paper}: one purchase would be there twice. Match the line with entry ${paper}, or with what paid it, and take the other one back. Nothing was matched.`,
+      );
+    }
     case 'bank.notYourMatch':
       return refused(
         'refused',
@@ -305,6 +319,13 @@ const booksWords = (error: unknown) =>
   booksRefused(error) ??
   'Something else happened with the payment since. Look at it first. Nothing was changed.';
 
+/** AI-WARNS-1: the company wrote a warning, and nobody reads it here. */
+class WaitsForAPerson extends Error {
+  override readonly name = 'WaitsForAPerson';
+  constructor(words: readonly string[]) {
+    super(['A person has to read a warning first.', ...words].join(' '));
+  }
+}
 /** So many parts of an answer are kept beside a match: as many papers as one payment is used
  * on. The books take no longer proof than they can keep (0428). */
 const PARTS_KEPT = 100;
@@ -452,6 +473,28 @@ export function bankMatching(options: {
           view.pointer.fence,
           JSON.stringify(args),
         ],
+      )
+    ).rows[0]!.told;
+  /** The entries of the papers of a line; null for who is told no line. */
+  const paperEntries = async (
+    view: RequestRuntimeView,
+    company: string,
+    lineId: string,
+  ): Promise<{ readonly entries?: readonly string[] } | null> =>
+    (
+      await withTrustedRequestTransaction(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        (client) =>
+          client.query<{
+            told: { readonly entries?: readonly string[] } | null;
+          }>('SELECT platform.bank_paper_lookup($1,$2,$3,$4) AS told', [
+            company,
+            view.release.releaseId,
+            view.pointer.fence,
+            JSON.stringify({ lineId }),
+          ]),
+        'read committed',
       )
     ).rows[0]!.told;
   const told = <T>(
@@ -745,20 +788,32 @@ export function bankMatching(options: {
     shapes: readonly PayingShape[],
     proof: Readonly<Record<string, unknown>>,
     requestKey: string,
-    again?: (client: PoolClient) => Promise<void>,
-    /** CURRENCY-1: what it says of another currency: the payments at home, what each use gains
-     * or loses, the difference at home. `looks`: done and undone, to be read. `agreed`: what was
-     * read and said yes to; the press works it out once more and books nothing else. */
-    says?:
-      { readonly looks: string[] } | { readonly agreed: readonly string[] },
-  ): Promise<void> => {
+    {
+      again,
+      read,
+      rehearsed = false,
+      says,
+    }: {
+      readonly again?: (client: PoolClient) => Promise<void>;
+      /** The warnings the person read; others end it. */
+      readonly read?: readonly string[] | null;
+      readonly rehearsed?: boolean;
+      /** CURRENCY-1: what it says of another currency: the payments at home, what each use gains
+       * or loses, the difference at home. `looks`: done and undone, to be read. `agreed`: what was
+       * read and said yes to; the press works it out once more and books nothing else. */
+      readonly says?:
+        { readonly looks: string[] } | { readonly agreed: readonly string[] };
+    } = {},
+  ): Promise<readonly string[] | null> => {
     // What the AI does in a run is told apart from a person's press, in every entry of it.
     const channel: Channel = again ? 'AGENT' : 'UI';
     const context = trustedContextForRequestRuntimeView(view);
     const looks = says && 'looks' in says ? says.looks : null;
     const said = looks ?? [];
-    const press = looks ? rehearseConfirmedSteps : commitConfirmedSteps;
+    const press =
+      rehearsed || looks ? rehearseConfirmedSteps : commitConfirmedSteps;
     return press(pool, context, requestKey, async () => {
+      const issued: Warned[] = [];
       const target = await storageOf(pool, view);
       const revision = await revisionOf(view, operation, company);
       if (revision === undefined) throw new TickFiguresChanged();
@@ -810,7 +865,9 @@ export function bankMatching(options: {
           company,
           requestKey,
           channel,
-          said: says && said,
+          // Nobody reads it in a run, so there it is asked too.
+          said: says || again ? said : undefined,
+          looked: issued,
         },
         payments.map(({ part, shape, party, amount, own }) => ({
           part,
@@ -841,6 +898,12 @@ export function bankMatching(options: {
           );
         },
       );
+      // AI-WARNS-1: nobody reads it here, so it is left to a person; and what a
+      // person did not read ends their press.
+      const words = readByAPerson(...issued);
+      if (again && words) throw new WaitsForAPerson(words);
+      if (read !== undefined && JSON.stringify(words) !== JSON.stringify(read))
+        throw new TickFiguresChanged();
       const sign = line.left.startsWith('-') ? -1n : 1n;
       await step('match', (child) =>
         matched(
@@ -869,7 +932,7 @@ export function bankMatching(options: {
           channel,
         ),
       );
-      if (says && chosen.apart !== 0n)
+      if ((says || again) && chosen.apart !== 0n)
         said.push(
           ...(await withRecordWrite(pool, context, (client) =>
             differenceAtHome(client, operation, company, line, chosen.apart),
@@ -877,6 +940,9 @@ export function bankMatching(options: {
         );
       // Behind the locks: from the entries on nobody types a rate for this company.
       if (says && 'agreed' in says) requireWorthRead(says.agreed, said);
+      // A rate that nobody read books nothing: such a line is left to a person.
+      if (again && said.length) throw new WaitsForAPerson(said);
+      return words;
     });
   };
   /** CURRENCY-1: what a small difference is worth at home; nothing in the money of the books. */
@@ -1087,12 +1153,19 @@ export function bankMatching(options: {
       );
     const isOut = line.left.startsWith('-');
     const { entryWords, sideWords, paperWords } = wordsOf(line, whose);
+    // CARD-1: the entry of a paper of this line is its booking, so it goes
+    // before whatever else is likely.
+    const booked = (await paperEntries(view, company, rowId))?.entries ?? [];
+    const own = line.entries.filter(({ entryId }) => booked.includes(entryId));
+    const ownAlike = own.filter(({ left }) => left === line.left);
     const asking: StepAsking = {
       kind: 'ask',
       parts: [facts],
       // The likeliest is ticked beforehand, where it is one alone; a person says yes.
       starts: {
-        ...(likely && { entries: best.parts.map(({ id }) => id).join(',') }),
+        ...(own.length
+          ? ownAlike.length === 1 && { entries: entryKey(ownAlike[0]!) }
+          : likely && { entries: best.parts.map(({ id }) => id).join(',') }),
         ...(payout && { entries: entryKey(payout) }),
       },
       choices: {
@@ -1115,12 +1188,19 @@ export function bankMatching(options: {
         ],
       },
       hints: [
+        ...(own.length
+          ? [
+              `The paper of this line is in the books as entry ${own.map(({ number }) => String(number)).join(' and ')}. That is what the line is matched with.`,
+            ]
+          : []),
         ...(payout
           ? [
               `Entry ${String(payout.number)} is payout ${kept.get(payout.entryId)!.reference} of a payment service: ${money(payout.left)}, ${keptWords(kept.get(payout.entryId)!.kept)}.`,
             ]
           : waits
-            ? [waitsWords(waits, (cents) => money(BigInt(cents)))]
+            ? ownAlike.length === 1
+              ? []
+              : [waitsWords(waits, (cents) => money(BigInt(cents)))]
             : ['It fits exactly.']),
         ...(read.kept
           ? [
@@ -1232,16 +1312,28 @@ export function bankMatching(options: {
         if (why) return why;
         throw error;
       }
+    let words: readonly string[] | null = null;
     if (payments.length) {
       const accounts = await withTrustedRequestRead(
         pool,
         trustedContextForRequestRuntimeView(view),
         (client) => cashChoices(client, view, payments[0]!.shape, company),
       );
-      // In the money of the books there is nothing to say.
-      if (accounts.some((one) => one.abroad && one.currency === line.currency))
+      // In the money of the books there is nothing to say of it.
+      const elsewhere = accounts.some(
+        (one) => one.abroad && one.currency === line.currency,
+      );
+      // AI-WARNS-1: what stands on the Issue of such a payment is asked of the
+      // payment itself, so the press is done and taken back. Only where the
+      // company put something there.
+      if (
+        elsewhere ||
+        payments.some(({ shape }) =>
+          issueConditionsIn(view, shape.pays.entityId),
+        )
+      )
         try {
-          await book(
+          words = await book(
             view,
             operation,
             company,
@@ -1251,8 +1343,7 @@ export function bankMatching(options: {
             shapes,
             proof,
             randomUUID(),
-            undefined,
-            { looks: abroad },
+            { rehearsed: true, ...(elsewhere && { says: { looks: abroad } }) },
           );
         } catch (error) {
           const why = paymentRefused(error);
@@ -1299,6 +1390,7 @@ export function bankMatching(options: {
         {
           kind: 'follows',
           sentences: [
+            ...(words ?? []),
             ...payments.map(
               ({ party, amount, own }) =>
                 `A payment of ${coded(amount)} ${isOut ? 'to' : 'from'} ${party.party} is booked on ${line.account}, dated ${line.day}, and used on ${own.map(({ paper }) => paper.number || paperWords(paper)).join(', ')}.`,
@@ -1327,6 +1419,7 @@ export function bankMatching(options: {
         },
       ],
       agreed: {
+        ...(words && { warnings: words }),
         company,
         expectedRevision,
         line: {
@@ -1362,8 +1455,10 @@ export function bankMatching(options: {
               shapes,
               proof,
               requestKey,
-              undefined,
-              abroad.length ? { agreed: abroad } : undefined,
+              {
+                read: words,
+                ...(abroad.length && { says: { agreed: abroad } }),
+              },
             );
           else
             await matched(
@@ -1591,7 +1686,7 @@ export function bankMatching(options: {
           read.shapes,
           proof,
           requestKey,
-          same,
+          { again: same },
         );
       else
         await ownMoney.book(
@@ -1606,6 +1701,7 @@ export function bankMatching(options: {
           same,
         );
     } catch (error) {
+      if (error instanceof WaitsForAPerson) return error.message;
       const why = paymentRefused(error);
       if (why)
         return why.sentence ?? 'Something changed since it was looked at.';

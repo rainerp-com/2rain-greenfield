@@ -27,6 +27,8 @@ import {
   MOST_BARS,
   type ReportChart,
 } from '../../../packages/runtime/src/report-chart.js';
+import type { SourceExplained } from '../../../packages/canonical-model/src/source-explain.js';
+import { changedMark } from './source-explain.js';
 import { figureText } from './figure-text.js';
 import { escapeHtml as h } from './html.js';
 
@@ -134,6 +136,7 @@ export function besideHtml(
   kept: URLSearchParams,
   hrefOf: RecordHref,
   chartHtml: ChartHtml,
+  explained?: SourceExplained,
 ): string {
   const { choices, source } = engine;
   const { rows, beside, total } = choices;
@@ -165,7 +168,7 @@ export function besideHtml(
     return cellHtml(label, keys ? opened : `<strong>${opened}</strong>`);
   };
   const body = part.rows.map(
-    (row) =>
+    (row, at) =>
       `<tr data-report-line="group">${row.keys
         .map((key, i) => {
           const record = row.opens?.[i];
@@ -173,7 +176,7 @@ export function besideHtml(
           const said = h(key ?? 'Not given');
           return cellHtml(
             names[i]!,
-            href ? `<a href="${h(href)}">${said}</a>` : said,
+            `${href ? `<a href="${h(href)}">${said}</a>` : said}${i ? '' : changedMark(explained, 0, at)}`,
           );
         })
         .join(

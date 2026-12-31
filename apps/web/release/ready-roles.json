@@ -11,6 +11,7 @@
       "northstar.stockworth",
       "northstar.unposted"
     ],
+    "butNot": ["northstar.bank:source.papers"],
     "choices": [
       "customers",
       "items",
@@ -33,6 +34,7 @@
       "northstar.stockworth",
       "northstar.unposted"
     ],
+    "butNot": ["northstar.bank:source.papers"],
     "writesFor": ["northstar.ledger:capability.general_ledger"],
     "choices": [
       "closeMonth",

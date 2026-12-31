@@ -26,7 +26,7 @@ import {
   moreThanAName,
   startingLinksInOrder,
 } from './link-start.js';
-import { givesTimeBack } from './document-generation-schema.js';
+import { createdLists, givesTimeBack } from './document-generation-schema.js';
 import {
   displayArithmeticType,
   type DisplayArithmetic,
@@ -3443,7 +3443,9 @@ export function bindLineTotals(
             generation.target.kind !== 'takeBack' &&
             generation.target.kind !== 'moveLines' &&
             !givesTimeBack(generation.target) &&
-            generation.target.lines?.toRelationId === total.relationId),
+            createdLists(generation.target).some(
+              ({ toRelationId }) => toRelationId === total.relationId,
+            )),
       ) ||
       v6.surfaces.some(
         (surface) =>

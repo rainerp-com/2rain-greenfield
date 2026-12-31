@@ -1,6 +1,6 @@
 /**
  * The reading half of `mail-source.ts` (MAIL-1). The rows of the outbox come
- * from the one function that says how each email stands (0450), joined to the
+ * from the one function that says how each email stands (0459), joined to the
  * record this person may open. A test, and an email of no listed record, is
  * told to the owner of the company alone.
  */

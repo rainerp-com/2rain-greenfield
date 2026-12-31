@@ -19,7 +19,8 @@ type Way =
   /** Reads single entries, which are in one currency each, or no amount at all. */
   | 'oneEntry'
   /** Meets entries in the currency of the books only: the writer refuses the kinds of
-   * account it reads in any other (`currency_line_allowed`, `currency_may_enter`). */
+   * account it reads in any other (`currency_line_allowed`, `currency_may_enter`), or, of
+   * `ledger_together_goods`, `ledger_companies_together` refused books with another one before. */
   | 'homeOnly';
 
 const READERS: Readonly<Record<Way, string>> = {
@@ -41,6 +42,7 @@ const READERS: Readonly<Record<Way, string>> = {
     ledger_read_lines ledger_stock_setup_read ledger_holds ledger_stood ledger_opening_left
     ledger_set_books_start stock_finish_lines line_cost_read tax_report_page
     pay_payout_lines pay_source_payouts
+    bank_counts_twice bank_paper_part bank_row_hold bank_rows_open no_bill_yet_read
     tax_return_currencies tax_return_plan tax_return_review tax_rows_of`,
   oneEntry: `
     bank_difference_planned bank_entry_left bank_match_parts bank_match_undo bank_match_whole bank_shown
@@ -54,10 +56,12 @@ const READERS: Readonly<Record<Way, string>> = {
     open_item_marked_facts open_item_post open_item_post_base_plan open_item_post_credit_plan
     open_item_target_hold open_item_verify_target posting_rule_entry_text posting_rule_step
     shared_of_one_company ledger_account_used ledger_bought_things ledger_history_paired
-    ledger_opening_back_plan pay_booked_right tax_entries_before`,
+    ledger_opening_back_plan pay_booked_right tax_entries_before
+    bank_entry_counts bank_source_papers no_bill_yet_entry`,
   homeOnly: `
     bill_claim_complete bill_clearing_line_links_v1 bill_price_book bill_void_complete bill_void_exact fixed_asset_register
     fixed_asset_review match_posted_source own_equipment_book own_equipment_booked
+    ledger_together_goods
     stock_book_difference stock_book_document_v7 stock_books_reconcile
     stock_books_reconcile_additions stock_books_reconcile_movements stock_books_return_part
     stock_books_write stock_company_move_plan stock_cost_sources stock_cost_taken_keep

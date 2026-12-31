@@ -5,7 +5,7 @@
     {
       "name": "own-bill-once",
       "claim": "Money: an invoice whose bill stands makes no second one. The mutant forgets the first.",
-      "file": "db/migrations/0440_home_readers.sql",
+      "file": "db/migrations/0449_home_readers.sql",
       "original": "    'standing', made.bill_record_id IS NOT NULL\n",
       "replacement": "    'standing', false AND made.bill_record_id IS NOT NULL\n",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "own-bill-taxed",
       "claim": "Money: a registration for sales tax in either company, or an assessment, stops the bill.",
-      "file": "db/migrations/0440_home_readers.sql",
+      "file": "db/migrations/0449_home_readers.sql",
       "original": "coalesce(north_star_internal.companies_taxed(company, buyer, entity, record),",
       "replacement": "coalesce(NULL::text,",
       "test": {
@@ -76,7 +76,7 @@
     {
       "name": "own-bill-currency",
       "claim": "Money: an invoice in another currency than the books of the two companies makes no bill.",
-      "file": "db/migrations/0440_home_readers.sql",
+      "file": "db/migrations/0449_home_readers.sql",
       "original": "    'otherCurrency', EXISTS (",
       "replacement": "    'otherCurrency', false AND EXISTS (",
       "test": {
@@ -200,7 +200,7 @@
     {
       "name": "own-bill-create-right",
       "claim": "Permission: who may not create such a bill in the buying company is offered nothing.",
-      "file": "db/migrations/0440_home_readers.sql",
+      "file": "db/migrations/0449_home_readers.sql",
       "original": "intercompany_may(released, buyer, bill, true)",
       "replacement": "intercompany_may(released, buyer, bill, false)",
       "test": {

@@ -291,6 +291,10 @@ export function sidesProblem(
   for (const one of [ours, theirs])
     if (isPartial(one))
       return `“${one.label}” shows each person only their own part, so nothing can be set against it.`;
+  // TOGETHER-1: two sides are read in one company, with the rights there.
+  for (const one of [ours, theirs])
+    if (one.companies === 'several')
+      return `“${one.label}” is of several companies together, and two lists stand beside each other in one company. Make a report of it alone.`;
   const of = (source: EngineSourceDeclaration, id: string) =>
     reportColumns(source).find((c) => c.columnId === id)!;
   for (const [i, { columnId }] of rows.columns.entries()) {

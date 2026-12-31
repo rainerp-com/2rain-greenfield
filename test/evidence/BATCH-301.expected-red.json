@@ -5,7 +5,7 @@
     {
       "name": "b301-list-of-keys-without-the-bank",
       "claim": "The list of logins that open keys holds the services that bring rows and the mailboxes. The mutant leaves the first out, so the program of the bank opens no key of its own and anybody who may connect signs for it.",
-      "file": "db/migrations/0452_mail_received.sql",
+      "file": "db/migrations/0461_mail_received.sql",
       "original": "::name FROM platform.outside_services s",
       "replacement": "::name FROM platform.outside_services s WHERE false",
       "test": {
@@ -37,7 +37,7 @@
     {
       "name": "b301-passkey-of-whoever-filled-it-in",
       "claim": "Beside the mailboxes too, a connection that brings rows is signed by whoever filled it in and by nobody for them. The mutant lets another owner sign it.",
-      "file": "db/migrations/0452_mail_received.sql",
+      "file": "db/migrations/0461_mail_received.sql",
       "original": "    IF f.made_by IS DISTINCT FROM p THEN RETURN NULL; END IF;\n",
       "replacement": "",
       "test": {
@@ -93,7 +93,7 @@
     {
       "name": "b301-a-run-without-a-reader-goes-on",
       "claim": "A run that stopped because papers are not read here yet may be let go on by a person, as its words say. The mutant offers the press and the database refuses it.",
-      "file": "db/migrations/0454_file_readings.sql",
+      "file": "db/migrations/0463_file_readings.sql",
       "original": "'approval-no-longer-stands','no-reader-of-papers'))",
       "replacement": "'approval-no-longer-stands'))",
       "test": {

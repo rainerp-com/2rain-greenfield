@@ -11,6 +11,11 @@ const LISTS = [
   'northstar.stockworth',
   'northstar.unposted',
 ] as const;
+/**
+ * BATCH-301: a row of this one leads to a record of any type there is, and names
+ * whose card it is. A role that got what it rests on would read the whole company.
+ */
+const NOT_THESE = ['northstar.bank:source.papers'] as const;
 export const READY_ROLES = [
   {
     id: 'looks-at-the-books',
@@ -18,6 +23,7 @@ export const READY_ROLES = [
     about:
       'Reads every entry, paper, list and statement of the books, for the companies you give it in, and changes nothing.',
     readsListsOf: LISTS,
+    butNot: NOT_THESE,
     choices: [
       'customers',
       'items',
@@ -34,6 +40,7 @@ export const READY_ROLES = [
     about:
       'Reads the same, makes and posts entries by hand, and closes a month, for the companies you give it in. Touches no sales, no stock and no people.',
     readsListsOf: LISTS,
+    butNot: NOT_THESE,
     writesFor: ['northstar.ledger:capability.general_ledger'],
     choices: [
       'closeMonth',

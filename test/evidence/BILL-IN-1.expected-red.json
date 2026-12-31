@@ -129,7 +129,7 @@
     {
       "name": "paper-asked-once",
       "claim": "The same bytes are asked once in a company.",
-      "file": "db/migrations/0454_file_readings.sql",
+      "file": "db/migrations/0463_file_readings.sql",
       "original": "= (t, e, own.company_id, typ, hash, own.question)",
       "replacement": "= (t, e, own.company_id, typ, hash, own.question || 'x')",
       "test": {
@@ -202,7 +202,7 @@
     {
       "name": "paper-share-of-the-limit",
       "claim": "Papers cannot use up more than their share of the monthly limit.",
-      "file": "db/migrations/0454_file_readings.sql",
+      "file": "db/migrations/0463_file_readings.sql",
       "original": " OR papers + most > allowed * (c#>>'{fill,sharePercent}')::integer / 100",
       "replacement": "",
       "test": {
@@ -219,7 +219,7 @@
     {
       "name": "paper-words-to-its-readers",
       "claim": "What a paper says is told only to who reads the mailbox it came to.",
-      "file": "db/migrations/0454_file_readings.sql",
+      "file": "db/migrations/0463_file_readings.sql",
       "original": "FILTER (WHERE b.mine OR x.fixed)",
       "replacement": "FILTER (WHERE true)",
       "test": {
@@ -292,7 +292,7 @@
     {
       "name": "file-starts-once",
       "claim": "One file starts a workflow once, whatever the worker does.",
-      "file": "db/migrations/0455_file_starts.sql",
+      "file": "db/migrations/0464_file_starts.sql",
       "original": "CREATE UNIQUE INDEX workflow_instances_file_once",
       "replacement": "CREATE INDEX workflow_instances_file_once",
       "test": {
@@ -309,7 +309,7 @@
     {
       "name": "file-by-a-person",
       "claim": "Only a file that a person of the staff handed in starts a workflow: not the robot’s own file on its draft, not one from a customer’s page.",
-      "file": "db/migrations/0455_file_starts.sql",
+      "file": "db/migrations/0464_file_starts.sql",
       "original": "  IF NOT north_star_internal.file_by_person(NEW) THEN RETURN NULL; END IF;\n",
       "replacement": "",
       "test": {
@@ -331,7 +331,7 @@
     {
       "name": "file-taken-off",
       "claim": "A file that was taken off starts nothing and is not read.",
-      "file": "db/migrations/0455_file_starts.sql",
+      "file": "db/migrations/0464_file_starts.sql",
       "original": " OR platform.document_link_off(t,e,v.link_id)\n",
       "replacement": "\n",
       "test": {
@@ -348,7 +348,7 @@
     {
       "name": "file-right-asked-anew",
       "claim": "Whose start it is may open the file at every step, or the run stands still.",
-      "file": "db/migrations/0455_file_starts.sql",
+      "file": "db/migrations/0464_file_starts.sql",
       "original": "THEN RETURN 'clock-person-no-right'; END IF;",
       "replacement": "THEN RETURN NULL; END IF;",
       "test": {
@@ -365,7 +365,7 @@
     {
       "name": "file-list-to-its-readers",
       "claim": "Handing a file in shows nobody what was made of it, or why nothing was.",
-      "file": "db/migrations/0455_file_starts.sql",
+      "file": "db/migrations/0464_file_starts.sql",
       "original": "WHERE platform.document_fields(company::text, z.record_type, ''view'') IS NOT NULL",
       "replacement": "WHERE z.record_type IS NOT NULL",
       "test": {
@@ -382,7 +382,7 @@
     {
       "name": "file-share-with-mail",
       "claim": "Files and mail together never take the share that is left for records and clocks.",
-      "file": "db/migrations/0455_file_starts.sql",
+      "file": "db/migrations/0464_file_starts.sql",
       "original": "every.both_runs >= 100 OR ",
       "replacement": "",
       "test": {
@@ -399,7 +399,7 @@
     {
       "name": "file-of-its-company",
       "claim": "A file starts a workflow of the company it stands under, and of no other.",
-      "file": "db/migrations/0455_file_starts.sql",
+      "file": "db/migrations/0464_file_starts.sql",
       "original": "(s.tenant_id,s.environment_id,s.company_id)=(NEW.tenant_id,NEW.environment_id,NEW.owner_scope::uuid)",
       "replacement": "(s.tenant_id,s.environment_id)=(NEW.tenant_id,NEW.environment_id)",
       "test": {
@@ -416,7 +416,7 @@
     {
       "name": "file-lane-passed-over",
       "claim": "A workflow whose papers wait for a limit keeps no other workflow, and no other company, from starting.",
-      "file": "db/migrations/0455_file_starts.sql",
+      "file": "db/migrations/0464_file_starts.sql",
       "original": "      OR north_star_internal.start_lane_full(t,e,lane.workflow_id,lane.company_id);",
       "replacement": "      OR false;",
       "test": {
@@ -438,7 +438,7 @@
     {
       "name": "file-reader-away-holds-none",
       "claim": "One paper that the reader fails on does not keep the next ones of its workflow from starting.",
-      "file": "db/migrations/0455_file_starts.sql",
+      "file": "db/migrations/0464_file_starts.sql",
       "original": "f.waits IN ('dayFull','limitReached','noLimit')",
       "replacement": "f.waits IS NOT NULL",
       "test": {
@@ -455,7 +455,7 @@
     {
       "name": "mail-lane-passed-over",
       "claim": "One workflow has at most ten runs by email under way in a company.",
-      "file": "db/migrations/0455_file_starts.sql",
+      "file": "db/migrations/0464_file_starts.sql",
       "original": "count(*) FILTER (WHERE r.status = 'RUNNABLE') >= 10",
       "replacement": "count(*) FILTER (WHERE r.status = 'RUNNABLE') >= 1000",
       "test": {

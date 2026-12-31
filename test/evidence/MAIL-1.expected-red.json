@@ -5,7 +5,7 @@
     {
       "name": "mail-key-of-a-mailbox-for-the-old-login",
       "claim": "The login that opens the keys of banks and shops opens no key of a mailbox, and the mail login opens no other.",
-      "file": "db/migrations/0456_online_payments.sql",
+      "file": "db/migrations/0465_online_payments.sql",
       "original": "     AND north_star_internal.connection_key_login(oc.connector_id) = session_user\n",
       "replacement": "\n",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "mail-later-after-unknown",
       "claim": "A worker that comes back late cannot make an email go again after nobody knew of it.",
-      "file": "db/migrations/0450_mailboxes.sql",
+      "file": "db/migrations/0459_mailboxes.sql",
       "original": "CASE answered WHEN 'later' THEN last.state = 'handing'",
       "replacement": "CASE answered WHEN 'later' THEN true",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "mail-unknown-goes-again",
       "claim": "An email of which nobody knows whether it went is never sent again by itself.",
-      "file": "db/migrations/0450_mailboxes.sql",
+      "file": "db/migrations/0459_mailboxes.sql",
       "original": "  IF last.state = 'handing' THEN RETURN north_star_internal.document_email_close(t,e,due,'unknown','interrupted',NULL); END IF;",
       "replacement": "  IF last.state = 'handing' THEN PERFORM north_star_internal.document_email_answered(t,e,due,last.ticket,'later','serverBusy',NULL,NULL); RETURN jsonb_build_object('messageId',due,'state','failed','reason','x'); END IF;",
       "test": {
@@ -66,7 +66,7 @@
     {
       "name": "mail-of-another-company",
       "claim": "A mailbox is worded, taken over and ended in its own company only.",
-      "file": "db/migrations/0450_mailboxes.sql",
+      "file": "db/migrations/0459_mailboxes.sql",
       "original": "WHERE (x.tenant_id,x.environment_id,x.company_id,x.connection_id)\n    =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),company,connection) FOR UPDATE;",
       "replacement": "WHERE (x.tenant_id,x.environment_id,x.connection_id)\n    =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),connection) FOR UPDATE;",
       "test": {
@@ -83,7 +83,7 @@
     {
       "name": "mail-connected-without-the-seat",
       "claim": "Only the owner of the company connects, words, tests, takes over and ends a mailbox.",
-      "file": "db/migrations/0450_mailboxes.sql",
+      "file": "db/migrations/0459_mailboxes.sql",
       "original": "IF company IS NULL OR p IS NULL OR NOT north_star_internal.standing_is_owner(north_star_internal.trusted_tenant_id(),\n      north_star_internal.trusted_environment_id(),p) THEN",
       "replacement": "IF company IS NULL OR p IS NULL THEN",
       "test": {
@@ -132,7 +132,7 @@
     {
       "name": "mail-over-the-day",
       "claim": "A mailbox hands over no more emails in a day than its owner allowed, however many workers there are.",
-      "file": "db/migrations/0450_mailboxes.sql",
+      "file": "db/migrations/0459_mailboxes.sql",
       "original": "       OR (number = 1 AND north_star_internal.mail_handed_today(b) >= b.day_limit) THEN",
       "replacement": "       OR false THEN",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "mail-settled-by-a-stranger",
       "claim": "Only who may send that paper says what became of its email.",
-      "file": "db/migrations/0450_mailboxes.sql",
+      "file": "db/migrations/0459_mailboxes.sql",
       "original": "  IF went IS NULL OR m.message_id IS NULL OR NOT north_star_internal.mail_may_send(t,e,p,m) THEN",
       "replacement": "  IF went IS NULL OR m.message_id IS NULL THEN",
       "test": {
@@ -200,7 +200,7 @@
     {
       "name": "mail-sign-in-by-another-owner",
       "claim": "The way back from Microsoft belongs to the one person who began it.",
-      "file": "db/migrations/0451_outlook.sql",
+      "file": "db/migrations/0460_outlook.sql",
       "original": "s.sign_in_id,s.state_digest,s.principal_id)=(t,e,company,sign_in,state_key,p)",
       "replacement": "s.sign_in_id,s.state_digest)=(t,e,company,sign_in,state_key)",
       "test": {
@@ -217,7 +217,7 @@
     {
       "name": "mail-sign-in-twice",
       "claim": "A sign-in at Microsoft comes back once.",
-      "file": "db/migrations/0451_outlook.sql",
+      "file": "db/migrations/0460_outlook.sql",
       "original": "      AND s.returned_at IS NULL AND s.ended_at IS NULL AND s.begun_at",
       "replacement": "      AND s.begun_at",
       "test": {
@@ -239,7 +239,7 @@
     {
       "name": "mail-sign-in-of-another-account",
       "claim": "Signing in again takes only the account that was connected.",
-      "file": "db/migrations/0451_outlook.sql",
+      "file": "db/migrations/0460_outlook.sql",
       "original": "IS DISTINCT FROM account THEN became",
       "replacement": "IS DISTINCT FROM account AND false THEN became",
       "test": {
@@ -256,7 +256,7 @@
     {
       "name": "mail-sign-in-without-the-seat",
       "claim": "Who lost the owner’s seat while Microsoft was asked connects nothing.",
-      "file": "db/migrations/0451_outlook.sql",
+      "file": "db/migrations/0460_outlook.sql",
       "original": "IF became = 'connected' AND NOT north_star_internal.standing_is_owner(t,e,s.principal_id) THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -307,7 +307,7 @@
     {
       "name": "mail-paper-before-the-sender-was-seen",
       "claim": "No paper goes from a mailbox at Outlook before its owner said which sender stands on a test.",
-      "file": "db/migrations/0451_outlook.sql",
+      "file": "db/migrations/0460_outlook.sql",
       "original": "  IF NOT north_star_internal.mail_sender_seen(b) AND EXISTS",
       "replacement": "  IF false AND EXISTS",
       "test": {
@@ -324,7 +324,7 @@
     {
       "name": "mail-sign-in-told-to-another",
       "claim": "What became of a sign-in at Microsoft is told to the one person who began it.",
-      "file": "db/migrations/0451_outlook.sql",
+      "file": "db/migrations/0460_outlook.sql",
       "original": "s.sign_in_id,s.principal_id)\n      =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),company,sign_in,north_star_internal.connection_principal())",
       "replacement": "s.sign_in_id)\n      =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),company,sign_in)",
       "test": {
