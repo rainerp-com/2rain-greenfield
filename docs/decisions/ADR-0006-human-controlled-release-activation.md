@@ -148,6 +148,34 @@ separation above, and no wider (SOLE-OWNER-APPROVAL-1, migration 0209):
   arrival silently cancel a decision already taken; accepted.
 - **Follow-up, not built:** platform upgrades for a tenant with one person.
 
+## Amendment 2026-12-30 — a sole owner may approve a new version with their own changes in it (accepted)
+
+Owner decision, 2026-12-30. Asked "May someone who runs a company alone approve our
+new versions themselves?", in the owner's words: "Yes, allow it". Told with the
+question: only while nobody else in the company can approve; the page says plainly
+that nobody else has checked it; as soon as there is a second approver, that person
+has to do it. Until then a company of one person could never take a new version once
+it had made a change of its own. It widens the exception above and adds no second one
+(UPGRADE-REPAIR-1, migration 0448).
+
+- **What it covers.** A platform upgrade of this tenant that replays exactly the
+  changes of its live design, each byte for byte by the approvals that put them there
+  (`staff_upgrade_replays_live`), and nothing else. A change in it that is not live is
+  refused as before. A platform release that is no company's upgrade stays as it was.
+- **Whose changes they are does not matter.** An upgrade carries every change the
+  company ever made, also those of people who left; they were approved one by one and
+  are live. For a design it still has to be the owner's own, every part of it.
+- **Its condition is the one above**: the owner's seat, and nobody else who could
+  approve it at that moment, a person in recovery counted; never an AI employee, an
+  automation principal or a key; a fresh passkey. Asked at the review and the press, by
+  the verifier, and by the approval row.
+- **Whoever answers what a new version asks counts as its maker**, as the author of a
+  design does. Nobody approves their own answers, except by this same exception.
+- **Recorded** in `staff_own_approval`, as above, with who could approve and left in the
+  last 30 days. The review says: "You are the only person who can approve changes, so
+  you are approving this new version yourself. Nobody else has checked it with your own
+  changes."
+
 ## Amendment 2026-12-21 — a business approval with a named approver (accepted)
 
 Orchestrator ruling, 2026-12-21, under the owner's 2026-12-20 decision

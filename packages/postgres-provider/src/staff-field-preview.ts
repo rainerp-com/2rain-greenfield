@@ -364,25 +364,35 @@ export async function ownApprovedChanges(
     ownApproval: { label: string };
   }[]
 > {
-  const { rows } = await client.query<{ payload: Buffer; approved: string }>(
+  const { rows } = await client.query<{
+    payload: Buffer | null;
+    approved: string;
+  }>(
     `SELECT patch.payload,
             to_char(approval.decided_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI "UTC"') AS approved
        FROM platform.release_approvals AS approval
        JOIN platform.release_activation_preparations AS prep USING (tenant_id, environment_id, preparation_id)
-       JOIN platform.customization_patches AS patch
+       LEFT JOIN platform.customization_patches AS patch
          ON patch.tenant_id = prep.tenant_id AND patch.environment_id = prep.environment_id
         AND patch.patch_id = prep.staff_review_patch_id
       WHERE approval.tenant_id = $1 AND approval.environment_id = $2
         AND approval.staff_own_approval IS NOT NULL
+        AND (patch.patch_id IS NOT NULL OR approval.customization_upgrade_id IS NOT NULL)
       ORDER BY approval.decided_at DESC, approval.approval_id
       LIMIT 5`,
     [context.tenantId, context.environmentId],
   );
   return rows.map(({ payload, approved }) => ({
-    reason: `approved by its own author, the sole owner, on ${approved}; nobody else checked it`,
+    reason: payload
+      ? `approved by its own author, the sole owner, on ${approved}; nobody else checked it`
+      : `approved by the only person who can approve, on ${approved}; nobody else checked it with the company's own changes`,
     failures: 0,
     // OWNER-JOURNEYS-5 (ruling 4): the same words as the request line.
-    ownApproval: { label: customizeChangeTitleFromPayload(payload) },
+    ownApproval: {
+      label: payload
+        ? customizeChangeTitleFromPayload(payload)
+        : 'New version of the application',
+    },
   }));
 }
 

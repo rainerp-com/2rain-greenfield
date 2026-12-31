@@ -456,6 +456,11 @@ the company's designs is therefore refused the next platform upgrade, and a desi
 barred from upgrades. Only the authority layer and the release-approval insert trigger pass the
 owner; the decision path does not.
 
+Changed 2026-12-30 (owner: "Yes, allow it"; UPGRADE-REPAIR-1, migration 0448): somebody who
+holds the owner seat and is the only person who could approve it may approve an upgrade that
+replays the company's live changes, their own included. As soon as somebody else can approve,
+the paragraph above holds again. ADR-0006, amendment 2026-12-30, has the whole rule.
+
 - **The owner names a second full approver** with a fresh passkey decision of kind `approver`
   (`appoint` or `remove`): a signed-in (active) person of the same tenant and environment, never
   the owner themself, an automation principal or an AI employee. Only a staff owner may decide it.

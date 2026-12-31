@@ -26,7 +26,12 @@ No design goes live, or back, in which something that is under way could not be 
 Ran here: `under-way-kept` (new, 134 s), and with it `booking-edges-rollback`, `hire-corrections-rollback`, `hire-right`, `booking-set-customize`, all green as before; both schema snapshots made again (the replay one did not change).
 
 ## FOR THE OWNER
-No new table, right, setting or migration.
+- **You said on 30 December 2026: "Yes, allow it."** Somebody who runs a company alone can now approve a new version of ours that carries the company's own changes, in the real sign-in, from the day this lands. Only while nobody else there can approve it; the page says plainly that nobody else has checked it; as soon as there is a second approver, that person has to do it. It is recorded for ever, with the names of those who could approve and left in the last 30 days.
+- No new right and no new setting. Two migrations: what is under way (0447), and this (0448).
+
+## SOLE OWNER UPGRADE (migration 0448, provisional number)
+The one exception of 0209 is widened: the same seat, the same question, the same three places, the same column. One thing differs from a design: whose changes an upgrade replays does not matter, but they have to be exactly those of the live design, by the approvals that put them there (`live_changes`, `staff_upgrade_replays_live`). Whoever answered counts as the maker. ADR-0006 and ADR-0081 say it. Nine controls that named lines of 0209 name the same lines in 0448, and two name the changed line of the worker and of the publishing service; `sole-owner-no-upgrade` says the new rule, `upgrade-replays-live` is new.
+Ran here: `staff-sole-owner-upgrade` (new: from the notice to live, one change by somebody who left, a second approver before and after the press, an author without the owner’s seat, another company’s owner), `staff-sole-owner-approval`, `staff-second-approver` (who may not approve reads there that somebody else can), `staff-owner-seat-journey`; red as they say: `upgrade-replays-live`, `sole-owner-no-upgrade`, `sole-owner-row-recheck`, `worker-picks-up-self-approved-row`, `publisher-own-approval-record`, `purchase-author-reviews-own-design`, and `under-way-kept` of the commit before. `expected-red-live-target` is red here as it is on the base: three controls of BATCH-296 are not classified there.
 
 ## Design (slice 0, corrected after two reads: `DESIGN 3`)
 - **An unfinished answer is kept nowhere.** One page, one press; what does not fit comes back in the form as it was sent.

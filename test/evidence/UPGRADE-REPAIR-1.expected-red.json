@@ -18,6 +18,23 @@
           "expected": "somebody was left on a clock that no button stops"
         }
       ]
+    },
+    {
+      "name": "upgrade-replays-live",
+      "claim": "A sole owner approves a new version only when the changes it replays are exactly those of the live design (release approved that should be refused).",
+      "file": "db/migrations/0448_staff_sole_owner_upgrade.sql",
+      "original": "        ELSE north_star_internal.staff_upgrade_replays_live(t,e,upgrade) END)\n",
+      "replacement": "        ELSE true END)\n",
+      "test": {
+        "files": ["test/postgres/staff-sole-owner-upgrade.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-sole-owner-upgrade.test.ts",
+          "name": "a sole owner takes a new version that carries the changes of the company, and only while nobody else could approve it",
+          "expected": "a sole owner was offered an upgrade with a change that is not live"
+        }
+      ]
     }
   ]
 }

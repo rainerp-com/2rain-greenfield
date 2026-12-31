@@ -7331,8 +7331,8 @@ export class PostgresCustomizationService {
                   (a.approving_human_id = a.initiating_human_id
                    OR a.approving_human_id::text IS NOT DISTINCT FROM patch.authored_by::text
                    OR a.approving_human_id::text IS NOT DISTINCT FROM upgrade.authored_by::text) AS self_approved,
-                  (a.staff_own_approval IS NOT NULL AND a.customization_upgrade_id IS NULL
-                   AND prep.staff_review_patch_id IS NOT NULL) AS sole_owner
+                  (a.staff_own_approval IS NOT NULL AND (a.customization_upgrade_id IS NULL)
+                   = (prep.staff_review_patch_id IS NOT NULL)) AS sole_owner
              FROM platform.release_approvals a
              JOIN platform.release_activation_preparations prep USING (tenant_id, environment_id, preparation_id)
              LEFT JOIN platform.customization_patches patch
@@ -7358,7 +7358,8 @@ export class PostgresCustomizationService {
     // candidate release's maker (an upgrade reuses a release already staged
     // for its root, whoever staged it).
     // SOLE-OWNER-APPROVAL-1: unless the database recorded it as the sole
-    // owner's own approval of their design (self_approved stays true).
+    // owner's own approval of their design, or of a new version with their
+    // design in it (0448); self_approved stays true.
     if (
       found.rows[0]!.self_approved !== false &&
       found.rows[0]!.sole_owner !== true

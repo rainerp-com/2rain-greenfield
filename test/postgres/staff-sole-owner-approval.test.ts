@@ -478,9 +478,9 @@ test('a sole owner may approve their own design only while nobody else could; ev
         { ...offered, draftedBy: 'assistant' },
       );
 
-      // 6. A platform upgrade with a sole owner: still refused. The upgrade
-      // replays the owner's patch onto a new platform base (the preparation
-      // as an upgrade of the same pair).
+      // 6. A platform upgrade that carries a change of the owner which is not
+      // live: still refused (0448 allows one that replays the live design and
+      // nothing else, `staff-sole-owner-upgrade`).
       assert.equal(
         await rolledBack(async (client) => {
           await client.query(
@@ -505,7 +505,7 @@ test('a sole owner may approve their own design only while nobody else could; ev
           return targetAs(client, owner);
         }),
         'decision requires a separate approver',
-        'a sole owner was offered a platform upgrade of their own patches',
+        'a sole owner was offered an upgrade with a change of theirs that is not live',
       );
 
       // 7. The runtime login, claiming to be the sole owner, reaches none of it.

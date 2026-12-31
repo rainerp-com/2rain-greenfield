@@ -396,12 +396,13 @@ export async function runApprovedActivations(
               AND pointer.pointer_id = approval.expected_pointer_id
             WHERE attempt.tenant_id = $1 AND attempt.environment_id = $2
               AND approval.staff_proof_id IS NOT NULL
-              -- SOLE-OWNER-APPROVAL-1: or the sole owner's own design, as
-              -- the database recorded it when the approval was stored.
+              -- SOLE-OWNER-APPROVAL-1: or the sole owner's own design, or a
+              -- new version with it (0448), as the database recorded it when
+              -- the approval was stored.
               AND (approval.approving_human_id <> approval.initiating_human_id
                 OR (approval.staff_own_approval IS NOT NULL
-                    AND approval.customization_upgrade_id IS NULL
-                    AND prep.staff_review_patch_id IS NOT NULL))
+                    AND (approval.customization_upgrade_id IS NULL)
+                      = (prep.staff_review_patch_id IS NOT NULL)))
               AND (prep.staff_review_patch_id IS NOT NULL
                 OR (approval.customization_upgrade_id IS NOT NULL
                     -- OWNER-ACTIVATION-3: a committed switch is always
