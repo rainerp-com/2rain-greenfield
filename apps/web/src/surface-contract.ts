@@ -1,3 +1,4 @@
+import { pagesThere } from './part-pages.js';
 import { followsRole } from '../../../packages/canonical-model/src/booking-kind.js';
 import type { BesideForm } from './new-beside.js';
 import type { OwnStart } from './own-record-words.js';
@@ -1303,6 +1304,12 @@ function surfaceAcceptsQuery(
  * view. It never accepts a release, tenant, or surface manifest separately.
  */
 export function readCompiledSurfaceManifest(
+  view: RuntimeViewContract.RequestRuntimeView,
+): CompiledSurfaceManifest {
+  // PARTS-2: without the pages of a part that none of this person's companies has.
+  return pagesThere(view, readWholeManifest(view));
+}
+function readWholeManifest(
   view: RuntimeViewContract.RequestRuntimeView,
 ): CompiledSurfaceManifest {
   assertRequestRuntimeView(view);

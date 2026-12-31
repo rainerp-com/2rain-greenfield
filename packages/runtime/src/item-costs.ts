@@ -355,11 +355,18 @@ export function dependentQueryWithoutFields(
   return shown && shown.queryType !== 'aggregate' ? shown : undefined;
 }
 
-/** The record with `fieldIds` absent and named as withheld. */
+/** The record with `fieldIds` absent and named as withheld; `notThere`: those of
+ * them that the company does not have at all, of which nothing is said. */
 export function recordWithoutFields(
   record: SemanticRecordDto,
   fieldIds: ReadonlySet<string>,
+  notThere: ReadonlySet<string> = new Set(),
 ): SemanticRecordDto {
+  const named = [
+    ...new Set([...(record.withheldFieldIds ?? []), ...fieldIds]),
+  ].filter((fieldId) => !notThere.has(fieldId));
+  const { withheldFieldIds: _before, ...rest } = record;
+  void _before;
   const shown = <T>(values: Readonly<Record<string, T>>) =>
     Object.freeze(
       Object.fromEntries(
@@ -367,26 +374,27 @@ export function recordWithoutFields(
       ),
     );
   return Object.freeze({
-    ...record,
+    ...rest,
     values: shown(record.values),
     ...(record.displayValues
       ? { displayValues: shown(record.displayValues) }
       : {}),
     ...(record.runningTime ? { runningTime: shown(record.runningTime) } : {}),
-    withheldFieldIds: Object.freeze([
-      ...new Set([...(record.withheldFieldIds ?? []), ...fieldIds]),
-    ]),
+    ...(named.length ? { withheldFieldIds: Object.freeze(named) } : {}),
   });
 }
 
 export function resultWithoutFields(
   result: SemanticQueryResultEnvelope,
   fieldIds: ReadonlySet<string>,
+  notThere?: ReadonlySet<string>,
 ): SemanticQueryResultEnvelope {
   return Object.freeze({
     ...result,
     records: Object.freeze(
-      result.records.map((record) => recordWithoutFields(record, fieldIds)),
+      result.records.map((record) =>
+        recordWithoutFields(record, fieldIds, notThere),
+      ),
     ),
   });
 }

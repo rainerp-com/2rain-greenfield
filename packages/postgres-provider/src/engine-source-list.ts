@@ -31,6 +31,7 @@ import {
   requestDeadline,
   withinTime,
 } from '../../runtime/src/request-deadline.js';
+import { isAway } from '../../runtime/src/part-reads.js';
 import { restsAsker, type RestsAsker } from '../../runtime/src/engine-rests.js';
 import { SharedListContractError } from '../../runtime/src/list-behavior/contract.js';
 import {
@@ -298,7 +299,8 @@ export function createSourceListReader(options: {
     company: string,
     remaining: () => number,
   ): Promise<AllowedSource | null> => {
-    if (!source) return null;
+    if (!source || isAway(view, 'reads', source.sourceId, [company]))
+      return null;
     const { sourceId } = source;
     const rights = () => rightsOf(view, source, company, remaining);
     // A source may have a part for every type there is: its questions are asked
@@ -601,7 +603,7 @@ export function createSourceListReader(options: {
       const known = asked.get(view)?.get(JSON.stringify([sourceId, company]));
       if (known) return (await known) !== null;
       const source = declaredSource(view, sourceId);
-      if (!source) return false;
+      if (!source || isAway(view, 'reads', sourceId, [company])) return false;
       const ask = await asker(view, company);
       for (const { rests } of source.parts) if (await ask(rests)) return true;
       return false;

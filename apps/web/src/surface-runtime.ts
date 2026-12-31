@@ -1,3 +1,4 @@
+import { companiesInAddress, pageAway } from './part-pages.js';
 import { WORKFLOW_PICTURE_STYLES } from './workflow-picture.js';
 import { buttonEntry } from '../../../packages/canonical-model/src/step-catalog.js';
 import type { AskedShortGateway } from '../../../packages/runtime/src/asked-short.js';
@@ -15986,7 +15987,11 @@ function selectSurface(
   const selected = requestedSurfaceId
     ? surfaces.find((surface) => surface.surfaceId === requestedSurfaceId)
     : landingSurface(navigation, surfaces);
-  if (!selected) {
+  // PARTS-2: nor is there such a page in a company that does not have its part.
+  const companies = companiesInAddress(
+    new URL(requestUrl, 'http://surface-runtime.local'),
+  );
+  if (!selected || pageAway(view, selected, companies)) {
     return Object.freeze({
       html: shellDocument(
         view,
