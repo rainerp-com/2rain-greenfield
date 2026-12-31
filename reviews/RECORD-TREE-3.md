@@ -27,7 +27,7 @@ Read by git only, nothing was run: the difference from packet/RECORD-TREE-1 at 0
 ## For the owner: what is new
 - Database: nothing. No migration, function, login, right, role, table or clock. I found none that the record leaves out.
 - A page can show a tree, only where a design declares one; that kind of change is closed.
-- **The record should add this in a plain sentence, for it needs no tree:** in Customize an item, a sales order, a purchase order or a party can now get a link to another of its own kind, and such a link, a link the company added to these types, and the parent of a location can be marked "May be changed later" (by whoever may edit the record; no new permission). `declareLinkLater` waits for its own review in the real sign-in. `addLink` is on the list of kinds that can be opened there, so where it is open, the link to the own kind is open with it.
+- **The record should add this in a plain sentence, for it needs no tree:** in Customize an item, a sales order and a purchase order can now get a link to another of its own kind, and such a link, a link the company added to these types, and the parent of a location can be marked "May be changed later" (by whoever may edit the record; no new permission). `declareLinkLater` waits for its own review in the real sign-in. `addLink` is on the list of kinds that can be opened there, so where it is open, the link to the own kind is open with it.
 
 ## For the join
 Reader 325 and suites 914, 915 are provisional, as the record says. `stepBelow` and `walkBelow` meet RECORD-TREE-5 and -6, link-change-gateway.ts meets RECORD-TREE-6: the cure above sits in the same function.
