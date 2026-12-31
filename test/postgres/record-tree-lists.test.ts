@@ -9,6 +9,12 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { RECORD_TREE_READ_LIMIT } from '../../packages/postgres-provider/src/record-tree-walk.js';
+import {
+  SHARED_NAMES_PERMISSION_ID,
+  SHARED_NAMES_RESOURCE_ID,
+  sharedRecordPermissionId,
+} from '../../packages/canonical-model/src/index.js';
+import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import { OperationsAgentSession } from '../../packages/operations-agent/src/index.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
@@ -25,6 +31,7 @@ import {
 const N = 'northstar.app:';
 const TREE = `${N}record_tree.custom_belongs_to`;
 const SITE = 'custom_site';
+const LOCATION = `${N}entity.location`;
 const PART_OF = relation(`${JOB}_part_of`);
 
 test('a list keeps to what stands under a record', async (t) => {
@@ -51,6 +58,30 @@ test('a list keeps to what stands under a record', async (t) => {
       entity: entity(JOB),
       target: entity(JOB),
       label: 'Part of',
+    },
+    // A built-in type every company shares stands in a tree of its own.
+    {
+      kind: 'addField',
+      entity: LOCATION,
+      field: { label: 'Note', type: 'text' },
+    },
+    {
+      kind: 'addLink',
+      entity: LOCATION,
+      target: entity(SITE),
+      label: 'In zone',
+    },
+    {
+      kind: 'addLink',
+      entity: entity(VISIT),
+      target: LOCATION,
+      label: 'At',
+    },
+    {
+      kind: 'declareRecordTree',
+      stands: 'yes',
+      name: 'Zones',
+      links: [`${N}relation.custom_location_in_zone`],
     },
     {
       kind: 'declareRecordTree',
@@ -93,6 +124,7 @@ test('a list keeps to what stands under a record', async (t) => {
       await w.made(VISIT, { name: `Visit ${name}` }, { job: id });
       return id;
     };
+    let abroad = randomUUID();
     const top = await job('Top', { machine: loader }, w.ana.worker);
     const mid = await job('Mid', { part_of: top }, w.ben.worker);
     await job('Low', { part_of: mid }, w.ana.worker);
@@ -229,6 +261,94 @@ test('a list keeps to what stands under a record', async (t) => {
       },
     );
 
+    await t.test('a name or a tick of a record tells no place', async () => {
+      const ZONES = `${N}record_tree.custom_zones`;
+      const zone = {
+        treeId: ZONES,
+        queryId: `${N}query.${SITE}_list`,
+        recordId: north,
+      };
+      const AT = relation(`${VISIT}_at`);
+      const locations = (who: typeof w.ana, more: Record<string, unknown>) =>
+        w.ask(who, 'location_list', {
+          includeArchived: false,
+          list: {
+            cursor: null,
+            matchMode: 'substring',
+            pageSize: 25,
+            relationLabels: [],
+            schemaVersion: SHARED_LIST_QUERY_VERSION,
+            search: '',
+            sort: [],
+            ...more,
+          },
+        });
+      const label = {
+        relationLabels: [
+          {
+            relationId: AT,
+            queryId: `${N}query.location_list`,
+            fieldId: `${N}field.location_name`,
+          },
+        ],
+      };
+      const narrowed = { ...label, treeScope: { ...zone, relationId: AT } };
+      await locations(w.ana, { treeScope: zone });
+      await w.list(w.ana, VISIT, narrowed);
+
+      // Ben reads visits and sites in full; of a location first its name only,
+      // then what a tick shows, which is no link the company added.
+      const always = (id: string) => id.startsWith('northstar.runtime:');
+      const holds = async (
+        permissionId: string,
+        resourceId: string,
+        reads = '-',
+      ) => {
+        await w.holdsOnly(
+          w.ben,
+          { key: 'sites', may: (id) => always(id) || id.includes(SITE) },
+          {
+            key: 'visits',
+            may: (id) => always(id) || id.includes(VISIT) || id.endsWith(reads),
+            in: COMPANY,
+          },
+        );
+        await w.admin.query(
+          `INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
+           SELECT tenant_id, environment_id, role_id, $2, $3
+             FROM platform.current_policy_memberships
+            WHERE principal_id = $1 AND revoked_at IS NULL AND legal_entity_id IS NOT NULL`,
+          [w.ben.principal, permissionId, resourceId],
+        );
+      };
+      const denied = /denied/iu;
+      // The mark counts in a role that reads locations in one company alone.
+      await holds(
+        SHARED_NAMES_PERMISSION_ID,
+        SHARED_NAMES_RESOURCE_ID,
+        'permission.location_read',
+      );
+      await w.list(w.ben, VISIT, label);
+      assert.match(
+        await w.said(w.list(w.ben, VISIT, narrowed)),
+        denied,
+        'a name told where the record stands',
+      );
+      await holds(sharedRecordPermissionId(LOCATION)!, LOCATION);
+      await w.list(w.ben, VISIT, label);
+      await locations(w.ben, {});
+      assert.match(
+        await w.said(w.list(w.ben, VISIT, narrowed)),
+        denied,
+        'a tick told where the record stands',
+      );
+      assert.match(
+        await w.said(locations(w.ben, { treeScope: zone })),
+        denied,
+        'a tick told a link the company added',
+      );
+    });
+
     await t.test('without the right to the type at the top', async () => {
       await w.alsoHolds(w.ben, 'reader', COMPANY);
       assert.deepEqual(await jobs(w.ben, JOB, top), ['Low', 'Mid']);
@@ -250,7 +370,7 @@ test('a list keeps to what stands under a record', async (t) => {
         w.ana,
         w.companyB,
       );
-      await w.made(
+      abroad = await w.made(
         JOB,
         { name: 'Abroad', value: '1' },
         { machine: crane },
@@ -296,7 +416,7 @@ test('a list keeps to what stands under a record', async (t) => {
         [table],
       );
       const { columns } = rows[0]!;
-      const many = (from: number, to: number) =>
+      const many = (from: number, to: number, at = mid) =>
         w.admin.query(
           `INSERT INTO north_star_module."${table}" (${columns})
            SELECT ${columns} FROM (
@@ -304,8 +424,11 @@ test('a list keeps to what stands under a record', async (t) => {
                       'record_id', gen_random_uuid(), $2::text, NULL, $3::text, $1::text))).*
                FROM north_star_module."${table}" j, generate_series($4::int, $5::int)
               WHERE j.record_id = $1::uuid) made`,
-          [mid, link(relation(`${JOB}_machine`)), link(PART_OF), from, to],
+          [at, link(relation(`${JOB}_machine`)), link(PART_OF), from, to],
         );
+      // What another company has under a site they share closes nobody's list.
+      await many(1, RECORD_TREE_READ_LIMIT + 1, abroad);
+      assert.deepEqual(await jobs(w.ana, SITE, north), ['Low', 'Mid', 'Top']);
       // Three stand under the loader already.
       await many(1, RECORD_TREE_READ_LIMIT - 3);
       const before = performance.now();

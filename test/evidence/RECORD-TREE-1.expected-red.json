@@ -176,6 +176,57 @@
           "expected": "could not be checked for the tree"
         }
       ]
+    },
+    {
+      "name": "record-tree-tick-tells-link",
+      "claim": "Rights 1: who sees a shared type by a tick is not told, by a tree, a link the company added.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "  if (argumentsValue.list.treeScope !== undefined) return false;",
+      "replacement": "  void argumentsValue.list.treeScope;",
+      "test": {
+        "files": ["test/postgres/record-tree-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-lists.test.ts",
+          "name": "a name or a tick of a record tells no place",
+          "expected": "a tick told a link the company added"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-name-tells-place",
+      "claim": "Rights 1: who sees only the name of a record is not told where it stands.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "    for (const asked of [top, ...(linkedList ? [linkedList] : [])]) {",
+      "replacement": "    for (const asked of [top, ...(linkedList ? [] : [])]) {",
+      "test": {
+        "files": ["test/postgres/record-tree-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-lists.test.ts",
+          "name": "a name or a tick of a record tells no place",
+          "expected": "a name told where the record stands"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-other-company-counted",
+      "claim": "Rights 9: what another company has under a shared record closes nobody's list.",
+      "file": "packages/postgres-provider/src/record-tree-walk.ts",
+      "original": "                  : companies && type.company !== null\n                    ? ` AND ${companyOf(type)} = ANY($2::uuid[])`",
+      "replacement": "                  : companies && type.company !== null\n                    ? ` AND ($2::uuid[] IS NOT NULL)`",
+      "test": {
+        "files": ["test/postgres/record-tree-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-lists.test.ts",
+          "name": "twenty thousand, and one more is refused",
+          "expected": "More than 20,000 records stand under this one"
+        }
+      ]
     }
   ]
 }

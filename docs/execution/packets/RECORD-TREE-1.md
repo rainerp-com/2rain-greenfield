@@ -56,14 +56,16 @@ Branch `packet/RECORD-TREE-1` from `packet/BATCH-296` c110f6b0bc. Critical: righ
 
 ## Slice 2 as built
 - **A list request takes `treeScope`:** a tree, a record, the list of that record's type, and, if wanted, a link of the rows. The rows that stand under the record, or whose link names it or one under it; before the count, the page and the file. `list-behavior`, `semantic-query-gateway.ts`, `treeScopePlan`, `walkBelow`. No migration, right, page or design key.
-- **Rights:** it takes the full right to the list of the type at the top. A record there that this person may not open answers as one that is not there. A row that names a hidden record does not tell where that one stands: it is left out. A record of a company is met by its ID and its company.
-- **More than 20,000 under one** is refused in words; 20,000 take 0.2 to 0.5 s in the sandbox.
+- **Rights:** it takes the full right to the list of the type at the top and, by a link, to that of the linked type: a name or a tick of it is not enough. A record at the top that this person may not open answers as one that is not there. A row that names a hidden record is left out. **Told on purpose:** a row that stands in the tree itself is shown under the top also when a record between them is hidden.
+- **More than 20,000 under one** is refused in words, counted for the companies of the read alone; 20,000 take 0.2 to 0.5 s in the sandbox.
 - **Beside "own records only"** a tree may stand now (one path in `role-reads.ts`).
-- **Not yet:** nothing on a page leads there; the tree on a page (slice 3) does. The rows of an engine and source reports: next. The assistant's words for it: slice 7.
+- **Not yet:** nothing on a page leads there; the tree on a page (slice 3) does. The rows of an engine and source reports do not take it yet.
+- **The assistant** asks a list with `under`: the type and the ID of the record. Its map names the trees only where a design has one.
+- **After its read** (REVISE at acb160c61e, two musts, slice 1 ACCEPT): a tick or a name told where a record stands; both cured, with its five shoulds.
 
 ## Gates (Node 22.22.2, PostgreSQL 16; batch 296 at 79638c8f4d is in)
 - PostgreSQL, 0 failed: `record-tree`, `-moves`, `-lists`; neighbours `partner-codes`, `link-later`, `link-later-follows`, `structure`, `derived-chains-customize`, `role-reads`, `role-reads-approvals`.
-- Controls red for the reason they name, and restored: the ten of `RECORD-TREE-1.expected-red.json`, and `apa-written-value` of APPROVED-AMOUNT-1, which follows its text (its claim is unchanged).
+- Controls red for the reason they name, and restored: the thirteen of `RECORD-TREE-1.expected-red.json`, and `apa-written-value` of APPROVED-AMOUNT-1, which follows its text (its claim is unchanged).
 - Both type checks, eslint and prettier on what changed, `regen-shared --check`, `check-expected-red.sh`, both pictures of the database, 14 unit and 10 architecture files: green. Red here alone: `repository-hygiene` part 10, which wants a real `docker ps`.
 - NOT VERIFIED: the pair list (`part-pairs`), the whole suites, preflight as one run, a live model.
 
