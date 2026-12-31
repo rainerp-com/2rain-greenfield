@@ -3138,6 +3138,7 @@ export class SemanticQueryGateway {
                 ...places.map((place) => place.relationId),
                 intervalSource.afterRelationId,
                 intervalSource.withRelationId,
+                intervalSource.intoRelationId,
               ].filter((relationId) => relationId !== undefined)
             : [intervalSource.relationId],
         ],
@@ -3220,6 +3221,37 @@ export class SemanticQueryGateway {
       );
     }
     let windowAuthority: SemanticQueryExecutionRequest['windowAuthority'];
+    if (timelineAsk && rowsOf?.kind === 'plannedWork' && rowsOf.afterRows) {
+      // SHOP-PLAN-3: asked by itself. Without the right to the list the dates
+      // are the same, and what it names is only “other work”.
+      const { getQueryId, rowRelationId, afterRelationId } = rowsOf.afterRows;
+      const list = await this.#dependentAsRead(
+        view,
+        getQueryId,
+        [],
+        timelineAsk.company,
+      );
+      const waits =
+        list &&
+        !own.has(list.sourceEntityId) &&
+        (await authorizeCurrentPolicy(
+          this.currentPolicy,
+          view,
+          list.permissionId,
+          {
+            kind: 'registeredSemanticDependentReadPolicyInput',
+            queryId: getQueryId,
+            requestId: view.requestId,
+            schemaVersion: QUERY_POLICY_INPUT_VERSION,
+            arguments: {
+              fieldIds: [],
+              relationIds: [rowRelationId, afterRelationId],
+              legalEntityId: timelineAsk.company,
+            },
+          },
+        ));
+      if (!waits || waits.decision !== 'ALLOW') awaitedWithheld = true;
+    }
     if (windowAsk && definition.queryType === 'list' && definition.readModel) {
       const allowed = async (key: string, fields: string[]) => {
         const dep = await this.#dependentAsRead(

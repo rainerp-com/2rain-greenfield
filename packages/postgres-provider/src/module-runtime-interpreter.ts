@@ -102,6 +102,7 @@ import type { DiaryAnswer } from '../../runtime/src/semantic-query-gateway.js';
 import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
 import {
   TIME_ENTRIES_READ_CAPABILITY,
+  WORK_PLAN_LINKS,
   WORK_PLAN_MAXIMUM,
   bookingRolesOf,
   derivedStateFieldId,
@@ -118,14 +119,20 @@ import {
   type WorkPlanPage,
 } from '@north-star/canonical-model';
 import {
+  hoursToSeconds,
+  MOST_PASSING_HOURS,
+  passingSeconds,
   planAroundDiary,
   planToday,
+  standOf,
   withoutPlan,
   type BookedSpan,
   type DiaryPage,
+  type StandingRow,
   type TimeOffRow,
   type WorkResourceRow,
   type WorkRow,
+  type WorkWaitRow,
 } from './work-plan-read.js';
 import { whoActs } from '@north-star/runtime';
 import { uncheckedWords } from '../../canonical-model/src/program-source-ids.js';
@@ -24589,6 +24596,331 @@ function saysSql(
 }
 
 /**
+ * SHOP-PLAN-3: what these open pieces of work wait for, beside the one link:
+ * what the rows of their list name, and what says that it goes into them. An
+ * archived row, and an archived piece that goes into one, do not count. Done
+ * work is among them only where its own time may still count, then that behind
+ * the one link too. One link more than `most` is read, to tell that there are
+ * more.
+ */
+async function awaitedBySeveral(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  plan: PlannedWorkSource,
+  open: readonly string[],
+  most: number,
+): Promise<
+  readonly {
+    readonly work: string;
+    readonly id: string;
+    readonly by: 'link' | 'list' | 'into';
+    readonly quote: boolean;
+    readonly done: {
+      readonly passes: string | null;
+      readonly within: string | null;
+      /** Seconds, where a field of it says since when. */
+      readonly since: number | null;
+    } | null;
+  }[]
+> {
+  if (!open.length) return [];
+  const table = `north_star_module.${quoted(entity.physicalTableName)}`;
+  const pk = quoted(entity.recordIdentity.column);
+  const column = (fieldId: string) =>
+    quoted(
+      entity.columns.find((c) => c.canonicalFieldId === fieldId)!.physicalName,
+    );
+  const linkOf = (of: StorageEntity, relationId: string) =>
+    quoted(relationTargetPlans(storage, of, [relationId])[0]!.column);
+  const live = (of: StorageEntity) => archivePredicate(of, false).join(' AND ');
+  const state = `one.${column(derivedStateFieldId(plan.stages.machineId))}::text`;
+  const parts: string[] = [];
+  if (plan.passing && plan.afterRelationId)
+    parts.push(
+      `SELECT ${pk} AS work, ${linkOf(entity, plan.afterRelationId)} AS id, 'link' AS by
+         FROM ${table} WHERE ${pk} = ANY($1::uuid[])`,
+    );
+  if (plan.afterRows) {
+    const { entityId, rowRelationId, afterRelationId } = plan.afterRows;
+    const rows = requiredEntity(storage, entityId);
+    const on = linkOf(rows, rowRelationId);
+    parts.push(
+      `SELECT ${on} AS work, ${linkOf(rows, afterRelationId)} AS id, 'list' AS by
+         FROM north_star_module.${quoted(rows.physicalTableName)}
+        WHERE ${live(rows)} AND ${on} = ANY($1::uuid[])`,
+    );
+  }
+  if (plan.intoRelationId) {
+    const into = linkOf(entity, plan.intoRelationId);
+    parts.push(
+      `SELECT ${into} AS work, ${pk} AS id, 'into' AS by
+         FROM ${table} WHERE ${live(entity)} AND ${into} = ANY($1::uuid[])`,
+    );
+  }
+  if (!parts.length) return [];
+  const { passing } = plan;
+  const passes = passing ? `one.${column(passing.hoursFieldId)}` : 'NULL';
+  const within = passing?.withinFieldId
+    ? `one.${column(passing.withinFieldId)}`
+    : 'NULL';
+  const { rows } = await client.query<{
+    work: string;
+    id: string;
+    by: 'link' | 'list' | 'into';
+    quote: boolean;
+    done: boolean;
+    passes: string | null;
+    within: string | null;
+    since: string | null;
+  }>(
+    `SELECT link.work::text AS work, link.id::text AS id, link.by,
+            (${state} = ANY($3::text[])) IS TRUE AS quote, stage.done,
+            ${passes}::text AS passes, ${within}::text AS within,
+            ${passing?.sinceFieldId ? secondsOf(entity, passing.sinceFieldId, 'one') : 'NULL'}::text AS since
+       FROM (${parts.join(' UNION ')}) link
+       JOIN ${table} one ON one.${pk} = link.id
+      CROSS JOIN LATERAL (SELECT (${state} = ANY($2::text[])) IS TRUE AS done) stage
+      WHERE (stage.done AND (coalesce(${passes}, 0) > 0 OR ${within} IS NOT NULL))
+         OR (NOT stage.done AND link.by <> 'link')
+      LIMIT ${String(most + 1)}`,
+    [open, plan.stages.done, plan.stages.quoted],
+  );
+  return rows.map(({ work, id, by, quote, done, ...times }) => ({
+    work,
+    id,
+    by,
+    quote,
+    done: done
+      ? {
+          passes: times.passes,
+          within: times.within,
+          since: times.since === null ? null : Number(times.since),
+        }
+      : null,
+  }));
+}
+
+/** SHOP-PLAN-3: for each place of the work in turn, how many hours it stands
+ * there and how many places it takes; null where no place says so. */
+const standsSql = (
+  plan: PlannedWorkSource,
+  text: (fieldId: string | undefined) => string,
+) =>
+  planPlaces(plan).some((p) => p.stands)
+    ? `ARRAY[${planPlaces(plan)
+        .flatMap(({ stands }) => [
+          text(stands?.hoursFieldId),
+          text(stands?.placesFieldId),
+        ])
+        .join(', ')}]`
+    : 'NULL::text[]';
+const standRows = (
+  plan: PlannedWorkSource,
+  values: readonly (string | null)[],
+) =>
+  planPlaces(plan).map(({ stands }, n) =>
+    stands
+      ? {
+          hours: values[2 * n] ?? null,
+          places: values[2 * n + 1] ?? null,
+          only: stands.how === 'only',
+        }
+      : null,
+  );
+
+/** Done work in one place, before the plan says of whom it chooses. */
+type Stood = Omit<StandingRow, 'of' | 'diary'> & { readonly place: PlanPlace };
+/**
+ * SHOP-PLAN-3: the done work of one plan that still stands in a place, of
+ * every company and whatever the List shows, but not archived. Old done work
+ * costs one look at the longest time any of it says: only moves to done within
+ * that time are read, by their index, and only those records.
+ */
+async function stillStanding(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  context: SemanticQueryExecutionRequest['context'],
+  plan: PlannedWorkSource,
+  body: SurfaceTimeline['body'],
+  { now, key }: { readonly now: number; readonly key: (id: string) => string },
+): Promise<readonly Stood[]> {
+  const entity = requiredEntity(storage, body.entityId);
+  const column = (fieldId: string) =>
+    quoted(
+      entity.columns.find((c) => c.canonicalFieldId === fieldId)!.physicalName,
+    );
+  const text = (fieldId: string | undefined) =>
+    fieldId ? `one.${column(fieldId)}::text` : 'NULL::text';
+  const pk = `one.${quoted(entity.recordIdentity.column)}`;
+  const places = planPlaces(plan);
+  const passes = plan.passing
+    ? `one.${column(plan.passing.hoursFieldId)}`
+    : '0';
+  const longest = `greatest(${places
+    .flatMap(({ stands }) =>
+      stands
+        ? [
+            stands.hoursFieldId
+              ? `coalesce(one.${column(stands.hoursFieldId)}, ${passes})`
+              : passes,
+          ]
+        : [],
+    )
+    .join(', ')}, 0)`;
+  const since = plan.passing?.sinceFieldId
+    ? secondsOf(entity, plan.passing.sinceFieldId, 'one')
+    : 'NULL::numeric';
+  const from = `FROM north_star_module.${quoted(entity.physicalTableName)} one
+      WHERE ${archivePredicate(entity, false).join(' AND ')}
+        AND one.${column(derivedStateFieldId(plan.stages.machineId))}::text = ANY($1::text[])`;
+  const seconds = now / 1000;
+  // Where the work says itself since when, that is asked at once.
+  const first = await withModuleRuntimeRole(client, () =>
+    client.query<{ longest: string | null; ids: string[] | null }>(
+      `SELECT max(${longest}) FILTER (WHERE ${since} IS NULL)::text AS longest,
+              array_agg(${pk}::text) FILTER (WHERE ${since} + ${longest} * 3600 > $2::numeric) AS ids
+         ${from} AND ${longest} > 0`,
+      [plan.stages.done, seconds],
+    ),
+  );
+  const { longest: hours, ids } = first.rows[0]!;
+  const recent = hours
+    ? (
+        await unmemoised(client).query<{ id: string }>(
+          `SELECT DISTINCT d.record_id AS id
+             FROM platform.trust_business_change_documents d
+            CROSS JOIN LATERAL jsonb_array_elements(d.changes) c
+            WHERE d.tenant_id = $1 AND d.environment_id = $2 AND d.record_type = $3
+              AND d.recorded_at > to_timestamp($4::numeric - least($5::numeric, ${String(MOST_PASSING_HOURS)}) * 3600)
+              AND d.invocation_outcome = 'SUCCEEDED'
+              AND c->>'fieldId' = $6
+              AND (c#>>'{newState,value}' = ANY($7::text[])) IS TRUE
+              AND (c#>>'{oldState,value}' = ANY($7::text[])) IS NOT TRUE`,
+          [
+            context.tenantId,
+            context.environmentId,
+            entity.entityId,
+            seconds,
+            hours,
+            auditFieldId(derivedStateFieldId(plan.stages.machineId)),
+            plan.stages.done,
+          ],
+        )
+      ).rows.map((r) => r.id)
+    : [];
+  const asked = [...new Set([...(ids ?? []), ...recent])];
+  if (!asked.length) return [];
+  const links = places.map((p) =>
+    p.stands
+      ? `one.${quoted(relationTargetPlans(storage, entity, [p.relationId])[0]!.column)}::text`
+      : 'NULL::text',
+  );
+  const { rows } = await withModuleRuntimeRole(client, () =>
+    client.query<{
+      id: string;
+      since: string | null;
+      passes: string | null;
+      stands: readonly (string | null)[];
+      places: readonly (string | null)[];
+    }>(
+      `SELECT ${pk}::text AS id, ${since}::text AS since, ${passes}::text AS passes,
+              ${standsSql(plan, text)} AS stands, ARRAY[${links.join(', ')}] AS places
+         ${from} AND ${pk} = ANY($2::uuid[])`,
+      [plan.stages.done, asked],
+    ),
+  );
+  const moved = await doneSince(
+    unmemoised(client),
+    context,
+    rows
+      .filter((r) => r.since === null)
+      .map((r) => ({ name: r.id, id: r.id, plan, entity })),
+  );
+  return rows.flatMap((r) => {
+    const done = r.since === null ? moved.get(r.id) : Number(r.since);
+    if (done === undefined) return [];
+    return standRows(plan, r.stands).flatMap((row, n): Stood[] => {
+      const stand = standOf(row, r.passes);
+      const until = done + (stand?.seconds ?? 0);
+      return stand && until > seconds
+        ? [
+            {
+              recordId: key(r.id),
+              place: places[n]!,
+              resourceId: r.places[n] ?? null,
+              until,
+              places: stand.places,
+            },
+          ]
+        : [];
+    });
+  });
+}
+
+/** A date with a time as whole seconds, a part of one rounded up. */
+function secondsOf(entity: StorageEntity, fieldId: string, row: string) {
+  const check = dateTimeCheck(entity, fieldId);
+  if (!check) throw new Error('Work plan field unavailable: ' + fieldId);
+  return `ceil(extract(epoch FROM ${row}.${quoted(check.columns.instant)}))`;
+}
+
+/**
+ * SHOP-PLAN-3: since when each of these is done, in whole seconds: its last
+ * move from a stage that is not done into one that is, so that a later stage
+ * does not start its time again; made or imported as done, its first change.
+ */
+async function doneSince(
+  client: PoolClient,
+  { tenantId, environmentId }: SemanticQueryExecutionRequest['context'],
+  asked: readonly {
+    readonly name: string;
+    readonly id: string;
+    readonly plan: PlannedWorkSource;
+    readonly entity: StorageEntity;
+  }[],
+): Promise<ReadonlyMap<string, number>> {
+  const since = new Map<string, number>();
+  for (const entity of new Set(asked.map((one) => one.entity))) {
+    const those = asked.filter((one) => one.entity === entity);
+    const { machineId, done } = those[0]!.plan.stages;
+    const { rows } = await client.query<{ id: string; since: string | null }>(
+      `SELECT asked.id, ceil(extract(epoch FROM coalesce(moved.at, made.at)))::text AS since
+         FROM unnest($4::text[]) asked(id)
+         LEFT JOIN LATERAL (
+           SELECT d.recorded_at AS at
+             FROM platform.trust_business_change_documents d
+            CROSS JOIN LATERAL jsonb_array_elements(d.changes) c
+            WHERE ${CHANGES_OF_RECORD}
+              AND c->>'fieldId' = $5
+              AND (c#>>'{newState,value}' = ANY($6::text[])) IS TRUE
+              AND c#>>'{oldState,value}' IS NOT NULL
+              AND (c#>>'{oldState,value}' = ANY($6::text[])) IS NOT TRUE
+            ORDER BY d.revision DESC LIMIT 1) moved ON true
+         LEFT JOIN LATERAL (
+           SELECT d.recorded_at AS at
+             FROM platform.trust_business_change_documents d
+            WHERE ${CHANGES_OF_RECORD}
+            ORDER BY d.revision LIMIT 1) made ON true`,
+      [
+        tenantId,
+        environmentId,
+        entity.entityId,
+        those.map((one) => one.id),
+        auditFieldId(derivedStateFieldId(machineId)),
+        done,
+      ],
+    );
+    const names = new Map(those.map((one) => [one.id, one.name]));
+    for (const row of rows)
+      if (row.since !== null) since.set(names.get(row.id)!, Number(row.since));
+  }
+  return since;
+}
+const CHANGES_OF_RECORD = `d.tenant_id = $1 AND d.environment_id = $2 AND d.record_type = $3
+              AND d.record_id = asked.id AND d.invocation_outcome = 'SUCCEEDED'`;
+
+/**
  * SHOP-PLAN-1: the open work of every type planned on this resource type,
  * placed day by day, all under one snapshot. One statement for each record
  * type reads the work, one the resources, one their days off; one call asks
@@ -24685,6 +25017,17 @@ async function readWorkPlan(
     })[] = [];
     const finished = new Set<string>();
     const quotes = new Set<string>();
+    /** SHOP-PLAN-3: how many more links between open work may be read. */
+    let links = WORK_PLAN_LINKS;
+    /** Done work whose last move to done is still to be read. */
+    const ended = new Map<
+      string,
+      {
+        readonly plan: PlannedWorkSource;
+        readonly entity: StorageEntity;
+        readonly id: string;
+      }
+    >();
     let outside = 0;
     for (const { body, source: plan } of plans) {
       const entity = requiredEntity(storage, body.entityId);
@@ -24736,6 +25079,9 @@ async function readWorkPlan(
         places: readonly (string | null)[] | null;
         whole: boolean | null;
         written: readonly (string | null)[] | null;
+        passes: string | null;
+        within: string | null;
+        stands: readonly (string | null)[] | null;
       }>(
         `SELECT ${pk}::text AS id, ${state}::text AS state,
                 ${linkOf(entity, plan.relationId)} AS resource,
@@ -24748,6 +25094,9 @@ async function readWorkPlan(
                 ${text(entity, plan.priorityFieldId)} AS priority,
                 ${text(entity, plan.sinceFieldId)} AS since,
                 ${text(entity, body.title.fieldId)} AS label,
+                ${text(entity, plan.passing?.hoursFieldId)} AS passes,
+                ${text(entity, plan.passing?.withinFieldId)} AS within,
+                ${standsSql(plan, (fieldId) => text(entity, fieldId))} AS stands,
                 ${company ? quoted(company.column) + '::text' : 'NULL::text'} AS company,
                 (${visible.join(' AND ')}) AS visible,
                 ${
@@ -24800,6 +25149,8 @@ async function readWorkPlan(
             needed: r.places?.[2 * n + 1] ?? null,
           })),
           whole: plan.whole === 'all' || r.whole === true,
+          ...(plan.passing && { passes: r.passes, within: r.within }),
+          ...(r.stands && { stands: standRows(plan, r.stands) }),
           ...(r.written && {
             written: {
               ...(plan.startFieldId && { start: r.written[0] ?? null }),
@@ -24837,6 +25188,45 @@ async function readWorkPlan(
             )
           ).rows[0]!.n,
         );
+      }
+      if (plan.afterRows || plan.intoRelationId || plan.passing) {
+        const more = await awaitedBySeveral(
+          client,
+          storage,
+          entity,
+          plan,
+          found.rows
+            .filter((r) => phases.get(r.state) !== 'started')
+            .map((r) => r.id),
+          links,
+        );
+        links -= more.length;
+        if (links < 0) return 'tooManyLinks';
+        const told = mine && !req.awaitedWithheld;
+        const waits = new Map<string, WorkWaitRow[]>();
+        for (const link of more) {
+          const list = waits.get(link.work) ?? [];
+          const { done } = link;
+          list.push({
+            id: key(link.id),
+            told: mine && (link.by !== 'list' || told),
+            ...(link.by === 'into' && link.quote && { quoteInto: true }),
+            ...(done && {
+              done: {
+                // Its last move to done is read below, where nothing says it.
+                since: done.since ?? NaN,
+                pass: passingSeconds(done.passes) ?? 0,
+                within: hoursToSeconds(done.within),
+              },
+            }),
+          });
+          waits.set(link.work, list);
+          if (done && done.since === null)
+            ended.set(key(link.id), { plan, entity, id: link.id });
+        }
+        for (const [n, w] of work.entries())
+          if (w.entityId === entity.entityId)
+            work[n] = { ...w, waits: waits.get(w.storedId) ?? [] };
       }
       // Linked work that is not open: done lets the work on this side go on.
       const open = new Set(found.rows.map((r) => r.id));
@@ -24975,6 +25365,7 @@ async function readWorkPlan(
         w.withId != null && quotes.has(w.withId) ? { ...w, withId: null } : w,
       ),
       finished,
+      ended,
       timeOff,
       outside: {
         count: Math.min(outside, COUNTED_OUTSIDE),
@@ -25017,7 +25408,29 @@ async function readWorkPlan(
   const without = (reason: NonNullable<WorkPlanPage['noPlan']>) =>
     answer(withoutPlan(cal.zone, now, quotedLeftOut, reason));
   if (!read) return without('tooMuchWork');
-  if (read === 'tooManyChoices') return without(read);
+  if (typeof read === 'string') return without(read);
+
+  // SHOP-PLAN-3: done work of every plan here that may still stand in a place.
+  const stood: Stood[] = [];
+  for (const { body, source: plan } of plans)
+    if (planPlaces(plan).some((p) => p.stands)) {
+      const mine = body.entityId === timeline.body.entityId;
+      stood.push(
+        ...(await stillStanding(client, storage, req.context, plan, body, {
+          now,
+          key: (id) => (mine ? id : body.entityId + ' ' + id),
+        })),
+      );
+    }
+  // Since when done work is done, by its history. The changes are platform
+  // records, which the module role may not read.
+  const since = await doneSince(
+    unmemoised(client),
+    req.context,
+    [...read.ended].map(([name, one]) => ({ name, ...one })),
+  );
+  /** What is not known is never taken as long ago: its time begins now. */
+  const doneAt = (id: string) => since.get(id) ?? Math.ceil(now / 1000);
 
   // The hours done, one call per type, each record in its own company. A
   // record whose time the reader may not see is not answered for.
@@ -25159,7 +25572,10 @@ async function readWorkPlan(
   /** The first of each kind holds every booking of it. */
   const firstOfKind = (kind: string) =>
     diaries.findIndex((d) => d.kind === kind);
-  const works = new Set(read.work.map((w) => w.recordId));
+  const works = new Set([
+    ...read.work.map((w) => w.recordId),
+    ...stood.map((s) => s.recordId),
+  ]);
   /** Of whom the plan chooses: those who say that they can, by name. */
   const chosenFrom = (place: PlanPlace) =>
     place.anyOf
@@ -25176,16 +25592,33 @@ async function readWorkPlan(
       planPlaces(p.source).map((place) => [place, chosenFrom(place)] as const),
     ),
   );
+  const standing = stood.flatMap(({ place, ...s }): StandingRow[] => {
+    const of = s.resourceId === null ? (choices.get(place) ?? null) : null;
+    // Nobody chosen, and the plan may not choose: it stands nowhere we know.
+    return s.resourceId === null && !of
+      ? []
+      : [{ ...s, of, diary: diaryNamed(place.windowQueryId) }];
+  });
   const result = await planAroundDiary(
     {
       zone: cal.zone,
       now,
+      ...(plans.some((p) => planPlaces(p.source).some((x) => x.stands)) && {
+        standing,
+      }),
       from: ask.date,
       shown: ask.days ?? 14,
       calendar: capacities.get(source.resourceEntityId)!.calendar,
       timed: byTime,
       work: read.work.map(({ plan, places, ...w }) => ({
         ...w,
+        ...(w.waits && {
+          waits: w.waits.map((one) =>
+            one.done && Number.isNaN(one.done.since)
+              ? { ...one, done: { ...one.done, since: doneAt(one.id) } }
+              : one,
+          ),
+        }),
         of: choices.get(plan) ?? null,
         also: (plan.also ?? []).map((place, n) => ({
           ...places[n]!,
