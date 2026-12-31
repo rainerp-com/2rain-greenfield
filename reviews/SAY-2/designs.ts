@@ -33,11 +33,11 @@ const to = (owner: string, label: string, target: string): Row => ({
 const job = (label: string, local: string): readonly unknown[] => [
   type(label),
   to(local, 'Shelf', 'location'),
-  lines(local, 'Parts', [
+  lines(local, 'Lines', [
     { label: 'Note', type: 'text' },
     { label: 'Asked', ...COUNT, required: true },
   ]),
-  to(`${local}_parts`, 'Ware', 'item'),
+  to(`${local}_lines`, 'Ware', 'item'),
   {
     ...{ kind: 'declareLifecycle', entity: entity(local), initial: 'Draft' },
     states: ['Draft', 'Open', 'Closed'].map((one) => ({ label: one })),
@@ -54,9 +54,9 @@ const job = (label: string, local: string): readonly unknown[] => [
 ];
 const takes = (local: string, more: Row = {}): Row => ({
   ...{ kind: 'declareLineStock', schemaVersion: 'v6' },
-  ...{ recordType: entity(local), lines: relation(`${local}_parts_parent`) },
-  item: relation(`${local}_parts_ware`),
-  quantity: field(`${local}_parts_asked`),
+  ...{ recordType: entity(local), lines: relation(`${local}_lines_parent`) },
+  item: relation(`${local}_lines_ware`),
+  quantity: field(`${local}_lines_asked`),
   location: { on: 'header', link: relation(`${local}_shelf`) },
   take: { when: 'button', inStates: [id(`state.custom_${local}_open`)] },
   ...{ costing: 'quantityOnly', ...more },
@@ -65,7 +65,7 @@ const holds = (local: string): Row => ({
   ...{ kind: 'extendLifecycle', entity: entity(local) },
   ...{ states: [], transitions: [] },
   stock: {
-    lines: relation(`${local}_parts_parent`),
+    lines: relation(`${local}_lines_parent`),
     moves: [
       { action: 'Open', does: 'holds' },
       { action: 'Close', does: 'releases' },
@@ -78,11 +78,13 @@ const holds = (local: string): Row => ({
 const bench = (local: string): Row => {
   const made = role('bench', 'Bench', [
     `${local}_read`,
-    `${local}_parts_read`,
-    `${local}_parts_stock_draft`,
-    `${local}_parts_stock_slip_read`,
-    `${local}_parts_stock_slip_lines_read`,
-    `${local}_parts_stock_slip_take`,
+    `${local}_lines_read`,
+    `${local}_lines_stock_draft`,
+    `${local}_lines_stock_slip_read`,
+    `${local}_lines_stock_slip_lines_read`,
+    `${local}_lines_stock_slip_take`,
+    `${local}_lines_stock_return_read`,
+    `${local}_lines_stock_return_put_back`,
   ]);
   return {
     ...made,
@@ -95,6 +97,13 @@ const bench = (local: string): Row => {
     },
   };
 };
+/** One record that holds, in its parts. */
+export const PARTS = () =>
+  [
+    job('Kite repairs', 'kite_repairs').map(saved),
+    saved(takes('kite_repairs')),
+    saved(holds('kite_repairs')),
+  ] as const;
 const make = (parts: readonly unknown[]) => () =>
   designOf(parts.map(saved), goodsBillsDesign(true));
 
@@ -125,11 +134,11 @@ export const DESIGNS: Readonly<Record<string, () => Row>> = {
     ...job('Kite repairs', 'kite_repairs'),
     takes('kite_repairs'),
     check(
-      'kite_repairs_parts',
+      'kite_repairs_lines',
       'what_leaves_has_a_minus',
       compare(
-        own('kite_repairs_parts_asked'),
-        'lessThan',
+        own('kite_repairs_lines_asked'),
+        'lessThanOrEqual',
         fixed({
           ...{ kind: 'decimal', value: '0', precision: 29, scale: 9 },
           ...{ currency: null, unit: null },
