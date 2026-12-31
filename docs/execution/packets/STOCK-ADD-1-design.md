@@ -30,7 +30,7 @@ Left out one at a time, everything else given:
 
 ## 2. What is asked, and by whom
 
-One function of the act says what is open now (`asksNow`). The form draws it and the press is held to it, so nothing is refused that no box shows. Every ask of the entry is a must and is marked; what is not needed is not drawn, and what was filled in stands there in words.
+One function of the act says what is open now (`notAsked`). The form draws it and the press is held to it, so nothing is refused that no box shows. Every ask of the entry is a must and is marked; what is not needed is not drawn, and what was filled in stands there in words.
 
 | Value | Filled in when | Else |
 |---|---|---|
@@ -68,7 +68,7 @@ When somebody corrects the stock, should a new company ask them to say why? Exam
 ## 5. Beside this
 
 - `packet/COMPANY-2`: a second company gets its stock row there. Without the row Post refuses today; the act says so in words before anything is typed. Nothing of that is written here.
-- `packet/PARTS-1`: that a box belongs to a part is its work. "The words" and "the number" are one line each in `asksNow`, so a part can own them later.
+- `packet/PARTS-1`: that a box belongs to a part is its work. "The words" and "the number" are one line each in `notAsked`, so a part can own them later.
 - `packet/SAY-2`: states what acts need. The entry marks every ask as a must; its reader can take them from there.
 
 ## 6. Proof
