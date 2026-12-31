@@ -668,6 +668,8 @@ function byWorker(run: RunState, event: WorkerEvent, refuse: Refuse): RunState {
     case 'released':
       return run;
     case 'read':
+      // After a Stop only newer words are unread, and those it has not read.
+      mustBeOpen();
       if (!amount(event.count) || event.count > run.unread) refuse('badAmount');
       // Woken by a person: it is up until it goes to sleep again.
       return { ...run, unread: run.unread - event.count, asleep: null };
