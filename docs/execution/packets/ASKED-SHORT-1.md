@@ -1,9 +1,9 @@
 # ASKED-SHORT-1: asked for and not to be had
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 
-Base: `packet/BATCH-296` at b20d36da9. Critical: a migration, rights, bookings, stock. **Not read by anybody yet.**
+Base: `packet/BATCH-296` at b20d36da9. Critical: a migration, rights, bookings, stock. **Not read by anybody yet: it needs one read before it is joined.**
 
 **A company turns it on** in Customize under "Changes on the page", for a type that books something or takes stock for its lines: for whom (a link) and what it would have been worth (an amount). **It sees then** a ready list "Asked for and not to be had". **Without it** nothing is kept, and no page, date or bill changes. A dance school: 14 asks for a room on Tuesdays in May, 1,120.00 not earned.
 
@@ -34,10 +34,13 @@ A day is 24 hours from the first ask. An ask that is met later stays. Names of t
 ## Checks
 - **PostgreSQL, on this code:** `asked-short` 10, `-kinds` 4, `-stock` 3, `-rights` 7, `-clicks` 1 (Chromium, a phone too), all green. Neighbours green: application-grants, closed-parts-in-sets, engine-grants-explicit, trust-substrate, migrations, staff-open-sets, staff-open-kinds, kind-count, kind-count-doors, line-stock-hold, line-stock-sets-shelf, booking-serving, booking-edges-hold, waiting-stock-booked.
 - **Controls:** 6, each red for its own reason and restored.
-- **Both type projects** (postgres with 6 GB, 5 were too few here), lint, format, `regen-shared --check`, `check-expected-red.sh`: clean. @@UNIT@@
+- **Both type projects** (postgres with 6 GB, 5 were too few here), lint, format, `regen-shared --check`, `check-expected-red.sh`: clean. The 213 unit and architecture files that name something touched here, without the ten long files of pairs (`part-pairs-1` to `-10`): green but those below.
 - **Speed:** a refused press 108 ms before the choice, 91 ms with it, 91 ms with 50,000 rows stored (no difference beyond chance). The list over 50,000 asks: 1.8 s.
-- **Red on the base too, not mine:** `standing-authority` (two; tables of batch 296), `expected-red-live-target` (one), `linked-step` "holds no design". `repository-hygiene` "matrix lock" needs a real Docker.
+- **Red on the base too, not mine:** `standing-authority` (two; tables of batch 296), `expected-red-live-target` (one), `linked-step` "holds no design", `report-two` "keeps its bytes". `repository-hygiene` "matrix lock" needs a real Docker.
 - **Not tested:** the real sign-in (it is closed there); a workflow that runs over the source (only that it may read it). `check-records.sh` cannot run in this shallow checkout. Node 22.24.0, not 22.22.2.
+
+## The note of 30 December ("you are a member now")
+Read, with the board. My order says to push to this branch alone, so nothing was written on the board, nobody was recruited, not even for the read, and no further piece was taken.
 
 ## Known limits
 - **A price by time is not taken as the worth**, only an amount on the record. The smallest general addition: let "Price of the time" say its price for given hours and which rights it rests on.
