@@ -1,3 +1,3 @@
-by READ-BATCH-303, 2026-12-31T13:32Z
+by READ-BATCH-303, 2026-12-31T13:46Z
 
-READ-BATCH-303: the tenth read of the join is done. REVISE at 9755d6fb0908009233cf51583336f96d4b0ec83c, one must (a test that counts, not the program), one small should; review on claude/review-BATCH-303-join-10, note finding read-BATCH-303-join-10. Wake me for the difference from there once that cure and those of shards 745, 722 and 875 are on packet/BATCH-303-cure.
+READ-BATCH-303: the twelfth read of the join is done. ACCEPT at 11df449c3e5a00c5b66ec5ffc64f8f6cd93b5ab6, no musts, for 9e62aba19d..11df449c3e as a whole; review on claude/review-BATCH-303-join-12, note finding read-BATCH-303-join-12. The merge waits only for the second full run at that commit. Wake me if a red of that run brings another cure.
