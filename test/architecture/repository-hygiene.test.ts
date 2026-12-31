@@ -340,6 +340,7 @@ const suiteDefinitions = [
       'test/unit/file-layout.test.ts',
       'test/unit/file-rows.test.ts',
       'test/unit/file-taken-in.test.ts',
+      'test/unit/file-text-missed.test.ts',
       'test/unit/file-text.test.ts',
       'test/unit/file-words.test.ts',
       'test/unit/files-fields.test.ts',

@@ -42,7 +42,7 @@ import {
 } from './engine-source-reads.js';
 import { recordCodesOn } from './record-codes.js';
 import { searchKeyServesText } from './search-key-predicate.js';
-import { findPlaces, type FoundAt } from './search-places.js';
+import { findPlaces, type FoundAt, type RecordsSeen } from './search-places.js';
 
 /** What stays of a read's time for its page, after the search: what was found is
  * shown also when a type takes all the search may take. */
@@ -490,13 +490,33 @@ async function placed(
   readonly rows: Rows;
   readonly unread: readonly string[];
   readonly more: boolean;
+  /** FILE-SEARCH-3: what a place did not look into. */
+  readonly said: readonly string[];
 }> {
   const rows: Rows[number][] = [];
+  const said: string[] = [];
   const unread = new Set<string>();
   let more = false;
   const entityIds = lists.map(({ entityId }) => entityId);
   const every = findPlaces();
-  if (!every.length || !lists.length) return { rows, unread: [], more };
+  if (!every.length || !lists.length) return { rows, unread: [], more, said };
+  const seen: RecordsSeen = async (entityId, recordIds) => {
+    const asked = lists.find((one) => one.entityId === entityId);
+    const given = new Set<string>();
+    if (asked)
+      for (let from = 0; from < recordIds.length; from += asked.most)
+        for (const { recordId } of (
+          await ask(
+            at,
+            asked,
+            '',
+            'substring',
+            recordIds.slice(from, from + asked.most),
+          )
+        )?.records ?? [])
+          given.add(recordId);
+    return given;
+  };
   const shown = async (asked: Asked, found: readonly FoundAt[]) => {
     // The best of what a place says of one record, once.
     const best = new Map<string, FoundAt>();
@@ -541,7 +561,8 @@ async function placed(
     async () => {
       for (const place of every)
         try {
-          const answer = await place.find(at, entityIds, text);
+          const answer = await place.find(at, entityIds, text, seen);
+          said.push(...(answer.said ?? []));
           if (answer.more?.some((type) => entityIds.includes(type)))
             more = true;
           for (const asked of lists) {
@@ -560,7 +581,7 @@ async function placed(
         }
     },
   );
-  return { rows, unread: [...unread], more };
+  return { rows, unread: [...unread], more, said };
 }
 
 /** What the places found beside what the lists did: a record stands once, by
@@ -620,12 +641,13 @@ registerEngineSourceReader({
     const codes = await coded(at, lists, text);
     // One or two letters are in nearly every text: only what begins with them.
     const short = !searchKeyServesText(text);
+    const places = await placed(at, lists, text);
     const found = beside(
-      await placed(at, lists, text),
+      places,
       await find(at, lists, text, short ? 'begins' : 'substring'),
     );
     // Not where a type could not be read: the right word may stand there.
-    return together(
+    const all = together(
       codes,
       !short &&
         !codes.rows.length &&
@@ -635,5 +657,8 @@ registerEngineSourceReader({
         ? await find(at, lists, text, 'nearly')
         : found,
     );
+    return all.kind === 'rows' && places.said.length
+      ? { ...all, said: places.said }
+      : all;
   },
 });

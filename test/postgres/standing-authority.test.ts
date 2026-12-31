@@ -1153,6 +1153,11 @@ test('every place that asks whether somebody is a person answers no for a robot'
         "nullif(EXISTS (SELECT FROM platform.file_text_find($1,ARRAY['none'],'e47','{}',1)),false)",
         [w.west],
       ],
+      // FILE-SEARCH-3: which files were not read, asked the same way.
+      'north_star_internal.file_text_askers': [
+        'north_star_internal.file_text_askers($1) IS NOT NULL',
+        [w.west],
+      ],
       // BANK-LINK-1: who makes, ends or reads a connection that brings rows.
       'north_star_internal.outside_person': [
         "north_star_internal.outside_person($1,'northstar.outside:source.rows',north_star_internal.connection_principal())",

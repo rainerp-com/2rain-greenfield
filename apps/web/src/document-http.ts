@@ -544,9 +544,12 @@ export function mountDocumentHttp(
             const rows = await gateway.list(
               view,
               target,
-              { after, limit: limit + 1 },
+              { after, limit: limit + 1, searched: true },
               deadline,
             );
+            // FILE-SEARCH-3: where nothing reads files it is said once.
+            if (rows.some((row) => row.notSearched === null))
+              response.setHeader('x-files-unread', '1');
             if (rows.length > limit)
               response.setHeader(
                 'x-next-document-link',
@@ -561,7 +564,15 @@ export function mountDocumentHttp(
             if (after === null && (await gateway.takesFilesOff?.(view)))
               response.setHeader('x-files-off', '1');
             remainingMilliseconds();
-            return json(response, 200, rows.slice(0, limit));
+            return json(
+              response,
+              200,
+              rows
+                .slice(0, limit)
+                .map(({ notSearched, ...row }) =>
+                  notSearched ? { ...row, notSearched } : row,
+                ),
+            );
           }
           if (picture) {
             const link = url.searchParams.get('link') ?? '';

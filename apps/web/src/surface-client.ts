@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+import { NO_FILE_READ } from '../../../packages/runtime/src/file-text-missed.js';
 import { NEW_BESIDE_CLIENT_SCRIPT } from './new-beside-client.js';
 import { SCAN_CLIENT_SCRIPT } from './scan-client.js';
 
@@ -1105,6 +1106,17 @@ const smallerPhoto = async (file, large, drawings) => {
         : 'The room for files is ' + used + ' % full. Ask whoever runs this system for more before it is full.';
     }
   });
+  // FILE-SEARCH-3: where nothing reads files it is said once, not beside each.
+  document.addEventListener('files-unread', () => {
+    if (document.querySelector('[data-files-unread]')) return;
+    const place = document.querySelector('[data-files-room]') || document.querySelector('[data-documents-status]');
+    if (!place) return;
+    const said = document.createElement('p');
+    said.className = 'files-field__note';
+    said.dataset.filesUnread = '';
+    said.textContent = '${NO_FILE_READ}';
+    place.after(said);
+  });
   for (const panel of document.querySelectorAll('[data-documents]')) {
     const status = panel.querySelector('[data-documents-status]');
     const requestURL = (mode) => {
@@ -1122,6 +1134,7 @@ const smallerPhoto = async (file, large, drawings) => {
       const response = await fetch(url, { cache: 'no-store' });
       if (!response.ok) throw new Error('Files are unavailable for this record.');
       if (response.headers.get('x-files-off')) document.dispatchEvent(new Event('files-off-open'));
+      if (response.headers.get('x-files-unread')) document.dispatchEvent(new Event('files-unread'));
       if (!after) document.dispatchEvent(new CustomEvent('files-room', { detail: response.headers.get('x-file-room') }));
       const records = await response.json();
       if (request !== generation) return;
@@ -1149,6 +1162,13 @@ const smallerPhoto = async (file, large, drawings) => {
               link.rel = 'noopener';
             }
             item.append(link, ' ');
+          }
+          if (file.notSearched) {
+            const note = document.createElement('span');
+            note.className = 'files-field__note';
+            note.dataset.fileNotSearched = '';
+            note.textContent = file.notSearched;
+            item.append(note);
           }
           list.append(item);
         }
@@ -1377,6 +1397,7 @@ const smallerPhoto = async (file, large, drawings) => {
         const response = await fetch(url, { cache: 'no-store' });
         if (!response.ok) throw new Error('unavailable');
         if (response.headers.get('x-files-off')) document.dispatchEvent(new Event('files-off-open'));
+        if (response.headers.get('x-files-unread')) document.dispatchEvent(new Event('files-unread'));
         if (!after) document.dispatchEvent(new CustomEvent('files-room', { detail: response.headers.get('x-file-room') }));
         records.push(...(await response.json()));
         after = response.headers.get('x-next-document-link');
@@ -1428,9 +1449,20 @@ const smallerPhoto = async (file, large, drawings) => {
         if (focused && focused !== document.activeElement && grid.contains(focused)) focused.focus();
         if (addItem) addItem.hidden = used() >= max;
       };
+      // FILE-SEARCH-3: why a search does not look into it; a later look may differ.
+      const searchNote = (li, record) => {
+        let note = li.querySelector('[data-file-not-searched]');
+        if (!record.notSearched) { if (note) note.remove(); return; }
+        if (!note) {
+          note = el('p', 'files-tile__note');
+          note.dataset.fileNotSearched = '';
+          li.append(note);
+        }
+        note.textContent = record.notSearched;
+      };
       const storedTile = (record) => {
         const kept = built.get(record.versionId);
-        if (kept) return kept;
+        if (kept) { searchNote(kept, record); return kept; }
         const li = el('li', 'files-tile files-item');
         built.set(record.versionId, li);
         li.dataset.state = 'done';
@@ -1462,6 +1494,7 @@ const smallerPhoto = async (file, large, drawings) => {
         save.href = endpoint('download', { link: record.linkId, version: record.versionId }).href;
         save.setAttribute('aria-label', 'Download ' + record.fileName);
         li.append(link, el('span', 'files-tile__name', record.fileName), save);
+        searchNote(li, record);
         li.dataset.fileLink = record.linkId;
         li.dataset.fileName = record.fileName;
         return li;

@@ -8,6 +8,7 @@
  * asks of the list of its type. No type is named here.
  */
 import { ruleByActor } from '@north-star/runtime';
+import type { PoolClient } from 'pg';
 
 import { FIND_PROVIDER, FITS } from '../../canonical-model/src/find-source.js';
 import {
@@ -16,6 +17,11 @@ import {
   findInPiece,
   type FileTextHit,
 } from '../../runtime/src/file-text-find.js';
+import {
+  filesMissedWords,
+  NO_FILE_READ,
+  type FileMissedKind,
+} from '../../runtime/src/file-text-missed.js';
 import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import type { EnginePrepareAsk } from './engine-source-reads.js';
 import { withTrustedRequestRead } from './request-context.js';
@@ -24,6 +30,7 @@ import {
   type FindPlace,
   type FoundAt,
   type FoundByPlace,
+  type RecordsSeen,
 } from './search-places.js';
 
 /** Files told of one search. */
@@ -31,6 +38,9 @@ const TOLD = 100;
 /** Files asked for where a person sees only their own records of a type: the
  * list takes away the rest, and nothing is said of more. */
 const ASKED_OF_OWN = 1_000;
+/** Of such a type, the newest records with unread files that its list is asked
+ * for. */
+const MISSED_OF_OWN = 200;
 
 interface Row {
   readonly entity_id: string;
@@ -61,11 +71,9 @@ export function whereInFile(fileName: string, hit: FileTextHit): string {
   return `${[name, ...at].join(', ')}${hit.sure ? '' : ' (read from a picture, less sure)'}: ${hit.around}`;
 }
 
-/** Of these types, those of which this person sees only their own records. */
-async function ownOnly(
-  { view, company, queryGateway }: EnginePrepareAsk,
-  entityIds: ReadonlySet<string>,
-): Promise<readonly string[]> {
+/** The types of which this person sees only their own records, as the rights to
+ * this search were answered: nothing is asked again. */
+function ownOnly({ view, own }: EnginePrepareAsk): ReadonlySet<string> {
   const source = (view.engines?.sources ?? []).find(
     ({ provider }) => provider === FIND_PROVIDER,
   );
@@ -73,21 +81,12 @@ async function ownOnly(
     string,
     { readonly entityId: string }
   >;
-  const own: string[] = [];
-  for (const { partId, rests } of source?.parts ?? []) {
-    const entityId = types[partId]?.entityId;
-    if (
-      entityId &&
-      entityIds.has(entityId) &&
-      (await queryGateway.previewOwnRecordsOnly(
-        view as never,
-        rests.queryIds[0]!,
-        [company],
-      ))
-    )
-      own.push(entityId);
-  }
-  return own;
+  return new Set(
+    (source?.parts ?? []).flatMap(({ partId, rests }) => {
+      const entityId = types[partId]?.entityId;
+      return entityId && own.get(rests.queryIds[0]!)?.length ? [entityId] : [];
+    }),
+  );
 }
 
 function foundIn(row: Row, asked: string): FoundAt[] {
@@ -108,40 +107,106 @@ function foundIn(row: Row, asked: string): FoundAt[] {
     : [];
 }
 
+interface Missed {
+  readonly entity_id: string;
+  readonly record_id: string;
+  readonly missed: FileMissedKind;
+  readonly files: number;
+  readonly nothing_read: boolean;
+}
+
+/** FILE-SEARCH-3: which files were not looked into, in words. Of a type of which
+ * this person sees only their own records, its list says which are theirs. */
+async function missedWords(
+  at: EnginePrepareAsk,
+  rows: readonly Missed[],
+  seen: RecordsSeen,
+): Promise<readonly string[]> {
+  if (!rows.length) return [];
+  const own = ownOnly(at);
+  const theirs = new Map<string, ReadonlySet<string>>();
+  try {
+    for (const type of new Set(rows.map((row) => row.entity_id)))
+      if (own.has(type))
+        theirs.set(
+          type,
+          await seen(type, [
+            ...new Set(
+              rows
+                .filter((row) => row.entity_id === type)
+                .slice(0, MISSED_OF_OWN)
+                .map((row) => row.record_id),
+            ),
+          ]),
+        );
+  } catch {
+    // What was found is told all the same.
+    return ['Whether every file was searched could not be read just now.'];
+  }
+  const files = { waiting: 0, noProgram: 0, unread: 0 };
+  let told = false;
+  for (const row of rows)
+    if (theirs.get(row.entity_id)?.has(row.record_id) ?? true) {
+      if (row.nothing_read) return [NO_FILE_READ];
+      files[row.missed] += row.files;
+      told = true;
+    }
+  return told ? filesMissedWords(files) : [];
+}
+
 /** One question to the database for nearly every search; more only where one
  * answer does not hold all. */
 async function filesWith(
   at: EnginePrepareAsk,
   entityIds: readonly string[],
   asked: string,
+  /** Is given what was not read, asked beside the words. */
+  missed?: (rows: readonly Missed[]) => void,
 ): Promise<FoundByPlace> {
   const words = askedWords(asked);
   if (!words) return { found: [] };
+  const find = (client: PoolClient, types: readonly string[], most: number) =>
+    client.query<Row>('SELECT * FROM platform.file_text_find($1,$2,$3,$4,$5)', [
+      at.company,
+      types,
+      words.phrase,
+      words.every,
+      most,
+    ]);
   const ask = async (types: readonly string[], most: number) =>
     types.length
       ? (
           await withTrustedRequestRead(
             at.pool,
             trustedContextForRequestRuntimeView(at.view),
-            (client) =>
-              client.query<Row>(
-                'SELECT * FROM platform.file_text_find($1,$2,$3,$4,$5)',
-                [at.company, types, words.phrase, words.every, most],
-              ),
+            (client) => find(client, types, most),
           )
         ).rows
       : [];
   // Of a type of which they see only their own records it is never said that
   // there is more, and what others' files take of the room is asked again.
   const own = new Set<string>();
-  const known = new Set<string>();
-  let rows = await ask(entityIds, TOLD + 1);
+  const kept = ownOnly(at);
+  let rows = await withTrustedRequestRead(
+    at.pool,
+    trustedContextForRequestRuntimeView(at.view),
+    async (client) => {
+      const { rows: first } = await find(client, entityIds, TOLD + 1);
+      missed?.(
+        (
+          await client.query<Missed>(
+            'SELECT * FROM platform.file_missed($1,$2)',
+            [at.company, entityIds],
+          )
+        ).rows,
+      );
+      return first;
+    },
+  );
   while (rows.length > TOLD) {
-    const unasked = new Set(
-      rows.map((row) => row.entity_id).filter((type) => !known.has(type)),
+    const more = [...new Set(rows.map((row) => row.entity_id))].filter((type) =>
+      kept.has(type),
     );
-    for (const type of unasked) known.add(type);
-    const more = await ownOnly(at, unasked);
     if (!more.length) break;
     for (const type of more) own.add(type);
     rows = await ask(
@@ -160,7 +225,7 @@ async function filesWith(
 
 export const filesPlace: FindPlace = {
   placeId: 'northstar.documents:files',
-  async find(at, entityIds, text) {
+  async find(at, entityIds, text, seen) {
     // Work with nobody present, and an app, look in no file: only the policy
     // gateway knows what such work may read.
     const looks = ruleByActor(trustedContextForRequestRuntimeView(at.view), {
@@ -170,9 +235,13 @@ export const filesPlace: FindPlace = {
       program: () => false,
     });
     if (!looks) return { found: [] };
-    const all = await filesWith(at, entityIds, text);
+    let missed: readonly Missed[] = [];
+    const all = await filesWith(at, entityIds, text, (rows) => (missed = rows));
     const codes = all.found.length ? null : codesOnly(text);
-    return codes ? filesWith(at, entityIds, codes) : all;
+    return {
+      ...(codes ? await filesWith(at, entityIds, codes) : all),
+      said: await missedWords(at, missed, seen),
+    };
   },
 };
 registerFindPlace(filesPlace);
