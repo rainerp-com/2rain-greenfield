@@ -23,3 +23,30 @@ Branch `packet/OUTSIDE-1-B2` from `packet/OUTSIDE-1-B1` at `11e59466a6`. Design:
 - Two alike lines are two amounts, each rounded, then added: B1's putting together of lines is for "is it free" alone.
 - What the record above, or the lines below, are charged for is named as not in it. Fees and least amounts are in it and said, without their names or figures.
 - The boxes "Said for yes" and "Said for no" are not used by a price; their labels say so.
+
+## The answer beside the bill (`try-it-price-bills`)
+Random times and random prices, always the same ones (`TRY_PRICE_SEED` takes others): six types (billed at the end, every 7 days, by the calendar month with a fee, as soon as the 28-day price is reached with percentages, 28 days ahead with a least time) and one that counts how many. Each is asked twice, then saved, handed over, returned, billed until nothing is due and issued: the same to the cent, also over both changes of the clock and at one customer's own price.
+**Pauses:** the question has no box for one. A thing whose charge was stopped before its return is billed as what was answered for the shorter time, three random ones. Down time in the middle that comes later makes the bill lower than the answer.
+
+## Controls (`test/evidence/OUTSIDE-1-B2.expected-red.json`, 8), each red for its own reason and back
+`outside-b2-` `fixed-start`, `quantity-multiplied`, `no-price-as-nothing`, `other-evidence`, `words-as-amount`, `total-of-the-rest`, `hidden-customer`, `meter-unsaid`. B1's `which-answer` points at its line again and is red.
+
+## Test it yourself (in the local demo; the real sign-in keeps it closed)
+On a type with a price rule and published prices: Customize, "A page of your own", under "Question 1" choose "What the time comes to: …", place "Question 1", activate. Ask for two times. Then save the same thing, bill it, and compare.
+
+## Times, in the sandbox, over HTTP (ten readings; half under, and the longest)
+A page of four questions, not asked: 49, 51 ms; with two lines asked: 61, 64 ms. The answer alone for 25 lines, the most there can be: 50 to 66 ms. After 2 seconds the lines not begun say "It took too long".
+
+## What ran on this tree
+- **PostgreSQL, 44 files, all green, at most three at once:** the three new ones (32 tests); `try-it`, `-count`, `-clicks`; six `price-of-time*`; four `charge-so-far*`; `price-kind`, `lost-unit-bare`, `-dates`, `engine-role-binding`, `hire-corrections-bills`, `-owed`, `batch-268-corrected`, `billing-binding-possession`, `several-units`, `-bills`, `-joined`, `-kind`, `rent-stops-bills`, `price-of-new-dates`, `billing-rhythm`, `fee-with-time`, `-rhythms`, `credit-ahead-press`, `cancelled-charges`, `bill-at-cap`; four `own-pages*`, `first-page`, `outside-door`, `staff-open-kinds`, `staff-open-sets`.
+- **Unit, integration, compiler:** the 47 files that name what changed, 753 tests, green. Both type projects, eslint, prettier, `regen-shared --check`, `check-expected-red.sh`, preflight.
+- **Architecture, whole:** green but for four cases of `dependency-boundaries` and `repository-hygiene` ("matrix ...") that want a real Docker.
+- Not run: grants, migrations, trust-substrate and the files about logins, for there is no migration; the full run is GitHub's.
+
+## Limits, and for whoever opens or joins it
+- Before `asks` is opened: read B1 and this one together (see above).
+- A type with a rule that counts how many and a fee that does not is told for one only, though its bill could be told.
+- An unexpected failure of the calculation reads "Its price could not be worked out", as on a saved record; it is not written to a log.
+- The days counted stand beside no amount: the calculation does not hand them out, and counting them here would be a second one.
+- **B1's conditions for C7 hold here too.** Outside, every reason must read "Ask us", and the time of an answer still tells a refusal from a price. Customers must never be named by the site.
+- **For the joiner:** `ci.yml` differs by the order of its shards alone; make it again with `regen-shared`. `billing-quote.ts`: what others add to `reviewService` goes into `readService` (what is read of the record) or `workedOut` (all that follows). For B3: `whyNever` holds the refusal of "priced by", `workedOut` a guard against it for what nobody saved.
