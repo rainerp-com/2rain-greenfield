@@ -694,6 +694,21 @@ const signed = (
   }));
 
 /** By the worker that holds the run, now. */
+/**
+ * STOP-CALL-1: after a Stop only newer words are unread, and those the worker
+ * has not read. Refused where it is written and not by the fold: a history that
+ * holds one from before has to open.
+ */
+const mayRead = (
+  { run }: StoredRun,
+  entries: readonly RunEntry<WorkerRunEvent>[],
+): void => {
+  if (
+    run.status !== 'open' &&
+    entries.some(({ event }) => event.kind === 'read')
+  )
+    throw new RunRefusal('notOpen');
+};
 const workerEntries = (
   entries: readonly RunEntry<WorkerRunEvent>[],
   fence: number,
@@ -826,6 +841,7 @@ export class AgentRunWorker {
       held,
       ends && leadId !== null ? [leadId] : [],
       async (journal, mine, now, opened) => {
+        mayRead(mine, entries);
         const after = await journal.add(
           mine,
           workerEntries(entries, held.fence, now),
@@ -866,8 +882,9 @@ export class AgentRunWorker {
     return this.#held(
       held,
       leadId === null ? [] : [leadId],
-      async (journal, mine, now, opened) =>
-        takes(
+      async (journal, mine, now, opened) => {
+        mayRead(mine, entries);
+        return takes(
           await this.#together(
             journal,
             mine.run,
@@ -875,7 +892,8 @@ export class AgentRunWorker {
           ),
         )
           ? journal.add(mine, workerEntries(entries, held.fence, now))
-          : null,
+          : null;
+      },
     );
   }
 

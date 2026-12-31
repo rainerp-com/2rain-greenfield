@@ -405,6 +405,55 @@ test('the runs of the AI in the database', async (t) => {
           },
         );
 
+        await t.test(
+          'after a Stop nothing is noted as read, and a history that has it opens',
+          async () => {
+            const mine = await as(ann);
+            const by = worker();
+            const stopThenSay = async () => {
+              const runId = await begin(mine);
+              const held = (await by.claim())!;
+              assert.equal(held.run.runId, runId);
+              await mine.add(runId, [{ event: { kind: 'stopAsked' } }]);
+              await mine.add(runId, [{ event: { kind: 'said' } }]);
+              return { runId, held };
+            };
+            const { runId, held } = await stopThenSay();
+            const read = { event: { kind: 'read', count: 1 } } as const;
+            for (const write of [
+              () => by.add(held, [read]),
+              () => by.addTogether(held, [read], () => true),
+            ])
+              await assert.rejects(
+                write(),
+                (error) =>
+                  error instanceof RunRefusal && error.code === 'notOpen',
+                'the word after a Stop counts as read, and never has an answer',
+              );
+            assert.equal((await mine.open(runId)).run.unread, 1);
+            await by.add(held, [{ event: { kind: 'ended', end: 'stopped' } }]);
+            const again = (await by.claim())!;
+            assert.equal(again.run.runId, runId);
+            await finish(again, by);
+
+            // One that was written before this rule: past the store, as it stood.
+            const old = await stopThenSay();
+            const { seq } = await mine.open(old.runId);
+            await admin.query(
+              `INSERT INTO platform.agent_run_events SELECT tenant_id,environment_id,run_id,$2,'read',jsonb_build_object('fence',$3::int,'count',1),at,false FROM platform.agent_run_events WHERE run_id=$1 AND seq=$2-1`,
+              [old.runId, seq + 1, old.held.fence],
+            );
+            await admin.query(
+              'UPDATE platform.agent_runs SET seq=$2 WHERE run_id=$1',
+              [old.runId, seq + 1],
+            );
+            assert.equal((await mine.open(old.runId)).run.unread, 0);
+            await by.add(old.held, [
+              { event: { kind: 'ended', end: 'stopped' } },
+            ]);
+          },
+        );
+
         await t.test('of two that write at once, one wins', async () => {
           const mine = await as(ann);
           const first = await begin(mine);
