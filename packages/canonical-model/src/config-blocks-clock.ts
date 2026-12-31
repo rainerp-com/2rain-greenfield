@@ -1,0 +1,491 @@
+/**
+ * SAY-BOOK: what the engine of clocked time states (`operations.timeClock`):
+ * a clock that starts, one that stops, and time that is put right, as they work
+ * today. Every need stands in its code; the place is beside it. `T` is
+ * `db/migrations/0398_time_rules.sql` (`time_apply`), `C` its `time_correct`,
+ * `S` `time_stage_allows` (0303 and after).
+ *
+ * What is stated was pressed on PostgreSQL (`config-clock.proof.ts`). A clock
+ * that asks something of whoever stops it, that starts with another one, or on
+ * work that is named there and then, was not: each is “not known” by its name.
+ */
+import { clockStageOwners } from './clock-stages.js';
+import {
+  act,
+  bookings,
+  boxesOf,
+  labelOf,
+  live,
+  machineOf,
+  type StatedBooking,
+} from './config-blocks-booking.js';
+import {
+  CALENDAR,
+  OWN,
+  registerConfigBlock,
+  type Act,
+  type ActRight,
+  type Inside,
+  type Need,
+  type Statement,
+  type Value,
+  type Want,
+  type Where,
+} from './config-contract.js';
+import { rows, target, type Json } from './record-fact.js';
+
+/** Whoever clocks in is a worker: their sign-in is tied to the record of one
+ * (`staff_linked_record`). It is done for each person, on the page of staff. */
+export const LINKED_WORKER = Object.freeze({
+  id: 'signInOfWorker',
+  label: 'the worker that the sign-in of whoever clocks belongs to',
+  is: 'setUp',
+  page: 'Staff',
+}) satisfies Value;
+
+const clockOf = (op: Json) => op.timeClock as Json | undefined;
+const clocks = (design: unknown) =>
+  live(design, 'operations').flatMap((op) => {
+    const clock = clockOf(op);
+    return clock ? [{ op, clock }] : [];
+  });
+const STATED = ['clockIn', 'clockOut', 'correct'] as const;
+type Stated = (typeof STATED)[number];
+const LEFT = {
+  asks: 'engine: what a clock asks of whoever stops it, and which breaks it knows',
+  named: 'engine: work that whoever clocks in names there and then',
+  startsWithJob: 'engine: a day that starts with the first job',
+  jobAtEnd: 'engine: what the end of a day does with a job',
+} as const;
+/** Why this act is not stated; null: it is, and nothing is left out. */
+function gapOf(design: unknown, clock: Json): string | null {
+  if (!(STATED as readonly string[]).includes(String(clock.operation)))
+    return String(clock.operation);
+  // What the Clock in asks is asked by the others of its block as well, and a
+  // day that starts with a job makes itself when a job's clock starts.
+  const near = clocks(design).filter(
+    ({ clock: one }) =>
+      one.blockId === clock.blockId || one.startsWithJob !== undefined,
+  );
+  return (
+    Object.keys(LEFT).find((key) =>
+      near.some(({ clock: one }) => one[key] !== undefined),
+    ) ?? null
+  );
+}
+/** Whether a clock runs on the record is followed as its stage where the record
+ * has none of its own and books nothing. */
+const followed = (design: unknown, entityId: string): boolean =>
+  !machineOf(design, entityId) &&
+  !bookings(design).some(({ booking }) => booking.ownerEntity === entityId) &&
+  clocks(design)
+    .filter(({ clock }) => clock.entityId === entityId)
+    .every(({ clock }) => gapOf(design, clock) === null);
+type Stage = 'none' | 'runs';
+const stageId = (blockId: unknown, stage: Stage) =>
+  `${String(blockId)} ${stage}`;
+
+const ARGUMENTS: Readonly<Record<Stated, Readonly<Record<string, string>>>> = {
+  clockIn: {},
+  clockOut: {
+    entryId: 'the clock it is about',
+    entryRevision: 'how that clock was read',
+    note: 'a note',
+  },
+  correct: {
+    act: 'what is put right',
+    workerRecordId: 'whose time it is',
+    startedAt: 'from when',
+    endedAt: 'until when',
+    reason: 'why',
+  },
+};
+type Ask = (
+  refusal: string,
+  says: string,
+  want: Want,
+  cure: string,
+  where?: Where,
+) => void;
+interface At {
+  readonly design: unknown;
+  readonly operationId: string;
+  readonly clock: Json;
+  readonly ask: Ask;
+  readonly keeps: (
+    refusal: string,
+    says: string,
+    cure: string,
+    ...values: readonly string[]
+  ) => void;
+}
+const calendar = ({ ask }: At, needed: string) =>
+  ask(
+    'timeClock.calendarUndeclared',
+    needed,
+    { kind: 'filled', value: CALENDAR.id },
+    'Have the business calendar of the company set up before anybody works there.',
+  );
+
+/** The stages in which a clock may start: those that the owner chose, and never
+ * one where the work is over (S; `overStagesOf`). */
+function stagesOf(design: unknown, clock: Json) {
+  const entityId = String(clock.entityId);
+  const rules = rows(clock, 'stages');
+  return clockStageOwners(design, entityId).map((owner) => {
+    const rule = rules.find((one) => one.entityId === owner.entityId);
+    return {
+      entityId: owner.entityId,
+      label: owner.label,
+      chosen: rule !== undefined,
+      stateIds: owner.stages
+        .filter(
+          ({ id, over }) =>
+            !over &&
+            (rule === undefined ||
+              (rule.stateIds as readonly string[]).includes(id)),
+        )
+        .map(({ id }) => id),
+    };
+  });
+}
+const BY: Readonly<Record<Stated, (at: At) => void>> = {
+  clockIn: (at) => {
+    const { design, clock, ask, keeps } = at;
+    const entityId = String(clock.entityId);
+    calendar(
+      at,
+      'the day it counts for is told by the calendar of the company',
+    );
+    ask(
+      'worker.notLinked',
+      'the sign-in of whoever clocks in has to be linked to a worker',
+      { kind: 'filled', value: LINKED_WORKER.id },
+      'Link the sign-in of each person who clocks in to a worker, on the page of staff.',
+    );
+    const other = stagesOf(design, clock).find(
+      (one) => one.entityId !== entityId,
+    );
+    const link = live(design, 'relations').find(
+      (one) =>
+        one.ownership === 'parentScopedChild' &&
+        target(one.sourceEntity) === entityId,
+    );
+    if (other && link)
+      ask(
+        // Those that the owner chose, or only that its work is not over (S).
+        other.chosen ? 'timeClock.stageNotAllowed' : 'timeClock.recordOver',
+        `its ${other.label} has to stand where a clock may start`,
+        { kind: 'stage', stateIds: other.stateIds },
+        `Let a clock start in a stage that the ${other.label} can reach.`,
+        { at: 'linked', relationId: String(link.relationId) },
+      );
+    const work = clock.openWork as Json | undefined;
+    if (work)
+      keeps(
+        'timeClock.workOpen',
+        `while one of its ${labelOf(design, String(work.entityId))} is open the clock starts on that one`,
+        'Clock in on that one.',
+      );
+    keeps(
+      'timeClock.alreadyHere',
+      'the same person may not be clocked in on it already',
+      'Clock out first.',
+    );
+    keeps(
+      'timeClock.alreadyClockedIn',
+      clock.day
+        ? 'no other day of the same person may still run'
+        : 'no other clock of the same person may still run',
+      'Clock out there first.',
+    );
+  },
+  clockOut: ({ operationId, ask, keeps }) => {
+    for (const argument of ['entryId', 'entryRevision'] as const)
+      ask(
+        'timeClock.inputRefused',
+        `the button has to say ${ARGUMENTS.clockOut[argument]!}`,
+        { kind: 'filled', value: act(operationId, argument) },
+        'Let the button give the clock of whoever presses it.',
+      );
+    keeps(
+      'timeClock.notYourEntry',
+      'a clock is stopped only by the person it belongs to',
+      'Let that person clock out, or have the time put right.',
+    );
+    keeps(
+      'timeClock.inputRefused',
+      'the note may not be longer than 200 characters',
+      'Write a shorter note.',
+      act(operationId, 'note'),
+    );
+  },
+  correct: (at) => {
+    const { operationId, ask, keeps } = at;
+    calendar(at, 'the hours are read by the calendar of the company');
+    const box = (argument: string, refusal: string, says: string) =>
+      ask(
+        refusal,
+        says,
+        { kind: 'filled', value: act(operationId, argument) },
+        'Let the button ask for it, as a must.',
+      );
+    box(
+      'act',
+      'timeClock.inputRefused',
+      'the button has to say what it puts right',
+    );
+    box(
+      'workerRecordId',
+      'timeClock.inputRefused',
+      'it has to be said whose time it is',
+    );
+    box(
+      'startedAt',
+      'timeClock.statedTimeInvalid',
+      'the time it began has to be given',
+    );
+    box(
+      'endedAt',
+      'timeClock.statedTimeInvalid',
+      'the time it ended has to be given',
+    );
+    box('reason', 'timeClock.reasonRequired', 'it has to be said why');
+    const [from, to] = [
+      act(operationId, 'startedAt'),
+      act(operationId, 'endedAt'),
+    ];
+    for (const [refusal, says, cure] of [
+      [
+        'timeClock.statedTimeBackwards',
+        'the end has to be after the start',
+        'Type a later end.',
+      ],
+      [
+        'timeClock.statedTimeAhead',
+        'the end may not be to come',
+        'Type an end that has passed.',
+      ],
+      [
+        'timeClock.overlapsOtherEntry',
+        'the hours may not meet other hours of the same person',
+        'Type hours beside them, or put the others right first.',
+      ],
+      [
+        'timeClock.booksClosed',
+        'the day may not be in a month that is closed in the books',
+        'Type a later day, or reopen the books.',
+      ],
+    ] as const)
+      keeps(refusal, says, cure, from, to);
+    keeps(
+      'worker.notLinkedAt',
+      'the person has to have been linked to a sign-in when the time began',
+      'Choose a person who was, or a later time.',
+      act(operationId, 'workerRecordId'),
+      from,
+    );
+    // The buttons beside each clocked time (`correct`, `remove`) have the page's
+    // own boxes; they ask the same, and a time that is there.
+    keeps(
+      'timeClock.nothingChanged',
+      'a time that is put right has to become another one',
+      'Type another start or end.',
+      from,
+      to,
+    );
+    keeps(
+      'timeClock.stillRunning',
+      'a clock that still runs is not taken away',
+      'Clock out first.',
+    );
+  },
+};
+
+const right = (permissionId: unknown): ActRight => ({
+  permissionId: String(permissionId),
+  to: 'inside',
+});
+/** Right beside the button's own (T, C: `time_holds`). */
+function insideOf(op: Json, clock: Json): Inside {
+  return {
+    contract: {
+      act: `clock.${String(clock.operation)}`,
+      label: String(op.label ?? clock.operation),
+      values: {},
+      rights: [
+        right(clock.recordReadPermission),
+        ...(clock.operation === 'correct'
+          ? [right(clock.timeReadPermission)]
+          : []),
+      ],
+      ...{ always: [], choices: [] },
+    },
+    answers: [{ chosen: {} }],
+  };
+}
+/** Where an act on a clock begins and ends. */
+function whereOf(design: unknown, clock: Json) {
+  const does = clock.operation as Stated;
+  const entityId = String(clock.entityId);
+  const at = (stage: Stage) => stageId(clock.blockId, stage);
+  if (followed(design, entityId) && does !== 'correct')
+    return does === 'clockIn'
+      ? // Another person can clock in beside the first.
+        { from: [at('none'), at('runs')], to: at('runs') }
+      : { from: [at('runs')], to: at('none') };
+  if (does !== 'clockIn') return {};
+  const own = stagesOf(design, clock).find((one) => one.entityId === entityId);
+  return own ? { from: own.stateIds } : {};
+}
+export function statedClockAct(
+  design: unknown,
+  op: Json,
+): StatedBooking | undefined {
+  const clock = clockOf(op);
+  if (!clock || gapOf(design, clock) !== null) return undefined;
+  const operationId = String(op.operationId);
+  const does = clock.operation as Stated;
+  const entityId = String(clock.entityId);
+  const needs: Need[] = [];
+  const ask: Ask = (refusal, says, want, cure, where = OWN) =>
+    needs.push({
+      ...{ block: 'clock', says, where, want, cure, refusal },
+      otherwise: 'refuse',
+    });
+  BY[does]({
+    ...{ design, operationId, clock, ask },
+    keeps: (refusal, says, cure, ...values) =>
+      ask(refusal, says, { kind: 'limit', values }, cure),
+  });
+  if (does === 'clockOut' && !followed(design, entityId))
+    ask(
+      'timeClock.notYourEntry',
+      'a clock of whoever presses it has to run on it',
+      {
+        kind: 'open',
+        why: 'Whether one runs is followed only for a record that has no stages of its own and books nothing.',
+      },
+      'Let the clock state its stages beside those of the record.',
+    );
+  const { buttons, shows, fills } = boxesOf(design, operationId);
+  if (!buttons.length)
+    ask(
+      'no button',
+      `a button has to press “${String(op.label ?? operationId)}”`,
+      {
+        kind: 'open',
+        why: 'No page of the design has one; what else presses it is not followed.',
+      },
+      'Give the page of the record a button for it.',
+    );
+  return {
+    block: 'clock',
+    act: {
+      ...{ entityId, label: String(op.label ?? operationId) },
+      ...whereOf(design, clock),
+      ...{ shows, fills, needs, inside: insideOf(op, clock) },
+    } satisfies Pick<Act, 'entityId' | 'label'> & Partial<Act>,
+    // Whoever puts time right chooses whose it is.
+    sees: does === 'correct' ? [String(clock.workerEntityId)] : [],
+  };
+}
+
+/** The acts stand with those of all engines (`engine act`). */
+registerConfigBlock({
+  block: 'clock',
+  nature: {
+    // The hours are billed and cost money, and a right of its own is brought.
+    ...{ money: true, stock: false, givesRight: true },
+    changed: {
+      by: ['setTimeClockRules', 'declareClockStages', 'declareClockAsks'],
+      but: 'on which records people clock',
+    },
+    takenOff: { none: 'No change takes a clock off a live design.' },
+  },
+  reads: {
+    operations: `operationId label lifecycle=active|retired
+      timeClock(operation=${STATED.join('|')} blockId entityId day
+        recordReadPermission timeReadPermission workerEntityId
+        stages(entityId stateIds) openWork(entityId))`,
+    timeClockRules: '',
+    relations: `relationId sourceEntity@ref ownership=parentScopedChild|reference
+      lifecycle=active|retired`,
+    entities: 'entityId label lifecycle=active|retired',
+    stateMachines: `entity@ref initialState@ref lifecycle=active|retired
+      stateField(fieldId) states(stateId label)
+      transitions(fromState@ref toState@ref meaning=cancels)`,
+    surfaces: `lifecycle=active|retired composition(actions(
+      inputs(inputId required) steps(operation@ref bindings(path value@given))))`,
+  },
+  quiet: {
+    'how it is kept, and only told on a page': {
+      operations: `timeClock(bindingVersion=time.entry/v1 stages(stateFieldId)
+        openWork(stateFieldId stateIds relationId))`,
+      timeClockRules: `overlap=refuse revision flagOpenAfterHours
+        selfCorrect=none|ownOpenEnd|ownUnapproved`,
+    },
+  },
+  open: {
+    ...Object.fromEntries(
+      Object.entries(LEFT).map(([key, why]) => [
+        `operations.timeClock.${key}`,
+        why,
+      ]),
+    ),
+    'operations.timeClock.operation=setRate':
+      'engine: what the hours of a person cost',
+    'operations.timeClock.rateReadPermission':
+      'engine: what the hours of a person cost',
+    'operations.timeClock.by': 'engine: what the hours of a person cost',
+    'timeClockRules.overlap=switch': 'engine: a clock that moves with a person',
+    'timeClockRules.overlap=allow': 'engine: several clocks of one person',
+  },
+  touches: (design) => [
+    ...new Set(clocks(design).map(({ clock }) => String(clock.entityId))),
+  ],
+  states: (design): Statement => {
+    const all = clocks(design).filter(
+      ({ clock }) => gapOf(design, clock) === null,
+    );
+    const values: Value[] = [CALENDAR, LINKED_WORKER];
+    const stages: NonNullable<Statement['stages']>[number][] = [];
+    for (const { op, clock } of all) {
+      const entityId = String(clock.entityId);
+      for (const [argument, label] of Object.entries(
+        ARGUMENTS[clock.operation as Stated],
+      ))
+        values.push({
+          ...{ id: act(String(op.operationId), argument), label, entityId },
+          is: 'inAct',
+        });
+      if (clock.operation !== 'clockIn' || !followed(design, entityId))
+        continue;
+      const states = [
+        { stateId: stageId(clock.blockId, 'none'), label: 'without a clock' },
+        { stateId: stageId(clock.blockId, 'runs'), label: 'clocked in' },
+      ];
+      stages.push({
+        ...{ entityId, initial: states[0]!.stateId },
+        states: [{ ...states[0]!, end: true }, states[1]!],
+      });
+      for (const { stateId, label } of states)
+        values.push({ id: stateId, label, entityId, is: 'inAct' });
+    }
+    return {
+      ...{ values, stages },
+      // Without the rules of the whole business no clock starts (T).
+      open:
+        all.length && (design as Json).timeClockRules === undefined
+          ? [
+              {
+                block: 'clock',
+                subject: 'timeClockRules',
+                why: 'There are clocks, and no rules of the business for them.',
+                entityIds: all.map(({ clock }) => String(clock.entityId)),
+              },
+            ]
+          : [],
+    };
+  },
+});

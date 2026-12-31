@@ -44,9 +44,9 @@ export const BUSINESS_ZONE = Object.freeze({
   is: 'setUp',
 }) satisfies Value;
 
-const live = (design: unknown, section: string) =>
+export const live = (design: unknown, section: string) =>
   rows(design, section).filter(active);
-const labelOf = (design: unknown, entityId: string) =>
+export const labelOf = (design: unknown, entityId: string) =>
   String(
     live(design, 'entities').find((one) => one.entityId === entityId)?.label ??
       entityId,
@@ -55,10 +55,10 @@ const fieldOf = (design: unknown, id: unknown) =>
   live(design, 'fields').find(({ fieldId }) => fieldId === id);
 const nameOf = (design: unknown, id: unknown) =>
   `“${String(fieldOf(design, id)?.label ?? id)}”`;
-const machineOf = (design: unknown, entityId: string) =>
+export const machineOf = (design: unknown, entityId: string) =>
   live(design, 'stateMachines').find((one) => target(one.entity) === entityId);
 const bindingOf = (op: Json) => op.booking as Json | undefined;
-const bookings = (design: unknown) =>
+export const bookings = (design: unknown) =>
   live(design, 'operations').flatMap((op) => {
     const booking = bindingOf(op);
     return booking ? [{ op, booking }] : [];
@@ -129,6 +129,11 @@ const slotsOf = (design: unknown, ownerEntity: unknown) => [
 const followed = (design: unknown, { ownerEntity, slotId }: Json): boolean =>
   !machineOf(design, String(ownerEntity)) &&
   slotsOf(design, ownerEntity).length === 1 &&
+  // A clock on the same record would be a second row of stages.
+  !live(design, 'operations').some(
+    ({ timeClock }) =>
+      (timeClock as Json | undefined)?.entityId === ownerEntity,
+  ) &&
   bookings(design)
     .filter(({ booking }) => booking.slotId === slotId)
     .every(({ booking }) => gapOf(booking) === null);
@@ -155,10 +160,10 @@ function buttonsOf(design: unknown, operationId: string) {
     ),
   );
 }
-const act = (operationId: string, argument: string) =>
+export const act = (operationId: string, argument: string) =>
   `${operationId} ${argument}`;
 /** What each button gives the engine, and whether its box says it is a must. */
-function boxesOf(design: unknown, operationId: string) {
+export function boxesOf(design: unknown, operationId: string) {
   const buttons = buttonsOf(design, operationId);
   const shows = new Map<string, Box>();
   const fills = new Map<string, Fill>();
@@ -642,7 +647,7 @@ const LIMITED: ReadonlySet<Stated> = new Set([
   'changeInterval',
 ]);
 
-type StatedBooking =
+export type StatedBooking =
   | { readonly block: string; readonly needs: readonly Need[] }
   | {
       readonly block: string;
@@ -828,6 +833,7 @@ registerConfigBlock({
       effect:archiveRecordEffect(entity@ref) effect:createRecordEffect(entity@ref)
       effect:transitionStateEffect(transition@ref)
       effect:registeredCapabilityEffect(transitions@ref)
+      timeClock(entityId)
       booking(operation=${STATED.join('|')} kind=unit
       bindingVersion=booking.commitment/v1|booking.fulfilment/v1 slotId
       releaseOutsideStates holdSeconds maxBackdateDays

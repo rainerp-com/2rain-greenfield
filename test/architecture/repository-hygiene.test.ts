@@ -185,6 +185,7 @@ const suiteDefinitions = [
       'test/unit/condition-words.test.ts',
       'test/unit/config-booking.test.ts',
       'test/unit/config-check.test.ts',
+      'test/unit/config-clock.test.ts',
       'test/unit/config-closed.test.ts',
       'test/unit/config-keys.test.ts',
       'test/unit/config-papers.test.ts',

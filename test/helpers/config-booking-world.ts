@@ -56,10 +56,10 @@ export function watchesOf(at: ConfigWorld, driver: ConfigDriver) {
       {
         ...{ recordId, legalEntityId: COMPANY },
         values: Object.fromEntries(
-          Object.entries({ name: `A ${type}`, ...values }).map(([key, one]) => [
-            field(`${type}_${key}`),
-            one,
-          ]),
+          Object.entries({
+            ...(type.endsWith('_lines') ? {} : { name: `A ${type}` }),
+            ...values,
+          }).map(([key, one]) => [field(`${type}_${key}`), one]),
         ),
         relations: Object.fromEntries(
           Object.entries(links).map(([key, to]) => [

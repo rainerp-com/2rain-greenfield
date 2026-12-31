@@ -23,14 +23,17 @@ import {
   draftResourceEligibility,
   lifecycleStateField,
 } from '../../packages/customization/src/booking-rules.js';
+import { timeEntriesChange } from '../../packages/customization/src/time-clock.js';
 import { hireBase, type Row } from './company-rule-fixture.js';
 import {
   entity,
   field,
   id,
+  lines,
   link,
   operation,
   relation,
+  role,
   stages,
   type,
 } from './config-made-up.js';
@@ -239,4 +242,58 @@ export const beaconVoyage = ({
       ...{ fromFieldId: field('rest_from'), toFieldId: field('rest_to') },
     },
   }),
+];
+/** People clock their time on such a record. */
+export const clocksOn = (type: string) => (design: Row) =>
+  timeEntriesChange(design as never, { entityId: entity(type) });
+/** Somebody who may put time right; `sees`: and may see whose it can be. */
+const putter = (sees: boolean): Row => {
+  const made = role('putter', 'Putter', [
+    ...['shift_read', 'shift_time_entries', 'shift_correct_time'],
+    ...['shift_clock', 'shift_create'],
+  ]);
+  if (sees) made.role.applicationPermissions.push(id('permission.party_read'));
+  return made;
+};
+/** Shifts without stages, whose time can be put right. */
+export const shifts = (sees = true): readonly Change[] => [
+  type('Shift'),
+  clocksOn('shift'),
+  { kind: 'declareTimeCorrections', entity: entity('shift') },
+  // The right to put time right is given by its name alone.
+  putter(sees),
+];
+/** Errands with stages and with lines, a clock on each: on the errand only
+ * while it goes on, on a line while its errand is not over, and on a chore that
+ * is open before the errand it belongs to. */
+export const errands = (): readonly Change[] => [
+  type('Errand'),
+  {
+    ...stages('errand', ['Asked', 'Going', 'Begin']),
+    transitions: [
+      { from: 'Asked', to: 'Going', label: 'Begin' },
+      { from: 'Going', to: 'Asked', label: 'Put off' },
+      { from: 'Going', to: 'Off', label: 'Call off', cancels: true },
+    ],
+    states: ['Asked', 'Going', 'Off'].map((label) => ({ label })),
+  },
+  lines('errand', 'Stops', [{ label: 'Street', type: 'text', required: true }]),
+  clocksOn('errand'),
+  {
+    kind: 'declareClockStages',
+    entity: entity('errand'),
+    of: entity('errand'),
+    states: [id('state.custom_errand_going')],
+  },
+  clocksOn('errand_lines'),
+  type('Chore'),
+  link('chore', 'Errand', 'errand'),
+  stages('chore', ['Open', 'Done', 'Finish']),
+  clocksOn('chore'),
+  {
+    kind: 'declareClockStages',
+    entity: entity('errand'),
+    of: entity('chore'),
+    states: [id('state.custom_chore_open')],
+  },
 ];

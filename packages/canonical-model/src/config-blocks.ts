@@ -11,6 +11,7 @@
 import './config-blocks-shown.js';
 import { billGap, statedBill } from './config-blocks-bills.js';
 import { statedBookingAct } from './config-blocks-booking.js';
+import { statedClockAct } from './config-blocks-clock.js';
 import { statedGoodsAct } from './config-blocks-goods.js';
 import { statedPaperAct } from './config-blocks-papers.js';
 import {
@@ -861,7 +862,8 @@ function movers(design: unknown): ReadonlyMap<string, readonly Json[]> {
 const statedOf = (design: unknown, op: Json) =>
   statedPaperAct(design, String(op.operationId)) ??
   statedGoodsAct(design, op) ??
-  statedBookingAct(design, op);
+  statedBookingAct(design, op) ??
+  statedClockAct(design, op);
 /** The act that makes this move. One operation of an engine may make several, so
  * each has a name of its own; one that is stated makes the one move it names. */
 const actOfMove = (design: unknown, op: Json, transitionId: string): string =>
@@ -1055,10 +1057,10 @@ registerConfigBlock({
   },
   open: {
     ...Object.fromEntries(
-      // What a document of stock and a booking ask for stands with them
-      // (`goods that come in`, `booking`).
+      // What a document of stock, a booking and a clock ask for stands with them
+      // (`goods that come in`, `booking`, `clock`).
       ENGINE_KEYS.filter(
-        (key) => key !== 'documentPosting' && key !== 'booking',
+        (key) => !['documentPosting', 'booking', 'timeClock'].includes(key),
       ).map((key) => [`operations.${key}`, 'engine: what it asks for inside']),
     ),
   },
@@ -2632,20 +2634,6 @@ registerConfigBlock({
     'staffRoles.sharedNames': 'which records of all companies it may change',
   },
   states: () => ({}),
-});
-
-/** A rule of all clocks: only a type that has a clock can meet it. */
-notKnownYet('timeClockRules', 'engine: what a clock asks for', {
-  touches: (design) => [
-    ...new Set(
-      live(design, 'operations').flatMap((op) => {
-        const clock = op.timeClock as Json | undefined;
-        return [clock?.entityId, clock?.workerEntityId].filter(
-          (id): id is string => typeof id === 'string',
-        );
-      }),
-    ),
-  ],
 });
 
 /**

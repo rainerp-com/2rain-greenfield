@@ -23,6 +23,8 @@ import {
   beaconVoyage,
   bookingDesign,
   datedWatch,
+  errands,
+  shifts,
 } from '../helpers/config-booking.js';
 import {
   designOf,
@@ -514,7 +516,10 @@ test('what is read is named, and what is named as read is read', () => {
     ).map(({ wrong }) => wrong()[0]),
     PAIRS.find(({ key }) => key.startsWith('08'))!.right()[0],
     // What is booked is written by its own changes, all of them together.
-    ...[beaconVoyage({ release: true }), datedWatch()].map(bookingDesign),
+    ...[
+      ...[beaconVoyage({ release: true }), datedWatch()],
+      ...[shifts(), errands()],
+    ].map(bookingDesign),
   ]) {
     const { design: seen, reading } = watched(design, tree);
     // The walk reads too: whatever a block hands on, and what is its own.
