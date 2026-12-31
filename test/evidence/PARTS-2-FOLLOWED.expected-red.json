@@ -20,7 +20,7 @@
         {
           "file": "test/postgres/item-followed-day.test.ts",
           "name": "PARTS-2-FOLLOWED end: it closes the days before it as well, and nothing is left that cannot move",
-          "expected": "x"
+          "expected": "or later, without a number"
         }
       ]
     },
@@ -38,6 +38,21 @@
           "file": "test/postgres/item-followed-day.test.ts",
           "name": "PARTS-2-FOLLOWED later: a company that turns it on follows what never moved there, and goes on counting the rest",
           "expected": "INVENTORY_TRACKING_HISTORY_MISMATCH"
+        },
+        {
+          "file": "test/postgres/item-followed-day.test.ts",
+          "name": "PARTS-2-FOLLOWED day: the start closes the days before it for that company alone",
+          "expected": "INVENTORY_TRACKING_HISTORY_MISMATCH"
+        },
+        {
+          "file": "test/postgres/item-followed-day.test.ts",
+          "name": "PARTS-2-FOLLOWED end: it closes the days before it as well, and nothing is left that cannot move",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/postgres/item-followed-day.test.ts",
+          "name": "PARTS-2-FOLLOWED at once: a posting beside a start waits, and is judged by what stands then",
+          "expected": "part.companyHasNot"
         }
       ]
     },
@@ -54,7 +69,7 @@
         {
           "file": "test/postgres/item-followed-day.test.ts",
           "name": "PARTS-2-FOLLOWED at once: a posting beside a start waits, and is judged by what stands then",
-          "expected": "posted"
+          "expected": "kept as one of after the start"
         }
       ]
     },
@@ -72,6 +87,26 @@
           "file": "test/postgres/item-followed-day.test.ts",
           "name": "PARTS-2-FOLLOWED carried: every item is followed as before where the company has it, and once",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/item-followed-day.test.ts",
+          "name": "PARTS-2-FOLLOWED new: an item gets the answer of its box in the companies that follow",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/postgres/item-followed-day.test.ts",
+          "name": "PARTS-2-FOLLOWED later: a company that turns it on follows what never moved there, and goes on counting the rest",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/postgres/item-followed-day.test.ts",
+          "name": "PARTS-2-FOLLOWED day: the start closes the days before it for that company alone",
+          "expected": "part.unknown"
+        },
+        {
+          "file": "test/postgres/item-followed-day.test.ts",
+          "name": "PARTS-2-FOLLOWED end: it closes the days before it as well, and nothing is left that cannot move",
+          "expected": "INVENTORY_STOCK_NEGATIVE"
         }
       ]
     },

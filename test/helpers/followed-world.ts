@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 
 import type pg from 'pg';
 
+import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import type { AgentWorld } from '../agent/agent-world.js';
 
 import { addPartRow } from '../../packages/postgres-provider/src/part-rows.js';
@@ -332,4 +333,78 @@ export async function restatedByHand(
   } finally {
     client.release();
   }
+}
+
+/** Two own companies more, each with stock and without books. */
+export const VAN = '20000000-0000-4000-8000-000000000001';
+export const HUT = 'd0000000-0000-4000-8000-000000000001';
+export async function ownCompany(
+  world: Pick<AgentWorld, 'invoke'>,
+  pool: pg.Pool,
+  { tenantId, environmentId }: Scope,
+  company: string,
+  name: string,
+): Promise<void> {
+  const ns = 'northstar.app:';
+  const made = await world.invoke('legal_entity_create', {
+    recordId: company,
+    relations: {},
+    values: {
+      [`${ns}field.legal_entity_name`]: name,
+      [`${ns}field.legal_entity_code`]: name.toUpperCase(),
+      [`${ns}field.legal_entity_is_default`]: false,
+      [`${ns}field.legal_entity_status`]: `${ns}option.legal_entity_status_active`,
+    },
+  });
+  assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+  const s = COMPOSED_APPLICATION_INVENTORY_SCOPE;
+  await pool.query(
+    `SELECT platform.provision_inventory_scope($1,$2,$3,$4,$5,$6,$7,
+       (SELECT contract_release_root FROM platform.inventory_posting_configurations LIMIT 1),
+       $8::smallint,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+    [
+      tenantId,
+      environmentId,
+      company,
+      name.toUpperCase(),
+      name,
+      s.timeZone,
+      s.businessDayBoundary,
+      s.configurationVersion,
+      s.negativeStock,
+      s.maximumBackdateDays,
+      s.adjustmentReasonRequirement,
+      s.transferReasonRequirement,
+      s.countReasonRequirement,
+      s.correctionReasonRequirement,
+      s.rebaselineReasonRequirement,
+      s.adjustmentApprovalThreshold,
+      s.transferApprovalThreshold,
+      s.countApprovalThreshold,
+      s.correctionApprovalThreshold,
+      s.rebaselineApprovalThreshold,
+    ],
+  );
+}
+
+/** Pieces of an item in one company, added up from the movements themselves. */
+export async function onHandIn(
+  pool: pg.Pool,
+  company: string,
+  item: string,
+): Promise<number> {
+  const { rows } = await pool.query<{ plan: StorageTargetPayloadV1 }>(
+    'SELECT platform.document_storage(tenant_id,environment_id) AS plan FROM platform.active_release_pointers LIMIT 1',
+  );
+  const movement = rows[0]!.plan.entities.find((e) => e.factStorage)!;
+  const column = (name: string) =>
+    movement.columns.find((c) =>
+      c.canonicalFieldId?.endsWith(`:field.inventory_movement_${name}`),
+    )!.physicalName;
+  const held = await pool.query<{ n: string }>(
+    `SELECT coalesce(sum("${column('quantity_delta')}"),0)::text AS n FROM north_star_module."${movement.physicalTableName}"
+      WHERE "${movement.legalEntity!.column}"=$1 AND "${column('item_id')}"::text=$2`,
+    [company, item],
+  );
+  return Number(held.rows[0]!.n);
 }
