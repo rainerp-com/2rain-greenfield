@@ -1,6 +1,6 @@
 # BATCH-306 — the owner approves when stuck, no word of books without books, a signed answer that is recorded, older papers that enter the books whole
 
-Status: IN PROGRESS (more accepted pieces may come; the gates below say what ran)
+Status: BUILT (first round; its read of the join is ACCEPT at 149348a4a6, what came after it is tests and records alone)
 CI tier: pull request
 Branch `packet/BATCH-306`, on batch 305 at d2b7d34e66 (pull request 404, with 304 inside), by way of `packet/BATCH-305-next`. Integrator: no new feature. Critical: money, rights, who may approve, migrations, `ci.yml`. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The join adds no page, block, button, table or right. Signing, approving and the words of refusals are the platform; ADOPT-1 is two functions of the kernel with no page (records of the pieces).
 
@@ -43,4 +43,17 @@ The worst it could do: a version goes live that only its makers looked at. If th
 - The picture of the database was made anew from all 506 migrations and is, byte for byte, what git had joined.
 
 ## Checked in the lane
-GATES-HERE
+On this machine, 0 failed unless said:
+- Both type checks, eslint and prettier on what changed, `regen-shared --check`, 10,355 controls that find their text once, the picture of the database (506 migrations, 907 database shards).
+- Contracts and agent whole. Compiler and integration whole: what was red there wanted an older commit that this clone had not fetched, a Node that other accounts may read, or time on a machine that ran too much beside it. Each of those files is green by itself (`workflow-host` was red once more under load by one case, and green twice alone; nothing here changes workflows).
+- 62 of the 66 architecture files, and 124 unit files that name what ANSWERS-SIGNED-1 and ADOPT-1 changed (2,123 tests). Red for want of a real Docker: three of `dependency-boundaries`, one of `repository-hygiene`.
+- PostgreSQL, 28 files: `migrations`, `adopt-papers`, `adopt-yes`, `adopt-at-once`, `answers-signed`, `answers-signed-refused`, `staff-owner-when-stuck`, `staff-owner-answers`, `staff-sole-owner-upgrade`, `staff-sole-owner-approval`, `staff-second-approver` (its browser was killed for want of memory once, green when repeated), `staff-upgrade-settles`, `upgrade-answers-clicks`, `erasing-columns`, `program-door`, `standing-authority`, `application-grants`, `open-item-carry-in`, `document-sends-carried`, `when-paid-ways`, `ledger-entry-plans`, `ledger-recognition`, `open-item-posting`, `opening-bills`, `words-without-books`, `credit-invoice-typed`, `bill-first-clicks`, `books-hands-walk` (15, 118, 68 acts, as in 305).
+- The early check on GitHub at 54ed196a74 (a commit before the record and the last cures of 305): 52 PostgreSQL files, all green.
+- The control `upgrade-blocks-while-it-can-run` on its new file: red for its reason, and restored.
+- **Not run here:** `preflight`, `test-lock-observability`, `record-claim-fidelity` and `ci-checkout`; the unit suites whole; the other controls of the pieces (their records say how they ran). The rest is for the whole run.
+
+## Open, none a must of its read
+A step that books by a rule still speaks of books in a company that never touched them (board: `books-words-company-never-seen`). An answered version is tried until its approval by an owner when stuck is recorded, not until it is live; `answers-signed` goes live by the yes of the owner, `answers-signed-refused` by that of a second approver.
+
+## Test it yourself
+In the demo without a first day of the books: issue an invoice; it reads its total and no word of accounts. The walks of the other pieces stand in their records; older papers and answers have nothing to press yet.
