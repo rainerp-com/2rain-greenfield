@@ -60,6 +60,7 @@ RUN in the cloud machine (Node 22.24, not the pinned 22.22.2; PostgreSQL 16 thro
 - **Tests that change:** `company-move-world`, `open-item-accounts` and `workflow-wait-day` gave a company a clock from the beginning *after* it was made; that is refused now, so they give it before. `batch-277-kind-company` no longer writes the stock row by hand.
 - Unit, integration and web tests that name the touched files: 48 files, 904 tests, green (one needed an older commit fetched). Both type checks, eslint and prettier on the changed files, `regen-shared --check`, `check-expected-red.sh` (9,872 entries): green.
 - **`test/architecture`:** green but for what this machine cannot do, to be run elsewhere: `dependency-boundaries` (the four "ephemeral PostgreSQL is removed ..." and the three "matrix ..." with a planted container), `tenant-completeness` ("ADR-0011 enumeration ...") and `repository-hygiene` ("matrix lock ...") need a real Docker; `test-lock-observability` (two "cannot record ... lease") a user that is not root; `ci-checkout` (two on older commits) the whole history, red on 49b6ac83d too.
+- `scripts/check-records.sh` stops here on an older commit that this machine does not hold.
 - NOT CHECKED: the time a set-up takes with many companies; the real sign-in; the long Playwright walk. BATCH-303 and 304 were not on main, so nothing was merged.
 
 ## Filed
@@ -68,3 +69,23 @@ RUN in the cloud machine (Node 22.24, not the pinned 22.22.2; PostgreSQL 16 thro
 - `business_calendar_put` lets a change through that brings a day back; nobody can call it today, part 3 cures it.
 
 **Test it yourself:** start the application, make a second company under Contacts, Companies, choose it at the left, and take goods in under Inventory.
+
+```record-claim
+{
+  "schemaVersion": "northstar.record-claim/v1", "packet": "COMPANY-2",
+  "base": "3f4df9ca5b6d7947b47d53861657b741b1d0d64d", "head": "ca6e2f7e910108da52a0c1854dbf1be3be5ef401",
+  "changedPaths": [
+    ".github/workflows/ci.yml", "apps/web/src/plain-refusals.ts", "apps/web/src/refusal-words.ts", "apps/web/src/surface-runtime.ts", "apps/web/src/workspace-entry.ts", "apps/web/test/surface-runtime-contract.test.ts",
+    "db/migrations/0472_company_set_up.sql", "db/schema.snapshot.json", "package.json", "packages/postgres-provider/src/composed-application-runtime.ts", "packages/postgres-provider/src/module-runtime-interpreter.ts", "packages/postgres-provider/src/verification-leftovers.ts",
+    "packages/runtime/src/opened-record-run.ts", "scripts/run-matrix.sh", "test/architecture/company-set-up.test.ts", "test/architecture/expected-red-live-target.test.ts", "test/architecture/repository-hygiene.test.ts", "test/evidence/COMPANY-2.expected-red.json",
+    "test/helpers/company-move-world.ts", "test/helpers/company-set-up-world.ts", "test/integration/surface-data-binding.test.ts", "test/postgres/batch-277-kind-company.test.ts", "test/postgres/company-set-up-app.test.ts", "test/postgres/company-set-up-check.test.ts",
+    "test/postgres/company-set-up-together.test.ts", "test/postgres/company-set-up.test.ts", "test/postgres/menu-count-own-page.test.ts", "test/postgres/open-item-accounts.test.ts", "test/postgres/workflow-wait-day.test.ts", "test/unit/app-alone.test.ts",
+    "test/unit/steps-that-stay.test.ts"
+  ],
+  "symbols": [
+    {"path": "packages/postgres-provider/src/module-runtime-interpreter.ts", "name": "setUpCompany"},
+    {"path": "packages/postgres-provider/src/composed-application-runtime.ts", "name": "setUpCompaniesThatStand"},
+    {"path": "packages/postgres-provider/src/verification-leftovers.ts", "name": "leftByUnfinishedCheck"}
+  ]
+}
+```
