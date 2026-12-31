@@ -168,6 +168,10 @@ $b$  -- Outside contacts have 120 MiB of their own for what waits: a waiting fil
      'SET scan_clean = clean, scan_digest = hash, scan_policy = policy',
 $b$SET scan_clean = clean, scan_digest = hash, scan_policy = policy,
       bytes = CASE WHEN clean THEN s.bytes END, retired_at = CASE WHEN clean THEN s.retired_at ELSE clock_timestamp() END$b$),
+    -- A refused file is still told as refused, though its bytes are gone.
+    ('platform.apply_form_documents(text,uuid,text,jsonb,jsonb,uuid,text)',
+     'IF s.retired_at IS NOT NULL OR s.expires_at <= clock_timestamp()',
+     'IF s.retired_at IS NOT NULL AND s.scan_clean IS DISTINCT FROM false OR s.expires_at <= clock_timestamp()'),
     ('platform.stage_document_upload(text,text,uuid,uuid,text,text,text,text,bytea,jsonb,text)',
 $a$  tenant_cap CONSTANT bigint := 41943040;    -- 40 MiB: every stage of every kind
   shared_cap CONSTANT bigint := 20971520;    -- 20 MiB: every kind, checked for form stages only

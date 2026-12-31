@@ -135,6 +135,28 @@ test('text, CSV and what is none of the kinds: told by the bytes, with a sentenc
   );
 });
 
+test('the name of what is stored ends as its bytes say, so no computer takes it for something else', async () => {
+  const text = Buffer.from('MsgBox 1\r\n');
+  for (const [given, stored] of [
+    ['a.hta', 'a.hta.txt'],
+    ['a.url', 'a.url.txt'],
+    ['notes', 'notes.txt'],
+    ['a.txt', 'a.txt'],
+    ['a.txt. .', 'a.txt'],
+    ['a.TXT', 'a.TXT'],
+  ] as const)
+    assert.equal(
+      (await take(text, 'application/octet-stream', given)).fileName,
+      stored,
+      `${given} kept a name that is not its own`,
+    );
+  const picture = async (name: string) =>
+    (await take(photo(40, 20), 'image/jpeg', name)).fileName;
+  assert.equal(await picture('front.jpeg'), 'front.jpeg');
+  assert.equal(await picture('front.exe'), 'front.exe.jpg');
+  assert.ok((await picture(`${'a'.repeat(176)}.exe`)).length <= 180);
+});
+
 test('a file may take long to arrive, and nothing else may', async () => {
   const server = createServer((asked, answer) => {
     asked.resume();

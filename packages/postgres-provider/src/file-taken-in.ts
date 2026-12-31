@@ -73,6 +73,30 @@ async function checkedType(
   }
 }
 
+/** The endings a kind may have; the first is given to a name that has none of
+ * them, so that no computer takes a file for something it is not: a text called
+ * `a.hta` is handed back as `a.hta.txt`. */
+const ENDINGS: Readonly<Record<string, readonly string[]>> = {
+  'application/pdf': ['pdf'],
+  'image/jpeg': ['jpg', 'jpeg'],
+  'image/png': ['png'],
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': [
+    'docx',
+  ],
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['xlsx'],
+  'text/plain': ['txt', 'log', 'md'],
+  'text/csv': ['csv'],
+};
+function named(fileName: string, contentType: string): string {
+  const endings = ENDINGS[contentType]!;
+  // Windows leaves out dots and spaces at the end of a name.
+  const plain = fileName.replace(/[. ]+$/u, '');
+  const ending = /\.([^.]*)$/u.exec(plain)?.[1]?.toLowerCase();
+  return ending !== undefined && endings.includes(ending)
+    ? plain
+    : `${plain.slice(0, 175)}.${endings[0]!}`;
+}
+
 export interface FileTakenIn {
   readonly bytes: Buffer;
   readonly contentType: string;
@@ -102,8 +126,8 @@ export async function fileTakenIn(
     else if ('copy' in made) {
       bytes = made.copy;
       declared = 'image/jpeg';
-      if (!/\.jpe?g$/iu.test(fileName))
-        fileName = `${fileName.replace(/\.[a-z0-9]{1,5}$/iu, '').slice(0, 176)}.jpg`;
+      // What it was before no longer says anything.
+      fileName = fileName.replace(/\.(?:heic|heif|png|webp)$/iu, '');
     } else if ('why' in made && made.why === 'large')
       throw new DocumentRequestError(
         413,
@@ -119,5 +143,5 @@ export async function fileTakenIn(
       415,
       'This category does not accept that file type.',
     );
-  return { bytes, contentType, fileName };
+  return { bytes, contentType, fileName: named(fileName, contentType) };
 }

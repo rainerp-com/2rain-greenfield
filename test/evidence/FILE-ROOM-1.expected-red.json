@@ -150,6 +150,24 @@
           "expected": "a waiting file of staff stopped a customer"
         }
       ]
+    },
+    {
+      "name": "file-room-name-fits-the-bytes",
+      "file": "packages/postgres-provider/src/file-taken-in.ts",
+      "claim": "A text that is called like a program is not handed back under that name.",
+      "original": "ending !== undefined && endings.includes(ending)",
+      "replacement": "ending !== undefined",
+      "test": {
+        "files": ["test/unit/file-taken-in.test.ts"],
+        "namePattern": "^the name of what is stored ends as its bytes say"
+      },
+      "kills": [
+        {
+          "file": "test/unit/file-taken-in.test.ts",
+          "name": "the name of what is stored ends as its bytes say, so no computer takes it for something else",
+          "expected": "a.hta kept a name that is not its own"
+        }
+      ]
     }
   ]
 }
