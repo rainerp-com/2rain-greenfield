@@ -1,6 +1,6 @@
 # BATCH-298 — the assistant answers about the books, and acts
 
-Status: BUILT
+Status: BUILDING
 CI tier: pull request
 Branch `packet/BATCH-298` from `packet/BATCH-294` at 0a51e8a756. Integrator lane: no new feature. Critical: money, rights, company separation, migrations. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens the shared catalogues of sources and steps (its own record says how); the join adds no page, block or button.
 
@@ -19,16 +19,19 @@ Branch `packet/BATCH-298` from `packet/BATCH-294` at 0a51e8a756. Integrator lane
 | Columns `told_by`, `above_many` | Who sent a message; "more than so many" on a limit. |
 
 **Closed in the real sign-in**, as the pieces left it: dividing an amount, the acts "turn back" and "repeat", messages (in the database as well), kept chats, large changes, files. New buttons stand under `kind=engineAction`, which is closed there as a whole; no ready form got a new part, so `staff_member_closed_part`, `staff_part_waits` and `onNoForm` are as in the base.
-**Open there from the first day**, each within what the person may do themselves: the assistant answers from the reports and lists of the company, names linked records and the number of a journal, books bills, payments and journals, with a yes where one was asked before, and every answer and act leaves its proof. A journal by hand always waits for a yes.
+**Open there from the first day: the owner's yes of 30 December 2026, to exactly three parts:** answers from the reports and lists the person may read; putting a payment on bills and taking it off again; naming the bank account. A person's yes stands before every change, and every answer and act leaves its proof. They stand in one list, `OPEN_PARTS` in `apps/api/src/staff-chat.ts`: `false` closes one.
 
 ## The pieces, each a merge of its own
 | Piece, taken at | Migration |
 |---|---|
-| BOOKS-READ-1 `bcc8c77336`, with BOOKS-ASK-1 `157364665e` and BOOKS-HANDS-1 `e012b682fb` | 0434 `agent_trail` |
+| BOOKS-READ-1 `bcc8c77336`, with BOOKS-ASK-1 `157364665e` and BOOKS-HANDS-1 `e012b682fb` | 0443 `agent_trail` |
 | SAY-ENTRY-1 `99562d1a74` | none |
-| AI-SEND-1 `64d1282908`, which brings BOOKS-ASK-1 up to `3c77403a71` | 0435 `person_tells` |
+| AI-SEND-1 `64d1282908`, which brings BOOKS-ASK-1 up to `3c77403a71` | 0444 `person_tells` |
+| BATCH-295 `e91e67b544`, with 293 and 294 | 0434 to 0437 |
+| BATCH-297 `33c4ec226d` | 0438 to 0442 |
+| OUTSIDE-1-B2 `3e4796b1f8` | none |
 
-0434 and 0435, not 0460: the loader refuses a gap. Provisional. No new reader.
+298's own stand after those of 297, so nothing of 297 changes if it lands first.
 
 ## The join, by meaning
 - **ONE way to do an act: the gateway of SAY-ENTRY-1 (`assistant-acts.ts`); that of AI-SEND-1 is gone.** It stays because there the design says which acts a record has, the right to their operations is asked, and the engine is asked by its key whether it was done. From AI-SEND-1 it took: a name stands for an ID, what a colleague may not see is looked for before the plan and again right before, a limit with a number, the chat it is said in, an act about no record. One mark in the catalogue, `byAssistant`: `withYes` (turn back, repeat) always waits for a yes; `alone` (send) goes under the limits. Done `alone`, an act runs under the key written down for it: by that the database knows the assistant's own.
