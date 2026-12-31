@@ -214,8 +214,8 @@ export const CHANGE_KINDS = Object.freeze([
   loadLimitsKind,
   erasingKind,
   recordTreeKind,
-  readySetKind,
   menuKind,
+  readySetKind,
 ] as const);
 
 export type DescribedChangeKind = (typeof CHANGE_KINDS)[number]['kind'];

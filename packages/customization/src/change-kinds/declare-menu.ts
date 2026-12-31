@@ -140,7 +140,7 @@ export const menuKind = defineChangeKind({
   drafter: {
     input: MenuPatch,
     guidance:
-      'Use declareMenu to arrange the menu at the left: which lists and pages have a link, in which group, in which order, and what the groups are called. "Put orders and invoices under Sales", "rename Stock to Warehouse", "take order lines off the menu". Take now of the listed offer, change what they asked for, and state all of it, so that everything else stays. When they ask you to suggest a menu, start from suggested. icon is one of its listed names. Taking a link away is no right: whoever may open a list still finds and opens it, and it cannot be used to keep people out; for that change a role. The menu is the same for everybody; each person sees of it what they may open. For the place of one new page of their own, declareFirstPage has menu.',
+      'Use declareMenu for the menu itself. It says which lists and pages have a link at the left, in which group and order, and what the groups are called. "Put orders and invoices under Sales", "rename Stock to Warehouse", "take order lines off the menu". Take now of the listed offer, change what they asked for, and state all of it, so that everything else stays. When they ask you to suggest a menu, start from suggested. icon is one of its listed names. Taking a link away is no right: whoever may open a list still finds and opens it, and it cannot be used to keep people out; for that change a role. The menu is the same for everybody; each person sees of it what they may open. For the place of one new page of their own, declareFirstPage has menu.',
     examples: [
       {
         kind: 'declareMenu',

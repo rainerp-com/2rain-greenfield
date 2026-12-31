@@ -77,7 +77,7 @@ export const menuCountKind = defineChangeKind({
   drafter: {
     input: MenuCountPatch,
     guidance:
-      'Use declareMenuCount when the menu should say how many. For "show how many repairs wait for parts", entry is a listed entry; counts is a listed value: a whole list, or a saved view of it. If no view keeps just those rows, make it first with saveListView. zero: "yes" also shows 0; else nothing stands there when there are none. State it again to change it; leave counts out to take it off. Each person sees the number of what they may open themselves; publishing gives nobody a right.',
+      'Use declareMenuCount for numbers in the menu. For "show how many repairs wait for parts", entry is a listed entry; counts is a listed value: a whole list, or a saved view of it. If no view keeps just those rows, make it first with saveListView. zero: "yes" also shows 0; else nothing stands there when there are none. State it again to change it; leave counts out to take it off. Each person sees the number of what they may open themselves; publishing gives nobody a right.',
     examples: [
       {
         kind: 'declareMenuCount',
