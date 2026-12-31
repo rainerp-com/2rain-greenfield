@@ -11,6 +11,7 @@ import { COMPANY } from '../agent/agent-world.js';
 import { PARTY_ACCOUNT } from '../helpers/bank-file-designs.js';
 import { engineHttp } from '../helpers/engine-press.js';
 import { main, withPayouts } from '../helpers/online-payout-world.js';
+import { runAfter } from '../helpers/other-currency.js';
 import { partyAccount, warnedIssue } from '../helpers/pay-file-designs.js';
 import { NORTH_PAY, StandInService } from '../helpers/payment-stand-ins.js';
 import { PAID } from '../helpers/write-off-designs.js';
@@ -43,13 +44,24 @@ test(
           async () => {
             const calm = await read();
             assert.doesNotMatch(calm.says, WARNING);
-            await w.world.invoke('party_update', {
-              recordId: p.ada,
-              expectedRevision: 1,
-              patch: { [PARTY_ACCOUNT]: '00-3333333-33' },
-            } as never);
+            const behind = await runAfter(
+              w.app.runtime,
+              'bookPayments',
+              { company: COMPANY },
+              { company: COMPANY, payments: row },
+              () =>
+                w.world.invoke('party_update', {
+                  recordId: p.ada,
+                  expectedRevision: 1,
+                  patch: { [PARTY_ACCOUNT]: '00-3333333-33' },
+                } as never),
+            );
+            // Behind the locks as well, with the yes given already.
+            assert.doesNotMatch(behind.read, WARNING);
+            assert.equal(behind.kind, 'refused', 'booked past a warning');
+            assert.match(behind.says, /"reason":"changed"/u);
             const late = await post(calm.form);
-            assert.doesNotMatch(late, /is booked/u, 'booked past a warning');
+            assert.doesNotMatch(late, /is booked/u, late);
             assert.equal(await paper(came.invoice), 20000);
             assert.equal(await p.waiting(), 0);
           },

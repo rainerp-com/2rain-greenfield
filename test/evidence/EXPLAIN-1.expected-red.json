@@ -285,6 +285,11 @@
       "kills": [
         {
           "file": "test/postgres/report-explain-books.test.ts",
+          "name": "by themselves, in the time a report has",
+          "expected": "canceling statement due to statement timeout"
+        },
+        {
+          "file": "test/postgres/report-explain-books.test.ts",
           "name": "of books without statistics, in time",
           "expected": "canceling statement due to statement timeout"
         }

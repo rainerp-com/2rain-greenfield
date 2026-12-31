@@ -57,9 +57,7 @@ for (const [marks, costs] of [
     `a rule for a line in dollars, on a journal ${marks}`,
     { timeout: 600_000 },
     async (t) => {
-      const tolls = costs.length
-        ? []
-        : posting('Canal toll', TOLL, 'loan');
+      const tolls = costs.length ? [] : posting('Canal toll', TOLL, 'loan');
       const chain = rowRuleChain(costs.length ? [DUES] : [DUES, TOLLS], [
         ...costs,
         ...tolls,
@@ -99,7 +97,7 @@ for (const [marks, costs] of [
 
           const at = await line(-50000, 'HARBOUR DUES');
           await t.test(
-            'of many rows it is left out, with the rate, and nothing of it stays',
+            `of many rows it is left out, with the rate, and nothing of it stays, ${marks}`,
             async () => {
               const { html } = await p.http().post(p.lines, {
                 stepButton: all.actionId,
@@ -119,7 +117,7 @@ for (const [marks, costs] of [
           );
 
           await t.test(
-            'at the row the worth stands before the yes, and another rate books nothing',
+            `at the row the worth stands before the yes, and another rate books nothing, ${marks}`,
             async () => {
               const typed = { rule: p.ruleId('harbour_dues'), day };
               const seen = await p.review(at, typed);
@@ -148,7 +146,7 @@ for (const [marks, costs] of [
           );
 
           await t.test(
-            'taken back, it goes at the worth it was booked at',
+            `taken back, it goes at the worth it was booked at, ${marks}`,
             async () => {
               await rate('1.60');
               const [made] = await p.newest();

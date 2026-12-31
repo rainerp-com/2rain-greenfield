@@ -168,6 +168,11 @@
           "file": "test/postgres/card-asked.test.ts",
           "name": "an asked receipt that is posted is the booking of its line, and is undone step by step",
           "expected": "REQUEST_RUNTIME_VIEW_UNAVAILABLE"
+        },
+        {
+          "file": "test/postgres/card-asked.test.ts",
+          "name": "a rule does not book a line whose paper posts, and says why before the yes",
+          "expected": "REQUEST_RUNTIME_VIEW_UNAVAILABLE"
         }
       ]
     },
@@ -254,6 +259,11 @@
       "kills": [
         {
           "file": "test/unit/role-shared.test.ts",
+          "name": "a tick opens exactly its own presses",
+          "expected": "bookkeeping_books_reopen"
+        },
+        {
+          "file": "test/unit/role-shared.test.ts",
           "name": "the tick that closes the books goes by what the press does, not by what a design calls it",
           "expected": "'closeMonth'"
         },
@@ -318,13 +328,28 @@
       "kills": [
         {
           "file": "test/postgres/batch-301-rules-abroad.test.ts",
-          "name": "of many rows it is left out, with the rate, and nothing of it stays",
-          "expected": "A person has to read a warning first"
+          "name": "of many rows it is left out, with the rate, and nothing of it stays, with marks on its lines",
+          "expected": "One row is booked"
         },
         {
           "file": "test/postgres/batch-301-rules-abroad.test.ts",
-          "name": "at the row the worth stands before the yes, and another rate books nothing",
-          "expected": "CAD 700"
+          "name": "at the row the worth stands before the yes, and another rate books nothing, with marks on its lines",
+          "expected": "This is matched already"
+        },
+        {
+          "file": "test/postgres/batch-301-rules-abroad.test.ts",
+          "name": "of many rows it is left out, with the rate, and nothing of it stays, without marks",
+          "expected": "One row is booked"
+        },
+        {
+          "file": "test/postgres/batch-301-rules-abroad.test.ts",
+          "name": "at the row the worth stands before the yes, and another rate books nothing, without marks",
+          "expected": "Fill in at least one line"
+        },
+        {
+          "file": "test/postgres/batch-301-rules-abroad.test.ts",
+          "name": "a record that a posting rule posts says its worth too, and is booked at it alone",
+          "expected": "CANAL TOLL"
         }
       ]
     },
