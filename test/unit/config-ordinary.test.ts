@@ -11,9 +11,11 @@ import {
   designOf,
   entity,
   link,
+  operation,
   stages,
   type,
 } from '../helpers/config-made-up.js';
+import { ORDINARY } from '../helpers/config-ordinary.js';
 
 test('a type that is “not known” for another one alone says so, and why', () => {
   const design = designOf([
@@ -44,4 +46,32 @@ test('a type that is “not known” for another one alone says so, and why', ()
         ),
         id,
       );
+});
+
+test('each ordinary block: a design where all is there holds, and what is left out is told by its name', async (t) => {
+  for (const { key, types, right, wrong, told } of ORDINARY)
+    await t.test(key, () => {
+      const good = checkConfig(...right());
+      for (const one of types)
+        assert.equal(good.types.get(entity(one)), 'holds', one);
+      assert.equal(wrong === undefined, told === undefined);
+      if (!wrong || !told) return;
+      const [question, block, at, story] = told;
+      const { findings, types: said } = checkConfig(...wrong());
+      assert.ok(
+        findings.some(
+          (one) =>
+            one.question === question &&
+            one.block === block &&
+            [operation(at), entity(at)].some((id) =>
+              one.subject.startsWith(id),
+            ) &&
+            story.test(one.story),
+        ),
+        JSON.stringify(
+          findings.filter(({ subject }) => subject.includes('custom_')),
+        ),
+      );
+      assert.ok(types.some((one) => said.get(entity(one)) !== 'holds'));
+    });
 });

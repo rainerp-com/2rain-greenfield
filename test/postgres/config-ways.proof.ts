@@ -18,6 +18,7 @@ import {
 import { hireRelease, type Row } from '../helpers/company-rule-fixture.js';
 import { realDesign } from '../helpers/config-designs.js';
 import { designOf, MADE_UP } from '../helpers/config-made-up.js';
+import { ORDINARY } from '../helpers/config-ordinary.js';
 import { DESIGNS } from '../helpers/config-reader-three.js';
 import { SECOND } from '../helpers/config-reader-two.js';
 import { PAIRS } from '../helpers/config-reader.js';
@@ -82,7 +83,7 @@ const OWN = (): readonly (readonly [string, () => Promise<Made>])[] => [
     (name) =>
       [`real: ${name}`, async () => [await realDesign(name)] as const] as const,
   ),
-  ...[...DESIGNS, ...SECOND, ...PAIRS].flatMap(twins),
+  ...[...DESIGNS, ...SECOND, ...PAIRS, ...ORDINARY].flatMap(twins),
   ...WORKED.flatMap(({ key, wrong, right }) =>
     twins({ key, wrong: () => [wrong()], right: () => [right()] }),
   ),

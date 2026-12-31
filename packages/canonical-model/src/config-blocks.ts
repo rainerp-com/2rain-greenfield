@@ -12,6 +12,7 @@ import './config-blocks-shown.js';
 import './config-blocks-found.js';
 import './config-blocks-outside.js';
 import './config-blocks-buttons.js';
+import './config-blocks-keys.js';
 import {
   CALENDAR,
   notKnownYet,
@@ -42,6 +43,7 @@ import {
 import type { MoveConditionDefinition } from './move-condition.js';
 import { mergedSteps, stepsOfMove } from './merged-steps.js';
 import { operandsOf } from './config-condition.js';
+import { linksKeptAfterArchive } from './kept-records.js';
 import { blockedStatesOf } from './record-hold.js';
 import { codeRingProblem, type CodeRing } from './code-ring.js';
 import type { LogicBlockDefinition } from './logic-block.js';
@@ -159,7 +161,11 @@ const sharedOp = (design: unknown, op: Json): boolean => {
 };
 /** Whoever does something with a record has to be able to read it: the page
  * opens it first, and what came of the press is read back. */
-export const person = (design: unknown, op: Json, narrowed: readonly Json[]) => ({
+export const person = (
+  design: unknown,
+  op: Json,
+  narrowed: readonly Json[],
+) => ({
   kind: 'person' as const,
   ...ownOnly(design, op, narrowed),
   rights: rightsOf(
@@ -192,7 +198,8 @@ const ownOnly = (design: unknown, op: Json, narrowed: readonly Json[]) => {
     ? { ownOnly: { roles, makes: [target(maker?.permission)] } }
     : {};
 };
-export const narrowings = (design: unknown) => rows(design, 'operationRoleNarrowings');
+export const narrowings = (design: unknown) =>
+  rows(design, 'operationRoleNarrowings');
 
 const archiveOf = (design: unknown, entityId: string) =>
   String(
@@ -304,7 +311,8 @@ registerConfigBlock({
     operations: `operationId label lifecycle=active|retired permission@ref
       readBack@ref tier=o0|o1 confirmation=none|humanRequired precondition@guard
       effect:createRecordEffect(entity@ref) effect:updateRecordEffect(entity@ref)
-      effect:archiveRecordEffect(entity@ref) effect:restoreRecordEffect(entity@ref)`,
+      effect:archiveRecordEffect(entity@ref keeps(afterArchive))
+      effect:restoreRecordEffect(entity@ref)`,
     queries: `queryId permission@ref sourceEntity@ref legalEntityScope
       queryType=aggregate|get|list|resolve|search tier=q0|q1|q2 readModel
       lifecycle=active|retired`,
@@ -364,17 +372,10 @@ registerConfigBlock({
     },
   },
   open: {
-    'entities.accountLinkTarget': 'which records a login may be tied to',
-    'fields.businessKey=tenantEnvironmentCaseInsensitiveUnique':
-      'no two records may say the same: who changes it then, and where',
-    'fields.businessKey.scope':
-      'no two records may say the same: who changes it then, and where',
     'fields.numbering.earlier': 'what stands before it without a number',
     'fields.numbering.notCounted': 'which records get no number',
     'fields.tellsFieldId': 'who does not see that other value',
     'relations.recipientScope': 'which company’s records can be chosen',
-    'operations.effect:archiveRecordEffect.keeps.afterArchive':
-      'a link that stays when its record is archived',
     'operations.effect:registeredCapabilityEffect.gatedWrites':
       'which value an engine writes there',
     'operations.effect:deleteRecordEffect':
@@ -518,7 +519,9 @@ registerConfigBlock({
         for (const r of live(design, 'relations'))
           if (
             target(r.targetEntity) === entityId &&
-            r.archiveBehavior === 'restrict'
+            r.archiveBehavior === 'restrict' &&
+            // One that stays then keeps nothing from its archive (KIND-1).
+            !linksKeptAfterArchive(design).has(String(r.relationId))
           )
             needs.push(
               needOf(
@@ -1463,7 +1466,6 @@ registerConfigBlock({
   },
   states: (design): Statement => {
     const needs: NonNullable<Statement['needs']>[number][] = [];
-    const open: NonNullable<Statement['open']>[number][] = [];
     for (const op of live(design, 'operations'))
       for (const kept of rows(effectOf(op).keeps, 'whileLinked')) {
         const entityId = target(effectOf(op).entity);
@@ -1513,19 +1515,8 @@ registerConfigBlock({
               need: { ...need, whileIn: inside },
             });
         }
-        for (const line of live(design, 'relations'))
-          if (
-            line.ownership === 'parentScopedChild' &&
-            target(line.targetEntity) === entityId
-          )
-            open.push({
-              block: 'kept while',
-              entityId: target(line.sourceEntity),
-              subject: `${target(line.sourceEntity)} ${relationId}`,
-              why: `The lines of ${labelOf(design, entityId)} are held with it while the linked ${labelOf(design, linked)} is ${stageNames(design, linkedIn)}; which figures may still change there is not followed.`,
-            });
       }
-    return { needs, open };
+    return { needs };
   },
 });
 

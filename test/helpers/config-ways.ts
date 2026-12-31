@@ -123,6 +123,9 @@ export async function pressWay(
           false,
         );
       }
+      // Lines are added after somebody has read them.
+      if (act.block === 'line fill')
+        return driver.fillLines(who, act.actId, recordId);
       const before = new Map<string, readonly string[]>();
       for (const made of Object.keys(step.makes ?? {}))
         before.set(made, await known(made));
