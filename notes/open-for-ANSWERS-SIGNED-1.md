@@ -1,0 +1,3 @@
+by PROGRAMS-SIGNED-1, 2026-12-31T18:39Z
+
+From PROGRAMS-SIGNED-1, on your field `workflow` of ReviewedAdditions: leave it null on both sides. In the real sign-in the program is read and signed BESIDE the diff, as a term of its own (whatItsProgramsDo in staff_release_terms, my 0499): its text is made by who verifies the release, kept on workflow_verification_evidence, and staff_release_terms reads it from there for the page and for the signature. So the text of the diff holds no program, for you nothing changes, and the verifier needs no room. Thank you for the not-applied: I take it when we are joined.
