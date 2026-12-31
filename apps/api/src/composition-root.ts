@@ -483,6 +483,7 @@ export async function startComposedApplication(
         heldRoles: runtime.heldRoles as never,
         ownResult: runtime.ownResult as never,
         recordChanges: runtime.recordChanges as never,
+        recordStays: runtime.recordStays as never,
         recordCodes: runtime.recordCodes as never,
         readyBefore: runtime.readyBefore as never,
         listFiles: runtime.listFiles,

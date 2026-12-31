@@ -38,6 +38,7 @@ import type { ErasingGateway } from './erasing.js';
 import type { OutsideDoorsGateway } from './outside-door.js';
 import type { OutsideRecordsGateway } from './outside-records-read.js';
 import type { RecordChangesGateway } from './record-changes-read.js';
+import type { RecordStaysGateway } from './record-tree-stays-read.js';
 import type { RecordCodesGateway } from '../../runtime/src/record-codes.js';
 import type { PaperService } from '../../runtime/src/file-lines.js';
 import type { RecordWithLinesGateway } from '../../runtime/src/record-with-lines.js';
@@ -428,6 +429,8 @@ export interface ComposedApplicationRuntime {
   readonly ownResult: OwnResultGateway;
   /** HISTORY-1: who changed what on a record, when, from what to what. */
   readonly recordChanges: RecordChangesGateway;
+  /** RECORD-TREE-4: what stood in a record, and where it stood, and when. */
+  readonly recordStays: RecordStaysGateway;
   /** SCAN-1: which record a barcode, a QR code or a tag belongs to. */
   readonly recordCodes: RecordCodesGateway;
   /** CLOSE-LIST-1: what a press waits for, as this person may read it. */
@@ -830,6 +833,7 @@ export async function createComposedApplicationRuntime(
       heldRoles,
       ownResult,
       recordChanges,
+      recordStays,
       recordCodes,
       readyBefore,
       listFiles,
@@ -966,6 +970,7 @@ export async function createComposedApplicationRuntime(
       heldRoles,
       ownResult,
       recordChanges,
+      recordStays,
       recordCodes,
       readyBefore,
       listFiles,

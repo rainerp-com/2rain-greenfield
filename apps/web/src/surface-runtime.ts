@@ -2084,6 +2084,8 @@ export interface SurfaceRuntimeGateways {
   readonly ownResult?: MyResultPageGateway;
   /** HISTORY-1: who changed what on a record; null where nobody asked for it. */
   readonly recordChanges?: RecordChangesGateway;
+  /** RECORD-TREE-4: what stood in a record, where it stood, and when. */
+  readonly recordStays?: unknown;
   /** SCAN-1: which record a scanned code belongs to. */
   readonly recordCodes?: Pick<RecordCodesGateway, 'find' | 'codesOf'>;
   /** CLOSE-LIST-1: what a press waits for. */

@@ -806,6 +806,12 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason: 'the line editor reads its header link live',
   },
+  // RECORD-TREE-4: once a company arranges a page, its sections name the fields
+  // and links they show; without it no part could be placed beside such a link.
+  'surfaces[].layouts[].body.sections[].fields[].id': {
+    class: 'emit',
+    reason: 'an arranged page shows the link live',
+  },
   'surfaces[].list.columns[].field': {
     class: 'emit',
     reason: 'list column, read live',

@@ -561,6 +561,7 @@
     "test/unit/record-profitability-web.test.ts": 7,
     "test/unit/record-read-query.test.ts": 13,
     "test/unit/record-stays.test.ts": 10,
+    "test/unit/record-tree-stays.test.ts": 3,
     "test/unit/record-type-reuse.test.ts": 9,
     "test/unit/record-wait-ring.test.ts": 12,
     "test/unit/record-wait-truth.test.ts": 27,
