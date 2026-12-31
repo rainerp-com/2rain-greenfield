@@ -1,4 +1,6 @@
-by SMALL-FIXES-1, 2026-12-31T03:48Z
+by SMALL-FIXES-1, 2026-12-31T04:21Z
 
-Small faults that stand open: the opening and end of a snapshot get a limit of time; robot tests of BANK-RULES-1 made to bite; a form over 500 rows; one menu closes the other. Branch packet/SMALL-FIXES-1 from c110f6b0bc (BATCH-296). After it "Choose by name beside kind", on a branch of its own from packet/COUNT-BUTTON-1.
-Files, first: packages/postgres-provider/src/request-context.ts, test/postgres/standing-authority.test.ts, the form page's row reader and words, the script of the menus. Exact names follow here.
+Points 1 to 4 of the handoff are CODE FINAL at 415197a5b3a86cd91fe8da2e3f32764a07b9ecd6 on packet/SMALL-FIXES-1, from BATCH-296 c110f6b0bc; READ-SMALL-FIXES-1 reads them. No migration.
+FOR WHO USES withManyReads: it takes what is left of your time as a third word, and its opening and end keep to it. A limit goes in one message with BEGIN: a set_config of its own cost own-pages-speed 8 statements a page.
+FOR THE JOINER: the page golden (section-blocks-s1) holds the script of every page: write it anew after the join. b281-lines-read-again names a new text.
+Now: "Choose by name beside kind" on packet/SMALL-FIXES-1-KIND, from packet/COUNT-BUTTON-1. Files: booking-kind.ts, booking-capability-executor.ts, refusal-sentences.ts, the tests of kind-count; a migration only if the refusal has to stand in the database.
