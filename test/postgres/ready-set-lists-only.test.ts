@@ -131,10 +131,14 @@ test(
         await t.test(
           'told in full only to who may read the books',
           async () => {
-            const [{ owner }] = (await w.asOwner<{ owner: string }>(
-              'SELECT owner_principal_id AS owner FROM platform.bulk_jobs WHERE start_key IS NOT NULL LIMIT 1',
-            )) as [{ owner: string }];
-            const asks = async (person: string, dayGoes: boolean) => {
+            // The run whose list stands, and who brought it in.
+            const [{ owner, run }] = (await w.asOwner<{
+              owner: string;
+              run: string;
+            }>(
+              "SELECT principal_id AS owner, run_id AS run FROM platform.ready_set_versions WHERE state='agreed' ORDER BY kept_at DESC LIMIT 1",
+            )) as [{ owner: string; run: string }];
+            const asks = async (person: string, of: string | null) => {
               const client = await w.pool.connect();
               try {
                 await client.query('BEGIN');
@@ -146,7 +150,7 @@ test(
                 return (
                   await client.query<{ out: { count: number } | null }>(
                     "SELECT platform.ledger_start_rests($1,'{}',$2) AS out",
-                    [COMPANY, dayGoes],
+                    [COMPANY, of],
                   )
                 ).rows[0]!.out;
               } finally {
@@ -154,21 +158,29 @@ test(
                 client.release();
               }
             };
-            assert.equal((await asks(owner, false))?.count, 1);
-            const nobody = '10000000-0000-4000-8000-00000000dead';
-            await assert.rejects(asks(nobody, false), /ledger\.unavailable/u);
+            assert.equal((await asks(owner, run))?.count, 1);
+            // Somebody with a finished job of their own that is of no set.
+            const other = '10000000-0000-4000-8000-00000000dead';
+            await w.asOwner(
+              `INSERT INTO platform.bulk_jobs(tenant_id,environment_id,job_id,company_id,owner_principal_id,description,contract,together,state,start_key,total,done,began_at,ended_at)
+                SELECT tenant_id,environment_id,gen_random_uuid(),company_id,$1,description,contract,together,'done',gen_random_uuid(),1,1,clock_timestamp(),clock_timestamp()
+                  FROM platform.bulk_jobs WHERE start_key IS NOT NULL AND undo_of IS NULL LIMIT 1`,
+              [other],
+            );
+            await assert.rejects(asks(other, run), /ledger\.unavailable/u);
+            await assert.rejects(asks(other, null), /ledger\.unavailable/u);
             // Who brought a list in and has lost the right to set up the books
             // and to read them is still told why, and no entry.
             await w.without(
               'northstar.ledger:permission.books_configure',
               async () => {
-                await assert.rejects(asks(owner, true), /ledger\.unavailable/u);
-                assert.equal((await asks(owner, false))?.count, 1);
+                await assert.rejects(asks(owner, null), /ledger\.unavailable/u);
+                assert.equal((await asks(owner, run))?.count, 1);
                 await w.without(
                   'northstar.ledger:permission.journal_read',
                   async () =>
-                    assert.deepEqual(await asks(owner, false), {
-                      why: 'ledger.booksStartLocked',
+                    assert.deepEqual(await asks(owner, run), {
+                      why: 'ledger.ownEntry',
                       count: 0,
                       entries: [],
                     }),

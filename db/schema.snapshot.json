@@ -196836,7 +196836,7 @@
       "language": "plpgsql",
       "owner": "postgres",
       "result_type": "text",
-      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.ledger_start_held(company uuid, moves boolean, off boolean, going uuid[])\n RETURNS text\n LANGUAGE plpgsql\n STABLE\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); BEGIN\n  IF EXISTS (SELECT FROM platform.ledger_entries x LEFT JOIN platform.ledger_entries o\n        ON (o.tenant_id,o.environment_id,o.entry_id)=(x.tenant_id,x.environment_id,x.reverses_entry_id)\n      WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,company) AND coalesce(o.entry_kind,x.entry_kind)<>'opening')\n    OR going IS NOT NULL AND EXISTS (SELECT FROM platform.ledger_lines l JOIN platform.ledger_entries x USING (tenant_id,environment_id,entry_id)\n        LEFT JOIN platform.ledger_entries o ON (o.tenant_id,o.environment_id,o.entry_id)=(x.tenant_id,x.environment_id,x.reverses_entry_id)\n      WHERE (l.tenant_id,l.environment_id,l.company_id)=(t,e,company) AND NOT coalesce(coalesce(o.record_id,x.record_id)=ANY(going),false)\n      GROUP BY x.accounting_date,l.account_id,l.currency_code\n      HAVING sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)<>0)\n    OR going IS NOT NULL AND EXISTS (SELECT FROM platform.open_item_carry_ins i\n      WHERE (i.tenant_id,i.environment_id,i.company_id)=(t,e,company) AND i.released_at IS NULL AND i.record_id<>ALL(going))\n    THEN RETURN 'ledger.booksStartLocked'; END IF;\n  IF moves THEN\n    IF EXISTS (SELECT FROM platform.ledger_companies c WHERE (c.tenant_id,c.environment_id,c.company_id)=(t,e,company) AND c.closed_through IS NOT NULL)\n      OR EXISTS (SELECT FROM platform.bank_reconciliations b\n        WHERE (b.tenant_id,b.environment_id,b.company_id)=(t,e,company) AND b.state<>'discarded') THEN RETURN 'ledger.booksStartUsed'; END IF;\n    IF EXISTS (SELECT FROM platform.stock_accounting_companies c WHERE (c.tenant_id,c.environment_id,c.company_id)=(t,e,company))\n      AND (off OR EXISTS (SELECT FROM platform.inventory_movement_facts m\n        WHERE (m.tenant_id,m.environment_id,m.company_id)=(t,e,company))) THEN RETURN 'ledger.booksStartStock'; END IF; END IF;\n  RETURN NULL; END $function$\n",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.ledger_start_held(company uuid, moves boolean, off boolean, going uuid[])\n RETURNS text\n LANGUAGE plpgsql\n STABLE\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); BEGIN\n  IF EXISTS (SELECT FROM platform.ledger_entries x LEFT JOIN platform.ledger_entries o\n        ON (o.tenant_id,o.environment_id,o.entry_id)=(x.tenant_id,x.environment_id,x.reverses_entry_id)\n      WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,company) AND coalesce(o.entry_kind,x.entry_kind)<>'opening')\n    OR EXISTS (SELECT FROM platform.ledger_lines l JOIN platform.ledger_entries x USING (tenant_id,environment_id,entry_id)\n        LEFT JOIN platform.ledger_entries o ON (o.tenant_id,o.environment_id,o.entry_id)=(x.tenant_id,x.environment_id,x.reverses_entry_id)\n      WHERE (l.tenant_id,l.environment_id,l.company_id)=(t,e,company) AND NOT coalesce(coalesce(o.record_id,x.record_id)=ANY(going),false)\n      GROUP BY x.accounting_date,l.account_id,l.currency_code\n      HAVING sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)<>0)\n    OR EXISTS (SELECT FROM platform.open_item_carry_ins i\n      WHERE (i.tenant_id,i.environment_id,i.company_id)=(t,e,company) AND i.released_at IS NULL AND i.record_id<>ALL(going))\n    THEN RETURN 'ledger.booksStartLocked'; END IF;\n  IF moves THEN\n    IF EXISTS (SELECT FROM platform.ledger_companies c WHERE (c.tenant_id,c.environment_id,c.company_id)=(t,e,company) AND c.closed_through IS NOT NULL)\n      OR EXISTS (SELECT FROM platform.bank_reconciliations b\n        WHERE (b.tenant_id,b.environment_id,b.company_id)=(t,e,company) AND b.state<>'discarded') THEN RETURN 'ledger.booksStartUsed'; END IF;\n    IF EXISTS (SELECT FROM platform.stock_accounting_companies c WHERE (c.tenant_id,c.environment_id,c.company_id)=(t,e,company))\n      AND (off OR EXISTS (SELECT FROM platform.inventory_movement_facts m\n        WHERE (m.tenant_id,m.environment_id,m.company_id)=(t,e,company))) THEN RETURN 'ledger.booksStartStock'; END IF; END IF;\n  RETURN NULL; END $function$\n",
       "security_definer": false,
       "leakproof": false,
       "strict": false,
@@ -203812,6 +203812,25 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
+      "configuration": ["search_path=pg_catalog, pg_temp"]
+    },
+    {
+      "schema": "north_star_internal",
+      "name": "ready_set_brought",
+      "identity_arguments": "company uuid",
+      "kind": "f",
+      "language": "sql",
+      "owner": "postgres",
+      "result_type": "TABLE(run_id uuid, owner_principal_id uuid, record_id uuid)",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.ready_set_brought(company uuid)\n RETURNS TABLE(run_id uuid, owner_principal_id uuid, record_id uuid)\n LANGUAGE sql\n STABLE\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  SELECT k.run_id,b.owner_principal_id,x.record_id\n    FROM (SELECT DISTINCT r.tenant_id,r.environment_id,r.run_id,(s.one->>'request')::uuid AS request\n        FROM platform.ready_set_runs r JOIN platform.ready_set_versions v USING (tenant_id,environment_id,run_id)\n          CROSS JOIN LATERAL jsonb_array_elements(v.plan) s(one)\n        WHERE (r.tenant_id,r.environment_id,r.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),company)\n          AND v.state='agreed' AND s.one ? 'list') k\n      JOIN platform.bulk_jobs b ON (b.tenant_id,b.environment_id,b.start_key,b.company_id)=(k.tenant_id,k.environment_id,k.request,company) AND b.undo_of IS NULL\n      LEFT JOIN platform.bulk_job_records x ON (x.tenant_id,x.environment_id,x.job_id,x.state)=(b.tenant_id,b.environment_id,b.job_id,'done')\n$function$\n",
+      "security_definer": false,
+      "leakproof": false,
+      "strict": false,
+      "returns_set": true,
+      "volatility": "s",
+      "parallel_safety": "u",
+      "cost": 100,
+      "estimated_rows": 1000,
       "configuration": ["search_path=pg_catalog, pg_temp"]
     },
     {
@@ -224474,12 +224493,12 @@
     {
       "schema": "platform",
       "name": "ledger_start_rests",
-      "identity_arguments": "company uuid, going uuid[], day_goes boolean",
+      "identity_arguments": "company uuid, going uuid[], run uuid",
       "kind": "f",
       "language": "plpgsql",
       "owner": "postgres",
       "result_type": "jsonb",
-      "definition": "CREATE OR REPLACE FUNCTION platform.ledger_start_rests(company uuid, going uuid[], day_goes boolean)\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); why text; may boolean; BEGIN\n  may:=coalesce(north_star_internal.ledger_may(company,'northstar.ledger:permission.books_configure','northstar.ledger:capability.books'),false);\n  IF NOT may AND (day_goes IS DISTINCT FROM false OR NOT EXISTS (SELECT FROM platform.bulk_jobs b\n      WHERE (b.tenant_id,b.environment_id,b.company_id,b.owner_principal_id)=(t,e,company,nullif(current_setting('north_star.principal_id',true),'')::uuid)\n        AND b.start_key IS NOT NULL AND b.undo_of IS NULL AND b.done>0)) THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;\n  IF NOT EXISTS (SELECT FROM platform.ledger_companies c WHERE (c.tenant_id,c.environment_id,c.company_id)=(t,e,company)\n      AND c.books_start IS NOT NULL) THEN RETURN NULL; END IF;\n  day_goes:=coalesce(day_goes,true);\n  why:=north_star_internal.ledger_start_held(company,day_goes,day_goes,CASE WHEN day_goes THEN coalesce(going,'{}') END);\n  IF why IS NULL THEN RETURN NULL; END IF;\n  may:=may OR coalesce(north_star_internal.ledger_may(company,'northstar.ledger:permission.journal_read','northstar.ledger:capability.journal'),false);\n  RETURN (WITH every AS (SELECT x.entry_id,x.entry_number,x.accounting_date,coalesce(o.entry_kind,x.entry_kind) AS kind,coalesce(o.record_id,x.record_id) AS of\n        FROM platform.ledger_entries x LEFT JOIN platform.ledger_entries o ON (o.tenant_id,o.environment_id,o.entry_id)=(x.tenant_id,x.environment_id,x.reverses_entry_id)\n        WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,company)),\n      stands AS (SELECT DISTINCT y.of FROM every y JOIN platform.ledger_lines l ON (l.tenant_id,l.environment_id,l.entry_id)=(t,e,y.entry_id)\n        WHERE day_goes AND y.kind='opening' AND NOT coalesce(y.of=ANY(going),false) GROUP BY y.of,l.account_id,l.currency_code\n        HAVING sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)<>0),\n      own AS (SELECT y.* FROM every y WHERE may AND (y.kind<>'opening' OR EXISTS (SELECT FROM stands s WHERE s.of IS NOT DISTINCT FROM y.of)))\n    SELECT jsonb_build_object('why',why,'count',(SELECT count(*) FROM own),'entries',(SELECT coalesce(jsonb_agg(jsonb_build_object(\n        'number',f.entry_number,'day',to_char(f.accounting_date,'YYYY-MM-DD')) ORDER BY f.entry_number),'[]')\n      FROM (SELECT * FROM own ORDER BY entry_number LIMIT 3) f))); END $function$\n",
+      "definition": "CREATE OR REPLACE FUNCTION platform.ledger_start_rests(company uuid, going uuid[], run uuid)\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); why text; may boolean; answer jsonb; BEGIN\n  may:=coalesce(north_star_internal.ledger_may(company,'northstar.ledger:permission.books_configure','northstar.ledger:capability.books'),false);\n  IF NOT may AND NOT EXISTS (SELECT FROM north_star_internal.ready_set_brought(company) b\n      WHERE (b.run_id,b.owner_principal_id)=(run,nullif(current_setting('north_star.principal_id',true),'')::uuid)) THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;\n  IF NOT EXISTS (SELECT FROM platform.ledger_companies c WHERE (c.tenant_id,c.environment_id,c.company_id)=(t,e,company)\n      AND c.books_start IS NOT NULL) THEN RETURN NULL; END IF;\n  IF run IS NULL THEN\n    why:=north_star_internal.ledger_start_held(company,true,true,coalesce(going,'{}'));\n    IF why IS NULL THEN RETURN NULL; END IF; END IF;\n  WITH every AS (SELECT x.entry_id,x.entry_number,x.accounting_date,coalesce(o.entry_kind,x.entry_kind) AS kind,coalesce(o.record_id,x.record_id) AS of,\n          o.entry_id IS NOT NULL OR x.entry_id IN (SELECT z.reverses_entry_id FROM platform.ledger_entries z\n            WHERE (z.tenant_id,z.environment_id,z.company_id)=(t,e,company) AND z.reverses_entry_id IS NOT NULL) AS turned\n        FROM platform.ledger_entries x LEFT JOIN platform.ledger_entries o ON (o.tenant_id,o.environment_id,o.entry_id)=(x.tenant_id,x.environment_id,x.reverses_entry_id)\n        WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,company)),\n      stands AS (SELECT DISTINCT y.of FROM every y JOIN platform.ledger_lines l ON (l.tenant_id,l.environment_id,l.entry_id)=(t,e,y.entry_id)\n        WHERE run IS NULL AND y.kind='opening' AND NOT coalesce(y.of=ANY(going),false) GROUP BY y.of,l.account_id,l.currency_code\n        HAVING sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)<>0),\n      -- A paper that was carried in by a list is booked as an opening; whatever else is booked on it is the company's own.\n      brought AS (SELECT b.record_id,bool_or(b.run_id=run) AS mine FROM north_star_internal.ready_set_brought(company) b\n        WHERE run IS NOT NULL AND b.record_id IS NOT NULL AND NOT EXISTS (SELECT FROM every y WHERE y.kind='opening' AND y.of=b.record_id) GROUP BY 1),\n      own AS (SELECT y.* FROM every y LEFT JOIN brought b ON b.record_id=y.of\n        WHERE (y.kind<>'opening' AND (b.record_id IS NULL OR NOT (b.mine OR y.turned))) OR EXISTS (SELECT FROM stands s WHERE s.of IS NOT DISTINCT FROM y.of))\n    SELECT jsonb_build_object('why',coalesce(why,'ledger.ownEntry'),'count',(SELECT count(*) FROM own),'entries',(SELECT coalesce(jsonb_agg(jsonb_build_object(\n        'number',f.entry_number,'day',to_char(f.accounting_date,'YYYY-MM-DD')) ORDER BY f.entry_number),'[]')\n      FROM (SELECT * FROM own ORDER BY entry_number LIMIT 3) f)) INTO answer;\n  IF why IS NULL AND (answer->>'count')::bigint=0 THEN RETURN NULL; END IF;\n  IF NOT (may OR coalesce(north_star_internal.ledger_may(company,'northstar.ledger:permission.journal_read','northstar.ledger:capability.journal'),false)) THEN\n    RETURN answer||'{\"count\":0,\"entries\":[]}'; END IF;\n  RETURN answer; END $function$\n",
       "security_definer": true,
       "leakproof": false,
       "strict": false,
@@ -246034,6 +246053,15 @@
     },
     {
       "schema": "north_star_internal",
+      "name": "ready_set_brought",
+      "identity_arguments": "company uuid",
+      "grantor": "postgres",
+      "grantee": "postgres",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
       "name": "ready_set_enter",
       "identity_arguments": "company uuid, wanted text, needs jsonb",
       "grantor": "postgres",
@@ -260030,7 +260058,7 @@
     {
       "schema": "platform",
       "name": "ledger_start_rests",
-      "identity_arguments": "company uuid, going uuid[], day_goes boolean",
+      "identity_arguments": "company uuid, going uuid[], run uuid",
       "grantor": "postgres",
       "grantee": "north_star_runtime",
       "privilege_type": "EXECUTE",
@@ -260039,7 +260067,7 @@
     {
       "schema": "platform",
       "name": "ledger_start_rests",
-      "identity_arguments": "company uuid, going uuid[], day_goes boolean",
+      "identity_arguments": "company uuid, going uuid[], run uuid",
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "EXECUTE",

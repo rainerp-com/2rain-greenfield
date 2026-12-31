@@ -586,13 +586,13 @@ export function companyActEngines(options: {
     };
   };
 
-  /** `itself`: what the act set goes too. */
+  /** `run`: what the act set stays, and that run of a set asks; null: it goes. */
   const holding = async (
     view: RequestRuntimeView,
     what: NonNullable<BooksAct['holdsAll']>,
     thing: StepThing,
     going: ReadonlySet<string>,
-    itself: boolean,
+    run: string | null,
   ): Promise<Holding | null> => {
     const { rows } = await withRecordRead(
       pool,
@@ -601,7 +601,7 @@ export function companyActEngines(options: {
         client.query<{ found: Holding | null }>(HOLDS_ALL[what].asks, [
           thing.company,
           [...going],
-          itself,
+          run,
         ]),
     );
     return rows[0]?.found ?? null;
@@ -626,11 +626,17 @@ export function companyActEngines(options: {
       },
       ...(act.holdsAll && {
         stays: async (view, thing, _own, going) => {
-          const found = await holding(view, act.holdsAll!, thing, going, true);
+          const found = await holding(view, act.holdsAll!, thing, going, null);
           return found ? HOLDS_ALL[act.holdsAll!].says(found) : null;
         },
-        staysUnder: async (view, thing, going) => {
-          const found = await holding(view, act.holdsAll!, thing, going, false);
+        staysUnder: async (view, thing, run) => {
+          const found = await holding(
+            view,
+            act.holdsAll!,
+            thing,
+            new Set(),
+            run,
+          );
           return found ? HOLDS_ALL[act.holdsAll!].under(found) : null;
         },
       }),

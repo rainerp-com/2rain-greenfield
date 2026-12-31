@@ -1332,12 +1332,13 @@ export function createReadySetGateway(options: {
     // set: it stays then, and what the company booked itself stands on what the
     // lists brought in all the same.
     const first = standing.filter(postsList).at(-1);
+    const run = found.stored.run?.runId;
     for (const kind of actsForSets()) {
-      if (!first || blocked.length) break;
+      if (!first || !run || blocked.length) break;
       if (asked.has(kind)) continue;
       const why = await engines
         .of(kind as StepEngineKind)
-        ?.staysUnder?.(view, thing(company), goes.records);
+        ?.staysUnder?.(view, thing(company), run);
       if (!why) continue;
       const { key, label } = first;
       blocked.push({ key, label, why });

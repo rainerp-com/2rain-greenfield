@@ -57,8 +57,7 @@ DO $$ DECLARE said text; one text[]; BEGIN
 
 -- What holds the first day of the books where it is: the name of the refusal, or NULL. One text for the act that moves it and
 -- for whoever asks beforehand, so that they cannot part. `moves`: to another day than it has; `off`: to none. `going`: records
--- whose openings go back before it; nothing of them counts. NULL: no opening counts at all, whoever brought it in, only what
--- the company booked itself. Nothing may stand but openings and their exact opposites, with
+-- whose openings go back before it; nothing of them counts. Nothing may stand but openings and their exact opposites, with
 -- every day at nothing for each account and currency, and no paper that was carried in.
 CREATE FUNCTION north_star_internal.ledger_start_held(company uuid,moves boolean,off boolean,going uuid[]) RETURNS text
 LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
@@ -66,12 +65,12 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   IF EXISTS (SELECT FROM platform.ledger_entries x LEFT JOIN platform.ledger_entries o
         ON (o.tenant_id,o.environment_id,o.entry_id)=(x.tenant_id,x.environment_id,x.reverses_entry_id)
       WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,company) AND coalesce(o.entry_kind,x.entry_kind)<>'opening')
-    OR going IS NOT NULL AND EXISTS (SELECT FROM platform.ledger_lines l JOIN platform.ledger_entries x USING (tenant_id,environment_id,entry_id)
+    OR EXISTS (SELECT FROM platform.ledger_lines l JOIN platform.ledger_entries x USING (tenant_id,environment_id,entry_id)
         LEFT JOIN platform.ledger_entries o ON (o.tenant_id,o.environment_id,o.entry_id)=(x.tenant_id,x.environment_id,x.reverses_entry_id)
       WHERE (l.tenant_id,l.environment_id,l.company_id)=(t,e,company) AND NOT coalesce(coalesce(o.record_id,x.record_id)=ANY(going),false)
       GROUP BY x.accounting_date,l.account_id,l.currency_code
       HAVING sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)<>0)
-    OR going IS NOT NULL AND EXISTS (SELECT FROM platform.open_item_carry_ins i
+    OR EXISTS (SELECT FROM platform.open_item_carry_ins i
       WHERE (i.tenant_id,i.environment_id,i.company_id)=(t,e,company) AND i.released_at IS NULL AND i.record_id<>ALL(going))
     THEN RETURN 'ledger.booksStartLocked'; END IF;
   IF moves THEN
@@ -97,37 +96,61 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   UPDATE platform.ledger_companies SET books_start = day
     WHERE (tenant_id, environment_id, company_id) = (t, e, company); END $$;
 
--- What would keep the openings of these records where they are, or the first day with them: why, and the entries that are none
--- of theirs, with number and day only. `day_goes`: the first day of the books goes in the same yes, and then whatever holds
--- that day counts. Without it the day stays, and only what the company booked itself counts: openings that somebody brought
--- in by hand do not rest on these. Asked by who may set up the books of the company; and, where the day stays, by who brought
--- a list of a set in here, who may have no right to set them up: they are told why, and the entries only if they may read the
--- journal. It changes nothing.
-CREATE FUNCTION platform.ledger_start_rests(company uuid,going uuid[],day_goes boolean) RETURNS jsonb
+-- What the lists of the sets of a company brought in, by run: each job that was begun under the key of a step with a list,
+-- whose it is, and each record that it made. Also of what went back since. `record_id` is NULL for a job that made none.
+CREATE FUNCTION north_star_internal.ready_set_brought(company uuid) RETURNS TABLE(run_id uuid,owner_principal_id uuid,record_id uuid)
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT k.run_id,b.owner_principal_id,x.record_id
+    FROM (SELECT DISTINCT r.tenant_id,r.environment_id,r.run_id,(s.one->>'request')::uuid AS request
+        FROM platform.ready_set_runs r JOIN platform.ready_set_versions v USING (tenant_id,environment_id,run_id)
+          CROSS JOIN LATERAL jsonb_array_elements(v.plan) s(one)
+        WHERE (r.tenant_id,r.environment_id,r.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),company)
+          AND v.state='agreed' AND s.one ? 'list') k
+      JOIN platform.bulk_jobs b ON (b.tenant_id,b.environment_id,b.start_key,b.company_id)=(k.tenant_id,k.environment_id,k.request,company) AND b.undo_of IS NULL
+      LEFT JOIN platform.bulk_job_records x ON (x.tenant_id,x.environment_id,x.job_id,x.state)=(b.tenant_id,b.environment_id,b.job_id,'done')
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.ready_set_brought(uuid) FROM PUBLIC;
+
+-- What would keep in the books what goes back in one yes: why, and the entries that hold it, with number and day only.
+-- `run` empty: the first day of the books goes too, and whatever holds that day counts, but for the openings of `going`. That
+-- is asked by who may set up the books. A run of a set: the day stays, because that run did not set it, and only what the
+-- company booked itself counts: no opening, whoever brought it in, and no entry that a list of this run brought in, nor its
+-- opposite, also once it went back; of another run only what did not go back. That is also asked by who brought a list of that
+-- run in, who may have no right to set up the books: they are told why, and the entries only if they may read the journal. It
+-- changes nothing.
+CREATE FUNCTION platform.ledger_start_rests(company uuid,going uuid[],run uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); why text; may boolean; BEGIN
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); why text; may boolean; answer jsonb; BEGIN
   may:=coalesce(north_star_internal.ledger_may(company,'northstar.ledger:permission.books_configure','northstar.ledger:capability.books'),false);
-  IF NOT may AND (day_goes IS DISTINCT FROM false OR NOT EXISTS (SELECT FROM platform.bulk_jobs b
-      WHERE (b.tenant_id,b.environment_id,b.company_id,b.owner_principal_id)=(t,e,company,nullif(current_setting('north_star.principal_id',true),'')::uuid)
-        AND b.start_key IS NOT NULL AND b.undo_of IS NULL AND b.done>0)) THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
+  IF NOT may AND NOT EXISTS (SELECT FROM north_star_internal.ready_set_brought(company) b
+      WHERE (b.run_id,b.owner_principal_id)=(run,nullif(current_setting('north_star.principal_id',true),'')::uuid)) THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
   IF NOT EXISTS (SELECT FROM platform.ledger_companies c WHERE (c.tenant_id,c.environment_id,c.company_id)=(t,e,company)
       AND c.books_start IS NOT NULL) THEN RETURN NULL; END IF;
-  day_goes:=coalesce(day_goes,true);
-  why:=north_star_internal.ledger_start_held(company,day_goes,day_goes,CASE WHEN day_goes THEN coalesce(going,'{}') END);
-  IF why IS NULL THEN RETURN NULL; END IF;
-  may:=may OR coalesce(north_star_internal.ledger_may(company,'northstar.ledger:permission.journal_read','northstar.ledger:capability.journal'),false);
-  RETURN (WITH every AS (SELECT x.entry_id,x.entry_number,x.accounting_date,coalesce(o.entry_kind,x.entry_kind) AS kind,coalesce(o.record_id,x.record_id) AS of
+  IF run IS NULL THEN
+    why:=north_star_internal.ledger_start_held(company,true,true,coalesce(going,'{}'));
+    IF why IS NULL THEN RETURN NULL; END IF; END IF;
+  WITH every AS (SELECT x.entry_id,x.entry_number,x.accounting_date,coalesce(o.entry_kind,x.entry_kind) AS kind,coalesce(o.record_id,x.record_id) AS of,
+          o.entry_id IS NOT NULL OR x.entry_id IN (SELECT z.reverses_entry_id FROM platform.ledger_entries z
+            WHERE (z.tenant_id,z.environment_id,z.company_id)=(t,e,company) AND z.reverses_entry_id IS NOT NULL) AS turned
         FROM platform.ledger_entries x LEFT JOIN platform.ledger_entries o ON (o.tenant_id,o.environment_id,o.entry_id)=(x.tenant_id,x.environment_id,x.reverses_entry_id)
         WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,company)),
       stands AS (SELECT DISTINCT y.of FROM every y JOIN platform.ledger_lines l ON (l.tenant_id,l.environment_id,l.entry_id)=(t,e,y.entry_id)
-        WHERE day_goes AND y.kind='opening' AND NOT coalesce(y.of=ANY(going),false) GROUP BY y.of,l.account_id,l.currency_code
+        WHERE run IS NULL AND y.kind='opening' AND NOT coalesce(y.of=ANY(going),false) GROUP BY y.of,l.account_id,l.currency_code
         HAVING sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)<>0),
-      own AS (SELECT y.* FROM every y WHERE may AND (y.kind<>'opening' OR EXISTS (SELECT FROM stands s WHERE s.of IS NOT DISTINCT FROM y.of)))
-    SELECT jsonb_build_object('why',why,'count',(SELECT count(*) FROM own),'entries',(SELECT coalesce(jsonb_agg(jsonb_build_object(
+      -- A paper that was carried in by a list is booked as an opening; whatever else is booked on it is the company's own.
+      brought AS (SELECT b.record_id,bool_or(b.run_id=run) AS mine FROM north_star_internal.ready_set_brought(company) b
+        WHERE run IS NOT NULL AND b.record_id IS NOT NULL AND NOT EXISTS (SELECT FROM every y WHERE y.kind='opening' AND y.of=b.record_id) GROUP BY 1),
+      own AS (SELECT y.* FROM every y LEFT JOIN brought b ON b.record_id=y.of
+        WHERE (y.kind<>'opening' AND (b.record_id IS NULL OR NOT (b.mine OR y.turned))) OR EXISTS (SELECT FROM stands s WHERE s.of IS NOT DISTINCT FROM y.of))
+    SELECT jsonb_build_object('why',coalesce(why,'ledger.ownEntry'),'count',(SELECT count(*) FROM own),'entries',(SELECT coalesce(jsonb_agg(jsonb_build_object(
         'number',f.entry_number,'day',to_char(f.accounting_date,'YYYY-MM-DD')) ORDER BY f.entry_number),'[]')
-      FROM (SELECT * FROM own ORDER BY entry_number LIMIT 3) f))); END $$;
-REVOKE ALL ON FUNCTION platform.ledger_start_rests(uuid,uuid[],boolean) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.ledger_start_rests(uuid,uuid[],boolean) TO north_star_runtime;
+      FROM (SELECT * FROM own ORDER BY entry_number LIMIT 3) f)) INTO answer;
+  IF why IS NULL AND (answer->>'count')::bigint=0 THEN RETURN NULL; END IF;
+  IF NOT (may OR coalesce(north_star_internal.ledger_may(company,'northstar.ledger:permission.journal_read','northstar.ledger:capability.journal'),false)) THEN
+    RETURN answer||'{"count":0,"entries":[]}'; END IF;
+  RETURN answer; END $$;
+REVOKE ALL ON FUNCTION platform.ledger_start_rests(uuid,uuid[],uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.ledger_start_rests(uuid,uuid[],uuid) TO north_star_runtime;
 
 -- No new yes, to go on or to take back, and no putting away, while a list of the yes before it is still coming in or going back: the new one would
 -- cover a second job, or the run would be over, and nothing would know the first any more. It is asked under the lock of the set, which the press that

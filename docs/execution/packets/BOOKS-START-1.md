@@ -1,10 +1,21 @@
 # BOOKS-START-1: the first day of the books
 
-Status: BUILT (slices 1 and 2 are ACCEPTED at 8cfe3c5874; slice 3 is cured after its second read, and that difference waits for its read)
+Status: BUILT (slices 1 and 2 are ACCEPTED at 8cfe3c5874; slice 3 is cured after its third read, and that difference waits for its read)
 CI tier: pull request
 Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: money, rights. Merged: BOOKS-PARTS-1 at 15749a4f5b (accepted), BOOKS-IN-1B at 94fede22f7 and then at 2022dd7b20 (accepted). What is said of the code was read in it.
 
 **A company adds this by** taking "Books for a small shop" in Customize: it is then offered on Today, to who may set up the books, while the company has none; **sees then** what it said yes to and nothing else; **and without it** (or after "Not for me") never sees it again.
+
+## The cures of the fifth read (`reviews/BOOKS-START-1-5.md`), all in 0466 behind `7f7b585996`
+
+| What was wrong | How it holds now | Test | Control |
+|---|---|---|---|
+| **Must 1.** Where the first day stays, ordinary entries that a list of the set brought in counted as the company's own: such a set could never go back | The run asks for itself: what its lists brought in is left out with its opposites, also once it went back; of any other run only what went back. What else is booked on a paper that was carried in is the company's own | `ready-set-lists-entries`: entries alone; entries and balances, in a later run; beside an own invoice of 99.99 only that is named | `bs3-its-own-entries-hold-a-set` |
+| **Must 2.** Whoever had finished any job in the company could ask | Only who may set up the books, or brought a list of that very run in | `ready-set-lists-only`: a person with a finished job of no set is refused | `bs3-rests-told-to-anybody` |
+| Should 1: a list of which all was there already gave a fault | Its job is of the run too, whatever it made | by reading, no case | |
+| Should 2: point 3 of the owner's list | Said anew below | | |
+
+Where the set takes its own first day back, entries of such a list keep that day for good, as the ledger has it. `ledger_start_held` is the text of before the fourth read again. New and inside only: `ready_set_brought`, which tells what the lists of the sets of a company brought in.
 
 ## The cures of the fourth read (`reviews/BOOKS-START-1-4.md`), on top of BATCH-301
 
@@ -21,11 +32,11 @@ Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: 
 
 **Seen red first** on the merge without the cure: in `-by-hand` the balances stood as "Done" under the invoice, and before the yes the page answered 200 in place of 422.
 
-**FOR THE OWNER: function 1 below answers one more question, to one more person.** `ledger_start_rests` is also asked where the first day stays. Then it may be asked, beside who may set up the books, by a person who brought a list of a set into that company; without the right to set up the books or to read the journal they learn only that something was booked, no number and no day (`bs3-rests-told-to-anybody`, `bs3-entries-told-without-the-right`). It still only reads, and is closed with the page of sets.
+**FOR THE OWNER: function 1 below answers one more question, to one more person.** `ledger_start_rests` is also asked where the first day stays. Then it may be asked, beside who may set up the books, by a person who brought a list of that very run of the set in; without the right to set up the books or to read the journal they learn only that something was booked, no number and no day (`bs3-rests-told-to-anybody`, `bs3-entries-told-without-the-right`). It still only reads, and is closed with the page of sets.
 
 **Decided here**
 - **Openings that somebody brought in by hand hold nothing** where the first day stays: they do not rest on what the set brought in. Where the set takes its own first day back they hold that day, as before.
-- **An own entry holds for good**, also one that is older than the lists, or that was turned back since: the same as for the first day. A single list can still go back on its own page, and the refusal says so.
+- **An own entry holds for good**, also one that is older than the lists, or that was turned back since (not one that a set brought in, see above): the same as for the first day. A single list can still go back on its own page, and the refusal says so.
 - With the first day set by hand, "Put back what was taken back" shows that step ticked again and refuses it in words; it is unticked once more. Not changed.
 
 **What 301 changed for this branch.** Its 0454 puts the guard against robots on the four tables of the sets, so ours are gone from 0466; git had joined both without a word, and the second would have stopped every new database. The pin of the assistant's words holds what both sides added. Our suites are 930 to 933.
@@ -37,7 +48,7 @@ Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: 
 **FOR THE OWNER, new beside the four points below**
 1. **`platform.ledger_start_rests`** (login `north_star_runtime`, reads): tells who may set up the books of a company what would keep the first day where it is if given openings went back: why, and at most three journal entries by number and day. No amount, no name. It changes nothing. Closed in the real sign-in with the page of sets.
 2. **`ledger_set_books_start`, LIVE, is said anew once more** with the same answers: its conditions moved into one inside function (`ledger_start_held`), which function 1 asks too, so that the two cannot part.
-3. Inside only, for sets: a guard (`ready_set_list_waits`) lets no new yes in while a list of the yes before is still coming in or going back; and the robot of a workflow can stand in no column of a set that names a person (the general guard of 0245). No new table, right, role or login.
+3. Inside only, for sets: a guard (`ready_set_list_waits`) lets no new yes in, and no "Put this away", while a list of the yes before is still coming in or going back. (That the robot of a workflow can stand in no column of a set that names a person is in 0454 since BATCH-301, not in this branch.) No new table, right, role or login.
 
 | What was wrong | How it holds now | Test (`ready-set-lists-…`) | Control |
 |---|---|---|---|
@@ -195,7 +206,7 @@ No new right, role, login or table.
 3. "Read what it does", untick one, "Yes, do all of this". Then "Take it back": all of it goes. Start again, post one journal, and it stays, with the reason.
 
 ## Next
-A read of the difference since `c05f752e56` (the cures of the fourth read), and of what that merge of BATCH-301 put together by hand. The owner's yes to the points of slice 3 and the three live changes of slice 2, before the join. Slice 4, the talk. For the joiner: the list at the end of `reviews/BOOKS-START-1-code-2.md` and section 10 of `reviews/BOOKS-IN-1-code-2.md`.
+A read of the difference since `7f7b585996`, the cures of the fifth read. The owner's yes to the points of slice 3 and the three live changes of slice 2, before the join. Slice 4, the talk. For the joiner: the list at the end of `reviews/BOOKS-START-1-code-2.md` and section 10 of `reviews/BOOKS-IN-1-code-2.md`.
 
 ## Gates
 **Of the cures of the fourth read, all on the tree with BATCH-301.** Node 22.22.2.

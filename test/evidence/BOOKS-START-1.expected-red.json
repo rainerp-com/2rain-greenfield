@@ -434,7 +434,7 @@
       "name": "bs1-first-day-over-a-carried-paper",
       "claim": "The first day stays while a paper that was carried in stands, also when two of them come to nothing together.",
       "file": "db/migrations/0466_ready_set_lists.sql",
-      "original": "    OR going IS NOT NULL AND EXISTS (SELECT FROM platform.open_item_carry_ins i\n      WHERE (i.tenant_id,i.environment_id,i.company_id)=(t,e,company) AND i.released_at IS NULL AND i.record_id<>ALL(going))\n",
+      "original": "    OR EXISTS (SELECT FROM platform.open_item_carry_ins i\n      WHERE (i.tenant_id,i.environment_id,i.company_id)=(t,e,company) AND i.released_at IS NULL AND i.record_id<>ALL(going))\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/open-item-carry-in.test.ts"]
@@ -899,8 +899,8 @@
       "name": "bs3-own-entry-under-a-day-by-hand",
       "claim": "An own entry of the company holds what the lists of a set brought in, also where the first day was set by hand. The mutant asks only where the set did that step itself, so 5,000.00 goes from under an invoice of 99.99.",
       "file": "packages/postgres-provider/src/ready-set-run.ts",
-      "original": "if (!first || blocked.length) break;",
-      "replacement": "if (!first || blocked.length === 0) break;",
+      "original": "if (!first || !run || blocked.length) break;",
+      "replacement": "if (!first || !run || blocked.length === 0) break;",
       "test": {
         "files": ["test/postgres/ready-set-lists-by-hand.test.ts"]
       },
@@ -951,10 +951,10 @@
     },
     {
       "name": "bs3-rests-told-to-anybody",
-      "claim": "What stands in the books of a company beside a set is told only to who may set them up or brought a list in there. The mutant answers everybody.",
+      "claim": "Whether a company has booked something of its own is told only to who may set up its books, or brought a list of that very run in. The mutant answers whoever finished any job there.",
       "file": "db/migrations/0466_ready_set_lists.sql",
-      "original": "b.undo_of IS NULL AND b.done>0)) THEN RAISE",
-      "replacement": "b.undo_of IS NULL AND b.done>0)) AND may THEN RAISE",
+      "original": "FROM north_star_internal.ready_set_brought(company) b\n      WHERE (b.run_id,b.owner_principal_id)=(run,",
+      "replacement": "FROM platform.bulk_jobs b\n      WHERE (b.company_id,b.owner_principal_id)=(company,",
       "test": {
         "files": ["test/postgres/ready-set-lists-only.test.ts"]
       },
@@ -970,8 +970,8 @@
       "name": "bs3-entries-told-without-the-right",
       "claim": "Who may neither set up the books nor read the journal learns why, and no number and no day. The mutant names the entries.",
       "file": "db/migrations/0466_ready_set_lists.sql",
-      "original": "FROM every y WHERE may AND (",
-      "replacement": "FROM every y WHERE (",
+      "original": "RETURN answer||'{\"count\":0,\"entries\":[]}'; END IF;",
+      "replacement": "RETURN answer; END IF;",
       "test": {
         "files": ["test/postgres/ready-set-lists-only.test.ts"]
       },
@@ -980,6 +980,23 @@
           "file": "test/postgres/ready-set-lists-only.test.ts",
           "name": "told in full only to who may read the books",
           "expected": "count: 1"
+        }
+      ]
+    },
+    {
+      "name": "bs3-its-own-entries-hold-a-set",
+      "claim": "What the lists of a run brought in is no reason to keep that run, whatever kind of entry it is. The mutant takes every entry that is no opening for one of the company itself, so such a set can never go back.",
+      "file": "db/migrations/0466_ready_set_lists.sql",
+      "original": "(b.record_id IS NULL OR NOT (b.mine OR y.turned))",
+      "replacement": "(b.record_id IS NULL OR y.of IS NOT NULL)",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-entries.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-entries.test.ts",
+          "name": "entries alone go back whole",
+          "expected": "422 !== 200"
         }
       ]
     }
