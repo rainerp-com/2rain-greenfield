@@ -44,6 +44,14 @@ import { codeRingProblem, type CodeRing } from './code-ring.js';
 import type { LogicBlockDefinition } from './logic-block.js';
 import { guardRefusesState } from './document-posting.js';
 
+/** What is refused without it; on the own record, where nothing else is said. */
+const needOf = (
+  block: string,
+  says: string,
+  want: Want,
+  cure: string,
+  where: Where = OWN,
+): Need => ({ block, says, where, want, otherwise: 'refuse', cure });
 /** Neither money nor stock, and nobody may do more through it. */
 const PLAIN = { money: false, stock: false, givesRight: false } as const;
 const SAME = (...by: readonly string[]) => ({
@@ -211,10 +219,7 @@ function keptFields(design: unknown): ReadonlyMap<string, Gives> {
     id ? void kept.set(String(id), { kind: 'notFollowed', how }) : undefined;
   for (const one of live(design, 'rollups')) {
     const source = one.source as Json | undefined;
-    const of = target(
-      rowOf(design, 'relations', 'relationId', String(one.relationId))
-        ?.sourceEntity,
-    );
+    const of = linkFrom(design, String(one.relationId));
     add(
       one.fieldId,
       `is ${one.operator === 'count' ? 'counted' : 'added up'} over ${source ? 'what an engine keeps' : `“${labelOf(design, of)}”`}${one.filter ? ', and only some of them count' : ''}`,
@@ -451,56 +456,47 @@ registerConfigBlock({
                 })),
             ]
           : [];
-      const needs: Need[] = making
-        ? [
-            ...(byEntity.get(entityId) ?? [])
-              // What is worked out may stay empty, must or not: it is saved.
-              .filter(
-                (f) =>
-                  f.presence === 'required' && !kept.has(String(f.fieldId)),
-              )
-              .map((f) => ({ id: String(f.fieldId), label: String(f.label) })),
-            ...(links.get(entityId) ?? [])
-              .filter((r) => r.required === true)
-              .map((r) => ({
-                id: String(r.relationId),
-                label: labelOf(design, target(r.targetEntity)),
-              })),
-          ].map(({ id, label }) => ({
-            block: 'record',
-            says: `“${label}” has to be filled in`,
-            where: OWN,
-            want: { kind: 'filled', value: id },
-            otherwise: 'refuse',
-            cure: `Show “${label}” on the form of ${labelOf(design, entityId)}, give it a starting value, or make it optional.`,
-          }))
-        : [];
-      // A required link asks for a record to choose.
+      const needs: Need[] = [];
+      const given = (id: string, label: string) =>
+        needOf(
+          'record',
+          `“${label}” has to be filled in`,
+          { kind: 'filled', value: id },
+          `Show “${label}” on the form of ${labelOf(design, entityId)}, give it a starting value, or make it optional.`,
+        );
+      // What is worked out may stay empty, must or not: it is saved.
       if (making)
-        for (const r of links.get(entityId) ?? [])
-          if (r.required === true)
-            needs.push({
-              block: 'record',
-              says: `there has to be a ${labelOf(design, target(r.targetEntity))} to choose`,
-              where: { at: 'linked', relationId: String(r.relationId) },
-              want: { kind: 'some' },
-              otherwise: 'refuse',
-              cure: `Let somebody make a ${labelOf(design, target(r.targetEntity))}, or make the link optional.`,
-            });
-      // What every company shares a role sees only by a tick of its own.
-      if (making && rows(design, 'staffRoles').length)
-        for (const r of links.get(entityId) ?? []) {
-          const read = readOf(design, target(r.targetEntity));
-          if (r.required === true && read && !read.legalEntityScope)
-            needs.push({
-              block: 'record',
-              says: `whoever makes one has to be able to see a ${labelOf(design, target(r.targetEntity))}, which every company shares`,
-              where: OWN,
-              want: { kind: 'limit', values: [] },
-              otherwise: 'refuse',
-              cure: 'Give the role the tick that shows them.',
-            });
-        }
+        for (const { presence, fieldId, label } of byEntity.get(entityId) ?? [])
+          if (presence === 'required' && !kept.has(String(fieldId)))
+            needs.push(given(String(fieldId), String(label)));
+      const musts = (links.get(entityId) ?? []).filter(
+        ({ required }) => making && required === true,
+      );
+      for (const { relationId, targetEntity } of musts) {
+        const label = labelOf(design, target(targetEntity));
+        const read = readOf(design, target(targetEntity));
+        // A required link asks for a record to choose.
+        needs.push(
+          given(String(relationId), label),
+          needOf(
+            'record',
+            `there has to be a ${label} to choose`,
+            { kind: 'some' },
+            `Let somebody make a ${label}, or make the link optional.`,
+            { at: 'linked', relationId: String(relationId) },
+          ),
+        );
+        // What every company shares a role sees only by a tick of its own.
+        if (read && !read.legalEntityScope && rows(design, 'staffRoles').length)
+          needs.push(
+            needOf(
+              'record',
+              `whoever makes one has to be able to see a ${label}, which every company shares`,
+              { kind: 'limit', values: [] },
+              'Give the role the tick that shows them.',
+            ),
+          );
+      }
       // The stages in which the platform lets the record be edited; a line is
       // edited wherever its record is (`opened-stages.ts`).
       let from: string[] | undefined;
@@ -520,22 +516,22 @@ registerConfigBlock({
             effectOf(one).kind === 'updateRecordEffect' &&
             target(effectOf(one).entity) === over,
         );
-      const archiving = kind === 'archiveRecordEffect';
       // `restrict`: whatever links to it keeps it, its own lines too.
-      if (archiving)
+      if (kind === 'archiveRecordEffect')
         for (const r of live(design, 'relations'))
           if (
             target(r.targetEntity) === entityId &&
             r.archiveBehavior === 'restrict'
           )
-            needs.push({
-              block: 'record',
-              says: `no ${labelOf(design, target(r.sourceEntity))} may still link to it`,
-              where: { at: 'here', relationId: String(r.relationId) },
-              want: { kind: 'none' },
-              otherwise: 'refuse',
-              cure: 'Let what links to it be archived first.',
-            });
+            needs.push(
+              needOf(
+                'record',
+                `no ${labelOf(design, target(r.sourceEntity))} may still link to it`,
+                { kind: 'none' },
+                'Let what links to it be archived first.',
+                { at: 'here', relationId: String(r.relationId) },
+              ),
+            );
       if (head && headUpdate?.precondition) {
         const stateField = stateFieldIdOf(head);
         const open = rows(head, 'states')
@@ -543,14 +539,15 @@ registerConfigBlock({
           .filter(
             (s) => !guardRefusesState(headUpdate.precondition, stateField, s),
           );
-        needs.push({
-          block: 'record',
-          says: `the lines of ${labelOf(design, over!)} can be written only while it can be edited`,
-          where: { at: 'linked', relationId: String(parent!.relationId) },
-          want: { kind: 'stage', stateIds: open },
-          otherwise: 'refuse',
-          cure: `Open one more stage of ${labelOf(design, over!)} for editing.`,
-        });
+        needs.push(
+          needOf(
+            'record',
+            `the lines of ${labelOf(design, over!)} can be written only while it can be edited`,
+            { kind: 'stage', stateIds: open },
+            `Open one more stage of ${labelOf(design, over!)} for editing.`,
+            { at: 'linked', relationId: String(parent!.relationId) },
+          ),
+        );
       }
       const verb = making
         ? 'New'
@@ -568,11 +565,8 @@ registerConfigBlock({
           ? withRights(
               person(design, op, narrowed),
               // Whoever has to choose a record has to be able to see one.
-              (links.get(entityId) ?? [])
-                .filter(
-                  (r) =>
-                    r.required === true && r.ownership !== 'parentScopedChild',
-                )
+              musts
+                .filter(({ ownership }) => ownership !== 'parentScopedChild')
                 .map((r) => readOf(design, target(r.targetEntity)))
                 .filter((read) => read?.legalEntityScope)
                 .map((read) => target(read!.permission)),
@@ -690,7 +684,6 @@ registerConfigBlock({
   }),
 });
 
-type AskedAt = Pick<Need, 'says' | 'want' | 'cure' | 'sometimes'>;
 /** No page sets it today, so none is named. */
 const SET_UP_CURE =
   'Have the business calendar of the company set up before anybody works there.';
@@ -757,71 +750,68 @@ registerConfigBlock({
   states: (design): Statement => {
     const needs: NonNullable<Statement['needs']>[number][] = [];
     /** Asked of whoever makes such a record, and of whoever changes one. */
-    const ask = (entityId: string, kinds: readonly string[], need: AskedAt) =>
-      needs.push(
-        ...operationsWith(
-          design,
-          (op) =>
-            kinds.includes(String(effectOf(op).kind)) &&
-            target(effectOf(op).entity) === entityId,
-        ).map((actId) => ({
-          actId,
-          need: {
-            ...need,
-            ...{ block: 'filler', where: OWN, otherwise: 'refuse' as const },
-          },
-        })),
-      );
-    const [making, writing] = [
-      ['createRecordEffect'],
-      ['createRecordEffect', 'updateRecordEffect'],
-    ];
+    const ask = (
+      entityId: string,
+      says: string,
+      want: Want,
+      cure: string,
+      more: Partial<Need> & { readonly kinds?: string[] } = {},
+    ) => {
+      const { kinds, ...rest } = more;
+      const need = { ...needOf('filler', says, want, cure), ...rest };
+      for (const actId of writersOf(design, entityId, kinds))
+        needs.push({ actId, need });
+    };
     for (const one of live(design, 'rollups')) {
-      const lines = rowOf(
-        design,
-        'relations',
-        'relationId',
-        String(one.relationId),
-      );
-      if (lines)
-        ask(target(lines.sourceEntity), making, {
-          says: `“${String(one.label)}” takes at most ${String(one.maximumLines)} of them on one ${labelOf(design, target(lines.targetEntity))}`,
-          want: { kind: 'limit', values: [] },
-          cure: 'Let the total take more of them.',
-        });
+      const id = String(one.relationId);
+      if (rowOf(design, 'relations', 'relationId', id))
+        ask(
+          linkFrom(design, id),
+          `“${String(one.label)}” takes at most ${String(one.maximumLines)} of them on one ${labelOf(design, linkTo(design, id))}`,
+          { kind: 'limit', values: [] },
+          'Let the total take more of them.',
+          { kinds: ['createRecordEffect'] },
+        );
     }
     for (const one of live(design, 'derivedDecimals')) {
-      ask(String(one.entityId), writing, {
-        says: `“${fieldLabel(design, String(one.fieldId))}” is worked out, and what comes of it has to fit its box`,
-        want: { kind: 'limit', values: [] },
-        cure: 'Make the box larger.',
-      });
+      ask(
+        String(one.entityId),
+        `“${fieldLabel(design, String(one.fieldId))}” is worked out, and what comes of it has to fit its box`,
+        { kind: 'limit', values: [] },
+        'Make the box larger.',
+      );
       const { amountOffFieldId, percentOffFieldId } = (one.pricing ??
         {}) as Json;
-      const values = [amountOffFieldId, percentOffFieldId]
-        .filter((id) => typeof id === 'string')
-        .map(String);
+      const values = [amountOffFieldId, percentOffFieldId].filter(
+        (id): id is string => typeof id === 'string',
+      );
       if (values.length)
-        ask(String(one.entityId), writing, {
-          says: `${values.map((id) => `“${fieldLabel(design, id)}”`).join(' and ')} may not take off more than there is`,
-          want: { kind: 'limit', values },
-          cure: 'Take off less: at most 100 percent, and no more than the line.',
-        });
+        ask(
+          String(one.entityId),
+          `${values.map((id) => `“${fieldLabel(design, id)}”`).join(' and ')} may not take off more than there is`,
+          { kind: 'limit', values },
+          'Take off less: at most 100 percent, and no more than the line.',
+        );
     }
     // Written in the zone of the company: without a calendar it has none.
-    for (const one of live(design, 'dateTimeFields')) {
-      const zone = one.zoneSource as Json;
-      const id = String(one.fieldId);
-      const field = rowOf(design, 'fields', 'fieldId', id);
-      if (zone.kind !== 'companyBusinessCalendar' || !field || !active(field))
-        continue;
-      ask(String(one.entityId), writing, {
-        says: `“${fieldLabel(design, id)}” is written by the business calendar of the company`,
-        want: { kind: 'filled', value: CALENDAR.id },
-        // Left empty, it asks for none.
-        ...(field.presence === 'required' ? {} : { sometimes: true as const }),
-        cure: SET_UP_CURE,
-      });
+    for (const { entityId, fieldId, zoneSource } of live(
+      design,
+      'dateTimeFields',
+    )) {
+      const field = rowOf(design, 'fields', 'fieldId', String(fieldId));
+      if (
+        (zoneSource as Json).kind === 'companyBusinessCalendar' &&
+        field &&
+        active(field)
+      )
+        ask(
+          String(entityId),
+          `“${String(field.label)}” is written by the business calendar of the company`,
+          { kind: 'filled', value: CALENDAR.id },
+          SET_UP_CURE,
+          // Left empty, it asks for none.
+          field.presence === 'required' ? {} : { sometimes: true },
+        );
     }
     return {
       needs,
@@ -1106,8 +1096,12 @@ registerConfigBlock({
 });
 
 /** The operations that make this move, as acts of the walk. */
-const actsOfMove = (design: unknown, transitionId: string): string[] =>
-  (movers(design).get(transitionId) ?? []).map((op) =>
+const actsOfMove = (
+  design: unknown,
+  transitionId: string,
+  by = movers(design),
+): string[] =>
+  (by.get(transitionId) ?? []).map((op) =>
     effectOf(op).kind === 'transitionStateEffect'
       ? String(op.operationId)
       : `${String(op.operationId)} ${transitionId}`,
@@ -1119,15 +1113,7 @@ const eachMove = <T>(
   const by = movers(design);
   return live(design, 'stateMachines').flatMap((machine) =>
     rows(machine, 'transitions').flatMap((t) =>
-      each(
-        machine,
-        t,
-        (by.get(String(t.transitionId)) ?? []).map((op) =>
-          effectOf(op).kind === 'transitionStateEffect'
-            ? String(op.operationId)
-            : `${String(op.operationId)} ${String(t.transitionId)}`,
-        ),
-      ),
+      each(machine, t, actsOfMove(design, String(t.transitionId), by)),
     ),
   );
 };
@@ -1151,6 +1137,18 @@ const operationsWith = (
   live(design, 'operations')
     .filter(test)
     .map((op) => String(op.operationId));
+/** Whatever makes, or writes, a record of a type. */
+const writersOf = (
+  design: unknown,
+  entityId: string,
+  kinds = ['createRecordEffect', 'updateRecordEffect'],
+) =>
+  operationsWith(
+    design,
+    (op) =>
+      kinds.includes(String(effectOf(op).kind)) &&
+      target(effectOf(op).entity) === entityId,
+  );
 const stageNames = (design: unknown, stateIds: readonly string[]) =>
   stateIds
     .map((id) =>
@@ -1163,6 +1161,8 @@ const stageNames = (design: unknown, stateIds: readonly string[]) =>
     .join(' or ');
 const linkTo = (design: unknown, relationId: string) =>
   target(rowOf(design, 'relations', 'relationId', relationId)?.targetEntity);
+const linkFrom = (design: unknown, relationId: string) =>
+  target(rowOf(design, 'relations', 'relationId', relationId)?.sourceEntity);
 const optionLabel = (design: unknown, optionId: string) =>
   String(
     live(design, 'fields')
@@ -1889,6 +1889,7 @@ registerConfigBlock({
   }),
 });
 
+const pairOf = ({ from, to }: Json) => ({ from: String(from), to: String(to) });
 /** A button that makes a record out of this one. */
 registerConfigBlock({
   block: 'button',
@@ -1981,24 +1982,73 @@ registerConfigBlock({
       const makes = String(goal.entityId ?? goal.documentEntityId ?? '');
       // One record for each that links here: their values are copied then.
       const each = (goal.perLinked ?? goal.perLine) as Json | undefined;
-      const eachOf =
-        each &&
-        target(
-          rowOf(design, 'relations', 'relationId', String(each.relationId))
-            ?.sourceEntity,
-        );
+      const eachOf = each && linkFrom(design, String(each.relationId));
       const copiedFrom = (id: string): Where =>
         each && entityOfValue(design, id) === eachOf
           ? { at: 'here', relationId: String(each.relationId), none: 'meets' }
           : OWN;
       const lined = goal.kind === 'create' ? (goal.lines as Json) : undefined;
-      const linesTo = target(
-        rowOf(design, 'relations', 'relationId', String(lined?.toRelationId))
-          ?.sourceEntity,
-      );
+      const linesTo = linkFrom(design, String(lined?.toRelationId));
       const required = (id: string) =>
         rowOf(design, 'fields', 'fieldId', id)?.presence === 'required' ||
         rowOf(design, 'relations', 'relationId', id)?.required === true;
+      const label = `“${String(one.label)}”`;
+      const needs: Need[] = [];
+      const ask = (says: string, want: Want, cure: string, where?: Where) =>
+        needs.push(needOf('button', says, want, cure, where));
+      if (facts.length)
+        ask(
+          `the button ${label} is there only when its own condition holds`,
+          {
+            ...{ kind: 'holds', strict: true, there: true },
+            predicate:
+              facts.length === 1
+                ? facts[0]
+                : { ...NODE, kind: 'all', terms: facts },
+          },
+          'Change when the button is there, or let the record get those values.',
+        );
+      if (goal.repeat === 'once')
+        ask(
+          `${label} can be pressed once on one ${labelOf(design, entityId)}`,
+          { kind: 'limit', values: [] },
+          'Let it be pressed as often as it is needed.',
+        );
+      // What the new record has to have is copied from here, so it has to be
+      // filled in here first, wherever that is.
+      for (const { from, to } of rows(goal, 'header').map(pairOf))
+        if (required(to))
+          ask(
+            `“${fieldLabel(design, from)}” has to be filled in, because the new ${labelOf(design, makes)} needs it`,
+            {
+              ...{ kind: 'filled', value: from },
+              // Empty, the button is not there: then it asks nobody.
+              ...(!each && there.has(from) ? { asked: false } : {}),
+            },
+            `Let “${fieldLabel(design, from)}” be filled in while the button is there, or make it optional on ${labelOf(design, makes)}.`,
+            copiedFrom(from),
+          );
+      // And so for each line it copies.
+      for (const { from, to } of rows(lined, 'map').map(pairOf))
+        if (required(to))
+          ask(
+            `“${fieldLabel(design, from)}” has to be filled in on every line, because each new ${labelOf(design, linesTo)} needs it`,
+            { kind: 'filled', value: from },
+            `Make “${fieldLabel(design, from)}” a must on those lines, or optional on ${labelOf(design, linesTo)}.`,
+            {
+              ...{ at: 'here', none: 'meets' },
+              relationId: String(lined!.fromRelationId),
+            },
+          );
+      // One is made for each that stands so: some have to get there.
+      const stateIds = (each?.stateIds ?? []) as string[];
+      if (each && stateIds.length)
+        ask(
+          `it makes one for each ${labelOf(design, eachOf ?? '')} that is ${stageNames(design, stateIds)}`,
+          { kind: 'stage', stateIds, one: true },
+          'Choose a stage those records get to.',
+          { at: 'here', relationId: String(each.relationId), none: 'meets' },
+        );
       acts.push({
         actId: String(one.operationId),
         block: 'button',
@@ -2011,95 +2061,7 @@ registerConfigBlock({
           : {}),
         shows: [],
         fills: [],
-        needs: [
-          ...(facts.length
-            ? [
-                {
-                  block: 'button',
-                  says: `the button “${String(one.label)}” is there only when its own condition holds`,
-                  where: OWN,
-                  want: {
-                    kind: 'holds' as const,
-                    strict: true,
-                    there: true as const,
-                    predicate:
-                      facts.length === 1
-                        ? facts[0]
-                        : { ...NODE, kind: 'all', terms: facts },
-                  },
-                  otherwise: 'refuse' as const,
-                  cure: 'Change when the button is there, or let the record get those values.',
-                },
-              ]
-            : []),
-          ...(goal.repeat === 'once'
-            ? [
-                {
-                  block: 'button',
-                  says: `“${String(one.label)}” can be pressed once on one ${labelOf(design, entityId)}`,
-                  where: OWN,
-                  want: { kind: 'limit' as const, values: [] },
-                  otherwise: 'refuse' as const,
-                  cure: 'Let it be pressed as often as it is needed.',
-                },
-              ]
-            : []),
-          // What the new record has to have is copied from here, so it has to
-          // be filled in here first, wherever that is.
-          ...rows(goal, 'header')
-            .filter((pair) => required(String(pair.to)))
-            .map((pair) => ({
-              block: 'button',
-              says: `“${fieldLabel(design, String(pair.from))}” has to be filled in, because the new ${labelOf(design, makes)} needs it`,
-              where: copiedFrom(String(pair.from)),
-              want: {
-                kind: 'filled' as const,
-                value: String(pair.from),
-                // Empty, the button is not there: then it asks nobody.
-                ...(!each && there.has(String(pair.from))
-                  ? { asked: false as const }
-                  : {}),
-              },
-              otherwise: 'refuse' as const,
-              cure: `Let “${fieldLabel(design, String(pair.from))}” be filled in while the button is there, or make it optional on ${labelOf(design, makes)}.`,
-            })),
-          // And so for each line it copies.
-          ...rows(lined, 'map')
-            .filter((pair) => required(String(pair.to)))
-            .map((pair) => ({
-              block: 'button',
-              says: `“${fieldLabel(design, String(pair.from))}” has to be filled in on every line, because each new ${labelOf(design, linesTo)} needs it`,
-              where: {
-                at: 'here' as const,
-                relationId: String(lined!.fromRelationId),
-                none: 'meets' as const,
-              },
-              want: { kind: 'filled' as const, value: String(pair.from) },
-              otherwise: 'refuse' as const,
-              cure: `Make “${fieldLabel(design, String(pair.from))}” a must on those lines, or optional on ${labelOf(design, linesTo)}.`,
-            })),
-          // One is made for each that stands so: some have to get there.
-          ...(each && Array.isArray(each.stateIds) && each.stateIds.length
-            ? [
-                {
-                  block: 'button',
-                  says: `it makes one for each ${labelOf(design, eachOf ?? '')} that is ${stageNames(design, each.stateIds as string[])}`,
-                  where: {
-                    at: 'here' as const,
-                    relationId: String(each.relationId),
-                    none: 'meets' as const,
-                  },
-                  want: {
-                    kind: 'stage' as const,
-                    stateIds: each.stateIds as string[],
-                    one: true as const,
-                  },
-                  otherwise: 'refuse' as const,
-                  cure: 'Choose a stage those records get to.',
-                },
-              ]
-            : []),
-        ],
+        needs,
         ...(makes
           ? {
               alsoMakes: [
@@ -2109,10 +2071,7 @@ registerConfigBlock({
                   // on a bill is its own.
                   ...(goal.kind === 'create'
                     ? {
-                        copies: rows(goal, 'header').map((pair) => ({
-                          to: String(pair.to),
-                          from: String(pair.from),
-                        })),
+                        copies: rows(goal, 'header').map(pairOf),
                         gives: [
                           ...[
                             goal.backLinkRelationId,
@@ -2141,10 +2100,7 @@ registerConfigBlock({
                   ? [
                       {
                         entityId: linesTo,
-                        copies: rows(lined, 'map').map((pair) => ({
-                          to: String(pair.to),
-                          from: String(pair.from),
-                        })),
+                        copies: rows(lined, 'map').map(pairOf),
                         // The new record, the line it came from, and its number.
                         gives: [
                           ...[lined!.toRelationId, lined!.backLinkRelationId]
@@ -2386,27 +2342,19 @@ registerConfigBlock({
         const entityId = String(use.entityId);
         const actIds = use.proposes
           ? actsOfMove(design, String((use.proposes as Json).transitionId))
-          : operationsWith(
-              design,
-              (op) =>
-                ['createRecordEffect', 'updateRecordEffect'].includes(
-                  String(effectOf(op).kind),
-                ) && target(effectOf(op).entity) === entityId,
-            );
+          : writersOf(design, entityId);
         for (const input of rows(use, 'inputs')) {
           const port = rows(block, 'inputs').find((p) => p.key === input.port);
           if (!port || port.optional === true || input.link) continue;
           for (const actId of actIds)
             needs.push({
               actId,
-              need: {
-                block: 'own code',
-                says: `“${fieldLabel(design, String(input.fieldId))}” has to be filled in, because “${String(block.label)}” reads it`,
-                where: OWN,
-                want: { kind: 'filled', value: String(input.fieldId) },
-                otherwise: 'refuse',
-                cure: `Make “${fieldLabel(design, String(input.fieldId))}” a must on the form, or let “${String(block.label)}” work without it.`,
-              },
+              need: needOf(
+                'own code',
+                `“${fieldLabel(design, String(input.fieldId))}” has to be filled in, because “${String(block.label)}” reads it`,
+                { kind: 'filled', value: String(input.fieldId) },
+                `Make “${fieldLabel(design, String(input.fieldId))}” a must on the form, or let “${String(block.label)}” work without it.`,
+              ),
             });
         }
         const ring = (rows(design, 'codeRings') as unknown as CodeRing[]).find(
@@ -2450,14 +2398,7 @@ registerConfigBlock({
           needs.push(
             ...actIds.map((actId) => ({
               actId,
-              need: {
-                block: 'own code',
-                says,
-                where: OWN,
-                want,
-                otherwise: 'refuse' as const,
-                cure,
-              },
+              need: needOf('own code', says, want, cure),
             })),
           );
         if (wrong)
