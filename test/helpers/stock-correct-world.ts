@@ -6,11 +6,17 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import type { Pool } from 'pg';
 
 import {
   fulfillmentColumn,
   fulfillmentTable,
 } from '../../packages/postgres-provider/src/fulfillment.js';
+import {
+  acquireStockIdentityLocks,
+  planStockIdentityLocks,
+  type ScopedStockIdentityV1,
+} from '../../packages/postgres-provider/src/stock-serializer.js';
 import type {
   StepAnswer,
   StepPress,
@@ -129,6 +135,41 @@ export function correcting(
     return answer as Extract<StepAnswer, { kind: 'done' }>;
   };
   return { read, look, done };
+}
+
+/**
+ * A press that has read everything and now waits for the stock of a product at a
+ * place, which somebody else holds; what happens `meanwhile` it finds behind the
+ * lock. The answer is that of the press.
+ */
+export async function whileItWaits<T>(
+  pool: Pool,
+  identity: ScopedStockIdentityV1,
+  press: () => Promise<T>,
+  meanwhile: () => Promise<unknown>,
+): Promise<T> {
+  const other = await pool.connect();
+  const [target] = planStockIdentityLocks([identity]);
+  let pressed: Promise<T>;
+  try {
+    await other.query('BEGIN');
+    await acquireStockIdentityLocks(other, [identity]);
+    pressed = press();
+    for (let tried = 0; ; tried += 1) {
+      const { rows } = await pool.query(
+        "SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted AND objid=($1::int8 & 4294967295)::oid",
+        [target!.identityKey],
+      );
+      if (rows.length) break;
+      assert.ok(tried < 400, 'the press never came to the lock');
+      await new Promise((again) => setTimeout(again, 25));
+    }
+    await meanwhile();
+  } finally {
+    await other.query('COMMIT');
+    other.release();
+  }
+  return pressed;
 }
 
 /** The asks of a form by ID; each has to be marked as a must. */

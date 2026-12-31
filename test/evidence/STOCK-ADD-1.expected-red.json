@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "packet": "STOCK-ADD-1",
+  "entries": [
+    {
+      "name": "stock-add-one-place-under-the-lock",
+      "claim": "Stock: a place that was filled in because it was the only one is looked at again behind the stock lock, so goods never go to a place somebody could have meant another one by.",
+      "file": "packages/postgres-provider/src/stock-correct-step.ts",
+      "original": "      if (one.filled.place && now.places.join() !== one.place) {\n",
+      "replacement": "      if (one.filled.place && !now.places.includes(one.place)) {\n",
+      "test": {
+        "files": ["test/postgres/stock-add.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-add.test.ts",
+          "name": "a second place made a moment before refuses it, by name",
+          "expected": "STOCK-ADD-1 it guessed between two places"
+        }
+      ]
+    },
+    {
+      "name": "stock-add-books-changed-figures",
+      "claim": "Money: what a correction books is what the person read: other figures behind the lock book nothing.",
+      "file": "packages/postgres-provider/src/stock-correct-step.ts",
+      "original": "    if (!sameFigures(figuresOf(shown))) throw new Refuses(no('changed'));\n",
+      "replacement": "    void sameFigures;\n",
+      "test": {
+        "files": ["test/postgres/stock-add-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-add-books.test.ts",
+          "name": "other figures behind the lock book nothing",
+          "expected": "STOCK-ADD-1 it booked figures nobody read"
+        }
+      ]
+    }
+  ]
+}

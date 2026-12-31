@@ -1,4 +1,4 @@
-// postgres-suite: postgres-961 (estimate 90 s)
+// postgres-suite: postgres-660 (estimate 80 s)
 /**
  * STOCK-ADD-1 in a company that keeps its stock in the books, on PostgreSQL. By
  * hand: 10 found at 4.00 are 40.00; two taken off leave at the average, 8.00, so
@@ -18,7 +18,12 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
-import { boxes, correcting, sentence } from '../helpers/stock-correct-world.js';
+import {
+  boxes,
+  correcting,
+  sentence,
+  whileItWaits,
+} from '../helpers/stock-correct-world.js';
 import { nameStockSetupForDemoManager } from '../helpers/stock-setup-fixture.js';
 
 test(
@@ -170,36 +175,67 @@ test(
                 { quantity: '1' },
                 'manager',
               );
-              // Eight at 32.00; eight more at 6.00 make one worth 5.00.
-              await counts.post(
-                await counts.adjustment(
-                  [{ item: drills, quantity: '1' }],
-                  'FOUND',
-                ),
+              // Meanwhile all eight go, and eight others come in at 6.00 each.
+              await c.done(
+                'takeOffStock',
+                drills,
+                { quantity: '8' },
+                'manager',
               );
               await c.done(
+                'addStock',
+                drills,
+                { quantity: '8', cost: 'CAD 6.00' },
+                'manager',
+              );
+              await s.agree('4800');
+              const again = await yes();
+              assert.equal(again?.kind, 'refused', JSON.stringify(again));
+              assert.equal((again as { reason: string }).reason, 'changed');
+              await s.agree('4800');
+            },
+          );
+
+          await t.test('more than there is: said before the yes', async () => {
+            assert.match(
+              sentence(await on('takeOffStock', { quantity: '9' })),
+              /^There are fewer there than you take off\. Nothing was changed\.$/u,
+            );
+            await s.agree('4800');
+          });
+
+          await t.test(
+            'other figures behind the lock book nothing',
+            async () => {
+              const { yes } = await c.look(
                 'takeOffStock',
                 drills,
                 { quantity: '1' },
                 'manager',
               );
-              const again = await yes();
-              assert.equal(again?.kind, 'done', JSON.stringify(again));
-              await s.agree('2800');
-              assert.match(
-                sentence(
-                  await (
-                    await c.look(
-                      'takeOffStock',
-                      drills,
-                      { quantity: '8' },
-                      'manager',
-                    )
-                  ).yes(),
-                ),
-                /fewer there than you take off/u,
+              const answer = await whileItWaits(
+                pool,
+                {
+                  tenantId,
+                  environmentId,
+                  legalEntityId: COMPANY,
+                  itemId: drills,
+                  locationId: w.main,
+                },
+                yes,
+                () =>
+                  pool.query(
+                    "UPDATE platform.ledger_accounts SET label='Broken and lost' WHERE company_id=$1 AND account_code='5200'",
+                    [COMPANY],
+                  ),
               );
-              await s.agree('2800');
+              assert.equal(
+                answer?.kind,
+                'refused',
+                'STOCK-ADD-1 it booked figures nobody read',
+              );
+              assert.equal((answer as { reason: string }).reason, 'changed');
+              await s.agree('4800');
             },
           );
         } finally {

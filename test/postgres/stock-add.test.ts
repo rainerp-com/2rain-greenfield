@@ -1,4 +1,4 @@
-// postgres-suite: postgres-960 (estimate 60 s)
+// postgres-suite: postgres-650 (estimate 80 s)
 /**
  * STOCK-ADD-1: "Add" and "Take off" with a number and nothing else, on
  * PostgreSQL through the released operations. A made-up seed library: what has
@@ -9,10 +9,6 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import {
-  acquireStockIdentityLocks,
-  planStockIdentityLocks,
-} from '../../packages/postgres-provider/src/stock-serializer.js';
 import { engineHttp, N, placedButton } from '../helpers/engine-press.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
 import {
@@ -22,20 +18,13 @@ import {
   correctingApplication,
   sentence,
   WALKS,
+  whileItWaits,
   type Way,
 } from '../helpers/stock-correct-world.js';
 import {
   seatStaffAccount,
   switchStockTracking,
 } from '../helpers/stock-tracking-owner.js';
-
-const until = async (what: () => Promise<boolean>) => {
-  for (let tried = 0; tried < 200; tried += 1) {
-    if (await what()) return;
-    await new Promise((again) => setTimeout(again, 25));
-  }
-  assert.fail('it never came to that');
-};
 
 test(
   'stock is put in and taken off with a number alone',
@@ -325,38 +314,21 @@ test(
           async () => {
             const { yes } = await c.look('addStock', peas, { quantity: '1' });
             const before = await w.onHand(peas);
-            // Somebody holds the stock of this product here, so the press waits.
-            const other = await pool.connect();
-            const identity = {
-              ...at,
-              legalEntityId: company,
-              itemId: peas,
-              locationId: room,
-            };
-            await other.query('BEGIN');
-            await acquireStockIdentityLocks(other, [identity]);
-            const [{ identityKey }] = planStockIdentityLocks([identity]) as [
-              { identityKey: number },
-            ];
-            let pressed: ReturnType<typeof yes>;
-            try {
-              pressed = yes();
-              await until(
-                async () =>
-                  (
-                    await pool.query(
-                      "SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted AND objid=($1::int8 & 4294967295)::oid",
-                      [identityKey],
-                    )
-                  ).rows.length > 0,
-              );
-              annex = await w.place('Back room');
-            } finally {
-              await other.query('COMMIT');
-              other.release();
-            }
+            const answer = await whileItWaits(
+              pool,
+              { ...at, legalEntityId: company, itemId: peas, locationId: room },
+              yes,
+              async () => {
+                annex = await w.place('Back room');
+              },
+            );
             assert.equal(
-              sentence(await pressed),
+              answer?.kind,
+              'refused',
+              'STOCK-ADD-1 it guessed between two places',
+            );
+            assert.equal(
+              sentence(answer),
               'There is a second place now: Back room (BACK-ROOM). Say which one you mean. Nothing was changed.',
             );
             assert.equal(await w.onHand(peas), before);
