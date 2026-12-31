@@ -673,6 +673,7 @@ export const reachabilityProducers = [
     'test/unit/mail-server-transport.test.ts',
     'test/unit/record-id.test.ts',
     'test/unit/mail-server-reading.test.ts',
+    'test/unit/closed-words-301.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',

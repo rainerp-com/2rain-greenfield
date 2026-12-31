@@ -110,6 +110,17 @@ test('the tick that closes the books goes by what the press does, not by what a 
     'closeMonth',
   );
   assert.equal(of('northstar.ledger:capability.ledger_books_reopen'), null);
+  // The name alone gets no box: not on another act, and not on none.
+  const named = { operationId: op('bookkeeping_books_close') };
+  assert.equal(pressTickOf(named), null, 'the name alone got the box');
+  assert.equal(
+    pressTickOf({
+      ...named,
+      capabilityId: 'northstar.ledger:capability.ledger_books_reopen',
+    }),
+    null,
+    'the name alone got the box',
+  );
 });
 
 test('the input of a press holds only what its tick may write', () => {

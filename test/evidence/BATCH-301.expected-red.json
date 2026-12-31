@@ -170,6 +170,180 @@
           "expected": "REQUEST_RUNTIME_VIEW_UNAVAILABLE"
         }
       ]
+    },
+    {
+      "name": "b301-online-warning-unsaid",
+      "claim": "A warning of the company on the Issue of a payment stands before the yes to one that came online. The mutant forgets it, and nobody reads why the yes was refused.",
+      "file": "packages/postgres-provider/src/online-payment-book.ts",
+      "original": "        if (says && 'looks' in says) says.warned.push(...warned);\n",
+      "replacement": "        if (says && 'looks' in says) void warned;\n",
+      "test": {
+        "files": ["test/postgres/online-payment-warned.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payment-warned.test.ts",
+          "name": "it stands before the yes, and the yes books",
+          "expected": "the form of a payment says no warning"
+        }
+      ]
+    },
+    {
+      "name": "b301-online-warning-came-late",
+      "claim": "The yes to a payment that came online is to the warnings that were read. The mutant books past one that came since.",
+      "file": "packages/postgres-provider/src/online-payment-book.ts",
+      "original": "        else if (JSON.stringify(warned) !== JSON.stringify(says?.warned ?? []))\n",
+      "replacement": "        else if (JSON.stringify(warned) === '')\n",
+      "test": {
+        "files": ["test/postgres/online-payment-warned.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payment-warned.test.ts",
+          "name": "a warning that comes after the reading is read first",
+          "expected": "booked past a warning"
+        }
+      ]
+    },
+    {
+      "name": "b301-closed-word-lost-in-the-program",
+      "claim": "Every word closed since batch 293 stays closed in the program. The mutant loses the guess of a starting value from the list, as a join does.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "    declareStartingValue: ['guess'],\n",
+      "replacement": "    declareStartingValue: [],\n",
+      "test": {
+        "files": ["test/unit/closed-words-301.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/closed-words-301.test.ts",
+          "name": "every closed word is refused alone and in a set, whatever was opened",
+          "expected": "a closed word is let through"
+        }
+      ]
+    },
+    {
+      "name": "b301-closed-word-lost-in-the-database",
+      "claim": "Every word closed since batch 293 stays closed in the database. The mutant loses the paper for each row of a report from the last text of the list, as a join does.",
+      "file": "db/migrations/0458_first_guess.sql",
+      "original": "      ('addReportRevision','$.**.papers'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/closed-words-301.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/closed-words-301.test.ts",
+          "name": "each word, alone and in a set",
+          "expected": "a closed word is let through"
+        }
+      ]
+    },
+    {
+      "name": "b301-closing-box-on-another-act",
+      "claim": "The box that closes a month goes by what the press does in the ledger. The mutant binds it to the act that opens the month again.",
+      "file": "packages/canonical-model/src/role-choices.ts",
+      "original": "    capabilities: ['northstar.ledger:capability.ledger_books_close'],\n",
+      "replacement": "    capabilities: ['northstar.ledger:capability.ledger_books_reopen'],\n",
+      "test": {
+        "files": [
+          "test/unit/role-shared.test.ts",
+          "test/postgres/closing-by-name.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-shared.test.ts",
+          "name": "the tick that closes the books goes by what the press does, not by what a design calls it",
+          "expected": "'closeMonth'"
+        },
+        {
+          "file": "test/postgres/closing-by-name.test.ts",
+          "name": "the box closes, and opens nothing again",
+          "expected": "SEMANTIC_OPERATION_POLICY_DENIED"
+        }
+      ]
+    },
+    {
+      "name": "b301-closing-box-by-its-name",
+      "claim": "A press that only has the name of the closing gets no box. The mutant asks the name as well.",
+      "file": "packages/canonical-model/src/role-choices.ts",
+      "original": "    mark: 'closes_month',\n    presses: [],\n",
+      "replacement": "    mark: 'closes_month',\n    presses: ['bookkeeping_books_close'],\n",
+      "test": {
+        "files": [
+          "test/unit/role-shared.test.ts",
+          "test/postgres/closing-by-name.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-shared.test.ts",
+          "name": "the tick that closes the books goes by what the press does, not by what a design calls it",
+          "expected": "the name alone got the box"
+        },
+        {
+          "file": "test/postgres/closing-by-name.test.ts",
+          "name": "the box closes, and opens nothing again",
+          "expected": "the press that only has the name of the closing got the box"
+        }
+      ]
+    },
+    {
+      "name": "b301-database-closes-by-name",
+      "claim": "The database knows the closing by what it does, whatever a design calls it, and so whom it is not for. The mutant looks it up by its name.",
+      "file": "db/migrations/0457_look_only.sql",
+      "original": "o#>>'{effect,capability,targetId}' = 'northstar.ledger:capability.ledger_books_close'",
+      "replacement": "split_part(o->>'operationId', ':operation.', 2) = 'bookkeeping_books_close'",
+      "test": {
+        "files": ["test/postgres/closing-by-name.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/closing-by-name.test.ts",
+          "name": "a role the closing is not for cannot close",
+          "expected": "the database closes for a role the closing is not for"
+        }
+      ]
+    },
+    {
+      "name": "b301-row-worth-unsaid",
+      "claim": "What a rule for rows books in another currency is read with its rate before the yes, and many rows at once leave it. The mutant says nothing.",
+      "file": "packages/postgres-provider/src/row-make.ts",
+      "original": "          if (worth) looked.push({ warnings: [worth] });\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/batch-301-rules-abroad.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-301-rules-abroad.test.ts",
+          "name": "of many rows it is left out, with the rate, and nothing of it stays",
+          "expected": "A person has to read a warning first"
+        },
+        {
+          "file": "test/postgres/batch-301-rules-abroad.test.ts",
+          "name": "at the row the worth stands before the yes, and another rate books nothing",
+          "expected": "CAD 700"
+        }
+      ]
+    },
+    {
+      "name": "b301-ready-role-reads-everyone",
+      "claim": "The ready roles do not read what rests on whose card something was paid with: its rows lead to records of any type. The mutant gives them that too.",
+      "file": "packages/customization/src/ready-role.ts",
+      "original": "      !ready.butNot?.includes(sourceId),\n",
+      "replacement": "      sourceId !== '',\n",
+      "test": {
+        "files": ["test/unit/ready-role.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ready-role.test.ts",
+          "name": "it reads what the books rest on in this design, and no act",
+          "expected": "harbour_diary_read"
+        }
+      ]
     }
   ]
 }
