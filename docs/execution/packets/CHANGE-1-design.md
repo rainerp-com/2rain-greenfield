@@ -20,7 +20,7 @@ The table: `test/fixtures/live-changes.json`, made and held by `test/helpers/liv
 - **Two traps.** `asks` gives an action a box but does not demand it (RUN: pressed without, saved). And several refusals show an ID where a sentence belongs (`declareBookingClass`, `declareResourceBlock` say `revision.…`).
 
 ## 2. One general change
-**`declareLiveChange`**: `{ of: <the change's ID>, member?, instead?, old?, edits }`. Absent `instead`: it ends. With it: the same kind of change in another form.
+**`declareLiveChange`**: `{ of: <the change's ID>, member?, instead?, old?, difference }`. Absent `instead`: it ends. With it: the same kind of change in another form.
 - **What an earlier change did is read off two stored designs**, the one before it and the one after it (`live-edits.ts`, `edits`). Nothing recorded is made again, so our newer words never slip into a live design (kernel note, "a change is proved once").
 - **Ending** puts that difference, turned round, on the design of today. **Another form:** both forms are made on the live design without the change, and only THEIR difference is written. So the other form may name a field that came later (RUN), and what later changes wrote on it stands.
 - **It is worked out by the server when it is drafted, stored in the change, and copied ever after**; one that is sent along is refused. Then draft, compile, words, approval, go-live and step back are those of every change.
@@ -41,7 +41,7 @@ The table: `test/fixtures/live-changes.json`, made and held by `test/helpers/liv
 **On our next version** an ended change IS one that was left out, and one in another form IS "changed to fit": `endedAsAnswers` turns them into those answers and the replay is not touched. RUN: the upgraded design is the live one to the byte. The two sorts of answers travel in one list; an answer to the upgrade given later wins.
 
 ## 3. Old records, where a change asks for more
-It asks more where a field or a link becomes a must (`presence`, `required`), a rule or a check comes on, or an action asks for a value. The first case needs an answer; without one the draft is refused in words (RUN). The column goes on allowing an empty value: the design asks, never the column, so no storage step and no migration (one planner rule, `asksOtherwiseOnly`).
+It asks more where a field or a link becomes a must (`presence`, `required`), a rule or a check comes on, or an action asks for a value. The first case needs an answer; without one the draft is refused in words (RUN). The column goes on allowing an empty value: the design asks, never the column, so no storage step and no migration (one planner rule, `asksOtherwiseOnly`). "When next edited" is one new word on the field (`askedOfOld`); whether an older reader of a design needs a step for it is NOT CHECKED.
 | | Only new records (`newOnly`) | When next edited (`whenEdited`) | One value for all |
 |---|---|---|---|
 | A new record | refused without it (RUN) | refused (RUN) | refused |
@@ -76,6 +76,7 @@ The one question stays: **can it still be ended in the new design?** The trigger
 - **Never a choice:** posted entries, movements, issued papers, signatures, the history, one bill for one thing, one company beside another. The go-live writes nothing into any of them.
 - **Who may, and who approves.** Three rules, and all three have to say yes: (a) whoever ends it needs what adding it needs: each check of a draft that looks at `change.kind` (roles, narrowed rights, workflows, own code, buttons: `#draft`, `#admitChange`) looks at the change that is named and at `instead`; (b) what makes somebody's right wider is read off the two designs (`openedByName`, `mayLoosenApproval`, today by kind) and asks the owner's seat; (c) nobody approves their own, but for the one who works alone, as today (0209, 0481).
 - **A hole to close before it opens.** The real sign-in opens changes kind by kind (`staff_change_admissions`, 0277). One row for `declareLiveChange` would open the end of EVERY kind, also of those the owner keeps closed (narrowed rights, tax, posting rules, signatures). Both walls have to look at the kind of the change that is named: the worker and the database. One migration.
+- **Companies stay apart:** the change that is named is looked up in the live chain of the company that asks, and nowhere else; another one's ID is "not in your live design any more" (READ; press it in slice 1).
 - **A check that comes off** says in the text for the approver what is not checked any more, by `design-loss.ts`; nothing is ticked beforehand.
 
 ## 7. The three that cannot be left out of an upgrade
@@ -97,7 +98,7 @@ The one question stays: **can it still be ended in the new design?** The trigger
 5. **A clinic for toys ends a posting rule.** "“Finish” books nothing from today. The 58 repairs that were booked stay in the books, and “Reopen” still turns each of them back. Nothing that is booked changes."
 
 ## 10. For the check of a set-up
-Its words `changed` and `takenOff` (`Nature`, `Way` in `config-contract.ts`) are given up. They are by block and written by hand; this is by part and worked out. It asks one function, beside `edits`:
+Its words `changed` and `takenOff` (`Nature`, `Way` in `config-contract.ts`) are given up. They are by block and written by hand; this is by part and worked out. It asks one function, beside `live-edits.ts`:
 ```ts
 waysOf(partId): // an ID or a rule the finding names
   | { of: string; member: number; can: ('end' | 'otherForm')[]; needsOld: boolean;
@@ -128,7 +129,7 @@ Hours are of a building lane like this one, gates included, estimated from this 
 Order: 1, 2, 3, 5, 4, then 6 to 9. Nothing opens before 5.
 
 ## 13. The trial: what it proved and what it taught
-**RUN on PostgreSQL**, through the Customize service, the compiler, a go-live and a press at the gateway, on a made-up type (`test/postgres/live-change.test.ts`, four tests, all green on the last code but for what is said below):
+**RUN on PostgreSQL**, through the Customize service, the compiler, a go-live and a press at the gateway, on a made-up type (`test/postgres/live-change.test.ts`, four tests, all green):
 - An action that is live asks for one more value, a field that came after it. A check then demands it; the check ends; the action goes without.
 - A box becomes a must, "only new records": a new one without it is refused, an old one is edited and closed, a filled one is not emptied; then it is no must again.
 - The same, "when next edited": the old one is refused by the name of the box, its action goes, filled in it is saved.
@@ -142,5 +143,6 @@ Traps for whoever builds it:
 - **Its place in the order may be taken** when something comes back: it goes to the end (RUN).
 - **The place in a set** counts in the recorded change. `#history` leaves ended parts out, so an index taken from there is off by one after the first: look it up in the recorded chain. The trial does not yet.
 - **A change that was changed** ends as it stands now, with every form since (RUN), not as it was first.
+- **The key is not called `edits`:** the upgrade reads every change with that key as places of a page (`placeOf`, `upgrade-asks.ts`). Found by the type check.
 - `refuseEmptiedText` asked of texts only; the trial asks it of every type.
 - A part of a set that holds money ends by itself, never with the rest.
