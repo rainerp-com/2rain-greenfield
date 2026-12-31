@@ -27,6 +27,7 @@ import { statementIssuePermission } from '../../canonical-model/src/customer-sta
 import { postsWhatItMakes } from '../../canonical-model/src/linked-step.js';
 import { postgresConfirmationGrantStore } from './confirmation-grant-store.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
+import type { RowRuleTrial } from '../../runtime/src/row-rule-trial.js';
 import { NO_MAIL_SERVICE } from '../../runtime/src/mail-sender.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { STATED_TOTAL_CAPABILITY } from '../../canonical-model/src/stated-total.js';
@@ -1619,7 +1620,7 @@ export function composeServingGateways(
     ruleTrial: rowRuleTrial({
       pool: runtimePool,
       rowsOf: sourceLists.rowsOfRecord,
-    }),
+    }) satisfies RowRuleTrial,
     operationGateway,
     queryGateway,
     recordApprovals,
