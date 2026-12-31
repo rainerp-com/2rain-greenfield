@@ -1375,7 +1375,7 @@ test(
         );
 
         await t.test(
-          'CURRENCY-1: a line in the money of the books is not tried beforehand, for there is nothing to say',
+          'CURRENCY-1: a line in the money of the books is tried beforehand for the warning of the company alone, and nothing is said of a rate',
           async () => {
             const own = await party('Plain Water');
             await invoice(own, '77');
@@ -1391,7 +1391,9 @@ test(
             try {
               const read = await review(id, names);
               assert.match(read.text, /A payment of 77\.00/u);
-              assert.equal(tried, 0, 'the whole press was tried for nothing');
+              // AI-WARNS-1: what stands on the Issue of this type is asked of the payment itself.
+              assert.equal(tried, 1, 'the press was tried for something else');
+              assert.doesNotMatch(read.text, /\bat 1\b|Gain|Loss/u);
             } finally {
               gateway.prepareIssueConfirmation = real;
             }

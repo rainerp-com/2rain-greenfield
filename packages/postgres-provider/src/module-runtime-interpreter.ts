@@ -5268,6 +5268,10 @@ export class PostgresModuleRuntimeInterpreter
     });
   }
 
+  insideSteps(): boolean {
+    return insideRecordWrite();
+  }
+
   async recordCompanies(
     request: Parameters<
       NonNullable<SemanticOperationExecutor['recordCompanies']>

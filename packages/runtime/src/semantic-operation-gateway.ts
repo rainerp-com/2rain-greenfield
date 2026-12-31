@@ -1331,6 +1331,8 @@ export interface SemanticOperationExecutor {
    */
   ownsRecords?(request: OwnedRecordsRequest): Promise<boolean>;
   /** The companies in which a record with this ID stands; none: nowhere. */
+  /** Whether what is done here is one of several steps in one transaction. */
+  insideSteps?(): boolean;
   recordCompanies?(request: {
     readonly view: IssuedRequestRuntimeView;
     readonly context: TrustedRequestContext;
@@ -7393,6 +7395,10 @@ export class SemanticOperationGateway {
       definition.effect.kind === 'createRecordEffect' ||
       typeof recordId !== 'string' ||
       invocation.tickCompanyId !== undefined ||
+      // BATCH-301: the transaction of several steps is over with the refusal of
+      // one, and nothing can be asked in it. Whoever put the steps together asked
+      // the rights of each before, and words the refusal.
+      this.executor?.insideSteps?.() ||
       // A fault of the server is no answer about a record.
       stableFailureCode(raised) === 'SEMANTIC_OPERATION_EXECUTION_FAILED' ||
       !this.executor?.recordCompanies
@@ -10009,12 +10015,7 @@ export class SemanticOperationGateway {
     } catch (raised) {
       const error =
         !part &&
-        (await this.#pressedNowhere(
-          view,
-          requestInput,
-          invocation,
-          raised,
-        ).catch(unaskable))
+        (await this.#pressedNowhere(view, requestInput, invocation, raised))
           ? new SemanticOperationPolicyDeniedError(operationId, view)
           : raised;
       if (!recorded && !part && this.executor) {
@@ -10064,13 +10065,6 @@ export class SemanticOperationGateway {
       }),
     );
   }
-}
-
-/** BATCH-301: one of several steps in one transaction that the database refused: nothing more can
- * be asked in it. What it refused is told, as whoever asked for the steps words it. */
-function unaskable(error: unknown): false {
-  if ((error as { readonly code?: unknown }).code === '25P02') return false;
-  throw error;
 }
 
 /** ROLE-SHARED-1: the saved record, with what the person's tick shows alone. */

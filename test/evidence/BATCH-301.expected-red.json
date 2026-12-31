@@ -148,17 +148,25 @@
     },
     {
       "name": "b301-refused-inside-a-press-says-nothing",
-      "claim": "An act that the database refuses inside a press of several steps is told with its reason. The mutant asks a question about rights in the transaction that is over, and the person reads that the app is not available.",
+      "claim": "An act that is refused inside a press of several steps is told with its reason, whether the database or an engine refused it. The mutant asks a question about rights in the transaction that is over, and the person reads that the app is not available.",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
-      "original": "        ).catch(unaskable))",
-      "replacement": "        ))",
+      "original": "      this.executor?.insideSteps?.() ||\n",
+      "replacement": "",
       "test": {
-        "files": ["test/postgres/online-payment-abroad.test.ts"]
+        "files": [
+          "test/postgres/online-payment-abroad.test.ts",
+          "test/postgres/card-asked.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/postgres/online-payment-abroad.test.ts",
           "name": "the payout goes to an account in dollars, at the rate that was read; no other account takes it",
+          "expected": "REQUEST_RUNTIME_VIEW_UNAVAILABLE"
+        },
+        {
+          "file": "test/postgres/card-asked.test.ts",
+          "name": "an asked receipt that is posted is the booking of its line, and is undone step by step",
           "expected": "REQUEST_RUNTIME_VIEW_UNAVAILABLE"
         }
       ]

@@ -76,6 +76,10 @@ const SAMPLE: Readonly<Record<string, unknown>> = {
 /** Where a reading, or a press that was refused, leaves a line of its own. */
 const WRITTEN_BY_READING: ReadonlySet<string> = new Set([
   'platform.trust_action_invocations',
+  // BOOKS-PROOF-1: what the assistant read for this person to answer them. The acts
+  // it did stand in the tables of what they changed, and those are all compared.
+  'platform.agent_trail',
+  'platform.agent_trail_contents',
 ]);
 /** What nobody may be able to touch by reading: that the comparison has it is
  * asserted, so that a new name of a table does not take it out in silence. */
