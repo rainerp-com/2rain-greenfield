@@ -37,9 +37,15 @@ const labelOf = (def: Row, entityId: string) =>
     rows(def, 'entities').find((e) => e.entityId === entityId)?.label ??
       entityId,
   );
+/** An invoice or bill, or (BOOKS-IN-1) a payment or credit that stands by itself:
+ * what a customer paid too much is open when the books start as well. One that is
+ * made for an invoice or for returned goods says which, and an old one cannot. */
 const isBill = (def: Row, item: Row) =>
   isTenantId(String(item.entityId)) &&
-  item.side === 'debit' &&
+  (item.side === 'debit' ||
+    (item.side === 'credit' &&
+      item.credits === undefined &&
+      item.returned === undefined)) &&
   item.issue !== undefined &&
   rows(def, 'openItemPostings').some(
     (rule) => rule.openItemEntityId === item.entityId,
@@ -268,7 +274,7 @@ export function openingBillsSentences(from: Row, to: Row): string[] {
           ? 'the payable account'
           : 'the receivable account';
       return [
-        `A “${label}” can come in as one that was open when the books start: with its own old number, its date and the amount left. Each becomes an open “${label}” and one entry between ${owed} and opening balances, dated the day before the books start. No sale, cost or tax is counted, and tax inside an old bill is not worked out.`,
+        `A “${label}” can come in as one that was open when the books start: with its own old number, its date and the amount left. Each becomes an open “${label}” and one entry between ${owed} and opening balances, dated the day before the books start${item.side === 'credit' ? '; it lowers what is owed there, and can be used on an invoice or bill later' : ''}. No sale, cost or tax is counted, and tax inside an old bill is not worked out.`,
         ...(dueBefore(from, item.entityId) === undefined &&
         item.dueDateFieldId !== undefined
           ? [

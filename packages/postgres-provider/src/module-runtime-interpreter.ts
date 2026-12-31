@@ -131,7 +131,10 @@ import { madeByPerson } from './line-maker.js';
 import {
   askedInPress,
   chosenBefore,
+  countedRecords,
+  forgottenFor,
   questionKey,
+  turnedDown,
   choiceTold,
   sameValues,
   writerOf,
@@ -141,6 +144,8 @@ import {
   type SameOf,
   type Writer,
 } from './choice-memory.js';
+import { recordLabelFields } from './record-labels.js';
+import { GUESSED_FROM_AT_MOST } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   companyRoleKey,
   ROLE_READS_POLICY_INPUT_KIND,
@@ -155,8 +160,10 @@ import type { PostgresCapabilityOperationExecutorFactory } from './capability-op
 import {
   PostingRuleRefusal,
   requirePostingRuleUnlocked,
+  ruleWorthWords,
 } from './posting-rule-step.js';
 import { mergeFieldChanges, recordMoveAfter } from './record-move-after.js';
+import { RULE_WORTH_SEEN } from '../../canonical-model/src/currency-words.js';
 import {
   billsLines,
   holdBilledLine,
@@ -855,6 +862,9 @@ import type {
   OwnedRecordsRequest,
   SemanticOperationExecutor,
   UnpaidBill,
+  GuessAsked,
+  GuessAsks,
+  GuessList,
   ProposedChoice,
   SuggestedStart,
   SemanticOperationNonAcceptedRequest,
@@ -1404,6 +1414,7 @@ export class PostgresModuleRuntimeInterpreter
   // Set to the sentinel only by `forReleaseVerification` (ruling A6).
   #documentNumbers: DocumentNumberMode = 'sequence';
   readonly #workflowRunId: string | undefined;
+  readonly #workflowEffect: string | undefined;
   readonly #validationReadPolicy:
     | ((
         releaseId: string,
@@ -1437,6 +1448,9 @@ export class PostgresModuleRuntimeInterpreter
       readonly reportClock?: () => Date;
       readonly recordFactReader?: RecordFactReader;
       readonly workflowRunId?: string;
+      /** BILL-IN-1: the call of the run that these writes are of, where one
+       * call makes a record with its lines, each under a key of its own. */
+      readonly workflowEffect?: string;
       readonly capabilityFactories?: readonly PostgresCapabilityOperationExecutorFactory[];
       readonly validationReadPolicy?: (
         releaseId: string,
@@ -1467,6 +1481,7 @@ export class PostgresModuleRuntimeInterpreter
       )
         throw new RangeError('Invalid report reader limit ' + k);
     this.#workflowRunId = options.workflowRunId;
+    this.#workflowEffect = options.workflowEffect;
     this.#capabilityFactories = options.capabilityFactories ?? [];
     this.#validationReadPolicy = options.validationReadPolicy;
     this.#pinnedStorageTargets = new ValidatedPinnedStorageTargetCache(
@@ -3242,6 +3257,138 @@ export class PostgresModuleRuntimeInterpreter
     );
   }
 
+  /**
+   * FIRST-GUESS-1: for which fields of these new records a guess may be made,
+   * and the list each may be made from; in one short read, over before a model
+   * is asked. A field is left out while something was chosen before, a person
+   * left it empty for the same case, or a place gives a value.
+   */
+  async guessAsks({
+    cases,
+    company,
+    ...request
+  }: Parameters<
+    NonNullable<SemanticOperationExecutor['guessAsks']>
+  >[0]): Promise<GuessAsks> {
+    const none = { open: [], lists: new Map() };
+    if (company !== null && !uuidPattern.test(company)) return none;
+    return withTrustedRequestTransaction(
+      this.pool,
+      request.context,
+      async (client) => {
+        const storage = await this.#loadPinnedStorageTarget(client, request);
+        const reads = this.#startReads(request, null);
+        return withModuleRuntimeRole(client, async () => {
+          const open: GuessAsks['open'][number][] = [];
+          const lists = new Map<string, GuessAsked>();
+          const rules = new Map<
+            string,
+            {
+              rule: CompiledStartingValue;
+              entityId: string;
+              cases: { at: number; record: SameOf }[];
+            }
+          >();
+          for (const [
+            at,
+            { entityId, fieldId, record, not, shows },
+          ] of cases.entries())
+            for (const rule of guessingRules(request.view, entityId)) {
+              const { fieldId: of } = rule;
+              const filled = (value: unknown) =>
+                value !== undefined && value !== null && value !== '';
+              if (
+                (fieldId !== undefined && fieldId !== of) ||
+                shows?.includes(of) === false ||
+                not?.includes(of) ||
+                filled(record.links[of]) ||
+                filled(record.values[of])
+              )
+                continue;
+              const all = rules.get(of) ?? { rule, entityId, cases: [] };
+              all.cases.push({ at, record });
+              rules.set(of, all);
+            }
+          for (const { rule, entityId, cases: blank } of rules.values()) {
+            const asked = await memoryAsked(
+              client,
+              storage,
+              entityId,
+              rule,
+              company,
+              reads,
+            );
+            if (!asked) continue;
+            const asking: typeof blank = [];
+            for (const one of blank)
+              if (
+                await mayGoBy(client, storage, rule, one.record, company, reads)
+              )
+                asking.push(one);
+            if (!asking.length) continue;
+            const records = asking.map(({ record }) => record);
+            const said = await sameValues(asked, records);
+            const [before, down] = [
+              await rememberedOf(asked, records, reads),
+              await turnedDown(asked, said),
+            ];
+            const wanted: { at: number; said: readonly (string | null)[] }[] =
+              [];
+            for (const [n, { at, record }] of asking.entries()) {
+              // An empty field is not "the same": a no could not be kept.
+              if (said[n]!.includes(null) || down[n]) continue;
+              if (await stillChosen(asked, rule, before[n]!, reads)) continue;
+              // A place the company named knows better than a guess.
+              const place = rule.places?.length
+                ? await readPlaces(
+                    client,
+                    storage,
+                    requiredEntity(storage, entityId),
+                    rule,
+                    {
+                      recordId: randomUUID(),
+                      expectedRevision: null,
+                      patch: {},
+                      relations: record.links as never,
+                      systemInput: null,
+                      ...(company !== null && { editCompany: company }),
+                    } as MutationInput,
+                    record.links,
+                    0,
+                    reads,
+                  )
+                : null;
+              if ((place?.value ?? null) === null)
+                wanted.push({ at, said: said[n]! });
+            }
+            if (!wanted.length) continue;
+            const list = await guessListOf(asked, rule, reads, request.view);
+            if (list)
+              lists.set(rule.fieldId, {
+                list,
+                tells: rule.remembers!.guess!,
+              });
+            const forgotten = await forgottenFor(
+              asked,
+              wanted.map(({ said: of }) => of),
+            );
+            for (const [n, { at }] of wanted.entries())
+              open.push({
+                at,
+                fieldId: rule.fieldId,
+                entityId,
+                not: forgotten[n]!,
+              });
+          }
+          return {
+            open: open.filter(({ fieldId }) => lists.has(fieldId)),
+            lists,
+          };
+        });
+      },
+    );
+  }
+
   /** CHOICE-MEMORY-1: a press that makes many records asks for all of them
    * first; each save then finds its answer there (`inOneChoicePress`). */
   async askChoicesTogether({
@@ -3480,7 +3627,12 @@ export class PostgresModuleRuntimeInterpreter
       },
       async (client) => {
         if (channel === 'WORKFLOW')
-          await assertWorkflowWriteFence(client, writer, this.#workflowRunId);
+          await assertWorkflowWriteFence(
+            client,
+            writer,
+            this.#workflowRunId,
+            this.#workflowEffect,
+          );
         const filled = async () => {
           if (binding.mode !== 'append')
             await assertLineFillEmpty(
@@ -4433,257 +4585,340 @@ export class PostgresModuleRuntimeInterpreter
       NonNullable<SemanticOperationExecutor['previewMoveWarnings']>
     >[0],
   ): Promise<readonly string[]> {
-    return withTrustedRequestTransaction(
-      this.pool,
-      request.context,
-      async (client) => {
-        const storage = await this.#loadPinnedStorageTarget(client, request);
-        const own = request.definition.effect;
-        const steps =
-          own.kind === 'transitionStateEffect' ? (own.linkedSteps ?? []) : [];
-        const readable = async (names: ReadonlyMap<string, string>) => {
-          const reads = new Map<string, string>();
-          for (const queryId of names.values()) {
-            const get = registeredSemanticQueryFromPinnedView(
-              request.view,
-              queryId,
-            );
-            if (get) reads.set(get.queryId, get.permissionId);
-          }
-          // Decided on this connection: a signed-in person's session holds one.
-          return withRecordCompanyPolicyClient(
-            this.pool,
-            client,
-            request.context,
-            () =>
-              this.#grantedReads(
-                request.view,
-                reads,
-                request.company,
-                null,
-                new Set(),
-              ),
-          );
-        };
-        const looked: {
-          definition: MoveDefinition;
-          recordId: string;
-          pressing?: FactSubject['pressing'];
-        }[] = [{ definition: request.definition, recordId: request.recordId }];
-        for (const target of request.linkedMoveTargets) {
-          const step = steps.find((one) => one.stepId === target.stepId);
-          const linked = step
-            ? await withModuleRuntimeRole(client, () =>
-                readLinkedRecord(
-                  client,
-                  storage,
-                  own.entity.targetId,
-                  step,
-                  request.recordId,
-                ),
-              )
-            : null;
-          // The one this record has now, also once a booking exchanged it.
-          if (step && linked?.target)
-            linked.target = await moveTargetNow(
-              client,
-              request.view,
-              request.definition as RegisteredTransitionOperationDefinition,
-              step,
-              target,
-              request.recordId,
-              linked.target,
-            );
-          // A linked record already where the step takes it is not moved.
-          const now =
-            linked?.target &&
-            (await withModuleRuntimeRole(client, () =>
-              readMoveTarget(client, storage, target, linked.target!, false),
-            ));
-          // BOOKING-EDGES-1: or by its own move from where it stands.
-          const moved =
-            now &&
-            [target, ...(target.elsewhere ?? [])].find(
-              ({ definition }) => definition.effect.fromStateId === now.state,
-            );
-          if (moved)
-            looked.push({
-              definition: moved.definition,
-              recordId: linked.target!,
-              pressing: {
-                entityId: own.entity.targetId,
-                recordId: request.recordId,
-              },
-            });
-        }
-        const warnings: string[] = [];
-        const operations = parsePinnedOperationCatalog(
-          request.view.projections.operation.payload,
-        );
-        for (const { definition: declared, recordId, pressing } of looked) {
-          const definition = saysWhoWaits(operations, declared);
-          // BILLED-STANDS-1: what is billed, or not billed yet, where the
-          // design does not say that this move closes it or takes it back.
-          const { effect } = definition;
-          const move = effect.kind === 'transitionStateEffect' && {
-            from: effect.fromStateId,
-            to: effect.toStateId,
-            cancels: effect.cancels === true,
-          };
-          const { view, company } = request;
-          const told =
-            move &&
-            company &&
-            toldOf(view, storage, effect.entity.targetId, move);
-          if (told) {
-            const granted = await readable(
-              new Map(toldReads(view, storage).map((id) => [id, id])),
-            );
-            const said = await withModuleRuntimeRole(client, () =>
-              toldBefore(
-                { client, storage, view, company },
-                { entityId: effect.entity.targetId, recordId },
-                told,
-                {
-                  company: () => Promise.resolve(company),
-                  mayOpen: (queryId) => Promise.resolve(granted.has(queryId)),
-                },
-              ),
-            );
-            if (said) warnings.push(said);
-          }
-          // CANCELLED-CHARGES-1: from when one that is taken up is charged.
-          const again =
-            move &&
-            (await takenUpWords(
-              client,
-              view,
-              storage,
-              { entityId: effect.entity.targetId, recordId },
-              move.to,
-            ));
-          if (again) warnings.push(again);
-          const coming = await stillToComeWarning(
-            client,
-            storage,
+    // BATCH-301: of a record that this very press made, in its transaction, or it
+    // would warn of what the press itself has put right.
+    return withRecordWrite(this.pool, request.context, async (client) => {
+      const storage = await this.#loadPinnedStorageTarget(client, request);
+      const own = request.definition.effect;
+      const steps =
+        own.kind === 'transitionStateEffect' ? (own.linkedSteps ?? []) : [];
+      const readable = async (names: ReadonlyMap<string, string>) => {
+        const reads = new Map<string, string>();
+        for (const queryId of names.values()) {
+          const get = registeredSemanticQueryFromPinnedView(
             request.view,
-            {
-              operationId: declared.operationId,
-              recordId,
-              company: request.company,
-            },
-            readable,
-            (run) => withModuleRuntimeRole(client, run),
+            queryId,
           );
-          if (coming) warnings.push(coming);
-          const credit = creditLimitsOf(definition);
-          const conditions = conditionsOf(definition, 'warn').filter(
-            ({ kind }) => kind !== 'creditLimit' && kind !== 'billsPaid',
-          );
-          const beside = stockBesideMove(operations, definition.effect);
-          const asks = asksNobodyHas(definition);
-          if (!conditions.length && !credit.length && !beside && !asks)
-            continue;
-          const granted = await readable(namingReads(request.view, definition));
-          // CREDIT-LIMIT-2: the three figures and the limit stand on the review
-          // before the yes, also of a record that stays within it.
-          warnings.push(
-            ...(
-              await withModuleRuntimeRole(client, () =>
-                creditFiguresOf(
-                  client,
-                  storage,
-                  request.view,
-                  definition,
-                  recordId,
-                  request.company,
-                  credit,
-                  granted,
-                ),
-              )
-            ).flatMap(({ sentence }) => sentence ?? []),
-          );
-          // SELL-HOME-1: a time out of service, and that its stock stays.
-          if (beside || asks) {
-            const said = await withModuleRuntimeRole(client, async () => {
-              const { given, names } = await conditionSubject(
-                client,
-                storage,
-                request.view,
-                definition,
-                recordId,
-                request.company,
-                granted,
-              );
-              const out = asks ? await outagesOfRecord(client, given) : [];
-              const note = await stockBesideNote(
-                client,
-                storage,
-                operations,
-                definition,
-                given,
-                given.subject,
-                names,
-              );
-              return [
-                ...(out.length
-                  ? [MOVE_CONDITION_SENTENCES.outOfService(given.subject, out)]
-                  : []),
-                ...(note ? [note] : []),
-              ];
-            });
-            warnings.push(...said);
-          }
-          if (!conditions.length) continue;
-          warnings.push(
-            ...(await withModuleRuntimeRole(client, () =>
-              unmetConditionsOf(
-                client,
-                storage,
-                request.view,
-                definition,
-                recordId,
-                request.company,
-                conditions,
-                granted,
-                pressing,
-              ),
-            )),
-          );
+          if (get) reads.set(get.queryId, get.permissionId);
         }
-        // BOOKING-EDGES-1: a cancelled or archived record lets go of what it
-        // has; where that is left is said before the yes.
-        // GREEN-TAG-1: what the record this step opens then has, and who else
-        // has it; where it takes the other one over, nothing is left behind.
-        const { sentences, passed } = await openingAhead(
+        // Decided on this connection: a signed-in person's session holds one.
+        return withRecordCompanyPolicyClient(
+          this.pool,
+          client,
+          request.context,
+          () =>
+            this.#grantedReads(
+              request.view,
+              reads,
+              request.company,
+              null,
+              new Set(),
+            ),
+        );
+      };
+      const looked: {
+        definition: MoveDefinition;
+        recordId: string;
+        pressing?: FactSubject['pressing'];
+      }[] = [{ definition: request.definition, recordId: request.recordId }];
+      for (const target of request.linkedMoveTargets) {
+        const step = steps.find((one) => one.stepId === target.stepId);
+        const linked = step
+          ? await withModuleRuntimeRole(client, () =>
+              readLinkedRecord(
+                client,
+                storage,
+                own.entity.targetId,
+                step,
+                request.recordId,
+              ),
+            )
+          : null;
+        // The one this record has now, also once a booking exchanged it.
+        if (step && linked?.target)
+          linked.target = await moveTargetNow(
+            client,
+            request.view,
+            request.definition as RegisteredTransitionOperationDefinition,
+            step,
+            target,
+            request.recordId,
+            linked.target,
+          );
+        // A linked record already where the step takes it is not moved.
+        const now =
+          linked?.target &&
+          (await withModuleRuntimeRole(client, () =>
+            readMoveTarget(client, storage, target, linked.target!, false),
+          ));
+        // BOOKING-EDGES-1: or by its own move from where it stands.
+        const moved =
+          now &&
+          [target, ...(target.elsewhere ?? [])].find(
+            ({ definition }) => definition.effect.fromStateId === now.state,
+          );
+        if (moved)
+          looked.push({
+            definition: moved.definition,
+            recordId: linked.target!,
+            pressing: {
+              entityId: own.entity.targetId,
+              recordId: request.recordId,
+            },
+          });
+      }
+      const warnings: string[] = [];
+      // CURRENCY-1: what a posting rule is about to book is said as a paper
+      // says it, or why the books would refuse it.
+      const worth =
+        request.booksByRule &&
+        (await ruleWorthWords(
+          client,
+          request.view.release.releaseId,
+          request.definition.operationId,
+          request.recordId,
+          request.booksByRule.amount,
+          await this.#asAnswered(
+            client,
+            request,
+            storage,
+            request.booksByRule.answers,
+          ),
+        ));
+      if (worth) warnings.push(worth);
+      const operations = parsePinnedOperationCatalog(
+        request.view.projections.operation.payload,
+      );
+      for (const { definition: declared, recordId, pressing } of looked) {
+        const definition = saysWhoWaits(operations, declared);
+        // BILLED-STANDS-1: what is billed, or not billed yet, where the
+        // design does not say that this move closes it or takes it back.
+        const { effect } = definition;
+        const move = effect.kind === 'transitionStateEffect' && {
+          from: effect.fromStateId,
+          to: effect.toStateId,
+          cancels: effect.cancels === true,
+        };
+        const { view, company } = request;
+        const told =
+          move &&
+          company &&
+          toldOf(view, storage, effect.entity.targetId, move);
+        if (told) {
+          const granted = await readable(
+            new Map(toldReads(view, storage).map((id) => [id, id])),
+          );
+          const said = await withModuleRuntimeRole(client, () =>
+            toldBefore(
+              { client, storage, view, company },
+              { entityId: effect.entity.targetId, recordId },
+              told,
+              {
+                company: () => Promise.resolve(company),
+                mayOpen: (queryId) => Promise.resolve(granted.has(queryId)),
+              },
+            ),
+          );
+          if (said) warnings.push(said);
+        }
+        // CANCELLED-CHARGES-1: from when one that is taken up is charged.
+        const again =
+          move &&
+          (await takenUpWords(
+            client,
+            view,
+            storage,
+            { entityId: effect.entity.targetId, recordId },
+            move.to,
+          ));
+        if (again) warnings.push(again);
+        const coming = await stillToComeWarning(
           client,
           storage,
-          request,
+          request.view,
+          {
+            operationId: declared.operationId,
+            recordId,
+            company: request.company,
+          },
           readable,
+          (run) => withModuleRuntimeRole(client, run),
         );
-        warnings.push(...sentences);
-        for (const link of endedLinks(request.view, request.definition)) {
-          if (passed.has(link.heldEntityId)) continue;
-          const reads = new Map([
-            [link.entityId, link.readQueryId],
-            [link.heldEntityId, link.heldReadQueryId],
-          ]);
-          warnings.push(
-            ...(await leftWhere(
+        if (coming) warnings.push(coming);
+        const credit = creditLimitsOf(definition);
+        const conditions = conditionsOf(definition, 'warn').filter(
+          ({ kind }) => kind !== 'creditLimit' && kind !== 'billsPaid',
+        );
+        const beside = stockBesideMove(operations, definition.effect);
+        const asks = asksNobodyHas(definition);
+        if (!conditions.length && !credit.length && !beside && !asks) continue;
+        const granted = await readable(namingReads(request.view, definition));
+        // CREDIT-LIMIT-2: the three figures and the limit stand on the review
+        // before the yes, also of a record that stays within it.
+        warnings.push(
+          ...(
+            await withModuleRuntimeRole(client, () =>
+              creditFiguresOf(
+                client,
+                storage,
+                request.view,
+                definition,
+                recordId,
+                request.company,
+                credit,
+                granted,
+              ),
+            )
+          ).flatMap(({ sentence }) => sentence ?? []),
+        );
+        // SELL-HOME-1: a time out of service, and that its stock stays.
+        if (beside || asks) {
+          const said = await withModuleRuntimeRole(client, async () => {
+            const { given, names } = await conditionSubject(
               client,
               storage,
-              request.view.release.releaseId,
-              link,
-              request.recordId,
-              reads,
-              await readable(reads),
+              request.view,
+              definition,
+              recordId,
               request.company,
-            )),
-          );
+              granted,
+            );
+            const out = asks ? await outagesOfRecord(client, given) : [];
+            const note = await stockBesideNote(
+              client,
+              storage,
+              operations,
+              definition,
+              given,
+              given.subject,
+              names,
+            );
+            return [
+              ...(out.length
+                ? [MOVE_CONDITION_SENTENCES.outOfService(given.subject, out)]
+                : []),
+              ...(note ? [note] : []),
+            ];
+          });
+          warnings.push(...said);
         }
-        return warnings;
-      },
+        if (!conditions.length) continue;
+        warnings.push(
+          ...(await withModuleRuntimeRole(client, () =>
+            unmetConditionsOf(
+              client,
+              storage,
+              request.view,
+              definition,
+              recordId,
+              request.company,
+              conditions,
+              granted,
+              pressing,
+            ),
+          )),
+        );
+      }
+      // BOOKING-EDGES-1: a cancelled or archived record lets go of what it
+      // has; where that is left is said before the yes.
+      // GREEN-TAG-1: what the record this step opens then has, and who else
+      // has it; where it takes the other one over, nothing is left behind.
+      const { sentences, passed } = await openingAhead(
+        client,
+        storage,
+        request,
+        readable,
+      );
+      warnings.push(...sentences);
+      for (const link of endedLinks(request.view, request.definition)) {
+        if (passed.has(link.heldEntityId)) continue;
+        const reads = new Map([
+          [link.entityId, link.readQueryId],
+          [link.heldEntityId, link.heldReadQueryId],
+        ]);
+        warnings.push(
+          ...(await leftWhere(
+            client,
+            storage,
+            request.view.release.releaseId,
+            link,
+            request.recordId,
+            reads,
+            await readable(reads),
+            request.company,
+          )),
+        );
+      }
+      return warnings;
+    });
+  }
+
+  /** CURRENCY-1: what a posting rule books at home on this step, by itself, for the
+   * input of the yes; null in home money. */
+  previewRuleWorth(
+    request: Parameters<
+      NonNullable<SemanticOperationExecutor['previewRuleWorth']>
+    >[0],
+  ): Promise<string | null> {
+    // BATCH-301: of a record that this very press made, in its transaction.
+    return withRecordWrite(this.pool, request.context, async (client) =>
+      ruleWorthWords(
+        client,
+        request.view.release.releaseId,
+        request.definition.operationId,
+        request.recordId,
+        request.amount,
+        await this.#asAnswered(client, request, null, request.answers),
+      ),
     );
+  }
+
+  /**
+   * CURRENCY-1: what a step fills in, as the write will put it into the record: read as the
+   * press reads it, with the stored formulas that follow from it. It is looked at, not held.
+   * Null where nothing is filled in, or where the press will refuse it and say why.
+   */
+  async #asAnswered(
+    client: PoolClient,
+    request: {
+      readonly view: SemanticOperationExecutionRequest['view'];
+      readonly context: TrustedRequestContext;
+      readonly definition: SemanticOperationExecutionRequest['definition'];
+      readonly recordId: string;
+    },
+    known: StorageTargetPayloadV1 | null,
+    answers: Readonly<Record<string, ImmutableJsonValue>> | undefined,
+  ): Promise<Readonly<Record<string, ImmutableJsonValue>> | null> {
+    const { view, recordId } = request;
+    if (!answers || !Object.keys(answers).length) return null;
+    const definition =
+      request.definition as RegisteredTransitionOperationDefinition;
+    const storage =
+      known ?? (await this.#loadPinnedStorageTarget(client, request));
+    const entity = requiredEntity(storage, definition.effect.entity.targetId);
+    return withModuleRuntimeRole(client, async () => {
+      const prior = await loadRawRecord(client, entity, recordId, false, []);
+      if (!prior) return null;
+      try {
+        const { input } = await deriveStoredDecimals(
+          client,
+          storage,
+          entity,
+          definition,
+          view,
+          parseMutationInput(
+            definition,
+            { recordId, expectedRevision: prior.revision, arguments: answers },
+            view.projections.surface.payload,
+          ),
+          prior,
+        );
+        return input.patch;
+      } catch (error) {
+        if (error instanceof ModuleRuntimeInterpreterError) return null;
+        throw error;
+      }
+    });
   }
 
   /**
@@ -5028,6 +5263,10 @@ export class PostgresModuleRuntimeInterpreter
     });
   }
 
+  insideSteps(): boolean {
+    return insideRecordWrite();
+  }
+
   async recordCompanies(
     request: Parameters<
       NonNullable<SemanticOperationExecutor['recordCompanies']>
@@ -5355,6 +5594,7 @@ export class PostgresModuleRuntimeInterpreter
               client,
               request,
               this.#workflowRunId,
+              this.#workflowEffect,
             );
           await askRolePress(client, request, parsedInput);
           if (
@@ -5410,6 +5650,9 @@ export class PostgresModuleRuntimeInterpreter
               recordId: parsedInput.recordId,
               companyOwned: Boolean(currentEntity.legalEntity),
               verifying: verifier,
+              ...((request.channel === 'UI' || request.channel === 'AGENT') && {
+                read: { worth: ruleWorthSeenIn(request.input) },
+              }),
             });
             assertOperationSystemInputStorageContract(
               request.definition,
@@ -9536,6 +9779,8 @@ interface PinnedStorageTarget extends StorageTargetPayloadV1 {
    * version the frozen set is cached under).
    */
   fieldLabels?: ReadonlyMap<string, string>;
+  /** MUST-FILL-1: the text fields of the pinned definition that must be filled. */
+  requiredTexts?: ReadonlySet<string>;
   definitionDigest?: string;
   /** CROSS-RECORD-RULES S1: present when a guard guardMove wrote is pinned. */
   guardLabels?: GuardMoveLabels;
@@ -10927,12 +11172,11 @@ async function resolveStartingValues(
   return { ...input, patch };
 }
 
-/** CHOICE-MEMORY-1: the rule by which this field remembers, if it does. */
-const rememberingRule = (
+/** CHOICE-MEMORY-1: the rules by which fields of this type remember. */
+const rememberingRules = (
   view: SemanticOperationExecutionRequest['view'],
   entityId: string,
-  fieldId: string,
-): CompiledStartingValue | undefined =>
+): readonly CompiledStartingValue[] =>
   parsePinnedOperationCatalog(view.projections.operation.payload)
     .filter(
       (op): op is RegisteredRecordOperationDefinition =>
@@ -10941,7 +11185,24 @@ const rememberingRule = (
         op.effect.entity.targetId === entityId,
     )
     .flatMap((op) => startingValues(op.inputContract?.resolvedValues))
-    .find((rule) => rule.remembers && rule.fieldId === fieldId);
+    .filter(({ remembers }) => remembers);
+const rememberingRule = (
+  view: SemanticOperationExecutionRequest['view'],
+  entityId: string,
+  fieldId: string,
+): CompiledStartingValue | undefined =>
+  rememberingRules(view, entityId).find((rule) => rule.fieldId === fieldId);
+/** FIRST-GUESS-1: those of them that let the form guess, each once. */
+const guessingRules = (
+  view: SemanticOperationExecutionRequest['view'],
+  entityId: string,
+): readonly CompiledStartingValue[] => [
+  ...new Map(
+    rememberingRules(view, entityId)
+      .filter(({ remembers }) => remembers!.guess)
+      .map((rule) => [rule.fieldId, rule] as const),
+  ).values(),
+];
 
 interface PlacesWrite {
   readonly prior: RawRecord | null;
@@ -11156,12 +11417,23 @@ async function startFromPlaces(
     patch[basisFieldId] = couldNotFollow(movedPlace(rule, relinks), names);
     return input;
   }
-  if (found.value === null && required) {
+  // MUST-FILL-1: a text that must be filled keeps what it holds, whatever its
+  // column allows (a field added later may be empty there), and blanks are
+  // nothing. An old record that holds nothing goes on.
+  const keepsText =
+    follows &&
+    mustHoldText(storage, fieldId) &&
+    holdsNothing(found.value) &&
+    !holdsNothing(before);
+  if (keepsText || (found.value === null && required)) {
     // On a saved record nobody can leave it empty: what stands there stays.
     if (!follows || before === null)
       throw mustBeFilled(found.basis ?? 'Nothing was found');
     const stays = staysFilled(
-      found.basis,
+      // Blanks were found: then the basis is only the name of their place.
+      found.value === null || found.basis === null
+        ? found.basis
+        : nothingInPlaces([{ name: found.basis }], names),
       names,
       rule,
       before as StartingValue['value'],
@@ -11311,6 +11583,7 @@ async function memoryAsked(
   for (const of of new Set([
     entityId,
     ...remembers.same.map((one) => one.entityId),
+    ...(remembers.day ? [remembers.day.entityId] : []),
   ])) {
     const plans = await reads.whole(client, {
       entityId: of,
@@ -11319,6 +11592,8 @@ async function memoryAsked(
         ...remembers.same.flatMap((one) =>
           one.entityId === of ? [one.fieldId] : [],
         ),
+        // FIRST-GUESS-1: "last on" tells it.
+        ...(remembers.day?.entityId === of ? [remembers.day.fieldId] : []),
       ],
       company,
     });
@@ -11416,6 +11691,86 @@ async function stillChosen(
   return null;
 }
 
+/** So many records tell most often already that a text has too many values. */
+const LOOKED_AT_FIRST = 5_000;
+/** FIRST-GUESS-1: what this person may choose in the field; null: nothing, or
+ * too much to choose from. A text has the values it holds already. */
+async function guessListOf(
+  asked: MemoryAsked,
+  rule: CompiledStartingValue,
+  reads: StartReads,
+  view: SemanticOperationExecutionRequest['view'],
+): Promise<GuessList | null> {
+  const { client, storage, remembers, company } = asked;
+  const { linkTo } = rule;
+  if (remembers.choices)
+    return Object.entries(remembers.choices).map(([value, label]) => ({
+      value,
+      label,
+    }));
+  const values: unknown[] = [];
+  // One more than may be guessed from says that there are too many.
+  const tooMany = String(GUESSED_FROM_AT_MOST + 1);
+  if (linkTo === undefined) {
+    const { chosen, from, where } = countedRecords(asked, values);
+    const { rows } = await client.query<{ value: string }>(
+      `WITH few AS MATERIALIZED (
+         SELECT ${chosen} AS value FROM ${from}
+          WHERE ${where.join(' AND ')} LIMIT ${String(LOOKED_AT_FIRST)}
+       ), early AS MATERIALIZED (
+         SELECT DISTINCT value FROM few LIMIT ${tooMany}
+       ), later AS (
+         SELECT DISTINCT ${chosen} AS value FROM ${from}
+          WHERE ${where.join(' AND ')}
+            AND (SELECT count(*) FROM few) = ${String(LOOKED_AT_FIRST)}
+            AND (SELECT count(*) FROM early) < ${tooMany}
+          LIMIT ${tooMany}
+       )
+       SELECT value FROM (SELECT value FROM early UNION SELECT value FROM later) x
+        ORDER BY 1 LIMIT ${tooMany}`,
+      values,
+    );
+    return rows.map(({ value }) => ({ value, label: value }));
+  }
+  const target = requiredEntity(storage, linkTo);
+  const { title, code } = recordLabelFields(view, linkTo);
+  const named = [title, code].flatMap((id) => {
+    const column = target.columns.find((one) => one.canonicalFieldId === id);
+    return id && column ? [{ id, column: column.physicalName }] : [];
+  });
+  const own =
+    named.length > 0 &&
+    (await reads.whole(client, {
+      entityId: linkTo,
+      fieldIds: named.map(({ id }) => id),
+      company,
+    }));
+  // What has no name this person may read cannot be told apart.
+  if (!own) return null;
+  const label = `concat_ws(' ', ${named.map(({ column }) => `nullif(btrim(s.${quoted(column)}::text), '')`).join(', ')})`;
+  const { rows } = await client.query<{ value: string; label: string }>(
+    `SELECT value, label FROM (
+     SELECT s.${quoted(target.recordIdentity.column)}::text AS value, ${label} AS label
+       FROM north_star_module.${quoted(target.physicalTableName)} s
+      WHERE ${[
+        's.tenant_id = north_star_internal.trusted_tenant_id()',
+        's.environment_id = north_star_internal.trusted_environment_id()',
+        `s.${quoted(target.archive.archivedAtColumn)} IS NULL`,
+        ...(target.legalEntity
+          ? [
+              `s.${quoted(target.legalEntity.column)} = ${parameter(values, company)}::uuid`,
+            ]
+          : []),
+        ...own.map((plan) => ownRecordsCondition(storage, plan, values, 's')),
+        `${label} <> ''`,
+      ].join(' AND ')}
+      LIMIT ${tooMany}) x
+      ORDER BY 2, 1`,
+    values,
+  );
+  return rows;
+}
+
 /** The remembered fields of a type that go by fields of the record itself: of
  * a line by its record, many lines are one question anyway. */
 const asksAhead = (
@@ -11447,6 +11802,34 @@ async function askAhead(
   }
 }
 
+/** The record a line stands on is read as that record is: whether this person
+ * may read there what the rule goes by. The memory and the guess both ask it,
+ * or a proposal that comes, or does not, tells of a record that is not theirs. */
+async function mayGoBy(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  rule: CompiledStartingValue,
+  record: SameOf,
+  company: string | null,
+  reads: StartReads,
+): Promise<boolean> {
+  for (const { via, entityId, fieldId } of rule.remembers!.same) {
+    if (via === undefined || record.given || record.above) continue;
+    const recordId = record.links[via];
+    if (
+      !recordId ||
+      !(await reads.may(client, storage, {
+        entityId,
+        recordId,
+        fieldIds: [fieldId],
+        company,
+      }))
+    )
+      return false;
+  }
+  return true;
+}
+
 /** What is remembered for a record that is made. */
 async function rememberedFor(
   client: PoolClient,
@@ -11469,22 +11852,8 @@ async function rememberedFor(
     company,
     reads,
   );
-  if (!asked) return null;
-  // The record a line stands on is read as that record is.
-  for (const { via, entityId, fieldId } of rule.remembers!.same) {
-    if (via === undefined || record.given || record.above) continue;
-    const recordId = record.links[via];
-    if (
-      !recordId ||
-      !(await reads.may(client, storage, {
-        entityId,
-        recordId,
-        fieldIds: [fieldId],
-        company,
-      }))
-    )
-      return null;
-  }
+  if (!asked || !(await mayGoBy(client, storage, rule, record, company, reads)))
+    return null;
   const [choices] = await rememberedOf(asked, [record], reads);
   const found = await stillChosen(asked, rule, choices!, reads, fills);
   return found && tells
@@ -14053,6 +14422,60 @@ function frozenFieldLabel(
   );
 }
 
+/** Whether the design says this text must be filled. Never asked of its column:
+ * that of a field added to a type in use may be empty for good. */
+const mustHoldText = (
+  storage: StorageTargetPayloadV1,
+  fieldId: string,
+): boolean =>
+  (storage as Partial<PinnedStorageTarget>).requiredTexts?.has(fieldId) ===
+  true;
+const holdsNothing = (value: unknown): boolean =>
+  value === null ||
+  value === undefined ||
+  (typeof value === 'string' && value.trim() === '');
+
+/**
+ * MUST-FILL-1: whatever filled it (a start from a linked record, a copy, a
+ * file, a step, a change sent past the form), no write leaves a text that must
+ * be filled without a letter. One check on the final values, where every
+ * writer passes last (`prepareMutationBody`). What the write does not change,
+ * or what held nothing before, is not its doing. A new record's field that a
+ * person left empty on purpose is not in the patch, and is asked all the same.
+ * A field with a formula is never one of these: the design makes it a field
+ * that may be empty.
+ */
+function refuseEmptiedText(
+  storage: StorageTargetPayloadV1,
+  definition: SemanticOperationExecutionRequest['definition'],
+  input: MutationInput,
+  prior: RawRecord | null,
+): void {
+  const left = prior
+    ? []
+    : (input.leftEmpty ?? []).filter((id) => !Object.hasOwn(input.patch, id));
+  for (const fieldId of [...Object.keys(input.patch), ...left]) {
+    if (!mustHoldText(storage, fieldId) || !holdsNothing(input.patch[fieldId]))
+      continue;
+    if (prior && holdsNothing(prior.values[fieldId])) continue;
+    const label = `“${frozenFieldLabel(storage, fieldId)}”`;
+    const start = startingValues(definition.inputContract?.resolvedValues).find(
+      (rule) => rule.fieldId === fieldId,
+    );
+    const from = start && input.patch[start.basisFieldId];
+    // Nothing was found: the field's own note says where it was looked for.
+    const why =
+      typeof from === 'string' && !saysChosen(from) ? ` ${from}.` : '';
+    throw failure(
+      'MODULE_REQUIRED_FIELD_EMPTIED',
+      start && typeof from === 'string' && namesOf(start).includes(from)
+        ? `${label} starts from “${from}”, which is empty there, but ${label} must be filled.`
+        : `${label} must be filled, but it would be left empty.${why}`,
+      fieldId,
+    );
+  }
+}
+
 /** UNIVERSAL-CALCULATIONS-2 (d): the posted-document rules of an entity. */
 function postedRulesFor(
   view: SemanticOperationExecutionRequest['view'],
@@ -16403,6 +16826,7 @@ async function prepareMutationBody(
         ),
       );
     refuseDerivedOverflow(quantityOverflow, quantityZoneMismatch);
+    if (!verifying) refuseEmptiedText(storage, request.definition, input, null);
     // POSTED-FREEZE-1: a line created under a posted or issued document.
     await refuseFrozenValueWrite(client, request, storage, entity, input, null);
     return {
@@ -16779,6 +17203,7 @@ async function prepareMutationBody(
     }
   }
   refuseDerivedOverflow(quantityOverflow, quantityZoneMismatch);
+  if (!verifying) refuseEmptiedText(storage, request.definition, input, prior);
   const changes =
     kind === 'updateRecordEffect'
       ? [
@@ -21165,6 +21590,10 @@ const creditLimitsOf = (definition: MoveDefinition) =>
         ]
       : [],
   );
+const ruleWorthSeenIn = (input: unknown): string | undefined => {
+  const seen = isRecord(input) ? input[RULE_WORTH_SEEN] : undefined;
+  return typeof seen === 'string' ? seen : undefined;
+};
 async function creditFiguresOf(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
@@ -21849,6 +22278,7 @@ async function assertWorkflowWriteFence(
   client: PoolClient,
   request: SemanticOperationExecutionRequest,
   runId: string | undefined,
+  effect: string = request.idempotencyKey,
 ): Promise<void> {
   if ((await lockedPolicyVersion(client, request)) !== request.policyVersion)
     throw failure(
@@ -21867,7 +22297,7 @@ async function assertWorkflowWriteFence(
             request.view.pointer.pointerId,
             request.view.release.releaseId,
             request.view.pointer.fence,
-            request.idempotencyKey,
+            effect,
           ],
         )
         .catch((error: unknown) => {
@@ -31998,18 +32428,22 @@ export async function loadPinnedStorageTarget(
     retired = declaredDateTimeFields(bytes).retired;
     if (guarded) guardLabels = guardMoveLabels(bytes);
   }
-  const { slice: logicBlockDefinition, fieldLabels } =
-    await pinnedLogicBlockDefinition(
-      client,
-      request,
-      manifest.normalizedDefinitionDigest,
-    );
+  const {
+    slice: logicBlockDefinition,
+    fieldLabels,
+    requiredTexts,
+  } = await pinnedLogicBlockDefinition(
+    client,
+    request,
+    manifest.normalizedDefinitionDigest,
+  );
   observeValidation('schemaValidated');
   return {
     ...validated,
     retiredDateTimeFields: retired,
     logicBlockDefinition,
     fieldLabels,
+    requiredTexts,
     definitionDigest: String(manifest.normalizedDefinitionDigest),
     ...(guardLabels ? { guardLabels } : {}),
   };
@@ -32028,6 +32462,7 @@ async function pinnedLogicBlockDefinition(
 ): Promise<{
   readonly slice: LogicBlockDefinitionSlice;
   readonly fieldLabels: ReadonlyMap<string, string>;
+  readonly requiredTexts: ReadonlySet<string>;
 }> {
   const { rows } = await client.query<{ desired_state: Buffer }>(
     `SELECT revision.desired_state FROM platform.tenant_releases AS release
@@ -32082,6 +32517,16 @@ async function pinnedLogicBlockDefinition(
         })
       : NO_BLOCKS,
     fieldLabels,
+    requiredTexts: new Set(
+      (parsed.fields ?? [])
+        .filter(
+          (field) =>
+            field.presence === 'required' &&
+            field.lifecycle !== 'retired' &&
+            field.fieldType.kind === 'textFieldType',
+        )
+        .map(({ fieldId }) => fieldId),
+    ),
   });
   if (pinnedDefinitions.size >= 32) pinnedDefinitions.clear();
   pinnedDefinitions.set(digest as string, result);
@@ -32092,6 +32537,7 @@ const pinnedDefinitions = new Map<
   {
     readonly slice: LogicBlockDefinitionSlice;
     readonly fieldLabels: ReadonlyMap<string, string>;
+    readonly requiredTexts: ReadonlySet<string>;
   }
 >();
 
@@ -32436,6 +32882,8 @@ export function parseMutationInput(
         BILLED_REST,
         // CREDIT-LIMIT-2: the figures the yes was given to.
         ...(letsThroughCredit(definition.effect) ? [FIGURES_SEEN] : []),
+        // CURRENCY-1: what the step books at home, as it was read.
+        RULE_WORTH_SEEN,
       ]);
       const args =
         input.arguments === undefined

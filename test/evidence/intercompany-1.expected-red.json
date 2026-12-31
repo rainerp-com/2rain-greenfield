@@ -27,7 +27,7 @@
     {
       "name": "intercompany-elimination-hides-difference",
       "claim": "C2: consolidation never hides an unmatched intercompany difference: what eliminating both companies' designated balances leaves is its own line per direction (INTERCOMPANY-2 retargeted this entry at the live 0189 read).",
-      "file": "db/migrations/0189_ledger_intercompany_gateway.sql",
+      "file": "db/migrations/0449_home_readers.sql",
       "original": "NULL::uuid, -sum(x.amount)::bigint",
       "replacement": "NULL::uuid, 0::bigint",
       "test": {
@@ -66,7 +66,7 @@
     {
       "name": "intercompany-consolidation-unreadable-company",
       "claim": "C4: consolidation refuses as a whole when the reader cannot read any selected company's journal; it never includes an unreadable company. (Retargeted at the live 0189 read.)",
-      "file": "db/migrations/0189_ledger_intercompany_gateway.sql",
+      "file": "db/migrations/0449_home_readers.sql",
       "original": "IF platform.ledger_report_access(c, released, pinned_fence, epoch) IS NOT TRUE THEN",
       "replacement": "IF false THEN",
       "test": {

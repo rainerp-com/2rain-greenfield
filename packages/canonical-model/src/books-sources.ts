@@ -13,48 +13,15 @@ import {
 import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
 import { active, rows, target } from './record-fact.js';
 import { nameFieldsOf } from './record-name-fields.js';
+import { ACCOUNT_KINDS } from './account-kinds.js';
+
+export { ACCOUNT_KINDS };
 
 export const BOOKS_LINES_SOURCE = 'northstar.ledger:source.posted_lines';
 export const BOOKS_BALANCES_SOURCE = 'northstar.ledger:source.account_balances';
 export const BOOKS_WHEN_PAID_SOURCE = 'northstar.ledger:source.when_paid';
 export const BOOKS_WHY_PAID_SOURCE = 'northstar.ledger:source.why_when_paid';
 
-/** The kinds an account can have in the chart, in its order. */
-export const ACCOUNT_KINDS = {
-  cash: 'Cash and bank',
-  undeposited_funds: 'Undeposited funds',
-  receivable: 'Owed by customers',
-  tax_recoverable: 'Tax to get back',
-  prepaid_expense: 'Prepaid costs',
-  inventory_asset: 'Stock',
-  fixed_asset: 'Fixed assets',
-  accumulated_depreciation: 'Depreciation of fixed assets',
-  other_current_asset: 'Other current assets',
-  supplier_prepayments: 'Paid to suppliers in advance',
-  supplier_credit: 'Credit at suppliers',
-  currency_clearing: 'Currency clearing',
-  payable: 'Owed to suppliers',
-  tax_payable: 'Tax to pay',
-  deferred_revenue: 'Income of later months',
-  customer_deposits: 'Deposits of customers',
-  customer_credit: 'Credit of customers',
-  accrued_liability: 'Costs owed, no bill yet',
-  other_current_liability: 'Other current debts',
-  loan: 'Loans',
-  owner_equity: 'Owner',
-  retained_earnings: 'Kept earnings',
-  opening_balance: 'Opening balances',
-  revenue: 'Sales',
-  other_income: 'Other income',
-  discounts_given: 'Discounts given',
-  expense: 'Costs',
-  cost_of_sales: 'Cost of sales',
-  purchase_price_variance: 'Price difference',
-  stock_differences: 'Stock differences',
-  other_expense: 'Other costs',
-  bank_fees: 'Bank fees',
-  rounding_difference: 'Rounding',
-} as const;
 export const ACCOUNT_GROUPS = {
   income: 'Income',
   costOfSales: 'Cost of sales',
@@ -90,9 +57,18 @@ export const BOOKS_COLUMNS = {
   debit: `${NS}debit`,
   credit: `${NS}credit`,
   net: `${NS}net`,
+  /** CURRENCY-1: the same in the currency of the books. */
+  homeDebit: `${NS}home_debit`,
+  homeCredit: `${NS}home_credit`,
+  homeNet: `${NS}home_net`,
+  homeCurrency: `${NS}home_currency`,
+  /** What one act booked: the entry, or both of money that changed its currency. */
+  bookedWith: `${NS}booked_with`,
   how: `${NS}how_posted`,
   from: `${NS}came_from`,
   party: `${NS}party`,
+  // YEAR-SLIPS-1: the record it names, so that two of one name stay two.
+  partyRecord: `${NS}party_record`,
   job: `${NS}job`,
   takesBack: `${NS}takes_back`,
   undoneAt: `${NS}undone_at`,
@@ -228,6 +204,29 @@ const ACCOUNT: readonly EngineColumnDeclaration[] = [
   money(BOOKS_COLUMNS.credit, 'Credit'),
   money(BOOKS_COLUMNS.net, 'Debit less credit'),
 ];
+const atHome = (columnId: string, label: string): EngineColumnDeclaration => ({
+  columnId,
+  label,
+  value: {
+    kind: 'money',
+    currency: { columnId: BOOKS_COLUMNS.homeCurrency },
+  },
+  adds: true,
+});
+/** What it is worth in the one currency a company keeps its books in. */
+const AT_HOME: readonly EngineColumnDeclaration[] = [
+  atHome(BOOKS_COLUMNS.homeDebit, 'Debit, in the currency of the books'),
+  atHome(BOOKS_COLUMNS.homeCredit, 'Credit, in the currency of the books'),
+  atHome(
+    BOOKS_COLUMNS.homeNet,
+    'Debit less credit, in the currency of the books',
+  ),
+  {
+    columnId: BOOKS_COLUMNS.homeCurrency,
+    label: 'Currency of the books',
+    value: { kind: 'text' },
+  },
+];
 
 /** The record types whose papers post to the books, with their customer or
  * supplier where the design names one. */
@@ -289,11 +288,10 @@ export const listsOf = (definition: unknown, typeIds: readonly string[]) =>
     return list ? [String(list.queryId)] : [];
   });
 
-export const booksSources = (
-  definition: unknown,
-): readonly EngineSourceDeclaration[] => {
-  const statement = statementOf(definition);
-  if (statement === undefined) return [];
+/** What a row came from: its kind of paper, the paper and its customer or
+ * supplier, each told with the right to the lists that name them. For every
+ * source whose rows are entries of the books. */
+export function paperColumns(definition: unknown) {
   // The ledger tells what a line came from only for a type with one plain
   // read; any other stands under "Another kind of record" for everybody.
   const papers = postingTypes(definition).filter(({ id }) => {
@@ -315,9 +313,6 @@ export const booksSources = (
   const parties = listsOf(definition, [
     ...new Set(withParty.flatMap((p) => [p.id, p.partyTypeId!])),
   ]);
-  const jobTypes = rows(definition, 'costObjects').map((one) =>
-    String(one.entityId),
-  );
   // What a line came from, and its job, are told with the right to the lists
   // that name them: without it a condition on them would find nothing, and
   // their money would stand somewhere else without a word.
@@ -325,14 +320,6 @@ export const booksSources = (
     definition,
     papers.map(({ id }) => id),
   );
-  const jobLists = listsOf(definition, [...new Set(jobTypes)]);
-  const parts = [
-    {
-      partId: `${BOOKS_PROVIDER}:part.books`,
-      label: 'The books',
-      rests: wholeLists([statement]),
-    },
-  ];
   const cameFrom: EngineColumnDeclaration = {
     columnId: BOOKS_COLUMNS.from,
     label: 'What it came from',
@@ -355,16 +342,16 @@ export const booksSources = (
           value: { kind: 'text' },
           rests: wholeLists(parties),
         },
-      ]
-    : [];
-  const job: readonly EngineColumnDeclaration[] = jobTypes.length
-    ? [
         {
-          columnId: BOOKS_COLUMNS.job,
-          label: 'Job',
+          columnId: BOOKS_COLUMNS.partyRecord,
+          label: 'Customer or supplier, the record',
           empty: true,
-          value: { kind: 'text' },
-          ...(jobLists.length && { rests: wholeLists(jobLists) }),
+          value: {
+            kind: 'record',
+            typeIds: [...new Set(withParty.map((p) => p.partyTypeId!))].sort(),
+            title: { columnId: BOOKS_COLUMNS.party },
+          },
+          rests: wholeLists(parties),
         },
       ]
     : [];
@@ -378,6 +365,37 @@ export const booksSources = (
     paperLists.length
       ? [{ columnId, label, empty: true, value, rests: wholeLists(paperLists) }]
       : [];
+  return { cameFrom, party, settles, papers };
+}
+
+export const booksSources = (
+  definition: unknown,
+): readonly EngineSourceDeclaration[] => {
+  const statement = statementOf(definition);
+  if (statement === undefined) return [];
+  const { cameFrom, party, settles, papers } = paperColumns(definition);
+  const jobTypes = rows(definition, 'costObjects').map((one) =>
+    String(one.entityId),
+  );
+  const jobLists = listsOf(definition, [...new Set(jobTypes)]);
+  const parts = [
+    {
+      partId: `${BOOKS_PROVIDER}:part.books`,
+      label: 'The books',
+      rests: wholeLists([statement]),
+    },
+  ];
+  const job: readonly EngineColumnDeclaration[] = jobTypes.length
+    ? [
+        {
+          columnId: BOOKS_COLUMNS.job,
+          label: 'Job',
+          empty: true,
+          value: { kind: 'text' },
+          ...(jobLists.length && { rests: wholeLists(jobLists) }),
+        },
+      ]
+    : [];
   // BOOKS-ASK-1: what an entry came from, by name and to open; told with the
   // right to all those lists, as its kind is.
   const paperOfLine: readonly EngineColumnDeclaration[] = [
@@ -405,6 +423,12 @@ export const booksSources = (
           value: { kind: 'text' },
         },
         ...ACCOUNT,
+        ...AT_HOME,
+        {
+          columnId: BOOKS_COLUMNS.bookedWith,
+          label: 'Booked together with',
+          value: { kind: 'text' },
+        },
         {
           columnId: BOOKS_COLUMNS.how,
           label: 'How it was posted',
@@ -469,7 +493,11 @@ export const booksSources = (
       companies: 'one',
       speaksOf: 'period',
       stoodAt: BOOKS_BALANCES_SOURCE,
-      together: { columnId: BOOKS_COLUMNS.entry },
+      together: {
+        columnId: BOOKS_COLUMNS.bookedWith,
+        named: 'Journal entry',
+        several: BOOKS_COLUMNS.entry,
+      },
       ...(paperOfLine.length > 0 && {
         cameFrom: { columnId: BOOKS_COLUMNS.record },
       }),
@@ -490,6 +518,7 @@ export const booksSources = (
       row: 'what one account holds in one currency at the end of a day',
       columns: [
         ...ACCOUNT,
+        ...AT_HOME,
         {
           columnId: BOOKS_COLUMNS.thisYear,
           label: 'Of the fiscal year of that day',

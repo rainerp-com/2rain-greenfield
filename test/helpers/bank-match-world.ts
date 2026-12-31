@@ -273,14 +273,24 @@ async function worldOf(c: pg.PoolConfig, pool: pg.Pool, owner: pg.Pool) {
   const lines = (
     books: Books,
     rows: readonly (readonly [day: string, amount: number, words?: string])[],
+    /** CURRENCY-1: of an account in another currency than the books. */
+    currency = 'CAD',
   ): Promise<string[]> =>
     flow(async (client) => {
       const coming = randomUUID();
       await client.query(
         `INSERT INTO platform.bank_imports (tenant_id,environment_id,company_id,import_id,account_id,currency_code,way,file_name,file_sha256,
              first_day,last_day,whole,lines_came,lines_here,principal_id,invocation_id)
-           VALUES ($1,$2,$3,$4,$5,'CAD','file','bank.csv',repeat(replace(gen_random_uuid()::text,'-',''),2),'2026-01-01','2026-12-31',false,$6,0,gen_random_uuid(),gen_random_uuid())`,
-        [tenant, environment, books.id, coming, books.bank, rows.length],
+           VALUES ($1,$2,$3,$4,$5,$7,'file','bank.csv',repeat(replace(gen_random_uuid()::text,'-',''),2),'2026-01-01','2026-12-31',false,$6,0,gen_random_uuid(),gen_random_uuid())`,
+        [
+          tenant,
+          environment,
+          books.id,
+          coming,
+          books.bank,
+          rows.length,
+          currency,
+        ],
       );
       const made: string[] = [];
       for (const [place, [day, amount, words = 'LINE']] of rows.entries())
@@ -288,7 +298,7 @@ async function worldOf(c: pg.PoolConfig, pool: pg.Pool, owner: pg.Pool) {
           (
             await client.query<{ id: string }>(
               `INSERT INTO platform.bank_lines (tenant_id,environment_id,company_id,account_id,currency_code,import_id,place,day,amount,words)
-                 VALUES ($1,$2,$3,$4,'CAD',$5,$6,$7,$8,$9) RETURNING line_id AS id`,
+                 VALUES ($1,$2,$3,$4,$10,$5,$6,$7,$8,$9) RETURNING line_id AS id`,
               [
                 tenant,
                 environment,
@@ -299,6 +309,7 @@ async function worldOf(c: pg.PoolConfig, pool: pg.Pool, owner: pg.Pool) {
                 day,
                 amount,
                 words,
+                currency,
               ],
             )
           ).rows[0]!.id,

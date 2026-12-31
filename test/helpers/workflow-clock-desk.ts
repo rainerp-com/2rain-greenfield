@@ -58,6 +58,7 @@ export async function clockDesk(
   more: readonly unknown[] = [],
   types: readonly string[] = [],
   release?: Parameters<typeof flowDesk>[5],
+  reader?: Parameters<typeof flowDesk>[6],
 ) {
   const desk = await flowDesk(
     connection,
@@ -66,6 +67,7 @@ export async function clockDesk(
     ['tally', 'errand', 'round', ...types],
     [tallyType, ...errandDesign, ...more],
     release,
+    reader,
   );
   const { tenantId, environmentId, runtimePool, worker, scope } = desk;
   const schedules = new PostgresSchedules(runtimePool, calendarDays, [
@@ -424,14 +426,14 @@ export async function clockDesk(
       return recordId;
     },
     /** One more company of the same customer. */
-    async secondCompany() {
+    async secondCompany(name = 'Second yard') {
       const recordId = randomUUID();
       const its = (name: string) => `northstar.app:field.legal_entity_${name}`;
       await desk.world.invoke('legal_entity_create', {
         recordId,
         values: {
           [its('code')]: recordId.slice(0, 8),
-          [its('name')]: 'Second yard',
+          [its('name')]: name,
           [its('is_default')]: false,
           [its('status')]: 'northstar.app:option.legal_entity_status_active',
         },

@@ -6,8 +6,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
-
 import {
   listeningForSide,
   servedBy,
@@ -24,7 +22,10 @@ import {
   AI_TALK_SOURCE,
   AI_TASKS_SOURCE,
 } from '../../packages/canonical-model/src/ai-chats-source.js';
-import { formedSources } from '../../packages/canonical-model/src/engine-sources.js';
+import {
+  engineCatalogue,
+  formedSources,
+} from '../../packages/canonical-model/src/engine-sources.js';
 import {
   ownPageProblem,
   ownPagesOf,

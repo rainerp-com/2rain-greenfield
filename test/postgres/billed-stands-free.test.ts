@@ -4,6 +4,7 @@
  * is no reason to refuse, and what is left open by a button that names no
  * stages is closed at Issue.
  */
+import '../helpers/use-books-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

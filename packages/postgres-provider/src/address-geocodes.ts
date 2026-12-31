@@ -55,6 +55,7 @@ import {
 } from './current-policy.js';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import { holdBusinessWriteFence } from './write-fence.js';
+import { WHOLE_ID_ANY_CASE } from '../../canonical-model/src/record-id.js';
 
 type Entity = StorageTargetPayloadV1['entities'][number];
 interface Install extends InstallationIdentity {
@@ -85,8 +86,7 @@ const ident = (v: string) => {
   if (!/^[a-z][a-z0-9_]{0,62}$/u.test(v)) throw denied();
   return '"' + v + '"';
 };
-const isUuid = (v: string) =>
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(v);
+const isUuid = (v: string) => WHOLE_ID_ANY_CASE.test(v);
 const bindingFor = (view: RequestRuntimeView, id: string) => {
   const definition = AddressProjectionSchema.safeParse(
     view.projections.connector?.payload,

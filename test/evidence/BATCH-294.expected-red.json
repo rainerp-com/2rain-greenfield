@@ -39,7 +39,7 @@
     {
       "name": "b294-by-itself-in-a-set",
       "claim": "A wider right: what a match books with nobody asked stays closed in the real sign-in inside a set as well.",
-      "file": "db/migrations/0429_bank_match_own_money.sql",
+      "file": "db/migrations/0457_look_only.sql",
       "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"declareMatching\").**.byItself')\n",
       "replacement": "",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "b294-words-in-a-set",
       "claim": "A wider right: an amount in words stands in a kind that the ready forms write, so without its own row a set with it is admitted with nothing opened.",
-      "file": "db/migrations/0432_files_made.sql",
+      "file": "db/migrations/0457_look_only.sql",
       "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"addDocumentTemplateRevision\").**.words')\n",
       "replacement": "",
       "test": {

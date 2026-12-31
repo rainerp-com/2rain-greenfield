@@ -45,11 +45,11 @@ import { quotedIdentifier as quoted } from './record-table.js';
 
 const NOTHING: EngineRelation = { kind: 'rows', rows: [] };
 /** The company as the column `company` names it. */
-const companyOf = ({ storage }: EngineReadAt) =>
+export const companyTypeOf = ({ storage }: EngineReadAt) =>
   storage.entities.find(({ entityId }) =>
     entityId.endsWith(':entity.legal_entity'),
   )!.entityId;
-const gate = ({ companies, view }: EngineReadAt) => [
+export const booksGate = ({ companies, view }: EngineReadAt) => [
   companies[0]!.company,
   view.release.releaseId,
   view.pointer.fence,
@@ -61,7 +61,7 @@ const booksAnswer = async (at: EngineReadAt) =>
   (
     await at.client.query(
       'SELECT FROM north_star_internal.ledger_source_days($1,$2,$3,$4)',
-      gate(at),
+      booksGate(at),
     )
   ).rows.length > 0;
 const issued = ({ view }: EngineReadAt): readonly OpenItemTypeBinding[] =>
@@ -118,7 +118,7 @@ registerEngineSourceReader({
   source: (at, _sourceId, partIds) => {
     const values: unknown[] = [at.companies[0]!.company];
     const bind = (value: unknown) => `$${String(values.push(value))}`;
-    const own = bind(`${companyOf(at)} ${at.companies[0]!.company}`);
+    const own = bind(`${companyTypeOf(at)} ${at.companies[0]!.company}`);
     const text = drafts(at)
       .filter(({ entityId }) => partIds.includes(unpostedPartId(entityId)))
       .map((one) => {
@@ -243,7 +243,7 @@ async function papersRead(
   at: EngineReadAt,
   partIds: readonly string[],
 ): Promise<EngineRelation> {
-  const asked = gate(at).slice(0, 3);
+  const asked = booksGate(at).slice(0, 3);
   const { rows } = await at.client.query(
     'SELECT FROM north_star_internal.bank_source_papers($1, $2, $3, true)',
     asked,
@@ -251,7 +251,7 @@ async function papersRead(
   if (!rows.length) return { kind: 'refused' };
   const values: unknown[] = [
     ...asked,
-    `${companyOf(at)} ${at.companies[0]!.company}`,
+    `${companyTypeOf(at)} ${at.companies[0]!.company}`,
     at.person.recordId,
     at.storage.accountLinkTarget?.entityId ?? null,
   ];
@@ -297,7 +297,7 @@ registerEngineSourceReader({
     // missing in words, and is no error.
     const { rows } = await at.client.query(
       `SELECT FROM north_star_internal.${from}($1, $2, $3, true)`,
-      gate(at).slice(0, 3),
+      booksGate(at).slice(0, 3),
     );
     if (!rows.length) return { kind: 'refused' };
     return {
@@ -305,8 +305,8 @@ registerEngineSourceReader({
       // The number of an account has no space, and stands before its name.
       text: `SELECT b.*,${sourceId === BANK_STATEMENTS_SOURCE ? " CASE WHEN b.opening IS NULL OR b.closing IS NULL THEN 'no' ELSE 'yes' END AS checked," : ''}${'account_number' in columns ? " split_part(b.account, ' ', 1) AS account_number," : ''} $4::text AS company FROM north_star_internal.${from}($1, $2, $3, false) b${sourceId === BANK_FITS_SOURCE ? " WHERE b.matched = 'no'" : ''}`,
       values: [
-        ...gate(at).slice(0, 3),
-        `${companyOf(at)} ${at.companies[0]!.company}`,
+        ...booksGate(at).slice(0, 3),
+        `${companyTypeOf(at)} ${at.companies[0]!.company}`,
       ],
       columns,
     };
@@ -331,11 +331,11 @@ const CURE = {
 registerEngineSourceReader({
   provider: OWED_PROVIDER,
   source: async (at, _sourceId, partIds) => {
-    const [company, ...rest] = gate(at);
+    const [company, ...rest] = booksGate(at);
     if (!(await booksAnswer(at))) return { kind: 'refused' };
     const values: unknown[] = [company, ...rest];
     const bind = (value: unknown) => `$${String(values.push(value))}`;
-    const own = bind(`${companyOf(at)} ${String(company)}`);
+    const own = bind(`${companyTypeOf(at)} ${String(company)}`);
     const day = bind(at.companies[0]!.day);
     const text = (['receivable', 'payable'] as const)
       .filter((one) => partIds.includes(`${OWED_PROVIDER}:part.${one}`))
@@ -351,22 +351,39 @@ registerEngineSourceReader({
           })
           .join(' UNION ALL ');
         const net = direction === 'receivable' ? 'b.net' : '-b.net';
+        const netHome =
+          direction === 'receivable' ? 'b.home_net' : '-b.home_net';
+        // CURRENCY-1: at home a paper in the money of the books carries itself.
+        const carried = `CASE WHEN l.home IS NULL THEN NULL WHEN l.home = coalesce(p.currency, l.currency) THEN coalesce(p.amount, 0) ELSE coalesce(q.carried, 0) END`;
         return `SELECT '${direction}/' || c.currency AS row_id, '${OWED_WHAT[direction]}' AS what, c.currency, c.own, c.books, c.own - c.books AS difference,
+            c.carried, c.books_home, c.on_top, c.carried - c.books_home + c.on_top AS difference_home, c.home,
             ${bind(CURE[direction])}::text AS cure, ${own}::text AS company
-          FROM (SELECT coalesce(p.currency, l.currency) AS currency, coalesce(p.amount, 0) AS own, coalesce(l.amount, 0) AS books
+          FROM (SELECT coalesce(p.currency, l.currency) AS currency, coalesce(p.amount, 0) AS own, coalesce(l.amount, 0) AS books,
+              ${carried} AS carried, l.books_home, CASE WHEN l.home IS NOT NULL THEN coalesce(m.amount, 0) END AS on_top, l.home
             FROM (SELECT x.currency, sum(x.amount) AS amount FROM (${papers}) x GROUP BY 1) p
-            FULL JOIN (SELECT b.currency, sum(${net}) AS amount
+            FULL JOIN (SELECT b.currency, sum(${net}) AS amount, sum(${netHome}) AS books_home, min(b.home_currency) AS home
               FROM north_star_internal.ledger_source_balances($1, $2, $3, $4, ${day}::date) b WHERE b.kind = '${direction}' GROUP BY 1) l
-              ON l.currency = p.currency) c
-          WHERE c.own <> 0 OR c.books <> 0`;
+              ON l.currency = p.currency
+            LEFT JOIN (SELECT a.currency, sum(a.carried) AS carried FROM abroad a WHERE a.direction = '${direction}' GROUP BY 1) q
+              ON q.currency = coalesce(p.currency, l.currency)
+            LEFT JOIN north_star_internal.currency_source_month_ends($1, $2, $3, $4, ${day}::date) m
+              ON (m.direction, m.currency) = ('${direction}', coalesce(p.currency, l.currency))) c
+          WHERE c.own <> 0 OR c.books <> 0 OR c.books_home <> 0`;
       })
       .join('\nUNION ALL\n');
     return text
       ? {
           kind: 'statement',
+          steps:
+            'abroad AS MATERIALIZED (SELECT * FROM north_star_internal.currency_source_papers($1, $2, $3, $4, false, NULL))',
           text,
           values,
           columns: {
+            carried: OWED_BESIDE.carried,
+            books_home: OWED_BESIDE.booksHome,
+            on_top: OWED_BESIDE.onTop,
+            difference_home: OWED_BESIDE.differenceHome,
+            home: OWED_BESIDE.home,
             what: OWED_BESIDE.what,
             own: OWED_BESIDE.own,
             books: OWED_BESIDE.books,
@@ -389,8 +406,8 @@ registerEngineSourceReader({
       text: `SELECT s.*, 'Stock' AS what, $6::text AS cure, $5::text AS company
           FROM north_star_internal.stock_source_beside_books($1, $2, $3, $4) s`,
       values: [
-        ...gate(at),
-        `${companyOf(at)} ${at.companies[0]!.company}`,
+        ...booksGate(at),
+        `${companyTypeOf(at)} ${at.companies[0]!.company}`,
         'Movements that wait to be booked, and journals on the stock account that no movement made.',
       ],
       columns: {

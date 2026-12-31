@@ -96,5 +96,6 @@
   "declarePartnerCodes",
   "declareNewBeside",
   "declareOddRule",
-  "declareEnginePart"
+  "declareEnginePart",
+  "declareReadySet"
 ]

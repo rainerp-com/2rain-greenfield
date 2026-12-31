@@ -55,9 +55,7 @@ import {
 } from './record-writer-transaction.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 import { withTrustedRequestTransaction } from './request-context.js';
-
-const uuid =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+import { VERSIONED_ID_ANY_CASE } from '../../canonical-model/src/record-id.js';
 const missing = () => new RecordImportRefusal('import.notFound');
 const changed = () => new RecordImportRefusal('import.reviewChanged');
 type View = RequestRuntimeView;
@@ -109,7 +107,7 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
     action: string,
   ): Promise<Target> {
     assertRequestRuntimeView(view);
-    if (!uuid.test(company)) throw missing();
+    if (!VERSIONED_ID_ANY_CASE.test(company)) throw missing();
     const surfaces = row(view.projections.surface.payload).surfaces;
     const surface =
       Array.isArray(surfaces) &&
@@ -238,7 +236,7 @@ export class PostgresRecordImportGateway implements RecordImportGateway {
     );
   }
   private async job(c: PoolClient, view: View, target: Target, id: string) {
-    if (!uuid.test(id)) throw missing();
+    if (!VERSIONED_ID_ANY_CASE.test(id)) throw missing();
     const result = await c.query<Job>(
       `SELECT j.job_id,j.revision,j.first_row,j.record_ids,j.mapping,j.latest_attempt,
       f.original_bytes,f.artifact_sha256,a.outcome,a.mode AS attempt_mode,a.findings,a.review_terms,r.receipt_id,r.row_links,r.terms AS receipt_terms
@@ -726,7 +724,7 @@ export function publicImportFailure(error: unknown) {
     failure.code === 'P0001' &&
     failure.message === 'import.alreadyCommitted' &&
     typeof failure.detail === 'string' &&
-    uuid.test(failure.detail)
+    VERSIONED_ID_ANY_CASE.test(failure.detail)
   )
     return new RecordImportRefusal('import.alreadyCommitted', failure.detail);
   if (failure.code === 'P0001' && failure.message === 'import.reviewChanged')
