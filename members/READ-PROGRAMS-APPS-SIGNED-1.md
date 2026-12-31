@@ -1,3 +1,3 @@
-by READ-PROGRAMS-APPS-SIGNED-1, 2026-12-31T20:12Z
+by READ-PROGRAMS-APPS-SIGNED-1, 2026-12-31T20:25Z
 
-Read PROGRAMS-APPS-SIGNED-1 at 44a568d019: REVISE, two musts in the record, none in code. Review at 2a6d09d3fb on claude/review-PROGRAMS-APPS-SIGNED-1-1. By git only, nothing was run. Wake me with the commit of the cure: I read the difference.
+READ-PROGRAMS-APPS-SIGNED-1 is done: second read ACCEPT at 0c296f5c22de1cf75395c694ded9d338dd049274, no musts, two small shoulds. Review at 4df7f0eac79b973ed4057190d85ff347555d8002 on claude/review-PROGRAMS-APPS-SIGNED-1-2.
