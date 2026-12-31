@@ -2219,6 +2219,8 @@ export const CHOICES = {
     partsBilled: ['rule+stock'],
     clocksStopped: ['rule+time'],
     linkedHereIn: ['link+rule', 'stage+rule'],
+    // OUTSIDE-1-A3: at least one record of a type names it, in time.
+    linkedHas: ['link+rule', 'stage+rule'],
     countedInFull: ['rule+count'],
     textGiven: ['record+rule', 'stage+rule'],
     linkedActive: ['link+rule', 'line+rule'],
@@ -2249,6 +2251,8 @@ export const CHOICES = {
     partsBilled: ['rule+stock'],
     clocksStopped: ['rule+time'],
     linkedHereIn: ['link+rule', 'stage+rule'],
+    // OUTSIDE-1-A3: at least one record of a type names it, in time.
+    linkedHas: ['link+rule', 'stage+rule'],
     countedInFull: ['rule+count'],
     textGiven: ['record+rule', 'stage+rule'],
     linkedActive: ['link+rule', 'line+rule'],

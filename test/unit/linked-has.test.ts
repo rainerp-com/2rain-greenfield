@@ -119,11 +119,11 @@ test('what names the record or a linked one is offered, also where every company
       .map((one) => JSON.stringify(one))
       .sort(),
     [
-      ['Member', 'Lesson', 2, ['Holds until'], ['Ends on']],
-      ['Member', 'Quimby', 8, ['Ends on'], ['Ends on']],
-      ['Vendle', 'Permit', 3, ['Good until'], ['Ends on']],
-      ['Vendle', 'Quimby', 8, ['Ends on'], ['Ends on']],
-      [null, 'Permit', 3, ['Good until'], ['Ends on']],
+      ['Member', 'Lesson', 2, ['Holds until'], ['Ends on', 'Back at']],
+      ['Member', 'Quimby', 9, ['Ends on', 'Back at'], ['Ends on', 'Back at']],
+      ['Vendle', 'Permit', 3, ['Good until'], ['Ends on', 'Back at']],
+      ['Vendle', 'Quimby', 9, ['Ends on', 'Back at'], ['Ends on', 'Back at']],
+      [null, 'Permit', 3, ['Good until'], ['Ends on', 'Back at']],
     ].map((one) => JSON.stringify(one)),
   );
   // A record of every company has none of whose company it could be asked.

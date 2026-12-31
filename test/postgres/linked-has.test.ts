@@ -221,6 +221,31 @@ test(
           );
 
           await t.test(
+            'a moment is the day it falls on for the company',
+            async () => {
+              const at = async (until: string) => {
+                const of = await vendle('Moment');
+                await permit({ vendle: of }, until);
+                const { recordId } = await world.create(
+                  'custom_quimby',
+                  {
+                    name: 'Q',
+                    // In the night of the next day by UTC.
+                    back_at: {
+                      schemaVersion: 'northstar.date-time-value/v1',
+                      civil: `${ENDS}T22:30`,
+                    },
+                  },
+                  { vendle: of },
+                );
+                return act('quimby', recordId, 'fetch_it');
+              };
+              assert.equal(await at(ENDS), 'succeeded', 'OUTSIDE-1-A3 moment');
+              assert.match(await at('2027-05-09'), /There is none/u);
+            },
+          );
+
+          await t.test(
             'what is empty on the record itself is said',
             async () => {
               const of = await vendle('Empty');

@@ -28,7 +28,20 @@ export function functionTexts(
 export function lastFunctionText(name: string): string {
   const last = functionTexts(name).at(-1);
   assert.ok(last, `no migration states ${name}`);
-  return last.text;
+  const [space, routine] = name.split('.');
+  // Then what later migrations change in place (0419, 0421): rows of the
+  // schema, the function, what stood there and what stands there now.
+  const row = new RegExp(
+    `\\('${space!}', '${routine!}', \\$a\\$([\\s\\S]*?)\\$a\\$,\\s*\\$b\\$([\\s\\S]*?)\\$b\\$\\)`,
+    'gu',
+  );
+  return migrations()
+    .filter(({ file }) => file > last.file)
+    .flatMap(({ sql }) => [...sql.matchAll(row)])
+    .reduce((text, [, was, becomes]) => {
+      assert.equal(text.split(was!).length, 2, `${name} is not that text`);
+      return text.replace(was!, () => becomes!);
+    }, last.text);
 }
 
 /** Every migration's text, for what any of them may raise. */

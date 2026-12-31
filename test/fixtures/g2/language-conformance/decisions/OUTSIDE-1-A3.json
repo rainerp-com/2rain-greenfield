@@ -1,0 +1,10 @@
+{
+  "packet": "OUTSIDE-1-A3",
+  "rationale": {
+    "unobserved": "OUTSIDE-1-A3 adds one thing an action can need, and the same as a node of the condition that says of which records an action asks something: at least one record of a type names it, in one of these stages and in time. No corpus package names it. test/unit/linked-has.test.ts covers the compiled shape, the words and what is refused; test/postgres/linked-has.test.ts and linked-has-clicks.test.ts run it on PostgreSQL for record types a company made."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.stateMachines[].transitions[].conditions[].throughRelationId.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].conditions[].until.$presence"
+  ]
+}
