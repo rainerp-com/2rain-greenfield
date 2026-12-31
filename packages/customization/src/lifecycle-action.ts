@@ -72,6 +72,8 @@ export function askingOf(transition: unknown): {
 export function lifecycleActionTargets(
   design: unknown,
 ): LifecycleActionTarget[] {
+  const words = relationLabels(design);
+  const later = laterLinks(design);
   return rows(design, 'stateMachines')
     .filter(active)
     .flatMap((machine) => {
@@ -80,7 +82,6 @@ export function lifecycleActionTargets(
         (one) => one.entityId === entity,
       );
       if (!type || !active(type) || !isTenantId(entity)) return [];
-      const words = relationLabels(design);
       const typedIn = new Set(
         givenValuesOf(design, entity).map(({ fieldId }) => fieldId),
       );
@@ -108,7 +109,7 @@ export function lifecycleActionTargets(
               label: String(field.label ?? field.fieldId),
             }))
             .concat(
-              laterLinks(design)
+              later
                 .filter((one) => one.entityId === entity)
                 .map(({ relationId: id }) => ({ id, label: words(id) })),
             ),

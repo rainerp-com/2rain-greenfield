@@ -2,8 +2,8 @@
 /**
  * CHANGE-ACT: a workflow of the company, which is its own code, prepares an
  * action; a go-live makes that action ask for one more thing. Whoever says yes is
- * asked for it on the review, and what was prepared before waits no more; nothing is
- * done without it, and the code never fills it in. An app that asks a person goes the
+ * asked for it on the review, also to what was prepared before, which stands until
+ * the worker's next round; nothing is done without it, and the code never fills it in. An app that asks a person goes the
  * same way (`act-asks.ts`). On a record type that no code names.
  */
 import assert from 'node:assert/strict';
@@ -120,8 +120,24 @@ test(
             assert.equal(answer?.kind, 'ask', J(answer));
             return answer as Extract<StepAnswer, { kind: 'ask' }>;
           };
-          // What was prepared of the action as it was waits no more, and nothing of
-          // it was done.
+          // What was prepared of the action as it was stands until the worker comes
+          // by, and saying yes to it does nothing without what is asked for now.
+          const older = await pressOf(before);
+          assert.ok(older);
+          const olderForm = asked(
+            await as((view) => buttons.read(view, older, null)),
+          );
+          const without = asked(
+            await as((view) =>
+              buttons.read(view, older, {
+                [olderForm.asks.find((ask) => ask.label === 'Reason')!.id]:
+                  'It rattled.',
+              }),
+            ),
+          );
+          assert.match(String(without.problem), /Fill in “Seen by”/u);
+          assert.ok(!J(await valuesOf(before)).includes('_stopped"'));
+          await desk.work();
           assert.ok(!(await pressOf(before)), 'the older one still waits');
           assert.ok(!J(await valuesOf(before)).includes('_stopped"'));
           {
