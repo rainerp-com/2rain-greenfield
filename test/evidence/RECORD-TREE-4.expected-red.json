@@ -14,16 +14,6 @@
       "kills": [
         {
           "file": "test/postgres/record-tree-past.test.ts",
-          "name": "a record a person may not read is not told of",
-          "expected": "Expected values to be strictly deep-equal"
-        },
-        {
-          "file": "test/postgres/record-tree-past.test.ts",
-          "name": "a page tells a page full, and says there is more",
-          "expected": "Expected values to be strictly equal"
-        },
-        {
-          "file": "test/postgres/record-tree-past.test.ts",
           "name": "what the read of a record does not answer is left out",
           "expected": "Expected values to be strictly deep-equal"
         }
@@ -67,8 +57,8 @@
       "name": "record-tree-past-shared-none",
       "claim": "Rights 9: under a record all share, each company this person may read is told.",
       "file": "packages/postgres-provider/src/record-tree-stays-read.ts",
-      "original": "may.push(one)",
-      "replacement": "may.push()",
+      "original": "return rows.map(({ id: one }) => one);",
+      "replacement": "return rows.slice(0, 0).map(({ id: one }) => one);",
       "test": {
         "files": ["test/postgres/record-tree-past.test.ts"]
       },
@@ -80,7 +70,7 @@
         },
         {
           "file": "test/postgres/record-tree-past.test.ts",
-          "name": "the page of a nook shows it where it is placed",
+          "name": "a page shows it where it is placed",
           "expected": "did not match the regular expression"
         }
       ]
@@ -114,8 +104,8 @@
       "kills": [
         {
           "file": "test/postgres/record-tree-past.test.ts",
-          "name": "a page tells a page full, and says there is more",
-          "expected": "Expected values to be strictly equal"
+          "name": "what the read of a record does not answer is left out",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },

@@ -173,7 +173,23 @@ test('the past of a tree', { timeout: 600_000 }, async (t) => {
     const oak = await add(NOOK, 'Oak');
     const ash = await add(NOOK, 'Ash');
     const hut = await add(CABIN, 'Hut');
+    const chest = await add(NOOK, 'Chest');
     const yard = randomUUID();
+    // A yard of all, with a nook of each of two companies.
+    const made = await w.invokeAs(w.ana, 'custom_yard_create', {
+      recordId: yard,
+      values: { 'northstar.app:field.custom_yard_name': 'Yard' },
+      relations: {},
+    });
+    assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+    await add(NOOK, 'Ours', { in_yard: yard });
+    await w.made(
+      NOOK,
+      { name: 'Theirs' },
+      { in_yard: yard },
+      w.ana,
+      w.companyB,
+    );
     const key = await add(TRINKET, 'Key', { in_nook: oak });
 
     await t.test('what stood in it, and where it stood, meet', async () => {
@@ -294,7 +310,6 @@ test('the past of a tree', { timeout: 600_000 }, async (t) => {
     await t.test(
       'a page tells a page full, and says there is more',
       async () => {
-        const chest = await add(NOOK, 'Chest');
         const coins: string[] = [];
         for (let at = 0; at <= STAYS_ON_PAGE; at += 1)
           coins.push(
@@ -330,7 +345,10 @@ test('the past of a tree', { timeout: 600_000 }, async (t) => {
         const gateway = runtime.queryGateway;
         const pool = rolePool(w.world.databaseUrl, 'north_star_runtime', 2);
         /** The same read, for somebody whose own read keeps this from them. */
-        const asSomebody = (kept: { record?: string; shared?: true }) =>
+        const asSomebody = (
+          kept: { records?: (id: string) => boolean; shared?: true },
+          place = box,
+        ) =>
           w.run(w.ana.actor, (view) =>
             recordStaysRead({
               pool,
@@ -345,8 +363,9 @@ test('the past of a tree', { timeout: 600_000 }, async (t) => {
                     : gateway.previewSharedRecord(...ask),
                 invoke: async (...ask: Parameters<typeof gateway.invoke>) => {
                   const answer = await gateway.invoke(...ask);
-                  return kept.record !== undefined &&
-                    answer.records[0]?.recordId === kept.record
+                  return answer.records.some(({ recordId }) =>
+                    kept.records?.(recordId),
+                  )
                     ? { ...answer, outcome: 'notFound', records: [] }
                     : answer;
                 },
@@ -354,7 +373,7 @@ test('the past of a tree', { timeout: 600_000 }, async (t) => {
               storage: () => storageOf(pool, view as never),
             })(view as never, {
               entityId: entity('nook'),
-              recordId: box,
+              recordId: place,
               company: COMPANY,
               companies: [COMPANY],
               which: 'here',
@@ -364,7 +383,16 @@ test('the past of a tree', { timeout: 600_000 }, async (t) => {
           const names = async (kept: Parameters<typeof asSomebody>[0]) =>
             (await asSomebody(kept)).stays.map(({ name }) => name);
           assert.deepEqual(await names({}), ['Cup', 'Pin']);
-          assert.deepEqual(await names({ record: pin }), ['Cup']);
+          assert.deepEqual(await names({ records: (id) => id === pin }), [
+            'Cup',
+          ]);
+          // Of a place that held more than a page he may open none: not a word
+          // of older ones.
+          const none = await asSomebody(
+            { records: (id) => id !== chest },
+            chest,
+          );
+          assert.deepEqual([none.stays.length, none.older], [0, false]);
           const ticked = await asSomebody({ shared: true });
           assert.deepEqual(ticked.stays, [], 'a link a tick does not show');
           assert.equal(ticked.passed, true);
@@ -399,20 +427,6 @@ test('the past of a tree', { timeout: 600_000 }, async (t) => {
 
         // A yard of all: whoever may read both companies reads both, and Ben,
         // who has his role in one, that one alone.
-        const made = await w.invokeAs(w.ana, 'custom_yard_create', {
-          recordId: yard,
-          values: { 'northstar.app:field.custom_yard_name': 'Yard' },
-          relations: {},
-        });
-        assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
-        await add(NOOK, 'Ours', { in_yard: yard });
-        await w.made(
-          NOOK,
-          { name: 'Theirs' },
-          { in_yard: yard },
-          w.ana,
-          w.companyB,
-        );
         const inYard = async (who = w.ana) =>
           (
             await read('here', 'custom_yard', yard, who, { company: null })
@@ -455,7 +469,7 @@ test('the past of a tree', { timeout: 600_000 }, async (t) => {
       },
     );
 
-    await t.test('the page of a nook shows it where it is placed', async () => {
+    await t.test('a page shows it where it is placed', async () => {
       const app = await startComposedApplication({
         databaseUrl: w.world.databaseUrl,
         port: 0,
