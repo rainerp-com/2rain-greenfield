@@ -32,7 +32,7 @@
         {
           "file": "test/postgres/tax-boxes-cases.test.ts",
           "name": "books that know their currency file in it, also where nothing was sold in it",
-          "expected": "Owed CAD"
+          "expected": "the return is not in the currency of the books"
         }
       ]
     },

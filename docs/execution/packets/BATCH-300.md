@@ -1,6 +1,6 @@
 # BATCH-300 — tax boxes, papers for the rows of a report, a role that only looks, a first guess, one copy
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/BATCH-300` from `packet/BATCH-299` at 53d3851dea, which holds batches 293 to 295 and the first pieces of 299; `packet/BATCH-295` at e91e67b544 is in, as a note asked. Integrator lane: no new feature. Critical: tax, money, rights, company separation. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The report, the list, the button, the paper layout, the role form and "What a field starts as", each widened by its piece (its record says how). The join adds none.
 
@@ -33,6 +33,8 @@ Beside them 19 inner functions nobody can call and 7 guards.
 **Stays closed in the real sign-in:** a report over an engine's rows (so the tax form and the papers), buttons of engines (so filing), the layout for the rows of a report with its figures and fields of the company, `papers` on a report, the three boxes, and a guess. Tax in another currency stays refused (batch 299).
 **A condition before the papers open** (last read of YEAR-SLIPS-1): the look at 800 suppliers of 120 lines holds the whole program, up to 5.8 seconds in one go. YEAR-SLIPS-2 has to cure it first.
 
+PIECES IN BATCH-300: all six, and the four notes for the lane.
+
 ## The pieces, each a merge commit of its own, at the commit the brief names
 | Piece | Migration | Reader |
 |---|---|---|
@@ -53,7 +55,7 @@ The brief says 0490, 370 and 1000 on. The loader takes no gap in the migrations,
 - **One kind of column names a record.** YEAR-SLIPS-1 and the two-sided reports each had one, so every picker would have shown the record twice. The older one stands. "Tax in the books" names the customer or supplier as a record too.
 - **`companyBy`** was there twice, as one list and as several; it is several, and `sourcePageQuery` reads it.
 - **The closed parts of a layout** stood in `staff_member_closed_part` alone; a set of the ready forms' kinds with them would have come in. They stand in `staff_part_waits` and `onNoForm` now.
-- **The box that closes the books** is offered where that act is placed (BOOKS-PARTS-1), and works on its button.
+- **The box that closes the books** is offered where that act is placed (BOOKS-PARTS-1), works on its button, and knows the press by its engine, not by the name one design gives it (found by `new-document-names`). **Found by the build with its declarations:** the shared row of the booking options had no name of its own.
 - **The older lists of the bank** stay with who may match: the first box opens the one list it was read for. Opening the others with it is the owner's.
 - **Making papers past the page** answered "200" with the word "failed"; it answers with the refusal.
 - **Three copies out of the pieces** use the shared functions. The list of ONE-COPY was not lengthened.
@@ -69,8 +71,11 @@ The brief says 0490, 370 and 1000 on. The loader takes no gap in the migrations,
 Every line of the base stands in each, but for the lines a piece changed; every line of a piece stands, but for the two of the return's currency above. The other 21 said anew were changed by nobody else.
 
 ## Checked in the lane (no GitHub run was started)
-- **On the joined tree:** both type checks; eslint and prettier on every changed file; `regen-shared --check`; `check-expected-red.sh` (9,358 entries); shipped release, demo and lineage; the assistant's words compared as text with the base: only what the pieces add; its first call stays under 16,384 bytes. The database picture was made anew after each migration.
-- **PostgreSQL, green:** RESULTS
+- **On the joined tree:** both type checks; the build of the declarations; document names; eslint and prettier on every changed file; `regen-shared --check`; `check-expected-red.sh` (9,358 entries); shipped release, demo and lineage; the assistant's words compared as text with the base: only what the pieces add; its first call stays under 16,384 bytes. The database picture was made anew after each migration.
+- **PostgreSQL, green** (43 files, each on the tree it ran on, 22 of them after the last merge; more than the 25 of the rules, for the cures asked their own): every `tax-boxes` file but the one of size, `row-papers*`, `report-record-columns`, `batch-300-papers` (new), `look-only-walk`, `owner-clicks-look-only`, the role files (`role-choices-role`, `role-shared-form`, `role-shared-month`, `current-policy`), three of `first-guess`, `choice-memory`, `link-start`, three of `must-fill`, `source-rights-everywhere`, `source-report-books`, `-sql` and `-clicks`, `linked-paper`, `paper-names`, `staff-refund-draft`, `staff-approval-draft`, `staff-open-kinds`, `staff-finished-goods-closed`, `bank-match-pages`, `currency-said`, `currency-settle`, `books-gaps-month`, `migrations`, and the page budget with `own-pages-speed`.
+- **Controls red and restored:** the four of the join (`b300-…`).
+- **Unit and architecture:** the 44 files the pieces touch; red only what stands below and four that need a real Docker.
+- **To know: two tests of the papers go by the clock** (`row-paper-share`, `row-papers-many`: the renderer has 4 seconds). Beside much other work on this machine each was red once or twice; alone both are green.
 - **Red on the base itself at 53d3851dea, not cured here:** `ready-before-doors` (0438, 0444), `link-set-later` (two doors), `source-report-rights` (one source), `step-buttons` (`depositReceipts`), `staff-review-kinds` (fields nobody ruled on yet: `apart` of a report, and those of batch 299). Batch 299 has cures for the first ones after that commit.
 - `check-records.sh` asks for an old commit this copy lacks.
 - **Not run here; the full run on GitHub answers them:** the whole PostgreSQL, unit, agent, browser and architecture suites, the 63 files that issue a bill in passing, and controls whose lines did not move. Nobody pressed the currency question of a tax return in a browser.
