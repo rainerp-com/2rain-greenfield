@@ -231,7 +231,8 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
     WHEN part='resolvedValues' THEN 'another value starts from it'
     WHEN part='documentGenerations' AND how='field' THEN 'a button copies it into what it makes'
     WHEN part IN ('outsideViews','customerLinks','outsideForms') THEN CASE how WHEN 'field' THEN 'people outside read it' WHEN 'made' THEN 'people outside see it' ELSE 'what people outside see goes by it' END
-    WHEN part IN ('documentTemplateRevisions','documentTemplatePointers','documentEmails') THEN 'papers that go out show it'
+    WHEN part='documentEmails' THEN CASE how WHEN 'field' THEN 'papers are sent to it' ELSE 'a paper may be sent from there' END
+    WHEN part IN ('documentTemplateRevisions','documentTemplatePointers') THEN 'papers that go out show it'
     WHEN part='roleReads' THEN 'who sees a record goes by it'
     WHEN part ~* 'credit|budget|limit' THEN 'a limit goes by it'
     WHEN part ~* 'bill|rhythm|openItem|generation|progress|pric|due|term' THEN 'what is billed, or when, goes by it'
@@ -309,13 +310,22 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp SET jit = off AS $$
     UNION ALL SELECT 'it says in what unit, currency, account or price something is counted', said.txt FROM rows, LATERAL (SELECT CASE part
         WHEN 'openItems' THEN jsonb_build_array(x->'currencyFieldId',x->'numberFieldId')::text
         WHEN 'openItemPostings' THEN (x->'counterRole')::text
-        WHEN 'documentGenerations' THEN jsonb_build_array(x#>'{target,currency}',x#>'{target,lines,role}',x#>'{target,lines,taxCode}')::text
+        -- At any depth: a button that collects says these for each of its sources, and so does a price of its own.
+        WHEN 'documentGenerations' THEN (jsonb_path_query_array(x,'$.**.taxCode')||jsonb_path_query_array(x,'$.**.role')||jsonb_path_query_array(x,'$.**.currency'))::text
         WHEN 'operations' THEN jsonb_build_array(x#>'{lineStock,host,unit}',x#>'{documentPosting,roles,unit}',x#>'{documentPosting,roles,trackingNumber}')::text
         WHEN 'progressMeasures' THEN (x->'unitField')::text WHEN 'progressLinks' THEN (x->'unitField')::text
-        WHEN 'billingPlans' THEN (x#>'{bindings,termsFieldId}')::text END AS txt) said WHERE said.txt IS NOT NULL
+        WHEN 'billingPlans' THEN (jsonb_path_query_array(x,'$.**.taxCode')||jsonb_path_query_array(x,'$.**.role')||jsonb_path_query_array(x,'$.**.currency')||jsonb_build_array(x#>'{bindings,termsFieldId}'))::text END AS txt) said WHERE said.txt IS NOT NULL
     -- A value that starts from another one or proves it: only what a person types for it is left.
     UNION ALL SELECT 'the application fills it in, or other values start from it', CASE WHEN x->>'kind'='start' THEN txt ELSE regexp_replace(txt,'"(fieldId|headerDateFieldId|headerFieldId|quantityFieldId|referenceFieldId)": "[^"]*"','','g') END FROM rows WHERE part='resolvedValues'
-    UNION ALL SELECT 'it is worked out', (x->'fieldId')::text FROM rows WHERE part IN ('derivedDecimals','derivedTotals','rollups')),
+    UNION ALL SELECT 'it is worked out', (x->'fieldId')::text FROM rows WHERE part IN ('derivedDecimals','derivedTotals','rollups')
+    -- What a role never fills in either, from the one list that says so (0401): the address that papers go to, and
+    -- what somebody may owe, is taxed by, or costs.
+    UNION ALL SELECT 'papers are sent to it, so a person changes it', to_jsonb(m->>'addressFieldId')::text FROM rows, LATERAL (SELECT x AS m) m WHERE part='documentEmails'
+    UNION ALL SELECT 'how much somebody may owe, what they are taxed by or what something costs goes by it', to_jsonb(n)::text FROM unnest(north_star_internal.role_press_never(design,true)) n
+    UNION ALL SELECT 'a person confirms a change of it for its own sake', (x->'fieldId')::text FROM rows WHERE part='fields' AND x->>'requiresAssistantConfirmation'='true'),
+  -- What a button bills by, and whether it only copies: one that makes one record of its own bills nothing.
+  bills AS MATERIALIZED (SELECT txt, (jsonb_path_query_array(x,'$.**.price')||jsonb_path_query_array(x,'$.**.rate')||jsonb_path_query_array(x,'$.**.valueFieldId'))::text AS by FROM rows
+      WHERE part='documentGenerations' AND x#>>'{target,kind}' IS DISTINCT FROM 'create'),
   -- What is money: said so, reported as such, or a figure by which prices or budgets are kept.
   money AS MATERIALIZED (SELECT m->>'fieldId' AS id FROM rows, jsonb_array_elements(coalesce(x#>'{reportSource,amounts}','[]')) m WHERE part='entities')
   SELECT f.id,f.called,a.amount,
@@ -324,8 +334,10 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp SET jit = off AS $$
         ELSE (SELECT min(d.why) FROM decides d WHERE position('"'||f.id||'"' IN d.txt)>0) END,
       (SELECT string_agg(DISTINCT w.said,'; ') FROM (
           SELECT north_star_internal.standing_part_words(r.part,'field') AS said FROM rows r WHERE r.part NOT IN ('createOnlyFields','dateTimeFields','documentCategories','documentFields','documentTemplatePointers','entities','fields','logicalFields','operations','relations','stateMachines','workflows') AND position('"'||f.id||'"' IN r.txt)>0
+            AND NOT (r.part='documentGenerations' AND r.x#>>'{target,kind}' IS DISTINCT FROM 'create')
             -- A role from which a field is hidden decides nothing by it.
             AND NOT (r.part='roleReads' AND position('"'||f.id||'"' IN (r.x-'{hiddenFieldIds,shownFieldIds}'::text[])::text)=0)
+          UNION ALL SELECT 'what is billed goes by it' FROM bills r WHERE position('"'||f.id||'"' IN r.txt)>0
           UNION ALL SELECT 'a workflow goes by it' FROM rows r WHERE r.part='workflows' AND position('"'||f.id||'"' IN r.x::text)>0
           UNION ALL SELECT 'bookings, stock or the books work with it' FROM rows r WHERE r.part='operations'
             AND position('"'||f.id||'"' IN (r.x-'{confirmation,effect,kind,label,lifecycle,module,operationId,permission,precondition,readBack,schemaVersion,tier,changeApproval,generationTarget}'::text[])::text)>0
@@ -333,7 +345,8 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp SET jit = off AS $$
             OR r.part='stateMachines' AND position('"'||f.id||'"' IN (SELECT jsonb_agg(tr->'conditions') FROM jsonb_array_elements(r.x->'transitions') tr)::text)>0
             OR r.part='documentGenerations' AND position('"'||f.id||'"' IN jsonb_build_array(r.x->'gateWhen',r.x->'rules')::text)>0) w)
     FROM f, LATERAL (SELECT f.kind='moneyFieldType' OR f.id IN (SELECT m.id FROM money m)
-        OR (f.kind IN ('exactDecimalFieldType','integerFieldType') AND EXISTS (SELECT FROM rows r WHERE r.part IN ('catalogPricing','companyBudget','billingPlans') AND position('"'||f.id||'"' IN r.txt)>0)) AS amount) a $$;
+        OR (f.kind IN ('exactDecimalFieldType','integerFieldType') AND EXISTS (SELECT FROM rows r WHERE r.part IN ('catalogPricing','companyBudget','billingPlans') AND position('"'||f.id||'"' IN r.txt)>0
+            UNION ALL SELECT FROM bills b WHERE position('"'||f.id||'"' IN b.by)>0)) AS amount) a $$;
 
 -- Whether this act may ever be done without anybody reading it, by the design alone; in words what speaks against
 -- it, null where nothing does. Its operation, its move and its button are held against a list of what is
@@ -353,7 +366,7 @@ DECLARE o jsonb; move jsonb; makes jsonb; kind text; made text; on_type text; al
     OR EXISTS (SELECT FROM north_star_internal.standing_rows(design,'logicBlocks') l, jsonb_array_elements(CASE WHEN jsonb_typeof(l->'uses')='array' THEN l->'uses' ELSE '[]' END) u
         WHERE u#>>'{proposes,transitionId}'=move->>'transitionId') THEN RETURN 'it also does other steps'; END IF;
   IF move->>'meaning' IS NOT NULL THEN RETURN 'it calls the record off, and what hangs on it with it'; END IF;
-  IF o-'{confirmation,effect,generationTarget,kind,label,lifecycle,module,operationId,permission,precondition,readBack,schemaVersion,tier}'::text[]<>'{}' THEN RETURN 'it books, sends or moves something beside the record'; END IF;
+  IF o-'{confirmation,effect,generationTarget,kind,label,lifecycle,module,operationId,permission,precondition,readBack,schemaVersion,tier}'::text[]<>'{}' OR (o->'effect')-'{kind,schemaVersion}'::text[]-(CASE kind WHEN 'transitionStateEffect' THEN 'transition' WHEN 'updateRecordEffect' THEN 'entity' ELSE 'capability' END)<>'{}' THEN RETURN 'it books, sends or moves something beside the record'; END IF;
   IF move-'{argumentFields,conditions,fromState,kind,label,orderKey,permission,schemaVersion,toState,transitionId}'::text[]<>'{}' THEN RETURN 'it does more than move the record'; END IF;
   IF kind='updateRecordEffect' AND o->>'confirmation' IS DISTINCT FROM 'none' THEN RETURN 'a person confirms this change for its own sake'; END IF;
   IF makes IS NOT NULL AND (o#>>'{effect,capability,targetId}' IS DISTINCT FROM 'northstar.docgen:capability.generate' OR makes#>>'{target,kind}' IS DISTINCT FROM 'create'
@@ -407,6 +420,9 @@ DECLARE o jsonb; move jsonb; makes jsonb; left_on text; no text := north_star_in
       AND x#>>'{fieldType,kind}' IN ('moneyFieldType','exactDecimalFieldType') AND (x#>>'{fieldType,currencyCode}' IS NULL OR x#>>'{fieldType,currencyCode}'=y.currency))
     OR (y.measure='field' OR y.currency_field IS NOT NULL) AND y.currency_field IS DISTINCT FROM (SELECT m#>>'{currency,fieldId}' FROM north_star_internal.standing_rows(design,'entities') n, jsonb_array_elements(coalesce(n#>'{reportSource,amounts}','[]')) m
       WHERE n->>'entityId'=left_on AND m->>'fieldId'=y.measure_field LIMIT 1) THEN RETURN 'the amount it counts is not there'; END IF;
+  -- A currency is signed only where the field has one or the record says it: a figure that says none is counted as a number.
+  IF y.measure='field' AND (y.currency IS NOT NULL) IS DISTINCT FROM (y.currency_field IS NOT NULL OR EXISTS (SELECT FROM north_star_internal.standing_rows(design,'fields') x WHERE x->>'fieldId'=y.measure_field AND x#>>'{fieldType,currencyCode}' IS NOT NULL))
+    THEN RETURN 'nothing says in which currency its amount is'; END IF;
   IF y.measure NOT IN ('none','field') THEN RETURN 'nothing counts that yet'; END IF;
   RETURN NULL; END $$;
 -- What the owner reads and signs, taken from the design and from the program itself. What the pages call it is
@@ -419,9 +435,15 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT CASE WHEN x.o#>>'{effect,kind}'='updateRecordEffect' THEN 'Change a '||(SELECT n->>'label' FROM north_star_internal.standing_rows(design,'entities') n WHERE n->>'entityId'=x.on_type LIMIT 1)
     ELSE coalesce(x.o->>'label',x.move->>'label',x.makes->>'label',(SELECT m->>'label' FROM north_star_internal.standing_rows(design,'permissions') m WHERE m->>'permissionId'=x.o#>>'{permission,targetId}' LIMIT 1),act) END
     FROM north_star_internal.standing_act_of(design,act) x $$;
+-- A name that somebody else gave, for a line in which more stands: without quotes, line ends and marks that turn the
+-- direction of a text, and no longer than leaves the act readable beside it.
+CREATE FUNCTION north_star_internal.standing_name_beside(said text) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN char_length(x.said)>60 THEN rtrim(left(x.said,59))||'…' WHEN x.said='' THEN 'without a name' ELSE x.said END
+    FROM (SELECT btrim(regexp_replace(regexp_replace(said,'[\u0001-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]',' ','g'),'["“”„‟«»‹›]','','g')) AS said) x $$;
 CREATE FUNCTION north_star_internal.standing_program_called(t uuid, e uuid, c uuid, asker text) RETURNS text
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT CASE WHEN asker LIKE 'workflow:%' THEN translate(substr(asker,10),'-_','  ') ELSE (SELECT x.name FROM platform.connection_programs x WHERE (x.tenant_id,x.environment_id,x.company_id,x.connection_id::text)=(t,e,c,substr(asker,5))) END $$;
+  SELECT north_star_internal.standing_name_beside(CASE WHEN asker LIKE 'workflow:%' THEN translate(substr(asker,10),'-_','  ') ELSE (SELECT x.name FROM platform.connection_programs x WHERE (x.tenant_id,x.environment_id,x.company_id,x.connection_id::text)=(t,e,c,substr(asker,5))) END) $$;
 CREATE FUNCTION north_star_internal.standing_yes_words(design jsonb, a platform.standing_authorities, y platform.standing_yes_terms) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   WITH called AS MATERIALIZED (SELECT x->>'fieldId' AS id, coalesce(x->>'label',x->>'fieldId') AS label FROM north_star_internal.standing_rows(design,'fields') x)
@@ -513,6 +535,8 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 $$;
 
 -- One value of a record, as its table holds it.
+-- Held as an act that changes the record holds it, so two acts on one record come one after the other and never wait
+-- for each other.
 CREATE FUNCTION north_star_internal.standing_record_value(t uuid, e uuid, type text, record uuid, field text) RETURNS text
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE target jsonb; col text; said text; BEGIN
@@ -521,7 +545,7 @@ DECLARE target jsonb; col text; said text; BEGIN
     WHERE (p.tenant_id,p.environment_id)=(t,e) AND x->>'entityId'=type;
   SELECT k->>'physicalName' INTO col FROM jsonb_array_elements(target->'columns') k WHERE k->>'canonicalFieldId'=field;
   IF col IS NULL OR target->>'physicalTableName' IS NULL THEN RAISE EXCEPTION 'standingYes.noField'; END IF;
-  EXECUTE format('SELECT %I::text FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND %I=$3 FOR SHARE',
+  EXECUTE format('SELECT %I::text FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND %I=$3 FOR NO KEY UPDATE',
     col, target->>'physicalTableName', target#>>'{recordIdentity,column}') INTO said USING t,e,record;
   RETURN said; END $$;
 
@@ -533,7 +557,9 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   said AS MATERIALIZED (SELECT concat_ws(' ',CASE WHEN it.move IS NOT NULL THEN (m->'stateField')::text||coalesce(it.move->'argumentFields','[]')::text END,CASE WHEN it.target IS NOT NULL THEN (it.target||jsonb_build_object('stage',m->'stateField'))::text END) AS txt
       FROM it LEFT JOIN north_star_internal.standing_rows(design,'stateMachines') m ON m#>>'{entity,targetId}'=it.left_on
     UNION ALL SELECT (x->'fieldId')::text FROM unnest(ARRAY['derivedDecimals','derivedTotals','rollups']) s, LATERAL north_star_internal.standing_rows(design,s) x
-    UNION ALL SELECT x::text FROM north_star_internal.standing_rows(design,'resolvedValues') x)
+    -- Of a value that starts from elsewhere the value itself and the proof of it, and nothing that is only read for it.
+    UNION ALL SELECT jsonb_build_array(x->'fieldId',x->'basisFieldId',x->'referenceValueFieldId',x->'sourceRowFieldId',x->'tableFieldId',x->'actorFieldId',x#>'{selectionPolicy,frozenDateFieldId}',x#>'{selectionPolicy,sourceRevisionFieldId}')::text
+      FROM north_star_internal.standing_rows(design,'resolvedValues') x)
   SELECT coalesce(array_agg(own.id ORDER BY own.id),'{}') FROM it, LATERAL (
       SELECT x->>'fieldId' AS id, x ? 'numbering' AS numbered FROM north_star_internal.standing_rows(design,'fields') x WHERE x#>>'{entity,targetId}'=it.left_on
       UNION ALL SELECT x->>'relationId',false FROM north_star_internal.standing_rows(design,'relations') x WHERE it.target IS NOT NULL
@@ -634,6 +660,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   y.program_digest := program; y.act_contract := contract; y.act_line := line;
   -- The words are the design's and the program's own, whatever the pages send.
   y.words := north_star_internal.standing_yes_words(design,a,y);
+  IF octet_length(y.words::text)>8000 THEN RAISE EXCEPTION 'standingYes.tooManyWords'; END IF;
   IF north_star_internal.standing_yes_crosses(a,y) THEN RAISE EXCEPTION 'standingYes.crosses'; END IF;
   INSERT INTO platform.standing_yes_terms SELECT y.*;
   RETURN a.authority_id; END $$;
@@ -964,8 +991,11 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET j
         ELSE CASE WHEN EXISTS (SELECT FROM platform.standing_stops s WHERE (s.tenant_id,s.environment_id,s.company_id)=(a.tenant_id,a.environment_id,a.company_id) AND s.stopped_at IS NOT NULL) THEN 'stopped'
           WHEN NOT EXISTS (SELECT FROM platform.standing_yes_checked k WHERE (k.tenant_id,k.environment_id,k.authority_id,k.release_id)=(a.tenant_id,a.environment_id,a.authority_id,live.release_id))
             AND north_star_internal.standing_act_contract(live.design,a.act,north_star_internal.standing_yes_named(y)) IS DISTINCT FROM y.act_contract THEN 'act'
+          WHEN NOT EXISTS (SELECT FROM platform.standing_yes_checked k WHERE (k.tenant_id,k.environment_id,k.authority_id,k.release_id)=(a.tenant_id,a.environment_id,a.authority_id,live.release_id))
+            AND north_star_internal.standing_yes_never(live.design,a.act,a.record_type,y) IS NOT NULL THEN 'act'
           WHEN north_star_internal.standing_program_digest(a.tenant_id,a.environment_id,a.company_id,a.asker) IS DISTINCT FROM y.program_digest THEN 'program'
           WHEN north_star_internal.standing_app_paused(a.tenant_id,a.environment_id,a.asker) THEN 'paused'
+          WHEN north_star_internal.standing_yes_crosses(a,y) THEN 'crosses'
           WHEN d.today IS NULL THEN 'calendar' WHEN y.last_day<d.today THEN 'over' ELSE 'on' END END AS stands
     FROM platform.standing_authorities a JOIN platform.standing_yes_terms y USING (tenant_id,environment_id,authority_id)
     JOIN platform.staff_accounts h ON (h.tenant_id,h.environment_id,h.principal_id)=(a.tenant_id,a.environment_id,a.holder_principal_id) CROSS JOIN d CROSS JOIN live
@@ -976,8 +1006,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET j
      AND NOT (a.state IN ('prepared','ended','suspended') AND EXISTS (SELECT FROM platform.standing_authorities b WHERE (b.tenant_id,b.environment_id,b.company_id,b.asker,b.act,b.record_type)
        =(a.tenant_id,a.environment_id,a.company_id,a.asker,a.act,a.record_type) AND b.prepared_at>a.prepared_at)))
   SELECT t.authority_id,t.asker,t.act,t.record_type,t.words->>'program',(t.words->>'act')||', on '||(t.words->>'type'),t.counts,t.display_name,t.stands,t.granted_at,t.last_day,t.n,t.sum_words,t.ordinary,t.waiting,
-      t.stands IN ('suspended','program','act','calendar') OR (t.stands='on' AND t.n>greatest(50,5*t.ordinary)),t.prepared_at,
-      CASE t.stands WHEN 'act' THEN north_star_internal.standing_act_changed(live.design,t.act,north_star_internal.standing_yes_named(t.y),(t.y).act_contract) END
+      t.stands IN ('suspended','program','act','crosses','calendar') OR (t.stands='on' AND t.n>greatest(50,5*t.ordinary)),t.prepared_at,
+      CASE t.stands WHEN 'act' THEN coalesce(north_star_internal.standing_yes_never(live.design,t.act,t.record_type,t.y),north_star_internal.standing_act_changed(live.design,t.act,north_star_internal.standing_yes_named(t.y),(t.y).act_contract)) END
     FROM told t CROSS JOIN live ORDER BY t.prepared_at DESC,t.authority_id
 $$;
 
@@ -1016,7 +1046,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
    WHERE (p.tenant_id,p.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) AND jsonb_typeof(d.grants->'proposes')='array'
      AND north_star_internal.standing_is_owner(p.tenant_id,p.environment_id,north_star_internal.address_principal()) AND north_star_internal.schedule_member(c)
   UNION ALL
-  SELECT 'app:'||k.connection_id::text,x.name,ARRAY(SELECT o->>'operationId' FROM jsonb_array_elements(north_star_internal.workflow_release_projection(p.tenant_id,p.environment_id,p.release_id,'operation-catalog')->'operations') o
+  SELECT 'app:'||k.connection_id::text,north_star_internal.standing_name_beside(x.name),ARRAY(SELECT o->>'operationId' FROM jsonb_array_elements(north_star_internal.workflow_release_projection(p.tenant_id,p.environment_id,p.release_id,'operation-catalog')->'operations') o
         WHERE o->>'lifecycle'='active' AND north_star_internal.program_act_line(k,p.release_id,o->>'operationId') IS NOT NULL)
     FROM platform.active_release_pointers p JOIN platform.connections k USING (tenant_id,environment_id) JOIN platform.connection_programs x USING (connection_id)
    WHERE (p.tenant_id,p.environment_id,k.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c) AND k.status='active'
@@ -1026,10 +1056,11 @@ $$;
 -- called, what it sets off and, of a change, each field that a program may fill in.
 CREATE FUNCTION platform.standing_yes_offer(c uuid, asked jsonb) RETURNS TABLE (act text, never text, called text, on_type text, opens text, fields jsonb)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET jit = off AS $$
-  SELECT x->>'act',n.never,CASE WHEN n.never IS NULL THEN north_star_internal.standing_act_called(d.design,x->>'act') END,CASE WHEN n.never IS NULL THEN north_star_internal.standing_type_called(d.design,x->>'type') END,
+  SELECT x->>'act',n.never,north_star_internal.standing_act_called(d.design,x->>'act'),north_star_internal.standing_type_called(d.design,h.type),
       CASE WHEN n.never IS NULL THEN north_star_internal.standing_act_opens(d.design,x->>'act') END,
-      CASE WHEN n.never IS NULL AND (x->>'fills')::boolean THEN (SELECT jsonb_agg(jsonb_build_object('id',f.id,'label',f.called,'amount',f.amount,'worksWith',f.works_with) ORDER BY f.called,f.id) FROM north_star_internal.standing_fields_of(d.design,x->>'type') f WHERE f.closed IS NULL) END
-    FROM (SELECT north_star_internal.standing_design(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) AS design OFFSET 0) d, jsonb_array_elements(asked) x, LATERAL (SELECT north_star_internal.standing_act_never(d.design,x->>'act',x->>'type') AS never OFFSET 0) n
+      CASE WHEN n.never IS NULL AND (x->>'fills')::boolean THEN (SELECT jsonb_agg(jsonb_build_object('id',f.id,'label',f.called,'amount',f.amount,'worksWith',f.works_with) ORDER BY f.called,f.id) FROM north_star_internal.standing_fields_of(d.design,h.type) f WHERE f.closed IS NULL) END
+    FROM (SELECT north_star_internal.standing_design(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) AS design OFFSET 0) d, jsonb_array_elements(asked) x, LATERAL (SELECT (SELECT a.on_type FROM north_star_internal.standing_act_of(d.design,x->>'act') a) AS type OFFSET 0) h,
+      LATERAL (SELECT north_star_internal.standing_act_never(d.design,x->>'act',h.type) AS never OFFSET 0) n
    WHERE north_star_internal.code_open('aloneRecords') AND north_star_internal.schedule_member(c)
      AND north_star_internal.standing_is_owner(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),north_star_internal.address_principal())
 $$;

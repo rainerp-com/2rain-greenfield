@@ -93,7 +93,7 @@ export const withPart = (design: Row, section: string, row: Row): Row => ({
     : [row],
 });
 /** What closes an act though its own move and operation say nothing of it, or by one
- * word of theirs; each is in both judges. */
+ * word of theirs. */
 export const CLOSES: readonly (readonly [
   string,
   RegExp,
@@ -156,6 +156,19 @@ export const CLOSES: readonly (readonly [
     'a word on the operation that nobody has looked at',
     /books, sends or moves something/u,
     (design) => withKeys(design, 'action_agree', { act: { workLog: {} } }),
+  ],
+  [
+    'a word on what the operation does that nobody has looked at',
+    /books, sends or moves something/u,
+    (design) =>
+      withKeys(design, 'action_agree', {
+        act: {
+          effect: {
+            ...(partsOf(design, 'action_agree').operation.effect as Row),
+            besides: 'something new',
+          },
+        },
+      }),
   ],
   [
     'a rule books at it',

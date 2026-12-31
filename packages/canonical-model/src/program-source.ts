@@ -91,6 +91,8 @@ export const YES_STANDS = {
   unsigned: 'It waits for your passkey',
   program: 'Stopped: the program changed. Sign it again',
   act: 'Stopped: the act changed. Sign it again',
+  crosses:
+    'Everything under it waits: another standing yes counts by what this one fills in, or the other way round. End one of the two',
   paused: 'The app is paused. It goes on when the app is on again',
   suspended: 'Stopped: whoever signed it lost the right',
   calendar: 'Stopped: the company has no calendar',

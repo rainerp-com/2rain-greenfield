@@ -23,7 +23,11 @@ import {
   program,
   standingYesWorld,
 } from '../helpers/standing-yes-world.js';
+import { CLOSES, type Row } from '../helpers/standing-design.js';
 import { entity, field } from '../helpers/workflow-flow-world.js';
+
+/** Only what the first of `CLOSES` adds to a design is taken from this one. */
+const HOLDS: Row = { operations: [] };
 
 const BENCH = [
   ['nudge', 'read'],
@@ -205,6 +209,70 @@ test(
                     'another part of the application does something at this step',
                 },
               ]);
+            },
+          );
+          await t.test(
+            'the form tells of every act of a program: what can be signed for, and what stays a person’s and why',
+            async () => {
+              // As if the live design had a hold placed at one of them, and the program
+              // proposed an act of an engine as well.
+              const [, , held] = CLOSES[0]!;
+              const ENGINE = 'northstar.steps:act.becomeEquipment';
+              const { rows: was } = await pool.query<{ text: string }>(
+                "SELECT pg_get_functiondef('north_star_internal.standing_design(uuid,uuid)'::regprocedure) AS text",
+              );
+              const more = (held(HOLDS) as { operations: Row[] }).operations.at(
+                -1,
+              );
+              const grants = (change: string) =>
+                pool.query(`BEGIN; SET LOCAL session_replication_role=replica;
+                  UPDATE platform.workflow_definitions SET grants=${change}; COMMIT;`);
+              await pool.query(
+                `CREATE OR REPLACE FUNCTION north_star_internal.standing_design(t uuid, e uuid) RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+                   SELECT jsonb_set(d,'{operations}',(d->'operations')||'${J(more)}'::jsonb) FROM (SELECT platform.document_app(t,e,NULL) AS d) x $$`,
+              );
+              await grants(
+                `jsonb_set(grants,'{proposes}',(grants->'proposes')||'["${ENGINE}"]')`,
+              );
+              try {
+                const form = await w.form();
+                assert.equal(form.kind, 'ask', J(form));
+                const offered = J(
+                  (form as { choices?: { what?: unknown } }).choices?.what,
+                );
+                assert.match(offered, /nudges: Change a Zarf, on Zarf/u);
+                assert.doesNotMatch(offered, /Agree/u);
+                const stays = (
+                  form as unknown as {
+                    parts: { title?: string; rows?: string[][] }[];
+                  }
+                ).parts.find(({ title }) =>
+                  /stay a person’s/u.test(title ?? ''),
+                );
+                const told = (stays?.rows ?? []).map(([one]) => one!);
+                assert.ok(
+                  told.some((one) =>
+                    /^nudges: Agree, on Zarf: it places or frees stock that is held\.$/u.test(
+                      one,
+                    ),
+                  ),
+                  J(told),
+                );
+                assert.ok(
+                  told.some((one) =>
+                    /^nudges: .+: an act of the books, of stock or of sending is a person’s\.$/u.test(
+                      one,
+                    ),
+                  ),
+                  J(told),
+                );
+                assert.ok(!told.some((one) => /not there any more/u.test(one)));
+              } finally {
+                await pool.query(was[0]!.text);
+                await grants(
+                  `jsonb_set(grants,'{proposes}',(grants->'proposes')-'${ENGINE}')`,
+                );
+              }
             },
           );
           await t.test(

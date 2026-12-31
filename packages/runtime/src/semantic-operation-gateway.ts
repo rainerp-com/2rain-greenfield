@@ -3553,32 +3553,38 @@ export class SemanticOperationGateway {
             definition.effect.transition.targetId,
           )
         : null;
+    const nothing =
+      !ends &&
+      // DOOR-2: an app may make one of these by itself.
+      !catalog.some(
+        (op) =>
+          !isRegisteredCapabilityOperation(op) &&
+          op.alone?.entityId ===
+            (isRegisteredCapabilityOperation(definition)
+              ? undefined
+              : definition.effect.entity.targetId),
+      ) &&
+      !reads &&
+      !billsWork(view) &&
+      !takesUpCharged(view, catalog, definition) &&
+      ![definition, ...linkedMoveTargets.map((t) => t.definition)].some(
+        (d) =>
+          (d.effect as { conditions?: unknown }).conditions ||
+          sendsWhereLaterIsBooked(catalog, d.effect) ||
+          // SELL-HOME-1: which slip its stock still needs.
+          stockBesideMove(catalog, d.effect) !== null,
+      );
+    if (nothing) return [];
     if (
-      (!ends &&
-        // DOOR-2: an app may make one of these by itself.
-        !catalog.some(
-          (op) =>
-            !isRegisteredCapabilityOperation(op) &&
-            op.alone?.entityId ===
-              (isRegisteredCapabilityOperation(definition)
-                ? undefined
-                : definition.effect.entity.targetId),
-        ) &&
-        !reads &&
-        !billsWork(view) &&
-        !takesUpCharged(view, catalog, definition) &&
-        ![definition, ...linkedMoveTargets.map((t) => t.definition)].some(
-          (d) =>
-            (d.effect as { conditions?: unknown }).conditions ||
-            sendsWhereLaterIsBooked(catalog, d.effect) ||
-            // SELL-HOME-1: which slip its stock still needs.
-            stockBesideMove(catalog, d.effect) !== null,
-        )) ||
-      ((await this.previewTaskEligibility(view, [operationId], company)) !==
+      (await this.previewTaskEligibility(view, [operationId], company)) !==
         'eligible' &&
-        !(await this.#mayDecideMove(view, definition, company)))
+      !(await this.#mayDecideMove(view, definition, company))
     )
-      return [];
+      // Whoever may not read it is told nothing. With nobody at the review that is a
+      // reason to wait, and never silence.
+      return nobodyReads
+        ? ['It cannot be read whether something speaks against it.']
+        : [];
     return this.executor.previewMoveWarnings({
       view,
       context: trustedContextForRequestRuntimeView(view),

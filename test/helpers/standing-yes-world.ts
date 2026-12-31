@@ -23,6 +23,7 @@ import {
   standingYesRights,
   type StandingYesTerms,
 } from '../../packages/postgres-provider/src/standing-yes-terms.js';
+import { standingYesEngines } from '../../packages/postgres-provider/src/standing-yes-engines.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { withWorkflowTransaction } from '../../packages/postgres-provider/src/workflow-consumer.js';
@@ -288,14 +289,19 @@ export async function standingYesWorld(
   const zarf = async (
     fee: string | null,
     more: Readonly<Record<string, unknown>> = {},
+    links: Readonly<Record<string, string>> = {},
   ) =>
     (
-      await desk.world.create('custom_zarf', {
-        name: 'Late',
-        currency: 'CAD',
-        ...(fee !== null && { fee }),
-        ...more,
-      } as never)
+      await desk.world.create(
+        'custom_zarf',
+        {
+          name: 'Late',
+          currency: 'CAD',
+          ...(fee !== null && { fee }),
+          ...more,
+        } as never,
+        links,
+      )
     ).recordId;
   /** What waits for an answer about this record. */
   const open = async (recordId: string) =>
@@ -344,6 +350,18 @@ export async function standingYesWorld(
     host,
     faults,
     signable,
+    viewOf: (who: { readonly context: typeof owner.context }) =>
+      desk.gateway.loadView(who.context),
+    /** The form of “Let a program do something by itself”, as an owner opens it. */
+    form: async () =>
+      standingYesEngines({ pool: runtimePool, signable: host.signable })
+        .find(({ kind }) => kind === 'letProgramAct')!
+        .read(
+          await desk.gateway.loadView(owner.context),
+          { company: COMPANY, rowId: null } as never,
+          {},
+          { filled: false } as never,
+        ),
     asOwner,
     prepare,
     sign,
