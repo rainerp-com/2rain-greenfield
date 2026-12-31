@@ -89,10 +89,10 @@
     },
     {
       "name": "ps1-going-on-is-signed",
-      "claim": "In a store with the real sign-in a run that stood still goes on by a signed Retry alone, not by a press of the pages' login.",
+      "claim": "In a store with the real sign-in a run that failed goes on by a signed Retry alone, whoever writes the row.",
       "file": "db/migrations/0499_programs_word.sql",
-      "original": "    ('workflow_try_again', 'IF NOT north_star_internal.code_open(''programs'') THEN', 'IF NOT north_star_internal.code_open(''programs'') OR north_star_internal.programs_signed() THEN')",
-      "replacement": "    ('workflow_try_again', 'IF NOT north_star_internal.code_open(''programs'') THEN', 'IF NOT north_star_internal.code_open(''programs'')  THEN')",
+      "original": "(OLD.status IN ('SUSPENDED','QUARANTINED') AND NEW.status = 'RUNNABLE')",
+      "replacement": "(OLD.status = 'SUSPENDED' AND NEW.status = 'RUNNABLE')",
       "test": {
         "files": ["test/postgres/programs-signed.test.ts"]
       },
@@ -100,7 +100,7 @@
         {
           "file": "test/postgres/programs-signed.test.ts",
           "name": "a run that lost a right stands still, and goes on once an owner signs that it may",
-          "expected": "requires its current staff Retry decision"
+          "expected": "Missing expected rejection"
         }
       ]
     },

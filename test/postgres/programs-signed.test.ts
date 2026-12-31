@@ -256,6 +256,7 @@ test(
                 const ran = rooms.state.asked;
                 const preparation = await walk.sent(saved);
                 await signOnDecisions(preparation);
+                await walk.goesLive();
                 const [proof] = await rows<{
                   target: Record<string, unknown>;
                 }>(
@@ -271,7 +272,6 @@ test(
                   (target.ownApproval as { reason: string }).reason,
                   'sole-owner',
                 );
-                await walk.goesLive();
                 assert.ok(
                   keeper ?? rooms.state.asked > ran,
                   'it was tried in no room',
@@ -442,13 +442,27 @@ test(
                 const [run] = await runOf();
                 assert.equal(run?.reason, 'current-policy-refused');
                 await walk.robotMay(workflowId, [['outing', 'read']], 'again');
-                // Not by the pages' login, whoever it says it acts for.
+                // Not by hand, and not by the press that is for a store without passkeys.
                 await assert.rejects(
                   pool.query(
                     "UPDATE platform.workflow_runs SET status='RUNNABLE', reason=NULL WHERE run_id=$1",
                     [run.id],
                   ),
                   /requires its current staff Retry decision/u,
+                );
+                assert.equal(
+                  await withTrustedRequestTransaction(
+                    f.review!.runtime,
+                    await walk.ownerNow(),
+                    async (client) =>
+                      (
+                        await client.query<{ went: boolean }>(
+                          'SELECT platform.workflow_try_again($1) AS went',
+                          [run.id],
+                        )
+                      ).rows[0]!.went,
+                  ),
+                  false,
                 );
                 const read = await walk.signs(who.owner, {
                   kind: 'retry',
