@@ -388,6 +388,7 @@ test('each form offered to a signed-in person drafts the kind it stands for', ()
         make: [],
       },
     ],
+    menuOffers: [{ entries: [] }],
   } as never;
   const editors: Readonly<Record<string, string>> = {
     addMetricCard: 'metric',
@@ -423,6 +424,10 @@ test('each form offered to a signed-in person drafts the kind it stands for', ()
         enginePartOffers: [{ ...enginePartOffers[0], keeps: true }],
       } as never);
       assert.match(kept, /data-keep-buttons.*Keep these buttons/su);
+      // ARRANGE-MENU-1: the way to its form.
+    } else if (kind === 'declareMenu') {
+      assert.deepEqual(kinds, []);
+      assert.match(html, /name="changeKind" value="declareMenu"/u);
     } else assert.deepEqual(kinds, [kind]);
   }
 });
