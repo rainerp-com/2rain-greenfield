@@ -439,6 +439,30 @@ test('more rows to tick than a form carries: the first, the ticked, and a box', 
     },
   ));
 
+test('more rows to tick than a form carries is said also where none can be written', async () => {
+  const told = { ...CRATES, written: undefined };
+  const said = async (count: number) => {
+    let html = '';
+    await withMadeUp(
+      {
+        asks: [told],
+        offers: { choices: { crates: crates(count) } },
+      } as never,
+      async (made) => void ({ html } = await send(made, {})),
+    );
+    return html;
+  };
+  const html = await said(620);
+  assert.equal([...html.matchAll(/name="ask:crates@\d+"/gu)].length, 500);
+  assert.match(
+    html,
+    /The first 500 of 620 stand here\. The others cannot be ticked on this form\./u,
+    'the first 500 stood there as if they were all',
+  );
+  assert.doesNotMatch(html, /ask:crates@\+/u);
+  assert.doesNotMatch(await said(500), /stand here/u);
+});
+
 test('only what this person may read, in the company of the form', async () => {
   const both = { [NORTH]: NORTHERN, [SOUTH]: SOUTHERN };
   const asks = [

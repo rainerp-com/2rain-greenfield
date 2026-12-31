@@ -35,6 +35,17 @@ export const SURFACE_CLIENT_SCRIPT =
   });
 })();
 (() => {
+  // SMALL-FIXES-1: menus lie over the page, so one that opens closes the others.
+  // One inside another, or around it, stays open.
+  const menus = 'details:has(> .action-overflow__menu), details.shell-account';
+  document.addEventListener('toggle', (event) => {
+    const menu = event.target;
+    if (!(menu instanceof HTMLDetailsElement) || !menu.open || !menu.matches(menus)) return;
+    for (const other of document.querySelectorAll(menus))
+      if (other.open && !other.contains(menu) && !menu.contains(other)) other.open = false;
+  }, true);
+})();
+(() => {
   // UI-POLISH-1: on a wide screen the sidebar's groups are disclosures. They
   // start closed, except the group holding the current page and the first
   // (top work) group, and remember in this browser, per person, what was
