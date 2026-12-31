@@ -1,6 +1,6 @@
 # STANDING-YES-1: who answers for a posting that nobody pressed
 
-For slices 3 and 4 (stock, bookings, the books, paying). Nothing of this is built. Read from the functions as they stand after migration 0468; the file named is the last one that writes each.
+For slices 3 and 4 (stock, bookings, the books, paying). Nothing of this is built; what it calls slice 2 is migration `standing_yes`, which follows on this branch. Read from the functions as they stand after migration 0468; the file named is the last one that writes each.
 
 ## 1. The one change, in plain words
 Every entry in the books today needs a person who confirmed it. The database looks at the commit, in five places, whether that person is the one the approval names, and undoes everything if not. A program has no such person, so today it can post nothing at all. **One answer more is let in:** nobody confirmed it, an owner signed for it beforehand, and this very transaction took one use of what was signed. The books then keep three things: the program did it, this owner answers for it, by this standing yes. They never say that a person confirmed it. What is posted, how it is worked out, balanced, locked, numbered and dated is not touched.
