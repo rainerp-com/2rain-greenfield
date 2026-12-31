@@ -217,10 +217,12 @@ export async function shoreWorld(
     keepFrom: ({ recordId }: Placed) => {
       const gateway = app.runtime.queryGateway as unknown as {
         invoke?: (...asked: unknown[]) => Promise<{
-          records?: readonly {
-            recordId: string;
-            relationLabels?: Record<string, { recordId?: string }>;
-          }[];
+          records?:
+            | readonly {
+                recordId: string;
+                relationLabels?: Record<string, { recordId?: string }>;
+              }[]
+            | undefined;
         }>;
       };
       const own = gateway.invoke!;
