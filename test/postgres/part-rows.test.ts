@@ -1,4 +1,4 @@
-// postgres-suite: postgres-902 (estimate 90 s)
+// postgres-suite: postgres-880 (estimate 90 s)
 /**
  * PARTS-2, slice 1: who may write that a company has a part, what the one question
  * answers, a thing that two companies follow in two ways, and two people in the same
@@ -390,6 +390,23 @@ test('the rows of a part', { timeout: 600_000 }, (t) =>
             }),
             'part.momentAhead',
           );
+          // Both follow it, each in its own way and each by its own rows.
+          assert.equal(
+            await row({ company: HARBOUR, part: BATCHES, becomes: 'begun' }),
+            'done',
+          );
+          assert.equal(await follow(HARBOUR, kite, BATCHES, 'begun'), 'done');
+          assert.equal(
+            await row({ company: HARBOUR, part: BATCHES, becomes: 'ending' }),
+            'done',
+          );
+          assert.deepEqual(
+            [
+              (await answered(TIDEWATER, kite, today)).answer,
+              (await answered(HARBOUR, kite, today)).answer,
+            ],
+            ['number', 'batch'],
+          );
           // The SQL word of the stock engine, for several, each once.
           const { rows } = await w.as(
             { role: 'north_star_module_runtime' },
@@ -524,6 +541,73 @@ test('the rows of a part', { timeout: 600_000 }, (t) =>
             assert.equal(answeredNow, false, 'the press did not wait');
           });
           assert.equal(await late, 'ending');
+          assert.equal(await row({ ...ending, becomes: 'begun' }), 'done');
+        },
+      );
+
+      await t.test(
+        'an ending takes back what somebody asked a yes for, where it would begin something',
+        async () => {
+          const asker = randomUUID();
+          const asked = async (
+            operation: string,
+            company: string,
+            state = 'PENDING',
+          ) => {
+            const record = randomUUID();
+            await w.as(
+              {
+                first: async (client) => {
+                  // Past the keys to a person and a design that this test has not.
+                  await client.query(
+                    "SET LOCAL session_replication_role='replica'",
+                  );
+                  await client.query(
+                    `INSERT INTO platform.record_move_approvals(tenant_id,environment_id,approval_id,approval_kind,record_type,record_id,legal_entity_id,operation_id,transition_id,
+                         arguments_digest,release_id,pointer_fence,decider_permission_id,decider_resource_id,requester_may_decide,image_digest,requested_by,status,decided_by,decided_at)
+                     VALUES($1,$2,gen_random_uuid(),'move','made.up:loan',$3,$4,$5,'made.up:move',repeat('a',64),gen_random_uuid(),1,'made.up:may','made.up:scope',true,repeat('a',64),
+                         $6,$7,CASE WHEN $7='APPROVED' THEN gen_random_uuid() END,CASE WHEN $7='APPROVED' THEN now() END)`,
+                    [
+                      w.scope.tenantId,
+                      w.scope.environmentId,
+                      record,
+                      company,
+                      operation,
+                      asker,
+                      state,
+                    ],
+                  );
+                },
+              },
+              () => Promise.resolve(),
+            );
+            return { record, company };
+          };
+          const [lend, takeBack] = lending().acts as [string, string];
+          const all = [
+            await asked(lend, TIDEWATER),
+            await asked(lend, TIDEWATER, 'APPROVED'),
+            await asked(takeBack, TIDEWATER),
+            await asked(lend, HARBOUR),
+          ];
+          // Whatever a test before this one left.
+          await row({ ...ending, becomes: 'begun' });
+          assert.equal(await row(ending), 'done');
+          const told = [];
+          for (const { record, company } of all)
+            told.push(
+              await w.as(
+                { principal: asker, role: 'north_star_module_runtime' },
+                async (client) =>
+                  (
+                    await client.query<{ had_a_yes: boolean }>(
+                      "SELECT had_a_yes FROM north_star_internal.move_approvals_taken_back('made.up:loan',$1,$2)",
+                      [record, company],
+                    )
+                  ).rows.map(({ had_a_yes }) => had_a_yes),
+              ),
+            );
+          assert.deepEqual(told, [[false], [true], [], []]);
           assert.equal(await row({ ...ending, becomes: 'begun' }), 'done');
         },
       );

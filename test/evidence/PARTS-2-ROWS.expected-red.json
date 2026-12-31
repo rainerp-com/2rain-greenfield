@@ -16,6 +16,36 @@
           "file": "test/postgres/part-rows.test.ts",
           "name": "each state to each, and what is unknown",
           "expected": "the other company"
+        },
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "another customer of the same database is another world",
+          "expected": "'ending' !== 'there'"
+        },
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "one shared thing: followed in one company from today on, and not in the other",
+          "expected": "part.companyHasNot"
+        },
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "the making of a thing: in that very write, and where the part is",
+          "expected": "part.companyHasNot"
+        },
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "two in one moment: the ending waits for a press, and a press for the ending",
+          "expected": "nothing was written"
+        },
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "a thing begins beside a posting of it: one waits, nobody in a circle, and nobody else at all",
+          "expected": "part.companyHasNot"
+        },
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "an older picture does not save",
+          "expected": "part.companyHasNot"
         }
       ]
     },
@@ -32,7 +62,7 @@
         {
           "file": "test/postgres/part-rows.test.ts",
           "name": "one shared thing: followed in one company from today on, and not in the other",
-          "expected": "x"
+          "expected": "'batch'"
         }
       ]
     },
@@ -40,12 +70,23 @@
       "name": "p2r-another-customer",
       "claim": "A row of another customer answers nobody here (companies apart). The mutant asks only for the company and the part.",
       "file": "db/migrations/0498_part_rows.sql",
-      "original": "SELECT x.width FROM platform.part_things x WHERE (x.tenant_id,x.environment_id,x.part)=\n        (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),p.id)",
-      "replacement": "SELECT x.width FROM platform.part_things x WHERE x.part=p.id",
+      "original": "WHERE (r.tenant_id,r.environment_id,r.company_id,r.part)=\n        (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c.id,p.id)",
+      "replacement": "WHERE (r.company_id,r.part)=(c.id,p.id)",
       "test": {
         "files": ["test/postgres/part-rows.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "another customer of the same database is another world",
+          "expected": "'ending' !== 'there'"
+        },
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "two in one moment: the ending waits for a press, and a press for the ending",
+          "expected": "nothing was written"
+        }
+      ]
     },
     {
       "name": "p2r-row-by-a-colleague",
@@ -61,6 +102,21 @@
           "file": "test/postgres/part-rows.test.ts",
           "name": "nobody but the owner in person writes a row",
           "expected": "part.denied"
+        },
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "each state to each, and what is unknown",
+          "expected": "the other company"
+        },
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "another customer of the same database is another world",
+          "expected": "'ending' !== 'there'"
+        },
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "two in one moment: the ending waits for a press, and a press for the ending",
+          "expected": "nothing was written"
         }
       ]
     },
@@ -111,7 +167,7 @@
         {
           "file": "test/postgres/part-rows.test.ts",
           "name": "an older picture does not save",
-          "expected": "x"
+          "expected": "did not match the regular expression .{2}40001"
         }
       ]
     },
@@ -133,7 +189,7 @@
         {
           "file": "test/postgres/part-rows.test.ts",
           "name": "an older picture does not save",
-          "expected": "x"
+          "expected": "did not match the regular expression .{2}40001"
         }
       ]
     },
@@ -150,7 +206,7 @@
         {
           "file": "test/postgres/part-rows.test.ts",
           "name": "an older picture does not save",
-          "expected": "x"
+          "expected": "did not match the regular expression .{2}40001"
         }
       ]
     },
@@ -163,7 +219,38 @@
       "test": {
         "files": ["test/postgres/part-go-live.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/part-go-live.test.ts",
+          "name": "only for Tidewater: Harbour had it until now, so there it is ending",
+          "expected": "Harbour made.up:part.lending ending goLive"
+        },
+        {
+          "file": "test/postgres/part-go-live.test.ts",
+          "name": "asked after the switch, it writes for nobody",
+          "expected": "1 !== 2"
+        },
+        {
+          "file": "test/postgres/part-go-live.test.ts",
+          "name": "an upgrade writes what a part consists of, and no company",
+          "expected": "1 !== 2"
+        },
+        {
+          "file": "test/postgres/part-go-live.test.ts",
+          "name": "a step back over the entry itself writes nothing",
+          "expected": "'ending'"
+        },
+        {
+          "file": "test/postgres/part-go-live.test.ts",
+          "name": "forward without the entry it is of the whole customer again",
+          "expected": "1 !== 2"
+        },
+        {
+          "file": "test/postgres/part-go-live.test.ts",
+          "name": "and by company once more: chosen waits for its first act, a last word counts",
+          "expected": "'ending'"
+        }
+      ]
     },
     {
       "name": "p2r-altered-change",
@@ -174,7 +261,13 @@
       "test": {
         "files": ["test/postgres/part-go-live.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/part-go-live.test.ts",
+          "name": "what is refused goes live nowhere, and the switch goes back with it",
+          "expected": "Missing expected rejection"
+        }
+      ]
     },
     {
       "name": "p2r-after-the-switch",
@@ -185,7 +278,13 @@
       "test": {
         "files": ["test/postgres/part-go-live.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/part-go-live.test.ts",
+          "name": "asked after the switch, it writes for nobody",
+          "expected": "Missing expected rejection"
+        }
+      ]
     },
     {
       "name": "p2r-carried-switch-is-on",
@@ -217,7 +316,7 @@
         {
           "file": "test/postgres/part-rows.test.ts",
           "name": "a gap in the answer is never \"there\"",
-          "expected": "Missing expected"
+          "expected": "Missing expected exception"
         }
       ]
     }

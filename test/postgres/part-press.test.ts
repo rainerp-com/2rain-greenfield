@@ -1,4 +1,4 @@
-// postgres-suite: postgres-905 (estimate 85 s)
+// postgres-suite: postgres-902 (estimate 85 s)
 /**
  * PARTS-2 PRESS on a database: a made-up type that one own company lends and
  * another does not, and every way in after the lending was ended.

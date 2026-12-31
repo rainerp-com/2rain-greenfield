@@ -1,4 +1,4 @@
-// postgres-suite: postgres-904 (estimate 60 s)
+// postgres-suite: postgres-901 (estimate 60 s)
 /**
  * PARTS-2 PRESS by a file: each row of it makes its record as a press of its own, so
  * a file for a company without the part makes nothing, and one that was checked

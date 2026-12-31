@@ -1,4 +1,4 @@
-// postgres-suite: postgres-905 (estimate 180 s)
+// postgres-suite: postgres-902 (estimate 180 s)
 /**
  * PARTS-2 PRESS with goods: an act whose function in the database takes a lock of
  * its own and shares nothing (`stock_hold_set`). After the ending nothing new is

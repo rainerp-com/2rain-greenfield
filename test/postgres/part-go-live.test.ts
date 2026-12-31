@@ -1,4 +1,4 @@
-// postgres-suite: postgres-901 (estimate 90 s)
+// postgres-suite: postgres-872 (estimate 90 s)
 /**
  * PARTS-2, slice 1, door 1: a go-live says what a part consists of and which own
  * companies have it, out of the release and the approved change alone. On a part and
