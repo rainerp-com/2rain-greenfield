@@ -15,9 +15,13 @@ import {
   BOOKS_BEGUN,
   BOOKS_SETTING,
 } from '../../packages/canonical-model/src/config-blocks-papers.js';
+import {
+  STOCK_OUTSIDE,
+  STOCK_SETTING,
+} from '../../packages/canonical-model/src/config-blocks-goods.js';
 import { CALENDAR } from '../../packages/canonical-model/src/config-contract.js';
 import { hireRelease, type Row } from '../helpers/company-rule-fixture.js';
-import { operation } from '../helpers/config-made-up.js';
+import { field, operation } from '../helpers/config-made-up.js';
 import {
   booksOf,
   eachLineSays,
@@ -28,6 +32,7 @@ import {
   oilPapers,
   papersDesign,
   papersOf,
+  wickGoods,
   wickJobs,
   wickPapers,
 } from '../helpers/config-papers.js';
@@ -160,7 +165,10 @@ const at = (
       companies: [
         {
           name: 'north',
-          settings: { [BOOKS_SETTING]: begun },
+          settings: {
+            [BOOKS_SETTING]: begun,
+            [STOCK_SETTING]: STOCK_OUTSIDE,
+          },
           setUp: [
             CALENDAR.id,
             ...kinds.map((one) =>
@@ -762,7 +770,151 @@ const creditedJobs = async ({ papers, books, ways, met, press }: Desk) => {
     'openItem.creditVoidBilledAgain',
   );
 };
+/** Goods that come in on a record with lines; `priced`: with cost and number. */
+const received =
+  (priced: boolean) =>
+  async ({ papers, books, driver, goes, press }: Desk) => {
+    const RECEIVE = 'receive_stock';
+    // The check gives no way here: it does not follow the check of a line, that
+    // compares its unit with that of the ware it names.
+    assert.ok(goes('wick_arrivals', RECEIVE, 'notBegun'));
+    const { said, recordId: order } = await papers.create(
+      operation('wick_orders_create'),
+      { [field('wick_orders_name')]: 'An order' },
+    );
+    assert.equal(said, 'succeeded');
+    const ware = (sku: string, tracking?: string) =>
+      papers.common('item', {
+        ...{ sku, name: 'A ware', base_unit: 'ea' },
+        ...(tracking && { tracking: `northstar.app:option.${tracking}` }),
+      });
+    const place = await papers.common('location', {
+      ...{
+        code: 'W1',
+        name: 'A place',
+        type: 'northstar.app:option.warehouse',
+      },
+    });
+    const day = (back: number) =>
+      new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
+    const receive = async (
+      what: string,
+      rows: readonly (readonly [string, Record<string, string>?])[],
+      code: string | null,
+      on = day(1),
+      before?: () => Promise<void>,
+    ) => {
+      const id = await papers.arrival(
+        ...([order, place, on] as const),
+        rows.map(([one, more]) => [
+          one,
+          { ...(priced && { unit_cost: '3' }), ...more },
+        ]),
+        priced ? { currency: 'CAD' } : {},
+      );
+      assert.equal(
+        await papers.act('wick_arrivals', 'action_mark_ready', id),
+        'succeeded',
+      );
+      await before?.();
+      await press(what, 'wick_arrivals', RECEIVE, id, code);
+    };
+    const plain = await ware('P1');
+    await receive('all there', [[plain], [plain]], null);
+    await receive('no line', [], 'INVENTORY_DOCUMENT_REVIEW_CHANGED');
+    await receive(
+      'a day to come',
+      [[plain]],
+      'INVENTORY_FORWARD_DATE_REFUSED',
+      '2031-01-01',
+    );
+    await receive(
+      'long ago',
+      [[await ware('P0')]],
+      'INVENTORY_BACKDATE_LIMIT_EXCEEDED',
+      '2020-01-01',
+    );
+    if (priced)
+      await receive(
+        'before it moved, and with a cost',
+        [[plain]],
+        'INVENTORY_DOCUMENT_COST_ORDER',
+        day(2),
+      );
+    const other = await ware('P2');
+    await receive(
+      'counted in another unit since',
+      [[other]],
+      'INVENTORY_ITEM_UNIT_MISMATCH',
+      day(1),
+      async () => {
+        const { revision } = await driver.at.world.read('item', other);
+        assert.equal(
+          await driver.invoke(
+            driver.owner(),
+            'northstar.app:operation.item_update',
+            {
+              ...{ recordId: other, expectedRevision: revision },
+              patch: { 'northstar.app:field.item_base_unit': 'kg' },
+            },
+            false,
+          ),
+          'succeeded',
+        );
+      },
+    );
+    await books.trackNumbers();
+    const lot = await ware('L1', 'item_tracking_batch');
+    const refused = 'INVENTORY_STOCK_ACCOUNTING_REFUSED|';
+    await receive(
+      'no lot number',
+      [[lot]],
+      `${refused}goes into stock with a lot number`,
+    );
+    if (priced) {
+      await receive('a lot number', [[lot, { lot: 'X1' }]], null);
+      await receive(
+        'a number for a ware without',
+        [[plain, { lot: 'X1' }]],
+        'INVENTORY_TRACKING_NUMBER_NOT_TRACKED',
+      );
+      const one = await ware('S1', 'item_tracking_unit');
+      const serial = { lot: 'S1', arrived: '1' };
+      await receive(
+        'two of a serial number',
+        [[one, { lot: 'S1' }]],
+        `${refused}stands for one piece`,
+      );
+      await receive('a serial number', [[one, serial]], null);
+      await receive(
+        'the same serial number',
+        [[one, serial]],
+        `${refused}is in stock already`,
+      );
+    }
+    await books.closeStock(`${day(1)}T23:59:00Z`);
+    await receive('a closed month', [[plain]], 'INVENTORY_PERIOD_CLOSED');
+    await receive(
+      'no calendar',
+      [[plain]],
+      'Company calendar unavailable',
+      day(0),
+      async () => {
+        await books.noCalendar();
+      },
+    );
+  };
 void describe('papers', { concurrency: 3 }, () => {
+  at(
+    'Goods that come in',
+    () => papersDesign(wickGoods(false)),
+    received(false),
+  );
+  at(
+    'Goods that come in, with cost and number',
+    () => papersDesign(wickGoods(true)),
+    received(true),
+  );
   at('Bills of the lines of a record', () => papersDesign(wickJobs()), billed);
   at(
     'Credits, what the office buys',

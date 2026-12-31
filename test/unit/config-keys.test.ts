@@ -391,6 +391,20 @@ function everyKey(): Row {
       capability: { targetId: 'northstar.openitem:capability.open_item_apply' },
     },
   });
+  const tripName = field('trip_name');
+  put('operations', {
+    ...{ operationId: operation('trip_unload'), label: 'Unload' },
+    effect: { kind: 'registeredCapabilityEffect', capability: {} },
+    documentPosting: {
+      ...{ effect: 'receive', options: {}, header: { entity: entity('boat') } },
+      ...{ lines: { relation: boat }, state: { from: at[0], to: at[0] } },
+      roles: {
+        ...{ effectiveAt: first, quantity: tripName, unit: tripName },
+        ...{ item: boat, location: boat, costObject: boat },
+        ...{ trackingNumber: tripName, unitCost: tripName, currency: first },
+      },
+    },
+  });
   put('openItemApplications', {
     ...{ entityId: entity('report'), amountFieldId: field('report_name') },
     sourceRelationId: relation('report_sighting'),

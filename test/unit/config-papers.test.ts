@@ -17,6 +17,10 @@ import {
   BOOKS_BEGUN,
   BOOKS_SETTING,
 } from '../../packages/canonical-model/src/config-blocks-papers.js';
+import {
+  STOCK_OUTSIDE,
+  STOCK_SETTING,
+} from '../../packages/canonical-model/src/config-blocks-goods.js';
 import { CALENDAR } from '../../packages/canonical-model/src/config-contract.js';
 import type { Row } from '../helpers/company-rule-fixture.js';
 import { entity, field, operation } from '../helpers/config-made-up.js';
@@ -25,6 +29,7 @@ import {
   oilCredits,
   oilPapers,
   papersDesign,
+  wickGoods,
   wickJobs,
 } from '../helpers/config-papers.js';
 
@@ -328,4 +333,58 @@ test('a credit of a paper whose lines say their kind stays “not known”', () 
     checkConfig(design, ALL).types.get(entity('oil_credits')),
     'notKnown',
   );
+});
+
+const goods = papersDesign(wickGoods(true));
+const RECEIVE = operation('wick_arrivals_action_receive_stock');
+const stock = (inBooks?: string): CheckInput => ({
+  companies: [
+    {
+      name: 'north',
+      settings: inBooks === undefined ? {} : { [STOCK_SETTING]: inBooks },
+      setUp: [CALENDAR.id],
+    },
+  ],
+});
+test('goods that come in: only the check of a line is not followed; stock in the books, or nobody said, is “not known”', () => {
+  const [only, ...more] = told(goods, stock(STOCK_OUTSIDE), RECEIVE);
+  // What is left is of the line's own check, which an ordinary block states.
+  assert.deepEqual([only?.answer, more.length], ['notKnown', 0]);
+  assert.match(only!.story, /compares two stored values/u);
+  for (const said of [undefined, 'yes']) {
+    const findings = told(goods, stock(said), RECEIVE);
+    assert.ok(findings.length > 0);
+    assert.ok(findings.every(({ answer }) => answer === 'notKnown'));
+    assert.match(
+      findings.map(({ story }) => story).join('\n'),
+      said === undefined ? /stock of the company in its books/u : /inside/u,
+    );
+  }
+});
+
+test('goods that come in, planted faults: no box for a value, nobody may, no calendar', () => {
+  const cost = field('wick_arrivals_lines_unit_cost');
+  const design = changed((one) => {
+    const line = (one.fields as Row[]).find(({ fieldId }) => fieldId === cost)!;
+    line.presence = 'optional';
+  }, goods);
+  const [where] = told(
+    boxless(design, 'wick_arrivals_lines', cost),
+    stock(STOCK_OUTSIDE),
+    RECEIVE,
+  ).filter(({ answer }) => answer === 'doesNotHold');
+  assert.deepEqual([where?.question, where?.of], ['where', cost]);
+  const [who] = told(
+    goods,
+    { ...stock(STOCK_OUTSIDE), people: [{ name: 'A clerk', roles: [] }] },
+    RECEIVE,
+  );
+  assert.deepEqual([who?.answer, who?.question], ['doesNotHold', 'who']);
+  const [company] = stock(STOCK_OUTSIDE).companies!;
+  const [day] = told(
+    goods,
+    { companies: [{ ...company!, setUp: [] }] },
+    RECEIVE,
+  ).filter(({ answer }) => answer === 'doesNotHold');
+  assert.deepEqual([day?.question, day?.of], ['where', CALENDAR.id]);
 });

@@ -360,6 +360,23 @@ export function booksOf({ pool, world }: ConfigWorld) {
           WHERE (tenant_id,environment_id)=(:scope) AND company_id=$1`,
         [COMPANY, currency],
       ]),
+    /** From now on wares can be followed by lot and serial number. */
+    trackNumbers: () =>
+      trusted([
+        `INSERT INTO platform.stock_tracking_switches(tenant_id,environment_id,company_id,principal_id,confirmation)
+         VALUES (:scope,$1,gen_random_uuid(),'yes')`,
+        [COMPANY],
+      ]),
+    /** The stock of the company is closed through this moment. */
+    closeStock: (moment: string) =>
+      trusted(
+        ['SET LOCAL session_replication_role = replica', []],
+        [
+          `UPDATE north_star_module.${physicalNameFor('table', id('entity.inventory_period_lock'))}
+              SET ${physicalNameFor('column', id('field.inventory_period_lock_closed_through'))} = $1`,
+          [moment],
+        ],
+      ),
     /** The company loses its business calendar, as if it never had one. */
     noCalendar: () =>
       trusted(
@@ -599,6 +616,64 @@ export function papersOf(at: ConfigWorld, driver: ConfigDriver) {
       );
       return rows.map(({ id }) => id);
     },
+    /** A ware or a place of those that every design has. */
+    async common(type: 'item' | 'location', values: Values): Promise<string> {
+      const recordId = randomUUID();
+      const said = await driver.invoke(
+        driver.owner(),
+        id(`operation.${type}_create`),
+        {
+          ...{ recordId, relations: {} },
+          values: Object.fromEntries(
+            Object.entries(values).map(([key, one]) => [
+              id(`field.${type}_${key}`),
+              one,
+            ]),
+          ),
+        },
+        false,
+      );
+      assert.equal(said, 'succeeded');
+      return recordId;
+    },
+    /** Goods that came in on this day, ready to be received. */
+    async arrival(
+      order: string,
+      place: string,
+      day: string,
+      rows: readonly (readonly [ware: string, values?: Values])[],
+      values: Values = {},
+    ): Promise<string> {
+      const { recordId, said } = await create(
+        operation('wick_arrivals_create'),
+        named('wick_arrivals', {
+          name: 'An arrival',
+          received_at: {
+            schemaVersion: 'northstar.date-time-value/v1',
+            civil: `${day}T09:00`,
+          },
+          ...values,
+        }),
+        { [relation('wick_arrivals_order')]: order },
+      );
+      assert.equal(said, 'succeeded');
+      for (const [n, [ware, says]] of rows.entries()) {
+        const line = await create(
+          operation('wick_arrivals_lines_create'),
+          named('wick_arrivals_lines', {
+            ...{ line_number: String(n + 1), arrived: '2', unit: 'ea' },
+            ...says,
+          }),
+          {
+            [relation('wick_arrivals_lines_parent')]: recordId,
+            [relation('wick_arrivals_lines_ware')]: ware,
+            [relation('wick_arrivals_lines_shelf')]: place,
+          },
+        );
+        assert.equal(line.said, 'succeeded');
+      }
+      return recordId;
+    },
     /** Any act on a record as it stands, with values where it takes them. */
     async act(type: string, does: string, recordId: string, values?: Values) {
       const { revision } = await at.world.read(`custom_${type}`, recordId);
@@ -616,3 +691,69 @@ export function papersOf(at: ConfigWorld, driver: ConfigDriver) {
       driver.stage(entity(type), recordId),
   };
 }
+
+/** SAY-1: goods of a made-up trade that come in, on a record of their own with
+ * its lines; `priced`: each line has its cost, and its lot or serial number. */
+export const wickGoods = (priced: boolean): readonly unknown[] => [
+  type('Wick orders'),
+  type(
+    'Wick arrivals',
+    priced ? [{ label: 'Currency', type: 'currency', required: true }] : [],
+  ),
+  link('wick_arrivals', 'Order', 'wick_orders', true),
+  {
+    kind: 'addDateTimeField',
+    schemaVersion: 'northstar.date-time-field/v1',
+    target: { kind: 'tenantRecordType', recordTypeId: entity('wick_arrivals') },
+    fieldId: field('wick_arrivals_received_at'),
+    label: 'Received at',
+    required: true,
+    zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
+  },
+  lines('wick_arrivals', 'Lines', [
+    {
+      ...{ label: 'Arrived', type: 'exactDecimal', required: true },
+      ...{ precision: 29, scale: 9 },
+    },
+    { label: 'Unit', type: 'text', required: true },
+    ...(priced
+      ? [
+          { label: 'Lot', type: 'text' },
+          {
+            ...{ label: 'Unit cost', type: 'exactDecimal', required: true },
+            ...{ precision: 24, scale: 4 },
+          },
+        ]
+      : []),
+  ]),
+  ...['item', 'location'].map((one) => ({
+    kind: 'addLink',
+    entity: entity('wick_arrivals_lines'),
+    label: one === 'item' ? 'Ware' : 'Shelf',
+    target: id(`entity.${one}`),
+    required: true,
+  })),
+  {
+    kind: 'declareLifecycle',
+    entity: entity('wick_arrivals'),
+    initial: 'Draft',
+    states: ['Draft', 'Ready', 'Received'].map((label) => ({ label })),
+    transitions: [{ label: 'Mark ready', from: 'Draft', to: 'Ready' }],
+    receiveStock: {
+      lines: relation('wick_arrivals_lines_parent'),
+      effectiveAt: field('wick_arrivals_received_at'),
+      quantity: field('wick_arrivals_lines_arrived'),
+      unit: field('wick_arrivals_lines_unit'),
+      item: relation('wick_arrivals_lines_ware'),
+      location: relation('wick_arrivals_lines_shelf'),
+      costObject: relation('wick_arrivals_order'),
+      ...(priced
+        ? {
+            trackingNumber: field('wick_arrivals_lines_lot'),
+            unitCost: field('wick_arrivals_lines_unit_cost'),
+            currency: field('wick_arrivals_currency'),
+          }
+        : {}),
+    },
+  },
+];

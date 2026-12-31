@@ -322,6 +322,7 @@ export type StatedAct =
   | { readonly inside: Inside }
   /** The whole act but for whose it is; `sees`: types it lets choose from. */
   | {
+      readonly block: string;
       readonly act: Pick<Act, 'entityId' | 'label'> & Partial<Act>;
       readonly sees: readonly string[];
     };
@@ -348,6 +349,7 @@ export function statedPaperAct(
     // X, #unapply: whatever it was used on is open again for that amount.
     if (takesOff)
       return {
+        block: 'used money',
         act: {
           ...{ entityId, label: `Take ${money} off ${paper} again` },
           unasked: true,
@@ -432,6 +434,7 @@ export function statedPaperAct(
         'Use it on one that was issued on the same side of the first day of the books.',
       );
     return {
+      block: 'used money',
       act: {
         ...{ entityId, label: `Use ${money} on ${paper}`, makes: true },
         shows: [source, goal, amount].map((value) => ({ value, must: true })),

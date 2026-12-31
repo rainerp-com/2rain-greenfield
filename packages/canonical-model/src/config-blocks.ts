@@ -10,6 +10,7 @@
  */
 import './config-blocks-shown.js';
 import { billGap, statedBill } from './config-blocks-bills.js';
+import { statedGoodsAct } from './config-blocks-goods.js';
 import { statedPaperAct } from './config-blocks-papers.js';
 import {
   CALENDAR,
@@ -857,7 +858,7 @@ function movers(design: unknown): ReadonlyMap<string, readonly Json[]> {
 
 /** What an engine states of its own act; nothing: it does not yet. */
 const statedOf = (design: unknown, op: Json) =>
-  statedPaperAct(design, String(op.operationId));
+  statedPaperAct(design, String(op.operationId)) ?? statedGoodsAct(design, op);
 /** The act that makes this move. One operation of an engine may make several, so
  * each has a name of its own; one that is stated makes the one move it names. */
 const actOfMove = (design: unknown, op: Json, transitionId: string): string =>
@@ -1051,7 +1052,8 @@ registerConfigBlock({
   },
   open: {
     ...Object.fromEntries(
-      ENGINE_KEYS.map((key) => [
+      // What a document of stock asks for stands with it (`goods that come in`).
+      ENGINE_KEYS.filter((key) => key !== 'documentPosting').map((key) => [
         `operations.${key}`,
         'engine: what it asks for inside',
       ]),
@@ -1071,7 +1073,7 @@ registerConfigBlock({
         // One that makes a move stands once, where that does (`stage`).
         if (!('act' in stated)) continue;
         acts.push({
-          ...{ actId: String(op.operationId), block: 'used money' },
+          ...{ actId: String(op.operationId), block: stated.block },
           ...{ shows: [], fills: [], needs: [], ...stated.act },
           by: withRights(
             person(design, op, narrowed),
