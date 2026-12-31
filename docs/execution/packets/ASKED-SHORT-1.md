@@ -36,6 +36,7 @@ A day is 24 hours from the first ask. An ask that is met later stays. Names of t
 - **Controls:** 6, each red for its own reason and restored.
 - **Both type projects** (postgres with 6 GB, 5 were too few here), lint, format, `regen-shared --check`, `check-expected-red.sh`: clean. The 213 unit and architecture files that name something touched here, without the ten long files of pairs (`part-pairs-1` to `-10`): green but those below.
 - **Speed:** a refused press 108 ms before the choice, 91 ms with it, 91 ms with 50,000 rows stored (no difference beyond chance). The list over 50,000 asks: 1.8 s.
+- **Language coverage**, after the last decision was added: preflight 11, build-mode 7, the three `language-co*` unit files 34, all green.
 - **Red on the base too, not mine:** `standing-authority` (two; tables of batch 296), `expected-red-live-target` (one), `linked-step` "holds no design", `report-two` "keeps its bytes". `repository-hygiene` "matrix lock" needs a real Docker.
 - **Not tested:** the real sign-in (it is closed there); a workflow that runs over the source (only that it may read it). `check-records.sh` cannot run in this shallow checkout. Node 22.24.0, not 22.22.2.
 
