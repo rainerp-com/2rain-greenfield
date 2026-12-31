@@ -4,6 +4,9 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
+import { MAIL_SOURCES } from '../../packages/canonical-model/src/mail-source-ids.js';
+import { PAY_SOURCE } from '../../packages/canonical-model/src/online-payment-types.js';
+import { BANK_FITS_SOURCE } from '../../packages/canonical-model/src/standing-open-sources.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import {
@@ -11,7 +14,9 @@ import {
   INVOICE,
   receiptChanges,
 } from '../helpers/books-hands-world.js';
+import { withoutRight } from '../helpers/books-ask-world.js';
 import { staffStartBooks } from '../helpers/staff-books-start.js';
+import { readyList } from '../helpers/source-lists.js';
 import { staffBillingCommands } from '../helpers/staff-issued-invoice.js';
 import {
   planGrant,
@@ -37,6 +42,7 @@ import {
 } from '../helpers/staff-preview-client.js';
 
 const ns = 'northstar.app:';
+const BANK_RECONCILE = 'northstar.ledger:permission.bank_reconcile';
 
 test('the signed-in chat: only what the person may read, a press before every change, and gone with the sign-in', async () => {
   const script = scriptedChat();
@@ -563,6 +569,33 @@ test('open in the signed-in chat: figures of what may be read, a payment on bill
         'an answer from the books left no proof',
       );
 
+      // The lists that batches 296 to 301 brought: those that this company did
+      // not add have no answer, and one of its design has none for whoever may
+      // not open it, though it had one a moment before.
+      const asked = async (sourceId: string, words: RegExp) => {
+        script.say(
+          call('erp_query', { queryId: sourceId, arguments: { rows: true } }),
+          () => ({ text: 'Read.' }),
+        );
+        await mine.ask('And what came in?', page).done;
+        assert.match(lastAnswer(), words, sourceId);
+      };
+      await asked(PAY_SOURCE, /no query, report or source of this company/u);
+      await asked(
+        MAIL_SOURCES.received,
+        /no query, report or source of this company/u,
+      );
+      await asked(BANK_FITS_SOURCE, /"nothing-there"/u);
+      await withoutRight(
+        { pool: f.pool, scope: [tenantId, environmentId] } as never,
+        actor.principalId,
+      )(BANK_RECONCILE, () =>
+        asked(
+          BANK_FITS_SOURCE,
+          /"kept-back".*may not read what this rests on/u,
+        ),
+      );
+
       /** Asked, not done before the press, and done once after it. */
       const agreed = async (
         intent: Record<string, unknown>,
@@ -777,6 +810,10 @@ test('open in the signed-in chat: figures of what may be read, a payment on bill
           { name: 'Quarry payment', draft: () => payment },
           { name: 'Quarry invoice', draft: () => invoice },
           { name: 'Quarry receipt', draft: () => receipt },
+          {
+            name: 'Lines of the bank, and what fits',
+            draft: readyList(BANK_FITS_SOURCE),
+          },
           {
             name: 'Quarry gap',
             draft: () => ({
