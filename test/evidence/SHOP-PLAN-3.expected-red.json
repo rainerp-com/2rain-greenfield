@@ -7,7 +7,7 @@
       "claim": "Work starts after the last of all it waits for. Red: only its one link is asked, and a second piece is left out.",
       "file": "packages/canonical-model/src/work-plan.ts",
       "original": "      const all = w.after ? [w.after, ...(w.waits ?? [])] : (w.waits ?? []);",
-      "replacement": "      const all = w.after ? [w.after] : (w.waits ?? []).slice(0, 1);",
+      "replacement": "      const all = w.after ? [w.after] : [...(w.waits ?? [])].sort((a, b) => (a.id < b.id ? -1 : 1)).slice(0, 1);",
       "test": {
         "files": ["test/unit/work-plan-waits.test.ts"],
         "namePattern": "^a frame starts when its last piece is ready, however it is said$"
