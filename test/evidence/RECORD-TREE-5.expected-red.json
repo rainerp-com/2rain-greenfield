@@ -57,8 +57,8 @@
       "name": "under-two-currencies",
       "claim": "No amount is added up over two currencies.",
       "file": "packages/postgres-provider/src/record-under-read.ts",
-      "original": "to.currency === one.currency ? to.currency : null",
-      "replacement": "to.currency === one.currency ? to.currency : to.currency",
+      "original": "        : null,\n    waiting: to.waiting",
+      "replacement": "        : amounts.currency,\n    waiting: to.waiting",
       "test": {
         "files": ["test/postgres/record-under-companies.test.ts"]
       },
