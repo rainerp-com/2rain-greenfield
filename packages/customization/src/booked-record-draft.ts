@@ -4,11 +4,13 @@ import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
 import {
   hasBillingPriceReached,
   type AuthoredBillingPlan,
+  MOST_BLOCK_HOURS,
 } from '../../canonical-model/src/billing.js';
 
 import { applyCustomizationPatches } from './apply.js';
 import { recordTypeEntityId, slug } from './apply/shared.js';
-import { bindingWords } from './billing-binding.js';
+import { bindingWords, type BindRatePlan } from './billing-binding.js';
+import { serviceEndSentences } from './service-ends.js';
 import {
   draftRatePlanBinding,
   ratePlanBindingTargets,
@@ -70,6 +72,7 @@ import {
   PERCENTAGES_REMADE_WORDS,
   PERCENTAGES_WORDS,
   FIRST_TIME_BILL_WORDS,
+  HOUR_BLOCK_WORDS,
   PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
 } from './pricing-window-words.js';
@@ -183,6 +186,7 @@ export const BOOKED_STAGES = Object.freeze({
 
 export const PRICE_UNITS = [
   'hour',
+  'hourBlock',
   'day',
   'week',
   'fourWeek',
@@ -200,6 +204,7 @@ export const isPriceUnit = (value: unknown): value is PriceUnit =>
 /** RATE-CARD-1: the time prices one rule can hold together, shortest first. */
 export const TIME_PRICE_UNITS = [
   'hour',
+  'hourBlock',
   'day',
   'week',
   'fourWeek',
@@ -210,6 +215,7 @@ export type TimePriceUnit = (typeof TIME_PRICE_UNITS)[number];
 /** What one price buys, in the words every screen shows beside an amount. */
 export const PRICE_UNIT_WORDS: Record<PriceUnit, string> = {
   hour: 'per hour',
+  hourBlock: 'per block of hours',
   day: 'per day',
   week: 'per week',
   fourWeek: 'per 4 weeks (28 days)',
@@ -220,6 +226,12 @@ export const PRICE_UNIT_WORDS: Record<PriceUnit, string> = {
   each28Days: 'a fixed amount every 28 days',
   eachQuarter: 'a fixed amount every 3 months',
 };
+
+/** TIME-PRICE-1: the same, with how many hours a block has. */
+export const priceUnitWords = (unit: PriceUnit, blockHours?: number): string =>
+  unit === 'hourBlock' && blockHours !== undefined
+    ? `per ${String(blockHours)} hours`
+    : PRICE_UNIT_WORDS[unit];
 
 /** REPEAT-BILL-1: a fixed amount that repeats is usually billed when each of
  * its periods has ended. */
@@ -292,6 +304,9 @@ export interface PriceRuleChoice {
   /** RATE-CARD-1: more time prices beside `unit`, itself a time price. The
    * billing engine charges the cheapest combination of all of them. */
   readonly also?: readonly TimePriceUnit[];
+  /** TIME-PRICE-1: how many hours the price per block of hours buys; with that
+   * price, and only with it. */
+  readonly blockHours?: number;
   /** RATE-START-1: price each month (without a month price, each 4 weeks) from
    * the agreed start on its own, not the whole time as one stretch. Read only
    * for several time prices. */
@@ -320,6 +335,9 @@ export interface PriceRuleChoice {
   readonly pricedBy?: PricedByChoice;
   /** With it: a price a set leaves out comes from the list. */
   readonly fillGaps?: true;
+  /** TIME-PRICE-1, for an amount that repeats and is billed by the agreed time:
+   * what ends it. Absent: the agreed end. */
+  readonly serviceEnds?: BindRatePlan['serviceEnds'];
   /** RHYTHM-CUSTOMER-1: with `calendarMonth`, the last day billed in each month;
    * absent, the last day of every month. */
   readonly closingDay?: number;
@@ -344,6 +362,9 @@ export interface PriceRuleTarget {
   readonly slots: readonly BindingChoice[];
   /** PRICE-KIND-1: what the prices of a rule on it may differ by. */
   readonly pricedBy?: readonly BindingChoice[];
+  /** TIME-PRICE-1: what may end an amount that repeats. */
+  readonly endDays?: readonly BindingChoice[];
+  readonly handsOver?: true;
   /** SEVERAL-UNITS-1: the record whose lines it bills, by its label. */
   readonly within?: string;
   /** The rules it already carries, by rate plan. */
@@ -755,6 +776,8 @@ export function priceRuleTargets(
             .filter((o) => o.reads.every((e) => readable.has(e)))
             .map((o) => ({ id: o.id, label: o.label })),
         }),
+        ...(t.endDays && { endDays: t.endDays }),
+        ...(t.handsOver && { handsOver: t.handsOver }),
         ...(t.within && { within: t.within.label }),
         rules: (t.bound ?? []).map((b) => b.planId).sort(),
         invoices: offered.invoices
@@ -855,6 +878,26 @@ function percentageIds(
   return ids;
 }
 
+/** The hours of a rule's block, or a sentence when they do not fit. */
+function blockHoursOf(
+  choice: Pick<PriceRuleChoice, 'unit' | 'also' | 'blockHours'>,
+): number | undefined {
+  const { blockHours: hours } = choice;
+  if (!priceRuleUnits(choice).includes('hourBlock'))
+    return hours === undefined
+      ? undefined
+      : sentence(
+          'Only a price per block of hours says how many hours it buys. Choose that price too, or leave the hours out.',
+        );
+  return hours !== undefined &&
+    Number.isInteger(hours) &&
+    hours >= 2 &&
+    hours <= MOST_BLOCK_HOURS
+    ? hours
+    : sentence(
+        `Say how many hours the block has: a whole number from 2 to ${String(MOST_BLOCK_HOURS)}. For a longer one choose a price per day.`,
+      );
+}
 /** How a price per month alone charges a month that is not whole. */
 const CALENDAR_MONTH_TERMS = {
   partial: { month: 'prorate' },
@@ -871,6 +914,7 @@ export function pricePlan(
     | 'name'
     | 'unit'
     | 'also'
+    | 'blockHours'
     | 'eachPeriod'
     | 'schedule'
     | 'closingDay'
@@ -886,6 +930,7 @@ export function pricePlan(
   const fee = unit === 'atStart' || unit === 'atEnd' || repeats(unit);
   const pricingWindow = windowOf(units, choice.eachPeriod);
   const percentages = percentageIds(choice);
+  const blockHours = blockHoursOf(choice);
   return {
     schemaVersion: 'v6',
     id: name,
@@ -940,6 +985,7 @@ export function pricePlan(
             rates: Object.fromEntries(
               units.map((unit) => [unit, slotOf(unit)]),
             ),
+            ...(blockHours !== undefined && { blockHours }),
             ...(pricingWindow === 'calendarMonth' && CALENDAR_MONTH_TERMS),
             // A plan with a percentage states when its time is billed.
             ...(percentages.length && { timing: { when: 'arrears' } }),
@@ -962,6 +1008,7 @@ interface PricedPlan {
   readonly components: readonly {
     readonly kind: string;
     readonly rates?: object;
+    readonly blockHours?: number | undefined;
     readonly amount?: string;
     readonly occurrence?: {
       readonly kind: string;
@@ -988,6 +1035,8 @@ const PLAIN_TERMS: ReadonlySet<string> = new Set([
   'stage',
   'taxClassification',
   'rates',
+  // Said with its price.
+  'blockHours',
   'amount',
   'occurrence',
   'timing',
@@ -1007,9 +1056,14 @@ const pricedComponents = (plan: PricedPlan) =>
 
 /** What each money slot of a plan buys, shortest time first, or null when the
  * plan has any other term, which "CAD 45.00 per day" would leave out. */
-export function planPriceUnits(
-  plan: PricedPlan,
-): readonly { readonly slot: string; readonly unit: PriceUnit }[] | null {
+export function planPriceUnits(plan: PricedPlan):
+  | readonly {
+      readonly slot: string;
+      readonly unit: PriceUnit;
+      /** How many hours a block of hours is. */
+      readonly blockHours?: number;
+    }[]
+  | null {
   const [component, ...more] = pricedComponents(plan);
   if (
     !component ||
@@ -1043,7 +1097,18 @@ export function planPriceUnits(
     const rates = component.rates as Partial<Record<string, string>>;
     const units = TIME_PRICE_UNITS.flatMap((unit) => {
       const slot = rates[unit];
-      return slot === undefined ? [] : [{ slot, unit }];
+      return slot === undefined
+        ? []
+        : [
+            {
+              slot,
+              unit,
+              ...(unit === 'hourBlock' &&
+                component.blockHours !== undefined && {
+                  blockHours: component.blockHours,
+                }),
+            },
+          ];
     });
     // One amount for two units has no one unit to be shown beside.
     return units.length &&
@@ -1084,14 +1149,14 @@ export function planPriceUnit(plan: PricedPlan): PriceUnit | null {
  * multiplies by the record's quantity: always for time, for a fee only when
  * it says so. */
 export function planPriceWords(plan: PricedPlan, slot: string): string | null {
-  const unit = planPriceUnits(plan)?.find((u) => u.slot === slot)?.unit;
-  if (!unit) return null;
+  const found = planPriceUnits(plan)?.find((u) => u.slot === slot);
+  if (!found) return null;
   const component = pricedComponents(plan)[0]!;
   const each =
     component.kind === 'time'
       ? plan.bindings?.agreedInterval?.quantityFieldId !== undefined
       : 'perQuantity' in component && component.perQuantity === true;
-  return `${each ? 'per unit, ' : ''}${PRICE_UNIT_WORDS[unit]}`;
+  return `${each ? 'per unit, ' : ''}${priceUnitWords(found.unit, found.blockHours)}`;
 }
 
 /** Throws the sentence to show when the rule cannot be drafted. */
@@ -1135,6 +1200,10 @@ export function draftPriceRule(
   )
     return sentence(
       'The last day billed in a month is a day from 1 to 30, for a rule billed every calendar month. Leave it out for the last day of every month.',
+    );
+  if (choice.serviceEnds && (!repeats(choice.unit) || choice.slot))
+    return sentence(
+      'Only a fixed amount that repeats, billed by the agreed time, says what ends it. Time is charged while it lasts.',
     );
   const plans = ((authored as Json).billingPlans as Json[] | undefined) ?? [];
   if (plans.some((p) => slug(String(p.id)) === binding))
@@ -1186,6 +1255,7 @@ export function draftPriceRule(
     // SEVERAL-UNITS-1: a line's charge always says which line it is for.
     targets.billedTypes.some((t) => t.entityId === choice.record && t.within) ||
     choice.pricedBy ||
+    choice.serviceEnds ||
     (time && earlyStart !== 'ask')
       ? targets.invoices.find((i) => i.entityId === invoice.target)
           ?.lineTexts?.[0]?.id
@@ -1217,6 +1287,7 @@ export function draftPriceRule(
       },
     }),
     ...(choice.rhythm && { rhythm: choice.rhythm }),
+    ...(choice.serviceEnds && { serviceEnds: choice.serviceEnds }),
     drafts: {
       documentType: invoice.target,
       ...(invoice.roleId && {
@@ -1385,9 +1456,9 @@ export function matchesPriceRule(authored: unknown, patch: unknown): boolean {
   const plan = members.at(-2);
   if (bind?.kind !== 'bindRatePlan' || plan?.kind !== 'addRatePlanVersion')
     return false;
-  const [unit, ...also] = (planPriceUnits(plan.ratePlan) ?? []).map(
-    (price) => price.unit,
-  );
+  const priced = planPriceUnits(plan.ratePlan) ?? [];
+  const [unit, ...also] = priced.map((price) => price.unit);
+  const blockHours = priced.find((price) => price.blockHours)?.blockHours;
   const { closingDay, ...own } = {
     closingDay: undefined,
     ...plan.ratePlan.schedule,
@@ -1410,10 +1481,12 @@ export function matchesPriceRule(authored: unknown, patch: unknown): boolean {
         also: also as TimePriceUnit[],
         eachPeriod: plan.ratePlan.pricingWindow !== 'serviceTerm',
       }),
+      ...(blockHours !== undefined && { blockHours }),
       ...(percentages.length && { percentages }),
       schedule,
       ...(closingDay !== undefined && { closingDay }),
       ...(bind.rhythm && { rhythm: bind.rhythm }),
+      ...(bind.serviceEnds && { serviceEnds: bind.serviceEnds }),
       currency: plan.ratePlan.currency,
       customer: bind.roles.customer,
       currencyField: bind.roles.currency,
@@ -1553,7 +1626,7 @@ export function priceRuleSentences(
   const labelOf = (id: string) => memberLabel(authored, id);
   const fee = choice.unit === 'atStart' || choice.unit === 'atEnd';
   const prices = priceRuleUnits(choice);
-  const units = prices.map((unit) => PRICE_UNIT_WORDS[unit]);
+  const units = prices.map((unit) => priceUnitWords(unit, choice.blockHours));
   const target = priceRuleTargets(authored, everyEntity(authored)).find(
     (t) => t.record === choice.record,
   );
@@ -1577,6 +1650,7 @@ export function priceRuleSentences(
           ...(choice.eachPeriod ? [EACH_PERIOD_WORDS] : []),
           PRICE_LENGTH_WORDS,
         ]),
+    ...(prices.includes('hourBlock') ? [HOUR_BLOCK_WORDS] : []),
     ...(choice.percentages?.length
       ? [
           `Beside the time it charges ${choice.percentages.length === 1 ? 'a percentage' : 'percentages'} of it: ${percentageIds(choice).map(bindingWords).join(', ')}. ${PERCENTAGES_WORDS}`,
@@ -1589,6 +1663,15 @@ export function priceRuleSentences(
         : slot
           ? `It bills the actual time: each hand-over to its return of ${slot}.`
           : `It bills the agreed time: ${labelOf(choice.start)} to ${labelOf(choice.end)}.`,
+    ...(choice.serviceEnds
+      ? serviceEndSentences(
+          choice.serviceEnds.kind,
+          record,
+          choice.serviceEnds.kind === 'onDay'
+            ? labelOf(choice.serviceEnds.fieldId)
+            : undefined,
+        )
+      : []),
     ...(slot
       ? [
           `If it comes back early: ${EARLY_RETURN_WORDS[choice.early ?? 'actualEnd'].toLowerCase()}.`,

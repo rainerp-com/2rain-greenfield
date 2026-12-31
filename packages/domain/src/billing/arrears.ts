@@ -1168,7 +1168,7 @@ const takesBack = (quote: ReturnType<typeof quoteBillingCycle>) =>
  * day; a day is one local day at the anchor's wall time). */
 function minimumTermEnd(
   evidence: Pick<BillingQuoteEvidence, 'anchor' | 'zone'>,
-  term: { period: BillingPeriod; count: number },
+  term: { period: Exclude<BillingPeriod, 'hourBlock'>; count: number },
 ) {
   return termEnd(
     new BillingCalendar(instant(evidence.anchor), evidence.zone),

@@ -93,6 +93,9 @@ export interface BillingSourceFence {
    * was worked out (`newestOnRecord`). A draft from before a later one is
    * stale: it was made at another price. Absent without any. */
   readonly agreed?: string | undefined;
+  /** TIME-PRICE-1: of a rule that says what ends its amounts, the moment that
+   * ended them, or `open`. A draft from before it moved is stale. */
+  readonly ends?: string | undefined;
   /** FEE-28-1: beside `reached`, the percentages the rule charged on this time
    * (`reachedPercentages`); absent without any. Kept with the line, never
    * compared. */
@@ -188,6 +191,7 @@ export function sameFence(a: BillingSourceFence, b: BillingSourceFence) {
     a.revision === b.revision &&
     a.cursor === b.cursor &&
     (a.agreed ?? null) === (b.agreed ?? null) &&
+    (a.ends ?? null) === (b.ends ?? null) &&
     (a.parent?.recordId ?? null) === (b.parent?.recordId ?? null) &&
     (a.parent?.revision ?? null) === (b.parent?.revision ?? null)
   );

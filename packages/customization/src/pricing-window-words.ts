@@ -24,6 +24,10 @@ export const CALENDAR_PRICE_WORDS = {
 /** PRICE-DAYS-1: a share of a longer price, for the approver and the drafter. */
 export const STARTED_DAYS_WORDS =
   'A share of a price counts started days, never the time to the minute: 8 days and 12 hours are 9 days, which at 350.00 a week cost 450.00, a week and two sevenths. A rule approved before, which counted the time used, goes on as it is; made again it counts started days for new records, and what it billed before never changes: such a record is billed on only after its invoices are voided, or by hand.';
+/** TIME-PRICE-1: a price for a block of hours, in one wording for the form, the
+ * preview, the approver and the drafter. */
+export const HOUR_BLOCK_WORDS =
+  'A price for a block of hours buys that many hours that follow each other, also over midnight. A block that has started is charged whole, and the cheapest mix of blocks, hours and the longer prices is charged. For example, at 30.00 an hour, 80.00 for 4 hours and 140.00 a day: 3 hours are 80.00, 5 hours 110.00 and 9 hours 140.00.';
 /** The other choice of the price form, beside the words of its window. */
 export const EACH_PERIOD_WORDS =
   'New prices then count from the next month, or the next 4 weeks, on; the total can be higher than the cheapest combination of the whole time.';
@@ -98,16 +102,17 @@ interface TimeTerms {
   readonly discount?: unknown;
   readonly timing?: { readonly when: string } | undefined;
 }
-const LONGEST_FIRST = ['month', 'fourWeek', 'week', 'day', 'hour'];
+const LONGEST_FIRST = ['month', 'fourWeek', 'week', 'day', 'hourBlock', 'hour'];
 /** Whether a price is charged for the part used of its last period, as the
  * engine decides it (`prorates` in cover.ts). */
 const chargesShare = (time: TimeTerms, period: string) =>
-  time.partial?.[period]
+  period !== 'hourBlock' &&
+  (time.partial?.[period]
     ? time.partial[period] === 'prorate'
     : time.combination?.rule === 'prorate' ||
       (time.partialTime === 'prorateShortestTail' &&
         period ===
-          LONGEST_FIRST.filter((one) => one in (time.rates ?? {})).at(-1));
+          LONGEST_FIRST.filter((one) => one in (time.rates ?? {})).at(-1)));
 
 /** RHYTHM-CUSTOMER-1: a month that ends with a day of its own. */
 export const closingDayWords = (day: number): string =>

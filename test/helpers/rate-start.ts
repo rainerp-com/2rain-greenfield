@@ -35,6 +35,8 @@ export interface Terms {
   /** A price per month alone as rules were approved before PRICE-DAYS-1: a
    * month runs from the day it begins. */
   readonly before?: true;
+  /** TIME-PRICE-1: how many hours `hourBlock` buys; 4 where nothing is said. */
+  readonly blockHours?: number;
 }
 const compiled = new Map<string, ReturnType<typeof compileRatePlan>>();
 export function planFor(
@@ -51,6 +53,9 @@ export function planFor(
       name: 'Time rates',
       unit: unit!,
       also,
+      ...(prices.hourBlock !== undefined && {
+        blockHours: terms.blockHours ?? 4,
+      }),
       eachPeriod,
       schedule,
       currency: 'CAD',
@@ -296,6 +301,8 @@ export function cheapest(
   prices: Prices,
   start: number,
   ends: readonly number[],
+  /** TIME-PRICE-1: how many hours the price for a block buys. */
+  blockHours = 4,
 ) {
   const local = wallOf(start);
   const dayStarts: number[] = [];
@@ -365,11 +372,16 @@ export function cheapest(
           target,
         );
       }
-      if (prices.hour !== undefined) {
-        const to = place + HOUR;
+      for (const [hours, price] of [
+        ...(prices.hour === undefined ? [] : [[1, prices.hour] as const]),
+        ...(prices.hourBlock === undefined
+          ? []
+          : [[blockHours, prices.hourBlock] as const]),
+      ]) {
+        const to = place + hours * HOUR;
         take(
           to,
-          Math.round(prices.hour * 100),
+          Math.round(price * 100),
           to >= dayStarts[day + 1]! ? day + 1 : day,
         );
       }

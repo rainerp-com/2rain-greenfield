@@ -91,9 +91,17 @@ export function noCloserWords(
 export const listPassedWords = (lists: readonly string[]) =>
   lists.length ? `price list ${lists.join(', ')} has no price for it` : '';
 
-const ORDER = ['hour', 'day', 'week', 'fourWeek', 'month'] as const;
+const ORDER = [
+  'hour',
+  'hourBlock',
+  'day',
+  'week',
+  'fourWeek',
+  'month',
+] as const;
 const NAMES: Record<TimePriceUnit, string> = {
   hour: 'hourly',
+  hourBlock: 'hour block',
   day: 'daily',
   week: 'weekly',
   fourWeek: '4-week',
@@ -101,6 +109,7 @@ const NAMES: Record<TimePriceUnit, string> = {
 };
 const ONE: Record<TimePriceUnit, string> = {
   hour: 'one hour',
+  hourBlock: 'one block of hours',
   day: 'one day',
   week: 'one week',
   fourWeek: '4 weeks',

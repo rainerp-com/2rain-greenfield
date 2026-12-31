@@ -225,6 +225,8 @@ import {
   pinnedTables,
   type PriceSource,
 } from '../../canonical-model/src/billing-selection.js';
+import { endCellOf } from './service-end.js';
+import { serviceEndedWords } from '../../customization/src/service-ends.js';
 import {
   AGREED_PRICE_BINDING,
   agreedPriceCursor,
@@ -1282,6 +1284,7 @@ export async function reviewChargeBinding(
       revision: x.source.revision,
       cursor: x.use?.cursor ?? String(x.source.revision),
       ...(agreed !== undefined && { agreed }),
+      ...(x.evidence.endedBy && { ends: x.evidence.endedBy.at ?? 'open' }),
       ...(x.source.parent && {
         parent: {
           recordId: x.source.parent.recordId,
@@ -1991,6 +1994,8 @@ function chargeReasons(
       readonly allocatedCents: string;
       readonly differenceCents: string;
       readonly derivation: readonly unknown[];
+      readonly servicePeriodStart: string;
+      readonly servicePeriodEnd: string;
     }[];
     readonly timeWindows?: readonly (RatedTime & {
       readonly componentId: string;
@@ -2029,6 +2034,7 @@ function chargeReasons(
   );
   if (
     !several &&
+    !plan.bindings?.serviceEnds &&
     !shares.length &&
     !said &&
     !sources.size &&
@@ -2122,7 +2128,9 @@ function chargeReasons(
             lead,
             room,
           );
-    const all = [words, source].filter(Boolean).join(' ');
+    // TIME-PRICE-1: the bill of the period in which it ended says what ended it.
+    const ended = serviceEndedWords(line, plan.bindings?.agreedInterval?.zone);
+    const all = [words, ended, source].filter(Boolean).join(' ');
     if (all)
       reasons.set(
         reasonKey(line),
@@ -2381,6 +2389,23 @@ const chargesFromHandOver = (plan: ChargePlan) =>
   'handOver';
 const earlier = (a: string, b: string) =>
   Date.parse(a) < Date.parse(b) ? a : b;
+/** TIME-PRICE-1: what Issue asks again of a rule that says what ends it. */
+const headerFenceOf = ({
+  m,
+  reviewed,
+}: {
+  readonly m: {
+    readonly entity: { readonly entityId: string };
+    readonly recordId: string;
+  };
+  readonly reviewed: { readonly evidence: BillingQuoteEvidence };
+}) => {
+  const cell = endCellOf(
+    { entityId: m.entity.entityId, recordId: m.recordId },
+    reviewed.evidence.endedBy,
+  );
+  return cell ? { headerFence: [cell] } : {};
+};
 const reasonKey = (line: {
   readonly componentId: string;
   readonly occurrence: string;
@@ -3937,6 +3962,8 @@ function generateExecutor(
                       line.periodEnd,
                     ]),
                     sources: supply.sources,
+                    // TIME-PRICE-1: nor once what ended it ended elsewhere.
+                    ...headerFenceOf(supply),
                     // PRICE-KIND-1: also what a run prepared (REPEAT-BILL-1)
                     // is never issued at a price agreed on anew since.
                     useFences: [

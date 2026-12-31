@@ -117,6 +117,7 @@ import {
   readingPage,
   rowRead,
 } from './charge-page.js';
+import { asAgreed, serviceEndOf } from './service-end.js';
 import { planByRhythm, type RhythmSaid } from './billing-rhythm.js';
 import { calledOffOf } from './called-off-times.js';
 import type { WaivedAsk } from '../../canonical-model/src/let-go.js';
@@ -627,14 +628,41 @@ async function reviewService(
       // what it booked was lost.
       lostAt = byDates ? endOfLosses(await lossesOf(base, company)) : undefined,
       agreedEnd = dated('end'),
+      // TIME-PRICE-1: such a rule ends with what it says, not with that end.
+      endedBy =
+        b.serviceEnds &&
+        (await serviceEndOf(pool, view, b.serviceEnds, row, fields.zone)),
       // What was over by agreement before the loss is owed as agreed.
       cutShort =
         lostAt !== undefined &&
+        (!endedBy || asAgreed(endedBy)) &&
         !(
           typeof agreedEnd === 'string' &&
           Date.parse(agreedEnd) <= Date.parse(lostAt)
         ),
-      end = cutShort ? lostAt : agreedEnd;
+      end = cutShort
+        ? lostAt
+        : !endedBy || asAgreed(endedBy)
+          ? agreedEnd
+          : // A price for planned dates: what is out comes back when agreed, or
+            // now where that is over.
+            planned && endedBy.at === null && typeof agreedEnd === 'string'
+            ? new Date(
+                Math.max(Date.parse(agreedEnd), Date.now()),
+              ).toISOString()
+            : endedBy.at;
+    if (
+      endedBy?.at &&
+      typeof anchor === 'string' &&
+      Date.parse(endedBy.at) <= Date.parse(anchor)
+    )
+      throw new BillingReviewRefusal(
+        'billing.endNotAgreed',
+        'What ends the service came before its start',
+        endedBy.kind === 'onDay'
+          ? 'The day on which this amount ends is before the start of this record, so nothing can be charged. Correct one of the two, then try again.'
+          : 'What was handed over for this record was back before its agreed start, so nothing can be charged by it. Correct the start or the return, then try again.',
+      );
     if (
       lostAt !== undefined &&
       typeof anchor === 'string' &&
@@ -827,6 +855,12 @@ async function reviewService(
         anchor,
         periodStart: prior?.periodStart ?? anchor,
         serviceEnd: end,
+        ...(endedBy && { endedBy }),
+        // What is billed ahead is billed for whole periods until it ends.
+        ...(endedBy &&
+          !asAgreed(endedBy) &&
+          endedBy.kind !== 'onDay' &&
+          hasBillingTiming(p) && { agreedEnd: null }),
         ...(cutShort && { noMinimum: true as const }),
         asOf: snapshot.as_of.toISOString(),
         basis: 'agreed',

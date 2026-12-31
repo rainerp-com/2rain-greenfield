@@ -178,6 +178,7 @@ import {
   StaleUseError,
   useFencesTogether,
 } from './service-use-fence.js';
+import { endCellNow, isEndCell } from './service-end.js';
 import { AGREED_PRICE_BINDING } from './agreed-price-fence.js';
 import { lockIssueNumbers } from './issue-locks.js';
 import {
@@ -4950,7 +4951,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     // button names no stages, nor once the work it was started for was.
     const off = new Map<string, SuppliedLineProblem | null>();
     for (const row of fenced.rows) {
-      const record = row.header_fence[0] ?? row.hold;
+      // TIME-PRICE-1: what ended an amount says nothing of the record's stage.
+      const record =
+        row.header_fence.find(({ key }) => !isEndCell(key)) ?? row.hold;
       if (!record || !live.has(row.line_id)) continue;
       const key = `${record.recordId} ${row.hold ? 'held' : ''}`;
       if (!off.has(key)) {
@@ -5197,6 +5200,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     request: Execution,
     cell: Pick<SuppliedHeaderCell, 'entityId' | 'recordId' | 'key'>,
   ): Promise<string | null | undefined> {
+    // TIME-PRICE-1: what ended an amount that repeats is no field of a record.
+    const ended = await endCellNow(
+      client,
+      this.#storage.target,
+      [request.context.tenantId, request.context.environmentId],
+      cell,
+    );
+    if (ended) return ended.value;
     const entity = this.#storage.entity(cell.entityId);
     const column =
       cell.key === '$company'

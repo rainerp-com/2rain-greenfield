@@ -272,6 +272,12 @@ export function billingBindingProblem(
       !(source && pricedByResolves(def, p, source.sourceEntity.targetId))
     )
       return 'BILLING_PRICED_BY_UNRESOLVED';
+    if (
+      b.serviceEnds?.kind === 'onDay' &&
+      selectedField(source, b.serviceEnds.fieldId)?.fieldType.kind !==
+        'dateFieldType'
+    )
+      return 'BILLING_SOURCE_FIELDS_REQUIRED';
     if (b.rhythm) {
       const problem = source
         ? (rhythmProblem(p) ??
