@@ -403,11 +403,19 @@ test(
                      FROM pg_trigger g JOIN pg_class c ON c.oid=g.tgrelid WHERE g.tgname='standing_never_a_person' ORDER BY 1`,
                 );
                 assert.ok(places.length > 5, J(places));
+                const other: unknown[] = [];
                 for (const { columns, name } of places) {
+                  const { rows: scope } = await client.query<{ one: string }>(
+                    "SELECT attname AS one FROM pg_attribute WHERE attrelid=$1::regclass AND attname IN ('tenant_id','environment_id') AND NOT attisdropped",
+                    [name],
+                  );
+                  const signed = [
+                    ...new Set([...scope.map(({ one }) => one), ...columns]),
+                  ].join();
                   await client.query('SAVEPOINT s');
-                  await assert.rejects(
-                    client.query(
-                      `INSERT INTO ${name} SELECT (jsonb_populate_record(NULL::${name},$1::jsonb)).*`,
+                  const said = await client
+                    .query(
+                      `INSERT INTO ${name}(${signed}) SELECT ${signed} FROM jsonb_populate_record(NULL::${name},$1::jsonb)`,
                       [
                         J({
                           tenant_id: context.tenantId,
@@ -417,12 +425,19 @@ test(
                           ),
                         }),
                       ],
-                    ),
-                    /standing\.notAPerson/u,
-                    name,
-                  );
+                    )
+                    .then(
+                      () => 'it is written',
+                      (error: Error) => error.message,
+                    );
+                  if (!said.includes('standing.notAPerson'))
+                    other.push([name, said]);
                   await client.query('ROLLBACK TO SAVEPOINT s');
                 }
+                // Of an event of an email its order is asked first, and that refuses it.
+                assert.deepEqual(other, [
+                  ['platform.document_email_events', 'email.order'],
+                ]);
                 // The right to press this act is no right for another one.
                 await client.query(
                   'SET LOCAL session_replication_role=replica',
