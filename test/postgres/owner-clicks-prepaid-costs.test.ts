@@ -137,9 +137,10 @@ test('PREPAID-SPREAD-1: an owner books a cost month by month and ends it early, 
           clock.mark('bill');
 
           await openCompany();
-          await o.press('Review ' + BOOK);
-          const share = await o.preview();
-          assert.match(share.summary, /\(1 of 12\): 100\.00\./u);
+          await o.press(BOOK);
+          await o.press('Review');
+          const share = await o.table();
+          assert.match(await o.text(), /\(1 of 12\): 100\.00\./u);
           assert.deepEqual(
             share.rows.map((row) => row.slice(1)),
             [
@@ -152,7 +153,7 @@ test('PREPAID-SPREAD-1: an owner books a cost month by month and ends it early, 
             undefined,
             'a month was booked before the yes',
           );
-          await o.press('Confirm ' + BOOK);
+          await o.press(BOOK);
           assert.deepEqual(await netByRole(f), {
             expense: '10000',
             prepaid_expense: '110000',
@@ -172,18 +173,23 @@ test('PREPAID-SPREAD-1: an owner books a cost month by month and ends it early, 
 
           await o.home();
           await openCompany();
-          await o.press('Review ' + BOOK);
-          assert.equal(await o.heading(), 'No month is due now');
-          await o.tick(
+          await o.press(BOOK);
+          assert.match(
+            await o.pressRefused('Review'),
+            /No month is due\. A cost can be booked/u,
+          );
+          await o.fill(
+            'Which cost ends early (only when no month is due)',
             `OB-000001: CAD 1100.00 left, 11 months, the last ${month(11).slice(0, 7)}`,
           );
-          await o.press('Review the rest');
-          const rest = await o.preview();
+          await o.press('Review');
+          const rest = await o.table();
+          const read = await o.text();
           assert.ok(
-            rest.summary.includes(
+            read.includes(
               `OB-000001: ${month(1).slice(0, 7)} to ${month(11).slice(0, 7)}, CAD 1100.00 in all. No month of this bill comes after it.`,
             ),
-            rest.summary,
+            read,
           );
           assert.deepEqual(
             rest.rows.map((row) => row.slice(1)),
@@ -192,7 +198,7 @@ test('PREPAID-SPREAD-1: an owner books a cost month by month and ends it early, 
               ['', '1100.00'],
             ],
           );
-          await o.press('Confirm ' + BOOK);
+          await o.press(BOOK);
           assert.deepEqual(await netByRole(f), {
             expense: '120000',
             prepaid_expense: '0',

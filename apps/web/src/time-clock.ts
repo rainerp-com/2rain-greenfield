@@ -36,7 +36,7 @@ export interface PayRateRowView {
   readonly lineId: string;
   /** MADE-COST-1: null, whoever does the work. */
   readonly workerRecordId: string | null;
-  readonly matches?: Readonly<Record<string, string>>;
+  readonly matches?: Readonly<Record<string, string | null>>;
   /** What it is for, in words; the page writes it from `matches`. */
   readonly about?: string;
   readonly personName: string | null;

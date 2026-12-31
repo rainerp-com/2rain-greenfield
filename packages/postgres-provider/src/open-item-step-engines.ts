@@ -5,6 +5,10 @@
  * (`issueBill`). Nothing here knows a page, a file or a list. The caller says
  * in `operation` which operation of the type it means.
  */
+import {
+  buttonNamed,
+  whereButton,
+} from '../../canonical-model/src/button-words.js';
 import type { Pool } from 'pg';
 import {
   isOpenItemCarryIn,
@@ -253,7 +257,7 @@ export function carryInEngine(
       if (!now.start)
         return {
           kind: 'nothing',
-          says: 'The books of this company have not started yet. Set the day they start on the company page first.',
+          says: `The books of this company have not started yet. Set that day with ${buttonNamed('setBooksStart')} first. ${whereButton('setBooksStart')}`,
         };
       if (!now.open)
         return {

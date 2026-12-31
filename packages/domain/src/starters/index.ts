@@ -1,8 +1,9 @@
 import { DISTRIBUTION_STARTER } from './distribution.js';
+import { SMALL_SHOP_STARTER } from './small-shop.js';
 
-export { DISTRIBUTION_STARTER };
+export { DISTRIBUTION_STARTER, SMALL_SHOP_STARTER };
 export { billFirstSteps, type BuyingNames } from './bill-first-steps.js';
 export { tradeSteps, type TradeNames } from './trade-steps.js';
 
 /** The ready-made apps a signed-in owner may install on Customize. */
-export const STARTERS = [DISTRIBUTION_STARTER] as const;
+export const STARTERS = [DISTRIBUTION_STARTER, SMALL_SHOP_STARTER] as const;

@@ -1,3 +1,7 @@
+import { dayText } from '../../packages/canonical-model/src/day-text.js';
+import { booksAct } from '../../packages/canonical-model/src/books-acts.js';
+import { buttonEntry } from '../../packages/canonical-model/src/step-catalog.js';
+import { booksActCalled } from './books-act-press.js';
 import assert from 'node:assert/strict';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
@@ -128,6 +132,50 @@ export function assertBrowserOnly(
 }
 
 type Clicks = OwnerClicks;
+const onOrdersDesign = () =>
+  (globalThis as unknown as Record<symbol, unknown>)[
+    Symbol.for('north-star.test.orders-design')
+  ] === true;
+
+/** An act of the books by its button on the company page, filled in, up to what
+ * its review says. The questions are named as its Task named them. */
+export async function reviewAct(
+  o: Clicks,
+  label: string,
+  values: Readonly<Record<string, string>>,
+  /** The form is open already. */
+  opened = false,
+) {
+  const { kind, labels } = booksActCalled(label)!;
+  if (!opened) await o.press(buttonEntry(kind)!.button.label);
+  const { asks } = booksAct(kind)!;
+  for (const [name, value] of Object.entries(values)) {
+    const label = labels[name] ?? name;
+    // What the books know already is not asked (BOOKS-EASE-1).
+    const ask = asks.find((one) => one.label === label);
+    if (ask && (await o.isKnown(label))) continue;
+    await o.fill(
+      label,
+      value === 'yes'
+        ? 'Yes'
+        : value === 'no'
+          ? 'No'
+          : (ask?.options?.[value] ?? value),
+    );
+  }
+  await o.press('Review');
+  return o.reviewed();
+}
+/** The yes to it, and what the page says then. */
+const yesTo = (label: string) =>
+  buttonEntry(booksActCalled(label)!.kind)!.button.label;
+export async function sayYes(o: Clicks, label: string): Promise<string> {
+  await o.press(yesTo(label));
+  return o.text();
+}
+/** The same where the books refuse it: the page says why. */
+export const yesRefused = (o: Clicks, label: string): Promise<string> =>
+  o.pressRefused(yesTo(label));
 
 /**
  * A task on the company record page: press it, type each value, press
@@ -139,6 +187,29 @@ export async function companyTask(
   values: Readonly<Record<string, string>>,
   shown: Readonly<Record<string, string>>,
 ) {
+  const act = booksActCalled(label);
+  if (act && !onOrdersDesign()) {
+    const read = await reviewAct(o, label, values);
+    for (const [name, value] of Object.entries(shown)) {
+      const asked = act.labels[name] ?? name;
+      const ask = booksAct(act.kind)!.asks.find((one) => one.label === asked);
+      const says = read[asked];
+      // BOOKS-EASE-1: a day as every page writes it, an account by its number
+      // and name, a choice by its words.
+      assert.ok(
+        says !== undefined &&
+          (says === value ||
+            says === dayText(value) ||
+            says === ask?.options?.[value] ||
+            says.startsWith(value + ' ') ||
+            (['yes', 'no'].includes(value) && says.toLowerCase() === value)),
+        `${label} review: ${name} says ${String(says)}, not ${value}`,
+      );
+    }
+    assert.match(await sayYes(o, label), /Done: /u, label + ' did not finish');
+    await o.press('Back');
+    return;
+  }
   await o.press(label);
   for (const [name, value] of Object.entries(values)) await o.fill(name, value);
   await o.press('Review ' + label);

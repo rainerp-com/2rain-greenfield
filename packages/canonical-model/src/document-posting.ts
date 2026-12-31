@@ -79,6 +79,12 @@ export interface DocumentPostingEngine {
     sourceEntityId: string,
     hasField: (id: string, entityId: string) => boolean,
   ) => string | undefined;
+  /** The field that an operation of the engine from before the binding is
+   * dated by: what the binding says with a role. */
+  readonly legacyPostsBy?: (
+    operation: LegacyPostingOperation,
+    sourceEntityId: string,
+  ) => string | undefined;
   /** The guarded state update records a transition in the posting transaction. */
   readonly recordsTransitions?: true;
   readonly capabilityId: string;

@@ -1,7 +1,9 @@
+import { unplacedIn } from '../../canonical-model/src/placed-things.js';
+import { asWhole } from '../../compiler/src/unplaced.js';
 import { declaresRoleReads } from '../../canonical-model/src/role-reads.js';
 import { ROLE_READS_QUERY_READER } from '../../canonical-model/src/role-reads-schema.js';
 import { FORMULA_FUNCTION_QUERY_READER } from '../../canonical-model/src/formula-functions.js';
-import { formerStartsOf } from './former-starting-values.js';
+import { formerValuesOf, readDesigns } from './former-starting-values.js';
 import { enginesInUse } from '../../canonical-model/src/engines-in-use.js';
 import {
   hasOpenItemAccounts,
@@ -188,6 +190,10 @@ import {
   printsLinkedNames,
 } from '../../canonical-model/src/linked-names.js';
 import {
+  AMOUNT_WORDS_SURFACE_READER,
+  printsAmountInWords,
+} from '../../canonical-model/src/amount-words.js';
+import {
   PAPER_CODE_SURFACE_READER,
   printsCodes,
 } from '../../canonical-model/src/label-paper.js';
@@ -259,6 +265,7 @@ import {
 
 import {
   withTrustedRequestRead,
+  outsideAnyRequest,
   withTrustedRequestTransaction,
 } from './request-context.js';
 
@@ -557,6 +564,8 @@ const pointerAuthoritySql = `
 export class PostgresRequestRuntimeViewService implements RequestRuntimeDefinitionLoader {
   readonly #beforeCachePublication?: RequestRuntimeViewServiceOptions['beforeCachePublication'];
   readonly #cache = new Map<string, CacheEntry>();
+  /** Whose older designs are being read just now. */
+  readonly #reading = new Set<string>();
   readonly #invalidationFences = new ReleaseInvalidationFenceState();
 
   constructor(
@@ -698,11 +707,15 @@ export class PostgresRequestRuntimeViewService implements RequestRuntimeDefiniti
   ): Promise<LoadedRequestRuntimeDefinition> {
     // GO-LIVE-WAIT-1: true once two reads of this fill saw different releases.
     let moved = false;
+    let unread: readonly string[] = [];
     for (let attempt = 0; attempt < maximumFillAttempts; attempt += 1) {
       const definition = await withTrustedRequestTransaction(
         this.pool,
         context,
-        async (client) => loadAuthoritativeSnapshot(client, context),
+        async (client) =>
+          loadAuthoritativeSnapshot(client, context, (ids) => {
+            unread = ids;
+          }),
       );
       await this.#beforeCachePublication?.(definition);
 
@@ -731,6 +744,7 @@ export class PostgresRequestRuntimeViewService implements RequestRuntimeDefiniti
           releaseId: authority.releaseId,
         });
       }
+      if (unread.length) this.#readAside(context, key, unread);
       return definition;
     }
     // A pointer that stood still below an invalidation already heard of (a
@@ -744,6 +758,47 @@ export class PostgresRequestRuntimeViewService implements RequestRuntimeDefiniti
       'POINTER_CHANGED_DURING_LOAD',
       'active release pointer did not stabilize during request entry',
     );
+  }
+
+  /**
+   * COST-LATER-1: a company that changed its design hundreds of times. Nobody's
+   * page waits for its old designs: they are read here, a few in each
+   * transaction, and until then what they may have copied is withheld. The
+   * definition is made again when they are read, or when that failed.
+   */
+  #readAside(
+    context: TrustedRequestContext,
+    key: string,
+    unread: readonly string[],
+  ): void {
+    if (this.#reading.has(key)) return;
+    this.#reading.add(key);
+    const reads = async () => {
+      for (let at = 0; at < unread.length; at += READ_ASIDE_AT_ONCE)
+        await withTrustedRequestTransaction(this.pool, context, (client) =>
+          readDesigns(
+            client,
+            context,
+            unread.slice(at, at + READ_ASIDE_AT_ONCE),
+          ),
+        );
+    };
+    // Outside the request that began it, whose read snapshot ends before this.
+    void outsideAnyRequest(reads)
+      .catch((error: unknown) =>
+        console.error(
+          JSON.stringify({
+            level: 'error',
+            event: 'former_designs_unread',
+            message: error instanceof Error ? error.message : String(error),
+          }),
+        ),
+      )
+      .finally(() => {
+        this.#reading.delete(key);
+        if (this.#cache.get(key)?.definition.formerUnread)
+          this.#cache.delete(key);
+      });
   }
 
   async #readPointerAuthority(
@@ -763,9 +818,12 @@ export class PostgresRequestRuntimeViewService implements RequestRuntimeDefiniti
   }
 }
 
+const READ_ASIDE_AT_ONCE = 5;
+
 async function loadAuthoritativeSnapshot(
   client: PoolClient,
   context: TrustedRequestContext,
+  toRead: (unread: readonly string[]) => void,
 ): Promise<LoadedRequestRuntimeDefinition> {
   // All mutable pointer and immutable release/artifact facts are read by this
   // one statement, so READ COMMITTED cannot split the fill across snapshots.
@@ -775,9 +833,19 @@ async function loadAuthoritativeSnapshot(
   ]);
   const definition = definitionFromSnapshotRows(context, result.rows);
   admitImmutableProjections(definition.projections);
-  const former = await formerStartsOf(client, context, definition);
-  return former.length
-    ? Object.freeze({ ...definition, formerStarts: former })
+  const { starts, copies, unread, mayHold } = await formerValuesOf(
+    client,
+    context,
+    definition,
+  );
+  toRead(unread);
+  return starts.length || copies.length || mayHold.length
+    ? Object.freeze({
+        ...definition,
+        ...(mayHold.length ? { formerUnread: mayHold } : {}),
+        ...(starts.length ? { formerStarts: starts } : {}),
+        ...(copies.length ? { formerCopies: copies } : {}),
+      })
     : definition;
 }
 
@@ -1108,20 +1176,41 @@ function definitionFromSnapshotRows(
   } catch {
     throw malformedProjection('invalid dateTime field declaration');
   }
+  // BOOKS-PARTS-1: what the design did not place is retired here, and is compared
+  // as the whole design declares it. The release says what that is, not the parts
+  // of today: a part that is registered later stops nobody.
+  const unplaced = unplacedIn(
+    declarations.definition,
+    consumers.map(({ payload }) => payload),
+  );
+  const asDeclared = ({
+    familyId,
+    payload,
+  }: ReturnType<typeof projectionFor>) =>
+    asWhole(
+      familyId,
+      payload as Readonly<Record<string, unknown>>,
+      unplaced,
+    ) as typeof payload;
+  const whole = {
+    operation: asDeclared(operation),
+    query: asDeclared(query),
+    surface: asDeclared(surface),
+  };
   if (
     !lineFillCatalogMatches(
       declarations.definition as unknown as VersionedNormalizedApplicationPackage,
-      operation.payload,
+      whole.operation,
     )
   )
     throw malformedProjection('Line fill disagrees with its declaration.');
-  if (!openItemCatalogMatches(declarations.definition, query.payload))
+  if (!openItemCatalogMatches(declarations.definition, whole.query))
     throw malformedProjection(
       'Open-item detail disagrees with its released population.',
     );
   const templateProblem = recordTemplateDeclarationProblem(
     declarations.definition,
-    surface.payload,
+    whole.surface,
     surface.requiredRuntimeCapability?.minimumVersion ?? 0,
   );
   if (templateProblem) throw malformedProjection(templateProblem);
@@ -1134,12 +1223,12 @@ function definitionFromSnapshotRows(
   let logicalProblem: string | null;
   try {
     logicalProblem = logicalFieldBindingsProblem(
-      surface.payload,
+      whole.surface,
       surface.requiredRuntimeCapability?.minimumVersion ?? 0,
       revision,
     );
     // The write contracts carry exactly the declared allowed values.
-    logicalProblem ??= allowedTextsContractProblem(operation.payload, revision);
+    logicalProblem ??= allowedTextsContractProblem(whole.operation, revision);
   } catch {
     logicalProblem = 'invalid logical field declaration';
   }
@@ -1215,6 +1304,10 @@ function definitionFromSnapshotRows(
       (parsed.data.templates?.revisions.some(printsCodes) &&
         (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
           PAPER_CODE_SURFACE_READER) ||
+      // PAY-FILE-1: and an amount in words.
+      (parsed.data.templates?.revisions.some(printsAmountInWords) &&
+        (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
+          AMOUNT_WORDS_SURFACE_READER) ||
       // SIGN-SLOT-CUSTOMIZE S1: a retired slot needs the retired-slot reader.
       (parsed.data.fields.some(
         (field) => field.type === 'signature' && field.lifecycle === 'retired',
@@ -1276,8 +1369,8 @@ function definitionFromSnapshotRows(
         !workflowServingBindingsMatch(
           workflow,
           surface.requiredRuntimeCapability?.minimumVersion ?? 0,
-          operation.payload,
-          query.payload,
+          whole.operation,
+          whole.query,
         )
       )
         throw new Error(
@@ -1301,14 +1394,14 @@ function definitionFromSnapshotRows(
   if (
     quantityCatalogProblem(
       declarations.definition as unknown as VersionedNormalizedApplicationPackage,
-      operation.payload,
-      query.payload,
+      whole.operation,
+      whole.query,
     )
   )
     throw malformedProjection('Measured entry pins disagree with the release');
   const measured = 'quantityEntries' in declarations.definition;
   const templates = hasRecordTemplateBinding(declarations.definition);
-  const expectedBookingFloor = bookingReaderFloor(operation.payload);
+  const expectedBookingFloor = bookingReaderFloor(whole.operation);
   const booking = expectedBookingFloor > 0;
   // ADR-0094: the line-totals readers are the highest floors present.
   const lineTotals = lineTotalsReaderFloors(
@@ -1320,11 +1413,11 @@ function definitionFromSnapshotRows(
   if (
     !progressReaderCatalogMatches(
       declarations.definition as unknown as VersionedNormalizedApplicationPackage,
-      query.payload,
+      whole.query,
     ) ||
     !progressCatalogMatches(
       declarations.definition as unknown as VersionedNormalizedApplicationPackage,
-      operation.payload,
+      whole.operation,
     )
   )
     throw malformedProjection(
@@ -1339,7 +1432,7 @@ function definitionFromSnapshotRows(
   if (
     !custodyCatalogMatches(
       declarations.definition as unknown as VersionedNormalizedApplicationPackage,
-      operation.payload,
+      whole.operation,
     )
   )
     throw malformedProjection(
@@ -1350,8 +1443,8 @@ function definitionFromSnapshotRows(
   if (
     documentPostingReleaseProblem(
       postingDefinition,
-      operation.payload,
-      query.payload,
+      whole.operation,
+      whole.query,
     )
   )
     throw malformedProjection(
@@ -1378,7 +1471,7 @@ function definitionFromSnapshotRows(
   if (
     !openItemPostingCatalogMatches(
       declarations.definition as unknown as VersionedNormalizedApplicationPackage,
-      operation.payload,
+      whole.operation,
       operationFloor,
     )
   )
@@ -1412,8 +1505,8 @@ function definitionFromSnapshotRows(
                           ? CUSTODY_OPERATION_READER
                           : imports
                             ? RECORD_IMPORT_OPERATION_READER
-                            : hasBookingEligibility(operation.payload) ||
-                                hasBookingResourceBlocks(operation.payload)
+                            : hasBookingEligibility(whole.operation) ||
+                                hasBookingResourceBlocks(whole.operation)
                               ? expectedBookingFloor
                               : hasLineFills(declarations.definition)
                                 ? LINE_FILL_OPERATION_READER
@@ -1421,7 +1514,7 @@ function definitionFromSnapshotRows(
                                   ? FILTERED_AGGREGATE_OPERATION_READER
                                   : lineTotals.dateMaths
                                     ? DATE_MATHS_OPERATION_READER
-                                    : hasBookingClasses(operation.payload)
+                                    : hasBookingClasses(whole.operation)
                                       ? BOOKING_CLASS_OPERATION_READER
                                       : transitionGuards
                                         ? TRANSITION_GUARD_OPERATION_READER
@@ -1480,9 +1573,9 @@ function definitionFromSnapshotRows(
   // read-model dependencies, then booking owner usage, both read from the
   // catalog itself. Above the display rung the floor no longer says whether
   // displays are declared, so the formula projection's own declaration does.
-  const usage = hasBookingUsage(query.payload);
+  const usage = hasBookingUsage(whole.query);
   const optionalDependencies = declaresOptionalReadModelDependency(
-    isRecord(query.payload) ? query.payload.queries : undefined,
+    isRecord(whole.query) ? whole.query.queries : undefined,
   );
   // The query floor is the highest catalog feature present.
   const catalogQueryFloor = Math.max(
@@ -1491,7 +1584,7 @@ function definitionFromSnapshotRows(
       : 0,
     declaresProgressReader(declarations.definition) ? PROGRESS_QUERY_READER : 0,
     imports ? RECORD_IMPORT_QUERY_READER : 0,
-    hasRecordInquiries(query.payload) ? RECORD_INQUIRY_QUERY_READER : 0,
+    hasRecordInquiries(whole.query) ? RECORD_INQUIRY_QUERY_READER : 0,
     hasLedgerCostObjects(declarations.definition)
       ? COST_OBJECT_QUERY_READER
       : 0,
@@ -1508,9 +1601,9 @@ function definitionFromSnapshotRows(
     lineTotals.lineTimeAggregates ? LINE_TIME_TOTAL_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
     lineTotals.shownFunctions ? FORMULA_FUNCTION_QUERY_READER : 0,
-    hasBookingWindow(query.payload) ? BOOKING_WINDOW_QUERY_READER : 0,
-    hasBookingAvailability(query.payload)
-      ? bookingAvailabilityReaderFloor(operation.payload)
+    hasBookingWindow(whole.query) ? BOOKING_WINDOW_QUERY_READER : 0,
+    hasBookingAvailability(whole.query)
+      ? bookingAvailabilityReaderFloor(whole.operation)
       : 0,
   );
   const featureFloor =
@@ -1632,40 +1725,40 @@ function definitionFromSnapshotRows(
     }
   }
   const popupProblem = popupBindingsProblem(
-    surface.payload,
+    whole.surface,
     surface.requiredRuntimeCapability?.minimumVersion ?? 0,
-    operation.payload,
-    query.payload,
+    whole.operation,
+    whole.query,
   );
   if (popupProblem) throw malformedProjection(popupProblem);
   const problem =
     mapBindingsProblem(
-      surface.payload,
+      whole.surface,
       surface.requiredRuntimeCapability?.minimumVersion ?? 0,
-      query.payload,
+      whole.query,
       connector?.payload,
     ) ??
     timelineBindingsProblem(
-      surface.payload,
+      whole.surface,
       surface.requiredRuntimeCapability?.minimumVersion ?? 0,
-      query.payload,
+      whole.query,
     ) ??
     calendarBindingsProblem(
-      surface.payload,
+      whole.surface,
       surface.requiredRuntimeCapability?.minimumVersion ?? 0,
-      query.payload,
+      whole.query,
     ) ??
     boardBindingsProblem(
-      surface.payload,
+      whole.surface,
       surface.requiredRuntimeCapability?.minimumVersion ?? 0,
-      operation.payload,
-      query.payload,
+      whole.operation,
+      whole.query,
     ) ??
     layoutBindingsProblem(
-      surface.payload,
+      whole.surface,
       surface.requiredRuntimeCapability?.minimumVersion ?? 0,
-      operation.payload,
-      query.payload,
+      whole.operation,
+      whole.query,
     );
   if (problem) throw malformedProjection(problem);
   const engines = enginesInUse(declarations.definition);

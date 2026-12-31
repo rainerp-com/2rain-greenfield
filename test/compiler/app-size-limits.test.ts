@@ -75,7 +75,7 @@ test('the largest design an owner’s densest record types make compiles within 
   const maximum = STRUCTURAL_LIMITS_V0.maximumNormalizedBytes;
   assert.equal(maximum, 7_667_712);
   assert.equal(DEFAULT_COMPILER_LIMITS.maximumOutputBytes, 16_777_216);
-  const { changes } = largeCompany(104, DENSE);
+  const { changes } = largeCompany(105, DENSE);
   const { design, output } = live(changes.map(({ patch }) => patch));
   console.log(
     `app-size-limits: design=${String(design.byteLength)} output=${String(output)}`,

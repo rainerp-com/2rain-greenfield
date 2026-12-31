@@ -20,12 +20,20 @@ const AUTOMATION = 'an automation; what it did leaves its own change';
 /** Left out, each with its reason. */
 const NOT_ASKED: Readonly<Record<string, string>> = {
   address_geocodes: 'where an address is on the map, worked out by itself',
+  bank_lines:
+    'a line that a bank wrote: its key is its own, and names no record',
+  bank_statement_lines: 'which of those lines a reconciliation holds',
   bill_clearing_claims: POSTED,
   bill_clearing_settlements: POSTED,
   billing_charge_lines: 'the lines of a charge set, which is asked',
+  bulk_job_records:
+    'what a change to many records did to each; the change it left on the record is asked',
   communication_admission: 'the setting of a thread, which is asked',
   communication_participants: 'who takes part in a thread, which is asked',
   communication_record: 'a type of the thread table, which is asked',
+  outside_feeds:
+    'a connection to an outside service; what it fills is a source, and no record',
+  outside_takers: 'which source takes rows from outside, and no record',
   confirmation_grants:
     'a yes that was offered; what it did leaves its own change',
   contact_access_events: 'comes with a customer link, which is asked',
@@ -60,11 +68,17 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
     'to which section a line’s parts count, written with the line; its changes, its movements and the records it names are asked',
   linked_step_runs:
     'a step leaves its own change or move on the record it acts on',
+  list_file_rows:
+    'which file for another program it stood in: that file is as it was, and whoever voids the record is told of it',
   open_item_carry_ins: AMOUNTS,
   open_item_credited_claims: AMOUNTS,
   open_item_freed_lines: AMOUNTS,
   open_item_issued_numbers: AMOUNTS,
   open_item_line_accounts: AMOUNTS,
+  bank_line_totals:
+    'what is matched of a line of the bank; such a line is no record',
+  bank_reconciliation_matches:
+    'names an entry of the books, and a matched one refuses its undo itself (bank.entryMatched)',
   open_item_post_dispositions: AMOUNTS,
   open_item_send_withdrawals: AMOUNTS,
   open_item_sends: AMOUNTS,
@@ -73,6 +87,8 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
   open_item_voids: AMOUNTS,
   outside_pictures: 'a small copy of a file, made by itself; the file is asked',
   personal_inbox: 'a notice to a person about something that is asked',
+  ready_before_answers:
+    'what a press waited for, kept for good with the change it made, which is asked',
   record_codes:
     'the name of a record on a label: it stays on it, also on one that was removed, until a person takes it off',
   record_template_creations:

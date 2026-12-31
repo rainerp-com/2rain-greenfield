@@ -2,7 +2,10 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { staffBooksForm } from '../helpers/staff-books-form.js';
+import {
+  booksTaskCompleted,
+  staffBooksForm,
+} from '../helpers/staff-books-form.js';
 import { unseatOwner } from '../helpers/staff-books-start.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
@@ -131,12 +134,15 @@ test('a journal that was to be reversed is reversed by hand, once, and the month
         async () => {
           const refused = await close();
           const said =
-            /<div role="alert" data-close-stopped="reversals">([\s\S]*?)<\/div>/u.exec(
+            /<p role="alert" data-step-refused="refused">[\s\S]*?<\/p>([\s\S]*?)<\/ul>/u.exec(
               refused,
-            )?.[1];
+            )?.[0];
           assert.ok(said, 'the refused close does not say why');
           assert.equal(await books.closedThrough(), null);
-          assert.match(said, /The books were not closed\./u);
+          assert.match(
+            said,
+            /its reversal is not in the books yet\. Open the journal/u,
+          );
           const links = [
             ...said.matchAll(
               /<a href="([^"]+)">([^<]+)<\/a>, to be reversed on ([\d-]+)/gu,
@@ -269,10 +275,7 @@ test('a journal that was to be reversed is reversed by hand, once, and the month
       );
 
       await t.test('the month then closes', async () => {
-        assert.match(
-          await close(),
-          /<section\b[^>]*\sdata-task-result\srole="status"/u,
-        );
+        assert.ok(booksTaskCompleted(await close()));
         assert.equal(await books.closedThrough(), '2026-01-31');
       });
 

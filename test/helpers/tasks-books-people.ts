@@ -9,7 +9,12 @@ import { ILSE, OMAR, PRIYA, THEO } from './tasks-books-company.js';
 import { giveRole, takeRole } from './owner-clicks-repair.js';
 import type { OwnerClicks } from './owner-clicks.js';
 import { startBlindCount } from './owner-clicks-count.js';
-import { companyTask, companyToday } from './owner-clicks-journey.js';
+import {
+  companyTask,
+  companyToday,
+  reviewAct,
+  yesRefused,
+} from './owner-clicks-journey.js';
 import {
   buyTogether,
   invitePerson,
@@ -150,12 +155,9 @@ export async function fourPeople(shop: Shop) {
   };
   const through = 'Close books through (YYYY-MM-DD)';
   await companyPage();
-  await o.press('Close books through');
-  await o.fill(through, companyToday());
-  await o.press('Review Close books through');
-  await o.press('Confirm Close books through');
+  await reviewAct(o, 'Close books through', { [through]: companyToday() });
   assert.match(
-    await o.text(),
+    await yesRefused(o, 'Close books through'),
     /A month can be closed from the day after its last day\./u,
   );
   await companyPage();

@@ -7,6 +7,8 @@
  * until a person adds a dated `catalog:<id>` row, and it must have a row in
  * the audit's appendix tables. A gap row for something now reachable is stale.
  */
+// With every part of the engines placed: what a company can have, all of it.
+import '../helpers/use-books-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';

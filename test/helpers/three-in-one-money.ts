@@ -6,7 +6,8 @@
 import assert from 'node:assert/strict';
 import type { Page } from '@playwright/test';
 
-import { companyToday } from './owner-clicks-journey.js';
+import { calledAct } from './books-act-press.js';
+import { companyToday, reviewAct, sayYes } from './owner-clicks-journey.js';
 import type { OwnerClicks } from './owner-clicks.js';
 import { issue, ownList } from './three-in-one.js';
 
@@ -47,12 +48,18 @@ async function openCompany(o: OwnerClicks) {
 /** The deposit form: what it says waits, and each payment it offers. */
 export async function depositPage(o: OwnerClicks, page: Page) {
   await openCompany(o);
-  await o.press('Deposit receipts');
+  await o.press(calledAct('depositReceipts'));
   await o.heading();
   return {
-    says: (await page.locator('[data-task-offers-note]').innerText()).trim(),
+    says: (
+      await page.locator('[data-step-ask] .form-field__hint').innerText()
+    ).trim(),
     offers: (
-      await page.locator('[data-task-offers] label').allInnerTexts()
+      await page
+        .locator('[data-step-ticks] input[type=checkbox]')
+        .evaluateAll((boxes) =>
+          boxes.map((box) => box.getAttribute('aria-label') ?? ''),
+        )
     ).map((one) => one.trim()),
   };
 }
@@ -64,11 +71,16 @@ export async function reviewDepositOf(
   total: string,
 ) {
   for (const payment of payments) await o.tick(payment);
-  await o.fill('Deposit date (YYYY-MM-DD)', companyToday());
-  await o.fill('Bank account code', BANK);
-  await o.fill('Deposit total you expect', total);
-  await o.press('Review Deposit receipts');
-  return o.reviewed();
+  return reviewAct(
+    o,
+    'Deposit receipts',
+    {
+      'Deposit date (YYYY-MM-DD)': companyToday(),
+      'Bank account code': BANK,
+      'Deposit total you expect': total,
+    },
+    true,
+  );
 }
 
 /** The same, confirmed. */
@@ -78,15 +90,14 @@ export async function depositPayments(
   total: string,
 ) {
   const reviewed = await reviewDepositOf(o, payments, total);
-  await o.press('Confirm Deposit receipts');
-  assert.match(await o.text(), /Deposit receipts: done/u);
+  assert.match(await sayYes(o, 'Deposit receipts'), /Done: /u);
   return reviewed;
 }
 
 /** Undo the one deposit that starts with `entry`, from the list offered. */
 export async function voidDeposit(o: OwnerClicks, page: Page) {
   await openCompany(o);
-  await o.press('Void deposit');
+  await o.press(calledAct('voidDeposit'));
   await o.heading();
   const offered = (
     await page
@@ -96,16 +107,17 @@ export async function voidDeposit(o: OwnerClicks, page: Page) {
       .allInnerTexts()
   ).slice(1);
   assert.equal(offered.length, 1, 'one deposit can be undone');
-  await o.fill('Deposit journal entry number', offered[0]!.trim());
-  await o.fill(
-    'Void date (YYYY-MM-DD, on or after the deposit)',
-    companyToday(),
+  const reviewed = await reviewAct(
+    o,
+    'Void deposit',
+    {
+      'Deposit journal entry number': offered[0]!.trim(),
+      'Void date (YYYY-MM-DD, on or after the deposit)': companyToday(),
+      Reason: 'Wrong slip',
+    },
+    true,
   );
-  await o.fill('Reason', 'Wrong slip');
-  await o.press('Review Void deposit');
-  const reviewed = await o.reviewed();
-  await o.press('Confirm Void deposit');
-  assert.match(await o.text(), /Void deposit: done/u);
+  assert.match(await sayYes(o, 'Void deposit'), /Done: /u);
   return reviewed;
 }
 

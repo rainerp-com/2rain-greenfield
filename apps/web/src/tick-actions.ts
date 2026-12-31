@@ -5,6 +5,12 @@
  * button: words, fields and figures come from the design, the rows and the
  * engine, and nothing here knows a record type, an engine or a trade.
  */
+import {
+  amountWords,
+  tickTotals,
+  totalWords,
+  type Amount,
+} from '../../../packages/canonical-model/src/amount-totals.js';
 import { randomUUID } from 'node:crypto';
 
 import {
@@ -70,7 +76,6 @@ import {
 import { farDatesSaid } from './far-dates.js';
 import { escapeHtml as h } from './html.js';
 import { issueAccountGuidance } from './ledger-refusals.js';
-import { moneyText } from './list-declaration.js';
 import { NAME_NOT_SHOWN } from './withheld-names.js';
 import { refusalSentence } from './plain-refusals.js';
 import { uncertainFailure } from '../../../packages/runtime/src/uncertain-failure.js';
@@ -173,65 +178,24 @@ interface ShownRow {
   readonly title: string;
   readonly record: SemanticRecordDto;
   readonly rowId?: string;
+  readonly stands?: string;
   readonly turn?: { readonly of: string; readonly at: number };
 }
 
-const hidden = (name: string, value: string) =>
+export const hidden = (name: string, value: string) =>
   `<input type="hidden" name="${h(name)}" value="${h(value)}">`;
-const heading = (title: string) =>
+export const heading = (title: string) =>
   `<header class="surface-heading"><div><h1>${h(title)}</h1></div></header>`;
 /** What the button really does, in the platform's words beside the company's. */
 const really = ({ does, says, effects }: CompiledTickAction) =>
   `<p data-tick-does><strong>${h(does)}.</strong> ${h([...effects, says].join(' '))}</p>`;
-const panel = (title: string, body: string, role?: 'alert' | 'status') =>
+export const panel = (title: string, body: string, role?: 'alert' | 'status') =>
   `<section class="panel" aria-label="${h(title)}"${role ? ` role="${role}"` : ''}><h2>${h(title)}</h2>${body}</section>`;
-const listed = (lines: readonly string[]) =>
+export const listed = (lines: readonly string[]) =>
   `<ul>${lines.map((line) => `<li>${line}</li>`).join('')}</ul>`;
 const rowsWord = (n: number) => `${String(n)} ${n === 1 ? 'row' : 'rows'}`;
 
 // ---- Sums --------------------------------------------------------------------
-
-interface Amount {
-  readonly unit: string | null;
-  readonly value: string;
-  readonly money: boolean;
-}
-const SCALE = 12;
-const scaled = (value: string): bigint | null => {
-  const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(value);
-  if (!match || (match[3] ?? '').length > SCALE) return null;
-  const digits = BigInt(match[2]! + (match[3] ?? '').padEnd(SCALE, '0'));
-  return match[1] ? -digits : digits;
-};
-const plain = (sum: bigint): string => {
-  const digits = (sum < 0n ? -sum : sum).toString().padStart(SCALE + 1, '0');
-  const part = digits.slice(-SCALE).replace(/0+$/u, '');
-  return `${sum < 0n ? '-' : ''}${digits.slice(0, -SCALE)}${part && `.${part}`}`;
-};
-const amountWords = ({ unit, value, money }: Amount): string => {
-  const shown = money ? moneyText(value) : value;
-  return unit === null
-    ? shown
-    : money
-      ? `${unit} ${shown}`
-      : `${shown} ${unit}`;
-};
-/** One sum for each currency or unit; never one over two of them. */
-export function tickTotals(amounts: readonly Amount[]): readonly Amount[] {
-  const sums = new Map<string, { sum: bigint; of: Amount }>();
-  for (const amount of amounts) {
-    const value = scaled(amount.value);
-    if (value === null) continue;
-    const key = JSON.stringify([amount.unit, amount.money]);
-    const before = sums.get(key);
-    sums.set(key, { sum: (before?.sum ?? 0n) + value, of: amount });
-  }
-  return [...sums]
-    .sort(([a], [b]) => (a < b ? -1 : 1))
-    .map(([, { sum, of }]) => ({ ...of, value: plain(sum) }));
-}
-const totalWords = (amounts: readonly Amount[]) =>
-  tickTotals(amounts).map(amountWords).join(' and ');
 
 /** The figure of a row that the design adds up, or null where this person does
  * not see it or it has none. */
@@ -249,7 +213,7 @@ function figureOf(
 
 /** A longer text is written on several lines. */
 const ONE_LINE = 240;
-function control(
+export function control(
   name: string,
   label: string,
   kind: string,
@@ -286,7 +250,7 @@ const widthOf = (kind: string, maximumLength = 0): AskWidth =>
       ? 'wide'
       : 'middle';
 /** What was typed, as the action takes it, or null when it is no such value. */
-function typed(
+export function typed(
   draw: TickDraw,
   { fieldKind, options, own }: CompiledTickAsk,
   raw: string | undefined,
@@ -444,11 +408,14 @@ export const tickBox = (one: {
   readonly turn?: { readonly of: string; readonly at: number } | undefined;
   /** The row of an engine's source, where that is not the record itself. */
   readonly rowId?: string | undefined;
+  /** The record a row stands for that is ticked by itself. */
+  readonly stands?: string | undefined;
 }) => ({
   name: `${TICK_ROW}${one.recordId}`,
-  value: `${String(one.revision)} ${one.entityId}${one.turn ? ` ${one.turn.of} ${String(one.turn.at)}` : ''}${one.rowId && one.rowId !== one.recordId ? ` ${ROW}${one.rowId}` : ''}`,
+  value: `${String(one.revision)} ${one.entityId}${one.turn ? ` ${one.turn.of} ${String(one.turn.at)}` : ''}${one.rowId && one.rowId !== one.recordId ? ` ${ROW}${one.rowId}` : ''}${one.stands ? ` ${STANDS}${one.stands}` : ''}`,
 });
 const ROW = 'row:';
+const STANDS = 'of:';
 const ticksOf = (submission: Submission, action: CompiledTickAction | null) =>
   Object.entries(submission)
     .flatMap(([name, value]) => {
@@ -458,14 +425,21 @@ const ticksOf = (submission: Submission, action: CompiledTickAction | null) =>
       const rowId = words
         .find((word) => word.startsWith(ROW))
         ?.slice(ROW.length);
+      const stands = words
+        .find((word) => word.startsWith(STANDS))
+        ?.slice(STANDS.length);
       const [revision, entityId = action?.on[0]!.entityId ?? '', of, at] =
-        words.filter((word) => !word.startsWith(ROW));
+        words.filter(
+          (word) => !word.startsWith(ROW) && !word.startsWith(STANDS),
+        );
       return [
         {
           recordId: match[1]!,
           entityId,
           revision: Number(revision),
           ...(rowId && /^[\x21-\x7e]{1,200}$/u.test(rowId) && { rowId }),
+          ...(stands &&
+            new RegExp(`^${UUID}$`, 'u').test(stands) && { stands }),
           ...(of !== undefined && { turn: { of, at: Number(at) } }),
         },
       ];
@@ -509,6 +483,7 @@ export async function tickPages(
         entityId: row.entityId,
         recordId: row.recordId,
         ...(row.rowId && { rowId: row.rowId }),
+        ...(row.stands && { stands: row.stands }),
         revision: row.revision,
         answers: {},
       }));
@@ -570,9 +545,9 @@ export async function tickPages(
   const own = await gateway.own({ view, company, action }, ids);
   const ticked: ShownRow[] = [];
   let unread = 0;
-  for (const { entityId, recordId, turn, rowId } of ids) {
+  for (const { entityId, recordId, turn, rowId, stands } of ids) {
     const record = own.has(recordId)
-      ? await host.read(entityId, recordId)
+      ? await host.read(entityId, stands ?? recordId)
       : null;
     if (record && !record.archived)
       ticked.push({
@@ -582,11 +557,12 @@ export async function tickPages(
         title:
           (await gateway.called(
             { view, company, action },
-            { entityId, recordId },
+            { entityId, recordId, ...(stands && { stands }) },
           )) ?? (await host.titleOf(record)),
         record,
         ...(turn && { turn }),
         ...(rowId && { rowId }),
+        ...(stands && { stands }),
       });
     else unread += 1;
   }
@@ -655,7 +631,7 @@ export async function tickPages(
   const rowLink = (recordId: string) => {
     const row = rowOf(recordId);
     return row
-      ? linked(row.entityId, recordId, row.title)
+      ? linked(row.entityId, row.stands ?? recordId, row.title)
       : h('A row you ticked');
   };
   const box = ({
@@ -663,6 +639,7 @@ export async function tickPages(
     recordId,
     revision,
     rowId,
+    stands,
   }: ShownRow | TickPressed) => {
     const turn = rowOf(recordId)?.turn;
     const { name, value } = tickBox({
@@ -671,6 +648,7 @@ export async function tickPages(
       revision,
       turn,
       rowId,
+      stands,
     });
     return hidden(name, value);
   };
@@ -954,6 +932,7 @@ export async function tickPages(
           : revision,
       ...(row.turn && { turn: row.turn.of }),
       ...(row.rowId && { rowId: row.rowId }),
+      ...(row.stands && { stands: row.stands }),
       answers,
       ...(digest !== undefined && /^[0-9a-f]{64}$/u.test(digest) && { digest }),
     });

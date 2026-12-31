@@ -31,6 +31,11 @@
           "file": "test/unit/design-writes.test.ts",
           "name": "nothing that main withholds is shown: each way, on a record and on an invoice",
           "expected": "a way is withheld that was not, or no longer"
+        },
+        {
+          "file": "test/unit/design-writes.test.ts",
+          "name": "what a step and a fill of an older release copied stays withheld, as it was then",
+          "expected": "what was copied before is shown"
         }
       ]
     },
@@ -38,8 +43,8 @@
       "name": "filled-cost-stays-withheld-on-an-invoice",
       "file": "packages/runtime/src/agreed-prices.ts",
       "claim": "What an item costs, copied by a fill onto the lines of an invoice, stays withheld there from a person who may not read costs, as its approver was told.",
-      "original": "        (amounts || !invoices.has(on)) &&\n",
-      "replacement": "        !invoices.has(on) &&\n",
+      "original": "      (amounts || !invoices.has(on)) &&\n",
+      "replacement": "      !invoices.has(on) &&\n",
       "test": {
         "files": ["test/unit/design-writes.test.ts"]
       },
@@ -53,6 +58,11 @@
           "file": "test/unit/design-writes.test.ts",
           "name": "nothing that main withholds is shown: each way, on a record and on an invoice",
           "expected": "main withholds it on this invoice, and now it is shown"
+        },
+        {
+          "file": "test/unit/design-writes.test.ts",
+          "name": "what a step and a fill of an older release copied stays withheld, as it was then",
+          "expected": "what was copied before is shown"
         }
       ]
     }

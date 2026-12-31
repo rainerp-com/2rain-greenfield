@@ -34,6 +34,7 @@ import type {
   SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import type { CompanyDay } from './condition-sql.js';
+import type { StepEngine } from './step-engines.js';
 
 export interface EngineReadAt {
   readonly client: PoolClient;
@@ -73,6 +74,9 @@ export interface EngineShownAt {
   readonly company: string;
   readonly pool: Pool;
   readonly queryGateway: SemanticQueryGateway;
+  /** BANK-MATCH-1: the acts this process serves, by their kind in the catalogue:
+   * a column that says what an act would find on a row is told by that act. */
+  readonly acts?: (kind: string) => Pick<StepEngine, 'tells'> | null;
 }
 export interface EnginePrepareAsk
   extends
@@ -222,6 +226,14 @@ export interface EngineRecordAt {
   };
 }
 
+export interface EngineTold {
+  /** The same for the same row in every read. */
+  readonly rowId: string;
+  readonly title: string;
+  readonly words: string;
+  /** Since when, ISO. */
+  readonly since: string;
+}
 export interface EngineSourceReader {
   readonly provider: string;
   /** The sources `record` answers for. */
@@ -280,6 +292,12 @@ export interface EngineSourceReader {
     ask: EngineShownAt & { readonly sourceId: string },
     partId: string,
   ): Promise<number | null>;
+  /** BANK-LINK-1: the rows of a source that this person is told of now, for one that
+   * says so (`registerTellingSource`), asked as this person. Null: not theirs. */
+  tells?(
+    at: EngineShownAt,
+    sourceId: string,
+  ): Promise<readonly EngineTold[] | null>;
   /** The columns that are known for one page only, for the rows of a page. It
    * is asked after the snapshot is closed, and reads as this person. */
   shown?(
@@ -297,6 +315,7 @@ const HALVES = [
   'source',
   'prepare',
   'count',
+  'tells',
   'shown',
   'record',
 ] as const;
@@ -355,6 +374,13 @@ export async function shownFigureValues(
       );
   return found;
 }
+
+/** CHAT-BLOCK-1: whether rows can be asked of this engine at all. One whose
+ * rows are live at a door of its own has no reader, and then only that door. */
+export const givesRows = (provider: string): boolean => {
+  const reader = readers.get(provider);
+  return Boolean(reader?.source ?? reader?.prepare);
+};
 
 /** Whether an engine registered an answer of its own about one record; any other
  * source is read like a list, narrowed to the record. */

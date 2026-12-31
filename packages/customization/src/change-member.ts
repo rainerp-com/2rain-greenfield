@@ -131,6 +131,7 @@ const KIND_EFFECTS: Readonly<
   declareFarDates: NONE,
   // TOTALS-RULE-1: a rule about what may be saved; nobody may do more.
   declareTakenLimit: NONE,
+  declareMatching: NONE,
   // IMPORT-FILE-1: whoever may add one record may add several from a file.
   declareFileImport: NONE,
   // SCAN-1: whoever may edit a record may put a code on it.
@@ -140,6 +141,7 @@ const KIND_EFFECTS: Readonly<
   // PARTNER-CODES-1: how records of a type are found, under its own rights.
   declarePartnerCodes: NONE,
   declareNewBeside: NONE,
+  declareReadyBefore: NONE,
   // BUDGET-CHARTS-1: what the income statement compares with.
   declareBudget: NONE,
   // NUMBER-OWN-1: who fills one text field, and what records are called by.
@@ -158,6 +160,7 @@ const KIND_EFFECTS: Readonly<
   // BOOKS-MONTH-1: pages where a person makes drafts, pays and reads, with
   // the rights they have.
   declareMonthlyBooks: NONE,
+  declareEnginePart: NONE,
   declareOwnCompanyBills: NONE,
   // SMALL-GAPS-271: a figure on a page; nothing is posted.
   declareOrderedCost: NONE,
@@ -280,6 +283,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareJournalTax: 'Names the tax of a journal line',
   declareResultMark: 'Keeps income and costs apart by a list of your own',
   declareMonthlyBooks: 'Adds a part to the monthly books',
+  declareEnginePart: 'Adds a part to a page, or takes it off',
   declareOwnCompanyBills: 'Makes bills between your own companies',
   declareOrderedCost: 'Counts what is ordered beside the cost',
   declareMadePlan: 'Plans what open orders still need to be made and bought',
@@ -301,11 +305,13 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareChangeHistory: 'Lists the changes on a record’s page',
   declareFarDates: 'Says how far away a date may be',
   declareTakenLimit: 'Limits what other records take from a record',
+  declareMatching: 'Says what a match with the bank may miss',
   declareFileImport: 'Lets a list take a file of records',
   declareRecordCodes: 'Lets records have codes to scan',
   declareRecordCopy: 'Lets a record be copied with its lines',
   declarePartnerCodes: 'Finds things by the codes of a partner',
   declareNewBeside: 'Lets a record be added from the form that links to it',
+  declareReadyBefore: 'Holds a step back until a list is empty',
   declareBudget: 'Compares the income statement with a budget',
   declareRoleReads: 'Says what a role does not see',
   declareFirstPage: 'Makes a page of your own',

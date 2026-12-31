@@ -207,7 +207,7 @@ test('every refusal is a sentence that names no code', () => {
   }
   assert.match(
     said('supplierCredit.accountMissing')!,
-    /use Put account to add one of the kind purchase_price_variance/u,
+    /Use “Add or change an account \(put account\)” to add one of the kind “Price difference”.*add it in Customize; it comes with “Books”/u,
   );
   assert.match(
     said('supplierCredit.moreThanReturned: 0 1')!,

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { hasYes } from './books-act-press.js';
 import { decodeEntities } from './visible-text.js';
 import type { Pool } from 'pg';
 import { stockActions } from '../../packages/postgres-provider/src/stock-setup-review.js';
@@ -53,11 +54,24 @@ export async function stockActionName(
   return action.label;
 }
 
-/** The values the review step resolved and showed, in input order. */
-const reviewedValues = (html: string) =>
-  [...html.matchAll(/<dd data-task-reviewed>([^<]*)<\/dd>/gu)].map((m) =>
-    decodeEntities(m[1]!),
-  );
+/** The values the review step resolved and showed, in input order. A button
+ * says the company first; a design of before has the Task. */
+const reviewedValues = (html: string) => {
+  const step = hasYes(html);
+  const read = step
+    ? html.slice(
+        html.indexOf('<dl class="record-fields">'),
+        html.indexOf('data-step-review'),
+      )
+    : html;
+  return [
+    ...read.matchAll(
+      step ? /<dd>([^<]*)<\/dd>/gu : /<dd data-task-reviewed>([^<]*)<\/dd>/gu,
+    ),
+  ]
+    .map((m) => decodeEntities(m[1]!))
+    .slice(step ? 1 : 0);
+};
 
 /**
  * STOCK-ACCOUNT-SETUP-1: the signed-in owner picks one released stock action
@@ -108,8 +122,9 @@ export async function staffStockSetup(
       permanent: 'yes',
     });
     assert.ok(
-      /<datalist id="[^"]+" data-task-offered>/u.test(sent.entry) &&
-        sent.entry.includes(`<option value="${name}">`),
+      /<datalist id="[^"]+" data-task-offered>|<select name="ask:operationId"/u.test(
+        sent.entry,
+      ) && sent.entry.includes(`<option value="${name}">`),
       'the task did not offer the stock action ' + name + ' by name',
     );
     assert.ok(

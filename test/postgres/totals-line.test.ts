@@ -1,4 +1,4 @@
-// postgres-suite: postgres-859 (estimate 240 s)
+// postgres-suite: postgres-886 (estimate 240 s)
 /**
  * TOTALS-LINE-1: a figure opens exactly what it counted, on the made-up types
  * Beacon and Landing. The owner makes a total with a condition by hand and

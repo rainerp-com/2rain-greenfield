@@ -61,6 +61,8 @@ const ANSWERS: Readonly<Record<string, string>> = {
   'stock.ownUse': 'goods',
   'stock.ownUseMirror': 'goods',
   'stock.fromOwnUse': 'goods',
+  'bank.difference': 'by its lines',
+  'bank.differenceUndo': 'by its lines',
   'bank.fee': 'by its lines',
   'bank.interest': 'by its lines',
   'bank.postReversal': 'by its lines',

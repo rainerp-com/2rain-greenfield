@@ -190,13 +190,15 @@ test('BUILT-IN-OUT-1: a workflow cannot start on a goods receipt the application
 
 test('BUILT-IN-OUT-1: the prices of the catalog do not take Undo from a rename', () => {
   // A price follows from a customer's currency, never from their name.
-  const { application } = readCompiledRelease(
+  const { application, applications = [application] } = readCompiledRelease(
     'apps/web/release/app.compiled',
-  ) as unknown as {
-    application: { artifacts: { canonicalBytesBase64: string }[] };
-  };
-  const undo = application.artifacts
-    .map(
+  ) as unknown as Record<
+    'application',
+    { artifacts: { canonicalBytesBase64: string }[] }
+  > & { applications?: { artifacts: { canonicalBytesBase64: string }[] }[] };
+  const undo = applications
+    .at(-1)!
+    .artifacts.map(
       ({ canonicalBytesBase64 }) =>
         JSON.parse(Buffer.from(canonicalBytesBase64, 'base64').toString()) as {
           reversibility?: {

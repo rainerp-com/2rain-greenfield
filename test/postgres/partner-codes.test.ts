@@ -30,6 +30,7 @@ import {
   takesFile,
   withShop,
 } from '../helpers/file-import-world.js';
+import { jobsOf, sheet } from '../helpers/file-jobs-world.js';
 import {
   entity,
   gardenTypes,
@@ -383,6 +384,63 @@ test('one code of one partner is one thing, wherever it is looked for', async (t
         // A list no partner has codes for is not asked.
         const plain = await w.press('custom_tag', 'match', 'Mark\nA\n');
         assert.match(plain.html, /Their numbers/u);
+      });
+
+      // BATCH-293: a workbook goes in as a job, and its cells are looked up in
+      // the same place as those of a small file.
+      await t.test('a workbook with their numbers says the same', async () => {
+        const { review, pressJob, settle } = jobsOf(w);
+        const HEAD = ['Name', 'Grower', 'Bulb'];
+        const read = (
+          rows: readonly (readonly string[])[],
+          whose?: 'theirs' | 'ours',
+        ) =>
+          review(
+            'custom_bed',
+            sheet([HEAD, ...rows]),
+            whose ? { 'whose-3': whose } : {},
+            { name: `beds-${randomUUID()}.xlsx` },
+          );
+        const all = said(
+          (
+            await read([
+              ['East 2', 'Ada', '4711'],
+              ['West 2', 'Bo', '4711'],
+              ['South 2', '', '4711'],
+              ['Pond 2', 'Ada', 'HX-9'],
+              ['Roof 2', 'Ada', '4712'],
+            ])
+          ).html,
+        );
+        assert.match(all, /"4711" is .*Hinge \(4711 at Ada\)/u, all);
+        assert.match(all, /No Bulb called "HX-9" was found/u, all);
+        assert.match(all, /another Bulb has it as its own name/u, all);
+        // "4712" is Ada's for Bolt, and the name of a bulb of our own.
+        const bulbOf = async (name: string) =>
+          JSON.stringify(
+            (await w.live(entity('bed'))).find((row) =>
+              JSON.stringify(Object.values(row)).includes(name),
+            ),
+          );
+        for (const [whose, name, theirs] of [
+          ['theirs', 'Roof theirs', true],
+          ['ours', 'Roof ours', false],
+        ] as const) {
+          const page = await read([[name, 'Ada', '4712']], whose);
+          await settle(
+            'custom_bed',
+            await pressJob('custom_bed', page, 'begin'),
+          );
+          assert.equal(
+            (await bulbOf(name)).includes(bolt.recordId),
+            theirs,
+            `${whose}: ${await bulbOf(name)}`,
+          );
+        }
+        assert.match(
+          said((await read([['Shed', 'Ada', 'Hinge']], 'theirs')).html),
+          /"Hinge" is no code of the partner in this row/u,
+        );
       });
 
       await t.test(

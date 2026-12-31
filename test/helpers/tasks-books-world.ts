@@ -5,6 +5,7 @@
  * second sign-in, each with the rights of their own role and no other. The day
  * the books read is the test's clock.
  */
+import { hasYes, pressBooksAct } from './books-act-press.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
@@ -382,33 +383,20 @@ export async function openTasksWorld(
     actor: DemoActor = OWNER,
   ): Promise<{ readonly review: string; readonly done: string }> => {
     const url = urlOf('legal_entity', COMPANY);
-    const action = `${N}action.bookkeeping_${name}`;
-    const opened = await visit(url, actor);
-    const started = await visit(
-      url,
-      actor,
-      formWith(opened.html, `name="compositionAction" value="${action}"`),
+    const { asked, done } = await pressBooksAct(
+      (form) => visit(url, actor, form),
+      name,
+      COMPANY,
+      inputs,
     );
-    const typed = formWith(started.html, 'name="taskToken"');
-    for (const [key, given] of Object.entries(inputs)) {
-      const id = `${N}input.bookkeeping_${key}`;
-      assert.ok(started.html.includes(`name="${id}"`), `${name} has no ${key}`);
-      typed[id] = given;
-    }
-    const review = await visit(url, actor, { ...typed, taskStage: 'prepare' });
-    if (!review.html.includes('name="preparedId"'))
-      return { review: review.text, done: '' };
-    const done = await visit(url, actor, {
-      ...formWith(review.html, 'name="preparedId"'),
-      taskStage: 'confirm',
-    });
-    return { review: review.text, done: done.text };
+    if (!hasYes(asked.html)) return { review: asked.text, done: '' };
+    return { review: asked.text, done: done.text };
   };
 
   /** The same, and it went through. */
   const did = async (...asked: Parameters<typeof task>) => {
     const { review, done } = await task(...asked);
-    assert.match(done, /COMPOSITION_COMPLETE/u, done || review);
+    assert.match(done, /^.*Done: /su, done || review);
     return review;
   };
 

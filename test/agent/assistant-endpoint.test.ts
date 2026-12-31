@@ -8,11 +8,14 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import {
-  ASSISTANT_AFFIRMATIVE,
-  ASSISTANT_PANEL_CSP_HASH,
-  ASSISTANT_PANEL_SCRIPT,
-  withAssistantPanel,
-} from '../../apps/web/src/assistant-panel.js';
+  LIVE_PARTS_CSP_HASH,
+  LIVE_PARTS_SCRIPT,
+  PLAIN_YES,
+} from '../../apps/web/src/live-parts-client.js';
+import { servedBy, withSidePlace } from '../../apps/web/src/side-place.js';
+import type { AiLimit } from '../../packages/operations-agent/src/run-rights.js';
+import { AI_CHAT_FORMS } from '../../packages/canonical-model/src/ai-chats-source.js';
+import { DEFAULT_SIDE_PLACE } from '../../packages/canonical-model/src/side-place-defaults.js';
 import {
   createAssistantEndpoint,
   loopbackAuthorities,
@@ -431,23 +434,35 @@ test('a conversation past its spend cap answers plainly and calls no model', asy
 
 test('the panel is added to a full page only, with its script pinned by hash', () => {
   assert.equal(
-    ASSISTANT_PANEL_CSP_HASH,
-    `sha256-${createHash('sha256').update(ASSISTANT_PANEL_SCRIPT).digest('base64')}`,
+    LIVE_PARTS_CSP_HASH,
+    `sha256-${createHash('sha256').update(LIVE_PARTS_SCRIPT).digest('base64')}`,
   );
-  const page = withAssistantPanel({
+  const side = {
+    place: DEFAULT_SIDE_PLACE,
+    served: servedBy([
+      {
+        name: 'assistant',
+        forms: AI_CHAT_FORMS,
+        handle: () => Promise.resolve(false),
+      },
+    ]),
+  };
+  const withSide = (result: { statusCode: number; html: string }) =>
+    withSidePlace(result, side);
+  const page = withSide({
     statusCode: 200,
     html: '<html><body><main>x</main></body></html>',
   });
-  assert.match(page.html, /data-assistant-panel/u);
+  assert.match(page.html, /data-side-place/u);
   // No inline style: the styles are a content-hash stylesheet.
   assert.doesNotMatch(page.html, /<style|style="/u);
   assert.match(
     page.html,
-    /<link rel="stylesheet" href="\/assets\/assistant-panel-[0-9a-f]+\.css">/u,
+    /<link rel="stylesheet" href="\/assets\/side-place-[0-9a-f]+\.css">/u,
   );
   assert.ok(
     page.html.includes(
-      `<script data-assistant-script>${ASSISTANT_PANEL_SCRIPT}</script>`,
+      `<script data-live-script>${LIVE_PARTS_SCRIPT}</script>`,
     ),
   );
   for (const result of [
@@ -455,21 +470,21 @@ test('the panel is added to a full page only, with its script pinned by hash', (
     { statusCode: 200, html: '<tr>fragment</tr>' },
     { statusCode: 500, html: '<html><body></body></html>' },
   ])
-    assert.equal(withAssistantPanel(result), result);
+    assert.equal(withSide(result), result);
   // In the shell the toggle is a top-bar button before the account menu, so
   // it never floats over a page's own controls; elsewhere it floats.
-  const shell = withAssistantPanel({
+  const shell = withSide({
     statusCode: 200,
     html: '<html><body><header class="topbar"><details class="shell-account"></details></header></body></html>',
   });
   assert.match(
     shell.html,
-    /assistant-toggle--inline[^>]*>Assistant<\/button><details class="shell-account">/u,
+    /side-toggle--inline[^>]*>Assistant<\/button><details class="shell-account">/u,
   );
-  assert.doesNotMatch(shell.html, /assistant-toggle--floating/u);
-  assert.match(page.html, /assistant-toggle--floating/u);
+  assert.doesNotMatch(shell.html, /side-toggle--floating/u);
+  assert.match(page.html, /side-toggle--floating/u);
   // Model text never becomes markup: the script writes text nodes only.
-  assert.doesNotMatch(ASSISTANT_PANEL_SCRIPT, /innerHTML|insertAdjacentHTML/u);
+  assert.doesNotMatch(LIVE_PARTS_SCRIPT, /innerHTML|insertAdjacentHTML/u);
 });
 
 test('Stop ends the run before the next model call; the reply says what happened', async () => {
@@ -675,7 +690,8 @@ test('X1: the plan card names the operation, the record as the host read it, and
   ]);
   const [amend, location, post, cancel] = await shownSteps(model);
   assert.match(amend!.text, /^Amend ordered quantity: /u);
-  assert.match(amend!.target, /^P-2016 \(/u);
+  // Its number and name, never its id.
+  assert.equal(amend!.target, 'P-2016 · Lethbridge Millwork');
   assert.deepEqual(
     amend!.inputs.map(({ field, value }) => [field, value]),
     [['purchase order line ordered quantity', '"10.25"']],
@@ -774,7 +790,7 @@ test('X2: only a whole, plain yes approves a plan typed into the panel', () => {
     'Go ahead',
     'confirm',
   ])
-    assert.ok(ASSISTANT_AFFIRMATIVE.test(yes.trim()), yes);
+    assert.ok(PLAIN_YES.test(yes.trim()), yes);
   for (const no of [
     "Okay, don't ship it",
     'Yes, but change the quantity first',
@@ -783,7 +799,7 @@ test('X2: only a whole, plain yes approves a plan typed into the panel', () => {
     'no',
     'yes but only the first line',
   ])
-    assert.ok(!ASSISTANT_AFFIRMATIVE.test(no.trim()), no);
+    assert.ok(!PLAIN_YES.test(no.trim()), no);
 });
 
 test('X10: a request naming another host is refused before its same-origin metadata is trusted', async () => {
@@ -888,10 +904,13 @@ test('X15: the suggested customize command quotes the request as one shell word;
           Promise.resolve({ choiceFields: [], lists: [], recordTypes: [] }),
       } as never),
     {
-      assistant: {
-        handle: () => Promise.resolve(false),
-        presses: () => 'none',
-      },
+      live: [
+        {
+          name: 'assistant',
+          forms: AI_CHAT_FORMS,
+          handle: () => Promise.resolve(false),
+        },
+      ],
     },
   );
   await new Promise<void>((done) => page.listen(0, '127.0.0.1', done));
@@ -900,7 +919,7 @@ test('X15: the suggested customize command quotes the request as one shell word;
     const html = await (
       await fetch(`http://127.0.0.1:${String(port)}/?customize`)
     ).text();
-    assert.match(html, /data-assistant-panel/u);
+    assert.match(html, /data-side-place/u);
   } finally {
     page.close();
   }
@@ -1382,7 +1401,14 @@ test("X9: the conversation works in the page's proved company, names it on the c
     }
     assert.equal(alpha.plan?.planId, RECORD);
     assert.equal(beta.plan?.planId, RECORD);
-    assert.deepEqual(beta.plan?.steps, alpha.plan?.steps);
+    // The same steps; only the link names the company that it opens in.
+    const steps = (plan: unknown, company: string) =>
+      JSON.stringify((plan as { steps: unknown }).steps).replaceAll(
+        `legal_entity_scope=${company}`,
+        '',
+      );
+    assert.match(JSON.stringify(beta.plan?.steps), /scope=company-b/u);
+    assert.equal(steps(beta.plan, 'company-b'), steps(alpha.plan, 'company-a'));
     assert.notEqual(beta.plan?.digest, alpha.plan?.digest);
     // A page that settles on no company: nothing runs.
     const none = await ask('?surface=s', beta.id);
@@ -2024,6 +2050,82 @@ test('LINES-AT-ONCE-1: the card holds every difference, and the first of them ar
   }
 });
 
+test('BATCH-293: a limit on the lines counts for a record that is made with its lines', async () => {
+  const line = 'northstar.app:entity.sales_order_line';
+  const lineCreate = 'northstar.app:operation.sales_order_line_create';
+  const said = async (limit: Partial<AiLimit>, lines: number) => {
+    const asked: string[] = [];
+    let made = 0;
+    const session = new OperationsAgentSession({
+      runtime: withWriter({
+        look: () => Promise.resolve(lookOf()),
+        make: () => {
+          made += 1;
+          return Promise.resolve(lookOf());
+        },
+      }) as never,
+      personHeaders: { cookie: 'northstar-demo-actor=buyer' },
+      companyId: 'company',
+      approve: ({ reasons = [] }) => {
+        asked.push(...reasons);
+        return Promise.resolve(false);
+      },
+      immediateEdits: [],
+      limits: {
+        read: () =>
+          Promise.resolve([
+            {
+              limitId: 'one',
+              kinds: 'all',
+              recordTypeIds: 'all',
+              how: 'never',
+              when: 'always',
+              above: null,
+              ...limit,
+            },
+          ]),
+        somebodyThere: () => true,
+      },
+    });
+    const { content } = await session.call('erp_plan', {
+      intents: [
+        {
+          ...LINES_PLAN.intents[0],
+          lines: [
+            {
+              operationId: 'sales_order_line_create',
+              rows: Array.from({ length: lines }, () => ({})),
+            },
+          ],
+        },
+      ],
+    });
+    assert.equal(made, 0);
+    return [
+      (content as { reason?: string }).reason ?? null,
+      asked.includes('Your company wants a person to say yes to this.'),
+    ];
+  };
+  const never = 'Your company does not let the AI do this.';
+  assert.deepEqual(await said({ recordTypeIds: [line] }, 2), [never, false]);
+  assert.deepEqual(
+    await said(
+      { recordTypeIds: [line], steps: [lineCreate], stepsThen: [lineCreate] },
+      2,
+    ),
+    [never, false],
+  );
+  // A record and nine lines are ten acts; with ten lines they are many at once.
+  const many = { kinds: ['bulk'], how: 'ask' } as const;
+  assert.equal((await said(many, 9))[1], false);
+  assert.equal((await said(many, 10))[1], true);
+  // And a limit on something else says nothing of it.
+  assert.equal(
+    (await said({ recordTypeIds: ['northstar.app:entity.item'] }, 2))[0],
+    null,
+  );
+});
+
 test('LINES-AT-ONCE-1: after a lost answer the same key is looked up before anything is planned anew', async () => {
   const busy = { status: 'busy', reason: 'Nothing is certain yet.' };
   const there = {
@@ -2098,4 +2200,98 @@ test('LINES-AT-ONCE-1: after a lost answer the same key is looked up before anyt
   assert.match(gone.steps[0]!.error!, /nothing of it stands/u);
   assert.ok((await none.plan()).planId);
   assert.equal(new Set(none.keys.map((one) => one.split(' ')[1])).size, 1);
+});
+
+test('EXCEL-IN-1: the chat takes a file where rows can be a job, and never from a signed-in person', async () => {
+  const kept: string[] = [];
+  const open = {
+    filePages: () => [{ target: {}, title: null, href: '/' }] as never,
+    runtime: {
+      ...fakeRuntime([]),
+      bulkJobs: {},
+      fileImport: {
+        open: () => Promise.resolve({ start: { many: true } }),
+        jobs: {
+          keep: (
+            _view: unknown,
+            company: string,
+            file: { bytes: Uint8Array; name: string },
+          ) => {
+            kept.push(`${company} ${file.name} ${String(file.bytes.length)}`);
+            return Promise.resolve({ job: 'job', name: file.name });
+          },
+        },
+      },
+    } as never,
+  };
+  const model = {
+    modelId: 'none',
+    next: () => Promise.reject(new Error('no model in this test')),
+  };
+  const give = async (
+    extra: Partial<Parameters<typeof createAssistantEndpoint>[0]>,
+    bytes: Uint8Array<ArrayBuffer>,
+    more: Record<string, string> = {},
+  ) => {
+    const { url, server } = await serve(
+      model,
+      [],
+      undefined,
+      undefined,
+      undefined,
+      extra,
+    );
+    const answer = await fetch(`${url}/?assistant=file&page=`, {
+      method: 'POST',
+      headers: {
+        ...headers('manager', url),
+        'content-type': 'application/octet-stream',
+        'x-file-name': encodeURIComponent('Prix été.xlsx'),
+        ...more,
+      },
+      body: bytes,
+    });
+    const said = await answer.text();
+    server.close();
+    return [answer.status, said] as const;
+  };
+  const small = new Uint8Array(3);
+  assert.deepEqual(await give(open, small), [200, '{"name":"Prix été.xlsx"}']);
+  assert.deepEqual(kept, ['company Prix été.xlsx 3']);
+  const signedIn = {
+    signIn: (cookie: string | undefined) => cookie ?? null,
+    allowed: () => Promise.resolve(true),
+    live: () => Promise.resolve(true),
+  };
+  for (const [name, status, refused] of [
+    ['a signed-in person', 400, await give({ ...open, signedIn }, small)],
+    ['no pages of files', 400, await give({}, small)],
+    [
+      'a name of two lines',
+      400,
+      await give(open, small, { 'x-file-name': 'a%0Ab.csv' }),
+    ],
+    [
+      'above 16 MB',
+      413,
+      await give(open, new Uint8Array(16 * 1024 * 1024 + 1)),
+    ],
+  ] as const)
+    assert.equal(refused[0], status, name);
+  assert.equal(kept.length, 1, 'a refused file was kept');
+  const page = { statusCode: 200, html: '<html><body></body></html>' };
+  const placed = (files: boolean) =>
+    withSidePlace(page, {
+      place: DEFAULT_SIDE_PLACE,
+      served: servedBy([
+        {
+          name: 'assistant',
+          forms: AI_CHAT_FORMS,
+          files,
+          handle: () => Promise.resolve(true),
+        },
+      ]),
+    }).html;
+  assert.match(placed(true), /<aside.*Attach a file/su);
+  assert.doesNotMatch(placed(false), /Attach a file/u);
 });

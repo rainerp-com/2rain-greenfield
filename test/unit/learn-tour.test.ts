@@ -261,13 +261,19 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     anchored: 1,
     '<button class="primary-action" name="stepStage" value="review">': 1,
     // Review, yes, and to go on with an act done in parts.
-    '<button class="primary-action">': 3,
+    // BATCH-295: to go on past an open list, with the reason.
+    '<button class="primary-action">': 4,
     // TIME-RULES-1: another act that has to come first, offered filled in.
     // BUTTON-ACTS-2: one more way back.
-    '<button class="secondary-action">': 5,
+    // BATCH-295: to look again whether a list is empty now, or to edit.
+    '<button class="secondary-action">': 7,
     // EXCEL-OUT-1: the yes of an act that answers with a file, as Excel.
     '<button class="secondary-action" name="fileFormat" value="xlsx">': 1,
-    '<button class="secondary-action" name="stepStage" value="edit" formnoval': 2,
+    // AI-BASE-1: “Update the choices below”, beside an ask others depend on.
+    // BOOKS-EASE-1: “Add up” under ticked rows.
+    '<button class="secondary-action" name="stepStage" value="edit" formnoval': 4,
+    '<button class="secondary-action ask-leads" name="stepStage" value="edit"': 1,
+    '<button class="sr-only" tabindex="-1" aria-hidden="true" name="stepStage': 1,
   },
   'apps/web/src/surface-composition.ts': {
     // DEFERRED-REVENUE-1: the review door of a reviewed Task.
@@ -282,8 +288,10 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // and beside a refused correction. COUNT-BOOKS-1 adds one: beside a review
     // that asks what found stock cost. EXCHANGE-ASKS-1 adds one.
     // RENT-STOPS-1 adds one: beside a moment that cannot be put right so.
-    '<button class="secondary-action" name="taskStage" value="edit">': 10,
-    '<button name="taskStage" value="confirm">': 3,
+    // CLOSE-LIST-1 adds one Edit and one Confirm: beside the lists a Task's
+    // press waits for, where a reason may go past them.
+    '<button class="secondary-action" name="taskStage" value="edit">': 11,
+    '<button name="taskStage" value="confirm">': 4,
     '<button name="taskStage" value="finish">': 1,
     // TASKS-SURVIVE-3 (M3): Dismiss on the record page's unfinished-task box
     // and its confirmation (BATCH-249B pins them; neither is anchored).
@@ -576,74 +584,9 @@ test('LEARN-1 S2 item 6: a non-create tour opens the list, then follows the pers
   );
 });
 
-test('LEARN-1 S2 item 6: the tasks a tour cannot take to their button are those a composition action runs', () => {
-  const definition = JSON.parse(
-    new TextDecoder().decode(
-      lineage.applications.at(-1)!.normalizedDefinitionBytes,
-    ),
-  ) as {
-    surfaces: {
-      composition?: {
-        actions?: { steps?: { operation?: { targetId: string } }[] }[];
-      };
-    }[];
-  };
-  const viaAction = new Set(
-    definition.surfaces.flatMap((surface) =>
-      (surface.composition?.actions ?? []).flatMap((action) =>
-        (action.steps ?? []).flatMap((step) =>
-          step.operation ? [step.operation.targetId] : [],
-        ),
-      ),
-    ),
-  );
-  // Their button carries the composition action's id, not the operation's,
-  // and sits on the composition's screen; the record names them as owed.
-  const unreached = guide.document.tasks.filter((candidate) =>
-    viaAction.has(candidate.operationId),
-  );
-  for (const name of [
-    'bookkeeping_books_close',
-    'bookkeeping_books_reopen',
-    'bookkeeping_intercompany_designate',
-  ]) {
-    assert.ok(
-      unreached.some(
-        (candidate) =>
-          candidate.operationId === `northstar.app:operation.${name}`,
-      ),
-      name,
-    );
-  }
-  // OWNER-SEAT-1 (owner ruling 1): the Admin role's "all" no longer includes
-  // the explicit-only "Set up stock accounting" task, so its guide has one
-  // composition-run task fewer (55, 177 before the ruling).
-  // Batch 245: DEFERRED-REVENUE-1's Recognize revenue and Reverse last
-  // recognition (2) and BANK-RECONCILIATION-1's eight bank Tasks (8), all
-  // composition-run on the company page (57, 179 before).
-  // ENGINE-GRANTS-EXPLICIT-1: intercompany post/reverse and the eight bank
-  // Tasks are explicit-only too, so Admin's guide has none of them (ten
-  // composition-run tasks fewer: 67, 189 before).
-  for (const name of [
-    'bookkeeping_intercompany_post',
-    'bookkeeping_intercompany_reverse',
-    'bookkeeping_bank_deposit',
-    'bookkeeping_bank_deposit_void',
-    'bookkeeping_bank_statement',
-    'bookkeeping_bank_match',
-    'bookkeeping_bank_line_post',
-    'bookkeeping_bank_complete',
-    'bookkeeping_bank_reopen',
-    'bookkeeping_bank_discard',
-  ])
-    assert.ok(
-      !guide.document.tasks.some(
-        (candidate) =>
-          candidate.operationId === `northstar.app:operation.${name}`,
-      ),
-      "Admin's guide offers " + name,
-    );
-  // BUILT-IN-OUT-1: the tasks of the built-in orders, slips, invoices and
-  // bills went with them (57, 179 before).
-  assert.deepEqual([unreached.length, guide.document.tasks.length], [29, 93]);
+test('BOOKS-PARTS-1: the guide of a new company teaches nothing of the books, which no page has', () => {
+  const { tasks, places, recordTypes } = guide.document;
+  assert.ok(tasks.length > 60 && places.length > 10);
+  for (const told of [tasks, places, recordTypes])
+    assert.doesNotMatch(JSON.stringify(told), /bookkeeping_/u);
 });

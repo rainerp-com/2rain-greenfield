@@ -1,0 +1,229 @@
+{
+  "version": 1,
+  "packet": "BULK-1",
+  "entries": [
+    {
+      "name": "bulk-rights-of-the-record-before",
+      "claim": "A right that is taken away in the middle of a piece counts from the next record on: the version of the policy is asked before every record.",
+      "file": "packages/postgres-provider/src/record-writer-transaction.ts",
+      "original": "      if (last && (await version()) === last.epoch) return last;\n",
+      "replacement": "      if (last && (await version())) return last;\n",
+      "test": {
+        "files": ["test/postgres/bulk-jobs.test.ts"],
+        "namePattern": "one change to many records"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bulk-jobs.test.ts",
+          "name": "a right that goes between two records of a piece",
+          "expected": "noRight"
+        }
+      ]
+    },
+    {
+      "name": "bulk-limit-after-the-start",
+      "claim": "A limit that a company sets on its AI while a job runs stops the rest of the job.",
+      "file": "packages/postgres-provider/src/bulk-jobs.ts",
+      "original": "        ).may !== 'do',\n",
+      "replacement": "        ).may === undefined,\n",
+      "test": {
+        "files": ["test/postgres/bulk-jobs.test.ts"],
+        "namePattern": "one change to many records"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bulk-jobs.test.ts",
+          "name": "a limit set on the AI while it runs",
+          "expected": "limit"
+        }
+      ]
+    },
+    {
+      "name": "bulk-list-of-another-company",
+      "claim": "A job of one company never reads or changes the records of another.",
+      "file": "packages/postgres-provider/src/bulk-jobs.ts",
+      "original": "    if (scope && description.list[scope] !== companyId)\n",
+      "replacement": "    if (scope && !description.list[scope])\n",
+      "test": {
+        "files": ["test/postgres/bulk-jobs.test.ts"],
+        "namePattern": "one change to many records"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bulk-jobs.test.ts",
+          "name": "only what this person sees, in this company",
+          "expected": "another company"
+        }
+      ]
+    },
+    {
+      "name": "bulk-sent-is-not-sent-again",
+      "claim": "A record whose operation was sent is not taken by anybody else while its answer may still come.",
+      "file": "db/migrations/0424_bulk_jobs.sql",
+      "original": " OR (r.state='begun' AND r.held_until<clock_timestamp()))",
+      "replacement": " OR r.state='begun')",
+      "test": {
+        "files": ["test/postgres/bulk-jobs.test.ts"],
+        "namePattern": "one change to many records"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bulk-jobs.test.ts",
+          "name": "one by one: a status, killed before, between and after",
+          "expected": "running"
+        }
+      ]
+    },
+    {
+      "name": "bulk-amount-changed-by-a-line",
+      "claim": "A document whose amount was changed by a line after the preview is not moved on by the job: the limit and the yes were about the amount that was shown.",
+      "file": "packages/postgres-provider/src/bulk-jobs.ts",
+      "original": "      if (seenOf({ about, lines, review }) !== seen) throw new SeenChanged();\n",
+      "replacement": "      if (seenOf({ about, lines, review }) === '') throw new SeenChanged();\n",
+      "test": {
+        "files": ["test/postgres/bulk-jobs.test.ts"],
+        "namePattern": "one change to many records"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bulk-jobs.test.ts",
+          "name": "what it moves is added up, and looked at again",
+          "expected": "skipped|strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "bulk-lines-changed-since-the-yes",
+      "claim": "A document whose lines changed after the preview is not issued, and no other operation that goes one by one is done to it, whether the operation names an amount or not.",
+      "file": "packages/postgres-provider/src/bulk-jobs.ts",
+      "original": "      if (seenOf({ about, lines, review }) !== seen) throw new SeenChanged();\n",
+      "replacement": "      if (about && seenOf({ about, lines, review }) !== seen)\n        throw new SeenChanged();\n",
+      "test": {
+        "files": ["test/postgres/bulk-rest.test.ts"],
+        "namePattern": "what a yes was given to, the rest of a job, and what an owner sees"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bulk-rest.test.ts",
+          "name": "an invoice whose lines changed since is not issued",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/postgres/bulk-rest.test.ts",
+          "name": "a line that comes in the last moment waits, or is seen",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/postgres/bulk-rest.test.ts",
+          "name": "every operation that goes one by one, on a type without an amount",
+          "expected": "action_send"
+        }
+      ]
+    },
+    {
+      "name": "bulk-rest-only-what-was-not-done",
+      "claim": "The rest of a stopped job holds only what was not done: no amount is raised twice.",
+      "file": "packages/postgres-provider/src/bulk-jobs.ts",
+      "original": "            'open',\n            'alone',\n            'failed',\n",
+      "replacement": "            'open',\n            'alone',\n            'failed',\n            'done',\n",
+      "test": {
+        "files": ["test/postgres/bulk-rest.test.ts"],
+        "namePattern": "what a yes was given to, the rest of a job, and what an owner sees"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bulk-rest.test.ts",
+          "name": "the design changes on the way: the rest, each once",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/postgres/bulk-rest.test.ts",
+          "name": "of the rest none goes missing without a word",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/postgres/bulk-rest.test.ts",
+          "name": "the two ways on, by the buttons of the list",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "bulk-undo-beside-a-piece",
+      "claim": "An undo is refused while a piece of the stopped job is still under way: none of its records is left changed for good.",
+      "file": "db/migrations/0425_file_jobs.sql",
+      "original": "(d.tenant_id,d.environment_id,of_job)\n      AND r.state IN ('open','alone') ORDER BY r.ordinal FOR UPDATE NOWAIT;\n",
+      "replacement": "(d.tenant_id,d.environment_id,of_job)\n      AND r.state IN ('open','alone') ORDER BY r.ordinal FOR UPDATE SKIP LOCKED;\n",
+      "test": {
+        "files": ["test/postgres/bulk-rest.test.ts"],
+        "namePattern": "what a yes was given to, the rest of a job, and what an owner sees"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bulk-rest.test.ts",
+          "name": "stop and put back while a piece is still under way",
+          "expected": "0 !== 2"
+        }
+      ]
+    },
+    {
+      "name": "bulk-owner-alone",
+      "claim": "Only an owner of the business is told which jobs run in the company and whose they are.",
+      "file": "db/migrations/0424_bulk_jobs.sql",
+      "original": "  PERFORM north_star_internal.agent_limit_owner(c);\n  RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('jobId',x.job_id,'ownerId'",
+      "replacement": "  PERFORM north_star_internal.agent_caller(c);\n  RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('jobId',x.job_id,'ownerId'",
+      "test": {
+        "files": ["test/postgres/bulk-rest.test.ts"],
+        "namePattern": "what a yes was given to, the rest of a job, and what an owner sees"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bulk-rest.test.ts",
+          "name": "an owner sees what runs, without a value, and stops it",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bulk-asked-again-after-a-deadlock",
+      "claim": "A stock slip that is written a second time after a deadlock is asked again whether what the yes was given to still holds, in the transaction that writes.",
+      "file": "packages/postgres-provider/src/document-stock-executor.ts",
+      "original": "        // What a yes rests on is asked again in the transaction that writes.\n        deadlockRetryNotice.getStore()?.(error);\n",
+      "replacement": "        // What a yes rests on is asked again in the transaction that writes.\n",
+      "test": {
+        "files": ["test/postgres/document-stock-valued.test.ts"],
+        "namePattern": "a valued issue and its return persist the reviewed company book basis"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-valued.test.ts",
+          "name": "a writer that tries again after a deadlock asks again",
+          "expected": "1 !== 2"
+        }
+      ]
+    },
+    {
+      "name": "bulk-shipped-stock-in-its-order",
+      "claim": "Many of the shipped stock documents are posted in the order of their own dates, so that a piece missing once is taken off stock once.",
+      "file": "packages/canonical-model/src/inventory-document-posting.ts",
+      "original": "  legacyPostsBy: legacyInventoryPostsBy,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bulk-stock-days.test.ts"],
+        "namePattern": "twenty days, in the books|twenty counts of one shelf"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bulk-stock-days.test.ts",
+          "name": "one piece that went to and fro on twenty days, in the books",
+          "expected": "projects stock below zero"
+        },
+        {
+          "file": "test/postgres/bulk-stock-days.test.ts",
+          "name": "twenty counts of one shelf, and a piece that was missing once",
+          "expected": "This was counted again later"
+        }
+      ]
+    }
+  ]
+}

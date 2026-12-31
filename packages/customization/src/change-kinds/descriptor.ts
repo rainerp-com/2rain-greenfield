@@ -9,6 +9,7 @@ import type { declareCorrectedTimeCredit } from '../apply/document-generation.js
 import type { BoardApplyProblem, BoardCheck } from '../board-revision.js';
 import type { CustomizationTargets } from '../targets.js';
 import type { FormerCosts } from '../../../canonical-model/src/outside-costs.js';
+import type { EngineCatalogue } from '../../../canonical-model/src/engine-sources.js';
 import type { StepEngineKind } from '../../../canonical-model/src/step-catalog.js';
 
 /**
@@ -131,7 +132,9 @@ export type ChangeKindTargets = {
     readonly key: P;
     readonly offers: (
       definition: Readonly<Record<string, unknown>>,
-      past?: DesignPast,
+      past: DesignPast | undefined,
+      /** What the engines declare for this design, worked out once for all. */
+      catalogue: EngineCatalogue,
     ) => NonNullable<CustomizationTargets[P]>;
   };
 }[keyof CustomizationTargets];
@@ -169,6 +172,9 @@ export interface ChangeKindDescriptor<
     patch: PatchOf<K>,
     design: Json,
   ) => BroughtActs | readonly BroughtActs[] | null;
+  /** BOOKS-PARTS-1: what it does to the design before it, written into the
+   * change while it is drafted and only copied ever after. */
+  readonly writes?: (patch: PatchOf<K>, before: Json) => PatchOf<K>;
   readonly refusal: {
     readonly code: C;
     /** May the AI drafter repair a draft refused under this code? */
@@ -209,8 +215,8 @@ export interface ChangeKindDescriptor<
     readonly offerLabel?: (offer: unknown) => string;
     /** With `fields`: where what stands now can be looked at, if it stands. */
     readonly seeHref?: (offer: unknown) => string | undefined;
-    /** With `fields`: what to read before the choices, in one paragraph. */
-    readonly note?: (offer: unknown) => string | undefined;
+    /** With `fields`: what to read before the choices of this offer, or null. */
+    readonly offerNote?: (offer: unknown) => string | null;
     /** With `fields`: the Customize page links to the form of each offer. */
     readonly listed?: true;
   };
@@ -357,11 +363,14 @@ export function repairableRefusalCodes<D extends readonly AnyDescriptor[]>(
 export function changeKindTargets(
   descriptors: readonly AnyDescriptor[],
   definition: Readonly<Record<string, unknown>>,
-  past?: DesignPast,
+  past: DesignPast | undefined,
+  catalogue: EngineCatalogue,
 ): Partial<CustomizationTargets> {
   return Object.fromEntries(
     descriptors.flatMap((d) =>
-      d.targets ? [[d.targets.key, d.targets.offers(definition, past)]] : [],
+      d.targets
+        ? [[d.targets.key, d.targets.offers(definition, past, catalogue)]]
+        : [],
     ),
   ) as Partial<CustomizationTargets>;
 }

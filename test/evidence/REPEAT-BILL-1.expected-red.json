@@ -113,7 +113,7 @@
     {
       "name": "rb1-one-sum-of-two-currencies",
       "claim": "The review gives a total for each currency (silent harm: CAD and USD added into one figure a person says yes to).",
-      "file": "apps/web/src/tick-actions.ts",
+      "file": "packages/canonical-model/src/amount-totals.ts",
       "original": "    const key = JSON.stringify([amount.unit, amount.money]);",
       "replacement": "    const key = JSON.stringify([amount.money]);",
       "test": {

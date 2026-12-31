@@ -1,7 +1,6 @@
 {
   "comment": "BUILT-IN-OUT-1: every test that still stands on the frozen design of before the built-in orders went, by itself, through a helper, or through a server it starts. It MAY ONLY LOSE LINES: a new test runs on the application as it ships. Held by built-in-orders-exit.test.ts, worked out by test/helpers/frozen-design-users.ts.",
   "tests": [
-    "apps/web/test/browser/assistant-panel.composed-application.spec.ts",
     "apps/web/test/browser/composed-application.spec.ts",
     "apps/web/test/browser/customer-defaults.spec.ts",
     "apps/web/test/browser/customize-formulas.composed-application.spec.ts",

@@ -418,7 +418,7 @@
       "name": "be-assistant-setting-skips-the-warning",
       "file": "packages/operations-agent/src/session.ts",
       "claim": "No setting lets an AI employee pass a warning meant for a person: were it left out, the move would run without anybody reading it.",
-      "original": "        !warned.length &&\n",
+      "original": "        // A warning is for a person: no setting confirms past it.\n        !warned.length &&\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/booking-edges-moves.test.ts"],

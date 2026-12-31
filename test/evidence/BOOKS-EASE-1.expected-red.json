@@ -1,0 +1,249 @@
+{
+  "version": 1,
+  "packet": "BOOKS-EASE-1",
+  "entries": [
+    {
+      "name": "be-kept-balance",
+      "claim": "What an account holds is told only to who may read the statements; who may read the journals sees its name alone. The mutant asks a right that everybody has for the amounts.",
+      "file": "packages/canonical-model/src/accounts-source.ts",
+      "original": "permissionIds: [target(statement!.permission)],",
+      "replacement": "permissionIds: ['northstar.app:permission.legal_entity_read'],",
+      "test": {
+        "files": ["test/postgres/books-ease-acts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-ease-acts.test.ts",
+          "name": "who may not read the books is offered none of it",
+          "expected": "1010 Bank"
+        }
+      ]
+    },
+    {
+      "name": "be-list-of-accounts",
+      "claim": "The accounts of a company are listed for nobody who may not read its journals. The mutant lists them for everybody.",
+      "file": "db/migrations/0434_books_ease.sql",
+      "original": "  IF platform.ledger_report_access(company,released,pinned_fence,epoch) IS NOT TRUE THEN RETURN NULL; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/books-ease-acts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-ease-acts.test.ts",
+          "name": "who may not read the books is offered none of it",
+          "expected": "You may not see the list"
+        }
+      ]
+    },
+    {
+      "name": "be-steps-of-another",
+      "claim": "A step between two own companies is told only to who may post one in both. The mutant tells it to who may in one.",
+      "file": "db/migrations/0434_books_ease.sql",
+      "original": "\n        WHERE north_star_internal.ledger_may(p.other,'northstar.ledger:permission.intercompany_post','northstar.ledger:capability.journal')),",
+      "replacement": "),",
+      "test": {
+        "files": ["test/postgres/books-ease-acts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-ease-acts.test.ts",
+          "name": "two own companies, each by its name",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "be-other-company",
+      "claim": "A list is read in the company the form is for, with the rights of the person there. The mutant reads it in the company of the page.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "return ask ? now[ask] || starts[ask] : thing.company;",
+      "replacement": "return ask ? thing.company : thing.company;",
+      "test": {
+        "files": ["test/unit/ask-from-list.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ask-from-list.test.ts",
+          "name": "only what this person may read, in the company of the form",
+          "expected": "Bank of clay"
+        }
+      ]
+    },
+    {
+      "name": "be-ticked-amount",
+      "claim": "The yes to ticked rows is to these rows with these amounts. The mutant does not look at the amount.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "ticked: ticked.map(({ id, amount }) => [id, amount ?? null]),",
+      "replacement": "ticked: ticked.map(({ id }) => [id, null]),",
+      "test": {
+        "files": ["test/unit/ask-from-list.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ask-from-list.test.ts",
+          "name": "a ticked row that changed or went asks for a new look",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "be-not-on-the-list",
+      "claim": "A question that a company lets be picked takes only what is on that list for this person, at the review and at the yes. The mutant takes anything.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "!choices[offeredAs]?.some((one) => one.id === value)",
+      "replacement": "choices[offeredAs]?.length === -1",
+      "test": {
+        "files": ["test/unit/ask-from-list.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ask-from-list.test.ts",
+          "name": "only what is on the list is taken, and it is asked again at the yes",
+          "expected": "'review' !== 'ask'"
+        }
+      ]
+    },
+    {
+      "name": "be-no-list-no-answer",
+      "claim": "Who may not see the list gives no answer in its place, and the engine never gets what was sent. The mutant hands it on.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "          if (value) kept[id] = '';\n          if (of.required || value) wrong ??= { at: id, says: none[offeredAs] };\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/ask-from-list.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ask-from-list.test.ts",
+          "name": "who may not see the list answers nothing, and learns nothing",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "be-steps-of-this",
+      "claim": "Such steps are told to nobody who may not post one in this company. The mutant asks the right in the other alone.",
+      "file": "db/migrations/0434_books_ease.sql",
+      "original": "    OR NOT north_star_internal.ledger_may(company,'northstar.ledger:permission.intercompany_post','northstar.ledger:capability.journal')\n    OR north_star_internal.ledger_company_live(company,false) IS NULL THEN RETURN NULL; END IF;\n  RETURN (WITH partners",
+      "replacement": "    OR north_star_internal.ledger_company_live(company,false) IS NULL THEN RETURN NULL; END IF;\n  RETURN (WITH partners",
+      "test": {
+        "files": ["test/postgres/books-ease-acts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-ease-acts.test.ts",
+          "name": "two own companies, each by its name",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "be-bought-things",
+      "claim": "What was bought is told to nobody who may not read the journals. The mutant tells it to who may choose such things.",
+      "file": "db/migrations/0434_books_ease.sql",
+      "original": "  IF platform.ledger_report_access(company,released,pinned_fence,epoch) IS NOT TRUE\n    OR NOT north_star_internal",
+      "replacement": "  IF NOT north_star_internal",
+      "test": {
+        "files": ["test/postgres/books-ease-written.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-ease-written.test.ts",
+          "name": "a thing bought long before many others",
+          "expected": "entryNumber"
+        }
+      ]
+    },
+    {
+      "name": "be-empty-menu",
+      "claim": "A question with nothing to pick is written. The mutant leaves an empty menu.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "      (ask.written === true && !waits && !choices?.length));",
+      "replacement": "      false);",
+      "test": {
+        "files": ["test/unit/ask-from-list.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ask-from-list.test.ts",
+          "name": "nothing to pick is no empty menu: it is written, and that is said",
+          "expected": "ask:crate"
+        }
+      ]
+    },
+    {
+      "name": "be-only-a-part",
+      "claim": "What a list that is only a part does not have goes on as it was written. The mutant calls it missing.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "(!choices.length || seen.partly?.includes(offeredAs) === true);",
+      "replacement": "!choices.length;",
+      "test": {
+        "files": ["test/unit/ask-from-list.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ask-from-list.test.ts",
+          "name": "of a list that is only a part, what is not on it goes on as written",
+          "expected": "'ask' !== 'review'"
+        }
+      ]
+    },
+    {
+      "name": "be-picked-words",
+      "claim": "The yes is to what was picked as it stands on its list. The mutant agrees to its number alone, and another line has that number later.",
+      "file": "packages/postgres-provider/src/company-act-step.ts",
+      "original": "agreed: { input, picked: words },",
+      "replacement": "agreed: input,",
+      "test": {
+        "files": ["test/postgres/books-ease-written.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-ease-written.test.ts",
+          "name": "a bank fee is named by its day, words and amount, on the account of the form",
+          "expected": "Something changed"
+        }
+      ]
+    },
+    {
+      "name": "be-busy-books",
+      "claim": "Books with more entries than are added up in one read still offer their accounts, without amounts. The mutant offers none.",
+      "file": "packages/postgres-provider/src/accounts-source-read.ts",
+      "original": "          amounts = false;\n          holds.clear();\n          break;\n",
+      "replacement": "          return { kind: 'tooMany' };\n",
+      "test": {
+        "files": ["test/postgres/books-ease-acts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-ease-acts.test.ts",
+          "name": "books too busy to add up now still have their list",
+          "expected": "there is no menu for bankAccountId"
+        }
+      ]
+    },
+    {
+      "name": "be-only-a-number",
+      "claim": "Only digits are looked up among the numbers alone. The mutant brings the old search back, and a wrong number finds an account by its name.",
+      "file": "packages/canonical-model/src/ask-list.ts",
+      "original": "if (ONLY_DIGITS.test(typed) && all.some((one) => numbersOf(one).length)) {",
+      "replacement": "if (ONLY_DIGITS.test(typed) && all.length === -1) {",
+      "test": {
+        "files": ["test/unit/ask-from-list.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ask-from-list.test.ts",
+          "name": "only digits are a number, and no name that has them is taken",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/unit/ask-from-list.test.ts",
+          "name": "a wrong number in a form is said, and no other one stands in its place",
+          "expected": "Nothing on the list has"
+        }
+      ]
+    }
+  ]
+}

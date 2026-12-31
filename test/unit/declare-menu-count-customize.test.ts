@@ -36,6 +36,8 @@ import {
   TRADES,
 } from '../helpers/first-page-fixture.js';
 import { field, hide, JOB, shop } from '../helpers/role-reads-fixture.js';
+import { asSaved } from '../helpers/as-saved.js';
+import { shippedApplication } from '../helpers/design-in-use.js';
 
 type Json = Record<string, unknown>;
 type Request = Parameters<customization.DraftingModel['next']>[0];
@@ -189,6 +191,58 @@ test('a page of the company’s own is an entry of the menu while it stands in i
   assert.match(
     after({ kind: 'declareFirstPage', page: YARD, parts: [] }),
     /a number beside a page of your own, which would no longer be in the menu/u,
+  );
+});
+
+test('a page of an engine’s part has a number only while the part is placed', () => {
+  // BOOKS-PARTS-1: what is not placed is not in the release, so its number
+  // would vanish without a word.
+  const journals = 'northstar.app:surface.bookkeeping_draft_list';
+  const books = (show: boolean) => ({
+    kind: 'declareEnginePart',
+    part: 'northstar.ledger:part.books',
+    page: 'northstar.app:surface.legal_entity_detail',
+    show,
+  });
+  const fresh = { ...shippedApplication(), placedThings: [] };
+  const offered = (design: Json) => ({
+    entry: menuEntries(design).some((one) => one.entry === journals),
+    counted: countChoices(design).some((one) => one.surface === journals),
+  });
+  assert.deepEqual(offered(fresh), { entry: false, counted: false });
+  const placed = asSaved(fresh, books(true));
+  assert.equal(offered(placed).entry, true);
+  const all = countChoices(placed).find((one) => one.label === 'Items, All')!;
+  const numbered = asSaved(placed, count(journals, all.value));
+  assert.equal(menuCountProblem(numbered), null);
+  const off = customization.applyCustomizationPatches(numbered, [
+    books(false),
+  ] as never);
+  assert.ok(off.status === 'refused');
+  assert.match(off.message, /Take that number off first/u);
+  // Without the number the part comes off, and it is offered no more.
+  const without = asSaved(asSaved(numbered, count(journals)), books(false));
+  assert.equal(offered(without).entry, false);
+
+  // The number leans on the list also from beside another entry. The journals
+  // have no list that counts, so this one is given one as a company's has it.
+  const listed = structuredClone(placed) as { surfaces: Json[] };
+  listed.surfaces.find((one) => one.surfaceId === journals)!.list = {
+    columns: [],
+    views: [],
+  };
+  assert.equal(offered(listed).counted, true);
+  const items = menuEntries(placed).find((one) => one.label === 'Items')!;
+  const beside = {
+    ...listed,
+    menuCounts: [
+      { schemaVersion: 'v6', entry: items.entry, surface: journals },
+    ],
+  };
+  assert.equal(menuCountProblem(beside), null);
+  assert.match(
+    menuCountProblem({ ...beside, placedThings: [] })!.rule,
+    /in a way that would no longer be there/u,
   );
 });
 

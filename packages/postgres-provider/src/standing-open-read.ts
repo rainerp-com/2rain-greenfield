@@ -11,8 +11,17 @@ import {
   type OpenItemTypeBinding,
 } from '../../canonical-model/src/open-item.js';
 import {
+  BANK_FITS,
+  BANK_FITS_SOURCE,
   BANK_LEFT,
+  BANK_LEFT_SOURCE,
+  BANK_LINES,
+  BANK_LINES_SOURCE,
   BANK_PROVIDER,
+  BANK_MATCHES,
+  BANK_MATCHES_SOURCE,
+  BANK_STATEMENTS,
+  BANK_STATEMENTS_SOURCE,
   OWED_BESIDE,
   OWED_PROVIDER,
   OWED_WHAT,
@@ -141,34 +150,117 @@ registerEngineSourceReader({
   },
 });
 
+/** Of each list of the bank: the function of the ledger that gives its rows, and
+ * the column of the list that each of its columns is. */
+const BANK_READS: Readonly<
+  Record<
+    string,
+    readonly [from: string, columns: Readonly<Record<string, string>>]
+  >
+> = {
+  [BANK_LEFT_SOURCE]: [
+    'bank_source_not_matched',
+    {
+      account: BANK_LEFT.account,
+      stands: BANK_LEFT.where,
+      day: BANK_LEFT.day,
+      words: BANK_LEFT.words,
+      amount: BANK_LEFT.amount,
+      currency: BANK_LEFT.currency,
+      company: BANK_LEFT.company,
+    },
+  ],
+  [BANK_LINES_SOURCE]: [
+    'bank_source_lines',
+    {
+      account: BANK_LINES.account,
+      day: BANK_LINES.day,
+      words: BANK_LINES.words,
+      amount: BANK_LINES.amount,
+      currency: BANK_LINES.currency,
+      statement: BANK_LINES.statement,
+      stands: BANK_LINES.stands,
+      matched: BANK_LINES.matched,
+      company: BANK_LINES.company,
+      bank_number: BANK_LINES.number,
+      fetched: BANK_LINES.fetched,
+    },
+  ],
+  [BANK_FITS_SOURCE]: [
+    'bank_source_lines',
+    {
+      account: BANK_FITS.account,
+      day: BANK_FITS.day,
+      words: BANK_FITS.words,
+      amount: BANK_FITS.amount,
+      currency: BANK_FITS.currency,
+      stands: BANK_FITS.stands,
+      company: BANK_FITS.company,
+    },
+  ],
+  [BANK_MATCHES_SOURCE]: [
+    'bank_source_matches',
+    {
+      account: BANK_MATCHES.account,
+      day: BANK_MATCHES.day,
+      words: BANK_MATCHES.words,
+      amount: BANK_MATCHES.amount,
+      entries: BANK_MATCHES.entries,
+      difference: BANK_MATCHES.difference,
+      currency: BANK_MATCHES.currency,
+      stands: BANK_MATCHES.stands,
+      matched_on: BANK_MATCHES.made,
+      company: BANK_MATCHES.company,
+    },
+  ],
+  [BANK_STATEMENTS_SOURCE]: [
+    'bank_source_statements',
+    {
+      account: BANK_STATEMENTS.account,
+      statement: BANK_STATEMENTS.name,
+      first_day: BANK_STATEMENTS.first,
+      last_day: BANK_STATEMENTS.last,
+      lines: BANK_STATEMENTS.lines,
+      opening: BANK_STATEMENTS.opening,
+      closing: BANK_STATEMENTS.closing,
+      books: BANK_STATEMENTS.books,
+      difference: BANK_STATEMENTS.difference,
+      currency: BANK_STATEMENTS.currency,
+      came_on: BANK_STATEMENTS.came,
+      company: BANK_STATEMENTS.company,
+    },
+  ],
+};
 registerEngineSourceReader({
   provider: BANK_PROVIDER,
-  source: async (at): Promise<EngineRelation> => {
+  source: async (at, sourceId): Promise<EngineRelation> => {
+    const [from, columns] = BANK_READS[sourceId]!;
     // The bank's own right, or the tick of who prepares the month, is said to be
     // missing in words, and is no error.
     const { rows } = await at.client.query(
-      'SELECT FROM north_star_internal.bank_source_not_matched($1, $2, $3, true)',
+      `SELECT FROM north_star_internal.${from}($1, $2, $3, true)`,
       gate(at).slice(0, 3),
     );
     if (!rows.length) return { kind: 'refused' };
     return {
       kind: 'statement',
-      text: `SELECT b.*, $4::text AS company FROM north_star_internal.bank_source_not_matched($1, $2, $3, false) b`,
+      text: `SELECT b.*, $4::text AS company FROM north_star_internal.${from}($1, $2, $3, false) b${sourceId === BANK_FITS_SOURCE ? " WHERE b.matched = 'no'" : ''}`,
       values: [
         ...gate(at).slice(0, 3),
         `${companyOf(at)} ${at.companies[0]!.company}`,
       ],
-      columns: {
-        account: BANK_LEFT.account,
-        stands: BANK_LEFT.where,
-        day: BANK_LEFT.day,
-        words: BANK_LEFT.words,
-        amount: BANK_LEFT.amount,
-        currency: BANK_LEFT.currency,
-        company: BANK_LEFT.company,
-      },
+      columns,
     };
   },
+  // What the act of matching would find on each line of the page.
+  shown: async ({ view, company, acts }, sourceId, rows) =>
+    (sourceId === BANK_FITS_SOURCE &&
+      (await acts?.('matchLine')?.tells?.(
+        view,
+        company,
+        rows.map(({ rowId }) => rowId),
+      ))) ||
+    new Map(),
 });
 
 const CURE = {

@@ -119,6 +119,8 @@ const WORKED_OUT = [
  * reads through the one gateway, or is asked there first.
  */
 const OWN_PARTS: ReadonlySet<string> = new Set([
+  // BANK-MATCH-1: days, an amount and account numbers; it reads no record.
+  'amountMatching',
   'calculatedDisplayFields',
   'createOnlyFields',
   'dateTimeFields',
@@ -421,6 +423,13 @@ interface Mention {
   readonly row: Json;
 }
 
+/** PAY-FILE-1: a condition that says who changed a field and when, and never
+ * what it is or was (`field-changed.ts`): made for the person who may not read
+ * it. Every other condition is a place like any other. */
+const tellsNoValue = (value: Json, path: string): boolean =>
+  value.kind === 'unchangedFor' &&
+  path === 'stateMachines[].transitions[].conditions[]';
+
 /** Every place of the live definition that names one of `ids`. */
 function mentions(definition: unknown, ids: ReadonlySet<string>): Mention[] {
   const found: Mention[] = [];
@@ -430,7 +439,7 @@ function mentions(definition: unknown, ids: ReadonlySet<string>): Mention[] {
       if (ids.has(value)) found.push({ path, section, row });
     } else if (Array.isArray(value))
       for (const entry of value) walk(entry, `${path}[]`, section, row);
-    else if (isObject(value))
+    else if (isObject(value) && !tellsNoValue(value, path))
       for (const [key, entry] of Object.entries(value)) {
         // An ID may be a key as well: no listed path has one.
         if (ids.has(key)) found.push({ path: `${path}.{key}`, section, row });
@@ -984,6 +993,14 @@ function ownRecordsProblem(
     // Written on the person's own record, whatever it starts from; a value
     // that starts from a record of this type may take over somebody else's.
     if (isStart(mention) && !STARTS_FROM.test(path)) continue;
+    // CHOICE-MEMORY-1: what was chosen before counts only the records that the
+    // one who asks may open, in the statement itself (`choice-memory.ts`).
+    if (
+      isStart(mention) &&
+      row.remembers !== undefined &&
+      path === 'resolvedValues[].sourceFieldId'
+    )
+      continue;
     if (section === 'workflows' && !path.includes('.grants.operations'))
       return ownRefusal(definition, mention, type, role);
     const mine = types.has(homeOf(definition, section, row) ?? '');

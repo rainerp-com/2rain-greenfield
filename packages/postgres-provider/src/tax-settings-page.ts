@@ -53,7 +53,7 @@ export interface TaxSettingsScreens extends Pick<
     view: RequestRuntimeView,
     companies: readonly string[],
   ): Promise<TaxStanding>;
-  /** The application's own "Put account"; null where it has none. */
+  /** The application's own "Put account"; null where no page has it. */
   putAccount(view: RequestRuntimeView): string | null;
 }
 
@@ -87,10 +87,11 @@ export function taxSettingsScreens(
   policy: CurrentPolicyGateway,
 ): TaxSettingsScreens {
   const catalog = new PostgresTaxCatalog(pool, policy);
+  /** BOOKS-PARTS-1: its right decides who sets up accounts, whether or not a
+   * page has the button. */
   const accountOperation = (view: RequestRuntimeView) =>
     parsePinnedOperationCatalog(view.projections.operation.payload).find(
       (operation) =>
-        operation.lifecycle === 'active' &&
         operation.effect.kind === 'registeredCapabilityEffect' &&
         operation.effect.capability.targetId === LEDGER_ACCOUNT_PUT_CAPABILITY,
     );
@@ -141,7 +142,10 @@ export function taxSettingsScreens(
       requirePerson(view);
       return catalog.confirm(view, reviewed, company);
     },
-    putAccount: (view) => accountOperation(view)?.operationId ?? null,
+    putAccount: (view) => {
+      const operation = accountOperation(view);
+      return operation?.lifecycle === 'active' ? operation.operationId : null;
+    },
     async offered(view) {
       if (!accountOperation(view)) return false;
       // Asked on every page: for who holds the rights in every company the

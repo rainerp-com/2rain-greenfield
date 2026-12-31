@@ -1,3 +1,4 @@
+import { settlePart } from './ready-before.js';
 import { openEntryHere } from './time-clock.js';
 import {
   passingCauseOf,
@@ -2508,9 +2509,9 @@ export async function runLinkedSteps(
         stock,
       ));
     if (!stocked && outcomeActs(reviewed.expect)) {
-      let answer: { refused?: string };
+      let answer: { refused?: string; invocationId?: string };
       try {
-        const response = await client.query<{ result: { refused?: string } }>(
+        const response = await client.query<{ result: typeof answer }>(
           'SELECT platform.booking_apply($1,$2,$3,$4,$5,$6) AS result',
           [
             request.view.release.releaseId,
@@ -2552,6 +2553,12 @@ export async function runLinkedSteps(
           answer.refused,
         );
       }
+      // CLOSE-LIST-1: the step waits for lists of its own.
+      await settlePart(client, {
+        operationId: step.operationId,
+        recordId: String(prepared.command?.recordId),
+        invocationId: answer.invocationId,
+      });
     }
     let row: {
       rows: { result: { handedOverBy: string; handedOverAt: string } }[];

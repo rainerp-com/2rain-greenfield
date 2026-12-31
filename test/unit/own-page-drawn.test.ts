@@ -5,7 +5,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { withAssistantPanel } from '../../apps/web/src/assistant-panel.js';
+import { AI_CHAT_FORMS } from '../../packages/canonical-model/src/ai-chats-source.js';
+import { DEFAULT_SIDE_PLACE } from '../../packages/canonical-model/src/side-place-defaults.js';
+import { servedBy, withSidePlace } from '../../apps/web/src/side-place.js';
 import { OWN_PAGE_SCRIPT } from '../../apps/web/src/own-page-client.js';
 import {
   asksInOurFrame,
@@ -170,9 +172,19 @@ test('words are words, whatever stands in them', () => {
 
 test('the assistant is put on a page of the company’s own as on any other', () => {
   const html = `<html><body><script>${OWN_PAGE_SCRIPT}</script></body></html>`;
-  const mounted = withAssistantPanel({ statusCode: 200, html });
-  assert.match(mounted.html, /<aside id="assistant-panel"/u);
-  assert.equal(withAssistantPanel(mounted), mounted, 'it is put there twice');
+  const side = {
+    place: DEFAULT_SIDE_PLACE,
+    served: servedBy([
+      {
+        name: 'one',
+        forms: AI_CHAT_FORMS,
+        handle: () => Promise.resolve(false),
+      },
+    ]),
+  };
+  const mounted = withSidePlace({ statusCode: 200, html }, side);
+  assert.match(mounted.html, /<aside id="side-place"/u);
+  assert.equal(withSidePlace(mounted, side), mounted, 'it is put there twice');
 });
 
 test('how a page is asked for is known inside the asking alone', async () => {

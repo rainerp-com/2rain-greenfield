@@ -13,11 +13,20 @@ import {
   compileCreditLimit,
   creditLimitProblem,
 } from './credit-limit.js';
+import { bankedLinksOf, neverBooks } from './bank-matched.js';
 import { billsPaidProblem, compileBillsPaid } from './bills-paid.js';
 import { recordReadQuery } from './record-read-query.js';
 import { PROGRESS_REMAINING_CAPABILITY } from './progress-reader.js';
 import { isStartingValue } from './starting-value-schema.js';
+import { changeablePlace } from './field-changed.js';
 import { TIME_ENTRIES_READ_CAPABILITY } from './time-clock.js';
+import {
+  compileListEmpty,
+  readyCheckProblem,
+  type CompiledListEmpty,
+  type ReadyCheck,
+} from './ready-before.js';
+import { engineCatalogue } from './engine-sources.js';
 
 /**
  * FACTS-1: what one block knows about a record, as every rule may ask it. One
@@ -30,9 +39,9 @@ import { TIME_ENTRIES_READ_CAPABILITY } from './time-clock.js';
  * whether or not the person may see why. The sentence says a figure, a count,
  * an item or a name only to a person who holds the reads listed here.
  *
- * Only a move of a record asks these facts today. A list filter, a printed
- * document and a formula cannot: each would need its own answer to who may
- * read the result later.
+ * A move of a record asks these facts, and any press asks `listEmpty`. A list
+ * filter, a printed document and a formula cannot: each would need its own answer
+ * to who may read the result later.
  */
 
 export type Json = Record<string, unknown>;
@@ -619,9 +628,12 @@ export function sameableOf(
   };
 }
 
-type Kind = MoveConditionDefinition['kind'];
-type Declared<K extends Kind> = Extract<MoveConditionDefinition, { kind: K }>;
-type Compiled<K extends Kind> = Extract<CompiledMoveCondition, { kind: K }>;
+/** What a fact is asked by: a move of the record, or (CLOSE-LIST-1) any press. */
+type Asking = MoveConditionDefinition | ({ kind: 'listEmpty' } & ReadyCheck);
+export type CompiledFact = CompiledMoveCondition | CompiledListEmpty;
+type Kind = Asking['kind'];
+type Declared<K extends Kind> = Extract<Asking, { kind: K }>;
+type Compiled<K extends Kind> = Extract<CompiledFact, { kind: K }>;
 
 /** One read a sentence rests on. */
 export interface FactRead {
@@ -1166,6 +1178,35 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
     },
     reads: (c) => [{ of: c.entityId, queryId: c.readQueryId }],
   },
+  /** PAY-FILE-1: a field was not changed in the last so many days. */
+  unchangedFor: {
+    problem: (revision, entityId, c) =>
+      changeablePlace(revision, entityId, c.relationId)?.fields.some(
+        (one) => one.fieldId === c.fieldId,
+      )
+        ? null
+        : 'a condition on a change names a field that a person fills in, on the record itself or on the one record a link of it leads to, of a type people can read',
+    compile: (revision, entityId, c) => {
+      const place = changeablePlace(revision, entityId, c.relationId);
+      const field = place?.fields.find((one) => one.fieldId === c.fieldId);
+      return place && field
+        ? {
+            kind: c.kind,
+            entityId: place.entityId,
+            ...(c.relationId ? { relationId: c.relationId } : {}),
+            words: place.words,
+            ...(place.nameFieldId ? { nameFieldId: place.nameFieldId } : {}),
+            fieldId: c.fieldId,
+            fieldLabel: field.label,
+            days: c.days,
+            readQueryId: place.readQueryId,
+            permissionId: place.permissionId,
+            otherwise: c.otherwise,
+          }
+        : null;
+    },
+    reads: (c) => [{ of: c.entityId, queryId: c.readQueryId }],
+  },
   /** A named list of the record has at least one line. */
   hasLine: {
     problem: (revision, entityId, condition) =>
@@ -1190,6 +1231,30 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
         : null;
     },
     reads: (c) => [{ of: c.lineEntityId, queryId: c.readQueryId }],
+  },
+  /** BANK-MATCH-1: all that the linked records booked on accounts with statements was shown by
+   * the bank. */
+  bankMatched: {
+    problem: (revision, entityId, c) =>
+      bankedLinksOf(revision, entityId).some(
+        (one) => one.relationId === c.relationId,
+      )
+        ? null
+        : 'an action waits for the bank through a link with a record type that books on an account with statements and that people can read',
+    compile: (revision, entityId, c) => {
+      const link = bankedLinksOf(revision, entityId).find(
+        (one) => one.relationId === c.relationId,
+      );
+      if (!link) return null;
+      const over = neverBooks(revision, link.entityId);
+      return {
+        kind: c.kind,
+        ...link,
+        ...(over && { over }),
+        otherwise: c.otherwise,
+      };
+    },
+    reads: (c) => [{ of: c.entityId, queryId: c.readQueryId }],
   },
   /** GOING-OUT-1: what the bills of the record owe is paid. */
   billsPaid: {
@@ -1218,11 +1283,20 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
       ].map((queryId) => ({ of: queryId, queryId })),
     ],
   },
+  /** CLOSE-LIST-1: a saved list has no rows, for this company and up to a day.
+   * Asked of a press, not of a move alone (`ready-before.ts`). */
+  listEmpty: {
+    problem: (revision, _entityId, condition) =>
+      readyCheckProblem(revision, condition, engineCatalogue(revision).sources),
+    compile: (revision, _entityId, condition) =>
+      compileListEmpty(revision, condition),
+    reads: (c) => [{ of: c.queryId, queryId: c.queryId }],
+  },
 };
 
 /** The reads the sentence of one compiled condition rests on. */
 export const recordFactReads = (
-  condition: CompiledMoveCondition,
+  condition: CompiledFact,
   entityId: string,
   catalogs: FactCatalogs,
 ): readonly FactRead[] =>

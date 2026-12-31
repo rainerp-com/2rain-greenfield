@@ -69,6 +69,13 @@ export interface StartingValueOffer {
     /** How many decimal places the field keeps, where a price may have more. */
     readonly keepsPlaces?: number;
   };
+  /** CHOICE-MEMORY-1: by what a choice in it can be remembered. */
+  readonly memory?: {
+    readonly same: readonly StartingValueChoice[];
+    readonly stages: readonly StartingValueChoice[];
+    /** Why it is only suggested on the form then. */
+    readonly onlySuggest?: string;
+  };
   /** What it starts as now. */
   readonly now?: string;
 }
@@ -109,6 +116,8 @@ export function linkNames(def: Row): (relationId: string) => string {
 
 /** In place of a link: the record itself. */
 export const THIS_RECORD = 'this';
+/** CHOICE-MEMORY-1, in place of a source: what was chosen in it before. */
+export const CHOSEN_BEFORE = 'chosenBefore';
 
 export interface StartingKind {
   /** Two fields with one of these texts hold the same kind of value. */
@@ -248,6 +257,105 @@ function invoicedTypes(def: Row): ReadonlySet<string> {
   );
 }
 
+/** CHOICE-MEMORY-1: the kinds of field that can be compared. */
+const COMPARED = new Set([
+  'textFieldType',
+  'enumFieldType',
+  'booleanFieldType',
+  'integerFieldType',
+  'exactDecimalFieldType',
+  'dateFieldType',
+]);
+/** The fields and links of a record, and of the one a line stands on, by which
+ * a choice can be remembered; and the stages it has. */
+function memoryOf(def: Row, nameOfLink: (id: string) => string) {
+  const evidence = new Set(
+    startingValues(
+      rows(def, 'resolvedValues') as unknown as StartingValueDeclaration[],
+    ).flatMap((rule) => startingValueFields(rule).slice(1)),
+  );
+  const workedOut = new Set(
+    ['derivedDecimals', 'derivedTotals', 'rollups', 'calculatedDisplayFields']
+      .flatMap((key) => rows(def, key))
+      .map(({ fieldId }) => String(fieldId)),
+  );
+  const long = new Set(
+    rows(def, 'logicalFields')
+      .filter(({ logicalType }) => logicalType === 'longText')
+      .map(({ fieldId }) => String(fieldId)),
+  );
+  const stage = new Set(
+    rows(def, 'stateMachines').map((machine) =>
+      String((machine.stateField as Row | undefined)?.fieldId),
+    ),
+  );
+  const on = (entityId: string, via: string | null, of: string) =>
+    [
+      ...rows(def, 'relations')
+        .filter(
+          (r) =>
+            active(r) &&
+            r.ownership === 'reference' &&
+            r.cardinality === 'manyToOne' &&
+            ref(r.sourceEntity) === entityId,
+        )
+        .map((r) => String(r.relationId))
+        .map((id) => ({ id, label: `${nameOfLink(id)}${of}` })),
+      ...rows(def, 'fields')
+        .filter(
+          (f) =>
+            active(f) &&
+            ref(f.entity) === entityId &&
+            COMPARED.has(String((f.fieldType as Row | undefined)?.kind)) &&
+            f.classification !== 'restricted' &&
+            f.classification !== 'confidential' &&
+            !f.numbering &&
+            !evidence.has(String(f.fieldId)) &&
+            !workedOut.has(String(f.fieldId)) &&
+            !long.has(String(f.fieldId)) &&
+            !stage.has(String(f.fieldId)),
+        )
+        .map((f) => ({
+          id: String(f.fieldId),
+          label: `${String(f.label)}${of}`,
+        })),
+    ].map(({ id, label }) => ({ id, value: via ? `${via} ${id}` : id, label }));
+  return (entityId: string, fieldId: string) => {
+    const parent = rows(def, 'relations').find(
+      (r) =>
+        active(r) &&
+        r.ownership === 'parentScopedChild' &&
+        ref(r.sourceEntity) === entityId,
+    );
+    const above = parent && ref(parent.targetEntity);
+    return {
+      same: [
+        ...on(entityId, null, ''),
+        ...(parent && above
+          ? on(
+              above,
+              String(parent.relationId),
+              ` of the ${String(rows(def, 'entities').find((e) => e.entityId === above)?.label)}`,
+            )
+          : []),
+      ]
+        .filter(({ id }) => id !== fieldId)
+        .map(({ value, label }) => ({ value, label })),
+      stages: rows(def, 'stateMachines')
+        .filter(
+          (machine) => active(machine) && ref(machine.entity) === entityId,
+        )
+        .flatMap((machine) => rows(machine, 'states'))
+        .map((state) => ({
+          value: String(state.stateId),
+          label: String(state.label),
+        })),
+    };
+  };
+}
+/** Of these no choice is remembered: nothing says when two are the same one. */
+const NOT_REMEMBERED = new Set(['addressFieldType', 'dateTimeFieldType']);
+
 /** Every field something other than a person writes. */
 function writtenFields(def: Row): ReadonlySet<string> {
   return new Set([
@@ -350,6 +458,7 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
   const written = writtenFields(def);
   const nameOfLink = linkNames(def);
   const invoiced = invoicedTypes(def);
+  const memory = memoryOf(def, nameOfLink);
   const byType = Map.groupBy(rows(def, 'fields').filter(active), (f) =>
     ref(f.entity),
   );
@@ -442,7 +551,8 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
               label: `${nameOfLink(String(one.relationId))} of the ${of}`,
             })),
         );
-      if (!sources.length) return [];
+      const remembered = memory(entityId, fieldId);
+      if (!sources.length && !remembered.same.length) return [];
       const closed = linkIsMoreThanAName(def, fieldId, uses);
       const rule = now.get(fieldId);
       return [
@@ -454,6 +564,7 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
           markUps: [],
           amount: false,
           ...(closed ? { onlySuggested: closed } : {}),
+          ...(remembered.same.length ? { memory: remembered } : {}),
           ...(rule ? { now: startsAs(rule) } : {}),
         },
       ];
@@ -534,9 +645,19 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
           },
         ]);
         const sources = [...linked, ...beside, ...prices];
-        if (!sources.length) return [];
+        const remembered = memory(entityId, fieldId);
+        const remembers =
+          remembered.same.length > 0 &&
+          field.businessKey === undefined &&
+          !named(kind.text) &&
+          !NOT_REMEMBERED.has(String((field.fieldType as Row).kind)) &&
+          !holdsAnId(def, fieldId);
+        if (!sources.length && !remembers) return [];
         const rule = now.get(fieldId);
         const closed = kind.added ? null : whyClosed(def, field);
+        const onlySuggest =
+          fieldIsWorkedWith(def, fieldId) ??
+          (saysLineAccount(def, fieldId) ? 'the books go by it' : null);
         return [
           {
             entityId,
@@ -544,7 +665,15 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
             label: `${String(field.label)} of ${String(entities.get(entityId)!.label)}`,
             // A field another part works by still takes a price.
             sources: closed ? prices : sources,
-            ...(closed && !prices.length ? { closed } : {}),
+            ...(closed && !prices.length && !remembers ? { closed } : {}),
+            ...(remembers
+              ? {
+                  memory: {
+                    ...remembered,
+                    ...(onlySuggest ? { onlySuggest } : {}),
+                  },
+                }
+              : {}),
             markUps: amount ? markUpTables(def, kind.text) : [],
             amount: /^(?:money|quantity|decimal)/u.test(kind.text),
             ...(named(kind.text) ? { currencyNamed: true as const } : {}),
@@ -603,6 +732,15 @@ const percentWords = (percent: string) =>
 /** "“Hourly price of Customer”, otherwise 95". */
 export function startsAs(rule: StartingValueDeclaration): string {
   const { names, prices } = rule;
+  if (rule.remembers) {
+    const same = (names.same ?? []).map((name) => `“${name}”`);
+    return `what a person chose last when ${same.join(', ').replace(/, (?=[^,]*$)/u, ' and ')} ${same.length > 1 ? 'were' : 'was'} the same${[
+      ...(names.next ?? []),
+      ...(names.otherwise === undefined ? [] : [names.otherwise]),
+    ]
+      .map((name) => `; where there is none, “${name}”`)
+      .join('')}`;
+  }
   if (prices)
     return prices.source.kind === 'lists'
       ? 'the closest price in the price lists: of the lists for that customer the one with the highest priority, in it the one for the largest quantity reached; where no list has one, the item’s own price'
@@ -794,6 +932,26 @@ export function startingValueChangeSentences(from: Row, to: Row): string[] {
     if (old && JSON.stringify(old) === JSON.stringify(rule)) continue;
     const field = nameOf(to, fieldId);
     const type = label(to, 'entities', rule.entityId);
+    if (rule.remembers) {
+      const stages = rule.remembers.notIn?.map(
+        (id) =>
+          `“${String(
+            rows(to, 'stateMachines')
+              .flatMap((machine) => rows(machine, 'states'))
+              .find((state) => state.stateId === id)?.label ?? id,
+          )}”`,
+      );
+      lines.push(
+        `“${field}” on ${type} ${old ? 'now starts' : 'starts'} as ${startsAs(rule)}${old ? ` (before: ${startsAs(old)})` : ''}. The newest choice counts, however often another one was made, so one correction is enough. Records saved before this change count at once; archived ones do not${stages ? `, nor those in ${stages.join(', ')}` : ''}.`,
+        `  On the form it is shown as a proposal, with how often and when it was chosen, and nothing is saved before the person has seen it. ${
+          rule.suggest
+            ? 'A button, a step, an import and the assistant leave it empty.'
+            : `A button, a step, an import and the assistant fill it in, and “${label(to, 'fields', rule.basisFieldId)}” says that nobody checked it yet; it does not count as a choice until a person says yes to it.`
+        }`,
+        `  It goes only by records that the person who asks may open, in the same company. Whoever may not read them gets no proposal and is not told that there would be one. It gives nobody a right and changes no saved record.${old ? ` ${staysHidden(from, old)}` : ''}`,
+      );
+      continue;
+    }
     if (rule.suggest) {
       lines.push(
         `“${field}” on ${type}: the form of a new record suggests ${startsAs(rule)}${old ? ` (before: ${startsAs(old)})` : ''}. It is already chosen there and marked as a suggestion, and the person who saves the record saves it as their own choice, or chooses another one or none.`,

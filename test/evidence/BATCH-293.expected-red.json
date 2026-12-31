@@ -1,0 +1,109 @@
+{
+  "version": 1,
+  "packet": "BATCH-293",
+  "entries": [
+    {
+      "name": "b293-limit-forgets-the-lines",
+      "claim": "A limit of the company on a kind of line holds a record that the AI makes with its lines at once. The mutant tells the limits only of the record.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "      ...(step.opening ? [step.opening.entityId] : []),\n      ...lines.map((one) => catalog.operationEntity(one)),\n    ];",
+      "replacement": "      ...(step.opening ? [step.opening.entityId] : []),\n    ];",
+      "test": {
+        "files": ["test/agent/assistant-endpoint.test.ts"],
+        "namePattern": "a limit on the lines counts"
+      },
+      "kills": [
+        {
+          "file": "test/agent/assistant-endpoint.test.ts",
+          "name": "BATCH-293: a limit on the lines counts for a record that is made with its lines",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "b293-whose-numbers-in-a-workbook",
+      "claim": "Where a person says that a column of a workbook holds our own names, a partner's code of the same letters links nothing else, and the other way round. The mutant forgets in the job what was said.",
+      "file": "packages/postgres-provider/src/file-import-jobs.ts",
+      "original": "            whose?.[at] ?? null,",
+      "replacement": "            whose ? null : null,",
+      "test": {
+        "files": ["test/postgres/partner-codes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/partner-codes.test.ts",
+          "name": "a workbook with their numbers says the same",
+          "expected": "begin"
+        }
+      ]
+    },
+    {
+      "name": "b293-many-shelves-one-held-number",
+      "claim": "What is free on many shelves asked at once leaves out a held number on its own shelf alone. The mutant takes off only what lies in a held place.",
+      "file": "packages/postgres-provider/src/held-stock.ts",
+      "original": "      : free - (kept.get(shelf(item, location)) ?? 0n);",
+      "replacement": "      : free - 0n * (kept.get(shelf(item, location)) ?? 0n);",
+      "test": {
+        "files": ["test/postgres/stock-hold-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-hold-edges.test.ts",
+          "name": "many shelves in one question: each loses only what is held there",
+          "expected": "a shelf of many tells what is held as free"
+        }
+      ]
+    },
+    {
+      "name": "b293-menu-of-the-company-before",
+      "claim": "The numbers of a menu are kept for the company the person works in: on a page of no company, too, nobody is sent the number of a page that only the company before has. The mutant forgets the company chosen last.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "): string => JSON.stringify([company, rememberedCompany(view) ?? null]);",
+      "replacement": "): string => JSON.stringify([company, view && null]);",
+      "test": {
+        "files": ["test/postgres/menu-count-own-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/menu-count-own-page.test.ts",
+          "name": "who changes company is told nothing of a page of the company before, on a page of no company either",
+          "expected": "the number of a page of the company before"
+        }
+      ]
+    },
+    {
+      "name": "b293-menu-hears-the-assistant",
+      "claim": "When the assistant changed something, the numbers of the menu are asked anew at once, not within the minute.",
+      "file": "apps/web/src/surface-client.ts",
+      "original": "  document.addEventListener('northstar-changed', () => void ask(true));",
+      "replacement": "  void ask;",
+      "test": {
+        "files": ["test/postgres/menu-count-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/menu-count-clicks.test.ts",
+          "name": "after an act of the assistant the number is the new one at once",
+          "expected": "waiting for locator"
+        }
+      ]
+    },
+    {
+      "name": "b293-numbers-kept-over-an-act",
+      "claim": "Numbers kept from before an act of the assistant are not shown again after it.",
+      "file": "apps/web/src/app-server.ts",
+      "original": "      if (url.searchParams.get(MENU_COUNTS_PARAMETER) === 'anew')",
+      "replacement": "      if (url.searchParams.get(MENU_COUNTS_PARAMETER) === 'never')",
+      "test": {
+        "files": ["test/postgres/menu-count-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/menu-count-clicks.test.ts",
+          "name": "after an act of the assistant the number is the new one at once",
+          "expected": "waiting for locator"
+        }
+      ]
+    }
+  ]
+}

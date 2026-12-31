@@ -6,9 +6,11 @@
  * a page brings the new number. The record types are made up.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test, { after, before } from 'node:test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import { rememberCompany } from '../../apps/web/src/workspace-entry.js';
 import {
   COMPANY,
   firstPageWorld,
@@ -17,6 +19,7 @@ import {
 import { surface } from '../helpers/first-page-fixture.js';
 import { clicksOn } from '../helpers/happened-world.js';
 import { showCount } from '../helpers/menu-count-fixture.js';
+import { field } from '../helpers/role-reads-fixture.js';
 import { ownPageClicks } from '../helpers/own-page-clicks.js';
 import {
   OFFICE,
@@ -53,9 +56,10 @@ after(async () => {
   await app?.close();
 });
 const all = () => true;
-const numbers = async () => {
+/** The numbers as a page of this company asks them, or one of no company. */
+const numbers = async (company: string | null = COMPANY) => {
   const response = await fetch(
-    `${app.baseUrl}/?${new URLSearchParams({ menuCounts: '', company: COMPANY }).toString()}`,
+    `${app.baseUrl}/?${new URLSearchParams({ menuCounts: '', ...(company && { company }) }).toString()}`,
     {
       headers: {
         cookie: 'northstar-demo-actor=buyer',
@@ -88,6 +92,40 @@ test('a page of the company’s own says its number to who has it in their menu,
     may: (id) => !id.includes(ROUND),
   });
   assert.deepEqual(await numbers(), {});
+});
+
+test('who changes company is told nothing of a page of the company before, on a page of no company either', async () => {
+  const second = randomUUID();
+  const made = await w.invokeAs(w.ana, 'legal_entity_create', {
+    recordId: second,
+    relations: {},
+    values: {
+      [field('legal_entity_name')]: 'Second company',
+      [field('legal_entity_code')]: 'SECOND',
+      [field('legal_entity_is_default')]: false,
+      [field('legal_entity_status')]:
+        'northstar.app:option.legal_entity_status_active',
+    },
+  });
+  assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+  await w.holdsOnly(
+    w.ben,
+    { key: OFFICE, may: all, in: COMPANY },
+    { key: 'nobody', may: all, in: second },
+  );
+  // As another window of theirs does, which asks for no numbers itself.
+  const worksIn = async (company: string) => {
+    await app.runtime.entry.run(
+      { headers: { cookie: 'northstar-demo-actor=buyer' } },
+      (view) => Promise.resolve(rememberCompany(view, company)),
+    );
+    return numbers(null);
+  };
+  assert.ok(Object.hasOwn(await worksIn(COMPANY), YARD), 'no number at all');
+  assert.ok(
+    !Object.hasOwn(await worksIn(second), YARD),
+    'the number of a page of the company before',
+  );
 });
 
 test('a press answered in place on such a page brings the new number', async () => {

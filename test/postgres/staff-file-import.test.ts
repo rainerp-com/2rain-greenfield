@@ -466,8 +466,8 @@ test('signed in: a missing column becomes a reviewed field, and then the file go
       assert.equal((await yards()).length, 2, 'a row was added twice');
       assert.match(turned, /Nothing to add/u);
 
-      // An archived record still stands for its row: the file does not bring
-      // a second one in its place.
+      // A record that a person archived still stands for its row: the file does
+      // not bring a second one in its place, and the row is named.
       await pool.query(
         `UPDATE north_star_module.${physicalNameFor('table', ns + 'entity.custom_yard')}
             SET archived_at=clock_timestamp()
@@ -476,7 +476,8 @@ test('signed in: a missing column becomes a reviewed field, and then the file go
       );
       const archived = await add('Site name,Note\nLay-by,x\nLay-by,x\n', plain);
       assert.deepEqual(await yards(), [], 'an archived row was added again');
-      assert.match(archived, /not added again 2 \(rows 2, 3\)/u, archived);
+      assert.match(archived, /Rows that are wrong 2/u, archived);
+      assert.equal(archived.match(/is archived, and not because/gu)?.length, 2);
       const size = await pool.query<{ mb: string }>(
         "SELECT (pg_database_size('postgres')/1048576)::text AS mb",
       );

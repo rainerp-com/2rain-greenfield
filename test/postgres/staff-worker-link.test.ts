@@ -446,14 +446,14 @@ test('the preceding server answers an item query and refuses the release that de
         [first, { outcome: 'exact', recordIds: [demoItem] }],
         [
           first + 1,
-          release.applications
+          first > 0
             ? {
                 outcome: 'refused',
                 code: 'UNSUPPORTED_RUNTIME_CAPABILITY',
                 message: `runtime capability northstar.runtime:capability.semantic-model requires version ${ACCOUNT_LINK_TARGET_MODEL_READER} and this runtime supports 1`,
               }
-            : // The one entry of a re-baselined release holds every declaration
-              // since; that server refuses it at an earlier check.
+            : // The first entry of a re-baselined release holds every declaration
+              // itself; that server refuses it at an earlier check.
               {
                 outcome: 'refused',
                 code: 'MALFORMED_REQUIRED_PROJECTION',

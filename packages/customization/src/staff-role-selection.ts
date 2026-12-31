@@ -1,3 +1,4 @@
+import { idleRights } from '../../canonical-model/src/placed-things.js';
 import {
   RoleChoicesSchema,
   VersionedNormalizedApplicationPackageSchema,
@@ -357,10 +358,18 @@ export function staffRoleChoices(
   held: ReadonlySet<string>,
 ): readonly StaffRolePermissionChoice[] {
   const words = permissionWords(definition);
+  // BOOKS-PARTS-1: a right that opens nothing now is not offered; a role that
+  // has it keeps it, and shows it.
+  const idle = new Set(idleRights(definition));
+  if (idle.size && definition.languageVersion === 'v6')
+    for (const { applicationPermissions } of definition.staffRoles ?? [])
+      if (applicationPermissions !== 'all')
+        for (const id of applicationPermissions) idle.delete(id);
   return Object.freeze(
     definition.permissions
       .filter(
         (permission) =>
+          !idle.has(permission.permissionId) &&
           permission.lifecycle === 'active' &&
           !permission.permissionId.startsWith('northstar.runtime:') &&
           held.has(permission.permissionId),

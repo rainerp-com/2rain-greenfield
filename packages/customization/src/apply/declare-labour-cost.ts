@@ -4,8 +4,11 @@ import {
 } from '@north-star/canonical-model';
 import {
   type RateAsk,
+  type RateAskField,
   rateAskArgument,
   rateAskFields,
+  rateAskKey,
+  rateAskLabel,
 } from '../../../canonical-model/src/rate-asks.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { relationLabels } from '../relation-labels.js';
@@ -47,7 +50,7 @@ export const LABOUR_COST_SENTENCES = {
   declared: '{Type} already has pay rates.',
   otherPeople:
     'The people of the pay rates of {Type} cannot be changed: rates and clocked time name them.',
-  work: 'Choose at most 3 things a rate of {Type} may name, each once, from its choices and links: {names}.',
+  work: 'Choose at most 3 things a rate of {Type} may name, each once, from its fields and links and those of the records it links to: {names}.',
   workFirst: 'Say first that a rate of {Type} may be for work.',
   taken: '{Type} already has a member this change did not create ({id}).',
   pageFull:
@@ -143,37 +146,59 @@ export function labourCostPeople(authored: Readonly<Json>) {
   );
 }
 
-/** MADE-COST-1: what a rate of this type may be for: its choices, and its links
- * to a type that has a list to pick from. */
-export interface RateWork {
-  readonly fieldId: string;
-  readonly label: string;
-  readonly kind: RateAsk['kind'];
-  /** Where a link is picked from; null for a choice. */
+/** MADE-COST-1: what a rate of this type may be for: its fields and, one link
+ * away, those of the records it links to; a link only to a type that has a list
+ * to pick from. */
+export interface RateWork extends RateAskField {
+  /** As a change names it: the field, or `link/field`. */
+  readonly id: string;
+  /** Where a link is picked from; null for a value. */
   readonly pick: {
     readonly queryId: string;
     readonly fieldId: string;
   } | null;
 }
+/** How many of them a refusal names. */
+const MOST_NAMED = 12;
+/** A page's list takes no more. */
+const MOST_CHOICES = 20;
+const fieldOf = (authored: Readonly<Json>, { fieldId }: RateAskField) =>
+  list(authored, 'fields').find((field) => field.fieldId === fieldId);
+const tooManyChoices = (authored: Readonly<Json>, one: RateAskField) =>
+  one.kind === 'choice' &&
+  list(fieldOf(authored, one)?.fieldType as Json, 'options').filter(active)
+    .length > MOST_CHOICES;
+
 export function labourCostWork(
   authored: Readonly<Json>,
   entityId: string,
 ): readonly RateWork[] {
   const words = relationLabels(authored);
+  const picks = new Map<string, ReturnType<typeof linkTarget>>();
   return rateAskFields(authored, entityId).flatMap<RateWork>((one) => {
-    if (one.kind === 'choice') return [{ ...one, pick: null }];
+    // A link is called as the pages call it.
+    const own =
+      one.kind === 'link'
+        ? words(one.fieldId)
+        : String(fieldOf(authored, one)?.label);
+    const label = one.through ? `${words(one.through)}: ${own}` : own;
+    const id = rateAskKey(one);
+    if (one.kind !== 'link')
+      return tooManyChoices(authored, one)
+        ? []
+        : [{ ...one, id, label, pick: null }];
     const relation = list(authored, 'relations').find(
       ({ relationId }) => relationId === one.fieldId,
     )!;
-    const pick = linkTarget(authored, String(target(relation.targetEntity)));
-    return pick
-      ? [{ ...one, label: words(one.fieldId) || one.label, pick }]
-      : [];
+    const to = String(target(relation.targetEntity));
+    if (!picks.has(to)) picks.set(to, linkTarget(authored, to));
+    const pick = picks.get(to);
+    return pick ? [{ ...one, id, label, pick }] : [];
   });
 }
 
 /** Writes what a rate may be for into the binding and the Task: the person is
- * no longer required, and each link is asked. The choices of the type are asked
+ * no longer required, and each link is asked. The fields are asked
  * where a release is compiled (`withRateAsks`). */
 function rateForWork(
   authored: Json,
@@ -189,10 +214,11 @@ function rateForWork(
   operation.timeClock = {
     ...binding,
     ...(by && {
-      by: by.map(({ fieldId, kind, label }): RateAsk => ({
+      by: by.map(({ through, fieldId, kind, label }): RateAsk => ({
+        ...(through && { through }),
         fieldId,
         kind,
-        ...(kind === 'link' && { label }),
+        ...((kind === 'link' || through) && { label }),
       })),
     }),
   };
@@ -220,7 +246,7 @@ function rateForWork(
     ),
     ...links.map(({ label, pick }, at) => ({
       inputId: `${linkInput}${String(at + 1)}`,
-      label: `Only for this ${label} (empty: for every one)`,
+      label: rateAskLabel(label, 'link'),
       orderKey: nextOrder(inputs) + at,
       type: 'reference',
       required: false,
@@ -233,8 +259,8 @@ function rateForWork(
       ({ path }) =>
         !(path as readonly string[])[1]?.startsWith(rateAskArgument('')),
     ),
-    ...links.map(({ fieldId }, at) => ({
-      path: ['arguments', rateAskArgument(fieldId)],
+    ...links.map(({ id }, at) => ({
+      path: ['arguments', rateAskArgument(id)],
       value: { source: 'input', inputId: `${linkInput}${String(at + 1)}` },
     })),
   ];
@@ -267,15 +293,19 @@ export function applyLabourCost(
     );
   // MADE-COST-1: what a rate may be for, beside its person.
   const work = labourCostWork(authored, patch.entity);
-  const named = (patch.by ?? []).map((id) =>
-    work.find(({ fieldId }) => fieldId === id),
-  );
+  const named = (patch.by ?? []).map((id) => work.find((one) => one.id === id));
   if (named.length && !patch.forWork)
     return fail(words(LABOUR_COST_SENTENCES.workFirst));
   if (named.some((one) => !one) || new Set(named).size !== named.length)
     return fail(
       words(LABOUR_COST_SENTENCES.work, {
-        names: work.map(({ label }) => label).join(', ') || 'it has none yet',
+        names:
+          [
+            ...work.slice(0, MOST_NAMED).map(({ label }) => label),
+            ...(work.length > MOST_NAMED
+              ? [`and ${String(work.length - MOST_NAMED)} more`]
+              : []),
+          ].join(', ') || 'it has none yet',
       }),
     );
   const by = patch.forWork ? named.map((one) => one!) : null;
@@ -291,8 +321,8 @@ export function applyLabourCost(
     const was = now.by as readonly RateAsk[] | undefined;
     if (
       (was === undefined) === (by === null) &&
-      (was ?? []).map(({ fieldId }) => fieldId).join() ===
-        (by ?? []).map(({ fieldId }) => fieldId).join()
+      (was ?? []).map(rateAskKey).join() ===
+        (by ?? []).map(({ id }) => id).join()
     )
       return fail(words(LABOUR_COST_SENTENCES.declared));
     rateForWork(authored, patch.entity, by);

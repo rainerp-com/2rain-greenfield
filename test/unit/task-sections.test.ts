@@ -100,7 +100,8 @@ test('only a task made of clock operations runs while a section is unread', () =
   const tasks = app.surfaces
     .flatMap((surface) => surface.composition?.actions ?? [])
     .filter((task) => task.steps.length > 0);
-  assert.ok(tasks.length > 50);
+  // The 24 acts of the books are buttons of a part now, so 32 are left.
+  assert.ok(tasks.length > 30);
   assert.deepEqual(
     tasks
       .filter((task) => taskRunsWithoutSections(task, app.operations))

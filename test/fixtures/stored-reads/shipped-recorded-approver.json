@@ -1,5 +1,5 @@
 {
-  "shipped": "393a1fbad0f785ccc3cd550c0216ca6cd212cafe1805a9104b6e39b8fbab4aa8",
+  "shipped": "91670e7c6ad4f6a56f7c18a7488f35be10e02a6acbe37c2816b2df1f17132f8f",
   "changes": [
     {
       "change": {
@@ -209,7 +209,7 @@
           }
         ]
       },
-      "releaseRoot": "06711e1888d51566a01d3a4f6333cbb8582afc9126bd30657396de08ae196d7d"
+      "releaseRoot": "6c076101542c526e47bfb6bfb7ef83d33c270aa43f1897492090c99e1078346a"
     },
     {
       "change": {
@@ -284,7 +284,7 @@
           ]
         }
       },
-      "releaseRoot": "77fa3b009784f929ea7d168017ff4f051f7b2e0ea86ae54a7119b9aad6baf5f4"
+      "releaseRoot": "5bbac87c16728af862f88209c6641f4734efeef32fe5cf966a8a772c7c395cc5"
     },
     {
       "change": {
@@ -293,7 +293,7 @@
         "changes": true,
         "whileIn": ["Out"]
       },
-      "releaseRoot": "17025d6c6538c232e426817fed12c644c7e5344dd5964e924a751acf979c0a2f"
+      "releaseRoot": "3934b733e739629fcb07584c7d81b5d259cd2530947e05c0d7c4b25913d85499"
     },
     {
       "change": {
@@ -309,7 +309,7 @@
           ]
         }
       },
-      "releaseRoot": "5e15dc8f681fddb5503256007febed56681b84e92e6acd739948063c8b25c8d5"
+      "releaseRoot": "5e3a0b27224066e2d913efa5b9088e14fc909c949f8d994fedfef5654f5b29c0"
     },
     {
       "change": {
@@ -319,7 +319,7 @@
         "whileIn": ["Out"],
         "approver": { "kind": "role", "roleKey": "dispatcher" }
       },
-      "releaseRoot": "67df858880db16e9cf04e50d878cb97f16ab83e971be0356615e982828500e3d"
+      "releaseRoot": "aa2ebbaf3d128d7d5a0aa866bc10eb21c253a4be4df280ba4014c9087ecda2a4"
     },
     {
       "change": {
@@ -336,7 +336,7 @@
           ]
         }
       },
-      "releaseRoot": "e6db23ddaa94dbf5787c57a02c5281d46893c9cbea33fa27455e616c77fb70a0"
+      "releaseRoot": "6649a1c8bb6c530003b05128524372842cc382825ec9c563eeb5c6b1864cf012"
     },
     {
       "change": {
@@ -345,7 +345,7 @@
         "field": { "label": "Customer note", "type": "text" },
         "screens": "record"
       },
-      "releaseRoot": "9d41d1a608e27000dd13bc07f36332256565ef1247cdfa4bd672389444c8a841"
+      "releaseRoot": "8446e848d840da0c2fefa71ea37a70536adae20dfb40e7b479c1925b06d1cd9f"
     }
   ]
 }

@@ -1,3 +1,4 @@
+import { isNumbered, layoutColumns } from './file-layout.js';
 import type {
   SurfaceComposition,
   SurfaceList,
@@ -1815,6 +1816,26 @@ export function validateSurfaceLists(
       );
       for (const option of filter.options)
         filterable(filter.field, option.value, filter.filterId);
+    }
+    // PAY-FILE-1: a file writes what its own view shows.
+    for (const view of list.views) {
+      if (!view.file) continue;
+      const shown =
+        view.layout?.columns ?? list.columns.map(({ columnId }) => columnId);
+      if (
+        view.file.layout &&
+        layoutColumns(view.file.layout).some(
+          (one) => !(shown as readonly string[]).includes(one),
+        )
+      )
+        fail(view.viewId, 'a file writes only columns that its view shows');
+      if (view.file.layout && isNumbered(view.file.layout) && !view.file.once)
+        fail(view.viewId, 'a file with a number is one that is kept');
+      if (view.file.once && list.source)
+        fail(
+          view.viewId,
+          'only a file of records can keep each of them to one',
+        );
     }
     if (
       (list.export || list.views.some((view) => view.file)) &&

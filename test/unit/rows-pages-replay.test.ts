@@ -47,10 +47,10 @@ import {
 
 type Json = Record<string, unknown>;
 const PINS = {
-  budget: '8045b20f66c18faf568dbe4ab6234203924c266349692f8682479199ef8bb8eb',
-  file: '4e7ba9d189a7b9cfcdaf80bc7721f4731ddf4ec3a5e48de119ea7c71b1b7274d',
-  oldest: 'c3bcae57cb8a1d580b591bd4d30745b5149f4b6dfed8a1fd417f43c95801de2b',
-  dueDate: '399d8c79a1e2970d8b6342efc08f91ec4c9d121bdcd00297872a774c96a26b8a',
+  budget: '7556c1428907d849f55978e19f09a3db9cc9504dd070ebac5ef3805440a3661c',
+  file: '5fd77e3acd257645696c12094e0e31b72952f76676ad227f39a6c58aa6394562',
+  oldest: 'ec08314729f70460bc426874fb52cd622a010e7c6dfc35fac6b592bced780f3a',
+  dueDate: '584059ee62410af17b3e212d68bdda3d7d2267f415793bb06955f2a95a45a394',
 };
 const { authored: plain } = composeSteps(MOVE_IN_STEPS.slice(0, -2));
 const apply = (base: Json, ...patches: Json[]): Json => {
@@ -122,7 +122,8 @@ const oneMore = (asks: StepAsk[]) => {
 
 test('a change recorded before there were such pages writes the bytes it wrote then', () => {
   // Taken at 8ff7509bbb, where none of this was there; again on the application
-  // without built-in orders, after both had proved the same on the one before.
+  // without built-in orders, and on the one whose books are parts: each time
+  // after the program had proved the same on the application before.
   assert.deepEqual(
     {
       budget: bytes(authoredWith([budgetType(), isBudget])),

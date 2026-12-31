@@ -317,6 +317,11 @@ function labourAnswer(
             `${bookedHours(labour.booked.goods)} hours are in finished goods: they are not counted here again.`,
           ]
         : []),
+      ...(labour.own
+        ? [
+            `${labour.own === 1 ? '1 time entry counts' : `${String(labour.own)} time entries count`} at a person’s own rate. What is made here takes only rates of work, so its cost can differ.`,
+          ]
+        : []),
       ...(labour.missing === 0
         ? []
         : [

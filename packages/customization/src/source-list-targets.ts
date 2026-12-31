@@ -3,6 +3,8 @@
  * the ones there are, and one new list for each source of the design. It knows
  * no engine; the form and the assistant draft the same member from it.
  */
+import { createHash } from 'node:crypto';
+
 import {
   listable,
   type EngineCatalogue,
@@ -136,6 +138,21 @@ export function sourceListTargets(
   let types: ReadonlyMap<string, TickedType> | undefined;
   let offers: ReturnType<typeof buttonOffers> | undefined;
   const design = definition as unknown as LayoutDefinition;
+  /** BANK-MATCH-1: the IDs of a ready list's buttons follow from the list, so that the same
+   * design offers the same change each time it is read; one more list over the source, also
+   * one that was taken off, gives others. */
+  const minted = (surface: string, sourceId: string, button: string) => {
+    const lists = definition.surfaces.filter(
+      ({ list }) => hasSource(list) && list.source.sourceId === sourceId,
+    ).length;
+    let nth = 0;
+    return () => {
+      const hex = createHash('sha256')
+        .update(JSON.stringify([surface, lists, button, (nth += 1)]))
+        .digest('hex');
+      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+    };
+  };
   /** TICK-ACT-1: the buttons a ready list comes with, on the page it will be. */
   const buttonsOf = (
     source: ProvidedSource,
@@ -157,6 +174,11 @@ export function sourceListTargets(
         : undefined;
     return buttons.flatMap(
       ({ label: button, does, together, asksOnce, asksInRow }) => {
+        const mint = minted(
+          surface,
+          source.sourceId,
+          `${button} ${together ?? ''}`,
+        );
         if (together === undefined) {
           // Above the list: its page stands over the first list of its rights.
           const option = stepOptions(
@@ -177,14 +199,19 @@ export function sourceListTargets(
           ).find(({ engine }) => engine?.kind === does);
           return option
             ? [
-                popupCommand([option], {
-                  option: popupOptionId(option),
-                  label: button,
-                  inputs: option.fields.map(({ id }) => ({
-                    binding: id,
-                    source: 'entry',
-                  })),
-                }),
+                popupCommand(
+                  [option],
+                  {
+                    option: popupOptionId(option),
+                    label: button,
+                    inputs: option.fields.map(({ id }) => ({
+                      binding: id,
+                      source: 'entry',
+                    })),
+                  },
+                  [],
+                  mint,
+                ),
               ]
             : [];
         }
@@ -208,6 +235,7 @@ export function sourceListTargets(
                     askInRow: [...(asksInRow ?? [])],
                   },
                 },
+                mint,
               ),
             ]
           : [];

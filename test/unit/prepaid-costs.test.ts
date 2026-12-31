@@ -51,16 +51,11 @@ const applied = (input: unknown): Authored => {
   return (result as { authored: Authored }).authored;
 };
 const runLabels = (authored: Authored) =>
-  [
-    ...authored.operations.filter((o: Authored) =>
+  authored.operations
+    .filter((o: Authored) =>
       o.operationId.endsWith('.bookkeeping_recognition_run'),
-    ),
-    ...authored.surfaces.flatMap((s: Authored) =>
-      (s.composition?.actions ?? []).filter((a: Authored) =>
-        a.actionId.endsWith('.bookkeeping_recognition_run'),
-      ),
-    ),
-  ].map((one: Authored) => one.label);
+    )
+    .map((one: Authored) => one.label);
 
 test('a bill whose lines may be paid for several months: its fields, its rule and its words', () => {
   for (const holding of [PREPAID, role('other_current_asset')]) {
@@ -90,10 +85,7 @@ test('a bill whose lines may be paid for several months: its fields, its rule an
       COST_SPREAD_OPERATION_READER,
       'a runtime that cannot read the holding account would serve this release',
     );
-    assert.deepEqual(runLabels(authored), [
-      'Book the months that are due',
-      'Book the months that are due',
-    ]);
+    assert.deepEqual(runLabels(authored), ['Book the months that are due']);
   }
   const authored = applied(choice(PREPAID));
   const compiled = compileOpenItems(authored, bills.bindings);
@@ -125,10 +117,7 @@ test('a bill whose lines may be paid for several months: its fields, its rule an
 
 test('without the part a bill type, its rule and the company page keep their bytes', () => {
   const plain = applied(choice());
-  assert.deepEqual(runLabels(plain), [
-    'Recognize revenue',
-    'Recognize revenue',
-  ]);
+  assert.deepEqual(runLabels(plain), ['Recognize revenue']);
   assert.ok(
     Math.max(...postingOperationReaderFloors(plain, 0)) <
       RECOGNITION_OPERATION_READER,

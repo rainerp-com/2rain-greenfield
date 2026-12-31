@@ -38,23 +38,33 @@ export function roleReadsOfView(
     readonly roleReads?: readonly CompiledRoleRead[];
   } | null;
   const entries = payload?.roleReads ?? [];
-  return entries.length && view.formerStarts
-    ? withFormerStarts(view, view.formerStarts, entries)
+  const { formerStarts, formerCopies, formerUnread } = view;
+  const key = formerUnread ?? formerStarts ?? formerCopies;
+  const former = [formerStarts, formerCopies, formerUnread];
+  return entries.length && key
+    ? withFormer(
+        view,
+        key,
+        former.flatMap((one) => one ?? []),
+        entries,
+      )
     : entries;
 }
 
 const extended = new WeakMap<object, readonly CompiledRoleRead[]>();
 /**
  * A value that started from a hidden field under a rule of an older release
- * is still stored, with its evidence. The release no longer says so; what it
- * tells is hidden from the role all the same.
+ * is still stored, with its evidence, and so is what a step or a button of one
+ * copied from it. The release no longer says so; what it tells is hidden from
+ * the role all the same.
  */
-function withFormerStarts(
+function withFormer(
   view: RequestRuntimeView,
-  starts: NonNullable<RequestRuntimeView['formerStarts']>,
+  key: object,
+  former: readonly { readonly entityId: string }[],
   entries: readonly CompiledRoleRead[],
 ): readonly CompiledRoleRead[] {
-  const before = extended.get(starts);
+  const before = extended.get(key);
   if (before) return before;
   const all = new Map<string, CompiledRoleRead>(
     entries.map((one) => [`${one.roleKey} ${one.entityId}`, one]),
@@ -63,7 +73,10 @@ function withFormerStarts(
     const mine = entries.filter((one) => one.roleKey === roleKey);
     const known = new Set(mine.flatMap(({ hiddenFieldIds }) => hiddenFieldIds));
     if (known.size === 0) continue;
-    const hidden = new Set(known);
+    const hidden = new Set([
+      ...known,
+      ...(view.formerUnread ?? []).map(({ fieldId }) => fieldId),
+    ]);
     followed(
       hidden,
       workedOut(
@@ -74,23 +87,23 @@ function withFormerStarts(
     const more = [...hidden].filter((id) => !known.has(id));
     // What is added up from them elsewhere is judged by the type they are on.
     for (const entityId of new Set(
-      more.length ? starts.map((one) => one.entityId) : [],
+      more.length ? former.map((one) => one.entityId) : [],
     )) {
-      const key = `${roleKey} ${entityId}`;
-      const entry = all.get(key) ?? {
+      const at = `${roleKey} ${entityId}`;
+      const entry = all.get(at) ?? {
         roleKey,
         entityId,
         hiddenFieldIds: [],
         own: null,
       };
-      all.set(key, {
+      all.set(at, {
         ...entry,
         hiddenFieldIds: [...entry.hiddenFieldIds, ...more],
       });
     }
   }
   const found = Object.freeze([...all.values()]);
-  extended.set(starts, found);
+  extended.set(key, found);
   return found;
 }
 
@@ -159,7 +172,7 @@ async function rolesThatRead(
  * read is about. A table that no role of theirs reads (the mark-ups of last
  * year) tells them nothing, though no entry hides it. Not known: yes.
  */
-async function mayReadType(
+export async function mayReadType(
   policy: CurrentPolicyGateway,
   view: RequestRuntimeView,
   entityId: string | undefined,

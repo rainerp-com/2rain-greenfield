@@ -13,7 +13,10 @@ import {
   starterNames,
   type StarterDefinition,
 } from '../../packages/customization/src/index.js';
-import { DISTRIBUTION_STARTER } from '../../packages/domain/src/starters/index.js';
+import {
+  DISTRIBUTION_STARTER,
+  SMALL_SHOP_STARTER,
+} from '../../packages/domain/src/starters/index.js';
 import { starterSections } from '../../apps/web/src/customize-starter.js';
 import { normalizedBytes } from '../compiler/helpers.js';
 import { compileRental } from '../helpers/line-totals-fixture.js';
@@ -286,6 +289,44 @@ test('two starters stand beside each other, each with its own steps', () => {
     [...page.matchAll(/data-starter-state="live"/gu)].length,
     Object.keys(shop.states()).length + COUNTER.steps.length,
   );
+});
+
+test('the books of a small shop: parts on its company page, each a step, which it words and takes off', () => {
+  const set: StarterDefinition = SMALL_SHOP_STARTER;
+  const page = 'northstar.app:surface.legal_entity_detail';
+  const labels = (shop: Company) =>
+    (
+      (
+        shop.design().surfaces as {
+          surfaceId: string;
+          popupActions?: { status: string; label: { text: string } }[];
+        }[]
+      ).find(({ surfaceId }) => surfaceId === page)!.popupActions ?? []
+    )
+      .filter(({ status }) => status === 'active')
+      .map(({ label }) => label.text);
+  const whole = company(set);
+  assert.equal(takeAll(whole).length, 1, 'both go into one change');
+  assert.deepEqual(whole.states(), { books: 'live', bank: 'live' });
+  assert.equal(labels(whole).length, 14);
+  compiles(whole, 'the books of a small shop');
+
+  // The bank alone brings two acts of the books, and that is not the books.
+  const bank = company(set);
+  take(bank, set, 'bank');
+  assert.deepEqual(bank.states(), { books: 'open', bank: 'live' });
+  assert.equal(labels(bank).length, 10);
+  // Taken off by the company, it is not offered as missing.
+  bank.put({
+    kind: 'declareEnginePart',
+    part: 'northstar.ledger:part.bank',
+    page,
+    show: false,
+  });
+  assert.equal(labels(bank).length, 2);
+  assert.equal(bank.state('bank'), 'live');
+  take(bank, set, 'books');
+  assert.deepEqual(bank.states(), { books: 'live', bank: 'live' });
 });
 
 test('a stage of the company’s own before Open: the refusal says what to choose, and where', () => {

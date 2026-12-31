@@ -14,6 +14,7 @@ import {
   detectSpreadsheet,
   FILE_TABLE_LIMITS,
   FileTableRefusal,
+  type FileTableLimits,
   type FileTables,
 } from '@north-star/runtime/file-table';
 import { DocumentRequestError } from '../../runtime/src/document-gateway.js';
@@ -74,8 +75,19 @@ export function fileIntake(scanner: Pick<DocumentScanner, 'scan'>): FileIntake {
 
 const TOO_COMPLEX =
   'This spreadsheet took too long or too much memory to read. Remove what the form does not need, then try again.';
-/** 500 rows of 64 cells on 5 sheets are far below this. */
-const OUTPUT_MAX = 8 * 1024 * 1024;
+/** What the worker may take. 500 rows of 64 cells on 5 sheets are far below the
+ * first; EXCEL-IN-1: a file for a job of many rows, whose own bounds are its
+ * bytes and what they unpack to (measured: 50,000 rows of 20 cells take 7 s,
+ * 440 MB and 38 MB of answer). */
+const USUAL = { output: 8, clock: 5, cpu: 4, memory: 1024, heap: 384 } as const;
+const MANY = {
+  output: 192,
+  clock: 90,
+  cpu: 60,
+  memory: 3072,
+  heap: 1536,
+} as const;
+const MB = 1024 * 1024;
 
 /**
  * Parses one spreadsheet in a worker with no environment and only its pipes:
@@ -86,10 +98,13 @@ export async function readSpreadsheet(
   bytes: Buffer,
   format: 'csv' | 'xlsx' | 'ole',
   signal?: AbortSignal,
+  allowed: FileTableLimits = FILE_TABLE_LIMITS,
 ): Promise<FileTables> {
   signal?.throwIfAborted();
+  const bounds = allowed.rows > FILE_TABLE_LIMITS.rows ? MANY : USUAL;
+  const outputMax = bounds.output * MB;
   try {
-    checkFileSize(bytes.length, FILE_TABLE_LIMITS);
+    checkFileSize(bytes.length, allowed);
   } catch (error) {
     throw byName(error);
   }
@@ -99,7 +114,11 @@ export async function readSpreadsheet(
     typeof import.meta.resolve === 'function'
       ? fileURLToPath(import.meta.resolve(specifier))
       : createRequire(import.meta.url).resolve(specifier);
-  const limits = ['--as=1073741824', '--cpu=4', '--core=0'];
+  const limits = [
+    `--as=${String(bounds.memory * MB)}`,
+    `--cpu=${String(bounds.cpu)}`,
+    '--core=0',
+  ];
   const worker = spawn(
     'prlimit',
     [
@@ -107,17 +126,17 @@ export async function readSpreadsheet(
       '--',
       process.execPath,
       '--jitless',
-      '--max-old-space-size=384',
+      `--max-old-space-size=${String(bounds.heap)}`,
       workerPath,
       format,
-      JSON.stringify(FILE_TABLE_LIMITS),
+      JSON.stringify(allowed),
     ],
     { stdio: ['pipe', 'pipe', 'ignore'], env: {} },
   );
   const stop = () => {
     worker.kill('SIGKILL');
   };
-  const timer = setTimeout(stop, 5000);
+  const timer = setTimeout(stop, bounds.clock * 1000);
   signal?.addEventListener('abort', stop, { once: true });
   try {
     const output = await new Promise<string | null>((resolve, reject) => {
@@ -126,12 +145,12 @@ export async function readSpreadsheet(
       worker.once('error', reject);
       worker.stdout.on('data', (chunk: Buffer) => {
         size += chunk.length;
-        if (size > OUTPUT_MAX) stop();
+        if (size > outputMax) stop();
         else chunks.push(chunk);
       });
       worker.once('close', (code) =>
         resolve(
-          code === 0 && size <= OUTPUT_MAX
+          code === 0 && size <= outputMax
             ? Buffer.concat(chunks).toString('utf8')
             : null,
         ),

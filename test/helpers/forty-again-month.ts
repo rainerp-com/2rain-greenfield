@@ -270,17 +270,20 @@ export async function monthOfInsurance(shop: Shop, priya: OwnerClicks) {
   const { o } = shop;
   const before = await books(shop);
   const BOOK = 'Book the months that are due';
+  const TAKE_BACK = 'Take back the last months booked';
   const booked = async () => {
     await companyPage(priya);
-    await priya.press('Review ' + BOOK);
-    assert.match((await priya.preview()).summary, /\(1 of 12\): 120\.00\./u);
-    await priya.press('Confirm ' + BOOK);
+    await priya.press(BOOK);
+    await priya.press('Review');
+    assert.match(await priya.text(), /\(1 of 12\): 120\.00\./u);
+    await priya.press(BOOK);
     assert.equal((await books(shop))['1400'], '1320.00');
   };
   await booked();
   await companyPage(o);
-  await o.press('Review Reverse last recognition');
-  await o.press('Confirm Reverse last recognition');
+  await o.press(TAKE_BACK);
+  await o.press('Review');
+  await o.press(TAKE_BACK);
   assert.deepEqual(await books(shop), before);
   await booked();
 }
@@ -305,7 +308,8 @@ export async function depreciated(shop: Shop) {
       'Put asset in service',
       {
         Description: `Loader L-${String(at + 1)}`,
-        'Purchase: journal entry number': row[2]!,
+        // One pick is the entry and its line.
+        'Purchase: journal entry number': `entry ${row[2]!}, line ${row[3]!}`,
         'Purchase: line number of the asset cost': row[3]!,
         'In service from (YYYY-MM-DD)': on(1),
         'Useful life in months': '48',

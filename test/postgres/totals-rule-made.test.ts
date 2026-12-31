@@ -93,6 +93,19 @@ const DESIGN = [
   total('part', 'Used', 'call_lines_part', 'call_lines_quantity'),
   limit('frame', 'called', 'agreed'),
   limit('part', 'used', 'quantity'),
+  // CHOICE-MEMORY-1: a pick without a part is of the one that was chosen last
+  // for a pick of that name.
+  type('Pick', [decimal('Quantity', true)]),
+  link('pick', 'part', 'Part'),
+  total('part', 'Picked', 'pick_part', 'pick_quantity'),
+  limit('part', 'picked', 'quantity'),
+  {
+    kind: 'declareStartingValue',
+    entity: entity('pick'),
+    fieldId: relation('pick_part'),
+    from: 'chosenBefore',
+    same: [field('pick_name')],
+  },
   {
     kind: 'declareDocumentGeneration',
     schemaVersion: 'v6',
@@ -260,6 +273,41 @@ test(
                 JSON.stringify(both),
               );
               assert.equal(await shown('frame', right, 'called'), '500.00');
+            },
+          );
+
+          await t.test(
+            'a part filled in by what was chosen before is held like a typed one, also for six at once',
+            async () => {
+              for (const name of ['Harbour', 'Quay', 'Jetty']) {
+                const part = await made('part', { name, quantity: '100' });
+                await made('pick', { name, quantity: '80' }, { part });
+                const pick = () =>
+                  tried('custom_pick_create', {
+                    recordId: randomUUID(),
+                    legalEntityId: COMPANY,
+                    values: {
+                      [field('pick_name')]: name,
+                      [field('pick_quantity')]: '5',
+                    },
+                    relations: {},
+                  });
+                // Six wait in line for the 20 that are left.
+                const all = await Promise.all(Array.from({ length: 6 }, pick));
+                assert.deepEqual(
+                  all.map((said) => said.split('.')[0]).sort(),
+                  [
+                    'The part has no more',
+                    'The part has no more',
+                    'done',
+                    'done',
+                    'done',
+                    'done',
+                  ],
+                  `six picks of one remembered part: ${JSON.stringify(all)}`,
+                );
+                assert.equal(await shown('part', part, 'picked'), '100.00');
+              }
             },
           );
 

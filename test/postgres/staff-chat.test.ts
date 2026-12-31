@@ -143,7 +143,7 @@ test('the signed-in chat: only what the person may read, a press before every ch
       };
       const panel = async (handle: string) =>
         (await transport(f, handle)('/' + page)).html.includes(
-          'data-assistant-panel',
+          'data-side-place',
         );
       await setLimit(f, 1_000_000_000);
       await setChat(await anotherEnvironment(f, 'other'), true);

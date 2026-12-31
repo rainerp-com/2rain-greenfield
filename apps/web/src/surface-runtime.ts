@@ -1,6 +1,47 @@
 import { WORKFLOW_PICTURE_STYLES } from './workflow-picture.js';
+import { loadFieldPicks, pickedValue, picksOfForm } from './field-picks.js';
+import {
+  duringPress,
+  holdingBack,
+  pressUnderWay,
+  readyBeforePress,
+} from '../../../packages/runtime/src/ready-before-press.js';
+import {
+  gonePastHtml,
+  gonePastOf,
+  isReadyField,
+  readyBeforeHtml,
+  readyListHref,
+} from './ready-before-page.js';
+import type { ReadyBeforeGateway } from '../../../packages/runtime/src/ready-before-press.js';
 import { PAPERS_SOURCE } from '../../../packages/canonical-model/src/paper-source.js';
 import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
+import {
+  FileLayoutRefusal,
+  type WrittenFile,
+} from '../../../packages/canonical-model/src/file-layout.js';
+import {
+  CHANGED_SINCE,
+  digestOf as digestOfFile,
+  summedColumn,
+  voidedSince,
+  FILE_ID,
+  FILE_KEY,
+  FILE_REASON,
+  FILE_STEP,
+  filesMade,
+  fileWords,
+  layoutDownload,
+  MADE_FILE,
+  madePage,
+  makeButton,
+  refusedPage,
+  takenBackPage,
+  writtenFile,
+  type FilePlace,
+  type FileRows,
+  type ListFilesGateway,
+} from './list-file-pages.js';
 import { writesFile } from '../../../packages/canonical-model/src/list-file.js';
 import {
   isTotal,
@@ -28,6 +69,20 @@ import {
   tickPages,
   type TickRunGateway,
 } from './tick-actions.js';
+import type { LimitNames } from '../../../packages/operations-agent/src/limit-words.js';
+import {
+  BULK_ALL,
+  BULK_JOB,
+  bulkable,
+  BulkNotNow,
+  bulkPages,
+  BulkRefusal,
+  type BulkCompanyJob,
+  type BulkJobs,
+} from './bulk-pages.js';
+import type { ColumnReads } from '../../../packages/runtime/src/import-profile/sheet-table.js';
+import { FILE_JOB_MILLISECONDS, FILE_JOB_PRESSES } from './file-job-page.js';
+import type { AiLimit } from '../../../packages/operations-agent/src/run-rights.js';
 import type { TickFile } from '../../../packages/runtime/src/tick-engine.js';
 import { lateCard } from '../../../packages/canonical-model/src/step-deadline-source.js';
 import {
@@ -47,10 +102,15 @@ import {
   type PriceOfTimeGateway,
   type SourceRowsOfRecord,
 } from './engine-answers/index.js';
-import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting-value-schema.js';
+import {
+  LEFT_EMPTY_INPUT,
+  PROPOSED_INPUT,
+} from '../../../packages/canonical-model/src/starting-value-schema.js';
 import {
   leftEmptyOf,
+  proposedOf,
   SUGGESTED_FIRST,
+  proposalNote,
   SUGGESTION_SEEN,
 } from './starting-value-words.js';
 import {
@@ -69,6 +129,8 @@ import {
   type StepButtonGateway,
 } from './step-button.js';
 import { linkTurn, OPENED_BY } from './ask-fields.js';
+import { isSourceForm } from '../../../packages/canonical-model/src/source-forms.js';
+import { tellSide, type LiveSources, type SidePart } from './side-place.js';
 import type { TaxReasons } from '../../../packages/canonical-model/src/tax-answer-words.js';
 import { MOVE_TIMELINE, proposedDates } from './timeline-chart.js';
 import {
@@ -186,7 +248,7 @@ import {
   ReviewedLinkedSteps,
 } from '../../../packages/canonical-model/src/linked-step.js';
 import type {
-  SuggestedLink,
+  SuggestedStart,
   StatedMoment,
   UnitStockRecord,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
@@ -225,7 +287,7 @@ import {
   leftOutNote,
   LOOKS_LIKE_ID,
   outsideRecordParts,
-  placeOf,
+  placeOf as outsidePlaceOf,
   type OutsideRecordPart,
 } from '../../../packages/canonical-model/src/outside-view.js';
 import {
@@ -252,6 +314,7 @@ import {
 } from '../../../packages/canonical-model/src/first-page.js';
 import {
   declaresOwnPages,
+  declaresSidePages,
   ownPagesOf,
   type OwnPage,
 } from '../../../packages/canonical-model/src/own-page.js';
@@ -429,6 +492,7 @@ import {
 } from '../../../packages/runtime/src/record-import.js';
 import {
   FileImportUnavailable,
+  type FileImportPageOffered,
   type FileImportStart,
   type FileImportState,
   type FileImportTarget,
@@ -588,6 +652,7 @@ import {
   type TaskInputReviewGateway,
   type TaskJournalGateway,
   reviewPairs,
+  figureOfField,
   tickDraw,
   readShownRecord,
   stepDraftPages,
@@ -642,6 +707,7 @@ import {
   figureBandLabel,
   moneyText,
   ONLY_RECORDS,
+  columnNameWithheld,
   orderedColumns,
   orderedFilters,
   orderedViews,
@@ -1176,7 +1242,10 @@ export interface SurfaceRuntimeResponse {
   /** A generated file (a declared List's export) instead of a page. */
   readonly download?: {
     readonly body: string | Buffer;
-    readonly contentType: 'text/csv; charset=utf-8' | typeof EXCEL_CONTENT_TYPE;
+    readonly contentType:
+      | 'text/csv; charset=utf-8'
+      | 'text/plain; charset=utf-8'
+      | typeof EXCEL_CONTENT_TYPE;
     readonly fileName: string;
   };
   /** TASKS-SURVIVE-1: HttpOnly same-site cookies to set (a Task's token). */
@@ -1548,7 +1617,25 @@ export interface SurfaceRuntimeGateways {
   readonly repeatingJournals?: RepeatingJournalsGateway;
   /** TICK-ACT-1: one action on several ticked rows, with one yes. */
   readonly tickRun?: TickRunGateway;
+  /** BULK-1: the same for all records that match; only in the local demo. */
+  readonly bulkJobs?: BulkJobs | null;
+  /** The same as an owner of the business sees them, on the company's page. */
+  readonly companyJobs?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    company: string,
+  ) => Promise<readonly BulkCompanyJob[]>;
   /** BOOKS-MONTH-1: the cash flow statement of one company. */
+  /** CHAT-BLOCK-1: the sources whose rows are live for the person of this
+   * request, each with its door. What is not in it has no part on a page. */
+  readonly live?: () => Promise<LiveSources>;
+  /** AI-BASE-1: the limits of one company's AI; only where chats are kept. */
+  readonly aiLimits?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    company: string,
+  ) => Promise<readonly AiLimit[]>;
+  readonly aiLimitNames?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+  ) => Promise<LimitNames>;
   /** HAS-NOW-1: who has a record now, and what it still has. */
   readonly whoHas?: (
     view: RuntimeViewContract.RequestRuntimeView,
@@ -1881,6 +1968,8 @@ export interface SurfaceRuntimeGateways {
   readonly recordChanges?: RecordChangesGateway;
   /** SCAN-1: which record a scanned code belongs to. */
   readonly recordCodes?: Pick<RecordCodesGateway, 'find' | 'codesOf'>;
+  /** CLOSE-LIST-1: what a press waits for. */
+  readonly readyBefore?: ReadyBeforeGateway;
   /** LOST-UNIT-2: who was faster, and which roles may. */
   readonly pressTold?: PressToldGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
@@ -1897,6 +1986,8 @@ export interface SurfaceRuntimeGateways {
   readonly recordImports?: RecordImportGateway;
   /** IMPORT-FILE-1: a list takes a file of records, where its design says so. */
   readonly fileImport?: RecordFileImportGateway;
+  /** PAY-FILE-1: the files made of a saved view that keeps them. */
+  readonly listFiles?: ListFilesGateway;
   readonly viewportNavigation?: boolean;
   readonly draftRecordTemplate?: (
     binding: RecordTemplateBinding,
@@ -2294,9 +2385,29 @@ async function readKnownParts(
       },
       sourcesOf(parts),
     ),
-    pagePartAnswers(own, gateways, parts),
+    pagePartAnswers(
+      own,
+      gateways,
+      // What is shown by its form is asked for by the script, at its door.
+      parts.map(({ entries: all }) => ({
+        entries: all.filter(({ show }) => !isSourceForm(show)),
+      })),
+    ),
   ]);
-  return { known: [...engines, ...entries], shows };
+  const formed = sourcesOf(
+    parts.map(({ entries: all }) => ({
+      entries: all.filter(({ show }) => isSourceForm(show)),
+    })),
+  );
+  const served = formed.size ? await gateways.live?.() : undefined;
+  const live = [...formed].flatMap((source): RecordPartAnswer[] => {
+    const one = served?.of(
+      source,
+      at.view.engines?.sources.find(({ sourceId }) => sourceId === source),
+    );
+    return one ? [{ source, columns: [], rows: [], say: [], live: one }] : [];
+  });
+  return { known: [...engines, ...entries, ...live], shows };
 }
 
 async function documentEditorPage(
@@ -2754,16 +2865,16 @@ function answerStart(
       (scan.on === 'page' &&
         answers.length === 1 &&
         scan.fills === stepAskId(button.surface, answers[0]![0])));
-  if (!byScan) {
-    if (target.kind !== 'engineAction' && target.kind !== 'tickedRows')
-      return Promise.resolve({
-        html: '',
-        statusCode: 303,
-        location: start.page,
-      });
-    const opened = turnedLink(start.address, start.turn ?? randomUUID());
-    if (!start.turn)
-      return Promise.resolve({ html: '', statusCode: 303, location: opened });
+  // A Task keeps its own state from the moment it opens; all else is one turn,
+  // so that the browser's Back key after the yes finds it done.
+  const turns = target.kind === 'engineAction' || target.kind === 'tickedRows';
+  if (!byScan && !turns)
+    return Promise.resolve({ html: '', statusCode: 303, location: start.page });
+  const opened = turnedLink(start.address, start.turn ?? randomUUID());
+  if (turns && !start.turn)
+    return Promise.resolve({ html: '', statusCode: 303, location: opened });
+  const stepKey = linkTurn(view, opened)?.key ?? '';
+  if (!byScan)
     return submitSurfaceRuntimeIntent(
       view,
       start.page,
@@ -2771,7 +2882,7 @@ function answerStart(
         ? {
             stepButton: start.actionId,
             stepStage: 'edit',
-            stepKey: linkTurn(view, opened)?.key ?? '',
+            stepKey,
             [OPENED_BY]: opened,
             ...(start.row !== null && { stepRow: start.row }),
           }
@@ -2787,7 +2898,6 @@ function answerStart(
       true,
       { ...start, mark: FILL },
     );
-  }
   return submitSurfaceRuntimeIntent(
     view,
     start.page,
@@ -2795,6 +2905,8 @@ function answerStart(
       ? {
           stepButton: start.actionId,
           stepStage: answers.length ? 'review' : 'open',
+          stepKey,
+          [OPENED_BY]: opened,
           ...Object.fromEntries(
             answers.map(([id, value]) => [`${ANSWER}${id}`, value]),
           ),
@@ -3007,11 +3119,14 @@ async function renderSurfaceRuntimeWithDataInContext(
   if (drawnAs() !== 'piece') {
     const scanned = await answerScan(view, askedUrl.searchParams, gateways);
     if (scanned) return scanned;
-    const ownPage =
-      drawnAs() === undefined && askedUrl.searchParams.has(OWN_PAGE_PARAMETER)
+    if (drawnAs() === undefined) {
+      if (askedUrl.searchParams.has(SIDE_PARAMETER))
+        return renderSideParts(view, askedUrl, gateways, reads?.finishReads);
+      const ownPage = askedUrl.searchParams.has(OWN_PAGE_PARAMETER)
         ? await renderOwnPage(view, askedUrl, gateways, reads?.finishReads)
         : null;
-    if (ownPage) return ownPage;
+      if (ownPage) return ownPage;
+    }
     const opened =
       answerStart(view, requestUrl, gateways) ??
       (await answerCode(view, requestUrl, gateways));
@@ -3356,6 +3471,14 @@ async function renderSurfaceRuntimeWithDataInContext(
     : entry?.shared
       ? entry.selected
       : null;
+  // BOOKS-EASE-1: what the boxes of a form are picked from, for its company.
+  if (selection.selected.surfaceRole === 'form')
+    await picksOfForm(
+      view,
+      gateways.rowsOfRecord,
+      companyOfForm(binding, url),
+      formFieldIds(selection.selected),
+    );
   if (binding.query.legalEntityScope && legalEntitySelection.length === 0) {
     return renderSelectedSurface(
       view,
@@ -4115,6 +4238,7 @@ async function renderSurfaceRuntimeWithDataInContext(
       gateways,
       declaredList.now,
       exportKind,
+      { workspaceContext, selection },
     );
   }
   const draftId = url.searchParams.get(DRAWING_DRAFT);
@@ -4485,7 +4609,18 @@ async function renderSurfaceRuntimeWithDataInContext(
           url,
           data.records,
         );
-        if (ticks) data = { ...data, ticks };
+        const bulk =
+          ticks &&
+          (await bulkFor(
+            view,
+            gateways,
+            selection,
+            binding,
+            url,
+            ticks.actions,
+            data.result?.listCoverage?.totalCount ?? 0,
+          ));
+        if (ticks) data = { ...data, ticks: bulk ? { ...ticks, bulk } : ticks };
       }
       if (
         data.status === 'READY' &&
@@ -6037,6 +6172,43 @@ async function renderSurfaceRuntimeWithDataInContext(
         });
     }
     if (fileImports.length) data = { ...data, fileImports };
+  }
+  // PAY-FILE-1: the files of a view that keeps them, and the press for one more.
+  if (declaredList && (data.status === 'READY' || data.status === 'EMPTY')) {
+    const { list, state } = declaredList;
+    const host: FilePageHost = {
+      view,
+      surface: selection.selected,
+      binding,
+      list,
+      state,
+      url,
+      gateways,
+      now: declaredList.now,
+      workspaceContext: workspaceContext ?? null,
+      selection,
+    };
+    const of = filesOf(host);
+    if (
+      gateways.listFiles &&
+      of &&
+      list.views.find((one) => one.viewId === state.viewId)?.file?.once
+    ) {
+      const place = await placeOf(host);
+      data = {
+        ...data,
+        keptFiles: {
+          made: filesMade(
+            place,
+            await gateways.listFiles.read(view, of, { viewId: state.viewId! }),
+          ),
+          press:
+            place.may && data.status === 'READY'
+              ? makeButton(place, data.result?.listCoverage?.totalCount ?? 0)
+              : '',
+        },
+      };
+    }
   }
   // Finish every page read and check the policy epoch before the writer
   // rechecks the live release and author grant in its own transaction.
@@ -8683,19 +8855,24 @@ function fileImportTarget(
 ): FileImportTarget | null {
   const entityId = surfaceSourceEntityId(view, selected);
   const form = findRelatedSurface(view, selected, surfaces, 'form');
+  const own =
+    entityId === undefined || entityId === null
+      ? undefined
+      : fileImportOf(view.projections.surface.payload, entityId, page);
   if (
     !entityId ||
     !form?.fields ||
     // A document of lines is made by hand, except where the design says which
     // of its columns a row has.
-    (form.documentEditor &&
-      !fileImportOf(view.projections.surface.payload, entityId, page)
-        ?.columns) ||
+    (form.documentEditor && !own?.columns && !own?.lines) ||
     selected.surfaceRole !== 'list' ||
     selected.report ||
     selected.openItemAccount
   )
     return null;
+  // EXCEL-IN-1: a row may also say what stands on a line of the record.
+  const line = own?.lines && lineSurfaces(view, surfaces, own.lines.entityId);
+  if (own?.lines && !line) return null;
   // A field that holds another record's ID (its form fills it by choosing a
   // record, or the platform names it `..._id`) never takes words from a file.
   // An owner's own field may be called "Site ID" and is ordinary text.
@@ -8738,8 +8915,93 @@ function fileImportTarget(
           required: relation.required,
         }),
       ),
+      ...(line ?? []),
     ],
   };
+}
+
+/** EXCEL-IN-1: every page of files that a company has set up, for the assistant
+ * of a person who brings one; whether they may use it is asked by each. */
+export function fileImportPages(
+  view: RuntimeViewContract.RequestRuntimeView,
+  company: string,
+): readonly FileImportPageOffered[] {
+  const manifest = readCompiledSurfaceManifest(view);
+  const surfaces = manifest.surfaces.filter(
+    (surface) => surface.lifecycle === 'active',
+  );
+  const seen = new Set<string>();
+  return surfaces.flatMap((selected) => {
+    if (selected.surfaceRole !== 'list') return [];
+    const entityId = surfaceSourceEntityId(view, selected);
+    if (!entityId) return [];
+    const selection = { selected, surfaces, navigation: manifest.navigation };
+    return fileImportsFor(view.projections.surface.payload, entityId).flatMap(
+      (page) => {
+        const { query } = readCompiledSurfaceDataBinding(view, selected);
+        const target = fileImportTarget(
+          view,
+          selection,
+          query.queryId,
+          company,
+          page.id,
+        );
+        const key = `${entityId} ${page.id ?? ''}`;
+        if (!target || seen.has(key)) return [];
+        seen.add(key);
+        return [
+          {
+            target,
+            title: page.title ?? null,
+            href: fileImportHref(selected, company, page.id),
+          },
+        ];
+      },
+    );
+  });
+}
+
+/** What a form of a kind of lines shows, each field named with its lines. */
+function lineSurfaces(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  entityId: string,
+): FileImportTarget['fields'] | null {
+  const form = surfaces.find(
+    (surface) =>
+      surface.surfaceRole === 'form' &&
+      surface.lifecycle === 'active' &&
+      surfaceSourceEntityId(view, surface) === entityId,
+  );
+  if (!form?.fields) return null;
+  const shown = new Set(formFieldIds(form));
+  const authority = readCompiledSurfaceDataBinding(view, form).relationInputs;
+  const named = (id: string) =>
+    `${entityLabel(form)}: ${fieldLabel(id, entityId, form)}`;
+  return [
+    ...form.fields
+      .filter(({ fieldId }) => shown.has(fieldId))
+      .map((field) => ({
+        fieldId: field.fieldId,
+        label: named(field.fieldId),
+        formLabel: fieldLabel(field.fieldId, entityId, form),
+        kind: field.kind,
+        required: false,
+        line: entityId,
+        ...(field.kind === 'enumFieldType' ? { options: field.options } : {}),
+        ...fileImportCurrency(field, form.fields ?? []),
+      })),
+    ...(authority.status === 'known' ? authority.relationInputs : []).map(
+      (relation) => ({
+        fieldId: relation.relationId,
+        label: named(relation.relationId),
+        formLabel: fieldLabel(relation.relationId, entityId, form),
+        kind: 'link',
+        required: relation.required,
+        line: entityId,
+      }),
+    ),
+  ];
 }
 
 /**
@@ -8791,10 +9053,13 @@ export async function renderFileImport(
   const surfaceId = url.searchParams.get('importFile');
   const company = url.searchParams.get('importCompany');
   const importPage = url.searchParams.get('importPage') ?? undefined;
+  const importJob = url.searchParams.get('importJob') ?? undefined;
   if (
     !surfaceId ||
     !company ||
-    [...url.searchParams.keys()].length !== (importPage === undefined ? 2 : 3)
+    [...url.searchParams.keys()].length !==
+      2 + Number(importPage !== undefined) + Number(importJob !== undefined) ||
+    (importJob !== undefined && !UUID_PATTERN.test(importJob))
   )
     return missing();
   const selection = selectSurface(
@@ -8898,9 +9163,37 @@ export async function renderFileImport(
     const name =
       (form?.fileName ?? '').trim().slice(0, 200) ||
       (importAction === 'paste' ? 'Pasted rows' : 'file.csv');
+    const reads = choices.map((_, i): ColumnReads | null => {
+      const at = `-${String(i + 1)}`;
+      const own = {
+        ...(['whole', 'fraction'].includes(form?.[`percent${at}`] ?? '') && {
+          percent: form![`percent${at}`] as 'whole',
+        }),
+        ...(['dot', 'comma'].includes(form?.[`numbers${at}`] ?? '') && {
+          numbers: form![`numbers${at}`] as 'dot',
+        }),
+        ...(['dayFirst', 'monthFirst'].includes(form?.[`dates${at}`] ?? '') && {
+          dates: form![`dates${at}`] as 'dayFirst',
+        }),
+      };
+      return Object.keys(own).length ? own : null;
+    });
+    const wholeNumber = (text: string | undefined) =>
+      /^[1-9]\d{0,6}$/u.test(text ?? '') ? Number(text) : undefined;
+    const sheet = wholeNumber(form?.sheet);
+    const headerRow =
+      // Another sheet has a row of names of its own.
+      form?.sheet === form?.sheetBefore
+        ? wholeNumber(form?.headerRow)
+        : undefined;
+    const kept = form?.importJob;
+    if (kept !== undefined && !UUID_PATTERN.test(kept)) return missing();
     const file = {
       bytes,
       name,
+      ...(kept !== undefined && { job: kept, reads }),
+      ...(sheet !== undefined && { sheet }),
+      ...(headerRow !== undefined && { headerRow }),
       ...(choices.length ? { choices, currencies, whose } : {}),
       ...(kinds.length ? { kinds } : {}),
       ...(repeats ? { repeats } : {}),
@@ -8918,6 +9211,7 @@ export async function renderFileImport(
       typed,
       saidCurrency,
       ...(style ? { style } : {}),
+      ...(repeats ? { repeats } : {}),
     };
     /** What an engine raised, as every other page says it. */
     const wordsOf = ({ cause, reason }: { cause?: unknown; reason: string }) =>
@@ -8970,11 +9264,86 @@ export async function renderFileImport(
       // Shown only to who may propose changes; every step asks again.
       mayPropose: (await gateway.field?.(view, target.entityId, probe)) != null,
     });
+    const { jobs } = gateway;
+    const job = async (state: Promise<FileImportState>) => {
+      const now = await state.catch((error: unknown) => {
+        if (error instanceof BulkNotNow || error instanceof BulkRefusal)
+          return error;
+        throw error;
+      });
+      return now instanceof Error
+        ? shown(
+            {
+              ...opened,
+              state: { stage: 'file', problem: now.message },
+              files: (await jobs?.mine(view, target)) ?? [],
+              earlier: await gateway.imports(view, target),
+            },
+            409,
+          )
+        : shown({ ...opened, state: now });
+    };
+    if (importJob !== undefined && !form)
+      return jobs
+        ? job(jobs.look(view, target, importJob, FILE_JOB_MILLISECONDS))
+        : missing();
     if (!form)
-      return shown({ ...opened, earlier: await gateway.imports(view, target) });
+      return shown({
+        ...opened,
+        files: (await jobs?.mine(view, target)) ?? [],
+        earlier: await gateway.imports(view, target),
+      });
     if (bytes.toString('base64') !== artifact) return missing();
+    if (form.tooLarge)
+      return shown(
+        {
+          ...opened,
+          state: {
+            stage: 'file',
+            problem:
+              'The file is larger than 16 MB. Split it and bring each part; a row that is in already is not added again.',
+          },
+        },
+        413,
+      );
     switch (importAction) {
+      case 'job': {
+        const press = FILE_JOB_PRESSES.find((one) => one === form.press);
+        const { jobId = '', key = '' } = form;
+        return jobs &&
+          press &&
+          UUID_PATTERN.test(jobId) &&
+          UUID_PATTERN.test(key)
+          ? job(
+              jobs.press(
+                view,
+                target,
+                jobId,
+                press,
+                key,
+                FILE_JOB_MILLISECONDS,
+              ),
+            )
+          : missing();
+      }
       case 'takeBack': {
+        const { importId = '' } = form;
+        // One that came in as a job goes back as one, with its own review.
+        if (
+          jobs &&
+          UUID_PATTERN.test(importId) &&
+          (await jobs.isMine(view, target, importId))
+        )
+          return job(
+            jobs.press(
+              view,
+              target,
+              importId,
+              'undo',
+              randomUUID(),
+              FILE_JOB_MILLISECONDS,
+            ),
+          );
         const taken = await gateway.takeBack(view, target, form.importId ?? '');
         return shown({
           ...opened,
@@ -8986,6 +9355,8 @@ export async function renderFileImport(
       case 'paste': {
         const page = await matching();
         const { state } = page;
+        if (state.stage === 'file' && state.job === undefined)
+          return shown({ ...page, ...opened, state }, 422);
         // The company named the columns, and every one was found under its
         // name: there is nothing left to match, so the rows are checked.
         if (state.stage === 'match' && start.columns && !state.missing.length) {
@@ -8999,7 +9370,14 @@ export async function renderFileImport(
               choices: own,
               currencies: own.map((id) => saidCurrency[id] ?? null),
             };
-            const now = await gateway.check(view, target, { ...file, ...more });
+            const now = await gateway.check(view, target, {
+              ...file,
+              ...more,
+              ...(state.job !== undefined && {
+                job: state.job,
+                bytes: new Uint8Array(),
+              }),
+            });
             if (now.stage !== 'match') return checked(now, more);
             return shown({ ...page, state: now, ...more }, 422);
           }
@@ -9218,7 +9596,10 @@ async function ticksFor(
   const actions = await tickActionsHere(view, gateways, surface, company);
   // What a row stands for: itself, or the record its engine names.
   const source = sourceOfList(view, surface.list);
-  type Standing = Parameters<typeof tickBox>[0] & { readonly rowId: string };
+  type Standing = Omit<Parameters<typeof tickBox>[0], 'stands'> & {
+    readonly rowId: string;
+    readonly stands?: string;
+  };
   const stand = records.flatMap((record): readonly Standing[] => {
     if (!source) return [{ rowId: record.recordId, ...record }];
     const named = standsForRecord(source, record);
@@ -9230,6 +9611,10 @@ async function ticksFor(
             rowId: record.recordId,
             revision: 0,
             ...named,
+            ...(source.eachRow && {
+              recordId: record.recordId,
+              stands: named.recordId,
+            }),
             turn: turnInSource(source, record, records),
           },
         ]
@@ -9247,6 +9632,137 @@ async function ticksFor(
       }
   }
   return { actions, rows };
+}
+/** BULK-1: the company a job over this list belongs to: the list's own, or, for
+ * records every company shares, the one the person works in now. */
+async function bulkCompany(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+): Promise<string | null> {
+  return (
+    tickCompany(binding, url) ??
+    (binding.query.legalEntityScope
+      ? null
+      : ((
+          await landingCompanyContext(
+            view,
+            selection,
+            gateways.queryGateway,
+            url,
+          )
+        )?.selectedRecordId ?? null))
+  );
+}
+/** What the bar of a list needs for all records that match. */
+async function bulkFor(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+  actions: readonly CompiledTickAction[],
+  matching: number,
+) {
+  const { bulkJobs } = gateways;
+  const may = bulkable(actions);
+  if (!bulkJobs || may.length === 0 || selection.selected.list?.source)
+    return undefined;
+  const company = await bulkCompany(view, gateways, selection, binding, url);
+  if (company === null) return undefined;
+  const jobs = await bulkJobs.mine(view, company);
+  return {
+    actions: may,
+    matching,
+    jobs: jobs.filter(
+      ({ description }) =>
+        description.queryId === binding.query.queryId &&
+        // Files have their own page, and are listed there.
+        !description.file,
+    ),
+    labelOf: (fieldId: string) =>
+      fieldLabel(fieldId, binding.query.sourceEntityId, selection.selected),
+  };
+}
+/** Every step of a job over all records of a list, at the list's own address. */
+async function submitBulk(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+  workspaceContext: WorkspaceContextBar | null,
+  submission: SurfaceRuntimeSubmission,
+): Promise<SurfaceRuntimeResponse> {
+  const { selected, surfaces, navigation } = selection;
+  const { list } = selected;
+  const company = await bulkCompany(view, gateways, selection, binding, url);
+  if (
+    !gateways.bulkJobs ||
+    company === null ||
+    !list ||
+    list.source ||
+    selected.surfaceRole !== 'list'
+  )
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const context = {
+    view,
+    legalEntitySelection: binding.query.legalEntityScope ? [company] : [],
+  };
+  const entityId = binding.query.sourceEntityId;
+  const page = surfaces.find(
+    (surface) =>
+      surface.surfaceRole === 'record' &&
+      surface.lifecycle === 'active' &&
+      surfaceSourceEntityId(view, surface) === entityId,
+  );
+  return bulkPages(
+    {
+      view,
+      draw: tickDraw(view),
+      jobs: gateways.bulkJobs,
+      actions: bulkable(
+        await tickActionsHere(
+          view,
+          gateways,
+          selected,
+          tickCompany(binding, url) ?? null,
+        ),
+      ),
+      company,
+      // The rows of the page, its search, view and filters: as a tab counts them.
+      list: {
+        queryId: binding.query.queryId,
+        list: declaredListArguments(list, readDeclaredListState(list, url), {
+          mode: 'count',
+          now: gateways.clock?.() ?? new Date(),
+          queryId: binding.query.queryId,
+          scopeArguments: legalEntityScopeArguments(binding, url),
+        }) as Record<string, never>,
+      },
+      entityId,
+      labelOf: (fieldId) => fieldLabel(fieldId, entityId, selected),
+      hrefOf: (recordId) =>
+        page ? surfaceHref(page, recordId, false, context) : null,
+      here: `${url.pathname}${url.search}`,
+      listLabel: selected.label,
+      shell: (body, statusCode = 200) => ({
+        statusCode,
+        html: shellDocument(
+          view,
+          surfaces,
+          navigation,
+          selected,
+          body,
+          workspaceContext,
+        ),
+      }),
+      refuse: (code, status) => operationDiagnostic(code, status),
+    },
+    submission,
+  );
 }
 /** Every step of an action on ticked rows, at the list's own address. */
 async function submitTicked(
@@ -9416,7 +9932,7 @@ async function creditDraftsShown(
  * larger than the limit is refused with a page, never written as a partial
  * file, and nothing is fetched page by page.
  */
-async function exportDeclaredList(
+async function recordsForFile(
   view: RuntimeViewContract.RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
   binding: CompiledSurfaceDataBinding,
@@ -9425,8 +9941,7 @@ async function exportDeclaredList(
   url: URL,
   gateways: SurfaceRuntimeGateways,
   now: Date,
-  kind: 'csv' | 'xlsx',
-): Promise<SurfaceRuntimeResponse> {
+) {
   const { queryGateway } = gateways;
   const source = sourceOfList(view, list);
   if (source === null)
@@ -9492,24 +10007,67 @@ async function exportDeclaredList(
     return renderApplicationDiagnostic(422, { code: 'QUERY_UNAVAILABLE' });
   if (coverage.hasMore || coverage.returnedCount !== coverage.totalCount)
     return renderApplicationDiagnostic(422, { code: 'LIST_EXPORT_OVER_LIMIT' });
-  const records = engine.length
+  const written = engine.length
     ? engineRowsWritten(engine, result.records, {
         file: new Set(
           orderedColumns(list, state.viewId).map(({ field }) => field),
         ),
       })
     : result.records;
-  const addressIds = new Set(
+  return { coverage, engine, source, withheld, records: written };
+}
+const addressFieldsOf = (view: RuntimeViewContract.RequestRuntimeView) =>
+  new Set(
     AddressProjectionSchema.safeParse(
       view.projections.connector?.payload,
     ).data?.bindings.map((b) => b.fieldId),
   );
-  const present: FieldPresenter = (record, fieldId, value) => {
-    // A band's value is a code; its declared label is what it means.
-    const band = figureBandLabel(list, fieldId, value);
-    if (band !== null) return band;
-    return valueInFile(view, record, fieldId, value);
-  };
+/** A value of a file: a band's code by the label its list declares. */
+const inFileOf =
+  (view: RuntimeViewContract.RequestRuntimeView, list: SurfaceList) =>
+  (
+    record: SemanticRecordDto,
+    fieldId: string,
+    value: Parameters<typeof valueInFile>[3],
+  ) =>
+    figureBandLabel(list, fieldId, value) ??
+    valueInFile(view, record, fieldId, value);
+
+async function exportDeclaredList(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  binding: CompiledSurfaceDataBinding,
+  list: SurfaceList,
+  state: DeclaredListState,
+  url: URL,
+  gateways: SurfaceRuntimeGateways,
+  now: Date,
+  kind: 'csv' | 'xlsx',
+  page: Pick<FilePageHost, 'workspaceContext' | 'selection'>,
+): Promise<SurfaceRuntimeResponse> {
+  const file = list.views.find((one) => one.viewId === state.viewId)?.file;
+  // Whichever kind is asked: a layout has one text alone, and a view that keeps
+  // its files gives none away beside them, as Excel neither.
+  if (file?.layout || file?.once)
+    return laidOutFile(
+      { view, surface, binding, list, state, url, gateways, now, ...page },
+      file,
+    );
+  const read = await recordsForFile(
+    view,
+    surface,
+    binding,
+    list,
+    state,
+    url,
+    gateways,
+    now,
+  );
+  if ('statusCode' in read) return read;
+  const { coverage, engine, source, withheld, records } = read;
+  const { queryGateway } = gateways;
+  const addressIds = addressFieldsOf(view);
+  const present: FieldPresenter = inFileOf(view, list);
   const told = {
     onePage: new Set(
       engine.flatMap(({ columnId, known }) =>
@@ -9609,6 +10167,311 @@ function narrowedBy(list: SurfaceList, state: DeclaredListState): string[][] {
     ...(state.only ? [['Only', 'the records you chose']] : []),
     ...(state.includeArchived ? [['Archived records', 'Included']] : []),
   ];
+}
+
+// ---- PAY-FILE-1: a file in a layout, and files that are kept ------------------
+
+interface FilePageHost {
+  readonly view: RuntimeViewContract.RequestRuntimeView;
+  readonly surface: CompiledSurfaceDefinition;
+  readonly binding: CompiledSurfaceDataBinding;
+  readonly list: SurfaceList;
+  readonly state: DeclaredListState;
+  readonly url: URL;
+  readonly gateways: SurfaceRuntimeGateways;
+  readonly now: Date;
+  readonly workspaceContext: WorkspaceContextBar | null;
+  readonly selection: SelectedSurface;
+}
+type FileOfView = NonNullable<SurfaceList['views'][number]['file']>;
+/** The list with its view, and without what a file adds to its address. */
+const hereOf = (url: URL): string => {
+  const parameters = new URLSearchParams(url.search);
+  for (const own of [MADE_FILE, 'export', 'page']) parameters.delete(own);
+  return `${url.pathname}?${parameters.toString()}`;
+};
+const filePage = (
+  { view, surface, selection, workspaceContext }: FilePageHost,
+  body: string,
+  statusCode: number,
+): SurfaceRuntimeResponse => ({
+  statusCode,
+  html: shellDocument(
+    view,
+    selection.surfaces,
+    selection.navigation,
+    surface,
+    body,
+    workspaceContext,
+  ),
+});
+/** Where its files are kept; null while several companies are shown. */
+function filesOf({ view, surface, binding, url }: FilePageHost) {
+  const company = tickCompany(binding, url);
+  const entityId = surfaceSourceEntityId(view, surface);
+  return company === undefined || !entityId ? null : { entityId, company };
+}
+const placeOf = async (host: FilePageHost): Promise<FilePlace> => {
+  const of = filesOf(host);
+  return {
+    here: hereOf(host.url),
+    may:
+      of !== null &&
+      (await host.gateways.listFiles?.may(host.view, of)) === true,
+  };
+};
+const fileRows = (
+  { view, surface, list, state }: FilePageHost,
+  read: Exclude<
+    Awaited<ReturnType<typeof recordsForFile>>,
+    SurfaceRuntimeResponse
+  >,
+): FileRows => ({
+  figure: figureOfField(view),
+  list,
+  viewId: state.viewId!,
+  records: read.records,
+  engine: read.engine,
+  withoutLabels: read.withheld.labels,
+  partly:
+    read.coverage.partly === true ||
+    missingWords(read.coverage, read.source?.answersText).length > 0,
+  present: inFileOf(view, list),
+  titleOf: (record) => listRecordTitle(surface, record, { view }),
+});
+/** The text of a file, as a CSV where the view has no layout of its own. */
+function textOfView(
+  host: FilePageHost,
+  file: FileOfView,
+  rows: FileRows,
+  number: string | null,
+  day: string,
+): WrittenFile {
+  if (file.layout)
+    return writtenFile(
+      rows,
+      { dates: file.dates, layout: file.layout },
+      number,
+      day,
+    );
+  if (rows.partly || !rows.records.length)
+    throw new FileLayoutRefusal(
+      rows.partly
+        ? 'Not everything on this list is shown to you, and a part is no file. Ask somebody who may see all of it to make the file.'
+        : 'There is no record to write, so there is no file.',
+    );
+  // As a layout does: a column that is kept from the person is never left out.
+  const own = orderedColumns(host.list, rows.viewId);
+  const kept = orderedColumns(
+    host.selection.surfaces.find(
+      ({ surfaceId }) => surfaceId === host.surface.surfaceId,
+    )?.list ?? host.list,
+    rows.viewId,
+  ).find(
+    (column) =>
+      !own.some(({ columnId }) => columnId === column.columnId) ||
+      columnNameWithheld(column, rows.withoutLabels) ||
+      rows.records.some((one) => one.withheldFieldIds?.includes(column.field)),
+  );
+  if (kept)
+    throw new FileLayoutRefusal(
+      `“${kept.label}” is not shown to you, and the file needs it. Ask somebody who may see it to make the file.`,
+    );
+  return {
+    text: declaredListCsv(
+      host.list,
+      rows.records,
+      rows.present!,
+      host.state.viewId,
+      addressFieldsOf(host.view),
+      rows.withoutLabels,
+    ),
+    records: rows.records.length,
+    sums: new Map(),
+  };
+}
+const readHost = (host: FilePageHost, only?: readonly string[]) =>
+  recordsForFile(
+    host.view,
+    host.surface,
+    host.binding,
+    host.list,
+    only ? { ...host.state, only } : host.state,
+    host.url,
+    host.gateways,
+    host.now,
+  );
+
+/** The download of a view with a layout, or of one file that was made. */
+async function laidOutFile(
+  host: FilePageHost,
+  file: FileOfView,
+): Promise<SurfaceRuntimeResponse> {
+  const { view, surface, url, gateways, now } = host;
+  const place = await placeOf(host);
+  const refuse = (sentence: string) =>
+    filePage(host, refusedPage(place, surface.label, sentence), 422);
+  const refusedWith = (error: unknown) => {
+    if (error instanceof FileLayoutRefusal) return refuse(error.sentence);
+    throw error;
+  };
+  const wanted = url.searchParams.get(MADE_FILE);
+  if (!file.once) {
+    const read = await readHost(host);
+    if ('statusCode' in read) return read;
+    const company = tickCompany(host.binding, url);
+    try {
+      const { text } = textOfView(
+        host,
+        file,
+        fileRows(host, read),
+        null,
+        company
+          ? (await sendingToday(view, gateways, company)).day
+          : now.toISOString().slice(0, 10),
+      );
+      return {
+        statusCode: 200,
+        html: '',
+        download: layoutDownload(text, surface.label, now),
+      };
+    } catch (error) {
+      return refusedWith(error);
+    }
+  }
+  const of = filesOf(host);
+  if (!of || !gateways.listFiles)
+    return refuse('Choose one company first: its files are its own.');
+  if (!wanted || !place.may)
+    return refuse(
+      place.may
+        ? 'The files of this view are kept: press “Make the file” first.'
+        : 'Only somebody who may post or change these records can make or download this file.',
+    );
+  const [made] = await gateways.listFiles.read(view, of, { fileId: wanted });
+  if (!made || made.viewId !== host.state.viewId)
+    return refuse('There is no such file.');
+  if (made.takenBack)
+    return refuse(
+      `File ${made.number} was taken back on ${made.takenBack.at}: ${made.takenBack.reason}`,
+    );
+  // Before anything else: a stage does not stand in the text.
+  const not = await gateways.listFiles.notPosted(
+    view,
+    of,
+    made.held.map(({ recordId }) => recordId),
+  );
+  if (not.named.length)
+    return filePage(host, voidedSince(place, surface.label, made, not), 422);
+  // A list takes a hundred named records at a time.
+  const found = new Map<string, SemanticRecordDto>();
+  let last: FileRows | null = null;
+  for (let at = 0; at < made.held.length; at += 100) {
+    const read = await readHost(
+      host,
+      made.held.slice(at, at + 100).map(({ recordId }) => recordId),
+    );
+    if ('statusCode' in read) return read;
+    last = fileRows(host, read);
+    for (const record of last.records) found.set(record.recordId, record);
+  }
+  const records = made.held.flatMap(
+    ({ recordId }) => found.get(recordId) ?? [],
+  );
+  if (!last || records.length !== made.held.length)
+    return refuse(CHANGED_SINCE);
+  try {
+    const { text } = textOfView(
+      host,
+      file,
+      { ...last, records },
+      made.number,
+      made.day,
+    );
+    return digestOfFile(text) === made.digest
+      ? {
+          statusCode: 200,
+          html: '',
+          download: layoutDownload(
+            text,
+            `${surface.label} ${made.number}`,
+            new Date(`${made.day}T00:00:00Z`),
+          ),
+        }
+      : refuse(CHANGED_SINCE);
+  } catch (error) {
+    if (error instanceof FileLayoutRefusal) return refuse(CHANGED_SINCE);
+    throw error;
+  }
+}
+
+/** The presses beside a view that keeps its files. */
+async function submitListFile(
+  host: FilePageHost,
+  submission: SurfaceRuntimeSubmission,
+): Promise<SurfaceRuntimeResponse> {
+  const { view, surface, list, state, gateways } = host;
+  const saved = list.views.find((one) => one.viewId === state.viewId);
+  const of = filesOf(host);
+  if (!saved?.file?.once || !of || !gateways.listFiles)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const place = await placeOf(host);
+  if (!place.may)
+    return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+  const id = (name: string) => {
+    const value = String(submission[name] ?? '');
+    return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(value)
+      ? value
+      : null;
+  };
+  if (submission[FILE_STEP] === 'takeBack') {
+    const fileId = id(FILE_ID);
+    const reason = String(submission[FILE_REASON] ?? '').trim();
+    if (!fileId || !reason || reason.length > 500)
+      return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+    const now = await gateways.listFiles.takeBack(view, of, fileId, reason);
+    const [file] = await gateways.listFiles.read(view, of, { fileId });
+    return filePage(
+      host,
+      takenBackPage(place, surface.label, file, now),
+      now ? 200 : 422,
+    );
+  }
+  const fileId = id(FILE_KEY);
+  if (submission[FILE_STEP] !== 'make' || !fileId)
+    return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+  const read = await readHost(host);
+  if ('statusCode' in read) return read;
+  const rows = fileRows(host, read);
+  try {
+    const made = await gateways.listFiles.make(view, of, {
+      fileId,
+      viewId: saved.viewId,
+      viewLabel: saved.label,
+      records: rows.records.map(({ recordId, revision }) => ({
+        recordId,
+        revision,
+      })),
+      column: summedColumn(rows),
+      write: (number, day) => textOfView(host, saved.file!, rows, number, day),
+    });
+    return filePage(
+      host,
+      madePage(place, surface.label, made, (recordId) => {
+        const record = rows.records.find((one) => one.recordId === recordId);
+        return record ? rows.titleOf(record) : 'a record';
+      }),
+      made.outcome === 'made' ? 200 : 422,
+    );
+  } catch (error) {
+    if (error instanceof FileLayoutRefusal)
+      return filePage(
+        host,
+        refusedPage(place, surface.label, error.sentence),
+        422,
+      );
+    throw error;
+  }
 }
 
 /**
@@ -10393,14 +11256,46 @@ async function submitSurfaceRuntimeIntentInContext(
       submission,
     );
   }
-  if (Object.hasOwn(submission, TICK_BUTTON)) {
+  // PAY-FILE-1: a file of a saved view is made, or one is taken back.
+  if (Object.hasOwn(submission, FILE_STEP)) {
+    if (!sameOrigin || fragment || !selection.selected.list)
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
+    const url = new URL(requestUrl, 'http://surface-runtime.local');
+    return submitListFile(
+      {
+        view,
+        surface: selection.selected,
+        binding,
+        list: selection.selected.list,
+        state: readDeclaredListState(selection.selected.list, url),
+        url,
+        gateways,
+        now: gateways.clock?.() ?? new Date(),
+        workspaceContext: await loadWorkspaceContextBar(
+          view,
+          selection,
+          binding,
+          gateways.queryGateway,
+          legalEntitySelectionForSurface(binding, url),
+          url,
+          entry,
+        ),
+        selection,
+      },
+      submission,
+    );
+  }
+  // The button that was pressed decides; the ticked rows only go along.
+  const bulk =
+    Object.hasOwn(submission, BULK_ALL) || Object.hasOwn(submission, BULK_JOB);
+  if (bulk || Object.hasOwn(submission, TICK_BUTTON)) {
     if (!sameOrigin || fragment)
       return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
     // A link opened the form and did its work: every way back from here is the
     // list as it stood, without the button and what was filled in.
     const sent = new URL(requestUrl, 'http://surface-runtime.local');
     const url = new URL(readButtonLink(sent)?.page ?? sent, sent);
-    return submitTicked(
+    return (bulk ? submitBulk : submitTicked)(
       view,
       gateways,
       selection,
@@ -12562,6 +13457,78 @@ async function submitSurfaceRuntimeIntentInContext(
       step === 'asked' ? '' : await linesOverBefore(),
     );
   };
+  // CLOSE-LIST-1: what the press goes past is part of the yes, so every yes that
+  // is given or read below is one to these reasons.
+  const past = gonePastOf(submission);
+  if (past.length && pressUnderWay()?.operationId !== operation.operationId)
+    return duringPress(
+      {
+        view,
+        operationId: operation.operationId,
+        input: {},
+        past,
+        byPerson: true,
+      },
+      () =>
+        submitSurfaceRuntimeIntentInContext(
+          view,
+          requestUrl,
+          submission,
+          gateways,
+          transport,
+          sameOrigin,
+        ),
+    );
+  const waitsFor = async (): Promise<SurfaceRuntimeResponse | null> => {
+    const recordId = submission.recordId ?? '';
+    const company = binding.query.sourceEntityId.endsWith(
+      ':entity.legal_entity',
+    )
+      ? recordId
+      : legalEntitySelectionForSurface(
+          binding,
+          new URL(requestUrl, 'http://surface-runtime.local'),
+        )[0];
+    if (
+      !gateways.readyBefore ||
+      typeof submission.confirmationGrant === 'string' ||
+      operation.confirmation !== 'humanRequired' ||
+      !readyBeforePress(view, operation.operationId) ||
+      !recordId ||
+      !company ||
+      (await gateways.operationGateway.previewTaskEligibility(
+        view,
+        [operation.operationId],
+        company,
+      )) !== 'eligible' ||
+      // Asked for its approval first: the lists are looked at with the yes.
+      (approvalMove && (await approvalStep()).step)
+    )
+      return null;
+    const ready = await gateways.readyBefore.standing(view, {
+      operationId: operation.operationId,
+      recordId,
+      company,
+      input: {},
+    });
+    const holding = ready ? holdingBack(ready, past) : [];
+    return ready && holding.length
+      ? renderReadyBefore(
+          selection.selected,
+          operation,
+          submission,
+          requestUrl,
+          readyBeforeHtml(
+            ready,
+            past,
+            readyListHref(view, operation.operationId, company),
+          ),
+          holding.every(({ mayPass }) => mayPass),
+        )
+      : null;
+  };
+  const waiting = await waitsFor();
+  if (waiting) return waiting;
   let input: SurfaceOperationInput;
   if (issue) {
     if (!submission.confirmationGrant) {
@@ -12680,6 +13647,53 @@ async function submitSurfaceRuntimeIntentInContext(
     const given = askedArguments(asks, submission);
     if (Object.keys(given).length) input = { ...input, arguments: given };
   }
+  // BOOKS-EASE-1: a value that is picked from a list is saved as that value,
+  // however it was typed.
+  const ownCompany = companyOfForm(
+    binding,
+    new URL(requestUrl, 'http://surface-runtime.local'),
+  );
+  const pickedFrom =
+    selection.selected.surfaceRole === 'form' &&
+    (intent === 'create' || intent === 'update')
+      ? await loadFieldPicks(
+          view,
+          gateways.rowsOfRecord,
+          ownCompany,
+          formFieldIds(selection.selected),
+        )
+      : {};
+  let notPicked: FormFieldRefusal | null = null;
+  // What the record holds already stays as it is, also when its list does not
+  // offer it any more.
+  const held =
+    intent === 'update' && submission.recordId && Object.keys(pickedFrom).length
+      ? await readShownRecord(
+          view,
+          selection.surfaces,
+          gateways,
+          binding.query.sourceEntityId,
+          submission.recordId,
+          ownCompany ?? '',
+        )
+      : null;
+  for (const [fieldId, choices] of Object.entries(pickedFrom)) {
+    const part = input.values ? 'values' : 'patch';
+    const values = input[part] as
+      | Readonly<Record<string, RuntimeViewContract.ImmutableJsonValue>>
+      | undefined;
+    const typed = values?.[fieldId];
+    if (typeof typed !== 'string' || !typed) continue;
+    if (typed === held?.values[fieldId]) continue;
+    const found = pickedValue(choices, typed);
+    if ('value' in found)
+      input = { ...input, [part]: { ...values, [fieldId]: found.value } };
+    else
+      notPicked ??= {
+        ...formFieldRefusal([fieldId], input),
+        message: found.says,
+      };
+  }
   // ROLE-SHARED-2: for which company a press by a tick is, as its form asked.
   const { tickPress } = selection.selected;
   const pressed = tickPress ? pressCompanyOf(tickPress, submission) : null;
@@ -12723,6 +13737,7 @@ async function submitSurfaceRuntimeIntentInContext(
       ? blankRequiredTextRefusal(operation, input)
       : null;
   if (blankRequired) return drawnAgain(blankRequired);
+  if (notPicked) return drawnAgain(notPicked);
   // LINK-START-1: a link that is only suggested is shown before it is saved.
   const suggested =
     selection.selected.surfaceRole === 'form' && intent === 'create'
@@ -12873,8 +13888,24 @@ async function submitSurfaceRuntimeIntentInContext(
             : null,
         }),
       );
+    // PAY-FILE-1: voiding it takes it out of no file another program has.
+    const inFiles = gateways.listFiles
+      ? await gateways.listFiles
+          .read(
+            view,
+            { entityId: binding.query.sourceEntityId, company },
+            { holding: [submission.recordId ?? ''].filter(Boolean) },
+          )
+          .catch(() => [])
+      : [];
     voidReview = {
-      summary: voidAnswerWords(due, answer.reason, answer.again ?? 'bill'),
+      summary: [
+        voidAnswerWords(due, answer.reason, answer.again ?? 'bill'),
+        ...inFiles.map(
+          (file) =>
+            `It stands in ${fileWords(file).replace(/^File/u, 'file')}. Voiding it here does not stop the program that has the file.`,
+        ),
+      ].join(' '),
       due: answer.again === 'notBilled' ? '' : voidDueHtml(due),
     };
   }
@@ -12999,6 +14030,12 @@ async function submitSurfaceRuntimeIntentInContext(
       },
       operation.operationId,
     );
+  const goesPast = (
+    invocation: ReturnType<typeof gateways.operationMediation.issueInvocation>,
+  ) =>
+    past.length
+      ? gateways.operationMediation.goingPast(view, invocation, past)
+      : invocation;
   const invokeReviewed = () =>
     gateways.operationGateway.invoke(
       view,
@@ -13009,13 +14046,17 @@ async function submitSurfaceRuntimeIntentInContext(
         submission.idempotencyKey ?? '',
       ),
       tickCompany
-        ? gateways.operationMediation.issueTickPress(view, tickCompany)
-        : gateways.operationMediation.issueInvocation(
-            view,
-            'UI',
-            undefined,
-            undefined,
-            followsReadOf(submission),
+        ? goesPast(
+            gateways.operationMediation.issueTickPress(view, tickCompany),
+          )
+        : goesPast(
+            gateways.operationMediation.issueInvocation(
+              view,
+              'UI',
+              undefined,
+              undefined,
+              followsReadOf(submission),
+            ),
           ),
     );
   try {
@@ -13735,7 +14776,7 @@ async function submitStepButton(
   /** BUTTON-FORMS-1: a link opens the form, and this is what it fills in. */
   link: ReadButtonLink | null = null,
 ): Promise<SurfaceRuntimeResponse> {
-  const asked = readStepSubmission(submission);
+  let asked = readStepSubmission(submission);
   const steps = gateways.stepButtons;
   if (!asked || !steps)
     return renderApplicationDiagnostic(400, {
@@ -13756,7 +14797,30 @@ async function submitStepButton(
   const requestKey = UUID_PATTERN.test(asked.yes.requestKey)
     ? asked.yes.requestKey
     : randomUUID();
-  const answer = link
+  // MAIL-1: a password goes no further than this as it was typed.
+  asked = {
+    ...asked,
+    answers: await steps.sealed(view, press, asked.answers),
+  };
+  // BANK-LINES-1: a file is held first; what goes on is where, never the file.
+  let problem: { readonly problem: string; readonly problemAt: string } | null =
+    null;
+  for (const { ask, name, bytes } of asked.files ?? []) {
+    const held = await steps.hold(view, press, asked.answers, ask, {
+      name,
+      bytes,
+    });
+    if (!held) return missing();
+    if ('problem' in held) {
+      problem = { problem: held.problem, problemAt: ask };
+      asked = { ...asked, step: 'edit' };
+    } else
+      asked = {
+        ...asked,
+        answers: { ...asked.answers, [ask]: held.answer },
+      };
+  }
+  const read = link
     ? await steps.fill(view, press, link, asked.yes)
     : asked.step === 'confirm'
       ? await steps.confirm(view, press, asked.answers, asked.yes)
@@ -13768,7 +14832,9 @@ async function submitStepButton(
           asked.yes.requestKey ? asked.yes : undefined,
           requestKey,
         );
-  if (!answer) return missing();
+  if (!read) return missing();
+  const answer =
+    problem && read.kind === 'ask' ? { ...read, ...problem } : read;
   if (answer.kind === 'opens') {
     // SCAN-1: nothing was written: the page itself opens.
     const { record, count } = answer;
@@ -13836,6 +14902,7 @@ async function submitStepButton(
     turn: linkTurn(view, submission[OPENED_BY]),
     signIn: gateways.contactStaffOrigin ?? null,
     beside: (entityId, linkId) => besideOffer(view, entityId, linkId),
+    readyList: (operationId, one) => readyListHref(view, operationId, one),
     changes: ({ changes, zone }) =>
       changeWords(
         view,
@@ -14761,6 +15828,16 @@ function legalEntitySelectionForSurface(
   return scope ? url.searchParams.getAll(scope.operand.parameterId) : [];
 }
 
+/** BOOKS-EASE-1: the company a form of a record is drawn for and saved in, the
+ * same for both; none for a record of no company, or of more than one. */
+function companyOfForm(
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+): string | undefined {
+  const all = legalEntitySelectionForSurface(binding, url);
+  return all.length === 1 ? all[0] : undefined;
+}
+
 /** The landing launcher's company, for a page that has none of its own. */
 /** CLOSED-WORDS-1: the page is there and the person's company too, only the
  * right is not. It names the page, and tells of no record. */
@@ -15124,7 +16201,7 @@ export async function loadStaffNames(
 }
 
 /** The words the release's own pages use for a field, first a list's. */
-function pageFieldLabels(
+export function pageFieldLabels(
   view: RuntimeViewContract.RequestRuntimeView,
 ): (fieldId: string) => string {
   const words = new Map<string, string>();
@@ -15430,9 +16507,26 @@ function operationInput(
     const systemInput = createSystemInput(operation, legalEntitySelection);
     // LINK-START-1: blank is filled in; ticked "leave empty" is not.
     const leftEmpty = leftEmptyOf(submission);
+    // CHOICE-MEMORY-1: read as the field's own value is, so that a yes of the
+    // form is the yes that is saved.
+    const proposed = Object.fromEntries(
+      Object.entries(proposedOf(submission)).map(([fieldId, value]) => {
+        const field = operation.inputFields?.find(
+          (one) => one.fieldId === fieldId,
+        );
+        const read = formFieldMutation(
+          field,
+          intent,
+          value,
+          field && !field.required ? 'nothing' : undefined,
+        );
+        return [fieldId, read.kind === 'set' ? read.value : value];
+      }),
+    );
     return {
       recordId: submission.recordId ?? '',
       ...(leftEmpty.length ? { [LEFT_EMPTY_INPUT]: leftEmpty } : {}),
+      ...(Object.keys(proposed).length ? { [PROPOSED_INPUT]: proposed } : {}),
       relations: relationInput(submission),
       ...systemInput,
       values,
@@ -15824,6 +16918,7 @@ type FormFieldRefusal = {
   proposedRelations?: Readonly<Record<string, unknown>>;
   leftEmpty?: readonly string[];
   suggested?: Readonly<Record<string, string>>;
+  remembered?: Readonly<Record<string, unknown>>;
   suggestedOptions?: Readonly<Record<string, SurfaceRelationPickerOption>>;
   /** ROLE-SHARED-2: records of that name, and the company a tick was for. */
   sameName?: SameNameAsked;
@@ -15924,57 +17019,98 @@ async function suggestionsFor(
     : null;
   const left = leftEmptyShown(input).leftEmpty ?? [];
   const asked = (
-    await gateways.operationGateway.suggestLinks(
+    await gateways.operationGateway.suggestStarts(
       view,
       operation.operationId,
-      relations,
+      {
+        relations,
+        values: (input.values ?? {}) as Readonly<Record<string, unknown>>,
+      },
       typeof company === 'string' ? company : null,
     )
   ).filter(
-    ({ relationId }) =>
-      submission[`${SUGGESTION_SEEN}${relationId}`] !== 'yes' &&
-      !left.includes(relationId),
+    ({ fieldId, link }) =>
+      submission[`${SUGGESTION_SEEN}${fieldId}`] !== 'yes' &&
+      !left.includes(fieldId) &&
+      // CHOICE-MEMORY-1: only what this form asks can be shown on it.
+      (link || submission[`value:${fieldId}`] !== undefined),
   );
   // Only somebody the form can show already chosen is suggested.
-  const found: (SuggestedLink & { option: SurfaceRelationPickerOption })[] = [];
+  const found: (SuggestedStart & { option?: SurfaceRelationPickerOption })[] =
+    [];
   for (const one of asked) {
+    if (!one.link) {
+      found.push(one);
+      continue;
+    }
     const option = await linkedOption(
       view,
       gateways,
       selection.surfaces,
       binding,
       typeof company === 'string' ? company : null,
-      one.relationId,
-      one.recordId,
+      one.fieldId,
+      String(one.value),
     );
     if (option) found.push({ ...one, option });
   }
   if (!found.length) return null;
+  const refusal = formFieldRefusal([], input);
   return {
-    ...formFieldRefusal([], input),
+    ...refusal,
     suggestedOptions: Object.fromEntries(
-      found.map(({ relationId, option }) => [relationId, option]),
+      found.flatMap(({ fieldId, option }) =>
+        option ? [[fieldId, option]] : [],
+      ),
     ),
     message: SUGGESTED_FIRST,
+    proposedValues: {
+      ...refusal.proposedValues,
+      ...Object.fromEntries(
+        found.flatMap(({ fieldId, value, link }) =>
+          link ? [] : [[fieldId, value]],
+        ),
+      ),
+    },
     proposedRelations: {
       ...relations,
       ...Object.fromEntries(
-        found.map(({ relationId, recordId }) => [relationId, recordId]),
+        found.flatMap(({ fieldId, value, link }) =>
+          link ? [[fieldId, value]] : [],
+        ),
       ),
     },
     suggested: Object.fromEntries(
-      found.map(({ relationId, from }) => [relationId, from]),
+      found.map((one) => [one.fieldId, proposalNote(one)]),
     ),
+    remembered: {
+      ...refusal.remembered,
+      ...Object.fromEntries(
+        found.flatMap(({ fieldId, told, value }) =>
+          told ? [[fieldId, value]] : [],
+        ),
+      ),
+    },
   };
 }
 
-/** LINK-START-1: a refused form comes back with its boxes as they were. */
+/** LINK-START-1: a refused form comes back with its boxes as they were, and with
+ * what it had proposed. */
 const leftEmptyShown = (
   input: SurfaceOperationInput,
-): { readonly leftEmpty?: readonly string[] } =>
-  Array.isArray(input[LEFT_EMPTY_INPUT])
+): {
+  readonly leftEmpty?: readonly string[];
+  readonly remembered?: Readonly<Record<string, unknown>>;
+} => ({
+  ...(Array.isArray(input[LEFT_EMPTY_INPUT])
     ? { leftEmpty: input[LEFT_EMPTY_INPUT] as readonly string[] }
-    : {};
+    : {}),
+  ...(input[PROPOSED_INPUT]
+    ? {
+        remembered: input[PROPOSED_INPUT] as Readonly<Record<string, unknown>>,
+      }
+    : {}),
+});
 
 /** The address an edit was sent from, with its record: the form's own address
  * names none, and leads to an empty form for a new one. */
@@ -19757,7 +20893,9 @@ function renderConfirmationTransition(
           STILL_TO_COME,
           STILL_TO_COME_SEEN,
           FOLLOWS_READ,
-        ].includes(key) && !key.startsWith(ARRIVAL_DAY),
+        ].includes(key) &&
+        !key.startsWith(ARRIVAL_DAY) &&
+        !isReadyField(key),
     )
     .map(
       ([key, value]) =>
@@ -19768,31 +20906,40 @@ function renderConfirmationTransition(
     ? `${changed ? '<p role="alert">The issue details changed. Review the updated figures and confirm again.</p>' : ''}<p>${escapeHtml(review.summary)}</p>${review.rows.length ? reviewPairs(review.columns, review.rows) : ''}${drafts}`
     : '';
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${warning ? `<p role="alert" data-held-money>${escapeHtml(warning)}</p>` : ''}${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability">${lines ? `<p>This is what you confirm:</p>${lines}` : ''}<p>The record is checked once more, then “${escapeHtml(operation.label)}” is done. Nothing has been done yet.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}">${fields}<button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button>${cancelHere(requestUrl, submission, `<a class="secondary-action" href="${escapeHtml(action)}">${review || warning ? 'Back to record' : 'Cancel'}</a>`)}</form></main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${warning ? `<p role="alert" data-held-money>${escapeHtml(warning)}</p>` : ''}${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability">${lines ? `<p>This is what you confirm:</p>${lines}` : ''}<p>The record is checked once more, then “${escapeHtml(operation.label)}” is done. Nothing has been done yet.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}">${fields}
+${gonePastHtml(pressUnderWay())}<button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button>${cancelHere(requestUrl, submission, `<a class="secondary-action" href="${escapeHtml(action)}">${review || warning ? 'Back to record' : 'Cancel'}</a>`)}</form></main></body></html>`,
     statusCode: 200,
   });
 }
 
-/** MONEY-ASKS-1: the question a void asks first. Nothing is confirmed by it. */
-function renderVoidQuestion(
+/** What a step asks before its yes: the question itself, and a way on where there
+ * is one. Nothing is confirmed by it. */
+function renderStepQuestion(
   surface: CompiledSurfaceDefinition,
   operation: Pick<CompiledSurfaceDataBinding['operations'][number], 'label'>,
   submission: SurfaceRuntimeSubmission,
   requestUrl: string,
-  question: string,
-  nothing = 'Nothing is voided yet.',
+  {
+    question,
+    nothing,
+    answers,
+    mark = '',
+    goesOn = true,
+  }: {
+    readonly question: string;
+    readonly nothing: string;
+    /** The fields this question fills itself, so they are not carried along. */
+    readonly answers: (name: string) => boolean;
+    readonly mark?: string;
+    readonly goesOn?: boolean;
+  },
 ): SurfaceRuntimeResponse {
   const at = new URL(requestUrl, 'http://surface-runtime.local');
   const action = escapeHtml(`${at.pathname}${at.search}`);
   const preserved = Object.entries(submission)
     .filter(
       ([key]) =>
-        ![
-          'confirmationGrant',
-          'confirmed',
-          VOID_REASON_FIELD,
-          VOID_AGAIN_FIELD,
-        ].includes(key),
+        !['confirmationGrant', 'confirmed'].includes(key) && !answers(key),
     )
     .map(
       ([key, value]) =>
@@ -19801,10 +20948,42 @@ function renderVoidQuestion(
     .join('');
   const label = escapeHtml(operation.label);
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${label} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-void-question><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${label}</h1><p>${nothing}</p><form method="post" action="${action}">${preserved}${question}<button class="primary-action" type="submit">Continue</button><a class="secondary-action" href="${action}">Back to record</a></form></main></body></html>`,
-    statusCode: 200,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${label} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card"${mark}><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${label}</h1><p>${nothing}</p><form method="post" action="${action}">${preserved}${question}${goesOn ? '<button class="primary-action" type="submit">Continue</button>' : ''}<a class="secondary-action" href="${action}">Back to record</a></form></main></body></html>`,
+    statusCode: goesOn ? 200 : 422,
   });
 }
+
+/** CLOSE-LIST-1: what the step waits for; no way on where nobody goes past it. */
+const renderReadyBefore = (
+  surface: CompiledSurfaceDefinition,
+  operation: Pick<CompiledSurfaceDataBinding['operations'][number], 'label'>,
+  submission: SurfaceRuntimeSubmission,
+  requestUrl: string,
+  question: string,
+  goesOn: boolean,
+): SurfaceRuntimeResponse =>
+  renderStepQuestion(surface, operation, submission, requestUrl, {
+    question,
+    nothing: 'Nothing has been done yet.',
+    answers: isReadyField,
+    goesOn,
+  });
+
+/** MONEY-ASKS-1: the question a void asks first. Nothing is confirmed by it. */
+const renderVoidQuestion = (
+  surface: CompiledSurfaceDefinition,
+  operation: Pick<CompiledSurfaceDataBinding['operations'][number], 'label'>,
+  submission: SurfaceRuntimeSubmission,
+  requestUrl: string,
+  question: string,
+  nothing = 'Nothing is voided yet.',
+): SurfaceRuntimeResponse =>
+  renderStepQuestion(surface, operation, submission, requestUrl, {
+    question,
+    nothing,
+    answers: (name) => [VOID_REASON_FIELD, VOID_AGAIN_FIELD].includes(name),
+    mark: ' data-void-question',
+  });
 
 /** The button that asks for an approval posts this beside the move itself. */
 const ASK_APPROVAL_FIELD = 'askApproval';
@@ -20961,7 +22140,7 @@ export async function renderOutsidePreview(
     header?: SemanticRecordDto,
   ): OutsideValue => {
     const { fieldId } = part;
-    const label = one.labels[placeOf(part)] ?? fieldId;
+    const label = one.labels[outsidePlaceOf(part)] ?? fieldId;
     const from =
       part.kind === 'linked'
         ? linked.get(part.relationId)?.get(record.recordId)
@@ -21336,7 +22515,7 @@ export async function renderOutsidePreview(
 /** A program runs for each: a third says where it is. */
 const MOST_DRAWINGS_ON_A_PAGE = 2;
 
-interface FirstPageGateways {
+interface FirstPageGateways extends Pick<SurfaceRuntimeGateways, 'live'> {
   readonly queryGateway: SemanticQueryGateway;
   readonly operationGateway: Pick<
     SemanticOperationGateway,
@@ -21411,6 +22590,19 @@ async function shownPart(
   drawingsBefore: number,
 ): Promise<FirstPageShown | 'noCompany' | null> {
   const key = firstPagePartKey(stored);
+  if (stored.kind === 'known') {
+    const declared = view.engines?.sources.find(
+      ({ sourceId }) => sourceId === stored.source,
+    );
+    const label = declared?.label;
+    const live = (await gateways.live?.())?.of(stored.source, declared);
+    if (!live || live.form.kind !== stored.show) return null;
+    if (!company) return 'noCompany';
+    // The source is gone from the design: nothing says what this would be.
+    return label === undefined
+      ? null
+      : { kind: 'known', key, label, source: stored.source, live, company };
+  }
   const part = stored.kind === 'late' ? lateCard(surfaces) : stored;
   if (!part) return null;
   const surface = surfaces.find((one) => one.surfaceId === part.surface);
@@ -21912,6 +23104,15 @@ async function companyOfPage(
 const ownPagesFor = (
   view: RuntimeViewContract.RequestRuntimeView,
   held: readonly string[],
+): readonly OwnPage[] => peoplesPages(view, held).filter(({ side }) => !side);
+/** The panels at the right for one of these roles, by their names. */
+const panelsFor = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  held: readonly string[],
+): readonly OwnPage[] => peoplesPages(view, held).filter(({ side }) => side);
+const peoplesPages = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  held: readonly string[],
 ): readonly OwnPage[] =>
   ownPagesOf(view.projections.surface.payload)
     .filter(({ roles }) => roles.some((role) => held.includes(role)))
@@ -21943,6 +23144,145 @@ async function ownPagesInMenu(
     .read(view as never, rememberedCompany(view) ?? null)
     .catch(() => []);
   return ownPagesFor(view, held).filter(({ menu }) => menu !== undefined);
+}
+
+/** CHAT-BLOCK-1: what this person's role arranged for the panel, told to the
+ * place that draws it. Asked only where the design has such a page. Who has
+ * several such roles has the one whose name comes first. */
+export async function loadSidePanel(
+  view: RuntimeViewContract.RequestRuntimeView,
+  { heldRoles }: Pick<SurfaceRuntimeGateways, 'heldRoles'>,
+): Promise<void> {
+  if (!heldRoles || !declaresSidePages(view.projections.surface.payload))
+    return;
+  const held = await heldRoles
+    .read(view as never, rememberedCompany(view) ?? null)
+    .catch(() => []);
+  const page = panelsFor(view, held)[0];
+  if (!page) return;
+  tellSide({
+    asks: `/?${new URLSearchParams({ [SIDE_PARAMETER]: page.pageId }).toString()}`,
+    title: page.title,
+    company: rememberedCompany(view),
+    parts: page.parts.flatMap((part): readonly SidePart[] => {
+      if (part.kind !== 'known')
+        return [{ place: placeOnPage(sidePartKey(part)) }];
+      const declared = view.engines?.sources.find(
+        ({ sourceId }) => sourceId === part.source,
+      );
+      // An engine that is gone gives nothing.
+      return declared?.form?.kind === part.show
+        ? [{ source: part.source, title: declared.label, declared }]
+        : [];
+    }),
+  });
+}
+const SIDE_PARAMETER = 'side';
+const sidePartKey = (part: OwnPage['parts'][number]): string =>
+  part.kind === 'words' ? `words ${part.text}` : pagePartKey(part);
+
+/** The parts of a panel that the server draws, for the company of the page the
+ * person is on: each asked with their rights, as on any page. */
+async function renderSideParts(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: SurfaceRuntimeGateways,
+  finishReads: (() => Promise<void>) | undefined,
+): Promise<SurfaceRuntimeResponse> {
+  const answer = (
+    statusCode: number,
+    body: string,
+  ): SurfaceRuntimeResponse => ({
+    statusCode,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Beside the page</title></head><body><div data-side-parts>${body}</div></body></html>`,
+  });
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  const search = url.searchParams.get('at') ?? '';
+  const company =
+    (
+      await assistantCompany(view, gateways.queryGateway, {
+        surfaceId: new URLSearchParams(search).get('surface'),
+        search,
+      }).catch(() => null)
+    )?.companyId ?? null;
+  const held = (await gateways.heldRoles?.read(view as never, company)) ?? [];
+  const page = panelsFor(view, held).find(
+    ({ pageId }) => pageId === url.searchParams.get(SIDE_PARAMETER),
+  );
+  if (!page) return answer(404, '');
+  const now = gateways.clock?.() ?? new Date();
+  const pages = ownPagesFor(view, held);
+  const shown: { readonly key: string; readonly html: string }[] = [];
+  const parts: FirstPageShown[] = [];
+  const line = (words: string) => `<p role="status">${words}</p>`;
+  for (const part of page.parts) {
+    if (part.kind === 'known') continue;
+    const key = sidePartKey(part);
+    if (part.kind === 'words') {
+      shown.push({
+        key,
+        html: `<div class="own-words">${pageWords(part.text)}</div>`,
+      });
+      continue;
+    }
+    if (part.kind === 'page') {
+      const to = pages.find(({ pageId }) => pageId === part.pageId);
+      if (to)
+        shown.push({
+          key,
+          html: `<a class="secondary-action" href="${escapeHtml(ownPageHref(to.pageId, company))}">${escapeHtml(to.title)}</a>`,
+        });
+      continue;
+    }
+    try {
+      const one = await shownPart(
+        view,
+        part,
+        selection.surfaces,
+        company,
+        gateways,
+        now,
+        // A drawing has no room here: its list says where it stands.
+        MOST_DRAWINGS_ON_A_PAGE,
+      );
+      if (one === 'noCompany')
+        shown.push({
+          key,
+          html: line('Choose a company to see this.'),
+        });
+      else if (one) parts.push(one);
+    } catch (error) {
+      // Its kind alone: a message could hold something of a record.
+      console.error('SIDE_PART_UNREAD', {
+        surfaceId: part.surface,
+        error: error instanceof Error ? error.name : 'unknown',
+      });
+      shown.push({
+        key,
+        html: line('A part of this could not be read just now.'),
+      });
+    }
+  }
+  await finishReads?.();
+  for (const part of await withReportCharts(view, parts, company, gateways)) {
+    const [group, html] = firstPagePart(part, view);
+    shown.push({
+      key: part.key,
+      html: group === 'tiles' ? `<ul>${html}</ul>` : html,
+    });
+  }
+  return answer(
+    200,
+    shown
+      .map(({ key, html }) => {
+        const place = placeOnPage(key);
+        // Whatever names something inside it names it here: the page it stands
+        // beside can hold the same part.
+        return `<div data-side-part="${place}">${atPlace(html, { place: `side-${place}`, address: '/', surfaceId: '', reads: new Set(), opens: () => null })}</div>`;
+      })
+      .join(''),
+  );
 }
 /** The page of the company's own that a request shows. */
 const shownOwnPage = new WeakMap<object, string>();
@@ -22333,7 +23673,7 @@ async function renderOwnPage(
     } catch (error) {
       // Its kind alone: a message could hold something of a record.
       console.error('OWN_PAGE_PART_UNREAD', {
-        surfaceId: part.surface,
+        surfaceId: 'surface' in part ? part.surface : part.source,
         error: error instanceof Error ? error.name : 'unknown',
       });
       // It never takes the page with it. Which one it is is not said to
@@ -23386,13 +24726,25 @@ const framedDocument = (
   </body>
 </html>`;
 
+/** Where a menu stands, for the memory of its numbers: the company of its page,
+ * and the one this person works in now, whose roles say which pages of the
+ * company's own are in it. A page of no company has only the second. */
+export const menuStandsIn = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  company: string | null,
+): string => JSON.stringify([company, rememberedCompany(view) ?? null]);
+
 /** MENU-COUNT-1: the menu asks for its numbers, in this company; those asked a
  * moment ago stand there at once. */
 function menuCountsMark(
   view: RuntimeViewContract.RequestRuntimeView,
   company: string | null,
 ): string {
-  const kept = menuCountMemory.recall(view, sessionNow(), company);
+  const kept = menuCountMemory.recall(
+    view,
+    sessionNow(),
+    menuStandsIn(view, company),
+  );
   return ` data-menu-counts="${escapeHtml(company ?? '')}"${kept ? ` data-menu-counts-now="${escapeHtml(JSON.stringify(kept))}"` : ''}`;
 }
 
@@ -24151,6 +25503,7 @@ export async function loadShellMenu(
     listsAreMade: gateways.listsAreMade === true,
     ownPages: await ownPagesInMenu(view, gateways),
   });
+  await loadSidePanel(view, gateways);
 }
 
 /** The list's surface when it has no record, archived ones included. */
@@ -24256,6 +25609,17 @@ export interface AssistantCompany {
   readonly label: string;
 }
 
+/** CHAT-BLOCK-1: the type whose records a page of the release shows. */
+export function typeOfPage(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surfaceId: string,
+): string | undefined {
+  const surface = readCompiledSurfaceManifest(view).surfaces.find(
+    (one) => one.surfaceId === surfaceId,
+  );
+  return (surface && surfaceSourceEntityId(view, surface)) ?? undefined;
+}
+
 export async function assistantCompany(
   view: RuntimeViewContract.RequestRuntimeView,
   queryGateway: SemanticQueryGateway,
@@ -24289,6 +25653,14 @@ export async function assistantCompany(
     : undefined;
   const landing = landingSurface(manifest.navigation, manifest.surfaces);
   if (page.surfaceId && !own) return null;
+  // A role's page says its company itself.
+  const named = own ? null : url().searchParams.get('company');
+  if (named) {
+    const found = (await openAccountsCompanies(view, queryGateway)).find(
+      ({ recordId }) => recordId === named,
+    );
+    return found ? { companyId: found.recordId, label: found.label } : null;
+  }
   if (own) {
     const query = registeredSemanticQueryFromPinnedView(
       view,

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-880 (estimate 240 s)
+// postgres-suite: postgres-886 (estimate 240 s)
 /**
  * MENU-COUNT-1 by clicking, in a real browser on the running application: a
  * company puts a number beside an entry of its menu, changes it and takes it
@@ -183,6 +183,21 @@ test('after the own press the number is the new one', async () => {
     .click();
   await page.waitForLoadState('load');
   await said(MACHINES, '6');
+});
+
+test('after an act of the assistant the number is the new one at once', async () => {
+  const { page } = clicks;
+  await page.goto(app.baseUrl + here);
+  await said(MACHINES, '6');
+  // The assistant works beside the page, so no press of this browser says so.
+  await w.made(JOB, { name: 'Made by the assistant', value: '1' });
+  const from = asked.length;
+  // What the talk tells the page when an answer names a change.
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event('northstar-changed')),
+  );
+  await said(MACHINES, '7');
+  assert.equal(asked.length, from + 1);
 });
 
 test('the company changes it, and takes it off', async () => {

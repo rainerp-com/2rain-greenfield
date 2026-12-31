@@ -128,6 +128,8 @@ export const PASSIVE_RELEASE_MEMBERS: ReadonlySet<string> = new Set([
   'normalizationProfileVersion',
   'operations',
   'package',
+  // BOOKS-PARTS-1: which pages and statements a company shows.
+  'placedThings',
   'permissions',
   'queries',
   'relations',

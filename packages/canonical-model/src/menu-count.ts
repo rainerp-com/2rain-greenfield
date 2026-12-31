@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { compareCodeUnits } from './diagnostics.js';
 import { firstPageChoices, firstPagePartKey } from './first-page.js';
 import { ownPagesOf } from './own-page.js';
+import { unplacedThings } from './placed-things.js';
 
 /**
  * MENU-COUNT-1: beside an entry of the menu, how many rows a view holds. One
@@ -69,11 +70,17 @@ export function isMenuEntry(surface: {
 }
 
 /** The entries of the menu, by the names the pages have: those of the
- * application, and the pages of the company's own that stand in it (PAGES-1). */
-export const menuEntries = (def: unknown) =>
+ * application, and the pages of the company's own that stand in it (PAGES-1).
+ * A page of an engine's part that is not placed is none (BOOKS-PARTS-1). */
+export const menuEntries = (def: unknown, unplaced = unplacedThings(def)) =>
   [
     ...rows(def, 'surfaces')
-      .filter((one) => one.lifecycle !== 'retired' && isMenuEntry(one))
+      .filter(
+        (one) =>
+          one.lifecycle !== 'retired' &&
+          isMenuEntry(one) &&
+          !unplaced.has(String(one.surfaceId)),
+      )
       .map((one) => ({
         entry: String(one.surfaceId),
         label: String(one.label),
@@ -101,10 +108,17 @@ export const menuCountKey = ({
 }: Pick<MenuCount, 'surface' | 'view'>): string =>
   firstPagePartKey({ kind: 'card', surface, ...(view && { view }) });
 
-/** What can be counted: every list and view a first page can count. */
-export const countChoices = (def: unknown, gone?: ReadonlySet<string>) =>
+/** What can be counted: every list and view a first page can count, but none
+ * of an engine's part that is not placed: the release does not have it. */
+export const countChoices = (
+  def: unknown,
+  gone?: ReadonlySet<string>,
+  unplaced = unplacedThings(def),
+) =>
   firstPageChoices(def, gone).flatMap(({ part, label, value, permissionId }) =>
-    part.kind === 'card' && part.sumField === undefined
+    part.kind === 'card' &&
+    part.sumField === undefined &&
+    !unplaced.has(part.surface)
       ? [
           {
             value,
@@ -138,8 +152,11 @@ export function menuCountProblem(
 ): { readonly rule: string; readonly subject: string } | null {
   const counts = menuCountsOf(def);
   if (counts.length === 0) return null;
-  const known = new Set(countChoices(def, goneSources).map((one) => one.value));
-  const entries = new Set(menuEntries(def).map((one) => one.entry));
+  const unplaced = unplacedThings(def);
+  const known = new Set(
+    countChoices(def, goneSources, unplaced).map((one) => one.value),
+  );
+  const entries = new Set(menuEntries(def, unplaced).map((one) => one.entry));
   const names = new Map(
     rows(def, 'surfaces').map((s) => [s.surfaceId, String(s.label)]),
   );

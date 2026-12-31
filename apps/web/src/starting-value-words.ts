@@ -3,6 +3,8 @@ import {
   startingValues,
   type CompiledStartingValue,
 } from '../../../packages/canonical-model/src/starting-value-schema.js';
+import { chosenWords } from '../../../packages/canonical-model/src/starting-value.js';
+import type { SuggestedStart } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import { escapeHtml } from './html.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 
@@ -41,6 +43,11 @@ export function startsAsNote(
     return rule.prices.source.kind === 'lists'
       ? 'Leave it empty and it is filled in when you save, with the closest price for this customer, day and quantity. For another quantity it is asked again. What you type stays until you empty it, unless it is the same amount.'
       : `Leave it empty and it is filled in when you save, with what this supplier asks for so many${rule.prices.source.lastPaid ? ', or else the last price paid' : ''}. For another quantity it is asked again. What you type stays until you empty it, unless it is the same amount.`;
+  // CHOICE-MEMORY-1.
+  if (rule?.remembers) {
+    const same = rule.remembers.same.map(({ name }) => `“${name}”`);
+    return `Leave it blank and what was chosen before is proposed when you save, if ${same.join(', ').replace(/, (?=[^,]*$)/u, ' and ')} ${same.length > 1 ? 'are' : 'is'} the same.`;
+  }
   // LINK-START-1: a link, a choice, a text, or a value from several places.
   if (rule?.places) {
     const from = rule.places
@@ -88,9 +95,22 @@ export function startsAsNotes(
 
 /** Before the ID of a link whose suggestion the person has seen. */
 export const SUGGESTION_SEEN = 'suggested:';
+/** CHOICE-MEMORY-1, before the ID of a field that held a proposal; its value is
+ * what was proposed. A person who empties the field has seen it, and it stays
+ * empty; one who keeps it checked it. */
+export const PROPOSAL_SEEN = 'proposed:';
 /** Under a link that is already chosen for the person. */
 export const suggestedFrom = (from: string): string =>
   `Suggested from “${from}”. Save to keep it, or choose another one.`;
+/** CHOICE-MEMORY-1: the same of any field; `told` is what this person may know
+ * of the earlier choices. */
+export const proposalNote = ({
+  from,
+  told,
+}: Pick<SuggestedStart, 'from' | 'told'>): string =>
+  told
+    ? `Proposed: ${chosenWords(told)}. Save to keep it, or choose another one.`
+    : suggestedFrom(from ?? '');
 /** Above the form: why nothing was saved yet. */
 export const SUGGESTED_FIRST =
   'Nothing was saved yet. What you left blank has a suggestion: look at it, change it if it is not right, and save again.';
@@ -112,5 +132,25 @@ export const leftEmptyOf = (
   submission: Readonly<Record<string, string | undefined>>,
 ): readonly string[] =>
   Object.entries(submission)
-    .filter(([key, value]) => key.startsWith(LEAVE_EMPTY) && value === 'yes')
-    .map(([key]) => key.slice(LEAVE_EMPTY.length));
+    .flatMap(([key, value]) => {
+      if (key.startsWith(LEAVE_EMPTY))
+        return value === 'yes' ? [key.slice(LEAVE_EMPTY.length)] : [];
+      if (!key.startsWith(PROPOSAL_SEEN) || !value) return [];
+      const id = key.slice(PROPOSAL_SEEN.length);
+      return submission[`value:${id}`] || submission[`relation:${id}`]
+        ? []
+        : [id];
+    })
+    .filter((id, at, all) => all.indexOf(id) === at);
+
+/** CHOICE-MEMORY-1: what the form had proposed, by field. */
+export const proposedOf = (
+  submission: Readonly<Record<string, string | undefined>>,
+): Readonly<Record<string, string>> =>
+  Object.fromEntries(
+    Object.entries(submission).flatMap(([key, value]) =>
+      key.startsWith(PROPOSAL_SEEN) && value
+        ? [[key.slice(PROPOSAL_SEEN.length), value]]
+        : [],
+    ),
+  );

@@ -59,6 +59,7 @@ import {
   type EngineRelation,
 } from './engine-source-reads.js';
 import './books-source-read.js';
+import './accounts-source-read.js';
 import './record-source-read.js';
 import './stock-source-read.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';

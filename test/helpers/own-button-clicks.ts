@@ -3,7 +3,24 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 
-import { chromium } from '@playwright/test';
+import { chromium, type Locator } from '@playwright/test';
+
+/** Presses a button in a menu of a page as a person does: its own menu is opened
+ * and the others are closed, for two open ones lie over each other. */
+export async function pressInMenu(
+  main: Locator,
+  name: string,
+  exact = true,
+): Promise<void> {
+  const button = main
+    .getByRole('button', { name, exact, includeHidden: true })
+    .first();
+  await button.evaluate((one) => {
+    for (const menu of one.closest('main')!.querySelectorAll('details'))
+      menu.open = menu.contains(one);
+  });
+  await button.click();
+}
 
 export async function clicksAt(baseUrl: string, actor = 'manager') {
   const browser = await chromium.launch(
@@ -54,9 +71,9 @@ export async function clicksAt(baseUrl: string, actor = 'manager') {
       { search, value }: { readonly search: string; readonly value: string },
     ) {
       assert.ok((await buttons(at)).includes(label), `no button “${label}”`);
-      await main.getByRole('button', { name: label, exact: true }).click();
+      await pressInMenu(main, label);
       await page
-        .locator(`[name^="search:${ask}"], [type="search"]`)
+        .locator(`[name^="search:${ask}"], [name="find:${ask}"]`)
         .fill(search);
       await main.getByRole('button', { name: 'Search', exact: true }).click();
       const field = page.locator(`select[name="ask:${ask}"]`);
@@ -78,7 +95,7 @@ export async function clicksAt(baseUrl: string, actor = 'manager') {
       answers: Readonly<Record<string, string>>,
     ) {
       assert.ok((await buttons(at)).includes(label), `no button “${label}”`);
-      await main.getByRole('button', { name: label, exact: true }).click();
+      await pressInMenu(main, label);
       for (const [ask, value] of Object.entries(answers)) {
         const field = page.locator(`[name="ask:${ask}"]`);
         if ((await field.evaluate(({ tagName }) => tagName)) === 'SELECT')

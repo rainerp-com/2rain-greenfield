@@ -10,6 +10,7 @@ import type { PopupRevision } from '../../canonical-model/src/popup-actions.js';
 import {
   buttonPlace,
   flatAsks,
+  PickLists,
   stepAskId,
 } from '../../canonical-model/src/popup-actions.js';
 import {
@@ -69,6 +70,62 @@ export function scanStartSentences(
   ];
 }
 
+type From = NonNullable<PopupRevision['inputs'][number]['from']>;
+/** BOOKS-EASE-1: what a question is picked from, for whoever approves it. */
+function pickedWords(lists: PickLists, from: From): string {
+  const list = lists.of(from.sourceId);
+  const nameOf = (
+    all: readonly { readonly id: string; readonly label: string }[] = [],
+    id: string,
+  ) => all.find((one) => one.id === id)?.label ?? id;
+  return `picked by “${nameOf(list?.answers, from.columnId)}” from the list “${list?.label ?? from.sourceId}”${from.beside ? `, with “${nameOf(list?.beside, from.beside)}” beside it` : ''}: only what the person may see on it, and nothing else, is taken`;
+}
+/** Buttons whose question is picked from a list or a column that this change
+ * takes away: nobody can answer it then, so whoever approves reads its name. */
+export function lostPickSentences(
+  before: LayoutDefinition,
+  after: LayoutDefinition,
+): string[] {
+  const asking = after.surfaces.flatMap((surface) =>
+    surface.lifecycle === 'retired'
+      ? []
+      : ((surface.popupActions ?? []) as readonly PopupRevision[]).flatMap(
+          ({ status, label, inputs, target }) =>
+            status !== 'active' || target.kind !== 'engineAction'
+              ? []
+              : inputs.flatMap(({ from, binding, label: own }) =>
+                  from
+                    ? [{ surface, from, button: label.text, binding, own }]
+                    : [],
+                ),
+        ),
+  );
+  if (!asking.length) return [];
+  const [was, is] = [new PickLists(before), new PickLists(after)];
+  const there = (lists: PickLists, { sourceId, columnId, beside }: From) => {
+    const list = lists.of(sourceId);
+    return {
+      answer: list?.answers.some(({ id }) => id === columnId) === true,
+      beside: !beside || list?.beside.some(({ id }) => id === beside) === true,
+    };
+  };
+  return asking.flatMap(({ surface, from, button, binding, own }) => {
+    const [then, now] = [there(was, from), there(is, from)];
+    const name = `The button "${button}" on ${String(surface.label)}`;
+    const list = was.of(from.sourceId);
+    const asked = own?.text ?? binding.slice(binding.lastIndexOf('.') + 1);
+    if (then.answer && !now.answer)
+      return [
+        `${name} asks “${asked}” from the list “${list!.label}”, by “${list!.answers.find(({ id }) => id === from.columnId)!.label}”. This change takes that away: nobody can answer it until the button is changed.`,
+      ];
+    return then.beside && !now.beside
+      ? [
+          `${name} shows “${list!.beside.find(({ id }) => id === from.beside)!.label}” beside each choice of “${asked}”. This change takes that away, and the choices stand without it.`,
+        ]
+      : [];
+  });
+}
+
 export function engineButtonSentences(
   definition: LayoutDefinition,
   revision: PopupRevision,
@@ -104,7 +161,9 @@ export function engineButtonSentences(
     ).find((one) => one.permissionId === permissionId);
     return `“${String(permission?.label ?? permissionId ?? operationId)}”`;
   });
-  const asks = revision.inputs.map(({ binding, source, label, asked: may }) => {
+  const lists = new PickLists(definition);
+  const asks = revision.inputs.map((input) => {
+    const { binding, source, label, asked: may, from } = input;
     // A reworded question is named by what it really is, too.
     const real = asked.get(binding) ?? binding;
     const name =
@@ -119,7 +178,7 @@ export function engineButtonSentences(
             )}” of the record`
           : null;
     return value === null
-      ? name
+      ? `${name}${from ? `, ${pickedWords(lists, from)}` : ''}`
       : may
         ? `${name}, starting with ${value}`
         : `${name} is always ${value}`;
@@ -154,17 +213,19 @@ export function engineButtonSentences(
         ]
       : [
           `Before the yes the person reads ${button.reads.join(', ')}. ${button.again} ${undo}`,
-          button.rightsByRow
-            ? 'The button gives nobody a right. For each row it asks the right of what that row names, and that is asked again at the press.'
-            : !rights.length && button.whoMay
-              ? `The button gives nobody a right. Only ${button.whoMay} sees it, and the exact right of what was chosen is asked again at the review and at the yes.`
-              : target.needs === 'any'
-                ? `The button gives nobody a right. ${
-                    rights.length
-                      ? `Only who holds ${[...new Set(rights)].join(' or ')} sees it, and`
-                      : 'Who may do it is asked each time it is shown, and'
-                  } the exact right of what was chosen is asked again at the review and at the yes.`
-                : `The button gives nobody a right. Only who holds ${[...new Set(rights)].join(' and ')} sees it and can use it, and that is asked again at the press.`,
+          button.ownerOnly
+            ? 'The button gives nobody a right. Only an owner of the business sees it and can use it, by their own hand, and that is asked again at the press; never the AI, an automation or a rule.'
+            : button.rightsByRow
+              ? 'The button gives nobody a right. For each row it asks the right of what that row names, and that is asked again at the press.'
+              : !rights.length && button.whoMay
+                ? `The button gives nobody a right. Only ${button.whoMay} sees it, and the exact right of what was chosen is asked again at the review and at the yes.`
+                : target.needs === 'any'
+                  ? `The button gives nobody a right. ${
+                      rights.length
+                        ? `Only who holds ${[...new Set(rights)].join(' or ')} sees it, and`
+                        : 'Who may do it is asked each time it is shown, and'
+                    } the exact right of what was chosen is asked again at the review and at the yes.`
+                  : `The button gives nobody a right. Only who holds ${[...new Set(rights)].join(' and ')} sees it and can use it, and that is asked again at the press.`,
         ]),
   ];
 }

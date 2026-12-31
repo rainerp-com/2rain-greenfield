@@ -1,11 +1,13 @@
 import { z } from 'zod';
 
+import { SOURCE_FORMS } from './source-forms.js';
+
 /**
  * PAGES-1: the one list of what can stand on a page a company makes, for its
  * own people and for people outside. Each kind says for whom it may be used;
  * a page takes the kinds of its readers and refuses every other one. A part is
- * no right: what it shows is asked when somebody looks. This file reads no other
- * file of the design: `schemas.ts` reads it.
+ * no right: what it shows is asked when somebody looks. This file reads only the
+ * forms rows can have, which read nothing: `schemas.ts` reads it.
  *
  * The outside door signs a digest of the stored `words`, `page` and `records`:
  * nothing here may add to them, fill something in or trim more than it does.
@@ -24,6 +26,7 @@ export const PAGE_PART_READERS = Object.freeze({
   list: ['staff'],
   report: ['staff'],
   create: ['staff'],
+  known: ['staff'],
   /** Stored only: see its schema. */
   late: ['staff'],
   records: OUTSIDE,
@@ -58,6 +61,14 @@ export const pagePartSchemas = (id: z.ZodType<string>) => ({
   report: z.strictObject({ kind: z.literal('report'), surface: id }),
   /** The empty form of a record type. */
   create: z.strictObject({ kind: z.literal('create'), surface: id }),
+  /** CHAT-BLOCK-1: the rows of a source by their form: a talk, what runs and
+   * where it stands, or tasks to tick off. The same entry as in a part of a
+   * record page; only of a source that needs no record. */
+  known: z.strictObject({
+    kind: z.literal('known'),
+    source: id,
+    show: z.enum(SOURCE_FORMS),
+  }),
   /** The older spelling of a card of the list “Late”, kept on first pages as
    * companies stored it. It is offered to nobody and stands on no other page. */
   late: z.strictObject({ kind: z.literal('late') }),
@@ -71,7 +82,8 @@ export const pagePartSchemas = (id: z.ZodType<string>) => ({
 
 /** What may stand on a page of our own people. */
 export const staffPartSchema = (id: z.ZodType<string>) => {
-  const { words, page, card, list, report, create } = pagePartSchemas(id);
+  const { words, page, card, list, report, create, known } =
+    pagePartSchemas(id);
   return z.discriminatedUnion('kind', [
     words,
     page,
@@ -79,6 +91,7 @@ export const staffPartSchema = (id: z.ZodType<string>) => {
     list,
     report,
     create,
+    known,
   ]);
 };
 /** What may stand on a page for people outside the company. */
@@ -98,6 +111,7 @@ export type ListedPagePart = Exclude<PagePart, { kind: 'words' }>;
 export function pagePartKey(one: ListedPagePart): string {
   if (one.kind === 'late') return one.kind;
   if (one.kind === 'page') return `page ${one.pageId}`;
+  if (one.kind === 'known') return `known ${one.source} as ${one.show}`;
   if (one.kind === 'records') return `${one.as} ${one.viewId}`;
   return [
     one.kind,

@@ -202,6 +202,8 @@ export const BLOCKS = {
       'addMapPlacement',
       'addMapViewRevision',
       'addPopupActionRevision',
+      // BOOKS-PARTS-1: the buttons of an engine that belong together, in one press.
+      'declareEnginePart',
       'addPresentationRevision',
       'addBoardViewRevision',
       'addCalendarViewRevision',
@@ -215,10 +217,12 @@ export const BLOCKS = {
       'addMetricCard',
       'declareChangeHistory',
       'declareFarDates',
+      'declareMatching',
       'declareFileImport',
       'declareRecordCodes',
       'declarePartnerCodes',
       'declareNewBeside',
+      'declareReadyBefore',
       'declareBudget',
       'declareMonthlyBooks',
       // SCREENS-UPGRADE-1: colours, corners and rows of every page.
@@ -2227,7 +2231,10 @@ export const CHOICES = {
     linksAgree: ['link+rule'],
     numberGiven: ['record+rule', 'stage+rule'],
     hasLine: ['line+rule', 'stage+rule'],
+    bankMatched: ['link+rule', 'stage+rule', 'rule+books'],
     noOther: ['record+rule', 'stage+rule'],
+    // PAY-FILE-1: a field of the record, or of the one a link leads to.
+    unchangedFor: ['record+rule', 'link+rule', 'stage+rule'],
     filesGiven: ['rule+paper', 'stage+paper'],
     whenThen: ['record+rule', 'link+rule', 'stage+rule'],
     creditLimit: ['link+rule', 'line+rule', 'stage+rule', 'rule+books'],
@@ -2256,7 +2263,10 @@ export const CHOICES = {
     linkedActive: ['link+rule', 'line+rule'],
     linksAgree: ['link+rule'],
     hasLine: ['line+rule', 'stage+rule'],
+    bankMatched: ['link+rule', 'stage+rule', 'rule+books'],
     noOther: ['record+rule', 'stage+rule'],
+    // PAY-FILE-1: a field of the record, or of the one a link leads to.
+    unchangedFor: ['record+rule', 'link+rule', 'stage+rule'],
     creditLimit: ['link+rule', 'line+rule', 'stage+rule', 'rule+books'],
     // GOING-OUT-1: asked again when what it booked or takes from stock goes.
     billsPaid: ['stage+rule', 'rule+booking', 'rule+stock', 'rule+books'],
@@ -2290,6 +2300,7 @@ export const CHOICES = {
   },
   /** Which engines say that something happened (`registerEngineFactProvider`). */
   'engine says': {
+    'packages/canonical-model/src/bank-matched.ts': ['books+auto'],
     'packages/canonical-model/src/booking.ts': ['booking+auto'],
     'packages/canonical-model/src/time-clock.ts': ['time+auto'],
   },

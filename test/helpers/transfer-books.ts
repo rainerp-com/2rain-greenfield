@@ -16,8 +16,8 @@ export const transfers =
       number?: string;
     }[],
     at = new Date().toISOString(),
+    id: string = randomUUID(),
   ): Promise<Step> => {
-    const id = randomUUID();
     await world.create(
       'inventory_transaction',
       {

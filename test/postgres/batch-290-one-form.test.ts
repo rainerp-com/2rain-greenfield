@@ -22,6 +22,7 @@ import { readFileTables } from '../../packages/runtime/src/file-table.mjs';
 import { COMPANY } from '../agent/agent-world.js';
 import { base } from '../helpers/combined-business.js';
 import { pickerOf } from '../helpers/formula-world.js';
+import { pressInMenu } from '../helpers/own-button-clicks.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -319,13 +320,7 @@ test(
 
           await t.test('made again from its page, parts once', async () => {
             await page.goto(at('detail', 'get', `&record=${first}`));
-            await page.locator('main details').evaluateAll((all) => {
-              for (const one of all) (one as HTMLDetailsElement).open = true;
-            });
-            await page
-              .getByRole('button', { name: 'Make a copy' })
-              .first()
-              .click();
+            await pressInMenu(page.locator('main'), 'Make a copy', false);
             await page.waitForLoadState('load');
             assert.match(
               await said(),

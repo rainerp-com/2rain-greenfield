@@ -296,10 +296,6 @@ test('a record that follows: every door that changes a first record', (t) =>
               COMPANY,
             );
             await page.goto(url.href);
-            const more = page.locator(
-              'summary[aria-label="More record actions"]',
-            );
-            if (await more.count()) await more.click();
             await page
               .locator('summary', { hasText: 'Custom actions' })
               .click();

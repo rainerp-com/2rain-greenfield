@@ -446,6 +446,46 @@ export function approvalAmountChoices(
   });
 }
 
+/** An amount or a total of a record that is money, and where it is read. */
+export interface OwnMoney {
+  /** By which a limit names it. */
+  readonly id: string;
+  /** The one currency it is always in; absent where each record names its own. */
+  readonly currencyCode?: string;
+  readonly amount: CompiledApprovalAmount;
+}
+
+/**
+ * Every amount of money of a record type that can be read from its page at any
+ * time: those an approval can go by, without the plain numbers, and without
+ * what lines add up to before a document is issued.
+ */
+export function ownMoneyOf(
+  source: AmountSource,
+  entityId: string,
+): readonly OwnMoney[] {
+  return approvalAmountChoices(source, entityId).flatMap(
+    ({ asksCurrency, currencyCode, ...declared }): OwnMoney[] => {
+      const amount = compiledApprovalAmount(source, entityId, {
+        ...declared,
+        // Which one does not matter: the record says its own.
+        ...(asksCurrency && { currencyCode: 'CAD' }),
+      });
+      return 'rule' in amount ||
+        amount.kind === 'lines' ||
+        amount.currencyCode === undefined
+        ? []
+        : [
+            {
+              id: amount.fieldId,
+              ...(currencyCode === undefined ? {} : { currencyCode }),
+              amount,
+            },
+          ];
+    },
+  );
+}
+
 /** An exact decimal, or null for anything that is not one. */
 function exact(value: string): { units: bigint; scale: number } | null {
   const match = /^-?(\d{1,60})(?:\.(\d{1,60}))?$/u.exec(value);

@@ -1,0 +1,496 @@
+{
+  "version": 1,
+  "packet": "BANK-LINK-1",
+  "entries": [
+    {
+      "name": "rows-one-ticket",
+      "claim": "Two servers never hold a ticket for one asking (once only; silent harm: a page is asked and kept twice).",
+      "file": "db/migrations/0433_outside_rows.sql",
+      "original": "  IF x.ticket_until > clock_timestamp() THEN RETURN NULL; END IF;",
+      "replacement": "  IF false THEN RETURN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/outside-rows-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "who may what: the seat, the logins, the ticket, another company",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "rows-held-line-stays",
+      "claim": "A line that is matched or on a reconciliation is not changed from outside (money; silent harm: finished figures stand on another line).",
+      "file": "db/migrations/0433_outside_rows.sql",
+      "original": "        WHEN north_star_internal.bank_line_bound(l.line_id) THEN 'held'",
+      "replacement": "        WHEN false THEN 'held'",
+      "test": {
+        "files": ["test/postgres/outside-rows-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "a line on a reconciliation, in closed books or from a file is never changed or withdrawn",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "a line that is matched, and on no reconciliation, stays as it is",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "rows-closed-day-stays",
+      "claim": "A line of a finished reconciliation or of closed books is not changed from outside (money).",
+      "file": "db/migrations/0433_outside_rows.sql",
+      "original": "$1) AND $4 <= c.closed_through)",
+      "replacement": "$1) AND false)",
+      "test": {
+        "files": ["test/postgres/outside-rows-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "a line on a reconciliation, in closed books or from a file is never changed or withdrawn",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "rows-file-line-stays",
+      "claim": "A line that came by a file is never changed or withdrawn by a connection (money).",
+      "file": "db/migrations/0433_outside_rows.sql",
+      "original": "      'why', CASE WHEN i.connection_id IS DISTINCT FROM connection THEN 'file' WHEN NOT",
+      "replacement": "      'why', CASE WHEN false THEN 'file' WHEN NOT",
+      "test": {
+        "files": ["test/postgres/outside-rows-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "a line on a reconciliation, in closed books or from a file is never changed or withdrawn",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "a person answers what waits: the same line, another one, what the service says now, or it stays",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "a file whose lines a living connection changed or brought again names the connection to end first",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "rows-key-of-its-own-kind",
+      "claim": "The rows login opens the keys of its own kind and no other (keys).",
+      "file": "db/migrations/0433_outside_rows.sql",
+      "original": "     AND north_star_internal.connection_key_login(oc.connector_id) = session_user\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/outside-rows-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "who may what: the seat, the logins, the ticket, another company",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "rows-owners-seat",
+      "claim": "Only who holds the seat of the owner connects a service (rights).",
+      "file": "db/migrations/0433_outside_rows.sql",
+      "original": "  SELECT coalesce(north_star_internal.standing_is_owner(north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), $3), false)\n",
+      "replacement": "  SELECT true\n",
+      "test": {
+        "files": ["test/postgres/outside-rows-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "who may what: the seat, the logins, the ticket, another company",
+          "expected": "connection.denied"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "the second source is no money: readings of a made-up meter",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "rows-of-another-company",
+      "claim": "The rows of a company are told in that company alone (company separation).",
+      "file": "db/migrations/0433_outside_rows.sql",
+      "original": "      WHERE (r.tenant_id, r.environment_id, r.company_id) = ($1, $2, $3) AND f.source_id = $4",
+      "replacement": "      WHERE (r.tenant_id, r.environment_id) = ($1, $2) AND f.source_id = $4",
+      "test": {
+        "files": ["test/postgres/outside-rows-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "M1: discarding the reconciliation a line was typed for leaves its row waiting",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "M1: a later file that says a line changed takes its row along",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "a line on a reconciliation, in closed books or from a file is never changed or withdrawn",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "a person answers what waits: the same line, another one, what the service says now, or it stays",
+          "expected": "falsy"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "M4: another account or currency, more digits or a wrong form: nothing of the page is kept",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "M5: days, balance, changes and what went are told after the last page only",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "who may what: the seat, the logins, the ticket, another company",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "the second source is no money: readings of a made-up meter",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "taking back what an ended connection brought leaves the row of the next one waiting",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "signs that the database cannot read: broken after one answer, and nothing kept",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "a taker that this program never names shows its own rows in the general list",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "a line that is matched, and on no reconciliation, stays as it is",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "more than 500 rows on a page keep nothing; a ticket that ran out keeps nothing",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "rows-none-is-lost",
+      "claim": "When a line goes, the row that stood on it waits (money; silent harm: a payment is in no list and nothing says so).",
+      "file": "db/migrations/0433_outside_rows.sql",
+      "original": "  WHEN (OLD.live IS DISTINCT FROM NEW.live) EXECUTE FUNCTION north_star_internal.bank_lines_rows_follow()",
+      "replacement": "  WHEN (false) EXECUTE FUNCTION north_star_internal.bank_lines_rows_follow()",
+      "test": {
+        "files": ["test/postgres/outside-rows-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "M1: when a line goes by whatever way, its row waits, and comes back with it",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "M1: discarding the reconciliation a line was typed for leaves its row waiting",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "M1: a later file that says a line changed takes its row along",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "a line on a reconciliation, in closed books or from a file is never changed or withdrawn",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "a person answers what waits: the same line, another one, what the service says now, or it stays",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "pending rows are no lines; settled then pending again goes; a new number for the same movement finds its line",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "who may what: the seat, the logins, the ticket, another company",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "taking back what an ended connection brought leaves the row of the next one waiting",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "rows-twenty-a-day",
+      "claim": "More than twenty changes and withdrawals in a day wait for a person (money; a service that was taken over).",
+      "file": "db/migrations/0433_outside_rows.sql",
+      "original": "  IF free + before > 20 THEN",
+      "replacement": "  IF free > 20 THEN",
+      "test": {
+        "files": ["test/postgres/outside-rows-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "more than twenty changes in a day, over all askings, wait for a person",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "rows-days-shown-whole",
+      "claim": "A coming-in claims only the days that the service showed whole (money; silent harm: a like payment of a later file is dropped).",
+      "file": "db/migrations/0433_outside_rows.sql",
+      "original": "      first, CASE WHEN first IS NOT NULL THEN x.whole_last END, first IS NOT NULL, x.balance,",
+      "replacement": "      (SELECT min(r.day) FROM platform.outside_rows r WHERE r.connection_id = f.connection_id), (SELECT max(r.day) FROM platform.outside_rows r WHERE r.connection_id = f.connection_id), true, x.balance,",
+      "test": {
+        "files": ["test/postgres/outside-rows-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "M2: a coming-in claims only the days that were shown whole",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "days before the first one wanted are never claimed, so a later file still asks at its edge",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "rows-key-to-its-service",
+      "claim": "The key of one service is never handed to another (keys).",
+      "file": "packages/postgres-provider/src/outside-rows-work.ts",
+      "original": "              connection: { connectorId: ticket.connector, secret },",
+      "replacement": "              connection: {\n                connectorId: adapter.definition.connectorId,\n                secret,\n              },",
+      "test": {
+        "files": ["test/postgres/outside-rows-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "M3: the key of one service is never handed to another",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "rows-other-currency",
+      "claim": "An answer in another currency is not kept (money).",
+      "file": "db/migrations/0433_outside_rows.sql",
+      "original": "  ELSIF kind = 'rows' AND said->>'currency' IS DISTINCT FROM f.currency_code THEN",
+      "replacement": "  ELSIF false THEN",
+      "test": {
+        "files": ["test/postgres/outside-rows-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "M4: another account or currency, more digits or a wrong form: nothing of the page is kept",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "rows-last-page-first",
+      "claim": "Changes, days and balance are told after the last page only (money).",
+      "file": "db/migrations/0433_outside_rows.sql",
+      "original": "  IF (said->>'more')::boolean THEN\n",
+      "replacement": "  IF false THEN\n",
+      "test": {
+        "files": ["test/postgres/outside-rows-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "M5: days, balance, changes and what went are told after the last page only",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "a service that never comes to an end is broken after a day; a stop in between is no such day",
+          "expected": "Expected values"
+        },
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "a file whose lines a living connection changed or brought again names the connection to end first",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "rows-key-in-an-answer",
+      "claim": "An answer that holds the key is not kept (keys).",
+      "file": "packages/postgres-provider/src/outside-rows-work.ts",
+      "original": "          ? { kind: 'contract', why: 'keyInAnswer' }",
+      "replacement": "          ? answer",
+      "test": {
+        "files": ["test/postgres/outside-rows-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "M4: another account or currency, more digits or a wrong form: nothing of the page is kept",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "rows-second-equal-payment",
+      "claim": "A row that has its line names it, so a second equal payment comes in (money; silent harm: it is taken for the first).",
+      "file": "db/migrations/0433_outside_rows.sql",
+      "original": "(l->>'lineId')::uuid AS tied,",
+      "replacement": "NULL::uuid AS tied,",
+      "test": {
+        "files": ["test/postgres/outside-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-rows.test.ts",
+          "name": "a line that also came by file stands once, before and after; what nobody can tell waits",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "rows-answer-what-was-read",
+      "claim": "A person's answer counts for the form of the row they read (money).",
+      "file": "db/migrations/0433_outside_rows.sql",
+      "original": " OR r.version::text IS DISTINCT FROM one->>'version'",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/outside-rows-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "a person answers what waits: the same line, another one, what the service says now, or it stays",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "rows-typed-key-is-sealed",
+      "claim": "A key that is typed is sealed before anything is done with it (keys).",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "            ? await found.engine.seal(view, found.thing, id, value)",
+      "replacement": "            ? value",
+      "test": {
+        "files": ["test/postgres/outside-rows-pages.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-rows-pages.test.ts",
+          "name": "without the seat of the owner nothing is connected; with it the key is sealed and stands on no page",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/postgres/outside-rows-pages.test.ts",
+          "name": "its lines stand beside those of a file, with the day of the last good fetch",
+          "expected": "Cannot read"
+        },
+        {
+          "file": "test/postgres/outside-rows-pages.test.ts",
+          "name": "a person answers the row that waits",
+          "expected": "Cannot read"
+        },
+        {
+          "file": "test/postgres/outside-rows-pages.test.ts",
+          "name": "a refused key is said with what to do; a new one goes on; the end says where the key is taken away",
+          "expected": "Cannot destructure"
+        },
+        {
+          "file": "test/postgres/outside-rows-pages.test.ts",
+          "name": "the key stands on no page, sealed or not, and nowhere in clear in the database",
+          "expected": "falsy"
+        }
+      ]
+    },
+    {
+      "name": "rows-left-by-nobody",
+      "claim": "A row that stands on a line another connection brought waits when that is taken back, and is not called left by a person (money; silent harm: a payment is in no list and nothing says so).",
+      "file": "db/migrations/0433_outside_rows.sql",
+      "original": "WHEN o.taken_of = r.connection_id THEN 'left' ELSE 'waits' END,\n        why = CASE WHEN r.state = 'settled' AND o.taken_of IS DISTINCT FROM r.connection_id THEN 'gone' END,\n        left_by = CASE WHEN r.state = 'settled' AND o.taken_of = r.connection_id THEN NEW.gone_principal_id END,\n        left_at = CASE WHEN r.state = 'settled' AND o.taken_of = r.connection_id THEN clock_timestamp() END,",
+      "replacement": "WHEN o.taken_of IS NOT NULL THEN 'left' ELSE 'waits' END,\n        why = CASE WHEN r.state = 'settled' AND o.taken_of IS NULL THEN 'gone' END,\n        left_by = CASE WHEN r.state = 'settled' AND o.taken_of IS NOT NULL THEN NEW.gone_principal_id END,\n        left_at = CASE WHEN r.state = 'settled' AND o.taken_of IS NOT NULL THEN clock_timestamp() END,",
+      "test": {
+        "files": ["test/postgres/outside-rows-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "taking back what an ended connection brought leaves the row of the next one waiting",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "rows-no-day-before-the-first",
+      "claim": "A coming-in claims no day before the first one wanted, whose rows never become lines (money; silent harm: a second equal payment of a later file is dropped).",
+      "file": "db/migrations/0433_outside_rows.sql",
+      "original": "  IF x.whole_last >= f.first_day THEN first := greatest(x.whole_first, f.first_day); END IF;",
+      "replacement": "  first := x.whole_first;",
+      "test": {
+        "files": ["test/postgres/outside-rows-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "days before the first one wanted are never claimed, so a later file still asks at its edge",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "rows-other-account",
+      "claim": "An answer for another account is not kept (money).",
+      "file": "db/migrations/0433_outside_rows.sql",
+      "original": "  IF kind = 'rows' AND said->>'account' IS DISTINCT FROM f.account_there THEN",
+      "replacement": "  IF false THEN",
+      "test": {
+        "files": ["test/postgres/outside-rows-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "M4: another account or currency, more digits or a wrong form: nothing of the page is kept",
+          "expected": "Expected values"
+        }
+      ]
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 {
   "schemaVersion": "northstar.tenant-completeness-manifest/v1",
   "tenantIndependentDefinition": "A table is tenant-independent only when its rows represent a database-wide kernel mechanism or immutable content deliberately shared across tenants; business records are never tenant-independent, and absence of a tenant column is not evidence.",
-  "expectedTableCount": 394,
+  "expectedTableCount": 426,
   "tables": [
     {
       "schema": "north_star_internal",
@@ -125,6 +125,18 @@
     },
     {
       "schema": "platform",
+      "table": "bulk_job_records",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "bulk_jobs",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "assistant_chat_openings",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
@@ -174,6 +186,12 @@
     {
       "schema": "platform",
       "table": "card_settlements",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "choice_memory_forgotten",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
@@ -360,6 +378,18 @@
     {
       "schema": "platform",
       "table": "file_imports",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "list_files",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "list_file_rows",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
@@ -755,6 +785,44 @@
     {
       "schema": "north_star_internal",
       "table": "staff_workflow_decision_openings",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "outside_services",
+      "classification": "tenant-independent",
+      "reasonCode": "shared-immutable-catalog",
+      "reason": "Migrations define the outside services that bring rows, each with the ID of its adapter, for every deployment. Connections and their keys carry the tenant and environment."
+    },
+    {
+      "schema": "platform",
+      "table": "outside_takers",
+      "classification": "tenant-independent",
+      "reasonCode": "shared-immutable-catalog",
+      "reason": "Migrations define which source takes rows from outside, and by which functions, for every deployment. The rows carry the tenant and environment."
+    },
+    {
+      "schema": "platform",
+      "table": "outside_feeds",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "outside_fetches",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "outside_rows",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "outside_row_versions",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
@@ -2217,6 +2285,25 @@
     },
     {
       "schema": "platform",
+      "table": "fixed_asset_wear_changes",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "fixed_asset_wear_choices",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "wear_ways",
+      "classification": "tenant-independent",
+      "reasonCode": "shared-immutable-catalog",
+      "reason": "WEAR-1: the ways an asset can wear, each with its words and the function that works it out, written by migrations only; what a company chose lives in tenant-scoped tables."
+    },
+    {
+      "schema": "platform",
       "table": "ai_employee_accounts",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
@@ -2271,6 +2358,24 @@
     },
     {
       "schema": "platform",
+      "table": "bank_lines",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "bank_imports",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "bank_statement_accounts",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "bank_deposits",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
@@ -2290,6 +2395,30 @@
     {
       "schema": "platform",
       "table": "bank_statement_lines",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "bank_match_sets",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "bank_match_proofs",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "bank_line_totals",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "bank_entry_totals",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
@@ -2388,6 +2517,73 @@
       "table": "workflow_owners",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "agent_limits",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "agent_messages",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "agent_run_contents",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "agent_run_events",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "agent_run_saves",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "agent_runs",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "agent_task_contents",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "agent_task_events",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "agent_task_lists",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "ready_before_answers",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "ready_before_boundaries",
+      "classification": "tenant-independent",
+      "reasonCode": "shared-immutable-catalog",
+      "reason": "CLOSE-LIST-1: which action of the program closes which boundary; migration-only reference data that names no company, record or tenant."
     }
   ]
 }

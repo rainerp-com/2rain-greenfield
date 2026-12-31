@@ -57,6 +57,9 @@ test('the checked manifest classifies every current table exactly once', () => {
       'platform.ledger_chart_starter_accounts',
       'platform.ledger_core_roles',
       'platform.ledger_currencies',
+      'platform.outside_services',
+      'platform.outside_takers',
+      'platform.ready_before_boundaries',
       'platform.receipt_key_events',
       'platform.receipt_signing_keys',
       'platform.release_activation_write_guard',
@@ -67,6 +70,7 @@ test('the checked manifest classifies every current table exactly once', () => {
       'platform.tax_starter_components',
       'platform.tax_starter_rates',
       'platform.trust_immutable_write_guard',
+      'platform.wear_ways',
     ],
   );
   assert.equal(

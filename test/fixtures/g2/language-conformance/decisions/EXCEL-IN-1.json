@@ -1,0 +1,11 @@
+{
+  "packet": "EXCEL-IN-1",
+  "rationale": {
+    "unobserved": "EXCEL-IN-1 widens fileImports by two choices: rows that are the same are one record and each of them is one line of it, and a record that a link names and nobody has may be made. No first-party package declares them, so the coverage packages do not observe them. designProblemIn is their one check, called by Customize apply and the compiler; test/unit/file-import-design.test.ts observes each present, absent and the two refused together, and test/postgres/file-jobs.test.ts, file-jobs-design.test.ts, file-jobs-again.test.ts and file-jobs-names.test.ts what they do on PostgreSQL."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.fileImports[].lines.$presence",
+    "authoredLanguage:$.fileImports[].links.$presence",
+    "authoredLanguage:$.fileImports[].links[].missing"
+  ]
+}

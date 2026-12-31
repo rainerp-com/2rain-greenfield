@@ -24,6 +24,10 @@ import {
   SpendMeter,
   type ModelAdapter,
 } from '../../packages/operations-agent/src/index.js';
+import type {
+  DeedFacts,
+  DeedKeeper,
+} from '../../packages/operations-agent/src/session.js';
 
 import { randomUUID } from 'node:crypto';
 
@@ -650,7 +654,10 @@ const targetIssueWorld = (() => {
     ).operations;
     const readBack = (operationId: string) =>
       operations.find((op) => op.operationId === operationId)!.readBackQueryId;
-    const records = new Map<string, { entityId: string; revision: number }>();
+    const records = new Map<
+      string,
+      { entityId: string; revision: number; values: Record<string, unknown> }
+    >();
     const prepared: unknown[][] = [];
     const invoked: Record<string, unknown>[] = [];
     let sourceRevisionNow: number | undefined;
@@ -677,7 +684,7 @@ const targetIssueWorld = (() => {
                     entityId: record.entityId,
                     recordId: id,
                     revision: record.revision,
-                    values: {},
+                    values: record.values,
                   },
                 ]
               : [],
@@ -716,6 +723,7 @@ const targetIssueWorld = (() => {
               summary: credit
                 ? `Total CAD 40.00. Apply CAD 40.00 from RC000001. Available CAD 50.00. Remaining CAD 10.00.`
                 : 'Total CAD 40.00.',
+              money: { currency: 'CAD', total: '40.00' },
               columns: ['Account', 'Debit', 'Credit'],
               rows: [['receivable', '40.00', '']],
             },
@@ -730,7 +738,11 @@ const targetIssueWorld = (() => {
     };
     const presented: Record<string, unknown>[] = [];
     const session = (
-      options: { approve?: boolean; aiEmployee?: unknown } = {},
+      options: {
+        approve?: boolean;
+        aiEmployee?: unknown;
+        keeper?: DeedKeeper;
+      } = {},
     ) =>
       new OperationsAgentSession({
         immediateEdits: firstPartyImmediateEdits(),
@@ -742,14 +754,15 @@ const targetIssueWorld = (() => {
         ...(options.aiEmployee
           ? { aiEmployee: options.aiEmployee as never }
           : {}),
+        ...(options.keeper ? { keeper: options.keeper } : {}),
         approve: (plan) => {
           presented.push(plan as unknown as Record<string, unknown>);
           return Promise.resolve(options.approve ?? true);
         },
       });
-    const seed = (entityId: string, revision: number) => {
+    const seed = (entityId: string, revision: number, values = {}) => {
       const id = randomUUID();
-      records.set(id, { entityId, revision });
+      records.set(id, { entityId, revision, values });
       return id;
     };
     return {
@@ -833,6 +846,38 @@ test('a target issue binds the looked-up credit, its read revision and a host-mi
       sourceRevision: 7,
     },
   );
+});
+
+test('the limits of the company hear what a deed moves, where its review says so', async () => {
+  const world = targetIssueWorld();
+  const draft = world.seed(NOTE, 3);
+  const asked: DeedFacts[] = [];
+  const agent = world.session({
+    keeper: {
+      limits: () => Promise.resolve([]),
+      may: (steps) => {
+        asked.push(...steps);
+        return Promise.resolve({ may: 'never', limitIds: ['l1'] });
+      },
+      begin: () => assert.fail('nothing may be begun'),
+      ended: () => assert.fail('nothing may be ended'),
+    },
+  });
+  const credit = world.seed(RECEIPT, 7);
+  await lookUp(agent, world.readBack(ISSUE_NOTE), draft);
+  await lookUp(agent, world.readBack(ISSUE_RECEIPT), credit);
+  const planned = await agent.call('erp_plan', {
+    intents: [
+      { operationId: ISSUE_NOTE, target: draft, arguments: { source: credit } },
+    ],
+  });
+  assert.equal(asked.length, 1, JSON.stringify(planned.content));
+  assert.deepEqual(
+    asked.map(({ kind, amount }) => ({ kind, amount })),
+    [{ kind: 'moneyMoving', amount: { currency: 'CAD', amount: 4_000n } }],
+  );
+  assert.match(JSON.stringify(planned.content), /does not let the AI do this/u);
+  assert.equal(world.invoked.length, 0);
 });
 
 test('a target issue refuses a credit that is missing, not looked up, the draft itself or carries host fields', async () => {

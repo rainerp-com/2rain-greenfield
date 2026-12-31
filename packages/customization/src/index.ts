@@ -95,6 +95,7 @@ export {
 } from './change-kinds/index.js';
 export { farDatesSentences } from './change-kinds/declare-far-dates.js';
 export { takenLimitSentences } from './change-kinds/declare-taken-limit.js';
+export { matchingSentences } from './change-kinds/declare-matching.js';
 export * from './booking-set.js';
 export * from './record-template-binding.js';
 export * from './document-template-draft.js';
@@ -110,6 +111,7 @@ export * from './stored-design.js';
 export * from './sandbox-step-cache.js';
 export * from './release-authored.js';
 export * from './targets.js';
+export * from './offered-forms.js';
 export * from './calculated-display-draft.js';
 export * from './derived-value.js';
 export * from './formula-text.js';

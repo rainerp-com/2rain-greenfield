@@ -6,8 +6,8 @@
       "name": "ba2-right-of-the-answer",
       "claim": "An act whose right hangs on the answer asks it of the engine every time: who may change one link of a record changes no other one.",
       "file": "packages/postgres-provider/src/step-engines.ts",
-      "original": "    if (target.needs === 'any' || readsOnly)\n      return engine.may(view, thing, answers);\n",
-      "replacement": "    if (target.needs === 'any' || readsOnly)\n      return true || engine.may(view, thing, answers);\n",
+      "original": "    if (target.needs === 'any' || readsOnly || ownerOnly)\n      return engine.may(view, thing, answers);\n",
+      "replacement": "    if (target.needs === 'any' || readsOnly || ownerOnly)\n      return true || engine.may(view, thing, answers);\n",
       "test": {
         "files": ["test/postgres/change-link-button.test.ts"]
       },

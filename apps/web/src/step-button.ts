@@ -34,11 +34,34 @@ import {
   type AskWidth,
   type LinkTurn,
 } from './ask-fields.js';
+import {
+  boxWords,
+  MENU_MOST,
+  pickWords,
+  tickedIn,
+  tickedWords,
+} from '../../../packages/canonical-model/src/ask-list.js';
 import { escapeHtml as h } from './html.js';
+import { refusalSentence } from './plain-refusals.js';
+import {
+  gonePastFields,
+  gonePastOf,
+  isReadyField,
+  pastToldHtml,
+  readyBeforeHtml,
+} from './ready-before-page.js';
+import type { GonePast } from '../../../packages/canonical-model/src/ready-before.js';
 
 export type { StepButtonGateway, StepButtonShown };
 
 const SEARCH = 'find:';
+/** Between a question and one of the things ticked for it. */
+const TICKED = '@';
+/** What is written beside the ticks: more of them, by what they are sent as. */
+const WRITTEN = '+';
+/** A file as the page sent it. */
+export const STEP_FILE = 'file:';
+export { STEP_FILE_BYTES } from '../../../packages/postgres-provider/src/step-engines.js';
 const hidden = (name: string, value: string) =>
   `<input type="hidden" name="${h(name)}" value="${h(value)}">`;
 
@@ -66,6 +89,16 @@ export interface StepSubmission {
   /** What a link put in a box, by the ask: for the mark beside it alone. */
   readonly linked: Readonly<Record<string, string>>;
   readonly yes: StepConfirm;
+  /** CLOSE-LIST-1: the lists that are gone past, and why; and whether the form
+   * that was sent had already asked for a reason. */
+  readonly past: readonly GonePast[];
+  readonly asked: boolean;
+  /** Files that came with the form, by ask. */
+  readonly files?: readonly {
+    readonly ask: string;
+    readonly name: string;
+    readonly bytes: Uint8Array;
+  }[];
 }
 
 /** What the page's own form sent; null for anything else. */
@@ -88,14 +121,35 @@ export function readStepSubmission(
   const named = (prefix: string) =>
     Object.fromEntries(
       Object.entries(submission).flatMap(([name, value]) =>
-        name.startsWith(prefix) ? [[name.slice(prefix.length), value]] : [],
+        name.startsWith(prefix) && !name.includes(TICKED)
+          ? [[name.slice(prefix.length), value]]
+          : [],
       ),
     );
+  // Each tick is a box of its own; the answer is what was ticked.
+  const ticked: Record<string, string> = {};
+  for (const [name, value] of Object.entries(submission)) {
+    const [id, one] = name.startsWith(ANSWER)
+      ? name.slice(ANSWER.length).split(TICKED)
+      : [];
+    const added = one === WRITTEN ? value.trim() : one;
+    if (id && added && value)
+      ticked[id] = ticked[id] ? `${ticked[id]}, ${added}` : added;
+  }
+  const past = gonePastOf(submission);
+  const files = Object.entries(named(STEP_FILE)).map(([ask, base64]) => ({
+    ask,
+    name: submission[`fileName:${ask}`] ?? '',
+    bytes: Buffer.from(base64, 'base64'),
+  }));
   return {
     actionId,
     rowId: stepRow || null,
     step,
-    answers: named(ANSWER),
+    past,
+    asked: Object.keys(submission).some(isReadyField),
+    answers: { ...named(ANSWER), ...ticked },
+    ...(files.length && { files }),
     search: named(SEARCH),
     linked: named(LINKED),
     yes: {
@@ -103,6 +157,7 @@ export function readStepSubmission(
       proof: stepProof || null,
       requestKey: stepKey,
       carry: stepCarry || null,
+      ...(past.length && { past }),
     },
   };
 }
@@ -189,12 +244,107 @@ const widthOf = ({ type, maximumLength }: StepAskShown): AskWidth => {
     case 'choice':
     case 'company':
     case 'record':
+    case 'file':
+    case 'secret':
       return 'middle';
+    case 'several':
+      return 'wide';
   }
 };
+/** The one choice there is stands there already: nothing goes by another. */
+const onlyOne = ({ choices, many }: StepAskShown): boolean =>
+  many === undefined && choices?.length === 1;
 /** A longer text is written on several lines. */
 const ONE_LINE = 240;
 const domId = (askId: string) => `step-ask-${askId}`;
+const optionsOf =
+  (value: string) =>
+  (choices: readonly { id: string; label: string; detail?: string }[]) =>
+    choices
+      .map(
+        (one) =>
+          `<option value="${h(one.id)}"${one.id === value ? ' selected' : ''}>${h(pickWords(one))}</option>`,
+      )
+      .join('');
+/**
+ * BOOKS-EASE-1: one of a list. A short one is a menu; in a long one a person
+ * types a few letters of what it is called and the browser shows what has them:
+ * by mouse, by keys and read aloud, without a script. The box sends the words,
+ * and the server finds the one they mean; where they mean several, those come
+ * back as a menu beside the box.
+ */
+function picked(
+  ask: StepAskShown,
+  search: string,
+  name: string,
+  aria: string,
+  lists: Set<string>,
+): string {
+  const choices = ask.choices ?? [];
+  const menu = `<select ${name}><option value="">Choose</option>${optionsOf(ask.value)(choices)}</select>`;
+  if (!ask.letters && !ask.many && !ask.open && choices.length <= MENU_MOST)
+    return menu;
+  const now = choices.find(({ id }) => id === ask.value);
+  const list = `offers-${ask.list ?? ask.id}`;
+  const few =
+    !ask.many && ask.letters !== undefined && choices.length <= MENU_MOST;
+  const listId = ask.letters === undefined ? list : `offers-${ask.id}`;
+  const offers = () => {
+    if (ask.many || lists.has(listId)) return '';
+    lists.add(listId);
+    return `<datalist id="${h(listId)}">${choices.map((one) => `<option value="${h(boxWords(one, choices))}">${h(pickWords(one))}</option>`).join('')}</datalist>`;
+  };
+  const box = (attributes: string) =>
+    `<input ${attributes}${ask.many ? '' : ` list="${h(listId)}"`} autocomplete="off" placeholder="Letters of its number or name" value="${h(ask.letters ?? (now ? boxWords(now, choices) : (ask.open && ask.value) || search))}">${offers()}`;
+  // Several lines of one group pick from one list, which stands there once; one
+  // that letters made shorter is its own.
+  const find = `name="${h(SEARCH + ask.id)}"`;
+  // The words are a way to the menu below; the menu is what is sent.
+  return few
+    ? `${box(`${find} aria-label="${h(`Letters of ${aria || ask.label}`)}"`)}${menu.replace(' required', '')}`
+    : box(name.replace(/^name="[^"]*"/u, find));
+}
+/** BOOKS-EASE-1: rows that are ticked, with how many and what they come to. The
+ * server adds up; the review says it again before the yes. */
+function tickedRows(
+  ask: StepAskShown,
+  under: { readonly describedBy: string },
+): string {
+  const choices = ask.choices ?? [];
+  const now = tickedIn(ask.value);
+  const known = new Set(choices.map(({ id }) => id));
+  const more = !ask.open
+    ? ''
+    : `<p class="ask-written"><label>${h(choices.length ? 'Another one, by its number' : 'By its number')} <input name="${h(`${ANSWER}${ask.id}${TICKED}${WRITTEN}`)}" autocomplete="off" value="${h(now.filter((one) => !known.has(one)).join(', '))}"></label></p>${ask.many ? `<p class="form-field__hint">The first ${String(choices.length)} of ${String(ask.many)} stand here.</p>` : ''}`;
+  if (!choices.length)
+    return `${hidden(ANSWER + ask.id, '')}<p data-step-none>There is nothing to tick here now.</p>${more}`;
+  const heads = [
+    ...new Map(
+      choices.flatMap(({ cells = [] }) =>
+        cells.map((one) => [one.label, one] as const),
+      ),
+    ).values(),
+  ];
+  const box = (id: string, label: string) =>
+    `<input type="checkbox" name="${h(`${ANSWER}${ask.id}${TICKED}${id}`)}" id="${h(`${domId(ask.id)}-${id}`)}" value="yes"${now.includes(id) ? ' checked' : ''} aria-label="${h(label)}"${under.describedBy ? ` aria-describedby="${h(under.describedBy)}"` : ''}>`;
+  const rows = choices.map((one) => {
+    const words = pickWords(one);
+    const cells = one.cells ?? [{ label: '', value: words }];
+    const target = h(`${domId(ask.id)}-${one.id}`);
+    return `<tr><td>${box(one.id, words)}</td>${
+      heads.length
+        ? heads
+            .map(({ label, figures }) => {
+              const cell = cells.find((each) => each.label === label);
+              return `<td data-column-label="${h(label)}"${figures ? ' class="numeric"' : ''}><label for="${target}">${h(cell?.value ?? '')}</label></td>`;
+            })
+            .join('')
+        : `<td><label for="${target}">${h(words)}</label></td>`
+    }</tr>`;
+  });
+  // The box itself says nothing where none is ticked: this says it was asked.
+  return `${hidden(ANSWER + ask.id, '')}<div class="data-table-wrap"><table data-step-ticks><thead><tr><th scope="col"><span class="sr-only">Tick</span></th>${heads.length ? heads.map(({ label, figures }) => `<th scope="col"${figures ? ' class="numeric"' : ''}>${h(label)}</th>`).join('') : `<th scope="col">${h(ask.label)}</th>`}</tr></thead><tbody>${rows.join('')}</tbody></table></div><p class="ask-ticked"><output data-step-ticked>${h(tickedWords(choices, now))}</output> <button class="secondary-action" name="stepStage" value="edit" formnovalidate>Add up</button></p>${more}`;
+}
 function control(
   ask: StepAskShown,
   search: string,
@@ -204,18 +354,13 @@ function control(
     describedBy: '',
     wrong: false,
   },
+  /** The lists that stand on the page already. */
+  lists: Set<string> = new Set(),
 ): string {
   const aria = called || (ask.type === 'record' ? ask.label : '');
-  const name = `name="${h(ANSWER + ask.id)}" id="${h(domId(ask.id))}"${aria ? ` aria-label="${h(aria)}"` : ''}${ask.required && !ask.id.includes('.') && ask.type !== 'record' ? ' required' : ''}${under.wrong ? ' aria-invalid="true"' : ''}${under.describedBy ? ` aria-describedby="${h(under.describedBy)}"` : ''}`;
-  const options = (
-    choices: readonly { id: string; label: string; detail?: string }[],
-  ) =>
-    choices
-      .map(
-        (one) =>
-          `<option value="${h(one.id)}"${one.id === ask.value ? ' selected' : ''}>${h(one.detail ? `${one.label} · ${one.detail}` : one.label)}</option>`,
-      )
-      .join('');
+  const described = `${under.wrong ? ' aria-invalid="true"' : ''}${under.describedBy ? ` aria-describedby="${h(under.describedBy)}"` : ''}`;
+  const name = `name="${h(ANSWER + ask.id)}" id="${h(domId(ask.id))}"${aria ? ` aria-label="${h(aria)}"` : ''}${ask.required && !ask.id.includes('.') && ask.type !== 'record' ? ' required' : ''}${described}`;
+  const options = optionsOf(ask.value);
   const plain = (type: string, more = '') =>
     `<input ${type ? `type="${type}" ` : ''}${more}${name} value="${h(ask.value)}">`;
   switch (ask.type) {
@@ -223,7 +368,14 @@ function control(
       return `<span class="ask-search"><input type="search" name="${h(SEARCH + ask.id)}" value="${h(search)}" aria-label="${h(`Search ${called || ask.label}`)}"><button class="secondary-action" name="stepStage" value="edit" formnovalidate>Search</button></span><select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;
     case 'choice':
     case 'company':
-      return `<select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;
+      return picked(ask, search, name, aria, lists);
+    case 'several':
+      return tickedRows(ask, under);
+    case 'file': {
+      // The name alone is shown: where its rows are held is nobody's concern.
+      const held = ask.value.slice(37);
+      return `${held ? `${hidden(ANSWER + ask.id, ask.value)}<span data-step-file>${h(held)}</span> ` : ''}<input type="file" name="${h(STEP_FILE + ask.id)}" id="${h(domId(ask.id))}" aria-label="${h(held ? `Another file for ${ask.label}` : ask.label)}"${ask.required && !held ? ' required' : ''}${described}>`;
+    }
     case 'yesNo':
       return `<select ${name}><option value="">Choose</option>${options([
         { id: 'yes', label: 'Yes' },
@@ -236,13 +388,17 @@ function control(
     case 'quantity':
     case 'amount':
       return plain('', 'inputmode="decimal" ');
+    case 'secret':
+      // Never with what was typed.
+      return `<input type="password" autocomplete="new-password" ${ask.maximumLength ? `maxlength="${String(ask.maximumLength)}" ` : ''}${name}>`;
     case 'text': {
       if ((ask.maximumLength ?? 0) > ONE_LINE)
         return `<textarea ${name} rows="8" maxlength="${String(ask.maximumLength)}">\n${h(ask.value)}</textarea>`;
-      return plain(
+      const list = `offers-${ask.id}`;
+      return `${plain(
         '',
-        `${ask.maximumLength ? `maxlength="${String(ask.maximumLength)}" ` : ''}${ask.takes ? 'data-scan-input autocomplete="off" ' : ''}`,
-      );
+        `${ask.choices?.length ? `list="${h(list)}" ` : ''}${ask.maximumLength ? `maxlength="${String(ask.maximumLength)}" ` : ''}${ask.takes ? 'data-scan-input autocomplete="off" ' : ''}`,
+      )}${ask.choices?.length ? `<datalist id="${h(list)}">${options(ask.choices)}</datalist>` : ''}`;
     }
   }
 }
@@ -254,8 +410,10 @@ const acts = ({ label, does, effects, fixed }: StepActShown): string =>
 
 export function stepPage(
   answer: StepAnswer,
+  /** What was answered and is not drawn goes along: an ask whose turn is over. */
   from: Pick<StepSubmission, 'rowId' | 'answers' | 'search'> & {
     readonly yes?: StepConfirm;
+    readonly asked?: boolean;
     readonly linked?: StepSubmission['linked'];
   },
   page: {
@@ -278,6 +436,11 @@ export function stepPage(
      * of that record's own page. */
     readonly changes: ChangesInWords;
     readonly beside?: BesideAsked;
+    /** CLOSE-LIST-1: the address of a list a press waits for. */
+    readonly readyList?: (
+      operationId: string,
+      company: string,
+    ) => (surfaceId: string, viewId: string | undefined) => string;
     /** The sign-in's own address; null where this app has none. */
     readonly signIn?: string | null;
   },
@@ -299,20 +462,31 @@ export function stepPage(
   };
   /** The stage stands before the rest: a button of the form that names another
    * one is sent after it, and the last one counts. */
-  const form = (stage: string, inner: string, mark = '') =>
-    `<form method="post"${mark} action="${h(page.url)}">${hidden('stepButton', button.actionId)}${from.rowId ? hidden('stepRow', from.rowId) : ''}${stage ? hidden('stepStage', stage) : ''}${page.turn ? hidden(OPENED_BY, page.turn.sent) : ''}${inner}</form>`;
+  const form = (stage: string, inner: string, mark = '', sends = '') =>
+    `<form method="post"${mark}${sends} action="${h(page.url)}">${hidden('stepButton', button.actionId)}${from.rowId ? hidden('stepRow', from.rowId) : ''}${stage ? hidden('stepStage', stage) : ''}${page.turn ? hidden(OPENED_BY, page.turn.sent) : ''}${inner}</form>`;
   const marks = (linked: Readonly<Record<string, string>> = {}) =>
     Object.entries(linked)
       .map(([id, value]) => hidden(LINKED + id, value))
       .join('');
-  const typed = `${Object.entries(from.answers)
+  // What was found by its letters goes on by its ID.
+  const typed = `${Object.entries(
+    answer.kind === 'review' || answer.kind === 'waits'
+      ? answer.answers
+      : from.answers,
+  )
     .map(([id, value]) => hidden(ANSWER + id, value))
-    .join('')}${marks(from.linked)}`;
+    .join('')}${
+    answer.kind === 'review' || answer.kind === 'waits'
+      ? ''
+      : Object.entries(from.search)
+          .map(([id, value]) => hidden(SEARCH + id, value))
+          .join('')
+  }${marks(from.linked)}`;
   const file = page.fileFormat ? hidden('fileFormat', page.fileFormat) : '';
   const key = hidden('stepKey', page.requestKey);
   /** A yes as it was given: sent again it is the same one. */
   const given = (yes: StepConfirm) =>
-    `${hidden('stepDigest', yes.digest)}${yes.proof ? hidden('stepProof', yes.proof) : ''}${hidden('stepKey', yes.requestKey)}${yes.carry ? hidden('stepCarry', yes.carry) : ''}`;
+    `${hidden('stepDigest', yes.digest)}${yes.proof ? hidden('stepProof', yes.proof) : ''}${hidden('stepKey', yes.requestKey)}${yes.carry ? hidden('stepCarry', yes.carry) : ''}${gonePastFields(yes.past ?? [])}`;
   const paragraphs = (sentences: readonly string[], mark: string) =>
     sentences.map((one) => `<p ${mark}>${h(one)}</p>`).join('');
   const parts = (all: readonly StepPart[]) =>
@@ -325,7 +499,7 @@ export function stepPage(
   switch (answer.kind) {
     case 'refused':
       return whole(
-        `${paragraphs(answer.before ?? [], 'role="status" data-step-done')}<p role="alert" data-step-refused="${h(answer.reason)}">${h(answer.sentence)}${answer.wayOut ? ` ${said(answer.wayOut)}` : ''}</p>${parts(answer.parts ?? [])}${
+        `${paragraphs(answer.before ?? [], 'role="status" data-step-done')}<p role="alert" data-step-refused="${h(answer.reason)}">${h((answer.named && refusalSentence(new Error(answer.named))) || answer.sentence)}${answer.wayOut ? ` ${said(answer.wayOut)}` : ''}</p>${parts(answer.parts ?? [])}${
           answer.reason === 'notAllowed' || answer.reason === 'notFound'
             ? ''
             : form(
@@ -394,31 +568,46 @@ export function stepPage(
         : from.linked;
       /** One ask: its box, and under it what explains it, what is wrong with
        * it, and that a link filled it in. */
+      const lists = new Set<string>();
       const field = (ask: StepAskShown, called?: string) => {
         const id = domId(ask.id);
         const says = hintsAt(ask.id);
         const wrong = beside === true && problemAt === ask.id;
         const filled = stillLinked(ask.value, linked?.[ask.id]);
         return {
-          box: control(ask, from.search[ask.id] ?? '', called, {
-            describedBy: [
-              ...(says.length ? [`${id}-hint`] : []),
-              ...(wrong ? [`${id}-error`] : []),
-              ...(filled ? [`${id}-link`] : []),
-            ].join(' '),
-            wrong,
-          }),
-          under: `${ask.of ? besideButton(page.beside?.(ask.of.entityId, ask.of.linkId) ?? null, ANSWER + ask.id, { chosen: { [ANSWER + ask.id]: BESIDE_CHOSEN, stepStage: 'edit' }, cancelled: { stepStage: 'edit' }, search: SEARCH + ask.id, quiet: ask.private === true, leaves }) : ''}${says.length ? askHint(says.join(' '), `${id}-hint`) : ''}${filled ? fromLinkMark(`${id}-link`) : ''}${wrong ? askError(problem!, `${id}-error`) : ''}`,
+          box: control(
+            ask,
+            from.search[ask.id] ?? '',
+            called,
+            {
+              describedBy: [
+                ...(says.length ? [`${id}-hint`] : []),
+                ...(wrong ? [`${id}-error`] : []),
+                ...(filled ? [`${id}-link`] : []),
+              ].join(' '),
+              wrong,
+            },
+            lists,
+          ),
+          under: `${ask.of ? besideButton(page.beside?.(ask.of.entityId, ask.of.linkId) ?? null, ANSWER + ask.id, { chosen: { [ANSWER + ask.id]: BESIDE_CHOSEN, stepStage: 'edit' }, cancelled: { stepStage: 'edit' }, search: SEARCH + ask.id, quiet: ask.private === true, leaves }) : ''}${ask.leads && (ask.choices?.length ?? 0) > 1 ? '<button class="secondary-action ask-leads" name="stepStage" value="edit" formnovalidate>Show what goes with it</button>' : ''}${says.length ? askHint(says.join(' '), `${id}-hint`) : ''}${filled ? fromLinkMark(`${id}-link`) : ''}${wrong ? askError(problem!, `${id}-error`) : ''}`,
         };
       };
-      const drawnAsk = (ask: StepAskShown) =>
-        askField({
+      const drawnAsk = (ask: StepAskShown) => {
+        const { box, under } = field(ask);
+        // Many boxes to tick are one ask: its name stands over all of them.
+        if (ask.type === 'several')
+          return `<fieldset class="form-field" data-step-several id="${h(domId(ask.id))}"><legend>${h(ask.label)}</legend>${box}${under}</fieldset>`;
+        return askField({
           id: domId(ask.id),
           label: ask.label,
           required: ask.required,
           width: widthOf(ask),
-          ...field(ask),
+          box,
+          // AI-BASE-1: what others offer goes by this answer. BOOKS-EASE-1 says
+          // it in other words while they offer nothing yet.
+          under: `${under}${ask.decides && !ask.leads && !onlyOne(ask) ? '<button class="secondary-action" name="stepStage" value="edit" formnovalidate data-step-offers>Update the choices below</button>' : ''}`,
         });
+      };
       const drawnLines = (
         ask: Extract<(typeof answer.asks)[number], { type: 'lines' }>,
       ) => {
@@ -453,9 +642,25 @@ export function stepPage(
           )}</tbody></table>${beside && problemAt === ask.id ? askError(problem, `${domId(ask.id)}-error`) : ''}<button class="secondary-action" name="stepStage" value="edit" formnovalidate>More lines</button>${askHint([`${String(ask.most)} lines at most.`, ...hintsAt(ask.id)].join(' '))}</fieldset>`;
       };
       return whole(
-        `${problem ? `<div class="error-summary" role="alert" data-step-problem><p>${beside ? `<a href="#${h(encodeURIComponent(domId(problemAt)))}">${h(problem)}</a>` : h(problem)}</p></div>` : ''}${link ? fromLinkSaid(link) : ''}${parts(answer.parts)}${answer.closed?.length ? `<dl class="record-fields" data-step-closed>${answer.closed.map((one) => `<div><dt>${h(one.label)}</dt><dd>${h(one.says)}</dd></div>`).join('')}</dl>` : ''}${form(
+        `${problem ? `<div class="error-summary" role="alert" data-step-problem><p>${beside ? `<a href="#${h(encodeURIComponent(domId(problemAt)))}">${h(problem)}</a>` : h(problem)}</p></div>` : ''}${link ? fromLinkSaid(link) : ''}${parts(answer.parts)}${
+          answer.closed?.some(({ says }) => says)
+            ? `<dl class="record-fields" data-step-closed>${answer.closed
+                .filter(({ says }) => says)
+                .map(
+                  (one) =>
+                    `<div><dt>${h(one.label)}</dt><dd>${h(one.says)}</dd></div>`,
+                )
+                .join('')}</dl>`
+            : ''
+        }${form(
           '',
-          `${askFields(
+          `${
+            // Enter in a box goes on, and does not only add up.
+            answer.asks.some(({ type }) => type === 'several') &&
+            !answer.asks.some(({ type }) => type === 'record')
+              ? '<button class="sr-only" tabindex="-1" aria-hidden="true" name="stepStage" value="review"></button>'
+              : ''
+          }${askFields(
             answer.asks
               .map((ask) =>
                 ask.type === 'lines' ? drawnLines(ask) : drawnAsk(ask),
@@ -474,6 +679,9 @@ export function stepPage(
               '',
             )}${marks(linked)}${key}<p class="ask-actions"><button class="primary-action" name="stepStage" value="review">Review</button></p>`,
           ' data-step-ask',
+          answer.asks.some(({ type }) => type === 'file')
+            ? ' enctype="multipart/form-data"'
+            : '',
         )}${
           answer.instead
             ? `<form method="post" data-step-instead action="${h(page.url)}">${hidden('stepButton', answer.instead.button.actionId)}${hidden('stepStage', 'edit')}${Object.entries(
@@ -487,13 +695,21 @@ export function stepPage(
         }`,
       );
     }
+    case 'waits':
+      return whole(
+        `${form(
+          'review',
+          `${from.asked ? `<p role="alert" data-ready-before-refused>Something is still open. ${answer.mayGoOn ? 'Say why you go past it, or finish it first.' : 'It has to be empty first.'}</p>` : ''}<p>Nothing has been done yet.</p>${typed}${key}${readyBeforeHtml(answer.ready, answer.past, page.readyList?.(answer.operationId, answer.company) ?? (() => page.url))}${answer.mayGoOn ? '<button class="primary-action">Go on with the reason</button>' : '<button class="secondary-action">Look again</button>'}`,
+          ' data-step-waits',
+        )}${form('edit', `${typed}${key}<button class="secondary-action">Edit</button>`)}`,
+      );
     case 'review':
       return whole(
         `${parts(answer.parts)}${acts(answer.act)}${form(
           'confirm',
-          `${typed}${hidden('stepDigest', answer.digest)}${answer.proof ? hidden('stepProof', answer.proof) : ''}${key}<button class="primary-action">${h(button.yes)}</button>${answer.givesFile ? `<button class="secondary-action" name="fileFormat" value="xlsx">${h(button.yes)} as Excel</button>` : ''}`,
+          `${typed}${pastToldHtml(answer.past ?? [])}${hidden('stepDigest', answer.digest)}${answer.proof ? hidden('stepProof', answer.proof) : ''}${key}<button class="primary-action">${h(button.yes)}</button>${answer.givesFile ? `<button class="secondary-action" name="fileFormat" value="xlsx">${h(button.yes)} as Excel</button>` : ''}`,
           ' data-step-review',
-        )}${Object.keys(from.answers).length ? form('edit', `${typed}${key}<button class="secondary-action">Edit</button>`) : ''}`,
+        )}${Object.keys(answer.answers).length || Object.keys(from.answers).length ? form('edit', `${typed}${key}<button class="secondary-action">Edit</button>`) : ''}`,
       );
     case 'done':
       return whole(

@@ -836,6 +836,8 @@ test('ledger intercompany', { timeout: 600_000 }, async (t) => {
                 'platform.ledger_apply_intercompany_post(uuid,uuid,bigint,text,uuid,text,text,jsonb)',
                 'platform.ledger_apply_intercompany_reverse(uuid,uuid,bigint,text,uuid,text,text,jsonb)',
                 'platform.ledger_intercompany_review(uuid,bigint,text,uuid,jsonb)',
+                // BOOKS-EASE-1: a read; it asks for the right in both companies.
+                'platform.ledger_intercompany_steps(uuid,uuid,bigint)',
                 'platform.ledger_read_consolidated_trial_balance(uuid[],text,date,uuid,bigint,text)',
               ],
             );

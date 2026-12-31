@@ -18,6 +18,8 @@ import {
   WORKFLOW_PROPOSES_SURFACE_READER,
 } from './workflows.js';
 import type { ClockViewTarget } from './clock-start.js';
+import { BANK_MATCHED_FACT } from './bank-matched.js';
+import { BANK_MATCHED_OPERATION_READER } from './move-condition.js';
 import { TIME_CLOCK_STATE_FACT } from './time-clock.js';
 import type { WorkflowScheduleFieldTarget } from './workflow-schedule.js';
 import type { WorkflowConditionFieldTarget } from './workflow-condition.js';
@@ -131,7 +133,10 @@ export function workflowTriggerReaderFloor(
           : trigger.kind === 'engineFactChanged' &&
               trigger.factId === TIME_CLOCK_STATE_FACT
             ? ENGINE_HAPPENED_TRIGGER_READER
-            : WORKFLOW_TRIGGER_READER[trigger.kind],
+            : trigger.kind === 'engineFactChanged' &&
+                trigger.factId === BANK_MATCHED_FACT
+              ? BANK_MATCHED_OPERATION_READER
+              : WORKFLOW_TRIGGER_READER[trigger.kind],
     ),
   );
 }

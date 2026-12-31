@@ -322,6 +322,42 @@ const INSTEAD = `${CHOSEN}, not `;
 /** A person took the link away: it stays empty until they choose one. */
 export const LEFT_EMPTY = 'Left empty by a person';
 
+/**
+ * CHOICE-MEMORY-1: three things that look alike and are not.
+ *
+ * - Chosen: a person gave another value than the program would have, or it had
+ *   none (`CHOSEN`). It counts, and can be the newest.
+ * - Checked: a person saved what the program would have filled in. It counts in
+ *   "how often" and is never the newest, or somebody who sees only their own
+ *   records would undo a correction they could not see.
+ * - Filled in: nobody said yes to it yet. It does not count.
+ *
+ * The words are the same whether the value came from earlier records or not:
+ * they stay on the record, and whoever reads it may not know the others. How
+ * often, when and by whom is worked out for the person who asks. Who wrote it
+ * (a person, the assistant, a timed step) is told by the change, not by them.
+ */
+export const FILLED_UNCHECKED = 'Filled in by the program, not checked yet';
+export const CHECKED = 'Checked by a person';
+/** Nothing was found, or it is not shown to them: the same words. */
+export const NOT_FILLED = 'Not filled in';
+/** How the words are read by the statement that counts (`choice-memory.ts`). */
+export const CHOSEN_WORDS = {
+  begins: [CHOSEN, TYPED_ONLY],
+  checked: CHECKED,
+} as const;
+/** What is told to the one who asks, of records they may open. */
+export interface ChosenTold {
+  readonly times: number;
+  /** There are more than were counted. */
+  readonly more?: true;
+  /** The day by the company's calendar, `YYYY-MM-DD`; null: not known. */
+  readonly last: string | null;
+  readonly by: string | null;
+}
+export const chosenWords = ({ times, more, last, by }: ChosenTold): string =>
+  `chosen ${more ? 'at least ' : ''}${times === 1 ? 'once' : `${String(times)} times`} before${last === null ? '' : `, last on ${last}`}${by === null ? '' : ` by ${by}`}`;
+
 /** Why a place that holds something gives nothing. */
 export type PlaceRefusal = 'unseen' | 'archived' | 'company' | 'long';
 /** What one place gave; a null value without a reason: nothing is there. */
@@ -376,6 +412,7 @@ export const saysChosen = (basis: unknown): boolean =>
   typeof basis === 'string' &&
   (basis === LEFT_EMPTY ||
     basis.startsWith(CHOSEN) ||
+    basis === CHECKED ||
     basis === TYPED_ONLY ||
     basis.startsWith(`${TYPED_OVER}: `));
 

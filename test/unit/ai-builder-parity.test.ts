@@ -1689,6 +1689,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // INTERCO-BILL-1: the same form; parity is asserted in
   // declare-own-company-bills-customize.test.ts.
   'declareOwnCompanyBills',
+  // BOOKS-PARTS-1: the same form; parity is asserted in
+  // declare-engine-part-customize.test.ts.
+  'declareEnginePart',
   // SMALL-GAPS-271: the same form; parity is asserted in
   // declare-ordered-cost-customize.test.ts and case OC01.
   'declareOrderedCost',
@@ -1729,6 +1732,7 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // TOTALS-RULE-1: the same; parity is asserted in
   // declare-taken-limit-customize.test.ts.
   'declareTakenLimit',
+  'declareMatching',
   // IMPORT-FILE-1: the same form, linked from the Customize page; parity is
   // asserted in declare-file-import-customize.test.ts.
   'declareFileImport',
@@ -1744,6 +1748,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // NEW-BESIDE-1: the same form; parity is asserted in
   // declare-new-beside-customize.test.ts.
   'declareNewBeside',
+  // CLOSE-LIST-1: the same form; parity is asserted in
+  // declare-ready-before-customize.test.ts.
+  'declareReadyBefore',
   // BUDGET-CHARTS-1: the same form, linked from the Customize page; parity is
   // asserted in declare-budget-customize.test.ts.
   'declareBudget',

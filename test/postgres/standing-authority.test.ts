@@ -1142,6 +1142,23 @@ test('every place that asks whether somebody is a person answers no for a robot'
         'nullif(EXISTS (SELECT FROM platform.workflow_run_rows(NULL,NULL,NULL,10,false)),false)',
         [],
       ],
+      // BANK-LINK-1: who makes, ends or reads a connection that brings rows.
+      'north_star_internal.outside_person': [
+        "north_star_internal.outside_person($1,'northstar.outside:source.rows',north_star_internal.connection_principal())",
+        [some],
+      ],
+      'north_star_internal.outside_mine': [
+        '(north_star_internal.outside_mine($1,$1)).connection_id',
+        [some],
+      ],
+      'platform.outside_review': [
+        'platform.outside_review($1,NULL) IS NOT NULL',
+        [some],
+      ],
+      'north_star_internal.connection_staff_authority': [
+        "north_star_internal.connection_staff_authority($1,$2,north_star_internal.connection_principal(),$3,'connectionActivate','activate',ARRAY[$3]::uuid[])",
+        [tenantId, environmentId, some],
+      ],
       'platform.workflow_may_stop': ['platform.workflow_may_stop()', []],
       'platform.workflow_stop_run': ['platform.workflow_stop_run($1)', [some]],
       // START-1: who has a clock that starts a workflow, looks after one, or
@@ -1161,6 +1178,11 @@ test('every place that asks whether somebody is a person answers no for a robot'
       'north_star_internal.workflow_somebody_may': [
         "north_star_internal.workflow_somebody_may($1,$2,'northstar.app:permission.only_a_robot',NULL)",
         [tenantId, environmentId],
+      ],
+      // ASK-PERSON-1 (batch 293): who may be asked a question by an AI.
+      'north_star_internal.person_works_in': [
+        'north_star_internal.person_works_in($1,$2,$3,$4)',
+        [tenantId, environmentId, w.west, p],
       ],
       // OUTSIDE-1: who writes down, signs, holds open, closes or reads of a door.
       'north_star_internal.outside_decision_authority': [
@@ -1198,7 +1220,7 @@ test('every place that asks whether somebody is a person answers no for a robot'
       assert.ok(
         answer === false ||
           (typeof answer === 'string' &&
-            /refused|ownerOnly|issuanceRefused|unavailable|repeatRunPerson/u.test(
+            /refused|ownerOnly|issuanceRefused|unavailable|repeatRunPerson|denied/u.test(
               answer,
             )),
         `${name} took a robot for a person: ${String(answer)}`,
@@ -1209,6 +1231,7 @@ test('every place that asks whether somebody is a person answers no for a robot'
     const others = new Set([
       // Guards on rows, tested by the rows they refuse.
       'north_star_internal.ai_accounts_disjoint',
+      'north_star_internal.connection_kind_guard',
       'north_star_internal.ai_attribution_guard',
       'north_star_internal.ai_change_attribution_guard',
       'north_star_internal.ai_refuse_ai_decider',
@@ -1217,6 +1240,8 @@ test('every place that asks whether somebody is a person answers no for a robot'
       'north_star_internal.ledger_grant_immutable',
       // Behind a person's one-time grant, which no robot can be given (below).
       'platform.ledger_apply_stock_setup',
+      // BANK-MATCH-1: the same; behind it a robot is refused, in bank-match.test.ts.
+      'north_star_internal.bank_match_parts',
       // Rights reads: they need the caller's own role, which no robot has.
       'platform.ledger_stock_setup_read',
       'platform.open_item_receipt_cost',
@@ -1268,6 +1293,15 @@ const NOT_A_PERSONS_YES: ReadonlySet<string> = new Set([
   'assistant_spending_calls.principal_id',
   'bank_deposits.principal_id',
   'bank_deposits.void_principal_id',
+  // BANK-LINES-1 and BANK-MATCH-1: who brought lines in or took them back, who named
+  // the account's statements, who matched and who undid it. The yes stands in the
+  // one-time grant of the press; by itself a match is made in a run of the AI.
+  'bank_imports.back_principal_id',
+  'bank_imports.principal_id',
+  'bank_lines.gone_principal_id',
+  'bank_match_sets.principal_id',
+  'bank_match_sets.undone_principal_id',
+  'bank_statement_accounts.principal_id',
   'bank_reconciliation_events.principal_id',
   'boundary_lock_events.principal_id',
   'connections_history.principal_id',
@@ -1289,6 +1323,10 @@ const NOT_A_PERSONS_YES: ReadonlySet<string> = new Set([
   // Who wrote the line that names what its parts are for, a run too: the yes
   // to a move stands in the page's own confirmation.
   'line_cost_places.principal_id',
+  // READY-BEFORE-1: who pressed what a list was asked for, a run too when the list
+  // is empty. Going past an open one is a person's press on a page and nobody
+  // else's: `ready_before_keep` refuses it, and `ready-before.test.ts` tries it.
+  'ready_before_answers.principal_id',
   'record_import_artifacts.principal_id',
   'record_import_attempts.principal_id',
   'record_import_jobs.principal_id',

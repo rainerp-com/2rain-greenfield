@@ -3,7 +3,7 @@
 Status: BUILT
 CI tier: pull request
 
-Branch from `main` f8fca1f721. Tests and evidence only, no program file changed. RULE ZERO: no screen, nothing to ask. The program was right in every case.
+Branch from `main` f8fca1f721. Tests and evidence only, but for one line of `workflow-gateway.ts` that decided nothing (NIGHT-CONTROLS-4 below). RULE ZERO: no screen, nothing to ask. The program was right in every case.
 
 - **1 `b290-busy-is-no-refusal`: the test could not see it, whatever the clock.** With the mutation the press answered after 4.17 s "Somebody else is changing the same record", and the lock was let go after 6.17 s. A pull sets its frame itself, so the frame is held before anything is filled in; a busy record is then handed on without the changed line being asked (`fill.made` is false). The line decides only when one value was filled in and the next one meets the busy record. Now the test has that case: a site set later fills in the crew of a draw, then its frame, which somebody else has. With the mutation the press says "changed" and the draw is saved without its frame. The other person keeps the lock until both presses have answered, so no clock decides. The old case (the pull) stays. The control now declares that answer; red and restored ten times out of ten.
 - **2 `old-formula-keeps-its-value`:** declared is now a figure where "absent" stood, in both shapes in which Node writes a difference (one line for short values, `+` and `-` for longer ones). An error, or "absent" for a figure, does not fit it. It differs from commit to commit rather than by machine: the test deals its numbers out in turn over every formula found in the repository, so a formula written anywhere changes what the first difference is. Here it said the same as on GitHub, `'0 0' !== 'absent'`.
@@ -17,3 +17,21 @@ Branch from `main` f8fca1f721. Tests and evidence only, no program file changed.
 **Not run:** the whole suite.
 
 **For the orchestrator:** 31 controls of the run on f8fca1f72 were still waiting at the last note.
+
+## NIGHT-CONTROLS-3: the four of START-1 (tests only, no program file changed)
+
+- **1 `start1-another-role-is-no-lost-right`: STOP. Its line decides nothing, so no test can see it.** First, the test never met its moment: the pass it watched made no write, it looked 200 times for a lock and went on. Now it goes past the reading, waits until the write stands before the held rights, and only then takes the role away.
+- **Seen in that moment:** `WORKFLOW_POLICY_CHANGED` is raised. With the line it is asked again. Without it the error becomes `current-policy-refused`; `#asked` loads the rights anew, finds version 1226 where it began with 1225, and asks again all the same. With the line AND that comparison (`now.entryPolicyVersion !== loaded.version`) out, the test goes red.
+- **Why always:** the error is raised in one place, when the version under the lock (K) is not the one the write was decided with (D). The rights were loaded before that (L), the reload comes after (N). A version only ever goes up by one (`bump_current_policy_epoch`), so L <= D < K <= N, and N is never L. If the reload itself fails (a lost connection), that error is told instead; the next pass asks anew.
+- **Decided since: way (a), see NIGHT-CONTROLS-4.** What was asked: (a) the line and its control go, and `start1-moved-while-it-looked` declares this test too; or (b) the line stays as a second guard and the control breaks both. Until then this control stays a SURVIVOR and the nightly run stays red with it. Nothing of it was changed.
+- **2 `start1-kept-from-the-approver`, 3 `start1-asked-again-at-each-start`: not by the claim, so not declared.** The failing test left a role taken away (2) or an account closed (3); the next clock could not be set and all later tests fell out. Both now give it back also when they fail. In 3 the declared word fitted no more: the day of somebody who left is now compared whole, and declared is what it became, `done` for `withheld`.
+- **4 `start1-put-away-by-whom`:** the second test goes red by the claim (somebody else puts the run away). It now says which act it was, and is declared with it.
+- **Every control of the manifest was run once:** 14 of 15 red and restored by the runner, the survivor is number 1. The mended test files were green in every restored run. Types, eslint, prettier and `check-expected-red.sh`: green. **Not run:** the whole suite; `check-records.sh` (this clone lacks the old history); the ten runs of number 1, as it cannot go red.
+
+## NIGHT-CONTROLS-4: ruling (a) of the orchestrator on number 1 (one program file, `workflow-gateway.ts`)
+
+- **What went:** in the catch of `#ask` the part that asked a run by the clock again on `WORKFLOW_POLICY_CHANGED`, and its control `start1-another-role-is-no-lost-right`; `WORKFLOW_PERSON_BUSY` stays.
+- **Why:** it decided nothing. `#asked` compares the versions of the rights and asks again by itself; the sentence stands there now, and `start1-moved-while-it-looked`, which takes that comparison away, declares both tests.
+- **Red and restored by the runner:** all eleven controls of START-1 that point at the gateway or at `workflow-clock.test.ts`; `start1-moved-while-it-looked` with both tests, no other. The three others of the manifest run another file against the migration and were not run again.
+- **Green:** `workflow-clock.test.ts` twelve times, 43 of 43 (once by itself, eleven times as the runner's restored run); the seven `workflow-*` unit files, 74 of 74; both type checks, eslint, prettier, `check-expected-red.sh` (9014 entries), the boundaries check, `regen-shared --check`, `check-records.sh` (it names older records only), and 19 architecture files but for the next line.
+- **Not run here, for want of a real Docker (`docker ps`):** the cases of `dependency-boundaries` that remove or guard a container. "matrix lock and legacy-process waits" in `repository-hygiene` is red here for that reason, and as red on the commit before this change. **Not run:** the whole suite.

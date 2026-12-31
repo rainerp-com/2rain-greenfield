@@ -216,12 +216,20 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     'apps/web/src/surface-composition.ts',
     'apps/web/src/surface-runtime.ts',
     'packages/operations-agent/src/session.ts',
+    // BULK-1: for one record of a job at its turn, on the revision the person
+    // (or their AI, where no limit asks) said the one yes to. An operation with
+    // a review of its own never gets one here: its review mints it.
+    'packages/postgres-provider/src/bulk-jobs.ts',
     // INTERCO-STOCK-1: for the one move whose goods, cost and two entries were
     // shown, spent at the person's own yes.
     'packages/postgres-provider/src/company-moves.ts',
     // BUTTON-ACTS-2: that a paper was sent, or not after all, in the words the
     // person read, at their own yes; its page is deleted.
     'packages/postgres-provider/src/document-mark-action.ts',
+    // EXCEL-IN-1: at the one yes to all rows of a file: bringing back the
+    // archived record of a row, and putting back what a row changed, by the
+    // type’s own Restore and Edit.
+    'packages/postgres-provider/src/file-import-jobs.ts',
     // IMPORT-FILE-1: "Take this import back" archives each record of one file
     // by its own Archive, at the person's press and under their own right.
     'packages/postgres-provider/src/file-import-return.ts',
@@ -255,6 +263,9 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
   ]);
   assert.deepEqual(callers('issueConfirmationGrant'), [
     'apps/web/src/surface-runtime.ts',
+    // BOOKS-PARTS-1: an act of the books by its button: for exactly what the
+    // review showed, inside the run of the person's own yes, spent at once.
+    'packages/postgres-provider/src/company-act-step.ts',
     // DEMAND-1: the one plan that comes true is archived with the press that takes
     // its numbers over: its revision and the figures are those the person read.
     'packages/postgres-provider/src/expected-plans.ts',
@@ -265,19 +276,33 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // BOOKS-GAPS-1: the one yes to the opposite of a posted journal, over the
     // digest of the very lines that were read.
     'packages/postgres-provider/src/journal-turn-back.ts',
-    // BOOKS-GAPS-1: the one yes to money between two own accounts covers the
-    // journal it writes, marks ready and posts, all in one transaction.
-    'packages/postgres-provider/src/money-move-step.ts',
+    // BANK-MATCH-1: the one yes to a match covers the Issue and the use of the
+    // payments it makes, and to its undo what takes them back, over the figures
+    // that were read. By itself (closed, nothing calls it) nobody reads them: it
+    // stands on the owner's list, and the database asks for the run and the rule.
+    'packages/postgres-provider/src/match-steps.ts',
     // IMPORT-BOOKS-1: the one yes to a list of rows covers the step of each,
     // over everything its engine read, which is compared first.
     'packages/postgres-provider/src/open-item-step-engines.ts',
+    // BOOKS-GAPS-1: the one yes to money between two own accounts covers the
+    // journal it writes, marks ready and posts, all in one transaction; so does
+    // the yes to a match of the two lines that are that money (BANK-MATCH-1).
+    'packages/postgres-provider/src/own-money-journal.ts',
     // BOOKS-MONTH-1: the one yes to a run of supplier payments covers the
     // Issue and the use of each, over the figures whose digest was read.
     // TICK-ACT-1: that run is "settle" over ticked rows now; and the Issue of
     // each ticked row, compared with the review that was read before it stands.
     'packages/postgres-provider/src/release-verification-service.ts',
     'packages/postgres-provider/src/settle-rows.ts',
+    // BANK-LINES-1: the one yes to a statement that comes in or is taken back, to
+    // an account that has statements, and to a reconciliation started on its
+    // lines; it posts nothing. What comes in is bound to the plan that was read,
+    // which the ledger works out again under the lock of the account.
+    'packages/postgres-provider/src/statement-steps.ts',
     'packages/postgres-provider/src/tick-run.ts',
+    // WEAR-1: how one asset wears, or what is new on an account: for the months
+    // the register worked out and the person read, at their own yes.
+    'packages/postgres-provider/src/wear-step.ts',
     // CODE-FLOW-1: for the one act a workflow asked a person for: in the trial
     // that is rolled back while they read it, and in the transaction of their
     // yes, whose digest is what they read. Never for the workflow's robot.

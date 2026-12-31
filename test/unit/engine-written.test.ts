@@ -435,6 +435,10 @@ test('an upgrade goes on where the company renamed or took off what was written'
 
 test('what a page is told of an engine comes from today, beside the design', () => {
   const now = definition(design(chain));
+  /** Without what a field of a record's form is picked from. */
+  const listed = (
+    sources: NonNullable<ReturnType<typeof enginesInUse>>['sources'],
+  ) => sources.filter(({ fills }) => !fills?.length);
   const said = (surface: string) =>
     Object.values(enginesInUse(now)!.conditionWords[surface]!);
   assert.deepEqual(said(LIST), [
@@ -448,9 +452,14 @@ test('what a page is told of an engine comes from today, beside the design', () 
   });
   under(later['every entry gone']!, () => {
     const { sources: none, figures: neither } = enginesInUse(now)!;
-    assert.deepEqual([none, neither], [[], []]);
+    assert.deepEqual([listed(none), neither], [[], []]);
   });
-  assert.equal(enginesInUse(definition(plain)), null);
+  // Books alone: what the fields of their records are picked from, no more.
+  const bare = enginesInUse(definition(plain))!;
+  assert.deepEqual(
+    [listed(bare.sources), bare.figures, bare.conditionWords],
+    [[], [], {}],
+  );
 });
 
 test('RUNNING-CHARGE-2: a stored “charge so far” still writes the column it wrote', () => {

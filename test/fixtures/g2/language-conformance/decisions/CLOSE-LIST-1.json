@@ -1,0 +1,16 @@
+{
+  "packet": "CLOSE-LIST-1",
+  "rationale": {
+    "unobserved": "CLOSE-LIST-1: what a press waits for (`readyBefore`) is written only by declareReadyBefore for a company that chose it; no coverage sample declares one. test/unit/declare-ready-before-customize.test.ts declares, changes and refuses every member; test/postgres/ready-before.test.ts and test/postgres/ready-before-clicks.test.ts press by them."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.readyBefore.$presence",
+    "authoredLanguage:$.readyBefore[].checks[].dueColumnId.$presence",
+    "authoredLanguage:$.readyBefore[].checks[].linkId.$presence",
+    "authoredLanguage:$.readyBefore[].checks[].mayPass",
+    "authoredLanguage:$.readyBefore[].checks[].mayPass.$presence",
+    "authoredLanguage:$.readyBefore[].checks[].untilColumnId.$presence",
+    "authoredLanguage:$.readyBefore[].checks[].viewId.$presence",
+    "authoredLanguage:$.readyBefore[].checks[].whoColumnId.$presence"
+  ]
+}

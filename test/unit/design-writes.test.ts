@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { BOOKS_ACTS } from '../../packages/canonical-model/src/books-acts.js';
 import {
   copiesFromFields,
   designWrites,
@@ -20,8 +21,15 @@ import { STEP_CATALOG } from '../../packages/canonical-model/src/step-catalog.js
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import { applyCustomizationPatches } from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import {
+  formerValuesOf,
+  WRITING_KINDS,
+} from '../../packages/postgres-provider/src/former-starting-values.js';
 import { projectionBinding } from '../../packages/postgres-provider/src/serving-gateways.js';
-import { guardedFieldIds } from '../../packages/runtime/src/agreed-prices.js';
+import {
+  guardedFieldIds,
+  heldByFormerCopy,
+} from '../../packages/runtime/src/agreed-prices.js';
 import {
   BILLED,
   BILLED_COST,
@@ -106,10 +114,15 @@ const STEP_EXEMPT: Exempt = {
     'billTime prepareDue',
   'it posts what is written already': 'issueBill settle',
   'the engine’s own record of what a cost waits on, or of the asset register: what it comes to is worked out in the books, and told to who may see it there':
-    'chooseCosts costsWait costsBack becomeEquipment backToStock',
+    'chooseCosts costsWait costsBack becomeEquipment backToStock chooseWear',
+  'the engine’s own note that a choice is not proposed any more: it changes no record':
+    'forgetChoice',
   'it takes back what an earlier press did': 'takeBack turnBack',
   'a person types or chooses it, and reads it before the yes':
     'carryIn correctTime removeTime orderItems nameOwnCompany moveMoney',
+  // BOOKS-PARTS-1: every act on a company as a whole.
+  'the ledger’s own record, as a person types it; a review shows what it comes to':
+    BOOKS_ACTS.map(({ kind }) => kind).join(' '),
   'what is left to pay of an invoice goes onto its own credit note: what its customer was charged, never what it cost':
     'writeOff',
   'a person chooses the link; what follows from it is what a field starts from, read apart by those who ask':
@@ -122,12 +135,20 @@ const STEP_EXEMPT: Exempt = {
     'fillInTime putBreakBack approveHours takeHoursBack',
   'the engine’s own record of a paper sent, a lot or a code, as a person says it':
     'markSent takeBackSent dateLot allowExpiredLot addCode makeCode takeOffCode moveCode',
+  'what an owner lets the AI do, and what a colleague answers it: kept by the engine, never on a record':
+    'addAiLimit liftAiLimit answerAsk',
   'the clock says it': 'clockIn clockOut',
   'the engine’s own record of goods on hold, of the clock of a workflow, or of who looks after one':
     'holdStock holdTraced releaseStock setClock holdClock startNow giveWorkflow answerFailed',
   'the next number is no value of a field': 'giveNumbers',
+  'what a bank says of an account is kept as its own line, never on a record; the books are not touched':
+    'nameStatementAccount bringInStatement takeStatementBack startFromLines',
+  'a match is kept beside the line and the entry; no field of a record is written':
+    'matchLine undoMatch',
+  'a connection, its key, and what a person says of its rows are kept beside the lines, never on a record':
+    'connectRows askRowsNow renewRowsKey endRows rowsKeyGone answerRow',
   'it reads, or answers, and writes no record':
-    'sendReminder ledgerFile sayYes sayNo stopRun tryAgain emailPaper sendBackRequest customerAccess openLabels goTo openCamera',
+    'sendReminder ledgerFile sayYes sayNo stopRun tryAgain emailPaper sendBackRequest customerAccess openLabels goTo openCamera stopBulkJob',
 };
 test('every step of the catalogue is on the list, or has a reason', () => {
   ruledOn(Object.keys(STEP_CATALOG), STEP_WRITES, STEP_EXEMPT, 'a step');
@@ -186,7 +207,11 @@ const SECTION_EXEMPT: Exempt = {
   'which records can have codes; a code is no field of theirs': 'recordCodes',
   'the copy writes each field from the same field of the first record':
     'recordCopies',
+  'which pages and statements of an engine a company placed': 'placedThings',
+  'which lists have to be empty before a step: it only refuses': 'readyBefore',
   'how many days back goods may be dated: a limit, and no field': 'stockBack',
+  'what a match with the bank may miss: days, an amount and an account':
+    'amountMatching',
   'a person types or uploads it':
     'documentCategories documentFields fileImports meterReadings timeClockRules',
   'an engine works it out, on a bill or in the books, by rules of its own':
@@ -1099,11 +1124,11 @@ const CHANGE_EXEMPT: Exempt = {
   'what a field starts from or is worked out from, read apart':
     'addCalculatedDisplayField addDerivedValue declareStartingValue',
   'it shows, orders, finds or lays out what is there':
-    'addBoardViewRevision addCalendarResourceRowsRevision addCalendarViewRevision addLayoutRevision addMapPlacement addMapViewRevision addMeasureRevision addMetricCard addPresentationRevision addRecordTemplateBindingRevision addReportRevision addTimelineViewRevision addWorkPlan arrangeLayout declareBudget declareChangeHistory declareCompanyLook declareDue declareFarDates declareFirstPage declareMenuCount declareMonthlyBooks declareNewBeside declareOrderedCost declarePartnerCodes declareStepDeadline saveListView declareOutsidePage declareOutsideView',
+    'addBoardViewRevision addCalendarResourceRowsRevision addCalendarViewRevision addLayoutRevision addMapPlacement addMapViewRevision addMeasureRevision addMetricCard addPresentationRevision addRecordTemplateBindingRevision addReportRevision addTimelineViewRevision addWorkPlan arrangeLayout declareBudget declareChangeHistory declareCompanyLook declareDue declareEnginePart declareFarDates declareFirstPage declareMatching declareMenuCount declareMonthlyBooks declareNewBeside declareOrderedCost declareOutsidePage declareOutsideView declarePartnerCodes declareStepDeadline saveListView',
   'it adds a type, a field, a link or a choice, and a person fills it':
     'addAddressField addChoice addDateTimeField addDocumentField addField addLink addMeterReading addRecordType addUploadCategory declareFileImport declareLinkLater declareResultMark',
   'it says who may do or see something, and when':
-    'addValidation declareKeptLinks declareKeptWhile declarePermissionByName declareRecordCodes declareResourceBlock declareResourceEligibility declareRoleReads declareTakenLimit guardMove limitBookingStates narrowPermission removeCompanyRule requireApproval saveStaffRole unNarrowPermission',
+    'addValidation declareKeptLinks declareKeptWhile declarePermissionByName declareReadyBefore declareRecordCodes declareResourceBlock declareResourceEligibility declareRoleReads declareTakenLimit guardMove limitBookingStates narrowPermission removeCompanyRule requireApproval saveStaffRole unNarrowPermission',
   'a copy writes each field from the same field of the first record':
     'declareRecordCopy',
   'an engine works it out, on a bill, in the books or in stock':
@@ -1124,6 +1149,13 @@ test('every kind of change is on the list, or has a reason', () => {
     [...EXAMPLE_WRITES, ...Object.keys(MAY_WRITE)],
     CHANGE_EXEMPT,
     'a kind of change',
+  );
+  // COST-LATER-1: of older releases, those such a change made are read.
+  assert.deepEqual(
+    [...WRITING_KINDS].sort(),
+    [...EXAMPLE_WRITES, ...Object.keys(MAY_WRITE)]
+      .filter((kind) => kind !== 'changeSet')
+      .sort(),
   );
   const reasons = reasonOf(CHANGE_EXEMPT);
   for (const [kind, { source, prefix = [], change }] of cases) {
@@ -1552,6 +1584,122 @@ test('a cost that a fill copies onto the lines of an invoice stays withheld ther
   assert.ok(guarded.has(PART_COST));
   assert.ok(guarded.has(BILLED_COST), 'the invoice tells what the item costs');
   assert.ok(!guarded.has(BILLED), 'an invoice hides what it charges');
+});
+
+test('what a step and a fill of an older release copied stays withheld, as it was then', async () => {
+  const release = viewOf(kilnRelease());
+  const operation = structuredClone(release.projections.operation.payload) as {
+    operations: Row[];
+  };
+  // Today: the same design, without the step and without the fill.
+  for (const one of operation.operations) {
+    delete (one.effect as Row).linkedSteps;
+    delete one.lineFill;
+  }
+  const live = {
+    projections: { ...release.projections, operation: { payload: operation } },
+  };
+  const today = guardedFieldIds(live as never);
+  for (const id of [WEAR, USE, WEAR_TOTAL, USE_TOTAL, BILLED_COST])
+    assert.ok(!today.has(id), `the step or the fill is still live: ${id}`);
+  const day = (at: number) => new Date(Date.UTC(2026, 0, at));
+  const swap = (
+    id: string,
+    after: string | null,
+    writes: boolean,
+    at: number,
+  ) => ({ id, after, writes, starts: false, since: day(at) });
+  const older = async (swaps: unknown[]) =>
+    formerValuesOf(
+      {
+        query: async (sql: string) => ({
+          rows: sql.includes('desired_state')
+            ? [
+                {
+                  id: 'kilns',
+                  desired_state: Buffer.from(JSON.stringify(kilnDesign())),
+                },
+              ]
+            : swaps,
+        }),
+      } as never,
+      { tenantId: 't', environmentId: 'e' } as never,
+      live as never,
+    );
+  const { copies, unread } = await older([
+    swap('kilns', null, true, 1),
+    // Pages alone: it still has the step, and is not read.
+    swap('pages', 'kilns', false, 2),
+    swap('empty', 'pages', false, 3),
+  ]);
+  assert.deepEqual(unread, []);
+  const guarded = guardedFieldIds({ ...live, formerCopies: copies } as never);
+  for (const id of [WEAR, USE, WEAR_TOTAL, USE_TOTAL, BILLED_COST])
+    assert.ok(guarded.has(id), `what was copied before is shown: ${id}`);
+  assert.ok(!guarded.has(BILLED), 'an invoice hides what it charged');
+});
+
+test('why a field keeps an amount back is said beside a former starting value too', () => {
+  const release = viewOf(kilnRelease());
+  const X = 'northstar.app:';
+  const entityId = `${X}entity.custom_refits`;
+  const kept = `${X}field.custom_refits_kept`;
+  const copy = {
+    entityId,
+    fieldId: kept,
+    from: PART_COST,
+    by: 'the step “Fire”',
+    prices: [],
+  };
+  // The starting value of some other field, changed or taken off.
+  const start = {
+    entityId,
+    fieldId: `${X}field.custom_refits_other`,
+    basisFieldId: `${X}field.custom_refits_other_basis`,
+    sources: [entityId],
+    from: [],
+    copies: [],
+    markUp: [],
+    prices: [],
+  };
+  const formerStarts = [start];
+  const view = { ...release, formerStarts, formerCopies: [copy] } as never;
+  // Asked twice: neither answer is remembered as the other.
+  for (const time of ['first', 'second']) {
+    assert.deepEqual(
+      heldByFormerCopy(view),
+      [copy],
+      `the ${time} time nothing says why the field is withheld`,
+    );
+    assert.ok(guardedFieldIds(view).has(kept), 'it is no longer withheld');
+  }
+  // Asked before any page of this release, and with nothing but the copy.
+  const alone = { ...release, formerCopies: [copy] } as never;
+  assert.deepEqual(heldByFormerCopy(alone), [copy]);
+  assert.ok(!guardedFieldIds(release as never).has(kept));
+  // A starting value that keeps it back as well: the copy alone does not.
+  const both = [{ ...start, fieldId: kept, from: [PART_COST] }];
+  assert.deepEqual(
+    heldByFormerCopy({
+      ...release,
+      formerStarts: both,
+      formerCopies: [copy],
+    } as never),
+    [],
+  );
+});
+
+test('while older releases are unread, every number a company added is withheld', () => {
+  const release = viewOf(kilnRelease());
+  const size = 'northstar.app:field.custom_refits_size';
+  assert.ok(!guardedFieldIds(release as never).has(size));
+  const formerUnread = [
+    { entityId: 'northstar.app:entity.custom_refits', fieldId: size },
+  ];
+  assert.ok(
+    guardedFieldIds({ ...release, formerUnread } as never).has(size),
+    'is shown before it is known',
+  );
 });
 
 /** What main (5d5a975ddf) followed, word for word: a button that makes a

@@ -319,6 +319,19 @@ const contentOf = ({ values, links, anew, lines }: RecordWithLinesRequest) =>
     )
     .digest('hex');
 
+/** EXCEL-IN-1: a job keeps its mark in the database, where no person reads it
+ * and any host of this business may go on; so it needs no key of a host. */
+const KEPT = Buffer.from('northstar.record-with-lines.kept/v1');
+/** The IDs of the lines this writer gives a record, one kind of them. */
+export const lineIdsOf = (
+  recordId: string,
+  entityId: string,
+  lines: number,
+): readonly string[] =>
+  Array.from({ length: lines }, (_, at) =>
+    lineIdOf(recordId, linePart(entityId, at + 1)),
+  );
+
 const isFigure = (kind: string) =>
   DECIMAL_KINDS.includes(kind) || kind === 'integerFieldType';
 /** The time on the clock, whether it is given or stored whole; else null. */
@@ -1396,6 +1409,7 @@ export function recordWithLines(
       ),
       anew: records.flatMap((record) => anewOf(record, stored.get(record)!)),
       seen: seenOf(view, request, records, stored, differs, read),
+      kept: seenOf(view, request, records, stored, differs, read, KEPT),
     };
   };
 
@@ -1755,11 +1769,12 @@ export function recordWithLines(
     stored: Stored,
     differs: readonly GivenDifference[],
     read: string,
+    by: Buffer = key,
   ): string =>
     // What the company's rules read stands apart: a change of that alone shows
     // nothing on the page, and is then said in so many words.
-    `${createHmac('sha256', key).update(read).digest('hex')}.` +
-    createHmac('sha256', key)
+    `${createHmac('sha256', by).update(read).digest('hex')}.` +
+    createHmac('sha256', by)
       .update(
         canonicalize([
           view.release.releaseId,
@@ -2095,11 +2110,12 @@ export function recordWithLines(
     make: (view, request, seen, agrees) =>
       step<RecordWithLinesMade>(view, request, async (found) => {
         const { as, plan } = found;
+        const job = typeof seen === 'string' ? null : seen;
         const again = async (from: Prepared): Promise<RecordWithLinesMade> => {
           const now = await lookAt(view, request, from);
           if (now.status !== 'ready') return now;
-          const [read, rest] = seen.split('.');
-          const [readNow, restNow] = now.seen.split('.');
+          const [read, rest] = (job?.kept ?? String(seen)).split('.');
+          const [readNow, restNow] = (job ? now.kept : now.seen).split('.');
           return {
             status: 'changed',
             now,
@@ -2141,9 +2157,24 @@ export function recordWithLines(
                   made.stored,
                   differs,
                   made.read,
-                ) !== seen
+                  job ? KEPT : key,
+                ) !== (job?.kept ?? seen)
               )
                 throw new CameOutOtherwise();
+              if (job)
+                await withRecordWrite(
+                  pool,
+                  trustedContextForRequestRuntimeView(view),
+                  (client) =>
+                    job.beside(client, {
+                      recordId: as.recordId,
+                      revision: made.stored.get(plan.records[0]!)!.revision,
+                      lines: plan.records.slice(1).map((record) => ({
+                        entityId: record.kind.entityId,
+                        recordId: record.recordId,
+                      })),
+                    }),
+                );
               return made;
             },
           ));

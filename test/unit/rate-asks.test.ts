@@ -11,6 +11,7 @@ import {
   compiledRateAsks,
   hasRateAsks,
   RATE_ASKS_OPERATION_READER,
+  rateAskFields,
   rateAsksOf,
   withRateAsks,
 } from '../../packages/canonical-model/src/rate-asks.js';
@@ -28,6 +29,7 @@ import {
 } from '../helpers/rate-asks-fixture.js';
 
 type Row = Record<string, unknown>;
+const NAME = 'northstar.app:field.custom_kiln_loads_name';
 const TYPE = `northstar.app:entity.${LOAD}`;
 const taskOf = (authored: Row) => {
   const page = (authored.surfaces as Row[]).find(
@@ -87,14 +89,29 @@ test('a link that leads to a person marks the rate as theirs, by its target', ()
       [POTTER_LINK, true],
     ],
   );
+  // COST-RATE-1: and whatever it names of a record that is a person.
+  const near = rateAskFields(work.authored, TYPE).filter(
+    ({ through }) => through !== undefined,
+  );
+  assert.deepEqual(
+    [KILN_LINK, POTTER_LINK].map((link) => [
+      ...new Set(
+        near
+          .filter(({ through }) => through === link)
+          .map(({ person }) => person === true),
+      ),
+    ]),
+    [[false], [true]],
+    'something of a person’s record is taken for a rate of work',
+  );
 });
 
 test('a type with rates is offered again; it changes what they may name, never whose they are', () => {
   const [offer] = labourCostOffers(plain.authored);
   assert.equal(offer!.declared, true);
   assert.deepEqual(
-    offer!.work.map(({ id }) => id),
-    [WORK, KILN_LINK, POTTER_LINK],
+    offer!.work.slice(0, 4).map(({ id }) => id),
+    [NAME, WORK, KILN_LINK, POTTER_LINK],
   );
   const after = (patch: unknown, from = plain) =>
     applyCustomizationPatches(from.base, [
@@ -120,9 +137,9 @@ test('a type with rates is offered again; it changes what they may name, never w
     [
       {
         ...RATES_FOR_WORK,
-        by: ['northstar.app:field.custom_kiln_loads_name'],
+        by: ['northstar.app:field.custom_kiln_loads_nothing'],
       },
-      /Work, Kiln, Potter/u,
+      /Work, Kiln, Potter, Kiln: Name/u,
     ],
   ] as const) {
     const refused = after(patch);

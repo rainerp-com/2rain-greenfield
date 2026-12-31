@@ -184,10 +184,26 @@ export function legacyInventoryRoute(
   return undefined;
 }
 
+/**
+ * The field that one of those commands is dated by, as a company's own document
+ * says it with its role `effectiveAt`. `undefined`: it books nothing by a date.
+ */
+export function legacyInventoryPostsBy(
+  operation: LegacyPostingOperation,
+  sourceEntityId: string,
+): string | undefined {
+  const route = legacyInventoryRoute(operation, sourceEntityId, () => true);
+  const field = Object.values(roster.routes)
+    .flatMap(({ postsBy }) => Object.entries(postsBy))
+    .find(([command]) => command === route)?.[1];
+  return field && `${sourceEntityId.split(':')[0]!}:field.${field}`;
+}
+
 export const INVENTORY_DOCUMENT_POSTING_ENGINE: DocumentPostingEngine = {
   bindingVersion: STOCK_ISSUE_BINDING_VERSION,
   capabilityId: roster.capabilityId,
   legacyRoute: legacyInventoryRoute,
+  legacyPostsBy: legacyInventoryPostsBy,
   recordsTransitions: true,
   roles: {
     effectiveAt: { scope: 'header', valueClass: 'instant', required: true },

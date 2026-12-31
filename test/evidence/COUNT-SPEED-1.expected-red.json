@@ -75,6 +75,11 @@
           "file": "test/postgres/count-speed.test.ts",
           "name": "nobody states the columns: the database does",
           "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/count-speed.test.ts",
+          "name": "a release that names no movement table",
+          "expected": "a release that names no movement table was let through"
         }
       ]
     },

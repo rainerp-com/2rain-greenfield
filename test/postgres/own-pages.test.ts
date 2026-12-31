@@ -697,9 +697,7 @@ test('the assistant is told the page and its company, however long the address i
       [`at.${AT}`]: new URLSearchParams({ q: 'n'.repeat(200) }).toString(),
     }),
   );
-  const tells = unescaped(
-    /data-assistant-page="([^"]+)"/u.exec(long.main)![1]!,
-  );
+  const tells = unescaped(/data-page-tells="([^"]+)"/u.exec(long.main)![1]!);
   assert.ok(tells.length < 400, String(tells.length));
   assert.equal(new URLSearchParams(tells).get('own'), YARD);
   assert.ok([...new URLSearchParams(tells).values()].includes(COMPANY));

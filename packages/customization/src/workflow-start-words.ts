@@ -1,3 +1,7 @@
+import {
+  BANK_MATCHED_FACT,
+  BANK_MATCHED_VALUES,
+} from '../../canonical-model/src/bank-matched.js';
 import { engineFactDeclarations } from '../../canonical-model/src/engine-facts.js';
 import {
   workflowTriggerRecordType,
@@ -66,7 +70,9 @@ export function workflowStartWords(
       const told =
         trigger.factId === TIME_CLOCK_STATE_FACT
           ? ` Whoever may read what it makes learns that somebody ${trigger.toValueId === TIME_CLOCK_VALUES.clockedOut ? 'left' : 'began work on'} that record, and when, but not who.`
-          : '';
+          : trigger.factId === BANK_MATCHED_FACT
+            ? ` Whoever may read what it makes learns that the bank ${trigger.toValueId === BANK_MATCHED_VALUES.matched ? 'showed that record' : 'does not show that record any more'}, and when, but not which line.`
+            : '';
       return `Each time “${label(trigger.toValueId)}” is recorded on a ${type} record${from(label(trigger.fromValueId))}, it starts.${told}`;
     }
     case 'scheduledOnField':

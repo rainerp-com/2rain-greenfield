@@ -15,6 +15,7 @@ import {
 } from '../../apps/api/src/composition-root.js';
 import { documentDeadline } from '../../packages/runtime/src/document-gateway.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
+import { wordsOf } from '../helpers/ask-boxes.js';
 import { JOB, VISIT } from '../helpers/time-billing-fixture.js';
 import { headers, outcome, type Person } from '../helpers/time-clock-world.js';
 import {
@@ -297,7 +298,7 @@ test('every approval that stands is offered by its period and taken back, howeve
     period: old,
   });
   assert.equal(
-    (listed.review.html.match(/<option value="[0-9a-f-]{36}"/gu) ?? []).length,
+    wordsOf(listed.review.html, 'approval').length,
     231,
     'an approval that stands was cut from the list',
   );

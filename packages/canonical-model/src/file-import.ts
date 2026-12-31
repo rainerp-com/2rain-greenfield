@@ -18,6 +18,9 @@ export const MAX_FILE_IMPORTS = 128;
 
 /** A runtime below it would read the rows and leave out what was asked. */
 export const FILE_IMPORT_DESIGN_OPERATION_READER = 276;
+/** EXCEL-IN-1: a runtime below it would make a record of every row, or refuse a
+ * name that the company said may be made. */
+export const FILE_IMPORT_LINES_OPERATION_READER = 312;
 
 /**
  * IMPORT-BOOKS-1: what a company says of the rows, each only when it says it.
@@ -55,6 +58,14 @@ export interface FileImportDesign {
     | undefined;
   /** The one entry of the step catalogue that runs on each record made. */
   readonly step?: { readonly operationId: string } | undefined;
+  /** EXCEL-IN-1: rows that agree in `same` are one record, and each of them one
+   * line of this kind. A column is then the record's or the line's own. */
+  readonly lines?: { readonly entityId: string } | undefined;
+  /** What becomes of a name no record has: without a word here its row is
+   * refused; `make` makes that record, with its name alone. */
+  readonly links?:
+    | readonly { readonly column: string; readonly missing: 'make' }[]
+    | undefined;
 }
 export interface FileImportDeclaration extends FileImportDesign {
   readonly entityId: string;
@@ -109,6 +120,12 @@ export const fileImportDesignShape = (id: z.ZodType<string>) => ({
     })
     .optional(),
   step: z.strictObject({ operationId: id }).optional(),
+  lines: z.strictObject({ entityId: id }).optional(),
+  links: z
+    .array(z.strictObject({ column: columnId, missing: z.literal('make') }))
+    .min(1)
+    .max(12)
+    .optional(),
 });
 export const fileImportSchemas = (id: z.ZodType<string>) => ({
   fileImports: z
@@ -136,6 +153,11 @@ export const fileImportDeclarations = (
 /** Whether a design says more of its rows than that it takes a file. */
 export const declaresFileImportDesign = (def: unknown): boolean =>
   rows(def, 'fileImports').some((row) => Object.keys(row).length > 1);
+/** Whether rows become lines, or names nobody has become records. */
+export const declaresFileImportLines = (def: unknown): boolean =>
+  rows(def, 'fileImports').some(
+    (row) => row.lines !== undefined || row.links !== undefined,
+  );
 export const fileImportsOf = (def: unknown): readonly string[] => [
   ...new Set(rows(def, 'fileImports').map((row) => String(row.entityId))),
 ];
@@ -253,13 +275,53 @@ export function typeDesigns(def: unknown): TypeDesigns {
         add(id, 'signedPapers', row);
   }
   const taken = rowsTakenOf(def);
+  const children = new Map<string, Json[]>();
+  for (const row of rows(def, 'relations'))
+    if (active(row) && row.ownership === 'parentScopedChild') {
+      const to = target(row.targetEntity);
+      children.set(to, [...(children.get(to) ?? []), row]);
+    }
+  const kindsOf = (entityId: string): readonly LineKind[] =>
+    (children.get(entityId) ?? []).flatMap((link) => {
+      const line = target(link.sourceEntity);
+      const own = found.get(line) ?? {};
+      const entity = own.entities?.find((e) => e.entityId === line);
+      const creates = (own.operations ?? []).filter(
+        (op) =>
+          active(op) &&
+          (op.effect as Json).kind === 'createRecordEffect' &&
+          op.opens === undefined &&
+          op.approval === undefined,
+      );
+      return active(entity) && creates.length === 1
+        ? [
+            {
+              entityId: line,
+              label: String(entity.label),
+              columns: columnsIn(own, line).filter(
+                ({ column }) => column !== link.relationId,
+              ),
+            },
+          ]
+        : [];
+    });
   return (entityId) => ({
     ...found.get(entityId),
+    ...(children.has(entityId) && { lineKinds: () => kindsOf(entityId) }),
     // What an engine says of the rows of this type, where none of its steps
     // follows on them.
     ...(taken.has(entityId) && { rowsTaken: taken.get(entityId) }),
   });
 }
+/** EXCEL-IN-1: a kind of lines a record of this type has, and what a row may
+ * say of one. */
+export interface LineKind {
+  readonly entityId: string;
+  readonly label: string;
+  readonly columns: readonly FileImportColumnChoice[];
+}
+export const lineKindsIn = (def: Json): readonly LineKind[] =>
+  (def.lineKinds as (() => readonly LineKind[]) | undefined)?.() ?? [];
 const takenIn = (def: Json) => def.rowsTaken as RowsTaken | undefined;
 /** The page an engine would start with for rows of this type, if one has any:
  * the one of the step that follows, or of the type itself. */
@@ -536,8 +598,19 @@ export function designProblemIn(
   const step = stepOf(def, one);
   if (one.step && !step)
     return 'Choose a step this record type offers for a new record.';
+  const lines =
+    one.lines &&
+    lineKindsIn(def).find(({ entityId }) => entityId === one.lines!.entityId);
+  if (one.lines && !lines)
+    return 'Choose a kind of lines that a record of this type has.';
   const choices = new Map(
-    columnsIn(def, one.entityId, step).map((c) => [c.column, c]),
+    [
+      ...columnsIn(def, one.entityId, step),
+      ...(lines?.columns ?? []).map((c) => ({
+        ...c,
+        label: `${lines!.label}: ${c.label}`,
+      })),
+    ].map((c) => [c.column, c]),
   );
   const named = one.columns?.map(({ column }) => column);
   const labels = (one.columns ?? []).map(({ column, label }) =>
@@ -604,6 +677,26 @@ export function designProblemIn(
       if (!editOf(def, one.entityId))
         return 'A row can replace a record only where a person can edit one.';
     }
+  }
+  if (one.lines) {
+    if (step || one.across !== undefined)
+      return 'Rows that are lines of one record have no step after them and no column for each month or choice.';
+    if (!one.same)
+      return 'Say by which columns rows belong to one record: those are the ones that make two rows the same.';
+    if (one.same.then === 'replace')
+      return 'A row cannot replace a record that has lines: let the row be refused.';
+    const own = new Set(lines!.columns.map(({ column }) => column));
+    const odd = one.same.columns.find((column) => own.has(column));
+    if (odd !== undefined)
+      return `Rows belong to one record by what the record says; ${label(odd)} is on its lines.`;
+    if (one.links?.length)
+      return 'Where rows are lines of one record, a name that no record has is always refused: leave out that a missing record may be made.';
+  }
+  for (const { column } of one.links ?? []) {
+    if (!has(column) || choices.get(column)!.kind !== 'link')
+      return `Only a link can make the record that is missing; ${label(column)} is none.`;
+    if (step)
+      return 'Where a step follows, a name that no record has is always refused.';
   }
   // Without it, the same list with another heading would be new records.
   if (step?.posts) {
@@ -696,7 +789,14 @@ const bindWith = (
     const { entityId, columns, ...design } = one;
     const own = designs(entityId);
     const labels = new Map(
-      columnsIn(own, entityId).map((c) => [c.column, c.label]),
+      [
+        ...columnsIn(own, entityId),
+        ...(one.lines
+          ? (lineKindsIn(own).find(
+              (kind) => kind.entityId === one.lines!.entityId,
+            )?.columns ?? [])
+          : []),
+      ].map((c) => [c.column, c.label]),
     );
     const read = recordReadQuery(
       { operations: rows(own, 'operations'), queries: rows(own, 'queries') },

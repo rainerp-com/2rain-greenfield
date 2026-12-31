@@ -52,16 +52,23 @@ import {
 } from '@north-star/postgres-provider/workflow-worker';
 import {
   assistantCompany,
+  liveDoorOver,
+  servedOnPages,
   createSurfaceRuntimeServer,
+  fileImportPages,
   mapDisplayOrigins,
 } from '@north-star/web/app-server';
 import { GOOGLE_MAP_FRAME } from '@north-star/web/google-basemap';
 
+import { rolePool } from '../../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
   createAssistantEndpoint,
   loopbackAuthorities,
   type AssistantEndpoint,
+  type AssistantEndpointOptions,
 } from './assistant-endpoint.js';
+import { createAssistantRuns } from './assistant-runs.js';
+import { startBulkWorker } from './bulk-worker.js';
 import { budgetedDraftingModel, DRAFT_BUDGET } from './draft-budget.js';
 
 import {
@@ -69,6 +76,7 @@ import {
   DISTRIBUTOR_COMPANY_NAME,
   type ComposedApplicationSeedProfile,
 } from '../../../packages/domain/src/app/seed.js';
+import { limitNames } from '../../../packages/postgres-provider/src/ai-limit-names.js';
 import { firstPartyImmediateEdits } from '../../../packages/domain/src/app/immediate-edits.js';
 import {
   narrowAcknowledgementToDeclared,
@@ -118,10 +126,14 @@ export interface ComposedApplicationServerOptions {
   readonly assistantModel?: () => Promise<
     ModelAdapter | { unavailable: string }
   >;
+  /** How many runs of the AI this process works on at once; 0 leaves them to
+   * another process. Without it the worker's own number. */
+  readonly assistantRunsAtOnce?: number;
   /**
    * FILL-FROM-FILE-2: what "Fill from file" reads and scans with. No provider
    * reads files yet, so nothing deployed passes it; absent, no form draws the
-   * button and the route does not exist.
+   * button and the route does not exist. BANK-LINES-1: a button that takes a
+   * file reads a PDF or a picture with the same two.
    */
   readonly formFill?: FormFillServices;
 }
@@ -192,8 +204,14 @@ export async function startComposedApplication(
   // The Customize screen's service opens on first use (CUSTOMIZE), so a
   // server nobody customizes holds no extra connections.
   let customization: ReturnType<typeof openCustomizeService> | undefined;
+  const generalDoor = liveDoorOver(runtime);
+  const doors = () => [...(assistant ? [assistant] : []), generalDoor];
   const customize = async () => {
-    customization ??= openCustomizeService(options).catch((error: unknown) => {
+    customization ??= openCustomizeService({
+      ...options,
+      servesForm: (source) =>
+        servedOnPages(doors()).of(source.sourceId, source) !== undefined,
+    }).catch((error: unknown) => {
       customization = undefined;
       throw error;
     });
@@ -216,6 +234,13 @@ export async function startComposedApplication(
     await pollingAddresses;
   }
   let workflows: ReturnType<typeof startWorkflowScheduler> | undefined;
+  let runs: ReturnType<typeof createAssistantRuns> | undefined;
+  let runWorkerPool: ReturnType<typeof rolePool> | undefined;
+  let bulk: ReturnType<typeof startBulkWorker> | undefined;
+  const closeRuns = async () => {
+    await Promise.all([runs?.close(), bulk?.close()]);
+    await runWorkerPool?.end();
+  };
   let bills: Awaited<ReturnType<typeof startPreparingBills>> | undefined;
   // The Host values the assistant answers to, known once the server listens;
   // nothing is accepted before then (end review X10).
@@ -225,47 +250,75 @@ export async function startComposedApplication(
       runtime,
       options.seedProfile ?? 'demo',
     );
-    assistant =
-      runtime.identityMode === 'LOCAL_DEMO'
-        ? createAssistantEndpoint({
-            immediateEdits: firstPartyImmediateEdits(),
-            runtime,
-            aiEmployees: runtime.aiEmployees,
-            // The page's company, proved through the person's workspace
-            // entry as the page proves it (end review X9).
-            company: ({ cookie, surfaceId, search }) =>
-              runtime.entry.run({ headers: { cookie } }, (view) =>
-                assistantCompany(view, runtime.queryGateway, {
-                  surfaceId,
-                  search,
-                }),
-              ),
-            businessCalendar: COMPOSED_APPLICATION_INVENTORY_SCOPE,
-            model: options.assistantModel ?? keyFileAssistantModel(),
-            authorities: () => authorities,
-            // The panel's handoff drafts through the Customize screen's
-            // own lazily opened service: one service per server. A panel
-            // draft runs inside its conversation's budget (X13).
-            customize: async () => {
-              const service = await customize();
-              return {
-                draftFromRequest: (request, budget, cookie) =>
-                  runtime.entry.run({ headers: { cookie } }, (view) => {
-                    const actor = trustedContextForRequestRuntimeView(view);
-                    return budget
-                      ? DRAFT_BUDGET.run(budget, () =>
-                          service.draftFromRequest(
-                            request,
-                            budget.signal,
-                            actor,
-                          ),
-                        )
-                      : service.draftFromRequest(request, undefined, actor);
-                  }),
-              };
-            },
-          })
-        : undefined;
+    if (runtime.identityMode === 'LOCAL_DEMO') {
+      const shared = {
+        immediateEdits: firstPartyImmediateEdits(),
+        runtime,
+        filePages: fileImportPages,
+        businessCalendar: COMPOSED_APPLICATION_INVENTORY_SCOPE,
+        model: options.assistantModel ?? keyFileAssistantModel(),
+        // The panel's handoff drafts through the Customize screen's
+        // own lazily opened service: one service per server. A panel
+        // draft runs inside its conversation's budget (X13).
+        customize: async () => {
+          const service = await customize();
+          return {
+            draftFromRequest: (request, budget, cookie) =>
+              runtime.entry.run({ headers: { cookie } }, (view) => {
+                const actor = trustedContextForRequestRuntimeView(view);
+                return budget
+                  ? DRAFT_BUDGET.run(budget, () =>
+                      service.draftFromRequest(request, budget.signal, actor),
+                    )
+                  : service.draftFromRequest(request, undefined, actor);
+              }),
+          };
+        },
+      } satisfies Partial<AssistantEndpointOptions>;
+      // AI-BASE-1: chats that go on without a page and after a restart.
+      runWorkerPool = rolePool(
+        options.databaseUrl,
+        'north_star_workflow_worker',
+        4,
+      );
+      runs = createAssistantRuns({
+        ...shared,
+        workerPool: runWorkerPool,
+        ...(options.assistantRunsAtOnce === undefined
+          ? {}
+          : { atOnce: options.assistantRunsAtOnce }),
+        cookies: (runtime.localDemoActors ?? []).map(
+          ({ key }) => `northstar-demo-actor=${key}`,
+        ),
+      });
+      // BULK-1: jobs that go on without a page and after a restart.
+      bulk = startBulkWorker({
+        runtime,
+        workerPool: runWorkerPool,
+        cookies: (runtime.localDemoActors ?? []).map(
+          ({ key }) => `northstar-demo-actor=${key}`,
+        ),
+      });
+      assistant = createAssistantEndpoint({
+        ...shared,
+        runs,
+        aiLimits: (cookie, companyId) =>
+          runtime.entry.run({ headers: { cookie } }, (view) =>
+            runtime.agentRuns!.limitsOf(view, companyId).list(),
+          ),
+        authorities: () => authorities,
+        aiEmployees: runtime.aiEmployees,
+        // The page's company, proved through the person's workspace
+        // entry as the page proves it (end review X9).
+        company: ({ cookie, surfaceId, search }) =>
+          runtime.entry.run({ headers: { cookie } }, (view) =>
+            assistantCompany(view, runtime.queryGateway, {
+              surfaceId,
+              search,
+            }),
+          ),
+      });
+    }
     if (options.workflowScheduler && runtime.identityMode === 'LOCAL_DEMO') {
       workflows = startWorkflowScheduler(
         // The local demo holds no customer's login.
@@ -325,6 +378,7 @@ export async function startComposedApplication(
       }, 2000);
       addressTimer.unref();
     }
+    const { agentRuns } = runtime;
     server = createSurfaceRuntimeServer(
       runtime.entry,
       {
@@ -357,6 +411,7 @@ export async function startComposedApplication(
         priceOfTime: runtime.priceOfTime,
         // TICK-ACT-1: only a design an installer put there has such a button.
         tickRun: runtime.tickRun,
+        bulkJobs: runtime.bulkJobs,
         documentSends: runtime.documentSends,
         itemVoids: runtime.itemVoids,
         documentEmails: {
@@ -377,6 +432,16 @@ export async function startComposedApplication(
           // CODE-READ-1: a company's code runs beside no login of a customer.
           companyQueries: (view) => runtime.companyQueries(view as never),
           repeatingJournals: runtime.repeatingJournals,
+          // AI-BASE-1: beside the runs it is about, which are kept there alone.
+          ...(agentRuns && {
+            aiLimits: (view, companyId) =>
+              agentRuns.limitsOf(view, companyId).list(),
+            aiLimitNames: (view) => limitNames(view, runtime.ownMoney),
+          }),
+          ...(runtime.bulkJobs && {
+            companyJobs: (view, companyId) =>
+              runtime.bulkJobs!.ofCompany(view, companyId).list(),
+          }),
           // SHOP-PLAN-2: a work plan waits for its own review there.
           workPlanDates: runtime.workPlanDates,
         }),
@@ -405,6 +470,8 @@ export async function startComposedApplication(
         ownResult: runtime.ownResult as never,
         recordChanges: runtime.recordChanges as never,
         recordCodes: runtime.recordCodes as never,
+        readyBefore: runtime.readyBefore as never,
+        listFiles: runtime.listFiles,
         fileImport: runtime.fileImport,
         pressTold: runtime.pressTold,
         recordMerges: runtime.recordMerges as never,
@@ -427,7 +494,7 @@ export async function startComposedApplication(
         selectedDemoActor: localDemoActor,
         requestWork: createRequestWorkProbe(),
         ...(runtime.documents ? { documents: runtime.documents } : {}),
-        ...(assistant ? { assistant } : {}),
+        live: doors(),
         ...(options.formFill
           ? { formFill: formFillEndpoint(runtime, options.formFill) }
           : {}),
@@ -453,6 +520,7 @@ export async function startComposedApplication(
     server?.close();
     assistant?.close();
     await stopAddresses();
+    await closeRuns();
     await workflows?.close();
     await bills?.close();
     await closeCustomization();
@@ -467,6 +535,7 @@ export async function startComposedApplication(
       });
     });
     await stopAddresses();
+    await closeRuns();
     await workflows?.close();
     await bills?.close();
     await closeCustomization();
@@ -481,9 +550,19 @@ export async function startComposedApplication(
       if (closed) return;
       closed = true;
       assistant?.close();
-      await new Promise<void>((resolve, reject) => {
-        server.close((error) => (error ? reject(error) : resolve()));
-      });
+      // Before the server: an open answer would keep it open.
+      await closeRuns();
+      // An open page with the panel asks every few seconds, so its connection
+      // never rests long enough to go by itself. What is being answered is
+      // finished first.
+      const letGo = setInterval(() => server.closeIdleConnections(), 100);
+      try {
+        await new Promise<void>((resolve, reject) => {
+          server.close((error) => (error ? reject(error) : resolve()));
+        });
+      } finally {
+        clearInterval(letGo);
+      }
       await stopAddresses();
       await workflows?.close();
       await bills?.close();
@@ -545,6 +624,7 @@ export async function openComposedApplicationRuntime(
     | 'documentDemoScanner'
     | 'stagedScanner'
     | 'workflowScheduler'
+    | 'formFill'
   > & {
     /** Left out it stays unstated: a rule's read of a total fails closed. */
     readonly queryPolicyNarrowing?: 'none';
@@ -585,6 +665,7 @@ export async function openComposedApplicationRuntime(
       },
     },
     databaseUrl: options.databaseUrl,
+    ...(options.formFill && { paperServices: options.formFill }),
     documents: options.stagedScanner
       ? { stagedScanner: options.stagedScanner }
       : options.documentDemoScanner
@@ -650,6 +731,10 @@ export async function openCustomizeService(
     | 'draftingProvider'
     | 'starters'
   > & {
+    /** CHAT-BLOCK-1: which sources this server's pages show by their form. */
+    readonly servesForm?: Parameters<
+      typeof openCustomizationService
+    >[0]['servesForm'];
     /**
      * The isolated compile's wall-clock bound. The live eval raises it on a
      * loaded host so a slow machine is not scored as a failed draft; the app
@@ -685,6 +770,7 @@ export async function openCustomizeService(
         unknown
       >);
   return openCustomizationService({
+    ...(options.servesForm && { servesForm: options.servesForm }),
     acknowledgement: servedAcknowledgement(
       authoredPath,
       String((firstPartyAuthored.package as Record<string, unknown>).packageId),

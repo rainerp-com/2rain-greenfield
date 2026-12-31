@@ -74,6 +74,27 @@ export function pairedReview(
 }
 
 /**
+ * A review without the two digests of the company's whole book of costs. They
+ * change with every other movement, so they say nothing of what a yes was given
+ * to; the kernel checks them against the review that a write brings with it.
+ */
+export function withoutBookDigests(
+  input: Readonly<Record<string, ImmutableJsonValue>>,
+): Readonly<Record<string, ImmutableJsonValue>> {
+  const { arguments: asked } = input;
+  if (typeof asked !== 'object' || asked === null || Array.isArray(asked))
+    return input;
+  return {
+    ...input,
+    arguments: Object.fromEntries(
+      Object.entries(asked).filter(
+        ([name]) => name !== 'costDigest' && name !== 'figuresDigest',
+      ),
+    ),
+  };
+}
+
+/**
  * What the pressed half must be, word for word, to be the one that was read.
  * After another half it is worked out over movements which that one has only
  * just written, with new IDs at every run: the digests of its basis say
@@ -84,13 +105,7 @@ export function pressedAsRead(
   input: Readonly<Record<string, ImmutableJsonValue>>,
   place: number,
 ): string {
-  if (place === 0) return canonicalize(input);
-  const rest = Object.fromEntries(
-    Object.entries(
-      input.arguments as Record<string, ImmutableJsonValue>,
-    ).filter(([name]) => name !== 'costDigest' && name !== 'figuresDigest'),
-  );
-  return canonicalize({ ...input, arguments: rest });
+  return canonicalize(place === 0 ? input : withoutBookDigests(input));
 }
 
 type Row = Record<string, unknown>;

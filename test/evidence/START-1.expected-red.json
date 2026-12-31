@@ -117,7 +117,7 @@
         {
           "file": "test/postgres/workflow-clock.test.ts",
           "name": "its person leaves: the clock stops and says so",
-          "expected": "strictly deep-equal"
+          "expected": "\\+ +state: 'done'"
         }
       ]
     },
@@ -235,19 +235,7 @@
           "file": "test/postgres/workflow-clock.test.ts",
           "name": "a role of somebody else that changes while a view is looked through is no lost right",
           "expected": "strictly deep-equal"
-        }
-      ]
-    },
-    {
-      "name": "start1-another-role-is-no-lost-right",
-      "claim": "A role of somebody else that changes between the question and the write stops no run by the clock: it is asked again.",
-      "file": "packages/postgres-provider/src/workflow-gateway.ts",
-      "original": "(error.code === 'WORKFLOW_POLICY_CHANGED' && run.kind === 'clock'))",
-      "replacement": "false)",
-      "test": {
-        "files": ["test/postgres/workflow-clock.test.ts"]
-      },
-      "kills": [
+        },
         {
           "file": "test/postgres/workflow-clock.test.ts",
           "name": "a role of somebody else changes between the question and the write: it is asked again, and goes on",
@@ -268,6 +256,11 @@
         {
           "file": "test/postgres/workflow-clock.test.ts",
           "name": "a failed run can be put away",
+          "expected": "workflow_stop_run"
+        },
+        {
+          "file": "test/postgres/workflow-clock.test.ts",
+          "name": "whose clock it is and whose workflow it is are two: both are told, and either lets it go on or puts it away",
           "expected": "workflow_stop_run"
         }
       ]

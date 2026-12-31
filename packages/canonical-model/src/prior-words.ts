@@ -28,7 +28,7 @@ function day(
 ): string {
   const start = said ? `“${box}” says ${said}` : `“${box}” was left empty`;
   if (stands === undefined)
-    return `${start}, and that is not what stands in the books. Look at the company page, write what stands there, then do it again. Nothing was changed.`;
+    return `${start}, and that is not what stands in the books. Look at what stands there now, write it, then do it again. Nothing was changed.`;
   return stands === null
     ? `${start}, but ${what.none}. Leave it empty, then do it again. Nothing was changed.`
     : `${start}, but ${what.is} ${stands}. Write ${stands} there, then do it again. Nothing was changed.`;

@@ -7,6 +7,9 @@
  * design has already, and puts what is left into one change. It drafts nothing
  * a person could not draft on the page, and records nothing.
  */
+import { enginePart } from '../../canonical-model/src/engine-parts.js';
+import type { PopupRevision } from '../../canonical-model/src/popup-actions.js';
+import { enginePartPlan } from './engine-part-plan.js';
 import { createHash } from 'node:crypto';
 
 import { canonicalize } from '@north-star/canonical-model';
@@ -182,6 +185,13 @@ type StarterForm =
   /** TICK-ACT-1: the first list an engine's source suggests, with its buttons,
    * as “Draft …” under “New list” makes it. */
   | { readonly form: 'readyList'; readonly source: string }
+  /** BOOKS-PARTS-1: a part of an engine on the page of a record type, with its
+   * ready lists, as “Add a part” makes it. */
+  | {
+      readonly form: 'enginePart';
+      readonly part: string;
+      readonly on: StarterTypeRef;
+    }
   /** A paper of a record type. */
   | {
       readonly form: 'paper';
@@ -624,6 +634,16 @@ export function starterPartThere(
         return cardChanges(design, place, part)?.length === 0;
       case 'readyList':
         return listedOver(design, part.source);
+      case 'enginePart': {
+        // A button that was taken off was there: it is not offered as missing.
+        // One that came along for another part is no sign of this one.
+        const page = pageOf(design, typeOf(place, part.on));
+        const plan = enginePartPlan(design, partAsked(page, part.part));
+        return typeof plan === 'string'
+          ? placedActsOf(page, part.part)
+          : plan.buttons.length > 0 &&
+              plan.buttons.every(({ predecessor }) => predecessor !== null);
+      }
       case 'paper': {
         const entity = typeOf(place, part.on);
         const current = new Set(
@@ -643,6 +663,44 @@ export function starterPartThere(
     if (error instanceof NotThere) return false;
     throw error;
   }
+}
+
+/** The page of a record of this type. */
+const pageOf = (design: Design, entityId: string): Row | undefined => {
+  const queries = new Set(
+    rows(design, 'queries').flatMap((one) =>
+      target(one.sourceEntity) === entityId ? [one.queryId] : [],
+    ),
+  );
+  return rows(design, 'surfaces').find(
+    (one) =>
+      active(one) &&
+      one.surfaceRole === 'record' &&
+      queries.has(target(one.dataSource)),
+  );
+};
+const partAsked = (page: Row | undefined, part: string) => ({
+  part,
+  ...(page && { page: String(page.surfaceId) }),
+  show: true,
+});
+const placedActsOf = (page: Row | undefined, part: string): boolean =>
+  ((page?.popupActions ?? []) as readonly PopupRevision[]).some(
+    ({ target: of }) =>
+      of.kind === 'engineAction' &&
+      enginePart(part)?.acts?.includes(of.action) === true,
+  );
+/** The first list an engine's source suggests, as the changes that make it. */
+function readyPatches(
+  design: Design,
+  source: string,
+): readonly unknown[] | undefined {
+  const definition = catalogDefinition(design as never);
+  return sourceListTargets(
+    definition as never,
+    engineCatalogue(definition),
+  ).find(({ surfaceId }) => surfaceId === source)?.ofSource?.ready?.[0]
+    ?.patches;
 }
 
 /** What the form behind a part drafts on this design; null when it offers nothing. */
@@ -823,13 +881,21 @@ function drafted(
         : changes && { kind: 'changeSet', patches: changes };
     }
     case 'readyList': {
-      const definition = catalogDefinition(design as never);
-      const ready = sourceListTargets(
-        definition as never,
-        engineCatalogue(definition),
-      ).find(({ surfaceId }) => surfaceId === part.source)?.ofSource
-        ?.ready?.[0];
-      return ready && { kind: 'changeSet', patches: ready.patches };
+      const patches = readyPatches(design, part.source);
+      return patches && { kind: 'changeSet', patches };
+    }
+    case 'enginePart': {
+      const page = pageOf(design, typeOf(place, part.on));
+      const asked = partAsked(page, part.part);
+      const plan = enginePartPlan(design, asked);
+      if (typeof plan === 'string') throw new Error(plan);
+      const change = { kind: 'declareEnginePart', ...asked };
+      const lists = plan.make.flatMap(
+        (source) => readyPatches(design, source) ?? [],
+      );
+      return lists.length
+        ? { kind: 'changeSet', patches: [change, ...lists] }
+        : change;
     }
     case 'paper': {
       const made = draftDocumentTemplate(
@@ -927,11 +993,14 @@ export function draftStarterParts(
   return { members, design: at };
 }
 
-/** A posting's own shape is worked out when it is recorded: not compared. */
+/** A posting's own shape, and what a part of an engine writes, are worked out
+ * when it is recorded: not compared. */
 const bytes = (change: Row): string =>
   canonicalize(
     Object.fromEntries(
-      Object.entries(change).filter(([key]) => key !== 'shape'),
+      Object.entries(change).filter(
+        ([key]) => key !== 'shape' && key !== 'writes',
+      ),
     ) as never,
   );
 

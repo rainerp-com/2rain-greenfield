@@ -12,7 +12,7 @@ import type { PoolClient } from 'pg';
 import { companyMoveEngines } from '../../packages/postgres-provider/src/company-move-step.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { companyMoves, VAN } from '../helpers/company-move-world.js';
-import { withoutOrders, withPurchases } from '../helpers/cost-home-designs.js';
+import { withBooks, withPurchases } from '../helpers/cost-home-designs.js';
 import { openStockDifferences } from '../helpers/count-books-world.js';
 import { CHOSEN, firstStock } from '../helpers/first-stock-world.js';
 import { ns } from '../helpers/part-for-record-designs.js';
@@ -31,7 +31,7 @@ test(
       'first-stock-moved',
       async ({ connection, pool }) => {
         const w = await partForRecordService(
-          withPurchases(withoutOrders()),
+          withPurchases(withBooks()),
           undefined,
           'first-stock-moved',
           connection,

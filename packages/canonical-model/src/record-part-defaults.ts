@@ -324,6 +324,21 @@ export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
     'sentence',
     ['said'],
   ),
+  part('body, every page', 'AI limits', 'ailimits/holding', 'table', [
+    'what',
+    'deeds',
+    'records',
+    'when',
+    'above',
+    'by',
+  ]),
+  part(
+    'body, every page',
+    'Changes to many records',
+    'bulkjobs/running',
+    'table',
+    ['who', 'records', 'many', 'far', 'state'],
+  ),
   part('costs, every page', 'Changes', 'history/changes', 'table', [
     'when',
     'who',

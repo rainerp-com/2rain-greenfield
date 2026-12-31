@@ -118,7 +118,19 @@ function ownPageSentences(from: unknown, to: unknown): string[] {
     );
     const role = (key: string) =>
       `“${labelOf(def, 'staffRoles', 'roleKey', key)}”`;
+    const inOrder = (page: OwnPage) =>
+      page.parts
+        .map((part, at) => {
+          const what =
+            part.kind === 'words'
+              ? `Text: “${part.text}”`
+              : (names.get(pagePartKey(part)) ?? pagePartKey(part));
+          return `${String(at + 1)}. ${what}`;
+        })
+        .join('; ');
     return (page: OwnPage): string => {
+      if (page.side)
+        return `“${page.title}” is the panel at the right of every page for ${page.roles.map(role).join(', ')}. ${page.parts.length ? `In it, in this order: ${inOrder(page)}. A list shows its first rows there.` : 'It holds nothing: who has the role sees no panel, and no button for it in the top bar.'}`;
       const place = page.menu
         ? page.menu.module
           ? `It stands in the menu, under “${labelOf(def, 'modules', 'moduleId', page.menu.module)}”.`
@@ -127,15 +139,7 @@ function ownPageSentences(from: unknown, to: unknown): string[] {
       const first = page.opensFirstFor?.length
         ? ` It opens first for ${page.opensFirstFor.map(role).join(', ')}.`
         : '';
-      return `“${page.title}” is a page for ${page.roles.map(role).join(', ')}. ${place}${first} On it, in this order: ${page.parts
-        .map((part, at) => {
-          const what =
-            part.kind === 'words'
-              ? `Text: “${part.text}”`
-              : (names.get(pagePartKey(part)) ?? pagePartKey(part));
-          return `${String(at + 1)}. ${what}`;
-        })
-        .join('; ')}.`;
+      return `“${page.title}” is a page for ${page.roles.map(role).join(', ')}. ${place}${first} On it, in this order: ${inOrder(page)}.`;
     };
   };
   const before = new Map(ownPagesOf(from).map((one) => [one.pageId, one]));
@@ -151,7 +155,9 @@ function ownPageSentences(from: unknown, to: unknown): string[] {
   }
   for (const page of before.values())
     out.push(
-      `The page “${page.title}” is taken off. Its lists and records stay as they are.`,
+      page.side
+        ? `The panel “${page.title}” is taken off. ${page.roles.map((key) => `“${labelOf(from, 'staffRoles', 'roleKey', key)}”`).join(', ')} has the panel as it comes again.`
+        : `The page “${page.title}” is taken off. Its lists and records stay as they are.`,
     );
   return out;
 }

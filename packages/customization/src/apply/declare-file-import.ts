@@ -55,6 +55,13 @@ function designOf(patch: Patch): FileImportDesign | string {
       same: { columns: patch.same, then: patch.ifSame ?? 'refuse' },
     }),
     ...(patch.step && { step: { operationId: patch.step } }),
+    ...(patch.lineType && { lines: { entityId: patch.lineType } }),
+    ...(patch.makeMissing?.length && {
+      links: patch.makeMissing.map((column) => ({
+        column,
+        missing: 'make' as const,
+      })),
+    }),
   };
 }
 

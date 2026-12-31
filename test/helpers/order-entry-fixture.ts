@@ -62,11 +62,17 @@ export async function withOrderEntryFixture(
   compiledApplication?: unknown,
   purchaseOrdersRequireApproval = false,
   postgresOptions?: EphemeralPostgresOptions,
+  /** Scripted models of the assistant, for a chat on the served pages. */
+  models: Pick<
+    Parameters<typeof startComposedApplication>[0],
+    'assistantModel' | 'draftingProvider'
+  > = {},
 ) {
   await withEphemeralPostgres(
     'order-entry',
     async ({ connection, containerName, pool }) => {
       const app = await startComposedApplication({
+        ...models,
         ...(compiledApplication === undefined ? {} : { compiledApplication }),
         databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
         port: 0,

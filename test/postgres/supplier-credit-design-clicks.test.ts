@@ -39,7 +39,7 @@ test('an owner lets goods go back to the supplier, by clicking on Customize', as
         /Confirming it takes the goods out of stock at the cost they were received at\./u,
         /Goods the supplier has not billed: the bill to come covers only what stays\. Goods the supplier has billed wait as Returned, credit expected until the supplier’s credit is entered/u,
         /The rights to confirm Send goods back and Take goods in again are given by name only\. The owner holds them\. A role that holds every permission does not get them until you give them to it by name\./u,
-        /an administrator must enable both actions once on the company page/u,
+        /an administrator must enable both actions once with “Choose the accounts of stock \(set up stock accounting\)”/u,
       ])
         assert.match(shown, sentence);
       await o.press('Save draft', COMPILE_WAIT);

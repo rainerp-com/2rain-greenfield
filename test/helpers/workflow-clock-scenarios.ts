@@ -197,20 +197,27 @@ export async function clockScenarios(t: Steps, desk: ClockDesk) {
       "UPDATE platform.staff_accounts SET status='inactive' WHERE tenant_id=$1 AND principal_id=$2",
       [desk.tenantId, ada.principalId],
     );
-    await desk.due(clock, '2026-03-22');
-    await desk.look();
-    await desk.look();
-    await desk.work();
-    assert.deepEqual(await desk.clock(clock), {
-      state: 'suspended',
-      suspended_reason: 'holder',
-    });
-    assert.equal((await desk.days(clock)).at(-1)!.reason, 'holder');
-    assert.deepEqual(await fresh(), []);
-    await desk.pool.query(
-      "UPDATE platform.staff_accounts SET status='active' WHERE tenant_id=$1 AND principal_id=$2",
-      [desk.tenantId, ada.principalId],
-    );
+    try {
+      await desk.due(clock, '2026-03-22');
+      await desk.look();
+      await desk.look();
+      await desk.work();
+      assert.deepEqual(await desk.clock(clock), {
+        state: 'suspended',
+        suspended_reason: 'holder',
+      });
+      assert.deepEqual((await desk.days(clock)).at(-1), {
+        day: '2026-03-22',
+        state: 'withheld',
+        reason: 'holder',
+      });
+      assert.deepEqual(await fresh(), []);
+    } finally {
+      await desk.pool.query(
+        "UPDATE platform.staff_accounts SET status='active' WHERE tenant_id=$1 AND principal_id=$2",
+        [desk.tenantId, ada.principalId],
+      );
+    }
   });
 }
 

@@ -10,6 +10,7 @@ import {
   type FileImportColumnChoice,
   type FileImportDeclaration,
   type FileImportDesign,
+  lineKindsIn,
   pageIdle,
   startingPage,
 } from '../../../canonical-model/src/file-import.js';
@@ -38,7 +39,14 @@ export interface FileImportOffer {
   readonly columns: readonly {
     readonly column: string;
     readonly label: string;
-    readonly is: 'number' | 'date' | 'choice' | 'other';
+    readonly is: 'number' | 'date' | 'choice' | 'link' | 'other';
+    /** On a line of this kind, where rows are the lines of one record. */
+    readonly line?: string;
+  }[];
+  /** The kinds of lines its rows may be. */
+  readonly lineTypes?: readonly {
+    readonly entityId: string;
+    readonly label: string;
   }[];
   readonly mayReplace?: true;
   /** What it says now, for the form to show. */
@@ -78,6 +86,10 @@ export const FileImportPatch = z.strictObject({
   same: z.array(draftId).max(4).optional(),
   ifSame: z.enum(['refuse', 'replace']).optional(),
   step: draftId.optional(),
+  /** Rows that agree in `same` are one record, and each is one line of this. */
+  lineType: draftId.optional(),
+  /** Links whose missing record is made, with its name alone. */
+  makeMissing: z.array(draftId).max(12).optional(),
 });
 
 /** What a form or the assistant says: names as lines, “Amount left = Balance”. */
@@ -135,7 +147,9 @@ const kindOf = (choice: FileImportColumnChoice) =>
       ? ('date' as const)
       : choice.kind === 'enumFieldType'
         ? ('choice' as const)
-        : ('other' as const);
+        : choice.kind === 'link'
+          ? ('link' as const)
+          : ('other' as const);
 
 export function fileImportOffers(
   definition: Readonly<Record<string, unknown>>,
@@ -166,11 +180,28 @@ export function fileImportOffers(
         ...(step && {
           step: { operationId: step.operationId, label: step.label },
         }),
-        columns: columnsIn(design, entityId, step).map((c) => ({
-          column: c.column,
-          label: c.label,
-          is: kindOf(c),
-        })),
+        columns: [
+          ...columnsIn(design, entityId, step).map((c) => ({
+            column: c.column,
+            label: c.label,
+            is: kindOf(c),
+          })),
+          ...(step ? [] : lineKindsIn(design)).flatMap((kind) =>
+            kind.columns.map((c) => ({
+              column: c.column,
+              label: `${kind.label}: ${c.label}`,
+              is: kindOf(c),
+              line: kind.entityId,
+            })),
+          ),
+        ],
+        ...(!step &&
+          lineKindsIn(design).length && {
+            lineTypes: lineKindsIn(design).map((kind) => ({
+              entityId: kind.entityId,
+              label: kind.label,
+            })),
+          }),
         ...(!step && editOf(design, entityId) && { mayReplace: true }),
         ...(now && { now }),
         ...(!now && !pages.length && startsOf(step)),
@@ -219,7 +250,10 @@ function designSentences(
   const step =
     one.step && rowStepOf(design, one.entityId, one.step.operationId);
   const labels = new Map(
-    columnsIn(design, one.entityId, step).map((c) => [c.column, c.label]),
+    [
+      ...columnsIn(design, one.entityId, step),
+      ...(one.lines ? lineKindsIn(design) : []).flatMap((kind) => kind.columns),
+    ].map((c) => [c.column, c.label]),
   );
   const own = new Map(one.columns?.map((c) => [c.column, c.label]));
   const name = (column: string) =>
@@ -246,7 +280,17 @@ function designSentences(
       : []),
     ...(one.same
       ? [
-          `A row with the ${names(one.same.columns)} of a “${type}” that is there ${one.same.then === 'replace' ? `replaces what stands on it: the page shows both values before the yes, and it takes the right to edit a “${type}”. Taking an import back does not bring the earlier value back` : 'is refused and named'}. The same list again, from a file or pasted, is known by them and brings nothing twice.`,
+          `A row with the ${names(one.same.columns)} of a “${type}” that is there ${one.same.then === 'replace' ? `replaces what stands on it: the page shows both values before the yes, and it takes the right to edit a “${type}”. Taking an import back brings the earlier value back, where nobody changed it since` : 'is refused and named'}. The same list again, from a file or pasted, is known by them and brings nothing twice.`,
+        ]
+      : []),
+    ...(one.lines
+      ? [
+          `Rows that agree in ${names(one.same!.columns)} are one “${type}”, and each of them is one “${labelIn(def, one.lines.entityId)}” of it. It comes in with all its lines or not at all.`,
+        ]
+      : []),
+    ...(one.links
+      ? [
+          `A name in ${names(one.links.map((l) => l.column))} that no record has becomes a new record with that name, made by the person who brings the rows in, who needs the right to add one. The page says how many before the yes.`,
         ]
       : []),
     ...(step
@@ -277,7 +321,7 @@ export function fileImportSentences(
       .flatMap((one) => [
         one.step
           ? `The list of “${labelIn(to, one.entityId)}” takes rows from a file or pasted from a spreadsheet: whoever may add one of them by hand, and may do the step below, can add up to 100 at once, after reading every row. Rows that are wrong are not added; they come back as a file with the reason. For amounts the person says the currency, and nothing is converted.`
-          : `The list of “${labelIn(to, one.entityId)}” takes a file of records: whoever may add one of them by hand can add up to ${one.same || one.across ? '300' : '100'} from one file, or pasted from a spreadsheet, after reading what the file holds. Rows that are wrong are not added; they come back as a file with the reason. For amounts the person says the currency, and nothing is converted. Whoever may also archive these records can take an import back in one press: a record that something uses, or that somebody changed since, stays and is named. The page of each record names the file it came from, who brought it in and when. Nothing is posted, issued, signed or sent by it.`,
+          : `The list of “${labelIn(to, one.entityId)}” takes a file of records: whoever may add one of them by hand can bring in the rows of an Excel or CSV file, or pasted from a spreadsheet, up to ${one.same || one.across ? '300' : '100'} in one step and more in pieces, after reading what the file holds. Rows that are wrong are not added; they come back as a file with the reason. For amounts the person says the currency, and nothing is converted. Whoever may also archive these records can take an import back in one press: a record that something uses, or that somebody changed since, stays and is named. The page of each record names the file it came from, who brought it in and when. Nothing is posted, issued, signed or sent by it.`,
         ...designSentences(to, one),
       ]),
     ...after.flatMap((one) => {
@@ -357,7 +401,7 @@ export const fileImportKind = defineChangeKind({
       return [{ ...said, ...(labels.length && { labels }) }];
     },
     guidance:
-      'Use declareFileImport when people must bring many records of one type in from a spreadsheet, a CSV file or by pasting. For example an old customer list, a parts list, the rows of a budget, what customers still owe. The list of the type then has “Import from a file”, or the `title` given. Whoever may add one record by hand may use it. Take false takes the page off. Optional, only when asked for: buttonText (the text of its button); columns (listed column IDs in the order people copy them) and names (one line for each other name, “Listed label = New name”); months (date columns that stand for a month); across (a months column or a choice: one column for each); totals (number columns whose sum a person types; mustTotal yes: always); same (columns that make a row the same as a record that is there) with ifSame refuse or replace; step (the operationId of a listed step, run on every record made). A type may have several pages, each with a title of its own; `page` names a listed one to change (all of it is said anew) or, with take false, to take off. A step that posts always needs same. Publishing adds no permissions and changes no record.',
+      'Use declareFileImport when many records of one type come from a spreadsheet, a CSV file or pasting. For example an old customer list, a parts list, the rows of a budget, what customers still owe. The list of the type then has “Import from a file”, or the `title` given. Whoever may add one record by hand may use it. Take false takes the page off. Optional, only when asked for: buttonText (the text of its button); columns (listed column IDs in the order people copy them) and names (one line for each other name, “Listed label = New name”); months (date columns that stand for a month); across (a months column or a choice: one column for each); totals (number columns whose sum a person types; mustTotal yes: always); same (columns that make a row the same as a record that is there) with ifSame refuse or replace; step (the operationId of a listed step, run on every record made); lineType (a listed lineTypes entityId: rows that agree in `same` are one record, each row one line of it, columns with that `line`); makeMissing (link columns whose missing record may be made). A type may have several pages, each with a title of its own; `page` names a listed one to change (all of it is said anew) or, with take false, to take off. A step that posts always needs same. Publishing adds no permissions and changes no record.',
     examples: [
       {
         kind: 'declareFileImport',
@@ -481,6 +525,26 @@ export const fileImportKind = defineChangeKind({
                   : []),
               ],
         now: (offer) => shownOf(offer)?.same?.then ?? '',
+      },
+      {
+        name: 'lineType',
+        label: 'Rows that are the same are one record, and each of them is one',
+        control: 'select',
+        options: (offer) =>
+          (offerOf(offer).lineTypes ?? []).map(({ entityId, label }) => ({
+            value: entityId,
+            label,
+          })),
+        now: (offer) => shownOf(offer)?.lines?.entityId ?? '',
+      },
+      {
+        name: 'makeMissing',
+        label: 'Add the record when no record has the name in',
+        control: 'checkboxes',
+        options: (offer) =>
+          offerOf(offer).step ? [] : choices(offer, ({ is }) => is === 'link'),
+        chosen: (offer) =>
+          shownOf(offer)?.links?.map(({ column }) => column) ?? [],
       },
     ],
     offerInput: (offer) => {

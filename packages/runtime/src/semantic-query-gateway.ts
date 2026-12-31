@@ -291,6 +291,9 @@ export interface SemanticRecordDto {
         readonly missing: number;
         /** Clocks still running on the record, not in any figure. */
         readonly running: number;
+        /** COST-RATE-1: entries counted at a person's own rate, which the cost
+         * of what is made never takes; only where rates are for work too. */
+        readonly own?: number;
         /** MADE-COST-1: in seconds, hours that are in the books already: they
          * wait on an account, or finished goods took them. In no total here. */
         readonly booked?: {
@@ -4096,6 +4099,7 @@ function sharedRecordResult(
  * a viewer's own rows) would tell something that is hidden.
  */
 const NAMES_ONLY_LIST_KEYS: ReadonlySet<string> = new Set([
+  'afterRecordId',
   'cursor',
   'fieldFilters',
   'matchMode',
@@ -5139,6 +5143,8 @@ export function registeredSemanticQueryFromPinnedView(
         : []),
       // POSTING-RULES-1: read by the posting kernel only (migration 0210).
       ...(Object.hasOwn(payload, 'postingRules') ? ['postingRules'] : []),
+      // BANK-MATCH-1: read by the ledger alone, at each match.
+      ...(Object.hasOwn(payload, 'amountMatching') ? ['amountMatching'] : []),
       // READ-SCOPE-1: read by role-reads.ts of this package.
       ...(Object.hasOwn(payload, 'roleReads') ? ['roleReads'] : []),
       ...(Object.hasOwn(payload, 'addressBindings') ? ['addressBindings'] : []),
@@ -5217,9 +5223,17 @@ const parsedQueryCatalogsByPayload = new WeakMap<
   ReadonlyMap<string, RegisteredSemanticQueryDefinition>
 >();
 
-function serializedQueryCatalog(payload: unknown): string | undefined {
+/** BULK-1: the rows of one piece have a view each over one frozen payload, so
+ * its text is made once for that very object. */
+const serializedCatalogs = new WeakMap<object, string>();
+
+function serializedQueryCatalog(payload: object): string | undefined {
+  const known = serializedCatalogs.get(payload);
+  if (known !== undefined) return known;
   try {
-    return JSON.stringify(payload);
+    const text = JSON.stringify(payload);
+    if (Object.isFrozen(payload)) serializedCatalogs.set(payload, text);
+    return text;
   } catch {
     return undefined;
   }

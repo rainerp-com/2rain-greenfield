@@ -191,6 +191,58 @@ test('what does not hold together is refused in words', () => {
   assert.match(fileImportProblem(forged)!.message, /column of numbers/u);
 });
 
+test('rows that are lines never make a record that is missing', () => {
+  const type = `${NS}:entity.custom_voyage`;
+  const ship = `${NS}:relation.custom_voyage_ship`;
+  const design: Json[] = [
+    {
+      kind: 'addRecordType',
+      label: 'Ship',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    },
+    {
+      kind: 'addRecordType',
+      label: 'Voyage',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Number', type: 'text', required: true }],
+    },
+    {
+      kind: 'addLink',
+      entity: type,
+      label: 'Ship',
+      target: `${NS}:entity.custom_ship`,
+      required: false,
+    },
+    {
+      kind: 'addLineTable',
+      entity: type,
+      label: 'Stops',
+      fields: [{ label: 'Harbour', type: 'text', required: true }],
+    },
+  ];
+  const page = (more: Json) =>
+    applyChain([
+      ...design,
+      {
+        kind: 'declareFileImport',
+        entity: type,
+        take: true,
+        same: [`${NS}:field.custom_voyage_number`],
+        ...more,
+      },
+    ]);
+  const lineType = `${NS}:entity.custom_voyage_lines`;
+  assert.equal(page({ lineType }).status, 'applied');
+  assert.equal(page({ makeMissing: [ship] }).status, 'applied');
+  const both = page({ lineType, makeMissing: [ship] });
+  assert.equal(both.status, 'refused');
+  assert.match(
+    (both as { message: string }).message,
+    /a name that no record has is always refused/u,
+  );
+});
+
 test('the approver reads the total, the key and what replaces', () => {
   const words = fileImportSentences(
     authoredWith(clinic()),

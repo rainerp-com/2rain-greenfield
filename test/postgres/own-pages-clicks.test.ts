@@ -651,7 +651,7 @@ test('chat-change-shows-on-the-page', async () => {
   const id = await w.made(ROUND, { name: 'From the chat' });
   assert.equal(await on.row('From the chat').count(), 0);
   await page.evaluate(() =>
-    document.dispatchEvent(new Event('northstar-assistant-did')),
+    document.dispatchEvent(new Event('northstar-changed')),
   );
   await on.row('From the chat').waitFor();
   await w.act(w.ana, ROUND, 'archive', id);
@@ -662,8 +662,8 @@ test('the assistant and the record take turns at that side, and a long address l
   await on.open(on.yard());
   await on.row('Round 1').locator('a.record-link').click();
   await on.beside().getByRole('heading', { name: 'Round 1' }).first().waitFor();
-  const chat = page.locator('[data-assistant-panel]');
-  await page.locator('[data-assistant-toggle]').click();
+  const chat = page.locator('[data-side-place]');
+  await page.locator('[data-side-toggle]').click();
   await chat.waitFor();
   assert.ok(await on.panel().isHidden());
   await page.getByRole('button', { name: 'Show what was open' }).click();
@@ -671,7 +671,7 @@ test('the assistant and the record take turns at that side, and a long address l
   assert.ok(await chat.isHidden());
   // The record is as it was left.
   await on.beside().getByRole('heading', { name: 'Round 1' }).first().waitFor();
-  await page.locator('[data-assistant-toggle]').click();
+  await page.locator('[data-side-toggle]').click();
   await chat.locator('textarea').fill('Is anything late?');
   await chat.getByRole('button', { name: 'Send' }).click();
   await chat.getByText('Good day.').waitFor();

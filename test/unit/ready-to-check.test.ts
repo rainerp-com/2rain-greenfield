@@ -12,7 +12,7 @@ import {
   periodWords,
   whyNow,
 } from '../../packages/postgres-provider/src/prepared-bills-words.js';
-import { tickTotals } from '../../apps/web/src/tick-actions.js';
+import { tickTotals } from '../../packages/canonical-model/src/amount-totals.js';
 import { preparedWords } from '../../packages/postgres-provider/src/prepare-due-action.js';
 import { MOST_PERIODS } from '../../packages/canonical-model/src/billing.js';
 import {

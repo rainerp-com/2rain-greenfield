@@ -528,7 +528,7 @@
       "name": "aim1b-f12-row-limit",
       "claim": "Claim 7 (finding 12): the profiler refuses a table beyond FILL's 500 rows.",
       "file": "packages/runtime/src/import-profile/profile.ts",
-      "original": "  if (table.rows.length > FILE_TABLE_LIMITS.rows) {",
+      "original": "  if (table.rows.length > most) {",
       "replacement": "  if (false) {",
       "test": {
         "files": ["test/unit/import-profile.test.ts"],

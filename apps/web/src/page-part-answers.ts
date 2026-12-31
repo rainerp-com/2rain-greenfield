@@ -6,7 +6,10 @@
  * person; what the page has read already is not read again.
  */
 import { workedOutWords } from '../../../packages/canonical-model/src/company-code.js';
-import type { EngineValue } from '../../../packages/canonical-model/src/engine-sources.js';
+import {
+  narrowsTo,
+  type EngineValue,
+} from '../../../packages/canonical-model/src/engine-sources.js';
 import {
   isPageEntry,
   PAGE_FACTS,
@@ -404,10 +407,13 @@ async function engineRows(
     ? record.recordId
     : company;
   if (!gateways.rowsOfRecord || !of) return null;
-  // CODE-FLOW-1: no engine of this version gives it (the last workflow was
-  // taken off): there is nothing, for everybody, and nobody is kept from it.
-  if (!view.engines?.sources.some(({ sourceId }) => sourceId === source))
-    return null;
+  // CODE-FLOW-1: no engine of this version gives it, or none of its rows can be
+  // about a record of this type any more (the last workflow was taken off):
+  // there is nothing, for everybody, and nobody is kept from it.
+  const declared = view.engines?.sources.find(
+    ({ sourceId }) => sourceId === source,
+  );
+  if (!declared || !narrowsTo(declared, record.entityId)) return null;
   const found = await gateways.rowsOfRecord(view, {
     sourceId: source,
     company: of,

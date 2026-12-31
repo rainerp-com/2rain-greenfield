@@ -401,8 +401,8 @@
       "name": "read-scope-tick-not-the-cost",
       "claim": "A price that may be the cost itself, with no mark-up between, cannot be shown.",
       "file": "packages/canonical-model/src/starting-value-schema.ts",
-      "original": "    ...(rule.bands || rule.percent !== undefined ? [] : [rule.sourceFieldId]),",
-      "replacement": "    ...(rule.bands || rule.percent !== undefined ? [] : []),",
+      "original": "    ...(rule.bands || rule.percent !== undefined || rule.remembers\n      ? []\n      : [rule.sourceFieldId]),",
+      "replacement": "    ...(rule.bands || rule.percent !== undefined || rule.remembers\n      ? []\n      : []),",
       "test": {
         "files": ["test/unit/role-reads.test.ts"],
         "namePattern": "only a price with a mark-up"
@@ -473,8 +473,8 @@
       "name": "read-scope-former-rule",
       "claim": "A value that started from a hidden field stays hidden after the rule is taken off.",
       "file": "packages/runtime/src/role-reads.ts",
-      "original": "  return entries.length && view.formerStarts\n",
-      "replacement": "  return entries.length && view.formerStarts?.length === 0\n",
+      "original": "  return entries.length && key\n",
+      "replacement": "  return entries.length < 0 && key\n",
       "test": {
         "files": ["test/postgres/role-hidden-starts.test.ts"]
       },

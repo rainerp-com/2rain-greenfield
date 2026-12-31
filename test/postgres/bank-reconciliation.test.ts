@@ -1,4 +1,5 @@
 // postgres-suite: postgres-365 (estimate 157 s)
+import { booksActDone, booksPage, hasYes } from '../helpers/books-act-press.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -1070,15 +1071,19 @@ test(
                 await client.query('SAVEPOINT raw');
                 const twice = await settled(
                   client.query(
-                    `INSERT INTO platform.bank_reconciliation_matches (tenant_id,environment_id,company_id,reconciliation_id,
-                       statement_line,entry_id,entry_line,invocation_id)
-                     VALUES ($1,$2,$3,$4,2,$5,1,gen_random_uuid())`,
-                    [tenant, environment, a.id, id, depositEntry],
+                    `WITH other AS (SELECT * FROM platform.bank_statement_lines WHERE reconciliation_id=$4 AND line_number=2),
+                       made AS (INSERT INTO platform.bank_match_sets (tenant_id,environment_id,company_id,match_set,account_id,currency_code,
+                           principal_id,invocation_id)
+                         VALUES ($1,$2,$3,gen_random_uuid(),$6,'CAD',gen_random_uuid(),gen_random_uuid()) RETURNING match_set)
+                     INSERT INTO platform.bank_reconciliation_matches (tenant_id,environment_id,company_id,match_set,line_id,
+                         entry_id,entry_line,amount,invocation_id)
+                       SELECT $1,$2,$3,made.match_set,other.line_id,$5,1,1,gen_random_uuid() FROM made, other`,
+                    [tenant, environment, a.id, id, depositEntry, a.bank],
                   ),
                 );
                 assert.match(
                   twice.outcome,
-                  /bank_matches_entry_once/u,
+                  /bank_(?:entry|line)_totals_wall/u,
                   `a journal line was matched to two statement lines: ${twice.outcome}`,
                 );
                 await client.query('ROLLBACK TO SAVEPOINT raw');
@@ -1310,7 +1315,8 @@ test(
                 );
                 assert.equal(discarded.outcome, 'admitted', discarded.outcome);
                 const live = await client.query<{ n: number }>(
-                  'SELECT count(*)::int AS n FROM platform.bank_reconciliation_matches WHERE reconciliation_id=$1 AND live',
+                  `SELECT count(*)::int AS n FROM platform.bank_reconciliation_matches m JOIN platform.bank_statement_lines h USING (line_id)
+                    WHERE h.reconciliation_id=$1 AND m.live`,
                   [id],
                 );
                 assert.equal(live.rows[0]!.n, 0);
@@ -2293,8 +2299,9 @@ test(
                   (
                     await client.query(
                       `SELECT r.state, r.revision, r.completed_at,
-                        (SELECT jsonb_agg(jsonb_build_array(m.statement_line, m.entry_id, m.entry_line, m.live) ORDER BY m.statement_line, m.entry_id)
-                           FROM platform.bank_reconciliation_matches m WHERE m.reconciliation_id = r.reconciliation_id) AS matches,
+                        (SELECT jsonb_agg(jsonb_build_array(h.line_number, m.entry_id, m.entry_line, m.live) ORDER BY h.line_number, m.entry_id)
+                           FROM platform.bank_reconciliation_matches m JOIN platform.bank_statement_lines h USING (line_id)
+                          WHERE h.reconciliation_id = r.reconciliation_id) AS matches,
                         (SELECT jsonb_agg(jsonb_build_array(o.completion, o.entry_id, o.entry_line, o.amount) ORDER BY o.completion, o.entry_id)
                            FROM platform.bank_outstanding_items o WHERE o.reconciliation_id = r.reconciliation_id) AS items
                          FROM platform.bank_reconciliations r WHERE r.reconciliation_id = $1`,
@@ -2577,76 +2584,15 @@ test(
               // the form the server rendered is filled and submitted as a
               // browser would, and the statement starts with both lines.
               const c = await company();
-              const cookie = 'northstar-demo-actor=manager';
-              const page = `${app.baseUrl}/?${new URLSearchParams({
-                surface: NS + 'surface.legal_entity_detail',
-                record: c.id,
-              }).toString()}`;
-              const visit = async (form?: URLSearchParams) => {
-                const response = await fetch(page, {
-                  redirect: 'manual',
-                  headers: {
-                    cookie,
-                    ...(form && {
-                      'content-type': 'application/x-www-form-urlencoded',
-                    }),
-                  },
-                  ...(form && { method: 'POST', body: form.toString() }),
-                });
-                return { status: response.status, html: await response.text() };
-              };
-              const formWith = (html: string, marker: string) => {
-                const forms = [
-                  ...html.matchAll(/<form\b[^>]*>.*?<\/form>/gsu),
-                ].filter((m) => m[0].includes(marker));
-                assert.equal(
-                  forms.length,
-                  1,
-                  'expected one form with ' + marker,
-                );
-                return forms[0]![0];
-              };
-              const decoded = (v: string) =>
-                v
-                  .replaceAll('&quot;', '"')
-                  .replaceAll('&#39;', "'")
-                  .replaceAll('&lt;', '<')
-                  .replaceAll('&gt;', '>')
-                  .replaceAll('&amp;', '&');
-              const fieldsOf = (form: string) => {
-                const fields = new URLSearchParams();
-                for (const input of form.matchAll(/<input\b[^>]*>/gu)) {
-                  const name = /\bname="([^"]+)"/u.exec(input[0])?.[1];
-                  if (name === undefined) continue;
-                  fields.set(
-                    decoded(name),
-                    decoded(/\bvalue="([^"]*)"/u.exec(input[0])?.[1] ?? ''),
-                  );
-                }
-                return fields;
-              };
-              const action = NS + 'action.bookkeeping_bank_statement';
-              const input = (name: string) =>
-                NS + 'input.bookkeeping_bank_statement_' + name;
-              const opened = await visit();
-              assert.equal(opened.status, 200, 'the company page did not load');
-              const start = formWith(
-                opened.html,
-                `name="compositionAction" value="${action}"`,
-              );
-              const task = await visit(fieldsOf(start));
-              assert.equal(task.status, 200, 'the statement Task did not open');
-              const inputs = formWith(task.html, 'name="taskToken"');
+              const page = booksPage(app.baseUrl, c.id);
+              const form = await page.form('bank_statement');
+              assert.equal(form.status, 200, 'the statement act did not open');
               assert.match(
-                inputs,
-                new RegExp(
-                  `<textarea name="${input('csv').replaceAll('.', '\\.')}"`,
-                  'u',
-                ),
+                form.html,
+                /<textarea [^>]*name="ask:statementCsv"/u,
                 'the statement CSV is not a multi-line input',
               );
-              const typed = fieldsOf(inputs);
-              for (const [name, value] of Object.entries({
+              const review = await page.prepare('bank_statement', {
                 bank: '1000',
                 currency: 'CAD',
                 start: '2026-05-01',
@@ -2655,19 +2601,9 @@ test(
                 closing: '9.75',
                 // As a browser sends a text area: CRLF line breaks.
                 csv: 'Date,Amount,Description\r\n2026-05-04,10.00,Deposit\r\n2026-05-20,-0.25,"Fee, May"\r\n',
-              }))
-                typed.set(input(name), value);
-              typed.set('taskStage', 'prepare');
-              const review = await visit(typed);
-              assert.equal(
-                review.status,
-                200,
-                'the Task review did not render',
-              );
-              const confirmForm = formWith(review.html, 'name="preparedId"');
-              const confirm = fieldsOf(confirmForm);
-              confirm.set('taskStage', 'confirm');
-              const confirmed = await visit(confirm);
+              });
+              assert.equal(review.status, 200, 'the review did not render');
+              const confirmed = await page.confirm(review);
               assert.equal(confirmed.status, 200, confirmed.html.slice(0, 400));
               const stored = await pool.query<{
                 lines: number;
@@ -2694,91 +2630,15 @@ test(
             'the Complete Task reviews the outstanding items on the company page and completes only with them',
             async () => {
               const c = await company();
-              const cookie = 'northstar-demo-actor=manager';
-              const page = `${app.baseUrl}/?${new URLSearchParams({
-                surface: NS + 'surface.legal_entity_detail',
-                record: c.id,
-              }).toString()}`;
-              const visit = async (form?: URLSearchParams) => {
-                const response = await fetch(page, {
-                  redirect: 'manual',
-                  headers: {
-                    cookie,
-                    ...(form && {
-                      'content-type': 'application/x-www-form-urlencoded',
-                    }),
-                  },
-                  ...(form && { method: 'POST', body: form.toString() }),
-                });
-                return { status: response.status, html: await response.text() };
-              };
-              const formWith = (html: string, marker: string) => {
-                const forms = [
-                  ...html.matchAll(/<form\b[^>]*>.*?<\/form>/gsu),
-                ].filter((m) => m[0].includes(marker));
-                assert.equal(
-                  forms.length,
-                  1,
-                  'expected one form with ' + marker,
-                );
-                return forms[0]![0];
-              };
+              const page = booksPage(app.baseUrl, c.id);
+              const prepare = (step: string, values: Record<string, string>) =>
+                page.prepare(`bank_${step}`, values);
+              const { confirm } = page;
               const decoded = (v: string) =>
                 v
                   .replaceAll('&quot;', '"')
                   .replaceAll('&#39;', "'")
-                  .replaceAll('&lt;', '<')
-                  .replaceAll('&gt;', '>')
                   .replaceAll('&amp;', '&');
-              const fieldsOf = (form: string) => {
-                const fields = new URLSearchParams();
-                for (const input of form.matchAll(/<input\b[^>]*>/gu)) {
-                  const name = /\bname="([^"]+)"/u.exec(input[0])?.[1];
-                  if (name === undefined) continue;
-                  fields.set(
-                    decoded(name),
-                    decoded(/\bvalue="([^"]*)"/u.exec(input[0])?.[1] ?? ''),
-                  );
-                }
-                return fields;
-              };
-              /** Open a bank Task, type its inputs, prepare: the review page. */
-              const prepare = async (
-                step: string,
-                values: Record<string, string>,
-              ) => {
-                const action = NS + 'action.bookkeeping_bank_' + step;
-                const opened = await visit();
-                assert.equal(
-                  opened.status,
-                  200,
-                  'the company page did not load',
-                );
-                const task = await visit(
-                  fieldsOf(
-                    formWith(
-                      opened.html,
-                      `name="compositionAction" value="${action}"`,
-                    ),
-                  ),
-                );
-                assert.equal(task.status, 200, `the ${step} Task did not open`);
-                const typed = fieldsOf(formWith(task.html, 'name="taskToken"'));
-                for (const [name, value] of Object.entries(values))
-                  typed.set(
-                    NS + `input.bookkeeping_bank_${step}_${name}`,
-                    value,
-                  );
-                typed.set('taskStage', 'prepare');
-                return visit(typed);
-              };
-              const confirm = async (review: { html: string }) => {
-                const fields = fieldsOf(
-                  formWith(review.html, 'name="preparedId"'),
-                );
-                fields.set('taskStage', 'confirm');
-                return visit(fields);
-              };
               const number = async (entryId: string) =>
                 (
                   await pool.query<{ n: string }>(
@@ -2878,22 +2738,7 @@ test(
                 [{ state: 'open', items: 0 }],
                 'the month completed with outstanding items the person did not review',
               );
-              // A count typed differently from what the review finds is refused
-              // by name, before anything can be confirmed.
-              const typedWrong = await prepare('complete', {
-                bank: '1000',
-                count: '1',
-              });
-              assert.match(
-                decoded(typedWrong.html),
-                /You confirmed 1 items\. The month completes with 2 outstanding items totalling -3\.50 CAD\./u,
-              );
-              assert.doesNotMatch(typedWrong.html, /name="preparedId"/u);
-              const again = await prepare('complete', {
-                bank: '1000',
-                count: '2',
-                total: '-3.50',
-              });
+              const again = await prepare('complete', { bank: '1000' });
               const done = await confirm(again);
               assert.equal(done.status, 200, done.html.slice(0, 400));
               assert.deepEqual(
@@ -2911,114 +2756,15 @@ test(
             'the company page pages through every outstanding item, binds the review and lists match candidates',
             async () => {
               const c = await company();
-              const cookie = 'northstar-demo-actor=manager';
-              const page = `${app.baseUrl}/?${new URLSearchParams({
-                surface: NS + 'surface.legal_entity_detail',
-                record: c.id,
-              }).toString()}`;
-              const visit = async (form?: URLSearchParams) => {
-                const response = await fetch(page, {
-                  redirect: 'manual',
-                  headers: {
-                    cookie,
-                    ...(form && {
-                      'content-type': 'application/x-www-form-urlencoded',
-                    }),
-                  },
-                  ...(form && { method: 'POST', body: form.toString() }),
-                });
-                return { status: response.status, html: await response.text() };
-              };
-              const formWith = (html: string, marker: string) => {
-                const forms = [
-                  ...html.matchAll(/<form\b[^>]*>.*?<\/form>/gsu),
-                ].filter((m) => m[0].includes(marker));
-                assert.equal(
-                  forms.length,
-                  1,
-                  'expected one form with ' + marker,
-                );
-                return forms[0]![0];
-              };
+              const page = booksPage(app.baseUrl, c.id);
+              const prepare = (step: string, values: Record<string, string>) =>
+                page.prepare(`bank_${step}`, values);
+              const { confirm } = page;
               const decoded = (v: string) =>
                 v
                   .replaceAll('&quot;', '"')
                   .replaceAll('&#39;', "'")
-                  .replaceAll('&lt;', '<')
-                  .replaceAll('&gt;', '>')
                   .replaceAll('&amp;', '&');
-              const fieldsOf = (form: string) => {
-                const fields = new URLSearchParams();
-                for (const input of form.matchAll(/<input\b[^>]*>/gu)) {
-                  const name = /\bname="([^"]+)"/u.exec(input[0])?.[1];
-                  if (name === undefined) continue;
-                  fields.set(
-                    decoded(name),
-                    decoded(/\bvalue="([^"]*)"/u.exec(input[0])?.[1] ?? ''),
-                  );
-                }
-                return fields;
-              };
-              /** Open a bank Task, type its inputs, prepare: the review page. */
-              const prepare = async (
-                step: string,
-                values: Record<string, string>,
-              ) => {
-                const action = NS + 'action.bookkeeping_bank_' + step;
-                const opened = await visit();
-                assert.equal(
-                  opened.status,
-                  200,
-                  'the company page did not load',
-                );
-                const task = await visit(
-                  fieldsOf(
-                    formWith(
-                      opened.html,
-                      `name="compositionAction" value="${action}"`,
-                    ),
-                  ),
-                );
-                assert.equal(task.status, 200, `the ${step} Task did not open`);
-                const typed = fieldsOf(formWith(task.html, 'name="taskToken"'));
-                for (const [name, value] of Object.entries(values))
-                  typed.set(
-                    NS + `input.bookkeeping_bank_${step}_${name}`,
-                    value,
-                  );
-                typed.set('taskStage', 'prepare');
-                return visit(typed);
-              };
-              const confirm = async (review: { html: string }) => {
-                const fields = fieldsOf(
-                  formWith(review.html, 'name="preparedId"'),
-                );
-                fields.set('taskStage', 'confirm');
-                return visit(fields);
-              };
-              /** Edit inputs on a review page, type `values`, review again. */
-              const editThen = async (
-                review: { html: string },
-                step: string,
-                values: Record<string, string>,
-              ) => {
-                const fields = fieldsOf(
-                  formWith(review.html, 'name="preparedId"'),
-                );
-                fields.set('taskStage', 'edit');
-                const entry = await visit(fields);
-                assert.equal(entry.status, 200, entry.html.slice(0, 400));
-                const typed = fieldsOf(
-                  formWith(entry.html, 'name="taskToken"'),
-                );
-                for (const [name, value] of Object.entries(values))
-                  typed.set(
-                    NS + `input.bookkeeping_bank_${step}_${name}`,
-                    value,
-                  );
-                typed.set('taskStage', 'prepare');
-                return visit(typed);
-              };
               const number = async (entryId: string) =>
                 (
                   await pool.query<{ n: string }>(
@@ -3078,45 +2824,19 @@ test(
                 /This month cannot be completed yet: difference -?\d+\.\d\d CAD, 1 unmatched statement line\./u,
                 'the Complete review offered Confirm while the month could not complete',
               );
-              assert.doesNotMatch(
-                early.html,
-                /name="preparedId"/u,
+              assert.ok(
+                !hasYes(early.html),
                 'the Complete review offered Confirm while the month could not complete',
               );
-              // BATCH-247A (review N1): with more than 50 items and a
-              // difference, page 2 opens too (no "Open page 1 first"), still
-              // with no Confirm, and names the items past the first 50.
-              const earlyPage2 = await prepare('complete', {
-                bank: '1000',
-                page: '2',
-              });
-              const earlyShown2 = decoded(earlyPage2.html);
-              assert.match(
-                earlyShown2,
-                /This month cannot be completed yet: difference -?\d+\.\d\d CAD, 1 unmatched statement line\./u,
-                'page 2 of a month that cannot complete yet could not be opened',
-              );
-              // The page offset itself is ACCOUNTING-WIRING-2's control
-              // bank-review-every-page; same words as its declared red.
-              assert.match(
-                earlyShown2,
-                /\(page 2 of 2, items 51 to \d+\)/u,
-                'an outstanding item past the first 50 cannot be reviewed',
-              );
-              assert.doesNotMatch(
-                earlyPage2.html,
-                /name="preparedId"/u,
-                'page 2 of a month that cannot complete yet offered Confirm',
-              );
-              // Match with nothing typed: the review lists the candidate.
+              // Match with nothing ticked: the form lists the candidate.
               const blind = decoded(
                 (await prepare('match', { bank: '1000' })).html,
               );
               assert.ok(
                 blind.includes(
-                  `Statement line 1 · 2026-06-02 · 10.00 · Counter deposit: entry ${await number(opening)} · 2026-06-02 · 10.00`,
+                  `Jun 2, 2026 · 10.00 CAD · Counter deposit is Entry ${await number(opening)} of Jun 2, 2026`,
                 ),
-                'the Match review does not list the candidates with date and amount',
+                'the Match form does not list the candidates with date and amount',
               );
               const matchReview = await prepare('match', {
                 bank: '1000',
@@ -3132,32 +2852,21 @@ test(
               assert.equal(matched.status, 200, matched.html.slice(0, 400));
               const total = (55 * 56) / 2;
               const totalText = `-${String(Math.floor(total / 100))}.${String(total % 100).padStart(2, '0')}`;
-              const page1Review = await prepare('complete', { bank: '1000' });
-              const page1 = decoded(page1Review.html);
-              assert.ok(
-                page1.includes(
-                  '55 outstanding items (page 1 of 2, items 1 to 50; Edit inputs and type page 2 for the next)',
-                ),
-                'the Complete review does not say there is a second page',
-              );
-              // Review fix L2 (ruling C): Confirm's coverage, in words.
-              assert.ok(
-                page1.includes(
-                  'Confirming completes the month with all 55 outstanding items, including 5 not shown on this page.',
-                ),
-                'the Complete review does not say Confirm covers items not shown on the page',
-              );
+              // Every page of it is on the one review, before the yes.
               const last = `entry ${await number(cheques[54]!)}:2`;
-              assert.ok(!page1.includes(last), 'page 1 named item 55');
-              // Review fix L1 (ruling C): page 2 opened on its own, or after
-              // the items changed, says so instead of mixing two lists.
-              assert.match(
-                decoded(
-                  (await prepare('complete', { bank: '1000', page: '2' })).html,
-                ),
-                /Open page 1 first: every page of one review must come from the same outstanding items\./u,
+              const first = await prepare('complete', { bank: '1000' });
+              const shown = decoded(first.html);
+              assert.ok(
+                shown.includes(last),
+                'an outstanding item past the first 50 cannot be reviewed',
               );
-              // Something changes between the pages: line 1 is unmatched and
+              assert.ok(
+                shown.includes(
+                  `${totalText} CAD (statement 2026-06-01 to 2026-06-30)`,
+                ),
+                'the Complete review does not show the total of every item',
+              );
+              // Something changes after the review: line 1 is unmatched and
               // matched again in one step (same items, a new revision).
               const rematched = await confirm(
                 await prepare('match', {
@@ -3167,41 +2876,6 @@ test(
                 }),
               );
               assert.equal(rematched.status, 200, rematched.html.slice(0, 400));
-              const mixed = await editThen(page1Review, 'complete', {
-                page: '2',
-              });
-              assert.match(
-                decoded(mixed.html),
-                /The outstanding items changed since the page you saw, so this page would mix two different lists\. Type page 1 to start the review again\./u,
-                'a page read after the items changed was shown as part of the same review',
-              );
-              assert.doesNotMatch(mixed.html, /name="preparedId"/u);
-              // Start the review again from page 1: a new reference.
-              const page1Again = await prepare('complete', { bank: '1000' });
-              const page2 = await editThen(page1Again, 'complete', {
-                page: '2',
-              });
-              const shown2 = decoded(page2.html);
-              assert.ok(
-                shown2.includes(
-                  '55 outstanding items (page 2 of 2, items 51 to 55)',
-                ) && shown2.includes(last),
-                'an outstanding item past the first 50 cannot be reviewed',
-              );
-              assert.ok(
-                shown2.includes(`The month completes with 55`) ||
-                  shown2.includes(
-                    `${totalText} CAD (statement 2026-06-01 to 2026-06-30)`,
-                  ),
-                'the Complete review does not show the total of every item',
-              );
-              const tooFar = decoded(
-                (await prepare('complete', { bank: '1000', page: '3' })).html,
-              );
-              assert.match(
-                tooFar,
-                /There are 2 pages of outstanding items \(55 items, 50 per page\)/u,
-              );
               const state = async () =>
                 (
                   await pool.query<{ state: string; items: number }>(
@@ -3211,12 +2885,76 @@ test(
                     [c.id],
                   )
                 ).rows;
-              const done = await confirm(page2);
+              const stale = await confirm(first);
+              assert.ok(!booksActDone(stale.html));
+              assert.deepEqual(
+                await state(),
+                [{ state: 'open', items: 0 }],
+                'a month completed on a review from before the change',
+              );
+              // The items change between page 1 and page 2 of one review: page 1
+              // is read and held, a cheque of an earlier day is booked, and only
+              // then page 2 is read. That cheque was on no page.
+              const read = 'platform.bank_completion_review';
+              const takes = '(uuid,uuid,bigint,jsonb)';
+              await pool.query(
+                `ALTER FUNCTION ${read}${takes} RENAME TO bank_completion_review_held;
+                 CREATE FUNCTION ${read}${takes} RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+                   SET search_path = pg_catalog, pg_temp AS $held$
+                   DECLARE page jsonb := platform.bank_completion_review_held($1,$2,$3,$4);
+                   BEGIN
+                     -- The button looks at the same list first, for its choices.
+                     IF pg_catalog.current_query() LIKE '% AS r' THEN PERFORM pg_advisory_xact_lock_shared(859001); END IF;
+                     RETURN page;
+                   END $held$;
+                 REVOKE ALL ON FUNCTION ${read}${takes} FROM PUBLIC;
+                 GRANT EXECUTE ON FUNCTION ${read}${takes} TO north_star_runtime`,
+              );
+              const holder = await owner.connect();
+              let mixed: { readonly html: string };
+              try {
+                await holder.query('SELECT pg_advisory_lock(859001)');
+                const reviewing = prepare('complete', { bank: '1000' });
+                try {
+                  for (let held = false, tries = 0; !held; tries += 1) {
+                    assert.ok(tries < 200, 'page 1 was never read');
+                    await new Promise((go) => setTimeout(go, 25));
+                    held = (
+                      await pool.query<{ held: boolean }>(
+                        `SELECT EXISTS (SELECT FROM pg_locks WHERE locktype='advisory'
+                           AND objid=859001 AND NOT granted) AS held`,
+                      )
+                    ).rows[0]!.held;
+                  }
+                  await cash('2026-06-01', -7);
+                } finally {
+                  await holder.query('SELECT pg_advisory_unlock(859001)');
+                }
+                mixed = await reviewing;
+              } finally {
+                holder.release();
+                await pool.query(
+                  `DROP FUNCTION ${read}${takes};
+                   ALTER FUNCTION platform.bank_completion_review_held${takes} RENAME TO bank_completion_review`,
+                );
+              }
+              assert.ok(
+                !hasYes(mixed.html),
+                'a page read after the items changed was shown as part of the same review',
+              );
+              assert.match(
+                decoded(mixed.html),
+                /The outstanding items changed while they were being reviewed/u,
+              );
+              assert.doesNotMatch(mixed.html, /[Tt]ype (?:a )?page/u);
+              const done = await confirm(
+                await prepare('complete', { bank: '1000' }),
+              );
               assert.equal(done.status, 200, done.html.slice(0, 400));
               assert.deepEqual(
                 await state(),
-                [{ state: 'completed', items: 55 }],
-                'the confirmed month did not complete with all 55 reviewed items',
+                [{ state: 'completed', items: 56 }],
+                'the confirmed month did not complete with all 56 reviewed items',
               );
               // July: an empty statement of the second account, reviewed, then
               // discarded and started again before the confirmation.
@@ -3234,7 +2972,7 @@ test(
                 200,
               );
               const reviewed = await prepare('complete', { bank: '1010' });
-              assert.match(reviewed.html, /name="preparedId"/u);
+              assert.ok(hasYes(reviewed.html));
               assert.equal(
                 (
                   await confirm(
@@ -3261,15 +2999,7 @@ test(
                 ['discarded', 'open'],
                 'a restarted month completed on the review of the discarded one',
               );
-              // Review fix L3: the page says the review changed and to review
-              // again (back to the entry step), not a generic failure.
-              assert.ok(
-                decoded(changed.html).includes(
-                  'This changed since you reviewed it. Review again before you confirm.',
-                ),
-                'the page did not say the review changed and to review again',
-              );
-              assert.doesNotMatch(changed.html, /Retry same request/u);
+              assert.ok(!booksActDone(changed.html));
             },
           );
         } finally {

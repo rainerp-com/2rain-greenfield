@@ -1,3 +1,4 @@
+import { askAhead, settlePress } from './ready-before.js';
 /**
  * TIME-CLOCK slice 1: the provider half of `time.entry/v1`.
  *
@@ -81,12 +82,17 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 function refused(
   reason = 'timeClock.endpointUnavailable',
   /** TIME-RULES-1: who approved the hours, and when; what is not answered. */
-  { said, missing }: Partial<Pick<WriterResult, 'said' | 'missing'>> = {},
+  {
+    said,
+    missing,
+    tied,
+  }: Partial<Pick<WriterResult, 'said' | 'missing' | 'tied'>> = {},
 ): never {
   throw Object.assign(new Error(reason), {
     code: 'SEMANTIC_OPERATION_INPUT_INVALID',
     ...(said !== undefined && { said }),
     ...(missing !== undefined && { missing }),
+    ...(tied !== undefined && { tied }),
   });
 }
 
@@ -108,6 +114,8 @@ type WriterResult = TimeClockDecision & {
   readonly refused?: string;
   readonly said?: unknown;
   readonly missing?: readonly string[];
+  /** COST-RATE-1: the rate a new one would be as close as; never its amount. */
+  readonly tied?: unknown;
   readonly changeDocumentId: string;
   readonly domainEventId: string;
   readonly invocationId: string;
@@ -354,6 +362,14 @@ class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
       prepared.readBackDefinition !== request.readBackDefinition
     )
       return refused();
+    await askAhead(
+      this.service.pool,
+      request.context,
+      request.view,
+      request.definition.operationId,
+      command.recordId,
+      request.idempotencyKey,
+    );
     const actor = await this.service.actorIssuer.issue(request.context);
     const over =
       binding.operation === 'clockIn'
@@ -386,28 +402,34 @@ class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
             "SELECT set_config('north_star.clock_over',$1,true)",
             [over],
           );
-        return (
-          await client.query<{ result: WriterResult }>(
-            // LABOUR-COST-2: Add a pay rate appends a rate line; the rate
-            // writer checks the add permission and the rate read in SQL.
-            binding.operation === 'setRate'
-              ? 'SELECT platform.labour_rate_apply($1,$2,$3,$4,$5,$6) AS result'
-              : 'SELECT platform.time_apply($1,$2,$3,$4,$5,$6) AS result',
-            [
-              request.view.release.releaseId,
-              request.view.pointer.fence,
-              request.definition.operationId,
-              request.idempotencyKey,
-              command,
-              {
-                ...actor.actor,
-                requestId: actor.requestId,
-                channel: request.channel,
-                policyVersion: request.policyVersion,
-              },
-            ],
-          )
-        ).rows[0]!.result;
+        const { rows } = await client.query<{ result: WriterResult }>(
+          // LABOUR-COST-2: Add a pay rate appends a rate line; the rate
+          // writer checks the add permission and the rate read in SQL.
+          binding.operation === 'setRate'
+            ? 'SELECT platform.labour_rate_apply($1,$2,$3,$4,$5,$6) AS result'
+            : 'SELECT platform.time_apply($1,$2,$3,$4,$5,$6) AS result',
+          [
+            request.view.release.releaseId,
+            request.view.pointer.fence,
+            request.definition.operationId,
+            request.idempotencyKey,
+            command,
+            {
+              ...actor.actor,
+              requestId: actor.requestId,
+              channel: request.channel,
+              policyVersion: request.policyVersion,
+            },
+          ],
+        );
+        const written = rows[0]!.result;
+        // CLOSE-LIST-1: the lists this press waits for, before it counts.
+        await settlePress(this.service.pool, request.context, client, {
+          operationId: request.definition.operationId,
+          recordId: String(command.recordId),
+          invocationId: written.refused ? undefined : written.invocationId,
+        });
+        return written;
       },
     );
     if (result.refused) return refused(result.refused, result);
@@ -605,8 +627,9 @@ export interface PayRateRow {
   readonly workerEntityId: string;
   /** MADE-COST-1: null, whoever does the work. */
   readonly workerRecordId: string | null;
-  /** What it is for beside the person: a choice or a record, by its field. */
-  readonly matches?: Readonly<Record<string, string>>;
+  /** What it is for beside the person: a value or a record, by its field, or
+   * `link/field` one link away; null when this reader may not read it. */
+  readonly matches?: Readonly<Record<string, string | null>>;
   /** The person's linked sign-in name; null when they never had one. */
   readonly personName: string | null;
   readonly effectiveFrom: string;

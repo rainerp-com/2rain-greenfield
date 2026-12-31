@@ -27,6 +27,8 @@ import {
   type DefaultPart,
   type RecordPart,
   type SurfaceLayout,
+  isSourceForm,
+  type SourceFormKind,
 } from '@north-star/canonical-model';
 import { z } from 'zod';
 
@@ -259,6 +261,10 @@ export interface KnownForPage {
     }[];
     /** Why it cannot be taken off, for a warning nothing else says. */
     readonly stays?: string;
+    /** CHAT-BLOCK-1: the form its rows have, if any. */
+    readonly form?: SourceFormKind;
+    /** It is about whoever looks and no record, so it is shown by its form. */
+    readonly formOnly?: true;
   }[];
   /** What the condition of a part can be asked of. */
   readonly values: readonly ConditionValue[];
@@ -980,6 +986,11 @@ export interface PartAsked {
   /** Null: always. */
   readonly when?: Condition | null | undefined;
 }
+const FORM_WORDS: Readonly<Record<SourceFormKind, string>> = {
+  talk: 'as a talk',
+  standing: 'by where it stands',
+  ticks: 'to tick off',
+};
 const PART_ACTIONS = ['addPart', 'changePart', 'removePart'];
 
 /** What was asked, over what stands there, checked against what may stand on
@@ -1001,7 +1012,7 @@ function placed(
   const entries = asked.entries ?? standing?.entries ?? [];
   const sources = new Map(known?.sources.map((one) => [one.sourceId, one]));
   const stood = sourcesOf(standing ? [standing] : []);
-  for (const { source, columns, ways = [] } of entries) {
+  for (const { source, show, columns, ways = [] } of entries) {
     const found = sources.get(source);
     if (!found && stood.has(source)) continue;
     if (!found)
@@ -1017,6 +1028,10 @@ function placed(
       ways.some(({ wayId }) => !found.ways?.some((one) => one.wayId === wayId))
     )
       throw new Error(`Choose ways on that ${found.label} has.`);
+    if (isSourceForm(show) ? show !== found.form : found.formOnly === true)
+      throw new Error(
+        `“${found.label}” ${isSourceForm(show) ? `cannot be shown ${FORM_WORDS[show]}` : `is only shown ${FORM_WORDS[found.form!]}`}.`,
+      );
   }
   const problem =
     asked.when &&
@@ -1367,7 +1382,7 @@ export function knownPartLines(target: LayoutTarget): string[] {
     ),
     ...known.sources.map(
       (one) =>
-        `may show ${one.sourceId} "${one.label}" [${one.columns.map((c) => `${c.columnId} ${c.label}`).join(', ')}]${one.ways ? ` ways [${one.ways.map((w) => `${w.wayId} ${w.label}`).join(', ')}]` : ''}`,
+        `may show ${one.sourceId}${one.form ? ` (${one.formOnly ? 'only' : 'also'} as ${one.form})` : ''} "${one.label}" [${one.columns.map((c) => `${c.columnId} ${c.label}`).join(', ')}]${one.ways ? ` ways [${one.ways.map((w) => `${w.wayId} ${w.label}`).join(', ')}]` : ''}`,
     ),
     // A field's kind is said with it; only a choice needs its answers.
     ...(known.values.length
@@ -1392,7 +1407,7 @@ export function partInWords(part: RecordPart, definition: unknown): string {
       ({ columnId, label }) =>
         label ?? columns.get(columnId) ?? 'a column no longer known',
     );
-    return `${source ?? 'something no longer known'} as ${entry.show === 'sentence' ? 'a sentence' : entry.show === 'table' ? 'a table' : 'figures'}: ${named.join(', ')}${entry.ways ? `, ${entry.ways.length ? `with the links ${entry.ways.map(({ wayId, label }) => `“${label ?? ways.get(wayId) ?? 'a link no longer known'}”`).join(', ')}` : 'without its links'}` : ''}`;
+    return `${source ?? 'something no longer known'} as ${entry.show === 'sentence' ? 'a sentence' : entry.show === 'table' ? 'a table' : entry.show === 'figures' ? 'figures' : { talk: 'a talk', standing: 'a list of where each stands, with Stop', ticks: 'a list to tick off' }[entry.show]}: ${named.join(', ')}${entry.ways ? `, ${entry.ways.length ? `with the links ${entry.ways.map(({ wayId, label }) => `“${label ?? ways.get(wayId) ?? 'a link no longer known'}”`).join(', ')}` : 'without its links'}` : ''}`;
   });
   return `${part.label.text} (what the system knows: ${shown.join('; ')}${part.when ? `; only while ${conditionWords(part.when.where, values(part))}` : ''})`;
 }

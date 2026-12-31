@@ -142,7 +142,7 @@
       "name": "ai-settings-decide-asking",
       "claim": "The owner's settings decide whether an AI plan asks: a class set to ask asks the person (seeded default asks before money-moving and outward sends).",
       "file": "packages/operations-agent/src/session.ts",
-      "original": "settingsRunPlan(await ai.confirmation(), stepClasses);",
+      "original": "settingsRunPlan(await ai.confirmation(), stepClasses, steps.length);",
       "replacement": "(await ai.confirmation(), true);",
       "test": {
         "files": ["test/postgres/ai-employee.test.ts"]
@@ -232,8 +232,8 @@
       "name": "ai-mixed-plan-asks",
       "claim": "Review fix 2: a plan asks when any class it touches is set to ask, even if a riskier class runs.",
       "file": "packages/operations-agent/src/risk.ts",
-      "original": "  return planConfirmationClasses(classes).every(",
-      "replacement": "  return planConfirmationClasses(classes).some(",
+      "original": "  return planConfirmationClasses(classes, steps).every(",
+      "replacement": "  return planConfirmationClasses(classes, steps).some(",
       "test": {
         "files": ["test/agent/business-map.test.ts"]
       },

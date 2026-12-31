@@ -1004,6 +1004,14 @@ function applyRefusal(
       observed: outcome.message,
     };
   }
+  // BOOKS-PARTS-1: a part that was never drafted here, on a page that has it.
+  if (patch.kind === 'declareEnginePart')
+    return {
+      code: 'ID_COLLISION',
+      subject: patch.page ?? patch.part,
+      expected: { part: patch.part, show: patch.show },
+      observed: outcome.message,
+    };
   // CHANGE-KIND-SCAFFOLD-1: a descriptor kind that names one record type.
   const replayEntity = changeKindDescriptor(patch.kind)?.replayEntity;
   if (replayEntity) {

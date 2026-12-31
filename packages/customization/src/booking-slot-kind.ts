@@ -7,7 +7,7 @@ import {
 } from '@north-star/canonical-model';
 import { z } from 'zod';
 
-import { isLineEntity, linkTarget, recordComposition } from './apply/editor.js';
+import { linkTarget, recordComposition } from './apply/editor.js';
 import { RECORD_ACTION_DISPLAY_LIMIT, nextOrder } from './apply/shared.js';
 import { bookingClassTargets } from './booking-class.js';
 import { slotDatesTaskId } from './booking-slot-dates.js';
@@ -264,9 +264,7 @@ function roleProblem(source: unknown, hold: Row): string | null {
     return SLOT_KIND_SENTENCES.noKinds(labelOf(source, resource));
   if (
     !chooseOf(source, String(b.slotId)) &&
-    actionsOf(page).length +
-      (isLineEntity(source as Row, String(b.ownerEntity)) ? 5 : 4) >
-      RECORD_ACTION_DISPLAY_LIMIT
+    actionsOf(page).length + 5 > RECORD_ACTION_DISPLAY_LIMIT
   )
     return SLOT_KIND_SENTENCES.pageFull(owner);
   return null;
@@ -993,14 +991,8 @@ function writeTasks(
       };
     },
   );
-  // COUNT-BUTTON-1: a record that is no line keeps one of a kind, so there
-  // "Change how many" has no answer. The operation stays for every other door.
-  const count = taskOf(ids.operations.changeCount);
-  const offered = isLineEntity(authored, owner)
-    ? ownerTasks
-    : ownerTasks.filter((t) => t.actionId !== count);
   for (const [entity, tasks] of [
-    [owner, offered],
+    [owner, ownerTasks],
     [kindEntity, kindTasks],
   ] as const) {
     const page = ownerPage(authored, entity);
@@ -1010,7 +1002,7 @@ function writeTasks(
         subject: entity,
       };
     const composition = recordComposition(authored, page, entity);
-    const mine = new Set([count, ...tasks.map((t) => t.actionId)]);
+    const mine = new Set(tasks.map((t) => t.actionId));
     const actions = (composition.actions as Row[]).filter(
       (a) => !mine.has(a.actionId),
     );

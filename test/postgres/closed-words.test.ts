@@ -5,6 +5,7 @@
  * month closed too early, a list that is not theirs, a customer that is still
  * used, and a hand-over taken back that a job had done.
  */
+import { pressBooksAct } from '../helpers/books-act-press.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -152,33 +153,13 @@ test(
             timeZone: ZONE,
           }).format(new Date());
           const url = w.urlOf('legal_entity', COMPANY);
-          const close = {
-            compositionAction: `${N}action.bookkeeping_books_close`,
-          };
-          const taskToken = /name="taskToken" value="([^"]+)"/u.exec(
-            (await post(url, close)).html,
-          )?.[1];
-          assert.ok(taskToken);
-          const review = await post(url, {
-            ...close,
-            taskToken,
-            taskStage: 'prepare',
-            [`${N}input.bookkeeping_books_close_date`]: today,
-          });
-          const preparedId = /name="preparedId" value="([^"]+)"/u.exec(
-            review.html,
-          )?.[1];
-          assert.ok(preparedId, words(review.html).slice(-1500));
-          const said = words(
-            (
-              await post(url, {
-                ...close,
-                taskToken,
-                preparedId,
-                taskStage: 'confirm',
-              })
-            ).html,
+          const { done } = await pressBooksAct(
+            (form) => post(url, form),
+            'books_close',
+            COMPANY,
+            { books_close_date: today },
           );
+          const said = words(done.html);
           assert.match(
             said,
             /A month can be closed from the day after its last day\./u,

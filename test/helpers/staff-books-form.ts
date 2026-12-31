@@ -1,3 +1,4 @@
+import { booksActDone, booksAnswers, booksButton } from './books-act-press.js';
 import assert from 'node:assert/strict';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { transport } from './staff-preview-client.js';
@@ -39,6 +40,22 @@ function fieldsOf(form: string): URLSearchParams {
   return fields;
 }
 
+const csrfOf = (html: string) =>
+  decoded(/name="_csrf" value="([^"]*)"/u.exec(html)?.[1] ?? '');
+/** The Task's inputs by their full local names. */
+const prefixed = (
+  actionId: string,
+  values: Readonly<Record<string, string>>,
+) => {
+  const local =
+    actionId === BOOKS_START_ACTION
+      ? 'books_start'
+      : actionId.slice((NS + 'action.bookkeeping_').length);
+  return Object.fromEntries(
+    Object.entries(values).map(([name, value]) => [`${local}_${name}`, value]),
+  );
+};
+
 /** The named submit button of a rendered form whose value is `value`. */
 function pressed(form: string, name: string, value: string) {
   assert.ok(
@@ -50,6 +67,7 @@ function pressed(form: string, name: string, value: string) {
 
 // The shared script names data-task-result even on a refusal page.
 export const booksTaskCompleted = (html: string) =>
+  booksActDone(html) ||
   /<section\b[^>]*\sdata-task-result\srole="status"/u.test(html);
 
 export function assertBooksTaskDone(html: string, action: string) {
@@ -62,6 +80,8 @@ export function assertBooksTaskDone(html: string, action: string) {
     !/data-diagnostic-code="OPERATION_/u.test(html),
     action + ' reported an operation refusal',
   );
+  // A button's form shows no receipt: sent again, it says it was done.
+  if (booksActDone(html)) return 'done';
   // Restrict the receipt to this task's support details. The trust data
   // is compared on retry and must never be included in failure messages.
   const receipt =
@@ -137,6 +157,27 @@ export function staffBooksForm(f: BrowserStaffFixture, handle: string) {
       ),
       'not the released company record page',
     );
+    if (!opened.html.includes(`name="compositionAction" value="${actionId}"`)) {
+      const button = booksButton(actionId);
+      assert.ok(opened.html.includes(button), 'no button of ' + actionId);
+      const asks = booksAnswers(actionId, company, prefixed(actionId, values));
+      const ask = await visit(
+        page(company),
+        new URLSearchParams({
+          _csrf: csrfOf(opened.html),
+          stepButton: button,
+        }),
+      );
+      assert.equal(ask.status, 200, 'the form did not open');
+      const typed = fieldsOf(formWith(ask.html, 'data-step-ask'));
+      for (const [id, value] of Object.entries(asks))
+        typed.set('ask:' + id, value);
+      typed.set('stepStage', 'review');
+      const review = await onSame(company, ask, typed);
+      const confirm = fieldsOf(formWith(review.html, 'data-step-review'));
+      const confirmed = await onSame(company, review, confirm);
+      return { confirmed, confirm, entry: ask.html, review: review.html };
+    }
     const start = formWith(
       opened.html,
       `name="compositionAction" value="${actionId}"`,

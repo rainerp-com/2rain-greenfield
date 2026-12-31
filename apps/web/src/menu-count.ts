@@ -64,7 +64,7 @@ interface Asked {
 
 /**
  * The numbers each person was last shown, so that going from page to page asks
- * for none. One set for each person, for one sign-in, company, design and state
+ * for none. One set for each person, for one sign-in, place, design and state
  * of the rights: any other of these finds nothing, and what was kept goes.
  * Whatever a person presses, in any window, takes it away too.
  */
@@ -78,11 +78,12 @@ export class MenuCountMemory {
   static #for = (
     view: RequestRuntimeView,
     session: string,
-    company: string | null,
+    /** Where the menu stands: `menuStandsIn`. */
+    place: string | null,
   ) =>
     JSON.stringify([
       session,
-      company,
+      place,
       view.release.contentHash,
       view.pointer.fence,
       view.entryPolicyVersion,
@@ -107,14 +108,14 @@ export class MenuCountMemory {
   recall(
     view: RequestRuntimeView,
     session: string,
-    company: string | null,
+    place: string | null,
   ): KeptMenuCounts | null {
     const person = this.#of(view, session);
     const { kept } = person;
     if (!kept) return null;
     const age = this.now() - kept.at;
     if (
-      kept.for !== MenuCountMemory.#for(view, session, company) ||
+      kept.for !== MenuCountMemory.#for(view, session, place) ||
       age >= MENU_COUNTS_YOUNG_MS
     ) {
       delete person.kept;
@@ -132,18 +133,18 @@ export class MenuCountMemory {
   async ask(
     view: RequestRuntimeView,
     session: string,
-    company: string | null,
+    place: string | null,
     gone: () => boolean,
     count: (
       gone: () => boolean,
       begins: () => void,
     ) => Promise<MenuCountsShown>,
   ): Promise<KeptMenuCounts> {
-    const kept = this.recall(view, session, company);
+    const kept = this.recall(view, session, place);
     if (kept) return kept;
     const person = this.#of(view, session);
     const { presses } = person;
-    const whose = MenuCountMemory.#for(view, session, company);
+    const whose = MenuCountMemory.#for(view, session, place);
     const key = JSON.stringify([whose, presses]);
     const running = person.asked.get(key);
     if (running) {
@@ -313,6 +314,23 @@ export const menuTurns = new MenuTurns();
  * while it is worked out. `none`: the page asked by itself.
  */
 export type PressKind = 'press' | 'streamed' | 'none';
+/** What the script of a door asks for by itself: while a page is open it looks
+ * at its talks every few seconds. */
+const BY_ITSELF: readonly (string | null)[] = [
+  null,
+  'list',
+  'chats',
+  'watch',
+  'older',
+  'history',
+  'latest',
+  'tasks',
+  'employees',
+];
+/** MENU-COUNT-1: whether somebody pressed, by what is asked of a door. The
+ * answer to `ask` stays open while it is worked out. */
+export const pressOfDoor = (what: string | null): PressKind =>
+  what === 'ask' ? 'streamed' : BY_ITSELF.includes(what) ? 'none' : 'press';
 
 /** A press of this sign-in, until what this returns is called: the numbers of
  * its menu are asked anew, and whatever is still to be counted lets it go

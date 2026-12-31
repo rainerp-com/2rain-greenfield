@@ -2,7 +2,6 @@
  * Customize patch application, editor (APPLY-SPLIT: moved verbatim from
  * apply.ts; apply.ts dispatches each member here).
  */
-import { isLineType } from '../../../canonical-model/src/booking-kind.js';
 import { calledByNumber } from '../../../canonical-model/src/called-by-number.js';
 import {
   type Json,
@@ -20,7 +19,11 @@ export function isLineEntity(
   authored: Readonly<Json>,
   entityId: string,
 ): boolean {
-  return isLineType(list(authored, 'relations'), entityId);
+  return list(authored, 'relations').some(
+    (relation) =>
+      relation.ownership === 'parentScopedChild' &&
+      (relation.sourceEntity as Json).targetId === entityId,
+  );
 }
 
 export function linkTarget(authored: Readonly<Json>, entityId: string) {

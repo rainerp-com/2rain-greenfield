@@ -263,9 +263,6 @@ test(
               `${app.baseUrl}/?surface=${N}surface.${DRYINGS}_detail&record=${recordId}&${N}parameter.${DRYINGS}_get_legal_entity_scope=${COMPANY}`,
             );
             await page
-              .locator('summary[aria-label="More record actions"]')
-              .click();
-            await page
               .locator('summary', { hasText: 'Custom actions' })
               .click();
             await page.getByRole('button', { name: AT_DRYING }).click();

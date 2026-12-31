@@ -47,6 +47,8 @@ export interface ModelTurn {
 export interface ModelAdapter {
   /** The provider's model id, e.g. `claude-opus-5-5`. */
   readonly modelId: string;
+  /** How many tokens it reads at once, where that is known. */
+  readonly contextTokens?: number;
   next(request: {
     readonly system: string;
     readonly tools: readonly ModelToolDefinition[];

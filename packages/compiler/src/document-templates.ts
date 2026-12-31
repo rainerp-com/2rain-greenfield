@@ -23,6 +23,7 @@ import {
   placeToken,
   printsLinkedNames,
 } from '../../canonical-model/src/linked-names.js';
+import { isWordable } from '../../canonical-model/src/amount-words.js';
 import { addressComponents } from '../../canonical-model/src/address.js';
 import { DATE_TIME_COMPONENTS } from '../../canonical-model/src/date-time-field.js';
 import {
@@ -172,6 +173,15 @@ export function compileDocumentTemplates(
       linkedPaperRefusal(definition, revision, header);
     if (linked) return refusal(revisionId, linked);
     for (const block of revision.layout) {
+      if (
+        block.kind === 'field' &&
+        block.words !== undefined &&
+        !isWordable(
+          definition.fields.find(({ fieldId }) => fieldId === block.fieldId)
+            ?.fieldType.kind ?? '',
+        )
+      )
+        return refusal(revisionId, 'Only an amount is written in words.');
       if (
         block.kind === 'field' &&
         isOwnPlace(block) &&

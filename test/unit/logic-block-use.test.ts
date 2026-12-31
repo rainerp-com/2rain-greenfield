@@ -136,10 +136,11 @@ function save(
       readable: Readonly<Record<string, unknown>>,
     ) => Promise<LogicBlockEvaluation>;
   } = {},
+  fields: readonly LogicBlockFieldShape[] = FIELDS,
 ) {
   return applyLogicBlockUses({
     bound: logicBlocksUsedOn(
-      { logicBlocks: blocks.map(compiled), fields: FIELDS },
+      { logicBlocks: blocks.map(compiled), fields },
       ENTITY,
     ),
     create: options.create ?? true,
@@ -247,6 +248,65 @@ test('a value is stored only after the host re-validates it against its field an
       ),
     /longer than its field/u,
   );
+});
+
+// LOGIC-MUST-1: the four cases, and what counts as empty.
+test('a calculation never empties a field that must be filled', async () => {
+  const uses = (when: 'always' | 'whenEmpty') =>
+    LogicBlockDefinitionSchema.parse({
+      ...LIMITS,
+      uses: [
+        {
+          ...LIMITS.uses![0]!,
+          sets: [{ port: 'reference', fieldId: f('reference'), when }],
+        },
+      ],
+    });
+  const gives = (
+    reference: string,
+    when: 'always' | 'whenEmpty',
+    options: Parameters<typeof save>[2] = {},
+    presence = 'required',
+  ) =>
+    save(
+      [uses(when)],
+      { [f('days')]: '3', ...options.prior, ...options.submitted },
+      { ...options, evaluate: evaluated({ allowed: true, reference }) },
+      FIELDS.map((one) =>
+        one.fieldId === f('reference')
+          ? { ...one, label: 'Our reference', presence }
+          : one,
+      ),
+    );
+  const refused = {
+    code: 'MODULE_LOGIC_VALUE_INVALID',
+    message:
+      'The calculation “Rental limits” gave Reference a value that is empty, but “Our reference” must be filled.',
+    fieldId: f('reference'),
+  };
+  for (const nothing of ['', '   ', '\t\n']) {
+    await assert.rejects(gives(nothing, 'always'), refused);
+    await assert.rejects(gives(nothing, 'whenEmpty'), refused);
+  }
+  const change = {
+    create: false,
+    prior: { [f('reference')]: 'R-1' },
+    submitted: { [f('days')]: '4' },
+  };
+  await assert.rejects(gives('', 'always', change), refused);
+  // An old record that stands empty takes a change of another field, as a
+  // person's save does; whoever writes the field meets the refusal.
+  const old = { ...change, prior: { [f('reference')]: '' } };
+  assert.deepEqual(await gives('', 'always', old), {});
+  await assert.rejects(
+    gives('', 'always', { ...old, submitted: { [f('reference')]: 'R-2' } }),
+    refused,
+  );
+  // A field that may stay empty, and a value that is there.
+  assert.deepEqual(await gives('', 'always', change, 'optional'), {
+    [f('reference')]: '',
+  });
+  assert.deepEqual(await gives('R-9', 'always'), { [f('reference')]: 'R-9' });
 });
 
 test('a false guard refuses the save before anything is stored', async () => {

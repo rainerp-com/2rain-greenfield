@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import type { PoolClient } from 'pg';
-import { bookkeepingFixedAssetActions } from '../../packages/domain/src/bookkeeping/fixed-assets.js';
+import { reviewedAct } from '../helpers/books-act-press.js';
 import { withResultMarks } from '../helpers/result-marks-world.js';
 
 // ASSET-VOID-GUARD-1: what bought an asset is not undone once the asset was sold
@@ -363,23 +363,21 @@ test(
               'a cost that will be reversed was put in service',
             );
             // The review of the Task says it before anything is confirmed.
-            const action = bookkeepingFixedAssetActions(
-              (kind, name) => `northstar.app:${kind}.${name}`,
-            ).find((x) =>
-              String(x.actionId).endsWith('_fixed_asset_register'),
-            )!;
-            const input = (name: string) =>
-              `northstar.app:input.bookkeeping_fixed_asset_register_${name}`;
             const review = await w.app.entry.run(
               { headers: { cookie: 'northstar-demo-actor=manager' } },
               (view) =>
-                w.app.taskInputReview.review(view, action as never, owner, {
-                  [input('description')]: 'Van',
-                  [input('entry_number')]: number,
-                  [input('line_number')]: line!,
-                  [input('in_service')]: '2025-03-01',
-                  [input('life_months')]: '12',
-                }),
+                w.app.taskInputReview.review(
+                  view,
+                  reviewedAct('fixed_asset_register') as never,
+                  owner,
+                  {
+                    description: 'Van',
+                    entryNumber: number,
+                    lineNumber: line!,
+                    inService: '2025-03-01',
+                    lifeMonths: '12',
+                  },
+                ),
             );
             assert.equal(review?.kind, 'refused');
             assert.match(

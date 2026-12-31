@@ -259,6 +259,13 @@ export interface SharedListQueryRequest {
    * many rows link to, in one read. It narrows what the person may read.
    */
   readonly recordIds?: readonly string[];
+  /**
+   * BULK-1: the records behind this one, in the order of their ids: for whoever
+   * goes through a whole list. A cursor counts all rows before its page again,
+   * so the thousandth page costs a thousand; this one costs the same as the
+   * first. `totalCount` then only says whether there is more.
+   */
+  readonly afterRecordId?: string;
   readonly fieldFilters?: readonly {
     readonly fieldId: string;
     readonly value: string;
@@ -499,6 +506,7 @@ export function parseSharedListArguments(
     fieldFilters: fieldFiltersValue,
     referenceScope: referenceScopeValue,
     recordIds: recordIdsValue,
+    afterRecordId: afterRecordIdValue,
     relatedFilter: relatedFilterValue,
     referenceLabels: referenceLabelsValue,
     outputMode: outputModeValue,
@@ -532,6 +540,10 @@ export function parseSharedListArguments(
     recordIdsValue === undefined
       ? undefined
       : parseRecordIds(recordIdsValue, input.portions ? LIST_PORTION : 100);
+  const afterRecordId =
+    afterRecordIdValue === undefined
+      ? undefined
+      : parseRecordIds([afterRecordIdValue], 1)[0]!;
   const fieldFilters =
     fieldFiltersValue === undefined
       ? undefined
@@ -695,6 +707,20 @@ export function parseSharedListArguments(
   }
   if (exporting && cursor !== null)
     throw malformed('an export reads the whole set and takes no cursor');
+  if (
+    afterRecordId !== undefined &&
+    (exporting ||
+      cursor !== null ||
+      recordIds ||
+      viewCounts ||
+      totals ||
+      sumField !== undefined ||
+      source !== undefined ||
+      sort.length > 0)
+  )
+    throw malformed(
+      'a list is read behind a record in the order of ids, without a cursor or a count',
+    );
   const requestedPageSize = Number(list.pageSize);
   const effectivePageSize = Math.min(
     requestedPageSize,
@@ -710,6 +736,7 @@ export function parseSharedListArguments(
     parentScope,
     ...(referenceScope ? { referenceScope } : {}),
     ...(recordIds ? { recordIds } : {}),
+    ...(afterRecordId ? { afterRecordId } : {}),
     ...(fieldFilters ? { fieldFilters } : {}),
     ...(relatedFilter ? { relatedFilter } : {}),
     ...(progress ? { progress } : {}),
@@ -740,6 +767,7 @@ export function parseSharedListArguments(
     parentScope,
     ...(referenceScope ? { referenceScope } : {}),
     ...(recordIds ? { recordIds } : {}),
+    ...(afterRecordId ? { afterRecordId } : {}),
     ...(fieldFilters ? { fieldFilters } : {}),
     ...(relatedFilter ? { relatedFilter } : {}),
     ...(progress ? { progress } : {}),
