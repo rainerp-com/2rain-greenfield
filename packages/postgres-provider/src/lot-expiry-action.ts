@@ -306,6 +306,7 @@ type Setup = Pick<
   ReturnType<typeof lotExpiryScreens>,
   | 'companies'
   | 'mayDate'
+  | 'of'
   | 'page'
   | 'parts'
   | 'readList'
@@ -340,10 +341,7 @@ export function lotSetupEngines(options: {
   readonly queryGateway: Pick<SemanticQueryGateway, 'invoke'>;
 }): readonly StepEngine[] {
   const { lots, queryGateway } = options;
-  const owner = async (view: RequestRuntimeView) => {
-    const shown = await lots.shown(view);
-    return shown.lotExpiry && shown.owner;
-  };
+  const owner = (view: RequestRuntimeView) => lots.of(view).mayChange();
   const open = async (view: RequestRuntimeView) =>
     (await lots.shown(view)).lotExpiry ? {} : null;
   const notTheirs: StepRefused = { kind: 'refused', reason: 'notAllowed' };

@@ -119,7 +119,7 @@ test('SHOP-STOCK-1 clicks', { timeout: 900_000 }, async (t) => {
 
         await t.test('dates are typed on the item’s own page', async () => {
           await onItem('Expiry dates for its lots');
-          await field('on').check();
+          await field('on').selectOption('yes');
           await yes(/have no expiry date/u);
           for (const [name, day] of [
             ['X', '2034-01-31'],

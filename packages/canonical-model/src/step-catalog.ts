@@ -695,12 +695,15 @@ const NO_BILL_YET_BY =
 /** BULK-1: the source whose rows are the changes to many records that run in a
  * company. */
 export const BULK_JOBS_SOURCE = 'northstar.bulkjobs:source.running';
-/** On the page of a company, for whoever may read that company. */
-const onCompany = ({ part, operationsOf }: DesignIndex): StepOffer[] =>
+/** On the page of a type, for whoever may read a record of it. */
+const byItsRead = (
+  is: (entityId: string) => boolean,
+  { part, operationsOf }: DesignIndex,
+): StepOffer[] =>
   part('entities')
     .filter(({ lifecycle }) => lifecycle !== 'retired')
     .map(({ entityId }) => String(entityId))
-    .filter(isCompanyEntity)
+    .filter(is)
     .flatMap((entityId) => {
       const read = recordGetOf(
         {
@@ -711,6 +714,9 @@ const onCompany = ({ part, operationsOf }: DesignIndex): StepOffer[] =>
       );
       return read ? [{ entityId, operationIds: [String(read.queryId)] }] : [];
     });
+/** On the page of a company, for whoever may read that company. */
+const onCompany = (index: DesignIndex): StepOffer[] =>
+  byItsRead(isCompanyEntity, index);
 const BY_AN_OWNER =
   'an owner of the business does it by hand, on the page of the company';
 const NOT_BY_YOU =
@@ -3020,7 +3026,14 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
       ],
       ownerOnly: true,
-      offered: { byDesign: itemsInStock },
+      offered: {
+        byDesign: (index) => {
+          const items = new Set(
+            itemsInStock(index).map(({ entityId }) => entityId),
+          );
+          return byItsRead((entityId) => items.has(entityId), index);
+        },
+      },
       company: { ask: 'company' },
       reads: ['whether its lots have a date now, and after'],
       refusals: LOT_SETUP_REFUSALS,
@@ -3073,12 +3086,15 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           maximumLength: 60_000,
         },
       ],
-      whoMay:
-        'Whoever may bring stock in there. The day itself says nothing about stock or money.',
+      whoMay: 'a person who may bring stock into the company',
       offered: {
         byDesign: (index) =>
           itemsInStock(index).length
-            ? onCompany(index).map((one) => ({ ...one, needs: 'any' as const }))
+            ? onCompany(index).map(({ entityId }) => ({
+                entityId: entityId!,
+                operationIds: [],
+                needs: 'any' as const,
+              }))
             : [],
       },
       reads: ['every lot of the list, with its day now and after'],
