@@ -57,7 +57,10 @@ const labels = (design: unknown, ids: readonly string[]) => {
 };
 const shown = (design: unknown) =>
   Object.fromEntries(
-    arrangedMenu(design).groups.map((one) => [one.label, labels(design, one.entries)]),
+    arrangedMenu(design).groups.map((one) => [
+      one.label,
+      labels(design, one.entries),
+    ]),
   );
 /** The whole menu in one group, but for `off`. */
 const whole = (off: readonly string[] = [], more: Json = {}) => ({

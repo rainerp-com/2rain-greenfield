@@ -21,7 +21,7 @@ for (const [trade, starter, expected] of [
     DISTRIBUTION_STARTER,
     {
       Sales: ['Sales orders', 'Customer invoices', 'Credit notes'],
-      Purchasing: ['Purchase orders', 'Supplier bills', 'Goods receipts'],
+      Purchasing: ['Purchase orders', 'Goods receipts', 'Supplier bills'],
       Payments: ['Customer payments', 'Customer refunds', 'Supplier payments'],
       off: ['Customer payment uses', 'Supplier payment uses', 'Refund uses'],
     },
@@ -31,7 +31,7 @@ for (const [trade, starter, expected] of [
     REPAIR_SHOP,
     {
       Sales: ['Repairs', 'Counter invoices'],
-      Purchasing: ['Parts orders', 'Parts bills', 'Parts received'],
+      Purchasing: ['Parts orders', 'Parts received', 'Parts bills'],
       Payments: ['Counter payments', 'Parts payments'],
       off: ['Counter payment uses', 'Parts payment uses'],
     },
@@ -48,7 +48,6 @@ for (const [trade, starter, expected] of [
     const names = Object.fromEntries(
       menu.groups.map((one) => [one.label, labels(one.entries)]),
     );
-    if (process.env.SHOW_MENU) console.log(names, labels(menu.noLink));
     for (const group of ['Sales', 'Purchasing', 'Payments'] as const) {
       const missing = expected[group].filter(
         (name) => !names[group]?.includes(name),

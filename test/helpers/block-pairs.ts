@@ -236,6 +236,8 @@ export const BLOCKS = {
       'declareCompanyLook',
       // MENU-COUNT-1: how many a view holds, beside an entry of the menu.
       'declareMenuCount',
+      // ARRANGE-MENU-1: where the links of the menu stand.
+      'declareMenu',
     ],
     engines: [],
   },

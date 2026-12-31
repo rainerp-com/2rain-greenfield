@@ -120,8 +120,12 @@ function spread(
   }
 }
 
-/** How many steps come before it: an order before its bill. */
-function steps(edges: readonly Edge[]): (type: string) => number {
+/** How many steps come before it: what is ordered or moved, then its paper of
+ * money. */
+function steps(
+  edges: readonly Edge[],
+  papers: ReadonlySet<string>,
+): (type: string) => number {
   const known = new Map<string, number>();
   const count = (type: string): number => {
     const before = known.get(type);
@@ -137,7 +141,7 @@ function steps(edges: readonly Edge[]): (type: string) => number {
     known.set(type, deep);
     return deep;
   };
-  return count;
+  return (type) => count(type) + (papers.has(type) ? edges.length + 1 : 0);
 }
 
 export function suggestedMenu(def: Row): MenuPlaces {
@@ -156,7 +160,10 @@ export function suggestedMenu(def: Row): MenuPlaces {
     edge.every((type) => dayTypes.has(type)),
   );
   spread(work, among, dayTypes);
-  const depth = steps(among);
+  const papers = rows(design, 'openItems').map(({ entityId }) =>
+    String(entityId),
+  );
+  const depth = steps(among, new Set(papers));
 
   const noLink = [...now.noLink];
   const groups = new Map<string, MenuGroup & { entries: string[] }>();

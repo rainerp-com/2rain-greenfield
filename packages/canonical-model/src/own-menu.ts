@@ -204,10 +204,12 @@ export function arrangedMenu(
   for (const one of listed) {
     const entry = String(one.surfaceId);
     if (entry === head) continue;
-    // A list over an engine's rows only borrows a type to stand on.
-    const entityId = hasSource(one.list as ListOf)
-      ? undefined
-      : text(typeOf.get(target(one.dataSource)));
+    // A page of the day's work and a list over an engine's rows only borrow a
+    // type to stand on.
+    const entityId =
+      one.launcher || hasSource(one.list as ListOf)
+        ? undefined
+        : text(typeOf.get(target(one.dataSource)));
     entries.set(entry, {
       entry,
       label:
