@@ -312,6 +312,8 @@ export const reachabilityProducers = [
     'test/unit/together-sources.test.ts',
     'test/unit/ai-warns.test.ts',
     'test/unit/route-check.test.ts',
+    'test/unit/count-button.test.ts',
+    'test/unit/upgrade-stands.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
@@ -593,6 +595,7 @@ export const reachabilityProducers = [
     'test/unit/source-explain.test.ts',
     'test/unit/booking-set-times-customize.test.ts',
     'test/unit/route-standing.test.ts',
+    'test/unit/place-plan-day.test.ts',
   ]),
   nodeProducer('unit-9', 'unit', 'test:unit:core:9', [
     'test/unit/part-pairs-5.test.ts',
@@ -741,6 +744,7 @@ export const reachabilityProducers = [
     'test/unit/declare-odd-rule-customize.test.ts',
     'test/unit/asked-when.test.ts',
     'test/unit/route-turns.test.ts',
+    'test/unit/day-spans.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',
@@ -807,7 +811,7 @@ export const reachabilityProducers = [
     'test/unit/first-stock-live-bodies.test.ts',
     'test/unit/outside-view-customize.test.ts',
     'test/unit/place-plan-route.test.ts',
-    'test/unit/place-plan-day.test.ts',
+    'test/unit/act-asks.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

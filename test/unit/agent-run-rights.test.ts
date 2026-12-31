@@ -193,6 +193,7 @@ test('neither the AI nor company code can reach the limits', () => {
     [
       ['addAiLimit', 'engine', null],
       ['liftAiLimit', 'engine', null],
+      ['setCalendar', 'engine', null],
       ['stopBulkJob', 'engine', null],
     ],
   );

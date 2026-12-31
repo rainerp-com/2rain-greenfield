@@ -347,6 +347,74 @@ test('nobody leaves with an order that does not hold, or is not known', async ()
   assert.notEqual(await stage('Runs', run), before);
 });
 
+/** What the page of a trip says “Set off” still needs, as this person reads it. */
+const needsOf = async (who: PlaceWorld['ana'], trip: string) => {
+  const told = await w.run(who.actor, (view) =>
+    w.world.runtime.operationGateway.whatIsNeeded(
+      view as never,
+      { entityId: names(HAULAGE).tripType, recordId: trip },
+      [
+        at(
+          'operation',
+          `${local(HAULAGE.trip)}_action_${local(HAULAGE.leave)}`,
+        ),
+      ],
+      COMPANY,
+    ),
+  );
+  return told![0]!.needs;
+};
+
+test('from whom a field of the plan is kept: the page does not say whether it holds', async () => {
+  const machine = await w.make('Diggers', { name: 'Dumper', own_weight: '1' });
+  const truck = await w.make('Runs things', { name: 'Red lorry', ...lorry });
+  const trailer = await w.make('Runs things', {
+    name: 'Trailer 4',
+    carries: '12000',
+    empty: '4000',
+  });
+  const east = await w.make(
+    'Runs',
+    { name: 'East', leaves: time('07:00'), base: pinned(0) },
+    { lorry: truck, trailer },
+  );
+  await w.make(
+    'Drops',
+    {
+      name: 'Mill',
+      turn: 1,
+      takes: 5,
+      what: does(HAULAGE, 'Deliver'),
+      where: pinned(5),
+    },
+    { goes_with: east, thing: machine },
+  );
+  for (const [weight, stands] of [
+    ['1', 'met'],
+    ['90000', 'missing'],
+  ] as const) {
+    await w.edit('Diggers', machine, { own_weight: weight });
+    const own = await needsOf(w.ana, east);
+    assert.deepEqual(
+      own.map(({ state }) => state),
+      [stands],
+      JSON.stringify(own),
+    );
+    for (const key of [KEPT.weight, KEPT.minutes]) {
+      await w.holdsOnly(w.ben, { key, may });
+      const [told, ...more] = await needsOf(w.ben, east);
+      assert.deepEqual(more, []);
+      assert.equal(
+        told!.state,
+        'looked',
+        `BATCH-303 ${key} reads ${told!.state} where it is ${stands}`,
+      );
+      // Neither which plan it is nor why.
+      assert.doesNotMatch(JSON.stringify(told), /Drops|Trailer|sentence/u);
+    }
+  }
+});
+
 test('a stop that is being changed at that moment: nobody waits, and it is said', async () => {
   const south = await w.make('Runs', {
     name: 'South',
@@ -374,23 +442,12 @@ test('a stop that is being changed at that moment: nobody waits, and it is said'
     );
     // BATCH-303: who only looks at what "Set off" still needs holds nothing
     // still, so nobody is in the way and the answer is there.
-    const looked = await w.run(w.ana.actor, (view) =>
-      w.world.runtime.operationGateway.whatIsNeeded(
-        view as never,
-        { entityId: names(HAULAGE).tripType, recordId: south },
-        [
-          at(
-            'operation',
-            `${local(HAULAGE.trip)}_action_${local(HAULAGE.leave)}`,
-          ),
-        ],
-        COMPANY,
-      ),
-    );
+    const look = needsOf(w.ana, south);
+    await assert.doesNotReject(look, 'BATCH-303 a look holds nothing');
+    const looked = await look;
     assert.deepEqual(
-      looked?.[0]?.needs.map(({ kind, state }) => [kind, state]),
+      looked.map(({ kind, state }) => [kind, state]),
       [['planHolds', 'met']],
-      'BATCH-303 a look holds nothing',
     );
     assert.equal(
       await leave(HAULAGE, south),

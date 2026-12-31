@@ -4,7 +4,7 @@ Status: BUILT (final in the lane; one independent reader follows)
 CI tier: pull request
 
 **Which blocks make this, and can a company build the same without us?** Its two record types with a work plan at a place, and one button on the list of the pieces of work, which it adds, words, moves and takes off itself. Yes, all in Customize, by hand or through the assistant.
-The last slice of [ROUTES-3](ROUTES-3.md); its page there holds the design, as built. It stands on [ROUTES-3B-2](ROUTES-3B-2.md) and BATCH-303 at 0a74f34d82.
+The last slice of [ROUTES-3](ROUTES-3.md); its page there holds the design, as built. It stands on [ROUTES-3B-2](ROUTES-3B-2.md) and BATCH-303: begun at 0a74f34d82, with 1459431a8 of it merged since.
 
 ## Rights and grants
 - **None new:** no right, function, login, role, grant, table or migration.
@@ -39,7 +39,7 @@ The last slice of [ROUTES-3](ROUTES-3.md); its page there holds the design, as b
 **No control, because each alone changes nothing a test can see:** the comparison of the day under the locks (the yes reads and plans it anew just before), and all or nothing (the test makes the database refuse the last piece, and nothing of the others is written).
 
 ## Measured (sandbox, four processors)
-- 40 of 45 pieces into 20 trips of twelve hours each: 7.6 s to read, 11.9 s for the yes, which reads it again. A changed link takes 0.16 s in the review and 0.09 s in the yes, a number 0.02 s.
+- 40 of 45 pieces into 20 trips of twelve hours each: 6.3 to 8.4 s to read, 10.2 to 13.4 s for the yes, which reads it again. A changed link takes 0.16 s in the review and 0.09 s in the yes, a number 0.02 s.
 - The search alone, 100 pieces and 20 trips: 2.2 s.
 
 ## Gates
@@ -47,12 +47,13 @@ Node 22.24 and PostgreSQL 16 in the sandbox.
 - Types (both halves), ESLint and Prettier on every changed file, new document names, `regen-shared --check`, expected-red validate: clean.
 - PostgreSQL, all pass: `place-plan-day` 9, `place-plan-fit` 16, `place-plan` 12.
 - Unit, all pass: `place-plan-day` 12, `place-plan-route`, the four `route-*`, `declare-place-plan-customize`, `step-buttons`, `staff-review-kinds`, `reader-rung-registry`, `ai-builder-parity`, `link-set-later`, `booking-set-times-customize`, `customization-two-stage-draft` (the assistant's first call stays under 16,384 bytes).
-- Architecture: hygiene, engines, reachability, refusal words, purity, run-commit pass. `general-blocks` is red on the base already, for “Move card” in `board.ts` (finding move-card-counted-four-times on the board); the test of the matrix lock needs a user that is not root.
+- Architecture: hygiene, engines, reachability, refusal words, purity, run-commit pass; the test of the matrix lock needs a user that is not root.
+- After the merge of 1459431a8, again: types, both database files of the buttons (9 and 16), `day-spans`, `design-writes`, `closed-parts-kept`, `place-plan-day`, `reader-rung-registry`, `general-blocks`, hygiene.
 - Not run: `change-kind-descriptors` (it reads commits this shallow clone does not hold), the full suites, the build, a real browser, a real model call.
 
 ## For whoever joins
 - Nothing of the database changes. The reader number 416 and suite `postgres-916` are provisional.
-- **With CALENDAR-SET-1:** `place-plan-read.ts` tells a moment as a day in three places now (`on`, and twice for what is in no trip), as it did in one. Take the zone from `day-spans.ts` there; `day-spans.test.ts` will ask for it.
+- A moment is told as a day by the calendar of that moment (`calendarOfMoment`, `calendarOfDay` of CALENDAR-SET-1), in the one place `dayOfMoment` of `place-plan-read.ts` and for the end of the day.
 - `holdPlanLinks` takes `tripIds`, not `tripId`.
 
 ## Limits

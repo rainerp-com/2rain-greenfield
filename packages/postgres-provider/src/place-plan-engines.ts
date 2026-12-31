@@ -89,6 +89,7 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import { companyDays, type CompanyDay } from './condition-sql.js';
+import { calendarOfDay } from './day-spans.js';
 import type { LinkChangeGateway } from './link-change-gateway.js';
 import { dueStorage } from './meter-readings.js';
 import {
@@ -1675,8 +1676,16 @@ export function placePlanEngines(
               forDay: true,
             })
           ).get('') ?? []) as readonly DayStop[];
+        // The day ends where the next one begins, by the calendar of that one.
+        const next = calendarOfDay(
+          '($1::date + 1)',
+          today.spans,
+          '$3::text',
+          '$2::time',
+        );
         const { rows: ends } = await client.query<{ at: string }>(
-          `SELECT floor(extract(epoch FROM (($1::date + 1)::timestamp + $2::time) AT TIME ZONE $3))::bigint::text AS at`,
+          `SELECT floor(extract(epoch FROM (($1::date + 1)::timestamp + ${next.boundary}) AT TIME ZONE ${next.zone}))::bigint::text AS at,
+                  $2::time, $3::text`,
           [day, today.boundary, today.zone],
         );
         const relation = storage.relations.find(

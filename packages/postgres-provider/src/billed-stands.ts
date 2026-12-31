@@ -1079,13 +1079,31 @@ export async function recordName(
   return rows[0]?.name?.trim() || null;
 }
 
+/** An amount of a line table that is an agreed price, and the button that
+ * bills it. */
+export interface AgreedLines {
+  readonly relationId: string;
+  readonly amountFieldId: string;
+  readonly currency: Extract<
+    DocumentGenerationDeclaration['target'],
+    { readonly kind: 'bill' }
+  >['currency'];
+  readonly documentEntityId: string;
+  readonly button: string;
+  readonly lines: StorageTargetPayloadV1['entities'][number];
+  /** Where only a marked line is one: the field, and the marks that count. */
+  readonly marked: {
+    readonly fieldId: string;
+    readonly options: readonly string[];
+  } | null;
+}
 /** The line tables whose amount is an agreed price: billed in shares, or
  * (STAGE-BILLS-1) where its owner marks a line as the agreed total. */
 export const agreedLines = (
   view: View,
   storage: StorageTargetPayloadV1,
   entityId: string,
-) =>
+): readonly AgreedLines[] =>
   billButtonsOf(view, entityId).flatMap(({ target, label, rules }) => {
     const options = agreedOptions(rules);
     const billed =

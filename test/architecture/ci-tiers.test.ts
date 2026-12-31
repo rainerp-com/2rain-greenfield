@@ -45,6 +45,96 @@ test('no job of a workflow is written down twice: GitHub then refuses the whole 
   }
 });
 
+// FULL-RUN-TELLS-ALL-1: a job that stops at its first red suite hides the next
+// one until the next full run, 40 minutes later.
+test('each suite of a job runs whatever the one before it said, and a red one keeps the job red', async () => {
+  const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
+  type Step = { name: string; run?: string; condition?: string };
+  const { readCiJobs, readSteps } = (await import(
+    pathToFileURL(resolve('.github/scripts/ci-job-names.mjs')).href
+  )) as {
+    readCiJobs: (text: string) => { id: string; body: string }[];
+    readSteps: (job: object) => Step[];
+  };
+  const SUITE =
+    /^corepack pnpm (?:test:|check:|lint$|format$|exec bash scripts\/run-suite\.sh )|^node scripts\/|run-quick-node\.mjs$/u;
+  // After the first suite every step needs the words, but for these: after a red
+  // suite there is no whole evidence to keep or to sum up, and what lies about is
+  // no finding.
+  const AFTER = /^(?:Retain |Summarize |Check repository cleanliness after )/u;
+  const WORDS =
+    /^\$\{\{ !cancelled\(\) && steps\.(\w+)\.outcome == 'success'(?: && (?!.*(?:success|failure|always)\(\))(?!.*\bsteps\.).+)? \}\}$/u;
+  const suites = (text: string) =>
+    readCiJobs(text).flatMap((job) => {
+      const steps = readSteps(job);
+      const first = steps.findIndex(({ run }) => SUITE.test(run ?? ''));
+      return first < 0 ? [] : [{ job, steps, first }];
+    });
+  const hidden = (text: string) =>
+    suites(text).flatMap(({ job, steps, first }) =>
+      steps
+        .slice(first + 1)
+        .filter(({ name, condition }) => {
+          if (AFTER.test(name)) return false;
+          const waitsFor = WORDS.exec(condition ?? '')?.[1];
+          const at = job.body.split(/\n {6}- /u);
+          const other = at.find((one) =>
+            one.includes(`\n        id: ${waitsFor}\n`),
+          );
+          // What it waits for makes ready, and is no suite itself.
+          return (
+            !waitsFor ||
+            !other ||
+            SUITE.test(/^ {8}run: (.+)$/mu.exec(other)?.[1] ?? '')
+          );
+        })
+        .map(({ name }) => `${job.id}: ${name}`),
+    );
+  assert.deepEqual(
+    hidden(ci),
+    [],
+    'FULL-RUN-TELLS-ALL-1 a red suite before it would hide this one: give it the condition of its neighbours',
+  );
+  // The jobs it is about are seen at all, and one without the words is found.
+  for (const id of ['node-suites', 'unit-walkthroughs', 'postgres', 'quality'])
+    assert.ok(
+      suites(ci).some(({ job }) => job.id === id),
+      id,
+    );
+  const agent = /( {6}- name: Run agent tests\n {8}if: ).+\n/u;
+  for (const words of [
+    "needs.select.outputs.tier == 'full'",
+    "${{ !cancelled() && steps.ready.outcome == 'success' && success() }}",
+    "${{ !cancelled() && steps.ready.outcome == 'success' && steps.one.outcome == 'success' }}",
+    "${{ !cancelled() && steps.nowhere.outcome == 'success' }}",
+    'always()',
+  ])
+    assert.deepEqual(
+      hidden(ci.replace(agent, (_, at: string) => `${at}${words}\n`)),
+      ['node-suites: Run agent tests'],
+      words,
+    );
+  assert.deepEqual(
+    hidden(
+      ci.replace(
+        '      - name: Run agent tests\n',
+        '      - name: Another one\n        run: |\n          corepack pnpm test:other\n      - name: Run agent tests\n',
+      ),
+    ),
+    ['node-suites: Another one'],
+  );
+  // What each condition names stands before it in the same job.
+  for (const job of ci.split(/^ {2}(?=[\w-]+:$)/mu).slice(1))
+    for (const { 1: id, index } of job.matchAll(
+      /steps\.(\w+)\.outcome == 'success'/gu,
+    )) {
+      const at = job.indexOf(`        id: ${id}\n`);
+      assert.ok(at >= 0 && at < index, `${job.split('\n')[0]} ${id}`);
+    }
+  // A step that may fail without a word would make a red suite green.
+  assert.doesNotMatch(ci, /continue-on-error/u);
+});
+
 test('unknown and shared files force full, including a rename or deletion', () => {
   for (const path of [
     'unowned/file.ts',

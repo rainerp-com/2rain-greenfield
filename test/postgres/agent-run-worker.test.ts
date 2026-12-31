@@ -947,8 +947,15 @@ test('the worker of the AI on the real gateway', async (t) => {
 
           // While the model thinks: the call is broken off, not waited for.
           const hanging = page.whole('hang', id);
-          while ((await stateOf(id)).worker === null)
+          for (const began = performance.now(); ;) {
+            const run = await stateOf(id);
+            if (run.worker !== null) break;
+            assert.ok(
+              performance.now() - began < 60_000,
+              `nobody took it up: ${JSON.stringify(run).slice(0, 3000)}`,
+            );
             await new Promise((done) => setTimeout(done, 5));
+          }
           const stopped = performance.now();
           await page.post('stop', { conversation: id });
           const after = page.whole('something else', id);

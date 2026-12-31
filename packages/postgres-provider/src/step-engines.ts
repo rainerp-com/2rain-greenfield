@@ -33,6 +33,7 @@ import {
   buttonPlace,
   buttonStands,
   flatAsks,
+  stepAskId,
   type CompiledPopup,
   type PopupRevision,
 } from '../../canonical-model/src/popup-actions.js';
@@ -43,6 +44,7 @@ import {
   type StepAsk,
   type StepAskLines,
   type StepAskType,
+  type StepButton,
   type StepButtonEntry,
   type StepEngineKind,
 } from '../../canonical-model/src/step-catalog.js';
@@ -420,6 +422,13 @@ export interface StepOpens {
 /** The half an engine registers for its entry. */
 export interface StepEngine {
   readonly kind: string;
+  /** STANDING-YES-1A: what this very thing asks beside the asks of the entry: an
+   * act that stands behind a row asks of whoever does it what its own button
+   * asks. Empty for who may not be told of the thing. */
+  asks?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+  ): Promise<readonly StepAsk[]>;
   /** The whole right, beyond that of the operations it rests on: in the other
    * company too, on this very record. It names no reason to who may not. Where
    * its offer says `any`, nothing else asks: with an answer it asks the exact
@@ -1200,6 +1209,39 @@ export function createStepButtonGateway(options: {
     return thing
       ? { button, engine: engines.of(button.entry.kind)!, thing }
       : null;
+  };
+
+  /** The same with what this very thing asks. No company worded those asks or
+   * filled one in, so each is open to the person and starts empty. */
+  const opened = async (
+    view: RequestRuntimeView,
+    press: StepPress,
+  ): Promise<ReturnType<typeof open>> => {
+    const found = open(view, press);
+    const own = (await found?.engine.asks?.(view, found.thing)) ?? [];
+    if (!found || !own.length) return found;
+    const { entry, revision } = found.button;
+    const button: StepButton = entry.button;
+    return {
+      ...found,
+      button: {
+        ...found.button,
+        entry: {
+          ...entry,
+          button: { ...button, asks: [...button.asks, ...own] },
+        },
+        revision: {
+          ...revision,
+          inputs: [
+            ...revision.inputs,
+            ...own.map(({ id }) => ({
+              binding: stepAskId(revision.surface, id),
+              source: { kind: 'userEntry' as const },
+            })),
+          ],
+        } as PopupRevision,
+      },
+    };
   };
 
   /** What this very form of this person did already, however things stand now:
@@ -2462,7 +2504,7 @@ export function createStepButtonGateway(options: {
       return plain;
     if (plain.kind !== 'ask')
       return { kind: 'nothing', button: plain.button, says: LINK_NO_FORM };
-    const found = open(view, press)!;
+    const found = (await opened(view, press))!;
     const before = await filledBefore(view, found.button, press);
     const worded = wordedAsks(askingWhatIsMissing(found.button, before));
     /** What the form of this very person asks, in its order. */
@@ -2569,7 +2611,7 @@ export function createStepButtonGateway(options: {
     requestKey?: string,
     linked = false,
   ): Promise<StepAnswer | null> {
-    const found = open(view, press);
+    const found = await opened(view, press);
     if (!found) return null;
     const { thing } = found;
     // With what was answered so far, and again with all of it below: a right in
@@ -2703,7 +2745,7 @@ export function createStepButtonGateway(options: {
     typed: StepAnswers,
     yes: StepConfirm,
   ): Promise<StepAnswer | null> {
-    const found = open(view, press);
+    const found = await opened(view, press);
     if (!found) return null;
     const { button, engine, thing } = found;
     const { inParts } = button.entry.button;

@@ -142,6 +142,123 @@ test('what the database holds of a make', { timeout: 900_000 }, async (t) => {
       );
 
       await t.test(
+        'a robot with every right of a person keeps, undoes, reads and looks at nothing',
+        async () => {
+          // SMALL-FIXES-1: what a person made by a press, asked for again word for
+          // word in one transaction that is thrown away: first as that person,
+          // then with nothing else changed than that they are no person.
+          const { rows: made } = await w.pool.query<{
+            principal_id: string;
+            row_key: string;
+            thing: string;
+            rule: object;
+            said: string;
+          }>(
+            `SELECT principal_id, row_key, thing, rule, jsonb_build_object('makeId',make_id,'thing',thing,'rowKey',row_key,
+                 'sourceId',source_id,'recordTypeId',record_type_id,'recordId',record_id,'books',books,'ruleId',rule_id,
+                 'rule',rule,'proof',proof,'byItself',by_itself)::text AS said
+               FROM platform.row_makes WHERE make_id=$1`,
+            [loose.id],
+          );
+          const { principal_id: person, row_key, thing, rule, said } = made[0]!;
+          /** The four questions, each answered or refused by itself. */
+          const askedAs = async (what: string, sql: string) => {
+            const client = await w.pool.connect();
+            const past = async (change: string, values: unknown[]) => {
+              await client.query(
+                "SET LOCAL session_replication_role='replica'",
+              );
+              assert.equal((await client.query(change, values)).rowCount, 1);
+              await client.query("SET LOCAL session_replication_role='origin'");
+            };
+            try {
+              await client.query('BEGIN');
+              await client.query(
+                `SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),
+                     set_config('north_star.principal_id',$3,true),set_config('north_star.request_id',$4,true)`,
+                [w.tenantId, w.environmentId, person, randomUUID()],
+              );
+              if (sql)
+                await past(sql, [w.tenantId, w.environmentId, person, COMPANY]);
+              const ask = async (question: string, values: unknown[]) => {
+                await client.query('SAVEPOINT asked');
+                const answer = await client.query(question, values).then(
+                  ({ rowCount }) => String(rowCount),
+                  (error: Error) => error.message,
+                );
+                await client.query('ROLLBACK TO SAVEPOINT asked');
+                return answer;
+              };
+              const answers = {
+                read: await ask(
+                  'SELECT FROM platform.row_makes_of($1,$2,$3,$4)',
+                  [COMPANY, w.releaseId, thing, [row_key]],
+                ),
+                look: await ask('SELECT platform.row_rule_looked($1,$2,$3)', [
+                  COMPANY,
+                  w.releaseId,
+                  JSON.stringify(rule),
+                ]),
+                undo: await ask(
+                  'SELECT platform.row_make_undo($1,$2,$3,true)',
+                  [w.releaseId, COMPANY, loose.id],
+                ),
+                keep: '',
+              };
+              // The record as if it were made in this very transaction, and
+              // nothing kept of it yet.
+              await past('DELETE FROM platform.row_makes WHERE make_id=$1', [
+                loose.id,
+              ]);
+              await past(
+                'UPDATE platform.trust_business_change_documents SET recorded_at=clock_timestamp() WHERE record_id=$1 AND revision=1',
+                [loose.record],
+              );
+              await client.query(
+                "SELECT platform.begin_record_writer_attempt(gen_random_uuid(),'commit')",
+              );
+              answers.keep = await ask(
+                'SELECT platform.row_make_keep($1,$2,$3)',
+                [w.releaseId, COMPANY, said],
+              );
+              return { what, ...answers };
+            } finally {
+              await client.query('ROLLBACK');
+              client.release();
+            }
+          };
+          assert.deepEqual(await askedAs('a person', ''), {
+            what: 'a person',
+            read: '1',
+            look: '1',
+            undo: '1',
+            keep: '1',
+          });
+          for (const [what, sql] of [
+            [
+              'the robot of a schedule',
+              'INSERT INTO platform.standing_robots(tenant_id,environment_id,company_id,principal_id,schedule_id,created_by) VALUES ($1,$2,$4,$3,gen_random_uuid(),gen_random_uuid())',
+            ],
+            [
+              'an AI employee',
+              "INSERT INTO platform.ai_employee_accounts(tenant_id,environment_id,principal_id,display_name,created_by) SELECT $1,$2,$3,'Rob Robot',gen_random_uuid() WHERE $4::uuid IS NOT NULL",
+            ],
+          ] as const)
+            assert.deepEqual(
+              await askedAs(what, sql),
+              {
+                what,
+                read: '0',
+                look: 'rowMake.refused',
+                undo: 'rowMake.refused',
+                keep: 'rowMake.refused',
+              },
+              `${what} was taken for a person`,
+            );
+        },
+      );
+
+      await t.test(
         'a make is kept only for a record that was made just now',
         async () => {
           // One that a person made on its own page.

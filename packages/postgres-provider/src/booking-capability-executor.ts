@@ -36,7 +36,10 @@ import {
   cancelledOnlyStates,
   compiledStateField,
 } from '../../canonical-model/src/cancel-effects.js';
-import { followsRole } from '../../canonical-model/src/booking-kind.js';
+import {
+  followsRole,
+  isLineType,
+} from '../../canonical-model/src/booking-kind.js';
 import { BOOKING_LIMITED_COMMANDS } from '../../canonical-model/src/booking.js';
 import {
   PROJECTION_FAMILY_IDS,
@@ -502,11 +505,7 @@ function refuseAsking(request: Execution, storage: StorageTargetPayloadV1) {
     !object(input.arguments) ||
     !(Number(input.arguments.quantity) > 1) ||
     !followsRole(request.view.projections.operation.payload, booking) ||
-    storage.relations.some(
-      (r) =>
-        r.sourceEntityId === booking.ownerEntity &&
-        r.ownership === 'parentScopedChild',
-    )
+    isLineType(storage.relations, booking.ownerEntity)
   )
     return;
   refused('booking.kindNeedsLines');

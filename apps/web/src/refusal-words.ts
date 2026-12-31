@@ -1603,12 +1603,24 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   // ---- Settings, sign-in, connections, scheduled work ------------------------
   'calendar.changeNotFutureDayStart':
     'A change of the calendar begins at the start of a day that is still to come. Choose tomorrow or later.',
-  'calendar.defaultVersionClosed':
-    'The calendar for all companies stays as it is. Give a company one of its own instead.',
+  'calendar.changedSince':
+    'The time zone or the start of the day was changed since you looked. Look at it again.',
+  'calendar.companyOwn':
+    'This company has a time zone and a day of its own, so it cannot be set here.',
+  'calendar.dayNotOffered':
+    'That day has begun, or is too near or too far. Choose the day again.',
+  'calendar.formOther':
+    'This form was sent before with something else in it. Open it again.',
   'calendar.overrideBackdated':
     'This company has stock or other work in that time already, so its calendar cannot begin there. Choose a later day.',
+  'calendar.sameAsBefore':
+    'This is how it is already. Choose another time zone or another hour.',
+  'calendar.sharedPlace':
+    'This business has more than one place to work in, and they share one time zone. It cannot be set here.',
   'calendar.timeZoneUnknown':
     'This time zone is not known. Choose one from the list.',
+  'calendar.tooFarAtOnce':
+    'This moves the clock by a whole day at once, so a day would be left out or come back. Change the time zone first, and the hour of the day from a later day on.',
   'calendar.undeclared':
     'This company has no business calendar. An owner sets one up in Settings first.',
   'calendar.versionOutOfOrder':

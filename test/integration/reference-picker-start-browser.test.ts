@@ -12,6 +12,7 @@ import {
   renderReferenceControl,
   renderReferenceLookup,
 } from '../../apps/web/src/editor-controls.js';
+import { buttonMenu } from '../../apps/web/src/page-look.js';
 import { SURFACE_CLIENT_SCRIPT } from '../../apps/web/src/surface-client.js';
 
 // SMALL-FIXES-269. The page's script is its last element, so on a slow line a
@@ -149,4 +150,58 @@ test('a picker nobody typed in, or whose answer is on the page, begins no search
       assert.deepEqual(searches, []);
     },
   );
+});
+
+test('a menu that opens closes the others, never the one it stands in', async () => {
+  const browser = await chromium.launch({
+    ...(existsSync('/usr/bin/google-chrome') ? { channel: 'chrome' } : {}),
+    args: ['--no-proxy-server'],
+  });
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(10_000);
+    const menu = (label: string, inside: string) =>
+      buttonMenu(inside, { menuId: label, label: { text: label } } as never);
+    // One beside the other, one inside it, the account's, and a fold of the page.
+    await page.setContent(
+      `<!doctype html><html lang="en"><head><title>Kiln</title></head><body>${menu('Send', '<button>Mail</button>')}${menu(
+        'More',
+        menu('Inner', '<button>Copy</button>'),
+      )}<details class="shell-account"><summary>Account</summary><div class="shell-account__menu"><details><summary>Diagnostics</summary><p>Fence</p></details></div></details><details open><summary>Notes</summary><p>Kept open</p></details><script>${SURFACE_CLIENT_SCRIPT}</script></body></html>`,
+    );
+    const open = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll('details[open] > summary')].map((one) =>
+          one.textContent.replace('▾', ''),
+        ),
+      );
+    for (const [press, stand] of [
+      ['Send', ['Send', 'Notes']],
+      ['More', ['More', 'Notes']],
+      ['Inner', ['More', 'Inner', 'Notes']],
+      ['Account', ['Account', 'Notes']],
+      ['Diagnostics', ['Account', 'Diagnostics', 'Notes']],
+      ['Send', ['Send', 'Diagnostics', 'Notes']],
+      ['Send', ['Diagnostics', 'Notes']],
+    ] as const) {
+      // By the keyboard, which reaches a summary another menu lies over.
+      await page.locator('summary', { hasText: press }).focus();
+      // The browser tells of a fold a moment after it opened: wait for that.
+      const told = await page.evaluateHandle(() => ({
+        done: new Promise((done) =>
+          document.addEventListener('toggle', done, {
+            capture: true,
+            once: true,
+          }),
+        ),
+      }));
+      await page.keyboard.press('Enter');
+      await told.evaluate(({ done }) => done.then(() => undefined));
+      await expect
+        .poll(open, { message: `after “${press}”` })
+        .toEqual([...stand]);
+    }
+  } finally {
+    await browser.close();
+  }
 });

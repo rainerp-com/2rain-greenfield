@@ -206,6 +206,7 @@ import {
   ORDER_TOTAL_LABEL,
 } from '../../customization/src/move-approval-draft.js';
 import { aiLimitEngines } from './ai-limits-action.js';
+import { calendarEngine, CalendarOfOwner } from './calendar-action.js';
 import { bulkJobEngines } from './bulk-jobs-action.js';
 import { type BulkJobs, BulkJobsOfCompany } from './bulk-jobs.js';
 import { gatheredCostEngines } from './gathered-cost-step.js';
@@ -301,6 +302,7 @@ import { PostgresImmutableReleaseRepository } from './release-repository.js';
 import {
   detachedFromReadSnapshot,
   withManyReads,
+  withoutPageSnapshot,
   withoutReadSnapshot,
   withTrustedRequestRead,
   withTrustedRequestTransaction,
@@ -1117,6 +1119,13 @@ export function composeServingGateways(
     mayDo,
     policy: async (view) => (await servingFor(view.release.releaseId)).policy,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
+    // An AI employee and work with nobody present are asked live at every read.
+    together: (view, rights, remaining) => {
+      const context = trustedContextForRequestRuntimeView(view);
+      return agentDelegationOf(context) || standingAuthorityOf(context)
+        ? rights()
+        : withManyReads(runtimePool, rights, remaining);
+    },
     // Built below; a page asks only once all of this stands.
     acts: (kind) => engines.of(kind),
     beside: {
@@ -1511,6 +1520,14 @@ export function composeServingGateways(
     }),
     issueEngine({ ...acting, pool: runtimePool }),
     ledgerFileEngine({ files: ledgerFiles, queryGateway }),
+    calendarEngine(
+      (view, companyId) =>
+        new CalendarOfOwner(
+          runtimePool,
+          trustedContextForRequestRuntimeView(view),
+          companyId,
+        ),
+    ),
     // AI-BASE-1: the local demo only, as the runs they are about.
     ...(options.localDemoIdentity
       ? aiLimitEngines(
@@ -1883,7 +1900,8 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     ...args: Parameters<SemanticQueryGateway['authorizeOwnOrWholeType']>
   ): ReturnType<SemanticQueryGateway['authorizeOwnOrWholeType']> {
     const gateway = await this.#gateway(args[0]);
-    return withoutReadSnapshot(() => gateway.authorizeOwnOrWholeType(...args));
+    // The rights of one source are asked together (`withManyReads`).
+    return withoutPageSnapshot(() => gateway.authorizeOwnOrWholeType(...args));
   }
 
   override async invokeOpenItemDetail(

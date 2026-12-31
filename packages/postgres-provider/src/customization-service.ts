@@ -1,9 +1,9 @@
-import { recordUpgradeRefusal } from './upgrade-refusal.js';
 import {
-  actsThatGoSentence,
-  onlyKeepsActs,
-  partsInTasks,
-} from '../../customization/src/acts-that-go.js';
+  upgradeStandsOf,
+  type UpgradeStands,
+} from '../../customization/src/upgrade-stands.js';
+import { recordUpgradeRefusal } from './upgrade-refusal.js';
+import { actsThatGoSentence } from '../../customization/src/acts-that-go.js';
 import { holdReviewClaim, type HeldReviewClaim } from './review-claim.js';
 import { enginesInUse } from '../../canonical-model/src/engines-in-use.js';
 import {
@@ -11,7 +11,7 @@ import {
   rowRulesIn,
 } from '../../canonical-model/src/row-rule.js';
 import { rowRuleLabels } from '../../customization/src/row-rule-words.js';
-import type { DraftedRules } from './row-rule-trial.js';
+import type { DraftedRules } from '../../runtime/src/row-rule-trial.js';
 import type { OpenCustomerLinks } from '../../canonical-model/src/documents.js';
 import { readOpenCustomerLinks } from './open-customer-links.js';
 import { OWNER_SEAT_ROLE } from '../../canonical-model/src/time-clock.js';
@@ -204,6 +204,7 @@ import { workflowStartWords } from '../../customization/src/workflow-start-words
 import { costSourceRollbackSentence } from '../../customization/src/cost-source-words.js';
 import { rateAskLossSentences } from '../../customization/src/time-clock.js';
 import {
+  narrowAcknowledgementToDeclared,
   PROJECTION_FAMILY_IDS,
   SUPPORTED_COMPILER_SEMANTIC_PROFILE_VERSIONS,
   type CompilerSemanticProfileVersion,
@@ -771,7 +772,7 @@ const STAFF_REVIEW_REFUSAL_SENTENCES: Readonly<
     'its storage could not be prepared: a change that was not approved may have stored a field or record type of the same name in another shape, or a calculated value was added to a record type that already holds records. Give the field or record type another label, or leave out the calculated value, and send it again. If it is refused under another label too, a new label does not help: ask whoever runs the staff worker, whose log says what has to be cleared',
   REPORT_INDEX_UNAVAILABLE: 'a report index it needs could not be prepared',
   ANOTHER_REVIEW_PENDING:
-    "another change's storage is waiting for a decision, and only one can be prepared at a time; send it again once that one is decided",
+    'it adds a field or a record type, and something else that does so waits for a decision: another change, or a new version of the application. Only one can be prepared at a time; send it again once somebody has decided that one under Decisions, or after 23 hours',
   ROLE_NOT_DELEGABLE: 'you can no longer give every permission this role names',
   POSTING_CONFLICT: 'its postings no longer match the application',
   OWNER_SEAT_REQUIRED:
@@ -1277,6 +1278,9 @@ export type UpgradeStagingMemory = Map<
   }
 >;
 
+/** How long prepared storage is kept for a decision. */
+const STORAGE_KEPT_MILLISECONDS = 23 * 60 * 60_000;
+
 /** STAFF-APPROVAL-MERGE-1 (OWNER-SEAT-3 review M1): the staging back-off. */
 export const UPGRADE_STAGING_RETRY_MS = Object.freeze({
   first: 30_000,
@@ -1381,7 +1385,10 @@ export type UpgradePreparation =
       readonly releaseRoot: string;
       readonly report?: UpgradeReport;
     }
-  | Exclude<DraftOutcome, { status: 'drafted' }>;
+  | (Exclude<DraftOutcome, { status: 'drafted' }> & {
+      /** What the company does about it, where that is no answer to a finding. */
+      readonly settles?: 'keepButtons';
+    });
 
 export type UpgradeRefusal = Exclude<
   UpgradePreparation,
@@ -1497,6 +1504,9 @@ export interface CustomizationStatus {
   readonly historyUnavailable?: true;
   readonly activeFence: number;
   readonly upgradeRefusal: UpgradeRefusal | null;
+  /** UPGRADE-REPAIR-1: how a newer version of ours stands, for everybody who
+   * may open Customize; it names nothing. Left out where there is none. */
+  readonly upgradeStands?: UpgradeStands;
   readonly activeReleaseId: MintedUuid;
   readonly activeReleaseRoot: string;
   /** Applied patches of the active release, oldest first. */
@@ -1691,6 +1701,9 @@ export class PostgresCustomizationService {
 
   #runtimeContext: TrustedRequestContext | undefined;
 
+  /** UPGRADE-REPAIR-1: the last try to prepare a waiting upgrade once more. */
+  #again: { at: string; tries: number; retryAt: number } | undefined;
+
   /** STAFF-DRAFTS-1: the installer-level pools; a drafting-only service has none. */
   #full(): CustomizationConnection {
     if ('draftingOnly' in this.connection)
@@ -1729,6 +1742,83 @@ export class PostgresCustomizationService {
         message: 'The upgrade could not be prepared. Try again.',
       };
     }
+  }
+
+  /**
+   * UPGRADE-REPAIR-1: what goes live, or back, while a newer version of ours
+   * waits leaves the prepared upgrade behind: it was made from another design.
+   * It is prepared again, here and not only when the application starts. A
+   * failure is no failure of what went live; the next pass or start tries it.
+   */
+  async #prepareAgain(now = performance.now()): Promise<void> {
+    try {
+      const at = await this.#wantsPreparing();
+      if (at === null || (this.#again?.at === at && now < this.#again.retryAt))
+        return;
+      // Only what broke is asked once more, and not at every pass.
+      const tries = this.#again?.at === at ? this.#again.tries + 1 : 1;
+      this.#again = {
+        at,
+        tries,
+        retryAt: now + upgradeStagingRetryDelay(tries, false),
+      };
+      await this.prepareUpgrade();
+    } catch (error) {
+      console.error(
+        'UPGRADE_PREPARATION_FAILED',
+        preparationErrorFields(error),
+      );
+    }
+  }
+
+  /** Where a newer shipped version waits that the live design has neither a
+   * prepared upgrade to, nor a report why there is none; else null. */
+  async #wantsPreparing(): Promise<string | null> {
+    const context = await this.#context();
+    const live = await readVerifiedServing(
+      this.connection.runtimePool,
+      context,
+    );
+    const base = await this.#releaseIdForRoot(
+      context,
+      this.#tip.compiled.releaseRoot,
+    );
+    if (!live || !base) return null;
+    const state = await this.#state(
+      context,
+      live.releaseId,
+      String(live.fence + 1),
+    );
+    if (
+      state.baseReleaseId === base ||
+      !state.chain.length ||
+      (await this.#olderThan(context, state.baseReleaseId))
+    )
+      return null;
+    if (
+      (await this.#upgrades(context)).some(
+        (one) =>
+          one.sourceReleaseId === live.releaseId && one.baseReleaseId === base,
+      )
+    )
+      return null;
+    const told = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) =>
+        client.query(
+          `SELECT 1 FROM platform.customization_upgrade_refusals
+            WHERE tenant_id=$1 AND environment_id=$2 AND source_release_id=$3
+              AND base_root=$4 AND NOT resolved`,
+          [
+            context.tenantId,
+            context.environmentId,
+            live.releaseId,
+            this.#tip.compiled.releaseRoot,
+          ],
+        ),
+    );
+    return told.rowCount ? null : `${String(live.fence)}:${live.releaseId}`;
   }
 
   async #prepareUpgrade(): Promise<UpgradePreparation> {
@@ -1861,7 +1951,14 @@ export class PostgresCustomizationService {
           diagnostic,
         );
       },
+      this.#lockWait(),
     );
+  }
+
+  /** How long this program waits for the release lock; the worker says it. */
+  #lockWait() {
+    const most = this.options.releaseLockTimeoutMilliseconds;
+    return most === undefined ? {} : { lockTimeoutMilliseconds: most };
   }
 
   /** A reader that cannot interpret one side can still return a scoped, redacted refusal. */
@@ -1967,7 +2064,12 @@ export class PostgresCustomizationService {
       );
     const goes = actsThatGoSentence(sourceDefinition, candidateDefinition);
     if (goes)
-      throw new CustomizationServiceRefusal('WHOLE_PACKAGE_FAILURE', goes);
+      return {
+        status: 'refused' as const,
+        code: 'WHOLE_PACKAGE_FAILURE',
+        message: goes,
+        settles: 'keepButtons' as const,
+      };
     await this.#assertActiveRestrictionRoles(
       admin,
       context,
@@ -2143,7 +2245,7 @@ export class PostgresCustomizationService {
     expected?: { readonly attemptId: string; readonly fence: string },
   ) {
     const context = await this.#context();
-    return withReleaseScopeLock(
+    const recovered = await withReleaseScopeLock(
       this.#full().adminPool,
       this.connection.identities.runtime,
       async (admin) => {
@@ -2256,6 +2358,8 @@ export class PostgresCustomizationService {
         };
       },
     );
+    await this.#prepareAgain();
+    return recovered;
   }
 
   /**
@@ -2452,6 +2556,68 @@ export class PostgresCustomizationService {
     };
   }
 
+  /** UPGRADE-REPAIR-1: how the version this server runs stands with a company
+   * that is on another; nothing where this server is the older one. */
+  async #upgradeStands(
+    context: TrustedRequestContext,
+    active: ActiveState,
+    upgrades: CustomizationStatus['upgrades'],
+    told: UpgradeRefusal | undefined,
+  ): Promise<UpgradeStands | undefined> {
+    const base = await this.#releaseIdForRoot(
+      context,
+      this.#tip.compiled.releaseRoot,
+    );
+    if (
+      active.baseReleaseId === base ||
+      (base && (await this.#olderThan(context, active.baseReleaseId)))
+    )
+      return undefined;
+    // Without changes of its own a company takes a new version at the start of
+    // the server; that it was refused there is told as well.
+    if (!active.chain.length) return told && upgradeStandsOf({ told });
+    if (!base) return undefined;
+    const waiting = upgrades.findLast(
+      (one) =>
+        one.baseReleaseId === base &&
+        (one.state === 'drafted' || one.state === 'approved'),
+    );
+    if (!waiting) return upgradeStandsOf({ told });
+    // Put up for a decision, and whether its storage keeps another change's
+    // from being prepared meanwhile (0223, staff_storage_plan_waits).
+    const { rows } = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) =>
+        client.query<{ storage: boolean }>(
+          `SELECT transition_plan_digest IS NOT NULL
+                  AND ($7 OR created_at > clock_timestamp() - $8 * interval '1 millisecond') AS storage
+             FROM platform.release_activation_preparations
+            WHERE tenant_id=$1 AND environment_id=$2 AND expected_pointer_id=$3
+              AND expected_fence=$4 AND expected_release_id=$5
+              AND target_release_id=$6 AND reviewed_diff IS NOT NULL`,
+          [
+            context.tenantId,
+            context.environmentId,
+            active.pointer.pointerId,
+            active.pointer.fence,
+            active.releaseId,
+            waiting.candidateReleaseId,
+            waiting.state === 'approved',
+            STORAGE_KEPT_MILLISECONDS,
+          ],
+        ),
+    );
+    return upgradeStandsOf({
+      told,
+      waiting: {
+        approved: waiting.state === 'approved',
+        putUp: rows.length > 0,
+        storage: rows.some(({ storage }) => storage),
+      },
+    });
+  }
+
   /** COST-HOME-1: the costs nobody is told once the latest change is out. */
   async #costsHiddenBy(
     context: TrustedRequestContext,
@@ -2550,27 +2716,25 @@ export class PostgresCustomizationService {
     };
     const disclose =
       !actor || (await this.#permissionRoles(context)).length > 0;
-    const refusal = disclose
-      ? await withTrustedRequestTransaction(
-          this.connection.runtimePool,
-          context,
-          (client) =>
-            client.query<{ diagnostic: UpgradeRefusal }>(
-              // OWNER-SEAT-3 review fix 3: an upgrade the staff worker could
-              // not stage is shown whichever release this server runs.
-              `SELECT diagnostic FROM platform.customization_upgrade_refusals
+    const refusal = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) =>
+        client.query<{ diagnostic: UpgradeRefusal; own: boolean }>(
+          // OWNER-SEAT-3 review fix 3: an upgrade the staff worker could
+          // not stage is shown whichever release this server runs.
+          `SELECT diagnostic, base_root=$4 AS own FROM platform.customization_upgrade_refusals
         WHERE tenant_id=$1 AND environment_id=$2 AND source_release_id=$3
           AND (base_root=$4 OR diagnostic->>'staging' = 'true') AND NOT resolved
-        ORDER BY recorded_at DESC LIMIT 1`,
-              [
-                context.tenantId,
-                context.environmentId,
-                pointer.releaseId,
-                this.#tip.compiled.releaseRoot,
-              ],
-            ),
-        )
-      : { rows: [] };
+        ORDER BY recorded_at DESC`,
+          [
+            context.tenantId,
+            context.environmentId,
+            pointer.releaseId,
+            this.#tip.compiled.releaseRoot,
+          ],
+        ),
+    );
     const observed = await this.#state(
       context,
       pointer.releaseId,
@@ -2686,10 +2850,30 @@ export class PostgresCustomizationService {
               )
             ? 'approved'
             : 'drafted';
+    const upgrades = (await this.#upgrades(context)).map((upgrade) => ({
+      ...upgrade,
+      state:
+        active.upgrade?.upgradeId === upgrade.upgradeId
+          ? ('live' as const)
+          : active.releaseId !== upgrade.sourceReleaseId
+            ? ('stale' as const)
+            : approved.some(
+                  (a) => a.customization_upgrade_id === upgrade.upgradeId,
+                )
+              ? ('approved' as const)
+              : ('drafted' as const),
+    }));
+    const upgradeStands = await this.#upgradeStands(
+      context,
+      active,
+      upgrades,
+      refusal.rows.find(({ own }) => own)?.diagnostic,
+    );
     return Object.freeze({
       ...recovery,
       activeFence: pointer.fence,
       ...rollback,
+      ...(upgradeStands && { upgradeStands }),
       upgradeRefusal: !disclose
         ? null
         : (refusal.rows[0]?.diagnostic ??
@@ -2702,21 +2886,7 @@ export class PostgresCustomizationService {
                 baseReleaseRoot: this.#tip.compiled.releaseRoot,
               }
             : null)),
-      upgrades: Object.freeze(
-        (await this.#upgrades(context)).map((upgrade) => ({
-          ...upgrade,
-          state:
-            active.upgrade?.upgradeId === upgrade.upgradeId
-              ? ('live' as const)
-              : active.releaseId !== upgrade.sourceReleaseId
-                ? ('stale' as const)
-                : approved.some(
-                      (a) => a.customization_upgrade_id === upgrade.upgradeId,
-                    )
-                  ? ('approved' as const)
-                  : ('drafted' as const),
-        })),
-      ),
+      upgrades: Object.freeze(upgrades),
       activeChain: active.chain,
       activeReleaseId: active.releaseId,
       activeReleaseRoot: active.releaseRoot,
@@ -3943,16 +4113,9 @@ export class PostgresCustomizationService {
     const context = await this.#context(actor);
     const active = await this.#active(context);
     if (active.releaseId !== releaseId) return;
-    // Whoever has to keep the buttons of a page first may open it for that.
-    if (!partsInTasks(await this.#liveDesign(context, active)).length)
-      await this.#assertCurrentBase(context, active);
+    // UPGRADE-REPAIR-1: a waiting or refused platform upgrade stops nobody.
+    await this.#assertMayDraft(context, active);
     await this.#live(context, active);
-  }
-
-  async #liveDesign(context: TrustedRequestContext, active: ReleaseState) {
-    return parseNormalizedApplicationPackageJson(
-      (await this.#live(context, active)).normalizedDefinitionBytes,
-    );
   }
 
   /** The host supplies the generation from the reviewed, signed-in view.
@@ -4107,9 +4270,9 @@ export class PostgresCustomizationService {
       const design = parseNormalizedApplicationPackageJson(
         live.normalizedDefinitionBytes,
       );
-      // BOOKS-PARTS-1: the new version waits for exactly this change.
-      if (!onlyKeepsActs(design, admitted.change))
-        await this.#assertCurrentBase(context, active);
+      // UPGRADE-REPAIR-1: the change is made on the version that is live,
+      // whatever our newer one waits for.
+      await this.#assertMayDraft(context, active);
       // CODE-SCREEN-1: whether a drawing goes with its list is asked here and
       // never again; the columns of a list nobody arranged go into the change.
       const drawing = draftedDrawing(
@@ -4457,8 +4620,10 @@ export class PostgresCustomizationService {
     const older = olderApprovalSpelling(patch);
     const olderDigest =
       older && createHash('sha256').update(canonicalize(older)).digest('hex');
+    const base = await this.#retainedBase(context, active);
+    const acknowledgement = await this.#acknowledgementOn(context, active);
     const firstParty = parseNormalizedApplicationPackageJson(
-      this.#tip.normalizedDefinitionBytes,
+      base.normalizedDefinitionBytes,
     );
     const baseRevisionId = (await this.#identity(context, active.baseReleaseId))
       .revisionId;
@@ -4623,7 +4788,7 @@ export class PostgresCustomizationService {
             base_package_id: firstParty.package.packageId,
             base_package_version: firstParty.package.version,
             base_revision_id: baseRevisionId,
-            base_release_root: this.#tip.compiled.releaseRoot,
+            base_release_root: base.compiled.releaseRoot,
             parent_revision_id: active.revisionId,
             resulting_revision_id: identity.revisionId,
             resulting_release_id: identity.releaseId,
@@ -4631,7 +4796,7 @@ export class PostgresCustomizationService {
             normalization_profile_version:
               normalized.normalizationProfileVersion,
             display_label: patchDisplayLabel(patch),
-            compiler_acknowledgement: this.options.acknowledgement,
+            compiler_acknowledgement: acknowledgement,
             // SIGNIN-KEY-1: the form it filled in, or a change it wrote for a
             // signed-in person ("Describe a change"): the reviewer reads so.
             ...((preview?.assistantHelped ||
@@ -5157,7 +5322,7 @@ export class PostgresCustomizationService {
     const prepared = await this.#materializer().prepare({
       context,
       // Inside the approval's own default window (24 hours).
-      expiresAt: new Date(Date.now() + 23 * 60 * 60_000).toISOString(),
+      expiresAt: new Date(Date.now() + STORAGE_KEPT_MILLISECONDS).toISOString(),
       generationId,
       initiatedBy: context.principalId,
       preparationId,
@@ -6334,6 +6499,7 @@ export class PostgresCustomizationService {
   ): Promise<readonly UpgradeStaging[]> {
     const now = options.now ?? (() => performance.now());
     const context = await this.#context();
+    await this.#prepareAgain(now());
     const live = await readPointer(this.connection.runtimePool, context);
     const base = await this.#releaseIdForRoot(
       context,
@@ -6554,8 +6720,7 @@ export class PostgresCustomizationService {
   /**
    * Review fix 6, judged by version since STAFF-APPROVAL-MERGE-1 (OWNER-SEAT-3
    * review M2): this service's platform package version is lower than the
-   * live base's. Equal versions are not a downgrade (an approver still decides
-   * the staged change). A live base whose version cannot be read is treated as
+   * live base's, or equal and given to this company first. A live base whose version cannot be read is treated as
    * newer: nothing is staged.
    */
   async #olderThanLiveBase(
@@ -6565,6 +6730,24 @@ export class PostgresCustomizationService {
   ): Promise<boolean> {
     const liveBase = (await this.#state(context, liveReleaseId)).baseReleaseId;
     if (!liveBase || liveBase === base) return false;
+    return this.#olderThan(context, liveBase);
+  }
+
+  /**
+   * This program came with an older version of the application than this one.
+   * What we ship says 1.0.0 every time, so with equal numbers the one this
+   * company was given first is the older. One it was never given counts as
+   * older whatever its number: it then changes nothing.
+   */
+  async #olderThan(
+    context: TrustedRequestContext,
+    liveBase: MintedUuid,
+  ): Promise<boolean> {
+    const own = await this.#releaseIdForRoot(
+      context,
+      this.#tip.compiled.releaseRoot,
+    );
+    if (!own) return true;
     const mine = parseNormalizedApplicationPackageJson(
       this.#tip.normalizedDefinitionBytes,
     ).package.version;
@@ -6573,21 +6756,23 @@ export class PostgresCustomizationService {
       context,
       async (client) =>
         (
-          await client.query<{ desired_state: Buffer }>(
-            `SELECT revision.desired_state
+          await client.query<{ desired_state: Buffer; given_first: boolean }>(
+            `SELECT revision.desired_state, own.created_at <= release.created_at AS given_first
                FROM platform.tenant_releases release
+               JOIN platform.tenant_releases own
+                 ON (own.tenant_id,own.environment_id,own.release_id)=(release.tenant_id,release.environment_id,$4)
                JOIN platform.app_package_revisions revision
                  ON (revision.tenant_id,revision.revision_id)=(release.tenant_id,release.app_package_revision_id)
               WHERE (release.tenant_id,release.environment_id,release.release_id)=($1,$2,$3)`,
-            [context.tenantId, context.environmentId, liveBase],
+            [context.tenantId, context.environmentId, liveBase, own],
           )
-        ).rows[0]?.desired_state,
+        ).rows[0],
     );
     let theirs: unknown;
     try {
       theirs = stored
         ? (
-            JSON.parse(stored.toString('utf8')) as {
+            JSON.parse(stored.desired_state.toString('utf8')) as {
               package?: { version?: unknown };
             }
           ).package?.version
@@ -6595,8 +6780,9 @@ export class PostgresCustomizationService {
     } catch {
       theirs = undefined;
     }
-    if (typeof theirs !== 'string') return true;
-    return comparePackageVersions(mine, theirs) < 0;
+    if (!stored || typeof theirs !== 'string') return true;
+    const order = comparePackageVersions(mine, theirs);
+    return order < 0 || (order === 0 && stored.given_first);
   }
 
   /** A staging refusal shown to the owner clears once the upgrade is staged. */
@@ -7114,6 +7300,7 @@ export class PostgresCustomizationService {
       );
     const before = patch ? await emptied() : null;
     const outcome = await this.#activate(patchId, null);
+    await this.#prepareAgain();
     // It is live by now: a count that cannot be read is left out, no error.
     const many =
       patch && before === null ? await emptied().catch(() => null) : null;
@@ -7410,7 +7597,7 @@ export class PostgresCustomizationService {
     const context = await this.#context();
     // BATCH-250A (review M1): the person rolling back, for the holder check.
     const operator = await this.#context(actor);
-    return withReleaseScopeLock(
+    const outcome = await withReleaseScopeLock(
       this.#full().adminPool,
       this.connection.identities.runtime,
       async (admin) => {
@@ -7495,6 +7682,8 @@ export class PostgresCustomizationService {
         );
       },
     );
+    await this.#prepareAgain();
+    return outcome;
   }
 
   async #rollbackEdge(
@@ -7608,12 +7797,7 @@ export class PostgresCustomizationService {
         );
         return run(admin, context, { ...state, pointer });
       },
-      this.options.releaseLockTimeoutMilliseconds === undefined
-        ? {}
-        : {
-            lockTimeoutMilliseconds:
-              this.options.releaseLockTimeoutMilliseconds,
-          },
+      this.#lockWait(),
     );
   }
 
@@ -8509,7 +8693,7 @@ export class PostgresCustomizationService {
       differentBase: row.baseReleaseRoot !== baseRoot,
     }));
     return this.#compile({
-      acknowledgement: this.options.acknowledgement,
+      acknowledgement: await this.#acknowledgementOn(context, state),
       ...(options.recorded && {
         recorded: true,
         stepAcknowledgements: [
@@ -8769,20 +8953,63 @@ export class PostgresCustomizationService {
       );
   }
 
-  async #assertCurrentBase(
+  /** UPGRADE-REPAIR-1: only a server that is older than the live application
+   * makes no change on it: it does not know all that stands there. */
+  async #assertMayDraft(
     context: TrustedRequestContext,
     state: ReleaseState,
   ): Promise<void> {
     this.#assertAuthoredBase();
     if (
       (await this.#root(context, state.baseReleaseId)) !==
-      this.#tip.compiled.releaseRoot
-    ) {
+        this.#tip.compiled.releaseRoot &&
+      (await this.#olderThan(context, state.baseReleaseId))
+    )
       throw new CustomizationServiceRefusal(
         'CUSTOMIZE_BASE_MOVED',
-        'approve and activate the pending platform upgrade before drafting another change',
+        (await this.#releaseIdForRoot(context, this.#tip.compiled.releaseRoot))
+          ? 'This server runs an older version than the live application, so no change can be made here. It works again once the server is brought up to date.'
+          : 'This server runs a version of the application that was never set up for this company, so no change can be made here. It works again once that version is set up.',
       );
-    }
+  }
+
+  /**
+   * UPGRADE-REPAIR-1: the shipped version the live design stands on. It stays
+   * the ground of every draft, review and go-live until the next one is taken.
+   */
+  async #retainedBase(
+    context: TrustedRequestContext,
+    state: ReleaseState,
+  ): Promise<ParsedRelease> {
+    return this.#loadRelease(context, state.baseReleaseId);
+  }
+
+  /**
+   * The permission acknowledgement a change on the live design is compiled
+   * with. On the shipped version this program came with, that one's own; on an
+   * older one, what the live design itself was last compiled with: ours may
+   * name permissions that version never had, and lack one it has.
+   */
+  async #acknowledgementOn(
+    context: TrustedRequestContext,
+    state: ReleaseState,
+  ): Promise<AcknowledgementInput> {
+    if (
+      (await this.#root(context, state.baseReleaseId)) ===
+      this.#tip.compiled.releaseRoot
+    )
+      return this.options.acknowledgement;
+    const since = state.chain.slice(state.upgrade?.patchIds.length ?? 0);
+    const recorded = (since.at(-1) ?? state.upgrade)?.compilerAcknowledgement;
+    if (recorded) return recorded;
+    // One from before changes kept theirs (0037): ours, for what is there.
+    const { permissions } = parseNormalizedApplicationPackageJson(
+      (await this.#retainedBase(context, state)).normalizedDefinitionBytes,
+    );
+    return narrowAcknowledgementToDeclared(
+      this.options.acknowledgement,
+      new Set(permissions.map(({ permissionId }) => permissionId)),
+    );
   }
 
   async #state(

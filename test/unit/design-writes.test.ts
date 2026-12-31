@@ -127,6 +127,9 @@ const STEP_EXEMPT: Exempt = {
     'writeOff',
   'a person chooses the link; what follows from it is what a field starts from, read apart by those who ask':
     'changeLink',
+  // ROUTES-3B: the link to what goes out, turns of 1, 2, 3 and what is booked.
+  'a person chooses the place and reads the new order and times before the yes: they are worked out, and no field or amount is copied':
+    'fitIn bookNewTimes planDay',
   'a person asked for the change and typed it; the steps of an action it lets through are on the list':
     'approveRequest',
   'it opens the form of the record with one more on a line: what that form fills in is on the list':
@@ -137,6 +140,8 @@ const STEP_EXEMPT: Exempt = {
     'markSent takeBackSent dateLot allowExpiredLot addCode makeCode takeOffCode moveCode',
   'what an owner lets the AI do, and what a colleague answers it: kept by the engine, never on a record':
     'addAiLimit liftAiLimit answerAsk',
+  'the time zone and the start of the day are kept by the calendar, never on a record':
+    'setCalendar',
   'a journal draft, whose day and amounts are the books’ own; no field of a design is chosen for them':
     'draftNoBillYet',
   'what a person says of something expected is kept by the engine, never on a record':
@@ -220,6 +225,8 @@ const SECTION_EXEMPT: Exempt = {
   'the copy writes each field from the same field of the first record':
     'recordCopies',
   'which pages and statements of an engine a company placed': 'placedThings',
+  'in what order work at a place is reached and what may stand on what: it is worked out and read; its three buttons are ruled on as steps':
+    'placePlans',
   'which lists have to be empty before a step: it only refuses': 'readyBefore',
   'how many days back goods may be dated: a limit, and no field': 'stockBack',
   'what a match with the bank may miss: days, an amount and an account':
@@ -503,6 +510,8 @@ const WRITTEN = [
   'surfaces[].list.madePlan.unit',
 ];
 const NOT_WRITTEN: Exempt = {
+  'by which links a place plan reads an amount':
+    'placePlans[].limits[].amount[].path[] placePlans[].limits[].counts[].path[] placePlans[].limits[].most[].path[]',
   'an answer that a copied choice becomes, no field':
     'documentGenerations[].target(create).header[].options[].to documentGenerations[].target(create).lines.map[].options[].to documentGenerations[].target(create).moreLines[].map[].options[].to',
   'the end of days, or of rows that are looked in':
@@ -1155,6 +1164,8 @@ const MAY_WRITE = {
   saveLogicBlock: 'the steps a rule proposes, below',
 };
 const CHANGE_EXEMPT: Exempt = {
+  'it says what is read to work out an order, its times and what fits':
+    'declarePlacePlan declareLoadLimits',
   'what a field starts from or is worked out from, read apart':
     'addCalculatedDisplayField addDerivedValue declareStartingValue',
   'it shows, orders, finds or lays out what is there':

@@ -35,6 +35,7 @@ import {
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import { addressColumns } from './address-storage.js';
 import type { CompanyDay } from './condition-sql.js';
+import { calendarOfMoment } from './day-spans.js';
 import { NAME_KEPT } from './engine-read-common.js';
 import {
   registerEngineSourceReader,
@@ -125,6 +126,20 @@ class Reads {
     );
   }
 }
+/** The day of a moment, by the calendar that company had then. */
+const dayOfMoment = (
+  moment: string,
+  {
+    spans,
+    zone,
+    boundary,
+  }: Pick<CompanyDay, 'zone' | 'boundary'> & {
+    readonly spans: CompanyDay['spans'] | undefined;
+  },
+) => {
+  const its = calendarOfMoment(moment, spans, zone, boundary);
+  return `(${moment} AT TIME ZONE ${its.zone} - ${its.boundary})::date`;
+};
 type Row = Readonly<Record<string, string | null>>;
 const second = (row: Row, name: string | null) => {
   const value = name === null ? null : row[name];
@@ -268,7 +283,7 @@ export async function readTripRows(
   storage: StorageTargetPayloadV1,
   plan: BoundPlacePlan,
   {
-    company: { company, zone, boundary },
+    company: { company, zone, boundary, spans },
     since,
     tripIds,
     on,
@@ -303,14 +318,16 @@ export async function readTripRows(
   const leaves = `r.${trips.own.column(plan.leavesFieldId)}`;
   const where = [trips.own.live('r')];
   if (tripIds) where.push(`r.${trips.own.id} = ANY(${bind(tripIds)}::uuid[])`);
-  if (on !== undefined)
-    where.push(
-      `(${leaves} AT TIME ZONE ${bind(zone)} - ${bind(boundary)}::time)::date = ${bind(on)}::date`,
-    );
+  // CALENDAR-SET-1: by the calendar of the moment it leaves.
+  const its = () =>
+    dayOfMoment(leaves, {
+      spans,
+      zone: `${bind(zone)}::text`,
+      boundary: `${bind(boundary)}::time`,
+    });
+  if (on !== undefined) where.push(`${its()} = ${bind(on)}::date`);
   if (since !== null)
-    where.push(
-      `(${leaves} IS NULL OR (${leaves} AT TIME ZONE ${bind(zone)} - ${bind(boundary)}::time)::date >= ${bind(since)}::date)`,
-    );
+    where.push(`(${leaves} IS NULL OR ${its()} >= ${bind(since)}::date)`);
   const tripRows = await client.query<Row & { readonly id: string }>(
     `SELECT r.${trips.own.id}::text AS id, ${trips.columns.join(', ')}
        FROM ${trips.own.table} r ${trips.joins.join(' ')}
@@ -446,9 +463,13 @@ export async function readStops(
       id === undefined ? null : `r.${stops.own.column(id)}`,
     );
     const known = [from, until].filter((one) => one != null);
-    const { zone, boundary, day } = by.day;
+    const { zone, boundary, spans, day } = by.day;
     const dayOf = (one: string) =>
-      `(${one} AT TIME ZONE ${bind(zone)} - ${bind(boundary)}::time)::date`;
+      dayOfMoment(one, {
+        spans,
+        zone: `${bind(zone)}::text`,
+        boundary: `${bind(boundary)}::time`,
+      });
     if (by.none === 'any') where.push(...known.map((one) => `${one} IS NULL`));
     else {
       where.push(

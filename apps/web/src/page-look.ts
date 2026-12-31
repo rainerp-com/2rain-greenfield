@@ -431,6 +431,7 @@ export async function loadRowButtons(
       );
       if (
         operations.length !== new Set(ids).size ||
+        ids.some((id) => view.neverAnswered?.includes(id)) ||
         (await gateway
           .previewTaskEligibility(view, ids, scope)
           .catch(() => 'ineligible')) !== 'eligible'

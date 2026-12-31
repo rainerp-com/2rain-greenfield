@@ -213,6 +213,11 @@
           "file": "test/postgres/words-agreed-paid.test.ts",
           "name": "figures over the limit stand on the page",
           "expected": "OUTSIDE-1-A4 the figures over the limit are not on the page"
+        },
+        {
+          "file": "test/postgres/words-agreed-paid.test.ts",
+          "name": "figures and the review of an action with steps",
+          "expected": "the figures it shows are not in it"
         }
       ]
     },
@@ -257,13 +262,31 @@
       "original": "company?.toLowerCase() ?? OF_NONE",
       "replacement": "company ? OF_NONE : OF_NONE",
       "test": {
-        "files": ["test/postgres/words-agreed-closed.test.ts"]
+        "files": [
+          "test/postgres/words-agreed-closed.test.ts",
+          "test/postgres/words-agreed.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/postgres/words-agreed-closed.test.ts",
           "name": "a yes counts for its own record alone",
           "expected": "OUTSIDE-1-A4 a yes of one company counts in another"
+        },
+        {
+          "file": "test/postgres/words-agreed.test.ts",
+          "name": "the very words that were shown are kept",
+          "expected": "wordsAgreed\\.[0-9a-f]+\\.none"
+        },
+        {
+          "file": "test/postgres/words-agreed.test.ts",
+          "name": "one ID in two companies is two records",
+          "expected": "OUTSIDE-1-A4 a yes in one company counts in another"
+        },
+        {
+          "file": "test/postgres/words-agreed.test.ts",
+          "name": "the page of a record says it by the company of the record",
+          "expected": "OUTSIDE-1-A4 the page counts a yes of another company"
         }
       ]
     }

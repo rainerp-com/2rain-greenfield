@@ -160,7 +160,9 @@ export function failReadSnapshot(error: unknown): void {
 export function detachedFromReadSnapshot<T>(
   work: () => Promise<T>,
 ): Promise<T> {
-  return requestEvidence.exit(() => heldSnapshots.exit(work));
+  return requestEvidence.run(undefined, () =>
+    heldSnapshots.run(undefined, work),
+  );
 }
 
 export type TransactionIsolationLevel = 'READ COMMITTED' | 'REPEATABLE READ';
@@ -615,6 +617,8 @@ export function joinOrOpenReadSnapshot<T>(
 export async function withManyReads<T>(
   pool: Pool,
   work: () => Promise<T>,
+  /** What is left for these reads, where the request itself has no limit. */
+  within?: () => number,
 ): Promise<T> {
   if (
     currentReadSnapshot(pool) ||
@@ -623,11 +627,34 @@ export async function withManyReads<T>(
   )
     return work();
   try {
-    return await withReadSnapshot(pool, work, { retry: false });
+    return await withReadSnapshot(
+      pool,
+      () => {
+        manyReads.add(currentReadSnapshot(pool)!);
+        return work();
+      },
+      { retry: false, ...(within && { within }) },
+    );
   } catch (error) {
     if (!(error instanceof ReadSnapshotPolicyChangedError)) throw error;
-    return work();
+    if (!within) return work();
+    const outer = requestDeadline.getStore();
+    return requestDeadline.run(
+      () => Math.min(within(), outer?.() ?? Infinity),
+      work,
+    );
   }
+}
+/** The snapshots `withManyReads` opened: of an invocation, never of a page. */
+const manyReads = new WeakSet<ReadSnapshot>();
+
+/** `withoutReadSnapshot`, for a read that `withManyReads` may hold with the
+ * others: it leaves the snapshot of a page and stays in one of those. */
+export function withoutPageSnapshot<T>(work: () => Promise<T>): Promise<T> {
+  const snapshot = heldSnapshots.getStore();
+  return snapshot && manyReads.has(snapshot)
+    ? work()
+    : withoutReadSnapshot(work);
 }
 
 /**
@@ -657,13 +684,21 @@ export async function withReadSnapshot<T>(
       readonly signal: AbortSignal;
       readonly remainingMilliseconds: () => number;
     };
+    /** What is left for all of it, set where it opens and where it ends: its
+     * reads keep the time it opened with, at no statement of their own. */
+    readonly within?: () => number;
   } = {},
 ): Promise<T> {
   const existing = options.joinExisting && currentReadSnapshot(pool);
   if (existing && existing.acceptsReads) return work(() => existing.finish());
   const attempts = options.retry === false ? 1 : 2;
   for (let attempt = 1; ; attempt += 1) {
-    const snapshot = new ReadSnapshot(pool, options.deadline, options.opening);
+    const snapshot = new ReadSnapshot(
+      pool,
+      options.deadline,
+      options.opening,
+      options.within,
+    );
     try {
       const result = await requestEvidence.run(snapshot, () =>
         heldSnapshots.run(snapshot, () => work(() => snapshot.finish())),
@@ -764,8 +799,11 @@ function snapshotHandle(
 }
 
 // A live invocation releases the read snapshot but still owes the request its denial evidence.
-const requestEvidence = new AsyncLocalStorage<ReadSnapshot>();
-const heldSnapshots = new AsyncLocalStorage<ReadSnapshot>();
+const requestEvidence = new AsyncLocalStorage<ReadSnapshot | undefined>();
+/** Left by `run(undefined, …)`, never by `exit`: where work that left one opens
+ * a snapshot of its own before its first wait, Node gives the one it left back
+ * afterwards, and the page waits for itself. */
+const heldSnapshots = new AsyncLocalStorage<ReadSnapshot | undefined>();
 /** Set while a joined read runs, so a nested read reuses its turn. */
 const joinedReads = new AsyncLocalStorage<ReadSnapshot>();
 
@@ -821,6 +859,7 @@ class ReadSnapshot {
       readonly remainingMilliseconds: () => number;
     },
     private readonly opening?: SnapshotOpeningRead,
+    private readonly within?: () => number,
   ) {}
 
   get acceptsReads(): boolean {
@@ -838,7 +877,7 @@ class ReadSnapshot {
       );
     return this.#exclusive(async () => {
       await this.#end();
-      return heldSnapshots.exit(work);
+      return heldSnapshots.run(undefined, work);
     });
   }
 
@@ -927,15 +966,9 @@ class ReadSnapshot {
       if (!this.#client || !this.#identity) await this.#open(context);
       const client = this.#client!;
       try {
-        const incoming = requestDeadline.getStore();
-        if (this.deadline || incoming) {
-          await setTransactionDeadline(client, () =>
-            Math.min(
-              incoming?.() ?? Infinity,
-              this.deadline?.remainingMilliseconds() ?? Infinity,
-            ),
-          );
-        }
+        const left =
+          this.deadline || requestDeadline.getStore() ? this.#left() : null;
+        if (left) await setTransactionDeadline(client, left);
         return await joinedReads.run(this, () =>
           run(this.#roleBound(client, role), this.#held),
         );
@@ -946,6 +979,31 @@ class ReadSnapshot {
         throw error;
       }
     });
+  }
+
+  /** What is left for whatever the snapshot does next, where anybody says. */
+  #left(): (() => number) | null {
+    const limits = [
+      requestDeadline.getStore(),
+      this.deadline?.remainingMilliseconds,
+      this.within,
+    ].filter((one) => one !== undefined);
+    return limits.length > 0
+      ? () => Math.min(...limits.map((left) => left()))
+      : null;
+  }
+
+  /** The time that is left holds for the opening of a snapshot and for its end
+   * too, as for each read: the end asks for the live session of a signed-in
+   * person, which a long save of the same person may be holding. It goes in one
+   * message with BEGIN, so that no page makes a statement more for it. */
+  async #begin(client: PoolClient, begin: string): Promise<void> {
+    const left = this.#left();
+    await client.query(
+      left
+        ? `${begin}; SET LOCAL statement_timeout = ${String(Math.max(1, Math.floor(left())))}`
+        : begin,
+    );
   }
 
   /**
@@ -1026,15 +1084,11 @@ class ReadSnapshot {
       this.deadline?.signal.throwIfAborted();
       await client.query('COMMIT');
       open = false;
-      await client.query(
+      await this.#begin(
+        client,
         staffSessions.has(identity) ? 'BEGIN' : 'BEGIN READ ONLY',
       );
       open = true;
-      if (this.deadline)
-        await setTransactionDeadline(
-          client,
-          this.deadline.remainingMilliseconds,
-        );
       await setTrustedIdentity(client, identity);
       live =
         (
@@ -1076,16 +1130,12 @@ class ReadSnapshot {
     this.#client = client;
     this.#identity = context;
     try {
-      await client.query(
+      await this.#begin(
+        client,
         staffSessions.has(context)
           ? 'BEGIN ISOLATION LEVEL REPEATABLE READ'
           : 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY',
       );
-      if (this.deadline)
-        await setTransactionDeadline(
-          client,
-          this.deadline.remainingMilliseconds,
-        );
       await assertRuntimeLoginRole(client);
       await setTrustedIdentity(client, context, 'read');
       // Session verification publishes a database clock observation. Seal the

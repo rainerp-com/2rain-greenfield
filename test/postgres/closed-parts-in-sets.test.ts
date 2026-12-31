@@ -111,6 +111,40 @@ test('the database closes inside a set what it closes alone', async (t) => {
         },
       );
 
+      // The set of a ready form has room for a signature alone, so the walk above
+      // is stopped before this function is asked. Here it is asked by itself.
+      await t.test('the parts of a work plan at a place', async () => {
+        const waits = async (member: object) =>
+          (
+            await client.query<{ said: boolean }>(
+              'SELECT north_star_internal.staff_part_waits($1,$2,$3) AS said',
+              [
+                tenant,
+                environment,
+                JSON.stringify({ kind: 'changeSet', patches: [member] }),
+              ],
+            )
+          ).rows[0]!.said;
+        const guard = (kind: string) => ({
+          kind: 'guardMove',
+          requires: { kind },
+        });
+        const set = (part: object) => ({ kind: 'declareBookingSet', ...part });
+        assert.equal(
+          await waits(guard('planHolds')),
+          true,
+          'BATCH-303 a plan that has to hold is open in a set',
+        );
+        for (const part of [{ times: 'change' }, { links: [{}] }])
+          assert.equal(
+            await waits(set(part)),
+            true,
+            'BATCH-303 a part of a booking set is open in a set',
+          );
+        assert.equal(await waits(guard('notBooked')), false);
+        assert.equal(await waits(set({ slots: [] })), false);
+      });
+
       await t.test('files that go along, alone', async () => {
         const said = async (target: object) =>
           (

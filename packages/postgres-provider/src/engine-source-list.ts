@@ -177,6 +177,14 @@ export function createSourceListReader(options: {
     releaseId: string,
   ) => Promise<StorageTargetPayloadV1 | null>;
   readonly mayDo?: RestsAsker['mayDo'];
+  /** Asks the rights of one source in one read, all of them again where one of
+   * them changed meanwhile. */
+  readonly together?: <T>(
+    view: RequestRuntimeView,
+    rights: () => Promise<T>,
+    /** What is left of the read's time, where it has any. */
+    remaining?: () => number,
+  ) => Promise<T>;
   /** By a source that says `untold` or `elsewhere`: how many there are of each
    * for this person beside the rows of these parts in the company. */
   readonly beside?: Readonly<
@@ -254,14 +262,14 @@ export function createSourceListReader(options: {
       view,
       company,
     );
-  const askRights = async (
+  /** What each part and column rests on, asked with a memory of its own, so that
+   * a second time every question is asked again. */
+  const rightsOf = async (
     view: RequestRuntimeView,
-    source: ProvidedSource | undefined,
+    source: ProvidedSource,
     company: string,
     remaining: () => number,
-  ): Promise<AllowedSource | null> => {
-    if (!source) return null;
-    const { sourceId } = source;
+  ) => {
     const ask = await asker(view, company);
     const own = new Map<string, readonly OwnRecordsPlan[]>();
     const hidden = new Set<string>();
@@ -274,6 +282,41 @@ export function createSourceListReader(options: {
       may.own.forEach((plans, queryId) => own.set(queryId, plans));
       may.hidden.forEach((fieldId) => hidden.add(fieldId));
     }
+    const asked = new Set<string>();
+    for (const { columnId, rests } of source.columns)
+      if (rests && !(await ask(rests))) asked.add(columnId);
+    return { own, hidden, partIds, asked };
+  };
+  const askRights = async (
+    view: RequestRuntimeView,
+    source: ProvidedSource | undefined,
+    company: string,
+    remaining: () => number,
+  ): Promise<AllowedSource | null> => {
+    if (!source) return null;
+    const { sourceId } = source;
+    const rights = () => rightsOf(view, source, company, remaining);
+    // A source may have a part for every type there is: its questions are asked
+    // together. Whether somebody may do an act is asked live, each by itself.
+    const acting = [...source.parts, ...source.columns].some(
+      ({ rests }) => rests?.operationIds?.length,
+    );
+    const { own, hidden, partIds, asked } = await (acting || !options.together
+      ? rights()
+      : options
+          .together(
+            view,
+            rights,
+            Number.isFinite(remaining()) ? remaining : undefined,
+          )
+          .catch((error: unknown) => {
+            // One question waited for longer than there was: said as such.
+            throw error instanceof Error &&
+              'code' in error &&
+              error.code === '57014'
+              ? new SourceListRefusal('SOURCE_LIST_TOO_MANY')
+              : error;
+          }));
     const beside = () =>
       options.beside?.[sourceId]?.(view, company, partIds) ??
       Promise.resolve({ untold: 0, elsewhere: 0 });
@@ -281,9 +324,6 @@ export function createSourceListReader(options: {
     // waits here that the person may answer and not see.
     if (partIds.length === 0 && !(source.untold && (await beside()).untold > 0))
       return null;
-    const asked = new Set<string>();
-    for (const { columnId, rests } of source.columns)
-      if (rests && !(await ask(rests))) asked.add(columnId);
     const withheld = keptWithTheirUnits(source.columns, asked);
     return {
       source,
