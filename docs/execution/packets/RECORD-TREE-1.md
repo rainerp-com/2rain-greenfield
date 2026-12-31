@@ -66,7 +66,7 @@ Branch `packet/RECORD-TREE-1` from `packet/BATCH-296` c110f6b0bc. Critical: righ
 - PostgreSQL, 0 failed: `record-tree`, `-moves`, `-lists`; neighbours `partner-codes`, `link-later`, `link-later-follows`, `structure`, `derived-chains-customize`, `role-reads`, `role-reads-approvals`.
 - Controls red for the reason they name, and restored: the fourteen of `RECORD-TREE-1.expected-red.json`, and `apa-written-value` of APPROVED-AMOUNT-1, which follows its text (its claim is unchanged).
 - Both type checks, eslint and prettier on what changed, `regen-shared --check`, `check-expected-red.sh`, both pictures of the database, 14 unit and 10 architecture files: green. Red here alone: `repository-hygiene` part 10, which wants a real `docker ps`.
-- NOT VERIFIED: the pair list (`part-pairs`), the whole suites, preflight as one run, a live model.
+- NOT VERIFIED: a list over two companies with a linked record of the same ID in each (the lists tested are of one company); the pair list (`part-pairs`), the whole suites, preflight as one run, a live model.
 
 ## Owed controls
 A loop by two at once; by a link that starts by itself; after a restore; by a move of the old release that commits just before the switch; another company's record in a walk; a hidden record's name, count or ID, also in the refusal of a loop, in the check at the switch and in the question before a move; a sum with a part left out; "not under" a hidden record; a role without the choice; one person with two roles of the same link, one passing down: the hidden field and the records below, asked of every statement of the rule.
