@@ -302,6 +302,13 @@ function unblocked({ design, booking, thing, ask, keeps }: At, now: boolean) {
   const values = (blocks.values as readonly string[]).filter(
     (one) => now || !later.includes(one),
   );
+  // HIRE-RIGHT-1: such a status lets hours be booked that are still to come.
+  if (!now && later.length)
+    keeps(
+      'booking.resourceBlocked',
+      `while the ${thing} stands where bookings are only stopped for now, its hours may not begin at once`,
+      `Type later hours, or choose another ${thing}.`,
+    );
   const machine = machineOf(design, String(resourceEntity));
   const staged = machine && stateFieldIdOf(machine) === blocks.fieldId;
   const field = fieldOf(design, blocks.fieldId);
@@ -626,6 +633,23 @@ const BY: Readonly<Record<Stated, (at: At) => void>> = {
         `there has to be a ${thing} of this company to choose`,
         { kind: 'open', why: `Nothing in the design says who makes one.` },
         `Let somebody make a ${thing}.`,
+      );
+    // Of what every company shares a role sees nothing without a tick of its
+    // own, and `booking_require_permission` asks it in no company at all.
+    if (
+      live(design, 'entities').find(
+        ({ entityId }) => entityId === booking.resourceEntity,
+      )?.companyOwnership === 'tenantShared' &&
+      rows(design, 'staffRoles').length
+    )
+      ask(
+        'booking.endpointUnavailable',
+        `whoever books has to be able to see a ${thing}, which every company shares`,
+        {
+          kind: 'open',
+          why: 'Which roles have the tick that shows them is not followed for a booking.',
+        },
+        'Give the role the tick that shows them.',
       );
     const many = act(operationId, 'quantity');
     // A: one named thing is one, and nothing else.
@@ -1162,7 +1186,9 @@ registerConfigBlock({
       inputs(inputId required periodOf(record)) steps(operation@ref bindings(path value@given))))`,
     relations: `relationId required sourceEntity@ref targetEntity@ref
       ownership=parentScopedChild|reference lifecycle=active|retired`,
-    entities: 'entityId label lifecycle=active|retired',
+    entities: `entityId label lifecycle=active|retired
+      companyOwnership=entityOwned|tenantShared`,
+    staffRoles: '',
     fields: `fieldId label presence=optional|required lifecycle=active|retired
       fieldType(options(optionId lifecycle=active|retired))`,
     queries: `lifecycle=active|retired sourceEntity@ref permission@ref

@@ -33,6 +33,7 @@ import {
   type Statement,
 } from '../../packages/canonical-model/src/config-contract.js';
 import type { Row } from '../helpers/company-rule-fixture.js';
+import { bookingDesign, clocksOn } from '../helpers/config-booking.js';
 import {
   button,
   check,
@@ -862,18 +863,21 @@ test('an approval of changes “while Agreed” is told of Agreed, and not of Dr
 });
 
 test('a rule of the clocks is not known for the types that have a clock, and for no other', () => {
-  const design = {
-    ...designOf([type('Boat'), type('Buoy')]),
-    timeClockRules: [{ schemaVersion: 'v6', revision: 1, overlap: 'refuse' }],
+  // How several clocks of one person meet is stated for “refuse” alone.
+  const design = structuredClone(
+    bookingDesign([type('Boat'), type('Buoy'), clocksOn('boat')]),
+  );
+  const about = (overlap: string) => {
+    Object.assign(design.timeClockRules as Row, { overlap });
+    return checkConfig(design).findings.filter(({ subject }) =>
+      subject.startsWith('timeClockRules'),
+    );
   };
-  const clocked = structuredClone(design) as Row;
-  (clocked.operations as Row[]).find(
-    ({ operationId }) => operationId === operation('boat_update'),
-  )!.timeClock = { operation: 'clockIn', entityId: entity('boat') };
-  const verdicts = (one: Row) =>
-    ['boat', 'buoy'].map((local) => checkConfig(one).types.get(entity(local)));
-  assert.deepEqual(verdicts(design), ['holds', 'holds']);
-  assert.deepEqual(verdicts(clocked), ['notKnown', 'holds']);
+  assert.deepEqual(about('refuse'), []);
+  assert.deepEqual(
+    about('switch').map(({ answer, entityIds }) => [answer, entityIds]),
+    [['notKnown', [entity('boat')]]],
+  );
 });
 
 test('a number that an action gives is not known only where something asks for it', () => {

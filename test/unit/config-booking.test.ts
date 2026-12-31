@@ -21,6 +21,7 @@ import {
   datedWatch,
   fullWatch,
   lampWatch,
+  linedRound,
 } from '../helpers/config-booking.js';
 import { entity, operation, role, type } from '../helpers/config-made-up.js';
 
@@ -333,4 +334,41 @@ test('What is not stated is “not known” by its own name', () => {
       `${key} ${String(value)}`,
     );
   }
+});
+
+test('What every company shares is “not known” for whoever is no owner', () => {
+  const design = structuredClone(
+    bookingDesign([...lampWatch(), role('keeper', 'Keeper', ['watch_read'])]),
+  );
+  for (const one of design.entities as Row[])
+    if (one.entityId === entity('lamp')) one.companyOwnership = 'tenantShared';
+  const all = told(design, HOLD);
+  assert.ok(all.every(([answer]) => answer === 'notKnown'));
+  assert.match(all.map(([, , story]) => story).join(), /every company shares/u);
+});
+test('A thing on lines, two at once, and one that is checked for a while', () => {
+  const design = bookingDesign(linedRound());
+  for (const one of ['horn', 'flag'])
+    assert.deepEqual(
+      told(design, operation(`round_lines_${one}_hold`)),
+      [],
+      one,
+    );
+  const { hints } = checkConfig(design, ALL);
+  const words = hints
+    .filter(({ subject }) => subject === operation('round_lines_horn_hold'))
+    .map(({ story }) => story)
+    .join('\n');
+  assert.match(words, /its hours may not begin at once/u);
+  assert.match(
+    words,
+    /no more may have the Horn in those hours than “Places” says/u,
+  );
+  assert.ok(
+    hints.some(
+      ({ subject, story }) =>
+        subject === operation('round_action_call_off') &&
+        /nothing may still be booked/u.test(story),
+    ),
+  );
 });

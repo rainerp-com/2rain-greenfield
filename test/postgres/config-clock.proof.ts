@@ -373,3 +373,72 @@ at(
     await on('all there, once more', { ...all, rate: '26' }, null);
   },
 );
+
+at(
+  'a whole day, and lines only while the errand goes on',
+  () => bookingDesign(errands(true)),
+  async ({ make, move, tries, link, mine }) => {
+    await link();
+    const errand = await make('errand');
+    const stop = await make(
+      'errand_lines',
+      { line_number: '1', street: 'High Street' },
+      { parent: errand },
+    );
+    const [day, other] = [await make('workday'), await make('workday')];
+    const clock = (
+      what: string,
+      type: string,
+      id: string,
+      code: string | null,
+    ) => tries(what, type, IN, id, undefined, code);
+    await clock('all there', 'workday', day, null);
+    await clock('another day', 'workday', other, 'timeClock.alreadyClockedIn');
+    await clock(
+      'its errand is only asked',
+      'errand_lines',
+      stop,
+      'timeClock.stageNotAllowed',
+    );
+    await move('errand', 'begin', errand);
+    // The day and the work run side by side.
+    await clock('all there', 'errand_lines', stop, null);
+    for (const [type, id] of [
+      ['errand_lines', stop],
+      ['workday', day],
+    ] as const)
+      await tries('all there', type, OUT, id, await mine(id), null);
+  },
+);
+
+at(
+  'a time that was clocked is put right',
+  () => bookingDesign(shifts()),
+  async ({ make, press, tries, link, mine, now, somebody }) => {
+    const shift = await make('shift');
+    await link();
+    await now('2026-09-01T15:00:00Z');
+    assert.equal(await press('shift', IN, shift), 'succeeded');
+    const putter = somebody('Putter');
+    const on = (what: string, given: Values, code: string | null) =>
+      tries(what, 'shift', RIGHT, shift, given, code, putter);
+    const running = await mine(shift);
+    const gone = { act: 'remove', reason: 'Not here', ...running };
+    await on('it still runs', gone, 'timeClock.stillRunning');
+    await now('2026-09-01T17:00:00Z');
+    assert.equal(await press('shift', OUT, shift, running), 'succeeded');
+    const ended = { ...running, entryRevision: 2 };
+    const right = { act: 'correct', reason: 'Began before', ...ended };
+    await on(
+      'the same again',
+      { ...right, startedAt: '2026-09-01T09:00', endedAt: '2026-09-01T11:00' },
+      'timeClock.nothingChanged',
+    );
+    await on(
+      'all there',
+      { ...right, startedAt: '2026-09-01T08:00', endedAt: '2026-09-01T11:00' },
+      null,
+    );
+    await on('all there', { ...gone, ...ended, entryRevision: 3 }, null);
+  },
+);

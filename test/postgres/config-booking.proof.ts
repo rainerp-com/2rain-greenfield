@@ -19,6 +19,7 @@ import {
   conditionless,
   fullWatch,
   lampWatch,
+  linedRound,
 } from '../helpers/config-booking.js';
 import {
   hour,
@@ -28,7 +29,7 @@ import {
   watchesOf,
   type Values,
 } from '../helpers/config-booking-world.js';
-import { entity, operation, role } from '../helpers/config-made-up.js';
+import { entity, id, operation, role } from '../helpers/config-made-up.js';
 import {
   ConfigDriver,
   withConfigWorld,
@@ -81,28 +82,28 @@ const at = (
           note: (words) => t.diagnostic(words),
           tries: async (what, type, does, recordId, given, code, who) => {
             const said = await desk.press(type, does, recordId, given, who);
-            const id = operation(`${type}_${does}`);
+            const actId = operation(`${type}_${does}`);
             many += 1;
             t.diagnostic(`${type} ${does}, ${what}: ${said.slice(0, 200)}`);
             if (code === null ? said !== 'succeeded' : !said.includes(code))
-              no.push(`${id}, ${what}: ${said}`);
+              no.push(`${actId}, ${what}: ${said}`);
             else if (
               code !== null &&
               BY_STAGE.has(code) &&
-              !acts.get(id)!.needs.some(({ refusal }) => refusal === code)
+              !acts.get(actId)!.needs.some(({ refusal }) => refusal === code)
             ) {
               // It is stated by where the act begins, and by no need.
-              const { from } = acts.get(id)!;
+              const { from } = acts.get(actId)!;
               const now =
                 (await desk.stage(type, recordId)) ??
                 (await desk.bookingStage(type, does, recordId));
               if (!from || from.includes(now))
-                no.push(`${id}, ${what}: it should go from ${now}`);
+                no.push(`${actId}, ${what}: it should go from ${now}`);
             } else if (
               code !== null &&
-              !acts.get(id)!.needs.some(({ refusal }) => refusal === code)
+              !acts.get(actId)!.needs.some(({ refusal }) => refusal === code)
             )
-              no.push(`${id}, ${what}: ${code} is stated by nobody`);
+              no.push(`${actId}, ${what}: ${code} is stated by nobody`);
           },
         });
       },
@@ -953,5 +954,142 @@ at(
       'booking.newEndOnly',
     );
     await on('all there', { interval: { ...booked, end: hour(5) } }, null);
+  },
+);
+
+at(
+  'lines that book',
+  () => bookingDesign(linedRound()),
+  async ({ make, tries, press, pin }) => {
+    const LINE = 'round_lines';
+    const round = await make('round');
+    const line = async (at = round) =>
+      make(
+        LINE,
+        { line_number: String((number += 1)), street: 'High Street' },
+        { parent: at },
+      );
+    let number = 0;
+    const horn = await make('horn', { places: '2' });
+    const hold = async (
+      what: string,
+      thing: string,
+      interval: Values,
+      code: string | null,
+      role = 'horn',
+    ) => {
+      const id = await line();
+      await tries(
+        what,
+        LINE,
+        `${role}_hold`,
+        id,
+        { resourceId: thing, quantity: '1', interval },
+        code,
+      );
+      return id;
+    };
+    // Two may have it at once, and no third.
+    const first = await hold('all there', horn, hours(5), null);
+    const second = await hold('all there, a second', horn, hours(5), null);
+    await hold('a third', horn, hours(5), 'booking.noLongerAvailable');
+    // While it is checked it is booked for later, and not from now on.
+    const checked = await make('horn');
+    assert.equal(await press('horn', 'action_check', checked), 'succeeded');
+    await hold('checked now', checked, fromNow(), 'booking.resourceBlocked');
+    const later = await hold('all there, for later', checked, hours(5), null);
+    await tries(
+      'all there',
+      LINE,
+      'horn_confirm',
+      later,
+      await pin(later, LINE, 'horn'),
+      null,
+    );
+    // One that says itself that it is torn.
+    const option = (one: string) => id(`option.custom_flag_state_${one}`);
+    await hold(
+      'a torn one',
+      await make('flag', { state: option('torn') }),
+      hours(5),
+      'booking.resourceBlocked',
+      'flag',
+    );
+    const flagged = await hold(
+      'all there',
+      await make('flag', { state: option('whole') }),
+      hours(5),
+      null,
+      'flag',
+    );
+    // What its lines booked keeps the round from being called off.
+    await tries(
+      'its lines have something',
+      'round',
+      'action_call_off',
+      round,
+      undefined,
+      'MODULE_MOVE_BOOKINGS_OPEN',
+    );
+    for (const [of, role] of [
+      [first, 'horn'],
+      [second, 'horn'],
+      [later, 'horn'],
+      [flagged, 'flag'],
+    ] as const)
+      await tries(
+        'all there',
+        LINE,
+        `${role}_cancel`,
+        of,
+        await pin(of, LINE, role),
+        null,
+      );
+    await tries(
+      'all there',
+      'round',
+      'action_call_off',
+      round,
+      undefined,
+      null,
+    );
+  },
+);
+
+at(
+  'checked when it is handed over',
+  () => bookingDesign(linedRound()),
+  async ({ make, tries, press, pin }) => {
+    const LINE = 'round_lines';
+    const id = await make(
+      LINE,
+      { line_number: '1', street: 'High Street' },
+      { parent: await make('round') },
+    );
+    const horn = await make('horn');
+    const pinned = () => pin(id, LINE, 'horn');
+    assert.equal(
+      await press(LINE, 'horn_hold', id, {
+        resourceId: horn,
+        quantity: '1',
+        interval: fromNow(),
+      }),
+      'succeeded',
+    );
+    assert.equal(
+      await press(LINE, 'horn_confirm', id, await pinned()),
+      'succeeded',
+    );
+    assert.equal(await press('horn', 'action_check', horn), 'succeeded');
+    await tries(
+      'checked now',
+      LINE,
+      'horn_start',
+      id,
+      await pinned(),
+      'booking.resourceBlocked',
+    );
+    assert.equal(await press('horn', 'action_pass', horn), 'succeeded');
+    await tries('all there', LINE, 'horn_start', id, await pinned(), null);
   },
 );

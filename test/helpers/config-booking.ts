@@ -243,6 +243,48 @@ export const fullWatch = (): readonly Change[] => {
       draftSlotLate(slotLateTargets(design), { action: 'allowLate', slotId }),
   ];
 };
+/** Horns that two may have at once, and that may be checked for a while; flags
+ * that say themselves whether they are torn; both booked on the lines of a
+ * round, which may be called off. */
+export const linedRound = (): readonly Change[] => [
+  type('Horn', [{ label: 'Places', type: 'number' }]),
+  {
+    ...stages(
+      'horn',
+      ['Ready', 'Checking', 'Check'],
+      ['Checking', 'Ready', 'Pass'],
+    ),
+    states: [{ label: 'Ready' }, { label: 'Checking', role: 'attention' }],
+  },
+  type('Flag', [
+    {
+      ...{ label: 'State', type: 'choice', required: true },
+      options: ['Whole', 'Torn'],
+    },
+  ]),
+  type('Round'),
+  {
+    ...stages('round', ['Planned', 'Off', 'Call off']),
+    transitions: [
+      { from: 'Planned', to: 'Off', label: 'Call off', cancels: true },
+    ],
+  },
+  lines('round', 'Calls', [{ label: 'Street', type: 'text', required: true }]),
+  books('round_lines', 'horn'),
+  books('round_lines', 'flag'),
+  stops('horn', ['checking'], { capacityFieldId: field('horn_places') }, [
+    'checking',
+  ]),
+  (design) =>
+    draftResourceBlock(bookingRuleTargets(design as never), {
+      kind: 'declareResourceBlock',
+      resourceBlock: {
+        ...{ action: 'declare', resourceEntity: entity('flag') },
+        ...{ fieldId: field('flag_state') },
+        values: [id('option.custom_flag_state_torn')],
+      },
+    }),
+];
 /** For the check alone: when a button of a page is there is stated by nobody
  * yet, so a copy without that says what else is not known. */
 export function conditionless(design: Row): Row {
@@ -344,7 +386,7 @@ export const ratedShifts = (sees = true): readonly Change[] => {
 /** Errands with stages and with lines, a clock on each: on the errand only
  * while it goes on, on a line while its errand is not over, and on a chore that
  * is open before the errand it belongs to. */
-export const errands = (): readonly Change[] => [
+export const errands = (chosen = false): readonly Change[] => [
   type('Errand'),
   {
     ...stages('errand', ['Asked', 'Going', 'Begin']),
@@ -364,6 +406,20 @@ export const errands = (): readonly Change[] => [
     states: [id('state.custom_errand_going')],
   },
   clocksOn('errand_lines'),
+  // `chosen`: on a line only while its errand goes on too.
+  ...(chosen
+    ? [
+        {
+          kind: 'declareClockStages',
+          entity: entity('errand_lines'),
+          of: entity('errand'),
+          states: [id('state.custom_errand_going')],
+        },
+      ]
+    : []),
+  // And a clock for the whole day, beside those on work.
+  type('Workday'),
+  { kind: 'declareDayClock', entity: entity('workday') },
   type('Chore'),
   link('chore', 'Errand', 'errand'),
   stages('chore', ['Open', 'Done', 'Finish']),
