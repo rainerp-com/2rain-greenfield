@@ -700,10 +700,10 @@
     "test/unit/agent-run-talk.test.ts": 7,
     "test/unit/agent-run-there.test.ts": 6,
     "test/unit/agent-task-list.test.ts": 6,
-    "test/unit/ask-figures.test.ts": 7,
     "test/unit/declare-odd-rule-customize.test.ts": 13,
     "test/unit/live-parts.test.ts": 14,
     "test/unit/side-page.test.ts": 19,
-    "test/unit/source-explain.test.ts": 7
+    "test/unit/source-explain.test.ts": 7,
+    "test/unit/refused-goods.test.ts": 44
   }
 }

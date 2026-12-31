@@ -144,7 +144,7 @@ test(
 
           await t.test('another cost for this record', async () => {
             await go(`surface=${encodeURIComponent(USED_LIST)}`);
-            await press('Everything(?: \\d+)?');
+            await press('Everything(?:\\s*\\d+)?');
             await press('Another cost for this record');
             await page.getByLabel(/^What one counts here/u).fill('3');
             await page.getByLabel(/^Why/u).fill('An old box');

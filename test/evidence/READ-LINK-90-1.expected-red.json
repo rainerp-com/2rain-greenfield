@@ -51,7 +51,7 @@
     {
       "name": "read-link-closed-in-sql",
       "claim": "The real sign-in keeps the days to read closed in the database.",
-      "file": "db/migrations/0438_button_lists_closed.sql",
+      "file": "db/migrations/0447_goods_odd.sql",
       "original": " || exists(@.readableDays)",
       "replacement": "",
       "test": {

@@ -670,7 +670,7 @@
     {
       "name": "clock-fix-merge-asks-what-is-due",
       "claim": "A merge of two customers stops while something of invoiced time is still due, though an issued line names it.",
-      "file": "db/migrations/0406_made_cost.sql",
+      "file": "db/migrations/0447_goods_odd.sql",
       "original": "          OR n.t IS NOT NULL AND north_star_internal.time_still_due(",
       "replacement": "          OR false AND north_star_internal.time_still_due(",
       "test": {
@@ -688,7 +688,7 @@
     {
       "name": "clock-fix-credit-waits-in-sql",
       "claim": "A set that brings a credit for corrected time is refused by the database, whatever was opened.",
-      "file": "db/migrations/0438_button_lists_closed.sql",
+      "file": "db/migrations/0447_goods_odd.sql",
       "original": " || @.kind == \"correctedTime\"",
       "replacement": "",
       "test": {

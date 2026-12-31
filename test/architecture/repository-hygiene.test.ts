@@ -571,6 +571,7 @@ const suiteDefinitions = [
       'test/unit/record-wait-truth.test.ts',
       'test/unit/record-writer-request-key.test.ts',
       'test/unit/refusal-words.test.ts',
+      'test/unit/refused-goods.test.ts',
       'test/unit/regen-shared.test.ts',
       'test/unit/remerge-packet.test.ts',
       'test/unit/reminder-deadline.test.ts',
