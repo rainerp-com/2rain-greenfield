@@ -298,7 +298,13 @@ export class ConfigDriver {
     const type = this.#fields.get(fieldId)?.fieldType as Row;
     switch (type.kind) {
       case 'textFieldType':
-        return asked ?? `Word ${String((this.#count += 1))}`;
+        // No more letters than its box takes; the last ones tell them apart.
+        return (
+          asked ??
+          `Word ${String((this.#count += 1))}`.slice(
+            -Number(type.maximumLength ?? 100),
+          )
+        );
       case 'enumFieldType':
         return (
           asked ?? String((type.options as { optionId: string }[])[0]!.optionId)

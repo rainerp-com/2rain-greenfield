@@ -44,8 +44,9 @@ registerConfigBlock({
       businessKey=none|tenantEnvironmentCaseInsensitiveUnique
       businessKey(scope=company|everywhere|parent)`,
     createOnlyFields: 'fieldId',
-    documentGenerations:
-      'operationId lifecycle target:create(repeat header(from to))',
+    documentGenerations: `operationId lifecycle
+      target:create(header(to) lines(map(to)))`,
+    lineFills: 'id map(to)',
   },
   states: (design): Statement => {
     const needs: Needs = [];
@@ -100,10 +101,22 @@ registerConfigBlock({
         ),
       });
     };
-    for (const one of live(design, 'documentGenerations'))
-      for (const { to } of rows(one.target, 'header'))
+    const copies = [
+      ...live(design, 'documentGenerations').map(
+        ({ operationId, target: goal }) =>
+          [
+            text(operationId),
+            [...rows(goal, 'header'), ...rows((goal as Json).lines, 'map')],
+          ] as const,
+      ),
+      ...live(design, 'lineFills').map(
+        (fill) => [text(fill.id), rows(fill, 'map')] as const,
+      ),
+    ];
+    for (const [actId, pairs] of copies)
+      for (const { to } of pairs)
         if (once.has(text(to)))
-          written(text(one.operationId), text(to), 'It copies a value to');
+          written(actId, text(to), 'It copies a value to');
     if (once.size) {
       const merged = mergedSteps(design);
       for (const machine of live(merged, 'stateMachines'))
@@ -195,7 +208,9 @@ registerConfigBlock({
         ),
         ...live(design, 'formulaRules')
           .filter((rule) =>
-            (rule.boundOperationIds as string[]).some((id) => !own.has(id)),
+            ((rule.boundOperationIds as string[] | undefined) ?? []).some(
+              (id) => !own.has(id),
+            ),
           )
           .map(({ predicate }) => predicate),
       ]);

@@ -49,11 +49,21 @@ test('a type that is “not known” for another one alone says so, and why', ()
 });
 
 test('each ordinary block: a design where all is there holds, and what is left out is told by its name', async (t) => {
-  for (const { key, types, right, wrong, told } of ORDINARY)
+  for (const { key, types, right, open, wrong, told } of ORDINARY)
     await t.test(key, () => {
       const good = checkConfig(...right());
-      for (const one of types)
-        assert.equal(good.types.get(entity(one)), 'holds', one);
+      for (const one of types) {
+        const known = !open?.[0].includes(one);
+        assert.equal(
+          good.types.get(entity(one)),
+          known ? 'holds' : 'notKnown',
+          one,
+        );
+        for (const { story } of good.findings.filter(
+          ({ entityId }) => entityId === entity(one),
+        ))
+          assert.match(story, open![1]);
+      }
       assert.equal(wrong === undefined, told === undefined);
       if (!wrong || !told) return;
       const [question, block, at, story] = told;

@@ -25,6 +25,8 @@ export interface Ordinary {
   readonly about: readonly string[];
   readonly types: readonly string[];
   readonly right: () => Made;
+  /** What stays “not known” of the right one, with these words. */
+  readonly open?: readonly [types: readonly string[], story: RegExp];
   readonly wrong?: () => Made;
   /** What is told of the wrong one: question, block, act and words. */
   readonly told?: readonly [
@@ -211,6 +213,7 @@ export const ORDINARY: readonly Ordinary[] = [
     about: ['count'],
     types: ['load', 'load_lines', 'request', 'request_lines'],
     right: () => [count(true)],
+    open: [['load', 'load_lines'], /compared with what stands on the Wishes/u],
     wrong: () => [count(false)],
     told: [
       'marked',

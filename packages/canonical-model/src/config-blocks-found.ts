@@ -192,6 +192,8 @@ registerConfigBlock({
       lifecycle=active|retired`,
     formulaRules: 'boundOperationIds lifecycle',
     resolvedValues: 'fieldId',
+    operations: `changeApproval
+      effect:archiveRecordEffect(entity@ref keeps(whileLinked))`,
   },
   quiet: {
     'how it rounds, and which numbers go on where the last one stopped': {
@@ -327,6 +329,21 @@ registerConfigBlock({
               why: 'Whether what is copied passes them is not followed.',
             },
             'Let those checks take what is copied.',
+          );
+        // Both are asked of the record and of each line inside the press.
+        const held = live(design, 'operations').some(
+          (op) =>
+            target(effectOf(op).entity) === entityId &&
+            rows(effectOf(op).keeps, 'whileLinked').length > 0,
+        );
+        if (held || update.changeApproval)
+          ask(
+            `${labelOf(design, entityId)} may be changed there`,
+            {
+              kind: 'open',
+              why: `${labelOf(design, entityId)} ${held ? 'stays as it is while a linked record stands so' : 'is changed with a yes'}; what that does to lines that are filled in is not followed.`,
+            },
+            'Let the lines be filled in before.',
           );
         const own = person(design, update, narrowings(design));
         const makes = person(design, create, narrowings(design));
@@ -485,10 +502,17 @@ registerConfigBlock({
           );
         const match = link.referenceMatch as Json | undefined;
         // PROGRESS_QUANTITY_EXCEEDED, PROGRESS_FLOOR_BELOW_CONSUMED; and 0167.
+        // One value is held against one of another record, and the contract has
+        // no word for that: “anything of its kind” on both was refused.
+        const counted = labelOf(design, line);
+        const fits = `every line counts above zero, in the unit of the ${counted} it names, and ${reduces ? 'gives back no more than was counted' : 'takes no more than is left there'}${match ? `; that one stands on the ${name(text(match.headerRelation))} it names itself, for the same thing` : ''}`;
         add(
           apply,
-          `every line counts above zero, in the unit of the ${labelOf(design, line)} it names, and ${reduces ? 'gives back no more than was counted' : 'takes no more than is left there'}${match ? `; that one stands on the ${name(text(match.headerRelation))} it names itself, for the same thing` : ''}`,
-          { kind: 'limit', values: [quantity] },
+          fits,
+          {
+            kind: 'open',
+            why: `What stands on the line is compared with what stands on the ${counted}, and that is not followed.`,
+          },
           'Correct the lines, or take the count back that used it up.',
         );
         for (const id of [most, unit].filter(Boolean))

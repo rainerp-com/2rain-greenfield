@@ -7,7 +7,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { checkConfig } from '../../packages/canonical-model/src/config-check.js';
-import { hireRelease, type Row } from '../helpers/company-rule-fixture.js';
+import {
+  hireBase,
+  hireRelease,
+  type Row,
+} from '../helpers/company-rule-fixture.js';
 import { field, id, operation } from '../helpers/config-made-up.js';
 import {
   keptLines,
@@ -16,6 +20,7 @@ import {
   ORDINARY,
 } from '../helpers/config-ordinary.js';
 import { presses } from '../helpers/config-press.js';
+import { pressWay, sayWay } from '../helpers/config-ways.js';
 import { ConfigDriver, withConfigWorld } from '../helpers/config-world.js';
 
 type Say = (what: string, said: string, expect: RegExp | 'goes') => void;
@@ -345,3 +350,30 @@ for (const [at, [name, make, run]] of CASES.entries()) {
     );
   });
 }
+
+/** The types of the application itself, on every way that the check gives. */
+if (Number(OF) - 1 === Number(PART) && 'our own types'.includes(ONLY))
+  test('our own types', { timeout: 900_000 }, async (t) => {
+    const design = hireBase();
+    const here = {
+      companies: [{ name: 'north', setUp: ['businessCalendar'] }],
+    };
+    const report = checkConfig(design, here);
+    assert.ok(report.ways.size >= 9);
+    await withConfigWorld(
+      'config-ordinary-ours',
+      design,
+      hireRelease(design),
+      async (world) => {
+        const driver = new ConfigDriver(world, design, report, true);
+        const no: string[] = [];
+        for (const [id, ways] of report.ways)
+          for (const way of ways) {
+            const said = await pressWay(world, driver, way);
+            t.diagnostic(`${id}: ${sayWay(way)}: ${said ?? 'goes'}`);
+            if (said) no.push(`${id}: ${sayWay(way)}\n    ${said}`);
+          }
+        assert.deepEqual(no, []);
+      },
+    );
+  });
