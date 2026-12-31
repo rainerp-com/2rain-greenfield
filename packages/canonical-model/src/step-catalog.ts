@@ -137,6 +137,10 @@ export type StepEngineKind =
   | 'takeBackSent'
   | 'dateLot'
   | 'allowExpiredLot'
+  | 'datesForLots'
+  | 'expiredLotRule'
+  | 'dateLotsFromList'
+  | 'takesFromStock'
   | 'holdStock'
   | 'holdTraced'
   | 'releaseStock'
@@ -730,12 +734,15 @@ const NO_BILL_YET_BY =
 /** BULK-1: the source whose rows are the changes to many records that run in a
  * company. */
 export const BULK_JOBS_SOURCE = 'northstar.bulkjobs:source.running';
-/** On the page of a company, for whoever may read that company. */
-const onCompany = ({ part, operationsOf }: DesignIndex): StepOffer[] =>
+/** On the page of a type, for whoever may read a record of it. */
+const byItsRead = (
+  is: (entityId: string) => boolean,
+  { part, operationsOf }: DesignIndex,
+): StepOffer[] =>
   part('entities')
     .filter(({ lifecycle }) => lifecycle !== 'retired')
     .map(({ entityId }) => String(entityId))
-    .filter(isCompanyEntity)
+    .filter(is)
     .flatMap((entityId) => {
       const read = recordGetOf(
         {
@@ -746,6 +753,9 @@ const onCompany = ({ part, operationsOf }: DesignIndex): StepOffer[] =>
       );
       return read ? [{ entityId, operationIds: [String(read.queryId)] }] : [];
     });
+/** On the page of a company, for whoever may read that company. */
+const onCompany = (index: DesignIndex): StepOffer[] =>
+  byItsRead(isCompanyEntity, index);
 const BY_AN_OWNER =
   'an owner of the business does it by hand, on the page of the company';
 const NOT_BY_YOU =
@@ -1310,6 +1320,12 @@ const LOT_REFUSALS = {
   withheld:
     'You may not see the stock movements of this company, so its lots are not shown to you.',
   said: 'Nothing was changed.',
+} as const;
+const LOT_SETUP_COMPARED =
+  'What it is now and what it becomes are compared before the run. Another change at that very moment is an ordinary later one, and a lot that got another day meanwhile refuses the whole list.';
+const LOT_SETUP_REFUSALS = {
+  ...LOT_REFUSALS,
+  notOpen: 'Expiry dates of lots are not open here yet. Nothing was changed.',
 } as const;
 /** BOM-1: the types whose lines are added from a linked record. A fill is an
  * action of its own for each link, under the right of the type's edit. */
@@ -3609,6 +3625,180 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       again: 'The same form gives one yes, however often it is sent.',
       undo: 'A yes that is not used ends after a day by itself.',
       compared: 'underLocks',
+      keys: 'form',
+    },
+  }),
+  // HAND-SCREENS-1: what the page of the lots asked by hand. The database asks
+  // for the owner's own hand, or the right to bring stock in, at the write.
+  datesForLots: engine('datesForLots', ['record', 'value'], {
+    notAStep: BY_AN_OWNER,
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Expiry dates for its lots',
+      does: 'It says whether the lots of an item have an expiry date in a company. Then the day is asked when a lot comes in, the lot that ends first is offered first, and an expired one does not leave without a yes.',
+      asks: [
+        LOT_COMPANY,
+        {
+          id: 'on',
+          label: 'Its lots have an expiry date',
+          type: 'yesNo',
+          required: false,
+          starts: 'now',
+          after: 'company',
+        },
+      ],
+      ownerOnly: true,
+      offered: {
+        byDesign: (index) => {
+          const items = new Set(
+            itemsInStock(index).map(({ entityId }) => entityId),
+          );
+          return byItsRead((entityId) => items.has(entityId), index);
+        },
+      },
+      company: { ask: 'company' },
+      reads: ['whether its lots have a date now, and after'],
+      refusals: LOT_SETUP_REFUSALS,
+      again: 'A second press finds it so and changes nothing.',
+      undo: { entry: 'datesForLots' },
+      compared: { before: LOT_SETUP_COMPARED },
+      keys: 'form',
+    },
+  }),
+  expiredLotRule: engine('expiredLotRule', ['record', 'value'], {
+    notAStep: BY_AN_OWNER,
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'What happens with an expired lot',
+      does: 'It says for this company whether an expired lot may leave after a yes with a reason, or not at all.',
+      asks: [
+        {
+          id: 'expired',
+          label: 'An expired lot',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      ownerOnly: true,
+      offered: { byDesign: onCompany },
+      reads: ['what counts in this company now, and after'],
+      refusals: LOT_SETUP_REFUSALS,
+      again: 'A second press finds it so and changes nothing.',
+      undo: { entry: 'expiredLotRule' },
+      compared: { before: LOT_SETUP_COMPARED },
+      keys: 'form',
+    },
+  }),
+  dateLotsFromList: engine('dateLotsFromList', ['record', 'value'], {
+    notAStep: 'a person reads the days off a list of their own',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Dates of lots from a list',
+      does: 'It gives lots on hand of this company the last day they are good, from rows copied out of a spreadsheet. A lot that has another day already refuses the whole list.',
+      asks: [
+        {
+          id: 'rows',
+          label: 'One row for each lot: item, lot, day',
+          type: 'text',
+          required: true,
+          starts: 'empty',
+          maximumLength: 60_000,
+        },
+      ],
+      whoMay: 'a person who may bring stock into the company',
+      offered: {
+        byDesign: (index) =>
+          itemsInStock(index).length
+            ? onCompany(index).map(({ entityId }) => ({
+                entityId: entityId!,
+                operationIds: [],
+                needs: 'any' as const,
+              }))
+            : [],
+      },
+      reads: ['every lot of the list, with its day now and after'],
+      refusals: {
+        ...LOT_SETUP_REFUSALS,
+        denied:
+          'You may not do this in this company. Nothing was changed. A lot gets its date from a person who may bring stock in there.',
+      },
+      again: 'A second press finds the days there already and changes nothing.',
+      undo: { entry: 'dateLot' },
+      compared: { before: LOT_SETUP_COMPARED },
+      keys: 'form',
+    },
+  }),
+  takesFromStock: engine('takesFromStock', ['record', 'value'], {
+    notAStep: BY_AN_OWNER,
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'What is to be taken from stock',
+      does: 'It says for this company which kinds of record take goods from stock, in which stages, by which of their dates, and where the units they book are kept. The reports on what is still to be taken from stock read it.',
+      asks: [
+        {
+          id: 'type',
+          label: 'Kind of record',
+          type: 'choice',
+          required: true,
+          starts: 'empty',
+        },
+        {
+          id: 'on',
+          label: 'What it needs is taken from stock',
+          type: 'yesNo',
+          required: false,
+          starts: 'now',
+          after: 'type',
+        },
+        {
+          id: 'stages',
+          label: 'Its open lines are picked in these stages',
+          type: 'several',
+          required: false,
+          starts: 'now',
+          after: 'type',
+        },
+        {
+          id: 'by',
+          label: 'By this date (empty: every open one, on any day)',
+          type: 'choice',
+          required: false,
+          starts: 'now',
+          after: 'type',
+        },
+        {
+          id: 'places',
+          label:
+            'Where the units it books are kept (none: they stand under “No place known”)',
+          type: 'several',
+          required: false,
+          starts: 'now',
+          after: 'type',
+        },
+      ],
+      ownerOnly: true,
+      offered: {
+        byDesign: (index) =>
+          itemsInStock(index).length ? onCompany(index) : [],
+      },
+      reads: ['what counts for that kind of record now, and after'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'Only an owner says what is to be taken from stock. Nothing was changed.',
+        notOpen: 'This is not open here yet. Nothing was changed.',
+      },
+      again: 'A second press finds it so and changes nothing.',
+      undo: { entry: 'takesFromStock' },
+      compared: {
+        before:
+          'What counts now and what will count are compared before the run. Another change at that very moment is an ordinary later one.',
+      },
       keys: 'form',
     },
   }),

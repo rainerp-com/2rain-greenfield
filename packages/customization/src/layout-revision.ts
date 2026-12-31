@@ -13,6 +13,8 @@ import {
   LayoutTextSchema,
   layoutDigest,
   defaultPartId,
+  COMES_BACK,
+  comesBack,
   defaultPartsFor,
   MAX_PAGE_MEMBERS,
   PAGE_MEMBER,
@@ -1294,6 +1296,8 @@ export function layoutCommand(
         standing.entries.some(({ source }) => source === sourceId),
     )?.stays;
     if (stays) throw new Error(stays);
+    if (command.action === 'removePart' && comesBack(b, member))
+      throw new Error(COMES_BACK);
     return draft(
       command.action === 'removePart'
         ? {

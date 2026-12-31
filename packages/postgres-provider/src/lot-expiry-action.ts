@@ -5,9 +5,10 @@
  * enter one and whether a company lets an expired lot go at all is decided by the
  * database (0306, 0339, 0400), again at the write.
  */
+import { readLotDays } from '../../canonical-model/src/lot-days-list.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
-import type { lotExpiryScreens } from './lot-expiry-screens.js';
+import { ONLY_BY_LOT, type lotExpiryScreens } from './lot-expiry-screens.js';
 import { readRecordLabels } from './record-labels.js';
 import type {
   StepAnswers,
@@ -236,7 +237,7 @@ export function lotEngine(
           kind: 'follows',
           sentences: [
             `Lot ${lot!.lot} expired on ${lot!.expires!}. Your yes lets ${answers.quantity!}${page!.item?.unit ? ` ${page!.item.unit}` : ''} of it go out all the same.`,
-            'It is for one paper that you confirm yourself within a day, and stays on the page of the lots with your name and the reason.',
+            'It is for one paper that you confirm yourself within a day, and stays on the page of the item with your name and the reason.',
             'Nothing is taken from stock now.',
           ],
         },
@@ -299,4 +300,281 @@ export function lotEngine(
       };
     },
   });
+}
+
+type Setup = Pick<
+  ReturnType<typeof lotExpiryScreens>,
+  | 'companies'
+  | 'mayDate'
+  | 'modeOf'
+  | 'of'
+  | 'page'
+  | 'parts'
+  | 'readList'
+  | 'setDates'
+  | 'setPart'
+  | 'setRule'
+  | 'shown'
+>;
+const RULES = {
+  ask: 'goes out only after a yes with a reason',
+  refuse: 'does not go out at all',
+} as const;
+const saidOr = async (
+  says: string,
+  write: Promise<string | null>,
+): Promise<StepDone | StepRefused> => {
+  const sentence = await write;
+  return sentence === null
+    ? { kind: 'done', says: [says] }
+    : { kind: 'refused', reason: 'said', sentence };
+};
+
+/**
+ * HAND-SCREENS-1: which items have such days in a company, what happens there
+ * with an expired lot, and the days of many lots from a list. They stood on a
+ * page of their own. An owner alone does the first two, by their own hand;
+ * whoever may bring stock in does the third. The database asks it again at the
+ * write (0306, 0339).
+ */
+export function lotSetupEngines(options: {
+  readonly lots: Setup;
+  readonly queryGateway: Pick<SemanticQueryGateway, 'invoke'>;
+}): readonly StepEngine[] {
+  const { lots, queryGateway } = options;
+  const owner = (view: RequestRuntimeView) => lots.of(view).mayChange();
+  const open = async (view: RequestRuntimeView) =>
+    (await lots.shown(view)).lotExpiry ? {} : null;
+  const notTheirs: StepRefused = { kind: 'refused', reason: 'notAllowed' };
+  return [
+    {
+      kind: 'datesForLots',
+      may: owner,
+      there: open,
+      companies: async (view: RequestRuntimeView) =>
+        (await lots.companies(view)).map(({ id }) => id),
+      read: async (view, thing, answers, { filled }) => {
+        if (!(await owner(view))) return notTheirs;
+        const itemId = thing.recordId!;
+        const companies = await lots.companies(view);
+        const company = companies.find(({ id }) =>
+          answers.company
+            ? id === answers.company
+            : companies.length === 1 || id === thing.company,
+        );
+        if (answers.company && !company) return notTheirs;
+        const now = company
+          ? (await lots.parts(view, company.id)).items.has(itemId)
+          : false;
+        // Said before anything is asked: with days on it already it may go off.
+        if (company && !now && (await lots.modeOf(view, itemId)) !== 'batch')
+          return { kind: 'refused', reason: 'said', sentence: ONLY_BY_LOT };
+        const unsaid = answers.on !== 'yes' && answers.on !== 'no';
+        if (!filled || !company || unsaid)
+          return {
+            kind: 'ask',
+            parts: [],
+            starts: {
+              ...(company && { company: company.id, on: now ? 'yes' : 'no' }),
+            },
+            choices: { company: companies },
+            hints: [
+              'Only an item followed by lot can have expiry dates. A lot is good to the end of its day.',
+            ],
+            // What it is now is known when the company is.
+            later: company ? [] : ['on'],
+            problem: !filled
+              ? null
+              : company
+                ? 'Say whether its lots have an expiry date.'
+                : 'Say in which company.',
+          };
+        const on = answers.on === 'yes';
+        if (on === now)
+          return {
+            kind: 'nothing',
+            says: `Its lots ${now ? 'have' : 'have no'} expiry date in ${company.label} already.`,
+          };
+        const item = (
+          await readRecordLabels(
+            queryGateway,
+            view,
+            thing.entityId!,
+            [itemId],
+            '',
+            true,
+          )
+        ).get(itemId)!;
+        const words = (is: boolean) =>
+          is ? 'have an expiry date' : 'have no expiry date';
+        return {
+          kind: 'review',
+          parts: [
+            {
+              kind: 'facts',
+              rows: [
+                {
+                  label: 'Item',
+                  value: {
+                    entityId: thing.entityId!,
+                    recordId: itemId,
+                    label: item,
+                  },
+                },
+                { label: 'Company', value: company.label },
+              ],
+            },
+            {
+              kind: 'changes',
+              rows: [
+                { label: 'Its lots', now: words(now), becomes: words(on) },
+              ],
+            },
+            {
+              kind: 'follows',
+              sentences: on
+                ? [
+                    'The day is asked when a lot comes in, and the lot that ends first is offered first.',
+                    'An expired lot does not leave without a yes.',
+                  ]
+                : [
+                    'The days that were entered stay in the history of each lot, and count again when this is turned on again.',
+                    'Until then nothing stops an old lot from leaving.',
+                  ],
+            },
+          ],
+          agreed: { company: company.id, itemId, on },
+          locks: null,
+          run: () =>
+            saidOr(
+              `The lots of ${item} ${words(on)} in ${company.label} now.`,
+              lots.setPart(view, {
+                company: company.id,
+                part: 'lotExpiry',
+                itemId,
+                on,
+              }),
+            ),
+        };
+      },
+    },
+    {
+      kind: 'expiredLotRule',
+      may: owner,
+      there: open,
+      read: async (view, thing, answers, { filled }) => {
+        if (!(await owner(view))) return notTheirs;
+        const company = thing.recordId!;
+        const page = await lots.page(view, company, { itemId: null });
+        if (page === 'withheld') return { kind: 'refused', reason: 'withheld' };
+        const now = page.rule.refuse ? 'refuse' : 'ask';
+        const chosen = (['ask', 'refuse'] as const).find(
+          (one) => one === answers.expired,
+        );
+        if (!filled || !chosen)
+          return {
+            kind: 'ask',
+            parts: [],
+            starts: { expired: now },
+            choices: {
+              expired: Object.entries(RULES).map(([id, label]) => ({
+                id,
+                label,
+              })),
+            },
+            hints: [],
+            problem: filled
+              ? 'Choose what happens with an expired lot. Nothing was changed.'
+              : null,
+          };
+        if (chosen === now)
+          return {
+            kind: 'nothing',
+            says: `An expired lot ${RULES[now]} here already.`,
+          };
+        return {
+          kind: 'review',
+          parts: [
+            {
+              kind: 'changes',
+              rows: [
+                {
+                  label: 'An expired lot',
+                  now: RULES[now],
+                  becomes: RULES[chosen],
+                },
+              ],
+            },
+          ],
+          agreed: { company, expired: chosen },
+          locks: null,
+          run: () =>
+            saidOr(
+              `An expired lot ${RULES[chosen]} here now.`,
+              lots.setRule(view, company, { refuse: chosen === 'refuse' }),
+            ),
+        };
+      },
+    },
+    {
+      kind: 'dateLotsFromList',
+      may: (view, thing) => lots.mayDate(view, thing.recordId!),
+      there: open,
+      read: async (view, thing, answers, { filled }) => {
+        const company = thing.recordId!;
+        if (!(await lots.mayDate(view, company)))
+          return { kind: 'refused', reason: 'denied' };
+        const ask = (problem: string | null) => ({
+          kind: 'ask' as const,
+          parts: [],
+          starts: {},
+          choices: {},
+          hints: [
+            'The item by its name or code, the day as 2027-01-31, with tabs, semicolons or commas between: Sealant; L-17; 2027-01-31.',
+            'A lot that has another day is not changed here. All rows are kept, or none.',
+          ],
+          problem,
+        });
+        if (!filled) return ask(null);
+        const read = readLotDays(answers.rows ?? '');
+        if ('problem' in read) return ask(read.problem);
+        const found = await lots.readList(view, company, read.rows);
+        if ('problem' in found) return ask(found.problem);
+        const fresh = found.lots.filter(({ now }) => now === null);
+        if (!fresh.length)
+          return {
+            kind: 'nothing',
+            says: 'Every lot of this list has that day already.',
+          };
+        return {
+          kind: 'review',
+          parts: [
+            {
+              kind: 'table',
+              title: 'The last day each lot is good',
+              columns: [
+                { label: 'Item' },
+                { label: 'Lot' },
+                { label: 'Now' },
+                { label: 'After' },
+              ],
+              rows: found.lots.map((one) => [
+                one.item,
+                one.lot,
+                one.now ?? 'no day',
+                one.expires,
+              ]),
+            },
+          ],
+          agreed: { company, lots: found.lots },
+          locks: null,
+          run: () =>
+            saidOr(
+              `${fresh.length === 1 ? '1 lot got its day' : `${String(fresh.length)} lots got their day`}.`,
+              lots.setDates(view, company, fresh),
+            ),
+        };
+      },
+    },
+  ];
 }

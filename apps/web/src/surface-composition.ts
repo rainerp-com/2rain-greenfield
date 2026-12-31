@@ -386,13 +386,6 @@ import {
   arrivalDayName,
   type ArrivingLotView,
   type DailyStockGateway,
-  LOT_EXPIRY_PARAMETER,
-  lotExpiryHref,
-  PICK_LIST_PARAMETER,
-  type LotExpiryShown,
-  type PickChoiceShown,
-  PICK_STAGE,
-  PICK_UNIT,
   typedLotDays,
 } from './daily-stock.js';
 import { canonicalStockTrackingNumber } from '../../../packages/canonical-model/src/stock-tracking.js';
@@ -11163,33 +11156,6 @@ export function renderNumbers(options: {
     )}${more || typed.length ? `<label class="stock-number"><small data-stock-numbers-more>${h(more ?? 'Any other number')}</small> <textarea name="${h(key)}" rows="2" placeholder="${example}" aria-label="${h(`${label}, any other number`)}">${h(typed.join('\n'))}</textarea></label>` : ''}${uncheckedNote(onHand)}</div>`;
 }
 
-/* SHOP-STOCK-1: the pages of daily stock (`daily-stock.ts` decides them). */
-const stockHidden = (values: Readonly<Record<string, string>>) =>
-  Object.entries(values)
-    .map(
-      ([name, value]) =>
-        `<input type="hidden" name="${h(name)}" value="${h(value)}">`,
-    )
-    .join('');
-const stockAlert = (problem: string | null) =>
-  problem
-    ? `<p class="panel" role="alert" data-daily-stock-refused>${h(problem)}</p>`
-    : '';
-const stockTable = (heads: readonly string[], rows: string) =>
-  `<div class="table-scroll print-table"><table><thead><tr>${heads.map((head) => `<th scope="col">${h(head)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
-const stockFigure = (value: string) =>
-  `<td data-cell-kind="number">${value}</td>`;
-
-function stockCompanyForm(
-  page: Pick<LotExpiryShown, 'companies' | 'company'>,
-  parameter: string,
-  rest: Readonly<Record<string, string>> = {},
-): string {
-  return page.companies.length < 2
-    ? ''
-    : `<form class="panel" method="get">${stockHidden({ [parameter]: '', ...rest })}<label>Company <select name="company">${page.companies.map((c) => `<option value="${h(c.id)}"${c.id === page.company ? ' selected' : ''}>${h(c.name)}</option>`).join('')}</select></label> <button type="submit">Show</button></form>`;
-}
-
 /** LOT-EXPIRY-1: a day for each lot that comes in without one. */
 export function renderArrivingLots(
   lots: readonly ArrivingLotView[],
@@ -11206,112 +11172,6 @@ export function renderArrivingLots(
         .join('')}</fieldset>`
     : '';
 }
-
-function renderLotExpiry(page: LotExpiryShown): string {
-  const { title, company, read, problem } = page;
-  const heading = `<h1>${h(title)}</h1>`;
-  if (read === 'withheld')
-    return `${heading}${stockCompanyForm(page, LOT_EXPIRY_PARAMETER)}<p class="panel" data-lot-expiry-withheld>You may not see the stock movements of this company, so its lots are not shown to you.</p>`;
-  const { rule } = read;
-  const dayOf = (lot: { expires: string | null; expired: boolean }) =>
-    lot.expires
-      ? `${h(lot.expires)}${lot.expired ? ' <strong data-lot-expired>Expired</strong>' : ''}`
-      : 'No date';
-  const { item } = read;
-  if (!item) {
-    const choice = page.owner
-      ? `<form class="panel" method="post" data-lot-rule>${stockHidden({ act: 'rule' })}<h2>In this company</h2><fieldset><legend>An expired lot</legend><label><input type="radio" name="expired" value="ask"${rule.refuse ? '' : ' checked'}> goes out only after a yes with a reason</label> <label><input type="radio" name="expired" value="refuse"${rule.refuse ? ' checked' : ''}> does not go out at all</label></fieldset><button type="submit">Save for this company</button></form>`
-      : '';
-    const file = read.mayDate
-      ? `<details class="panel" data-lot-days-file${page.pasted ? ' open' : ''}><summary>Enter days from a spreadsheet</summary><form method="post">${stockHidden({ act: 'file' })}<label>One row for each lot on hand: item, lot, day <textarea name="rows" rows="6" placeholder="${h('Sealant; L-17; 2027-01-31')}" required>${h(page.pasted)}</textarea></label><p>The item by its name or code, the day as 2027-01-31. A lot that has another day is not changed here. All rows are kept, or none.</p><button type="submit">Save these days</button></form></details>`
-      : '';
-    return `${heading}${stockAlert(problem)}${stockCompanyForm(page, LOT_EXPIRY_PARAMETER)}<div class="panel"><p>A lot gets its date when it comes in, or on the page of its item: open the item, then “${h(title)}”. Which lots run out soon is a report: Customize, Reports, “Lots that run out soon”.</p></div>${file}${choice}`;
-  }
-  const switchForm = page.owner
-    ? `<form method="post">${stockHidden({ act: item.on ? 'off' : 'on' })}<button type="submit" class="secondary-action">${item.on ? 'Turn off for this item' : 'Turn on for this item'}</button></form>`
-    : '<p>Only the owner can change this.</p>';
-  const lots = [...new Map(read.lots.map((lot) => [lot.lot, lot])).values()];
-  const quantityOf = (lot: string) =>
-    read.lots
-      .filter((one) => one.lot === lot)
-      .map((one) => `${one.quantity} at ${one.place}`)
-      .join(', ');
-  const dates = item.on
-    ? `<section class="panel print-section" data-lot-dates><h2>Lots on hand</h2>${
-        lots.length
-          ? stockTable(
-              ['Lot', 'On hand', 'Expires'],
-              lots
-                .map(
-                  (lot) =>
-                    `<tr data-lot="${h(lot.lot)}"><td>${h(lot.lot)}</td><td>${h(quantityOf(lot.lot))}</td><td>${dayOf(lot)}</td></tr>`,
-                )
-                .join(''),
-            )
-          : '<p>No lot of this item is on hand.</p>'
-      }<p>A lot is good to the end of its day, and the day is printed beside the lot on a paper made from a template. A person who may bring stock in here enters or changes it on the page of the item, with “Date of a lot”; the old day stays below.</p></section>`
-    : '';
-  const expired = lots.filter((lot) => lot.expired);
-  const allow = !expired.length
-    ? ''
-    : rule.refuse
-      ? '<p class="panel" data-lot-refused>This company does not let an expired lot go out.</p>'
-      : '<p class="panel" data-lot-allow>An expired lot is not shipped or taken without a yes. It is given on the page of the item, with “Take an expired lot”, for one shipment or slip of the same person within a day.</p>';
-  const yeses = item.yeses.length
-    ? `<section class="panel print-section" data-lot-yeses><h2>Expired lots that were allowed</h2>${stockTable(
-        ['Lot', 'Expired', 'Allowed', 'By', 'When', 'Why', 'Taken'],
-        item.yeses
-          .map(
-            (yes) =>
-              `<tr><td>${h(yes.lot)}</td><td>${h(yes.expires)}</td>${stockFigure(h(yes.quantity))}<td>${h(yes.by ?? 'A person without a name here')}</td><td>${h(companyMomentWords(yes.at, page.zone))}</td><td>${h(yes.reason)}</td><td>${yes.taken ? h(`${yes.taken} on ${yes.takenOn!}`) : 'Not used'}</td></tr>`,
-          )
-          .join(''),
-      )}</section>`
-    : '';
-  const history = item.dates.length
-    ? `<details class="panel print-section" data-lot-date-history><summary>Who entered these dates</summary>${stockTable(
-        ['Lot', 'Expires', 'By', 'When', 'Why'],
-        item.dates
-          .map(
-            (one) =>
-              `<tr><td>${h(one.lot)}</td><td>${h(one.expires ?? 'Taken off')}</td><td>${h(one.by ?? 'A person without a name here')}</td><td>${h(companyMomentWords(one.at, page.zone))}</td><td>${h(one.reason ?? '')}</td></tr>`,
-          )
-          .join(''),
-      )}</details>`
-    : '';
-  return `${heading}${stockAlert(problem)}<section class="panel" data-lot-expiry-item><h2>${h(item.label)}</h2><p>${
-    item.mode === 'batch'
-      ? item.on
-        ? 'Its lots can have an expiry date in this company. The day is asked when a lot comes in, and the one that ends first is offered first.'
-        : 'Its lots have no expiry date in this company.'
-      : 'Only an item followed by lot can have expiry dates.'
-  }</p>${item.mode === 'batch' || item.on ? switchForm : ''}</section>${dates}${allow}${yeses}${history}<p class="panel"><a href="${h(lotExpiryHref(company))}">Everything that expires soon</a></p>`;
-}
-
-/** PICK-LIST-1: which records the list is made of, said once by the owner. */
-function renderPickChoice(page: PickChoiceShown): string {
-  const { types, problem, gone } = page;
-  const off = (type: string) =>
-    `<form method="post">${stockHidden({ act: 'sourceOff', type })}<button type="submit" class="secondary-action">Take them off the list</button></form>`;
-  const forms = types
-    .map(
-      (type) =>
-        `<section class="panel" data-pick-source="${h(type.entityId)}"><h2>${h(type.label)}</h2><p>${type.picked ? 'On the list.' : 'Not on the list.'}</p><form method="post">${stockHidden({ act: 'source', type: type.entityId })}${type.stages.length ? `<fieldset><legend>Their open lines are picked in these stages</legend>${type.stages.map((stage) => `<label class="stock-number"><input type="checkbox" name="${h(PICK_STAGE + stage.id)}"${stage.on ? ' checked' : ''}> ${h(stage.label)}${stage.takes ? '' : ' <small>(Take is not offered in this stage)</small>'}</label>`).join('')}</fieldset>` : ''}${type.units.map((unit) => `<label>Where the booked ${h(unit.label)} are kept <select name="${h(PICK_UNIT + unit.entityId)}">${unit.links.length === 1 ? '' : `<option value="">${unit.links.length ? 'Not chosen yet: they stand under “No place known”' : 'Nowhere: they stand under “No place known”'}</option>`}${unit.links.map((link) => `<option value="${h(link.id)}"${link.id === unit.chosen ? ' selected' : ''}>${h(link.label)}</option>`).join('')}<option value="off"${unit.chosen === 'off' ? ' selected' : ''}>Leave them off this list</option></select></label> `).join('')}<label>By this date <select name="by"><option value="">No date: every open one, on any day</option>${type.days.map((day) => `<option value="${h(day.fieldId)}"${day.on ? ' selected' : ''}>${h(day.label)}</option>`).join('')}</select></label> <button type="submit" class="primary-action">${type.picked ? 'Save' : 'Put them on the list'}</button></form>${type.picked ? off(type.entityId) : ''}</section>`,
-    )
-    .join('');
-  const missing = gone
-    .map(
-      (type) =>
-        `<section class="panel" data-pick-gone="${h(type)}"><p>One kind of record that was chosen is not in the design any more, or you may not read it: ${h(type.replace(/^.*:entity\.(?:custom_)?/u, '').replaceAll('_', ' '))}.</p>${off(type)}</section>`,
-    )
-    .join('');
-  return `<h1>${h(page.title)}</h1>${stockAlert(problem)}${stockCompanyForm(page, PICK_LIST_PARAMETER)}<p class="panel">Choose the kinds of record whose open lines take goods from stock, in which stages, and by which of their dates. It counts at once, for this company only. The report “Pick list” reads it, and any other you make on “What is still to be taken from stock”: Customize, Reports.</p>${missing}${forms || '<p class="panel">No record you may read takes something from stock.</p>'}`;
-}
-
-export const renderDailyStockPage = (
-  page: LotExpiryShown | PickChoiceShown,
-): string =>
-  page.kind === 'expiry' ? renderLotExpiry(page) : renderPickChoice(page);
 
 /**
  * TIME-CLOCK §6.4: one read per page load of the viewer's own open clocks,

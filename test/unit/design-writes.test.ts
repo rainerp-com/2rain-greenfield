@@ -142,7 +142,7 @@ const STEP_EXEMPT: Exempt = {
   'what is said of a clocked time is kept with the time, never written on a record':
     'fillInTime putBreakBack approveHours takeHoursBack',
   'the engine’s own record of a paper sent, a lot or a code, as a person says it':
-    'markSent takeBackSent dateLot allowExpiredLot addCode makeCode takeOffCode moveCode',
+    'markSent takeBackSent dateLot allowExpiredLot datesForLots expiredLotRule dateLotsFromList takesFromStock addCode makeCode takeOffCode moveCode',
   'what an owner lets the AI do, what a colleague answers it, and what one colleague tells another: kept by the engine, never on a record':
     'addAiLimit liftAiLimit answerAsk send',
   'the time zone and the start of the day are kept by the calendar, never on a record':

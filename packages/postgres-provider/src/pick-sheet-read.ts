@@ -512,7 +512,7 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
       if (!chosen.length)
         return {
           withheld:
-            'Nobody has said yet which records take something from stock here. The owner does: Customize, “What is to be taken from stock”.',
+            'Nobody has said yet which records take something from stock here. An owner does, on the page of the company: “What is to be taken from stock”.',
         };
       const target = await storageOf(pool, view);
       const storage = new LineStockStorage(target);

@@ -10,6 +10,7 @@ import test from 'node:test';
 import {
   renderKnownPart,
   renderPlacedPart,
+  renderRegisteredSurfaceComponent,
 } from '../../apps/web/src/component-registry.js';
 import { costAnswers } from '../../apps/web/src/engine-answers/costing.js';
 import { timeAnswers } from '../../apps/web/src/engine-answers/time.js';
@@ -1051,6 +1052,29 @@ test('a page arranged while the notices were drawn by hand keeps them, each once
       }),
       all.filter((one) => one !== source),
     );
+  // Taken off, it would stand there again: that is said, and nothing is approved
+  // that changes nothing. What was a part from the start goes.
+  const page = targetIn(designed([old]));
+  const fixed = {
+    ...parts![0]!,
+    id: 'part/fixed',
+    entries: [{ ...tides(), source: RATES }],
+  };
+  page.body.parts = [...parts!, fixed];
+  page.body.order = [...order, fixed.id];
+  const off = (target: LayoutTarget, member: string) =>
+    layoutCommand(target, { action: 'removePart', member });
+  assert.throws(
+    () => off(page, fixed.id),
+    /come back by itself.*say when it shows/u,
+  );
+  assert.equal(off(page, parts![0]!.id).edits[0]!.kind, 'removePart');
+  const later = structuredClone(page.body);
+  later.order = later.order.filter((one) => one !== NOTICES_MEMBER);
+  assert.equal(
+    off({ ...page, body: later }, fixed.id).edits[0]!.kind,
+    'removePart',
+  );
   // Arranged from now on: what its company took off is off.
   assert.deepEqual(left({ parts }), []);
   // A page that is arranged from now on has each as a part, and no such member.
@@ -1059,6 +1083,67 @@ test('a page arranged while the notices were drawn by hand keeps them, each once
     part: { label: 'Water', entries: [tides()] },
   }));
   assert.ok(!bodyOf(now).order.includes(NOTICES_MEMBER));
+});
+
+test('on a page with lines, arranged before the pay rates were a part, they follow the lines, once', () => {
+  const RATES = 'northstar.time:source.pay_rates';
+  const PERSON = 'northstar.time:column.person';
+  const known = [
+    {
+      source: RATES,
+      columns: [{ columnId: PERSON, label: 'Person' }],
+      rows: [{ rowId: 'a', cells: { [PERSON]: { text: 'Kim Specimen' } } }],
+      say: [],
+      folded: 'Show 1 pay rate',
+    },
+  ];
+  const page = context(known);
+  const lines = {
+    definition: { datasetId: 'lines', label: 'Its lines', columns: [] },
+    rows: [],
+    status: 'ready',
+  };
+  const drawn = (members: readonly string[]) =>
+    ['sections', 'childTables']
+      .map(
+        (slot) =>
+          renderRegisteredSurfaceComponent({
+            ...page,
+            data: {
+              ...page.data,
+              composition: { children: [lines], url: '/', fields: {} },
+            },
+            slot: { slot, contentReferenceId: slot },
+            surface: {
+              surfaceId: PAGE,
+              surfaceRole: 'record',
+              archetype: 'record',
+              composition: { children: [], actions: [], fields: [] },
+              layouts: [
+                {
+                  body: {
+                    mode: 'detail',
+                    order: [...members, 'tables'],
+                    parts: [],
+                    sections: [],
+                    blocks: [{ id: 'tables', kind: 'children' }],
+                  },
+                },
+              ],
+            },
+          } as unknown as Parameters<
+            typeof renderRegisteredSurfaceComponent
+          >[0]).html,
+      )
+      .join('');
+  const before = drawn([NOTICES_MEMBER]);
+  assert.equal(
+    before.match(new RegExp(`data-known="${RATES}"`, 'gu'))?.length,
+    1,
+  );
+  assert.ok(before.indexOf('Its lines') < before.indexOf(RATES), before);
+  // Arranged from now on, they stand where their company puts them.
+  assert.ok(!drawn([]).includes(RATES));
 });
 
 test('a way that is sent opens its page with a yes to give, and says only what its engine put there', () => {

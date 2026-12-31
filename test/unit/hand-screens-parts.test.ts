@@ -13,8 +13,10 @@ import { numberMovesAnswer } from '../../apps/web/src/engine-answers/numbers.js'
 import { payRatesAnswer } from '../../apps/web/src/engine-answers/time.js';
 import {
   DEFAULT_RECORD_PARTS,
+  EXPIRED_ALLOWED_SOURCE,
   HOW_FOLLOWED_SOURCE,
   KEPT_ON_HOLD_SOURCE,
+  LOTS_SOURCE,
   MARKED_PLACE_SOURCE,
   NUMBER_MOVES_SOURCE,
   PAY_RATES_SOURCE,
@@ -30,6 +32,7 @@ import { knownForPages } from '../../packages/customization/src/known-for-page.j
 import { shownPage } from '../../packages/customization/src/layout-revision.js';
 import { layoutOf } from '../helpers/fill-form-fixture.js';
 import { answersOfRecord } from '../../packages/postgres-provider/src/engine-source-reads.js';
+import { TAKES_FROM_STOCK_SOURCE } from '../../packages/canonical-model/src/numbers-source.js';
 import type { StockNumberTrace } from '../../packages/postgres-provider/src/stock-number-trace.js';
 
 const HOME = 'company-home';
@@ -173,6 +176,7 @@ test('one read that fails speaks for its own part alone, and no company is not "
       new Set([
         HOW_FOLLOWED_SOURCE,
         KEPT_ON_HOLD_SOURCE,
+        LOTS_SOURCE,
         MARKED_PLACE_SOURCE,
         NUMBER_MOVES_SOURCE,
       ]),
@@ -187,6 +191,17 @@ test('one read that fails speaks for its own part alone, and no company is not "
     ['reed:entity.location', MARKED_PLACE_SOURCE],
   ] as const)
     assert.deepEqual(await told(entityId, engines), [[source, 'unread']]);
+  // How it is followed is told, also where its lots could not be read.
+  assert.deepEqual(
+    await told('reed:entity.item', {
+      stockTracking: { itemNote: () => Promise.resolve('Followed by lot.') },
+      dailyStock: { shown: fails },
+    }),
+    [
+      [HOW_FOLLOWED_SOURCE, undefined],
+      [LOTS_SOURCE, 'unread'],
+    ],
+  );
   assert.deepEqual(
     await told(
       'reed:entity.item',
@@ -203,17 +218,167 @@ test('one read that fails speaks for its own part alone, and no company is not "
   );
 });
 
+test('which records take from stock is told to an owner alone, in the words of the pages', async () => {
+  const JOB = 'reed:entity.custom_job';
+  const chosen = {
+    entityId: JOB,
+    stages: ['reed:state.custom_job_open'],
+    dayField: null,
+    unitPlaces: {},
+  };
+  const told = (owner: boolean, sources: () => Promise<readonly object[]>) =>
+    answersOfRecord(
+      {
+        view: { projections: { surface: { payload: {} } } },
+        company: HOME,
+        companies: [HOME],
+        working: HOME,
+        placed: new Set(),
+        beside: {},
+        names: {},
+        record: {
+          entityId: 'reed:entity.legal_entity',
+          recordId: HOME,
+          values: {},
+        },
+        query: new URLSearchParams(),
+        engines: {
+          dailyStock: {
+            shown: () => Promise.resolve({ pickList: true, owner }),
+            sheet: { sources, offers: () => Promise.resolve([]) },
+          },
+        },
+        page: {},
+      } as never,
+      new Set([TAKES_FROM_STOCK_SOURCE]),
+    );
+  const one = () => Promise.resolve([chosen]);
+  assert.deepEqual(await told(false, one), []);
+  const [mine] = await told(true, one);
+  assert.deepEqual(
+    Object.values(mine!.rows[0]!.cells).map((cell) => cell.text),
+    [
+      'Job (not there any more, or not shown to you)',
+      'Open',
+      'No date: every open one, on any day',
+      '',
+    ],
+  );
+  const [none] = await told(true, () => Promise.resolve([]));
+  assert.match(none!.say.join(), /No kind of record takes goods/u);
+  // Not to be read just now is not "none".
+  const [failed] = await told(true, () => Promise.reject(new Error('gone')));
+  assert.equal(failed!.state, 'unread');
+});
+
+test('what let an expired lot go is told where it stands alone: hidden, unread, or turned off since', async () => {
+  const told = async (
+    page: () => Promise<unknown>,
+    { owner = true, on = true, mode = 'batch', companies = [HOME, YARD] } = {},
+  ) =>
+    (
+      await answersOfRecord(
+        {
+          view: {},
+          company: null,
+          companies: [HOME, YARD],
+          working: null,
+          placed: new Set(),
+          beside: {},
+          names: {},
+          record: {
+            entityId: 'reed:entity.item',
+            recordId: 'one',
+            values: {
+              'reed:field.item_tracking': `reed:option.item_tracking_${mode}`,
+            },
+          },
+          query: new URLSearchParams(),
+          engines: {
+            dailyStock: {
+              shown: () =>
+                Promise.resolve({
+                  lotExpiry: true,
+                  owner,
+                  added: on
+                    ? [{ part: 'lotExpiry', item: 'one', company: HOME }]
+                    : [],
+                }),
+              page,
+            },
+          },
+          page: {
+            companies: () =>
+              Promise.resolve(
+                companies.map((companyId) => ({ companyId, label: companyId })),
+              ),
+          },
+        } as never,
+        new Set([EXPIRED_ALLOWED_SOURCE]),
+      )
+    ).map(({ source, state, rows }) => [source, state, rows.length]);
+  const allowed = () =>
+    Promise.resolve({
+      rule: { refuse: false },
+      lots: [],
+      item: {
+        dates: [],
+        yeses: [
+          {
+            lot: 'X',
+            expires: '2031-01-31',
+            quantity: '5',
+            reason: 'Tested',
+            by: null,
+            at: '2031-02-01T12:00:00Z',
+            taken: null,
+            takenOn: null,
+          },
+        ],
+      },
+    });
+  assert.deepEqual(await told(() => Promise.resolve('withheld')), [
+    [EXPIRED_ALLOWED_SOURCE, 'withheld', 0],
+  ]);
+  assert.deepEqual(await told(() => Promise.reject(new Error('gone'))), [
+    [EXPIRED_ALLOWED_SOURCE, 'unread', 0],
+  ]);
+  // Off in both companies: an owner still reads who let it go, and why.
+  assert.deepEqual(await told(allowed, { on: false }), [
+    [EXPIRED_ALLOWED_SOURCE, undefined, 2],
+  ]);
+  // No company at all for an owner: they could not be read just now.
+  assert.deepEqual(await told(allowed, { on: false, companies: [] }), [
+    [EXPIRED_ALLOWED_SOURCE, 'unread', 0],
+  ]);
+  // What is not followed by lot never had a day: no company is asked.
+  assert.deepEqual(
+    await told(() => Promise.reject(new Error('asked')), {
+      on: false,
+      mode: 'unit',
+    }),
+    [],
+  );
+  // A colleague had no way there where no item has such days.
+  assert.deepEqual(await told(allowed, { on: false, owner: false }), []);
+});
+
 test('what a way sends opens a page and never says the yes for a person', () => {
   const folder = 'apps/web/src/engine-answers/';
-  const sent = readdirSync(folder).flatMap((name) =>
-    [
-      ...readFileSync(folder + name, 'utf8').matchAll(
-        /\bsends: \{([\s\S]*?)\n\s*\},?\n/gu,
-      ),
-    ].flatMap(([, body]) =>
-      [...body!.matchAll(/^\s*(\w+)(?::|,$)/gmu)].map(([, key]) => key!),
+  const blocks = readdirSync(folder).flatMap((name) => [
+    ...readFileSync(folder + name, 'utf8').matchAll(
+      /\bsends: \{([\s\S]*?)\n\s*\},?\n/gu,
     ),
+  ]);
+  const sent = blocks.flatMap(([, body]) =>
+    [...body!.matchAll(/^\s*(\w+)(?::|,$)/gmu)].map(([, key]) => key!),
   );
+  // Each one is seen: one written on a single line, or taken from elsewhere, is
+  // not, and turns this red.
+  const written = readdirSync(folder).flatMap((name) => [
+    ...readFileSync(folder + name, 'utf8').matchAll(/\bsends\b/gu),
+  ]);
+  assert.equal(written.length, blocks.length);
   assert.ok(sent.length > 0);
   // The review of an operation, or the first page of a Task: each asks for a yes.
   // A stage, a digest or a grant is what a yes is sent with.

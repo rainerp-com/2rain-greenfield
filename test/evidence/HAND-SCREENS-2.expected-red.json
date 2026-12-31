@@ -1,0 +1,130 @@
+{
+  "version": 1,
+  "packet": "HAND-SCREENS-2",
+  "entries": [
+    {
+      "name": "hs-lots-hidden-told-as-none",
+      "claim": "Whoever may not see the stock of a company is told that of its lots, and never that no lot is on hand.",
+      "file": "apps/web/src/engine-answers/numbers.ts",
+      "original": "        ? [notTold(source, 'withheld')]\n",
+      "replacement": "        ? []\n",
+      "test": {
+        "files": ["test/unit/lot-expiry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/lot-expiry.test.ts",
+          "name": "HAND-SCREENS-1 lots: each company by name, what an expired lot needs, and nothing hidden told as nothing",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "hs-lots-unread-is-silent",
+      "claim": "Lots that could not be read are said to be so, and take no other part with them.",
+      "file": "apps/web/src/engine-answers/numbers.ts",
+      "original": "LOT_SOURCES.filter((one) => wants(one)).map((one) =>",
+      "replacement": "LOT_SOURCES.filter((one) => !wants(one)).map((one) =>",
+      "test": {
+        "files": ["test/unit/hand-screens-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/hand-screens-parts.test.ts",
+          "name": "one read that fails speaks for its own part alone, and no company is not \"none\"",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/unit/hand-screens-parts.test.ts",
+          "name": "what let an expired lot go is told where it stands alone: hidden, unread, or turned off since",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "hs-lots-anybody-sets-them",
+      "claim": "Whether the lots of an item have a date is offered to an owner alone.",
+      "file": "packages/postgres-provider/src/lot-expiry-screens.ts",
+      "original": "        return open && owner;\n",
+      "replacement": "        return open || owner;\n",
+      "test": {
+        "files": ["test/postgres/shop-stock-expiry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-expiry.test.ts",
+          "name": "nobody but an owner is offered whether an item has dates",
+          "expected": "was expected to not match"
+        }
+      ]
+    },
+    {
+      "name": "hs-rates-lost-after-lines",
+      "claim": "On a page with lines, arranged before the pay rates were a part, they still follow the lines.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "layout.parts ? renderDefaultParts(context, 'afterTables') : ''",
+      "replacement": "''",
+      "test": {
+        "files": ["test/unit/record-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-parts.test.ts",
+          "name": "on a page with lines, arranged before the pay rates were a part, they follow the lines, once",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "hs-taken-off-comes-back",
+      "claim": "Customize does not offer to take off what would come back by itself.",
+      "file": "packages/customization/src/layout-revision.ts",
+      "original": "command.action === 'removePart' && comesBack(b, member)",
+      "replacement": "command.action === 'create' && comesBack(b, member)",
+      "test": {
+        "files": ["test/unit/record-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-parts.test.ts",
+          "name": "a page arranged while the notices were drawn by hand keeps them, each once",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "hs-lots-history-gone-when-off",
+      "claim": "Turned off for an item, who let an expired lot go stays to be read by an owner.",
+      "file": "apps/web/src/engine-answers/numbers.ts",
+      "original": "...(shown.owner ? names.keys() : []),",
+      "replacement": "...[],",
+      "test": {
+        "files": ["test/unit/hand-screens-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/hand-screens-parts.test.ts",
+          "name": "what let an expired lot go is told where it stands alone: hidden, unread, or turned off since",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "hs-lots-empty-answer-is-no",
+      "claim": "An empty answer does not turn the dates of an item off.",
+      "file": "packages/postgres-provider/src/lot-expiry-action.ts",
+      "original": "!filled || !company || unsaid",
+      "replacement": "!filled || !company",
+      "test": {
+        "files": ["test/unit/lot-expiry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/lot-expiry.test.ts",
+          "name": "HAND-SCREENS-2 dates of an item: what it is now is known with the company, and an empty answer is no \"no\"",
+          "expected": "falsy"
+        }
+      ]
+    }
+  ]
+}

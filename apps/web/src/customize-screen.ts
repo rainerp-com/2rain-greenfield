@@ -26,6 +26,10 @@ import {
   PAGE_FIGURES,
 } from '../../../packages/canonical-model/src/page-entries.js';
 import {
+  COMES_BACK,
+  comesBack,
+} from '../../../packages/canonical-model/src/record-part-defaults.js';
+import {
   PAGE_MEMBER,
   pageMemberLabel,
   PartShowSchema,
@@ -4134,21 +4138,6 @@ async function signedInOverview(
 }
 
 /** SIGNIN-PAGE-1: a signed-in person who may not author changes. */
-/** PICK-LIST-1: one line at the end of the Customize page. */
-export const withPickChoice = (
-  href: string | null,
-  response: CustomizeScreenResponse,
-): CustomizeScreenResponse =>
-  href === null
-    ? response
-    : {
-        ...response,
-        html: response.html.replace(
-          '</main>',
-          `<p class="panel"><a data-customize-pick-list href="${escapeHtml(href)}">What is to be taken from stock</a></p></main>`,
-        ),
-      };
-
 export function renderCustomizeUnavailable(
   stylesheetHref: string,
 ): CustomizeScreenResponse {
@@ -7312,10 +7301,11 @@ function layoutEditor(target: LayoutTarget) {
     siblings: string[],
     standing?: RecordPart,
   ) => {
-    const stays = known?.sources.find(
-      (one) =>
-        one.stays && entries.some(({ source: its }) => its === one.sourceId),
-    )?.stays;
+    const stays =
+      known?.sources.find(
+        (one) =>
+          one.stays && entries.some(({ source: its }) => its === one.sourceId),
+      )?.stays ?? (comesBack(body, id) ? COMES_BACK : undefined);
     const more = (known?.sources ?? []).filter(
       ({ sourceId }) => !entries.some(({ source: one }) => one === sourceId),
     );
