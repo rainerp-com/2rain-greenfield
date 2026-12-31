@@ -15,7 +15,7 @@ import {
 } from './ready-before-page.js';
 import type { ReadyBeforeGateway } from '../../../packages/runtime/src/ready-before-press.js';
 import { PAPERS_SOURCE } from '../../../packages/canonical-model/src/paper-source.js';
-import type { rowRuleTrial } from '../../../packages/postgres-provider/src/row-rule-trial.js';
+import type { RowRuleTrial } from '../../../packages/runtime/src/row-rule-trial.js';
 import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
 import {
   FileLayoutRefusal,
@@ -1790,7 +1790,7 @@ export interface SurfaceRuntimeGateways {
     kind: string,
   ) => Promise<boolean>;
   /** BANK-RULES-1: what a rule for rows would have done, for its review. */
-  readonly ruleTrial?: ReturnType<typeof rowRuleTrial>;
+  readonly ruleTrial?: RowRuleTrial;
   readonly fieldPreview?: (
     view: RuntimeViewContract.RequestRuntimeView,
     target?: {
