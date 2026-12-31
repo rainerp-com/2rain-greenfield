@@ -28,6 +28,7 @@ import {
 import {
   agreedEntry,
   agreedWordsSaid,
+  wordsElsewhere,
   WORDS_READ,
   wordsReadOf,
 } from '../../packages/canonical-model/src/words-agreed.js';
@@ -49,6 +50,7 @@ import {
 import {
   agreedNow,
   wordsAgreedFact,
+  wordsOfPress,
 } from '../../packages/postgres-provider/src/words-agreed.js';
 import {
   asks,
@@ -250,16 +252,20 @@ test('only a press on a page agrees, and only to the words as they are now', () 
   const consent = consentOf(condition);
   const digest = consentDigest(consent);
   const press = (channel: string, read: unknown) =>
-    agreedNow({
-      channel,
-      input: { recordId: 'x', expectedRevision: 1, [WORDS_READ]: read },
-      definition: {
-        effect: { kind: 'transitionStateEffect', conditions: [condition] },
-      },
-    } as never);
+    agreedNow(
+      {
+        channel,
+        input: { recordId: 'x', expectedRevision: 1, [WORDS_READ]: read },
+        definition: {
+          effect: { kind: 'transitionStateEffect', conditions: [condition] },
+        },
+      } as never,
+      'C0',
+    );
   const [kept, ...more] = press('UI', [digest]);
   assert.equal(more.length, 0);
-  assert.equal(kept!.fieldId, agreedEntry(digest));
+  assert.equal(kept!.fieldId, agreedEntry(digest, 'c0'));
+  assert.notEqual(kept!.fieldId, agreedEntry(digest, null));
   // The whole words, from which the digest can be made again.
   assert.equal(
     consentDigest(JSON.parse(kept!.kept) as typeof consent),
@@ -281,19 +287,40 @@ test('only a press on a page agrees, and only to the words as they are now', () 
     assert.deepEqual(wordsReadOf(none), []);
   // The history tells what was kept, whatever the design says now.
   assert.equal(
-    agreedWordsSaid(kept!.fieldId, kept!.kept),
-    `Agreed to “Terms”: ${TERMS} (check number ${digest})`,
+    agreedWordsSaid(kept!.fieldId, kept!.kept, consentDigest),
+    `Agreed to “Terms” (version 1, en-CA): ${TERMS} (check number ${digest})`,
+  );
+  // Where the kept words do not give their number, nobody has to work it out.
+  assert.equal(
+    agreedWordsSaid(
+      kept!.fieldId,
+      kept!.kept.replace('clean', 'dirty'),
+      consentDigest,
+    ),
+    `Agreed to “Terms” (version 1, en-CA): ${TERMS.replace('clean', 'dirty')} (check number ${digest}; these words do not give that number, so they are not the ones that were agreed to)`,
   );
 });
 
 test('without a yes the words are still to be agreed to, and with other words told so', async () => {
   const [condition] = conditionsOf(authored(asks(words())));
-  const fact = (agreed: boolean, wordsRead: readonly string[] = []) =>
+  const fact = (
+    agreed: boolean,
+    wordsRead: readonly string[] = [],
+    olderRead = false,
+  ) =>
     wordsAgreedFact({
       client: {
         query: () => Promise.resolve({ rows: [{ role: 'someone', agreed }] }),
       },
-      given: { entityId: ZIBBET, recordId: 'r', subject: 'Z', wordsRead },
+      storage: { entities: [{ entityId: ZIBBET, legalEntity: {} }] },
+      given: {
+        entityId: ZIBBET,
+        recordId: 'r',
+        company: 'c0',
+        subject: 'Z',
+        wordsRead,
+        olderRead,
+      },
       condition,
     } as never);
   assert.match(
@@ -302,9 +329,23 @@ test('without a yes the words are still to be agreed to, and with other words to
     'OUTSIDE-1-A4 it went on although nobody agreed',
   );
   assert.match(
-    (await fact(false, ['0'.repeat(64)]))!.sentence,
+    (await fact(false, ['0'.repeat(64)], true))!.sentence,
     /“Terms” is not the text you were shown any more/u,
   );
+  // Other words of the same action were ticked, and these were never shown.
+  assert.match(
+    (await fact(false, ['0'.repeat(64)]))!.sentence,
+    /^Nobody has agreed to “Terms” for Z yet/u,
+  );
+  const ticked = (...read: readonly string[]) =>
+    wordsOfPress({
+      channel: 'UI',
+      input: { [WORDS_READ]: read },
+      definition: { effect: { conditions: [condition] } },
+    } as never).olderRead;
+  const now = consentDigest(consentOf(condition));
+  assert.equal(ticked(now), false);
+  assert.equal(ticked(now, '0'.repeat(64)), true);
   assert.equal(await fact(true), null);
   assert.equal(await fact(false, [consentDigest(consentOf(condition))]), null);
 });
@@ -314,7 +355,7 @@ test('the page shows the words with an empty box, and again when they changed', 
     string,
     string,
   ];
-  const asked = [{ digest, title: 'Terms', text: 'One\n<two>' }];
+  const asked = [{ digest, title: 'Terms', text: 'One\n<two>', sure: true }];
   assert.equal(wordsStillToRead([], []), null);
   assert.equal(wordsStillToRead(asked, [digest]), null);
   assert.equal(wordsStillToRead(asked, [])!.changed, false);
@@ -341,6 +382,28 @@ test('the page shows the words with an empty box, and again when they changed', 
   assert.deepEqual(
     wordsTicked({ [`agree_${digest}`]: 'yes', [`agree_${other}`]: 'no' }),
     [digest],
+  );
+});
+
+test('whoever cannot agree on the spot is told where it is done', () => {
+  const one = (title: string, sure: boolean) => ({
+    digest: '',
+    title,
+    text: TERMS,
+    sure,
+  });
+  assert.equal(wordsElsewhere('Send', []), null);
+  assert.deepEqual(
+    wordsElsewhere('Send', [one('Terms', true), one('Fee', false)]),
+    {
+      sure: true,
+      sentence:
+        'Send asks a person to agree to “Terms” first. That is done on the page of the record, by pressing Send there. Nobody can agree here, so here it is refused.',
+    },
+  );
+  assert.match(
+    wordsElsewhere('Send', [one('Fee', false)])!.sentence,
+    /^Send may ask a person to agree to “Fee” first\. .* if it asks, it is refused here\.$/u,
   );
 });
 

@@ -18,9 +18,15 @@ import {
 } from '../../apps/api/src/composition-root.js';
 import {
   applyCustomizationPatches,
+  customizationTargets,
   parseCustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import { COMPANY, NS, worldOver } from '../agent/agent-world.js';
+import {
+  defaultBoardChoices,
+  draftBoardRevision,
+} from '../../packages/customization/src/board-revision.js';
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { asks, ZIBBET, ZIBBET_DESIGN } from '../helpers/asked-when-design.js';
 import { installableRelease } from '../helpers/combined-business.js';
 import {
@@ -39,16 +45,31 @@ const parsed = (patch: unknown) => {
 };
 const DESIGN = [
   ...ZIBBET_DESIGN,
+  {
+    kind: 'extendLifecycle',
+    entity: ZIBBET,
+    states: [],
+    transitions: [{ label: 'Take back', from: 'Sent', to: 'Draft' }],
+  },
   { kind: 'declareChangeHistory', entity: ZIBBET, show: true },
 ].map(parsed);
-/** And a button that sends the ticked rows of the list. */
+/** A button that sends the ticked rows of the list, and a board. */
 const withButton = () => {
   const made = applyCustomizationPatches(
     JSON.parse(readFileSync('apps/web/release/app.authored.json', 'utf8')),
     DESIGN,
   );
   assert.ok(made.status === 'applied', JSON.stringify(made));
-  return parsed(
+  const offer = customizationTargets(
+    normalizeApplicationPackage(made.authored as never) as never,
+  ).boards?.find((one) => one.frame.entityId === ZIBBET);
+  assert.ok(offer, 'no board is offered');
+  const board = draftBoardRevision(
+    offer,
+    'Zibbet board',
+    defaultBoardChoices(offer),
+  );
+  const button = parsed(
     tickedButton(made.authored as Record<string, unknown>, {
       list: `${NS}:surface.custom_zibbet_list`,
       label: 'Send them',
@@ -56,14 +77,16 @@ const withButton = () => {
       together: 'each',
     }),
   );
+  return { board, more: [button, parsed(board)] };
 };
 
 test('words agreed to, by clicking', { timeout: 900_000 }, async (t) => {
   await withEphemeralPostgres(
     'words-clicks',
     async ({ connection: c }) => {
+      const { board, more } = withButton();
       const options = {
-        compiledApplication: installableRelease([...DESIGN, withButton()]),
+        compiledApplication: installableRelease([...DESIGN, ...more]),
         databaseUrl: `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`,
         tenantSlug: 'words-clicks',
       };
@@ -163,8 +186,68 @@ test('words agreed to, by clicking', { timeout: 900_000 }, async (t) => {
             await open(one);
             assert.match(
               (await page.content()).replace(/\s+/gu, ' '),
-              /Agreed to “Terms”: You bring the Zibbet back clean, dry and on the day agreed\. \(check number [0-9a-f]{64}\)/u,
+              /Agreed to “Terms” \(version 1, en-CA\): You bring the Zibbet back clean, dry and on the day agreed\. \(check number [0-9a-f]{64}\)/u,
             );
+          },
+        );
+
+        await t.test(
+          'a card is not moved on a board: it says where, with the way there',
+          async () => {
+            const card = await zibbet('On a board');
+            await page.goto(
+              `${app.baseUrl}/?surface=${board.surfaceId}&${NS}:parameter.custom_zibbet_list_legal_entity_scope=${COMPANY}`,
+            );
+            await page
+              .getByRole('button', { name: 'Move card: On a board' })
+              .click();
+            await page.waitForLoadState('load');
+            await page
+              .getByRole('combobox', { name: /Destination and action/u })
+              .selectOption({ label: 'Sent · Send' });
+            await goOn('Review move');
+            const now = await said();
+            assert.match(
+              now,
+              /Send asks a person to agree to “Terms” first\. That is not done on a board: open the page of On a board and press Send there\. Nothing was agreed to and nothing was changed\./u,
+              `OUTSIDE-1-A4 a board asks for a yes it cannot keep: ${now.slice(0, 900)}`,
+            );
+            assert.equal(await box().count(), 0);
+            assert.equal(
+              await page.getByRole('button', { name: /^Confirm/u }).count(),
+              0,
+            );
+            assert.doesNotMatch(now, /are kept with the record/u);
+            assert.ok(!(await sent(card)));
+            await page
+              .getByRole('link', { name: 'Open On a board', exact: true })
+              .click();
+            await page.waitForLoadState('load');
+            assert.match(page.url(), new RegExp(`record=${card}`, 'u'));
+            await send(card);
+            await box().check();
+            await goOn('Go on');
+            await goOn(/^Confirm/u);
+            assert.ok(await sent(card), (await said()).slice(0, 1500));
+            // Agreed to once, it moves on the board as any other card.
+            await world.invoke('custom_zibbet_action_take_back', {
+              recordId: card,
+              expectedRevision: (await world.read('custom_zibbet', card))
+                .revision,
+            });
+            await page.goto(
+              `${app.baseUrl}/?surface=${board.surfaceId}&${NS}:parameter.custom_zibbet_list_legal_entity_scope=${COMPANY}`,
+            );
+            await page
+              .getByRole('button', { name: 'Move card: On a board' })
+              .click();
+            await page.waitForLoadState('load');
+            await page
+              .getByRole('combobox', { name: /Destination and action/u })
+              .selectOption({ label: 'Sent · Send' });
+            await goOn('Review move');
+            await goOn(/^Confirm/u);
+            assert.ok(await sent(card), (await said()).slice(0, 1500));
           },
         );
 

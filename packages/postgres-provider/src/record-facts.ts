@@ -223,6 +223,8 @@ export interface FactSubject {
   readonly pressing?: { readonly entityId: string; readonly recordId: string };
   /** OUTSIDE-1-A4: the words this very press agrees to, by their digests. */
   readonly wordsRead?: readonly string[];
+  /** And that among them are words the action does not hold any more. */
+  readonly olderRead?: boolean;
 }
 export interface Asked<C> {
   readonly client: PoolClient;

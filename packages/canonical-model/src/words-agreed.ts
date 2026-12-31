@@ -27,8 +27,12 @@ export const wordsReadOf = (value: unknown): readonly string[] =>
     : [];
 
 const KEPT = 'wordsAgreed.';
-/** The entry of a change document that keeps a yes: one for each text. */
-export const agreedEntry = (digest: string): string => `${KEPT}${digest}`;
+const OF_NONE = 'none';
+/** The entry of a change document that keeps a yes: one for each text, with the
+ * company of the record, since one record ID may stand in two companies; for a
+ * type without a company it says that there is none. */
+export const agreedEntry = (digest: string, company: string | null): string =>
+  `${KEPT}${digest}.${company?.toLowerCase() ?? OF_NONE}`;
 export const isAgreedEntry = (fieldId: string): boolean =>
   fieldId.startsWith(KEPT);
 export const wordsKept = (words: AgreedWords): string =>
@@ -39,19 +43,31 @@ export const wordsKept = (words: AgreedWords): string =>
     title: words.title,
     text: words.text,
   });
-/** The history's words for it: the text as it was agreed to, and its digest,
- * by which it can be compared. Told from what was kept, never from the design. */
-export function agreedWordsSaid(fieldId: string, kept: unknown): string {
-  let words: { title?: unknown; text?: unknown } = {};
+/** The history's words for it: the text as it was agreed to, and all its digest
+ * is worked out from, so that a reader can do so too; where the kept words do
+ * not give it, that is said. Told from what was kept, never from the design. */
+export function agreedWordsSaid(
+  fieldId: string,
+  kept: unknown,
+  digestOf: (words: AgreedWords) => string,
+): string {
+  let words: Partial<Record<keyof AgreedWords, unknown>> = {};
   try {
     words = JSON.parse(String(kept)) as typeof words;
   } catch {
     // An entry nobody can read is still told.
   }
-  const { title, text } = words;
-  return typeof title === 'string' && typeof text === 'string'
-    ? `Agreed to “${title}”: ${text} (check number ${fieldId.slice(KEPT.length)})`
-    : 'Agreed to words that cannot be read any more';
+  const { title, text, revision, locale } = words;
+  if (typeof title !== 'string' || typeof text !== 'string')
+    return 'Agreed to words that cannot be read any more';
+  const [digest = ''] = fieldId.slice(KEPT.length).split('.');
+  let fits = false;
+  try {
+    fits = digestOf(words as AgreedWords) === digest;
+  } catch {
+    // Words that give no number at all do not give this one.
+  }
+  return `Agreed to “${title}” (version ${String(revision)}, ${String(locale)}): ${text} (check number ${digest}${fits ? '' : '; these words do not give that number, so they are not the ones that were agreed to'})`;
 }
 
 /** One text an action asks a person to agree to now. */
@@ -59,6 +75,24 @@ export interface WordsAsked {
   readonly digest: string;
   readonly title: string;
   readonly text: string;
+  /** False: the action or its steps may still decide whether it is asked. */
+  readonly sure: boolean;
+}
+
+/** OUTSIDE-1-A4: what whoever cannot agree on the spot (a Task, the assistant)
+ * is told of an action that asks for words; null where none are left. */
+export function wordsElsewhere(
+  action: string,
+  asked: readonly WordsAsked[],
+): { readonly sentence: string; readonly sure: boolean } | null {
+  const sure = asked.some((one) => one.sure);
+  const named = asked.filter((one) => one.sure === sure);
+  if (!named.length) return null;
+  const titles = named.map(({ title }) => `“${title}”`).join(' and ');
+  return {
+    sure,
+    sentence: `${action} ${sure ? 'asks' : 'may ask'} a person to agree to ${titles} first. That is done on the page of the record, by pressing ${action} there. ${sure ? 'Nobody can agree here, so here it is refused.' : 'Nobody can agree here, so if it asks, it is refused here.'}`,
+  };
 }
 
 /** The words an action asks for, whichever records it asks them of. */

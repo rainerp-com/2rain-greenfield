@@ -193,6 +193,79 @@
           "expected": "OUTSIDE-1-A4 closed: in a set"
         }
       ]
+    },
+    {
+      "name": "wa-said-after-the-tick",
+      "claim": "Signing: after the tick the last page never says that nobody agreed, and shows what else has to be read.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "({ kind }) => !looking || kind !== 'wordsAgreed',",
+      "replacement": "({ kind }) => !looking || kind !== undefined,",
+      "test": {
+        "files": ["test/postgres/words-agreed-paid.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/words-agreed-paid.test.ts",
+          "name": "paid and agreed: nothing is in the way",
+          "expected": "OUTSIDE-1-A4 the page says nobody agreed to what was just ticked"
+        },
+        {
+          "file": "test/postgres/words-agreed-paid.test.ts",
+          "name": "figures over the limit stand on the page",
+          "expected": "OUTSIDE-1-A4 the figures over the limit are not on the page"
+        }
+      ]
+    },
+    {
+      "name": "wa-figures-not-shown",
+      "claim": "Money: no yes goes along to figures over a limit that the page did not show.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "if (credit && (!credit.sentence || warned?.includes(credit.sentence))) {",
+      "replacement": "if (credit) {",
+      "test": {
+        "files": ["test/postgres/words-agreed-paid.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/words-agreed-paid.test.ts",
+          "name": "figures over the limit stand on the page",
+          "expected": "OUTSIDE-1-A4 a yes goes to figures the page did not show"
+        }
+      ]
+    },
+    {
+      "name": "wa-on-a-board",
+      "claim": "Signing: a board asks for no yes to words and sends the person to the page of the record.",
+      "file": "apps/web/src/board.ts",
+      "original": "if (!words.length) return null;",
+      "replacement": "if (words.length >= 0) return null;",
+      "test": {
+        "files": ["test/postgres/words-agreed-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/words-agreed-clicks.test.ts",
+          "name": "a card is not moved on a board: it says where, with the way there",
+          "expected": "OUTSIDE-1-A4 a board asks for a yes it cannot keep"
+        }
+      ]
+    },
+    {
+      "name": "wa-same-id-elsewhere",
+      "claim": "Company separation: a yes counts in the company it was given in, also where another one has a record with the same ID.",
+      "file": "packages/canonical-model/src/words-agreed.ts",
+      "original": "company?.toLowerCase() ?? OF_NONE",
+      "replacement": "company ? OF_NONE : OF_NONE",
+      "test": {
+        "files": ["test/postgres/words-agreed-closed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/words-agreed-closed.test.ts",
+          "name": "a yes counts for its own record alone",
+          "expected": "OUTSIDE-1-A4 a yes of one company counts in another"
+        }
+      ]
     }
   ]
 }

@@ -160,17 +160,21 @@ test('words agreed to', { timeout: 900_000 }, async (t) => {
           channel = 'UI',
           args,
           company = COMPANY,
+          revision,
         }: {
           readonly who?: Run;
           readonly channel?: TrustedInvocationChannel;
           readonly args?: Readonly<Record<string, string>>;
           readonly company?: string;
+          /** Given where the ID alone does not say which record. */
+          readonly revision?: number;
         } = {},
       ): Promise<string> => {
-        const { revision } = await world.read(local(operationId), recordId);
         const input = {
           recordId,
-          expectedRevision: revision,
+          expectedRevision:
+            revision ??
+            (await world.read(local(operationId), recordId)).revision,
           ...(args && { arguments: args }),
           ...(ticked.length && { [WORDS_READ]: [...ticked] }),
         };
@@ -218,6 +222,8 @@ test('words agreed to', { timeout: 900_000 }, async (t) => {
           who,
           words: JSON.parse(said) as Kept['words'],
         }));
+      let other: ReturnType<typeof w.elsewhere> | undefined;
+      const far = () => (other ??= w.elsewhere());
       const NOBODY = /Nobody has agreed to “Terms” for Z yet/u;
       const CHANGED =
         /“Terms” is not the text you were shown any more.*Nothing was agreed to/u;
@@ -243,7 +249,10 @@ test('words agreed to', { timeout: 900_000 }, async (t) => {
         const [yes, ...more] = await kept(one);
         assert.equal(more.length, 0);
         assert.equal(yes!.words.text, TERMS);
-        assert.equal(yes!.fieldId, `wordsAgreed.${shown[0]!.digest}`);
+        assert.equal(
+          yes!.fieldId,
+          `wordsAgreed.${shown[0]!.digest}.${COMPANY}`,
+        );
         assert.equal(
           consentDigest(yes!.words),
           shown[0]!.digest,
@@ -298,7 +307,7 @@ test('words agreed to', { timeout: 900_000 }, async (t) => {
         );
         assert.match(
           await press(SEND, large, [shown[0]!.digest]),
-          /“Deposit” is not the text you were shown|Nobody has agreed to “Deposit”/u,
+          /Nobody has agreed to “Deposit”/u,
           'OUTSIDE-1-A4 one yes of two let the record through',
         );
         assert.deepEqual(await kept(large), [], 'one yes of two is none');
@@ -403,7 +412,7 @@ test('words agreed to', { timeout: 900_000 }, async (t) => {
         'with an approval, and never for a record of another company',
         async () => {
           const order = await w.order(await w.grower('here'), ['10']);
-          const { fay, company } = await w.elsewhere();
+          const { fay, company } = await far();
           const [shown] = await asked(AGREE, order, w.people.buyer);
           assert.equal(shown!.title, 'Firing');
           for (const at of [COMPANY, company]) {
@@ -436,6 +445,90 @@ test('words agreed to', { timeout: 900_000 }, async (t) => {
           assert.equal((await kept(order)).length, 1);
         },
       );
+
+      await t.test('one ID in two companies is two records', async () => {
+        const { buyer, owner } = w.people;
+        const mine = await w.order(await w.grower('here'), ['10']);
+        const [shown] = await asked(AGREE, mine, buyer);
+        await w.ask(mine);
+        const [first] = await w.waiting(mine);
+        assert.equal(await w.decide(owner, first!.id), 'decided');
+        assert.equal(
+          await press(AGREE, mine, [shown!.digest], { who: buyer }),
+          'succeeded',
+        );
+        // The second company keeps an order of its own under the same ID.
+        const { fay, company } = await far();
+        const theirs = async (
+          type: string,
+          recordId: string,
+          values: Readonly<Record<string, string>>,
+          relations: Readonly<Record<string, string>> = {},
+        ) => {
+          const result = await world.invoke(`${type}_create`, {
+            recordId,
+            legalEntityId: company,
+            values,
+            relations,
+          } as never);
+          assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+        };
+        const grower = randomUUID();
+        await theirs('custom_grower', grower, {
+          [field('custom_grower_name')]: 'G',
+          [field('custom_grower_country')]:
+            'northstar.app:option.custom_grower_country_here',
+        });
+        await theirs(
+          'custom_kiln_order',
+          mine,
+          { [field('custom_kiln_order_name')]: 'Theirs' },
+          { [relation('custom_kiln_order_grower')]: grower },
+        );
+        await theirs(
+          'custom_kiln_order_lines',
+          randomUUID(),
+          {
+            [field('custom_kiln_order_lines_line_number')]: '1',
+            [field('custom_kiln_order_lines_amount')]: '10',
+          },
+          { [relation('custom_kiln_order_lines_parent')]: mine },
+        );
+        const { rows } = await w.pool.query<{ revision: string }>(
+          `SELECT max(revision)::text AS revision FROM platform.trust_business_change_documents
+            WHERE record_id = $1 AND changes::text LIKE '%Theirs%'`,
+          [mine],
+        );
+        const revision = Number(rows[0]!.revision);
+        await fay((view) =>
+          runtime.recordApprovals.submit(
+            view,
+            AGREE,
+            { recordId: mine, expectedRevision: revision },
+            company,
+          ),
+        );
+        const [second] = await w.waiting(mine);
+        assert.equal(await w.decide(owner, second!.id), 'decided');
+        const at = (ticked: readonly string[]) =>
+          press(AGREE, mine, ticked, { who: fay, company, revision });
+        assert.match(
+          await at([]),
+          /Nobody has agreed to “Firing” for Theirs yet/u,
+          'OUTSIDE-1-A4 a yes in one company counts in another',
+        );
+        assert.deepEqual(
+          (await asked(AGREE, mine, fay, company)).map(({ title }) => title),
+          ['Firing'],
+        );
+        assert.equal(await at([shown!.digest]), 'succeeded');
+        assert.deepEqual(
+          (await kept(mine)).map(({ fieldId }) => fieldId),
+          [COMPANY, company].map(
+            (one) => `wordsAgreed.${shown!.digest}.${one}`,
+          ),
+        );
+      });
 
       await t.test(
         'a new text asks anew, an old yes keeps its own',
@@ -483,8 +576,8 @@ test('words agreed to', { timeout: 900_000 }, async (t) => {
             ),
           );
           for (const text of [
-            `Agreed to “Terms”: ${LATER} (check number ${again!.digest})`,
-            `Agreed to “Terms”: ${TERMS} (check number ${older!.digest})`,
+            `Agreed to “Terms” (version 2, en-CA): ${LATER} (check number ${again!.digest})`,
+            `Agreed to “Terms” (version 1, en-CA): ${TERMS} (check number ${older!.digest})`,
           ])
             assert.ok(
               history.includes(JSON.stringify(text).slice(1, -1)),

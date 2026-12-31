@@ -616,8 +616,8 @@ const partsHeld = (change: unknown): readonly TickPart[] => {
  * or an invoice's income spread over months, a customer link that stays open for
  * days, the list of what is ready to bill (SMALL-GAPS-275), a credit that lowers
  * the account each of its lines was billed to (BATCH-276), a rule on an action
- * that is asked only of some records (OUTSIDE-1-A1). No name opens them inside a
- * set.
+ * that is asked only of some records (OUTSIDE-1-A1), words a person agrees to
+ * (OUTSIDE-1-A4). No name opens them inside a set.
  */
 const onNoForm = (change: unknown): boolean => {
   const { patches } = change as { patches?: unknown };

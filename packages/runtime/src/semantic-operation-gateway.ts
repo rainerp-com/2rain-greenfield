@@ -3095,12 +3095,19 @@ export class SemanticOperationGateway {
       company,
     );
     if (denied) return { review, denied };
-    const credit = await this.previewCreditFigures(
+    // OUTSIDE-1-A4: where the page says why it is refused, it shows no figures,
+    // so no yes to them goes along.
+    const figures = await this.previewCreditFigures(
       view,
       operationId,
       recordId,
       company,
     );
+    const credit =
+      figures &&
+      !(await this.previewMoveStop(view, operationId, recordId, company))
+        ? figures
+        : null;
     const inputOf = (
       told: LinkedStepPreview,
     ): Record<string, ImmutableJsonValue> => ({

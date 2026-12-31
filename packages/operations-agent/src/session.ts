@@ -1,3 +1,4 @@
+import { wordsElsewhere } from '../../canonical-model/src/words-agreed.js';
 import { reachWords } from '../../canonical-model/src/source-list.js';
 import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
 import { unpostedMoveSentence } from '../../canonical-model/src/posting-entrances.js';
@@ -2222,6 +2223,15 @@ export class OperationsAgentSession {
           companyId,
         )
       : null;
+    const words = wordsElsewhere(
+      operation.label ?? 'This action',
+      await operationGateway.previewWords(
+        view,
+        operation.operationId,
+        recordId,
+        companyId,
+      ),
+    );
     const unposted = unpostedMoveSentence(
       view.projections.query.payload,
       view.projections.operation.payload,
@@ -2229,6 +2239,7 @@ export class OperationsAgentSession {
     );
     return [
       ...(stop ? [stop] : []),
+      ...(words ? [words.sentence] : []),
       ...(unposted ? [unposted] : []),
       ...looked,
     ];
@@ -3989,7 +4000,9 @@ const warnsBeforeMove = (
       (c) =>
         c.otherwise === 'warn' ||
         // SELL-HOME-1: who has it is said before the yes, a refusal too.
-        (c.kind === 'notBooked' && c.nobodyHas === true),
+        (c.kind === 'notBooked' && c.nobodyHas === true) ||
+        // OUTSIDE-1-A4: and words that only a person on the page agrees to.
+        c.kind === 'wordsAgreed',
     ) === true);
 const warningsOf = (step: PlanStep | undefined) =>
   step?.warnings?.length ? { warnings: step.warnings } : {};

@@ -278,7 +278,12 @@ import { readsLinkedRecords } from '../../canonical-model/src/linked-view-filter
 import { hasCondition } from '../../canonical-model/src/list-conditions.js';
 import { readStepsInOrder } from './approval-steps-read.js';
 import { rulesAsked } from './asked-when-read.js';
-import { agreedBefore, agreedNow, wordsReadBy } from './words-agreed.js';
+import {
+  agreedBefore,
+  agreedNow,
+  companyOfYes,
+  wordsOfPress,
+} from './words-agreed.js';
 import { consentDigest } from './signature-receipt.js';
 import {
   WORDS_READ,
@@ -4524,17 +4529,26 @@ export class PostgresModuleRuntimeInterpreter
               words,
             );
         const found: WordsAsked[] = [];
-        for (const { consent } of asked) {
+        for (const { consent, askedWhen } of asked) {
           const digest = consentDigest(consent);
           const { title, text } = consent;
           if (
             !(await agreedBefore(
               client,
-              { entityId: entity.entityId, recordId },
+              {
+                entityId: entity.entityId,
+                recordId,
+                company: companyOfYes(storage, entity.entityId, company),
+              },
               digest,
             ))
           )
-            found.push({ digest, title, text });
+            found.push({
+              digest,
+              title,
+              text,
+              sure: !turns || askedWhen === undefined,
+            });
         }
         return found;
       });
@@ -4604,7 +4618,14 @@ export class PostgresModuleRuntimeInterpreter
               true,
             ),
           );
-          await requireConditionsMet(client, storage, press, recordId, company);
+          await requireConditionsMet(
+            client,
+            storage,
+            press,
+            recordId,
+            company,
+            true,
+          );
         });
         return null;
       } catch (error) {
@@ -14864,7 +14885,19 @@ async function prepareMutationOnClient(
       ],
     };
   // OUTSIDE-1-A4: a yes to words is kept whole, whatever the design says later.
-  const agreed = agreedNow(request);
+  const agreed = wordsOfPress(request).wordsRead
+    ? agreedNow(
+        request,
+        entity.legalEntity
+          ? (prepared.input.editCompany ??
+              (await readRecordCompany(
+                client,
+                entity,
+                prepared.input.recordId,
+              )))
+          : null,
+      )
+    : [];
   if (agreed.length)
     prepared = {
       ...prepared,
@@ -20558,11 +20591,13 @@ function recordNames(
       const of = requiredEntity(storage, entityId);
       const column = labels && listTitleColumn(labels, of);
       if (!column) return '';
+      // OUTSIDE-1-A4: another company may have a record with the same ID.
+      const values: unknown[] = [recordId];
       const { rows } = await client.query<{ title: string | null }>(
         `SELECT ${quoted(column.physicalName)}::text AS title
            FROM north_star_module.${quoted(of.physicalTableName)}
-          WHERE ${quoted(of.recordIdentity.column)} = $1`,
-        [recordId],
+          WHERE ${quoted(of.recordIdentity.column)} = $1${approvalCompanyPredicate(of, company, values)}`,
+        values,
       );
       return rows[0]?.title?.trim() ?? '';
     },
@@ -20795,7 +20830,7 @@ async function unmetConditionsOf(
   conditions: readonly CompiledMoveCondition[],
   readable: ReadonlySet<string>,
   pressing?: FactSubject['pressing'],
-  wordsRead: readonly string[] = [],
+  words: ReturnType<typeof wordsOfPress> = {},
 ): Promise<readonly string[]> {
   if (definition.effect.kind !== 'transitionStateEffect') return [];
   const { given, names } = await conditionSubject(
@@ -20810,7 +20845,7 @@ async function unmetConditionsOf(
   return unmetConditions(
     client,
     storage,
-    { ...given, ...(pressing && { pressing }), wordsRead },
+    { ...given, ...(pressing && { pressing }), ...words },
     conditions,
     names,
   );
@@ -20862,8 +20897,14 @@ async function requireConditionsMet(
   request: SemanticOperationExecutionRequest,
   recordId: string,
   company: string | null,
+  /** Only looked at, before there is a yes: what the page itself still asks of
+   * the person is no refusal yet: the words to agree to (OUTSIDE-1-A4), and
+   * that the figures over the limit were read. */
+  looking = false,
 ): Promise<void> {
-  const conditions = conditionsOf(request.definition, 'refuse');
+  const conditions = conditionsOf(request.definition, 'refuse').filter(
+    ({ kind }) => !looking || kind !== 'wordsAgreed',
+  );
   // CREDIT-LIMIT-2: the yes that lets a record through holds for the figures
   // it was given to (design read, D3).
   // Where an action lets it through two of them, each has its own name.
@@ -20883,6 +20924,7 @@ async function requireConditionsMet(
       const wrong = await throughRefusal(
         { client, storage, given, condition, names },
         seen.shift(),
+        looking,
       );
       if (wrong)
         throw failure(
@@ -20920,7 +20962,7 @@ async function requireConditionsMet(
           met,
           holderReads.get(request) ?? new Set(),
           pressedOn.get(request),
-          wordsReadBy(request),
+          wordsOfPress(request),
         )
       : [];
     if (fact)

@@ -11018,6 +11018,13 @@ async function submitSurfaceRuntimeIntentInContext(
         submission,
         heldWarning,
         stillToComeFields,
+        (operationId) =>
+          gateways.operationGateway.previewWords(
+            view,
+            operationId,
+            submission.recordId ?? '',
+            context.company,
+          ),
       );
       if ('html' in task)
         return {
@@ -11837,7 +11844,8 @@ async function submitSurfaceRuntimeIntentInContext(
     ? wordsTicked(submission)
     : [];
   const wordsBefore = async (): Promise<SurfaceRuntimeResponse | null> => {
-    if (!operation.transition) return null;
+    // A board shows no words and takes no yes to them: `boardTask` says where.
+    if (!operation.transition || boardOperation) return null;
     const still = wordsStillToRead(
       await gateways.operationGateway.previewWords(
         view,
@@ -12944,7 +12952,8 @@ async function submitSurfaceRuntimeIntentInContext(
         warned = await heldWarning(operation.operationId);
         credit = await figures();
       }
-      if (credit) {
+      // Figures this page does not show get no yes: the press asks for them.
+      if (credit && (!credit.sentence || warned?.includes(credit.sentence))) {
         submission = { ...submission, [FIGURES_SEEN]: credit.seen };
         input = { ...input, [FIGURES_SEEN]: credit.seen };
       }

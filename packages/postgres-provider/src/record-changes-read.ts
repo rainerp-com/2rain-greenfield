@@ -80,6 +80,7 @@ import {
 } from './record-labels.js';
 import { readPressHistory, type PressTelling } from './press-history.js';
 import { withTrustedRequestRead } from './request-context.js';
+import { consentDigest } from './signature-receipt.js';
 
 /** How many accepted changes one page tells, and how many when asked for all. */
 export const CHANGES_ON_PAGE = 25;
@@ -348,7 +349,7 @@ export function changesFrom(input: {
           ...base(own),
           what: {
             kind: 'action',
-            label: agreedWordsSaid(audit, newState.value),
+            label: agreedWordsSaid(audit, newState.value, consentDigest),
           },
         });
         continue;

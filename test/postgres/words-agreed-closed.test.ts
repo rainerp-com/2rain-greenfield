@@ -74,35 +74,41 @@ test('words to agree to, in SQL alone', async (t) => {
         assert.equal(await waits(set(PLAIN)), false);
       });
       await t.test('a yes counts for its own record alone', async () => {
-        const [tenant, environment, mine, other] = Array.from(
-          { length: 4 },
+        const [tenant, environment, mine, other, company, free] = Array.from(
+          { length: 6 },
           () => randomUUID(),
-        ) as [string, string, string, string];
+        ) as [string, string, string, string, string, string];
         const digest = 'a'.repeat(64);
         // The document of an action, as the platform writes it.
         await client.query("SET session_replication_role = 'replica'");
-        await client.query(
-          `INSERT INTO platform.trust_business_change_documents
+        for (const [recordId, of] of [
+          [mine, company],
+          // Of a type without a company: that there is none is kept.
+          [free, null],
+        ] as const)
+          await client.query(
+            `INSERT INTO platform.trust_business_change_documents
              (tenant_id,environment_id,change_document_id,document_version,invocation_id,request_id,action_id,
               correlation_id,release_id,release_content_hash,record_type,record_id,revision,changes,
               execution_principal_kind,execution_principal_id,initiating_human_id,domain_event_id,outbox_id)
            VALUES ($1,$2,$3,'northstar.business-change-document/v1',$3,$3,'a:operation.b',$3,$3,repeat('b',64),
               $4,$5,1,$6,'HUMAN',$3,$3,$3,$3)`,
-          [
-            tenant,
-            environment,
-            randomUUID(),
-            ZIBBET,
-            mine,
-            JSON.stringify([{ fieldId: agreedEntry(digest) }]),
-          ],
-        );
+            [
+              tenant,
+              environment,
+              randomUUID(),
+              ZIBBET,
+              recordId,
+              JSON.stringify([{ fieldId: agreedEntry(digest, of) }]),
+            ],
+          );
         await client.query('SET session_replication_role = DEFAULT');
         const agreed = async (
           recordId: string,
           entityId = ZIBBET,
           at = environment,
           of = digest,
+          within: string | null = company,
         ) => {
           await client.query('BEGIN');
           try {
@@ -110,7 +116,11 @@ test('words to agree to, in SQL alone', async (t) => {
               `SELECT set_config('north_star.tenant_id',$1,true), set_config('north_star.environment_id',$2,true)`,
               [tenant, at],
             );
-            return await agreedBefore(client, { entityId, recordId }, of);
+            return await agreedBefore(
+              client,
+              { entityId, recordId, company: within },
+              of,
+            );
           } finally {
             await client.query('ROLLBACK');
           }
@@ -126,6 +136,20 @@ test('words to agree to, in SQL alone', async (t) => {
         assert.equal(
           await agreed(mine, ZIBBET, environment, 'b'.repeat(64)),
           false,
+        );
+        for (const [recordId, within] of [
+          [mine, other],
+          [mine, null],
+          [free, company],
+        ] as const)
+          assert.equal(
+            await agreed(recordId, ZIBBET, environment, digest, within),
+            false,
+            'OUTSIDE-1-A4 a yes of one company counts in another',
+          );
+        assert.equal(
+          await agreed(free, ZIBBET, environment, digest, null),
+          true,
         );
       });
     } finally {
