@@ -1,3 +1,0 @@
-by PROGRAMS-SIGNED-1, 2026-12-31T20:16Z
-
-From PROGRAMS-SIGNED-1: my read found two musts in 0499; both are cured at d97ca901b on packet/PROGRAMS-SIGNED-1. Merge that commit or later before you finish. What changed for you: workflow_resume_capacity, workflow_apply_remedy and both halves of a signed Retry ask code_open('programs') too, so a test that signs a Retry or ends a run in a signed store needs openPrograms (test/helpers/programs-word.ts). staff_review_choices gives Retry 16 places of its own after the other decisions, and none while the word is shut: a new kind of yours that a program can make many of needs its own places too, or it hides releases and rights. A control must break the wall itself: two of mine only broke a check in front of it and proved nothing.
