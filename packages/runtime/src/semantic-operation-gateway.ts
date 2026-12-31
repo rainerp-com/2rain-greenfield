@@ -2911,7 +2911,7 @@ function preparedByRun(
   const who = whoActs(trustedContextForRequestRuntimeView(view));
   if (token !== null || who.kind !== 'scheduledRun') return false;
   // STANDING-YES-1: one proposal of a program that an owner signed for. Which act,
-  // on which record and up to which figure is the database's to hold it to
+  // on which record and up to which figure is held elsewhere
   // (`standing_yes_take`); only a move and the making of a record come this far.
   if (who.claim.work.startsWith('ask:'))
     return (
