@@ -40,6 +40,23 @@
           "expected": "has no row to compare"
         }
       ]
+    },
+    {
+      "name": "b295-discard-names-the-later-files",
+      "claim": "Before an unfinished statement is thrown away by its button, a person reads which later files left its typed lines out.",
+      "file": "packages/postgres-provider/src/company-act-step.ts",
+      "original": "    bankDiscardTaskInputReview(pool),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bank-lines-pages.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-lines-pages.test.ts",
+          "name": "before a discard the later files are named that counted its typed lines",
+          "expected": "go with it: 1"
+        }
+      ]
     }
   ]
 }

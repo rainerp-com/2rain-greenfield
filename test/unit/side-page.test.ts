@@ -6,6 +6,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
+
 import {
   listeningForSide,
   servedBy,

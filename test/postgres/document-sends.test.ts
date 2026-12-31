@@ -49,6 +49,7 @@ import {
   RECEIPT_ACCOUNT,
 } from '../helpers/open-item-fixture.js';
 import { onPoolOfOne } from '../helpers/pool-of-one.js';
+import { pressInMenu } from '../helpers/own-button-clicks.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -908,16 +909,8 @@ test(
                 assert.match(await panel.innerText(), /Not sent yet\./u);
                 const field = (name: string) =>
                   page.locator(`[name="ask:${name}"]`);
-                const act = async (name: string) => {
-                  await page.locator('main').evaluate((main) => {
-                    for (const one of main.querySelectorAll('details'))
-                      one.open = true;
-                  });
-                  await page
-                    .locator('main')
-                    .getByRole('button', { name, exact: true })
-                    .click();
-                };
+                const act = (name: string) =>
+                  pressInMenu(page.locator('main'), name);
                 const yes = async (reads: RegExp) => {
                   await page.getByRole('button', { name: 'Review' }).click();
                   await page.locator('[data-step-review]').waitFor();

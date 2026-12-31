@@ -2902,7 +2902,11 @@ test(
                  CREATE FUNCTION ${read}${takes} RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER
                    SET search_path = pg_catalog, pg_temp AS $held$
                    DECLARE page jsonb := platform.bank_completion_review_held($1,$2,$3,$4);
-                   BEGIN PERFORM pg_advisory_xact_lock_shared(859001); RETURN page; END $held$;
+                   BEGIN
+                     -- The button looks at the same list first, for its choices.
+                     IF pg_catalog.current_query() LIKE '% AS r' THEN PERFORM pg_advisory_xact_lock_shared(859001); END IF;
+                     RETURN page;
+                   END $held$;
                  REVOKE ALL ON FUNCTION ${read}${takes} FROM PUBLIC;
                  GRANT EXECUTE ON FUNCTION ${read}${takes} TO north_star_runtime`,
               );

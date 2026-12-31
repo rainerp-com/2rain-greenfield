@@ -61,6 +61,7 @@ const TICKED = '@';
 const WRITTEN = '+';
 /** A file as the page sent it. */
 export const STEP_FILE = 'file:';
+export { STEP_FILE_BYTES } from '../../../packages/postgres-provider/src/step-engines.js';
 const hidden = (name: string, value: string) =>
   `<input type="hidden" name="${h(name)}" value="${h(value)}">`;
 

@@ -21,11 +21,8 @@ import {
   type WrittenFile,
 } from '../../../packages/canonical-model/src/file-layout.js';
 import {
-  digestOf as digestOfFile,
-  type ListFilesGateway,
-} from '../../../packages/postgres-provider/src/list-files.js';
-import {
   CHANGED_SINCE,
+  digestOf as digestOfFile,
   summedColumn,
   voidedSince,
   FILE_ID,
@@ -43,6 +40,7 @@ import {
   writtenFile,
   type FilePlace,
   type FileRows,
+  type ListFilesGateway,
 } from './list-file-pages.js';
 import { writesFile } from '../../../packages/canonical-model/src/list-file.js';
 import {
@@ -76,14 +74,12 @@ import {
   BULK_ALL,
   BULK_JOB,
   bulkable,
+  BulkNotNow,
   bulkPages,
+  BulkRefusal,
   type BulkCompanyJob,
   type BulkJobs,
 } from './bulk-pages.js';
-import {
-  BulkNotNow,
-  BulkRefusal,
-} from '../../../packages/postgres-provider/src/bulk-jobs.js';
 import type { ColumnReads } from '../../../packages/runtime/src/import-profile/sheet-table.js';
 import {
   FILE_JOB_MILLISECONDS,

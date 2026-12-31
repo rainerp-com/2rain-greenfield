@@ -26,6 +26,7 @@ import {
   type BulkRecord,
 } from '../../../packages/postgres-provider/src/bulk-jobs.js';
 /** The pages take these from here: they name no database package. */
+export { BulkNotNow, BulkRefusal };
 export type { BulkCompanyJob, BulkJob, BulkJobs };
 import type {
   ImmutableJsonValue,
