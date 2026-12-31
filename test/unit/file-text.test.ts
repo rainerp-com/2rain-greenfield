@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { deflateSync } from 'node:zlib';
 import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
 import type * as PdfLib from '../../packages/postgres-provider/node_modules/pdf-lib/cjs/index.js';
 
 import { readFileText } from '../../packages/postgres-provider/src/file-text-read.js';
@@ -18,7 +19,7 @@ import { sheetData, xlsx, zip as packed } from '../helpers/xlsx-fixture.js';
 
 // The library that the reader itself uses, as its package has it.
 const { PDFDocument, PDFName, StandardFonts, degrees } = createRequire(
-  new URL('../../packages/postgres-provider/package.json', import.meta.url),
+  resolve('packages/postgres-provider/package.json'),
 )('pdf-lib') as typeof PdfLib;
 type Pdf = Awaited<ReturnType<typeof PDFDocument.create>>;
 

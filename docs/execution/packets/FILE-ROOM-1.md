@@ -1,63 +1,73 @@
 # FILE-ROOM-1 — room for files
 
-Status: DESIGN (nothing built yet; being read)
-CI tier: pending
-Branch `packet/FILE-ROOM-1` from `c110f6b0bc` (BATCH-296). Critical: rights, companies apart, a migration (number provisional).
+Status: BUILT, being read
+CI tier: pull request
+Branch `packet/FILE-ROOM-1` from `c110f6b0bc` (BATCH-296), with FILE-TYPES-1 (`e49fad04ae`) and through it FILE-SEARCH-1's `b3661a3fc1` and OTHER-NAMES-1's `27fede530f`. Critical: rights, companies apart, migration `0447` (number provisional). The design was read at `e97877a200`: REVISE, five musts, all cured, see below.
 
-## Advice in one sentence
-Files stay in our own PostgreSQL, in the table that holds them today; nothing is bought, no outside store and no new library. A shop with 75,000 photos needs about 50 GB of disk.
-
-## Measured, 31 December, in the sandbox (4 cores, PostgreSQL 16, writes made safe on disk)
-| What | Result |
-|---|---|
-| Photo of 12 million points, 5.0 MB, made 2000 points long | 658 to 668 KB at quality 70; 0.9 s to unpack, 0.6 s to make; small picture of 240 points 12 KB |
-| 75,000 of those | 50 GB, and 1 GB of small pictures. Kept as they come: 375 GB |
-| Unpacking 24 and 48 million points (`jpeg-js`) | 2.8 s and 1.0 GB; 6.7 s and 1.9 GB of memory |
-| 1,000 files of 400 KB written | 1.5 s, with or without a try to compress |
-| The sum of today's limit over 75,000 files | 33 to 142 ms at every upload, while others wait |
-| One file of 96 MB | written in 0.5 s, whole read and digest 0.13 s, 1 MB from its middle 1 ms |
-| `pg_dump` of 0.8 GB, `pg_restore`, `pg_basebackup` | 1.7 s, 3.7 s, 2.5 s |
-| Check of a PDF of 48 and 99 MB (parsing alone) | 0.3 s and 0.5 s |
-
-The photos were made by a program with the spread of detail of real ones; real ones differ. The proof at full count is owed, see D.
-Reckoned from the dump, not run: 50 GB is about 2 minutes to dump and 4 to put back on this disk.
-
-**Found: nearly every real manual is refused today, whatever its size.** `document-pdf-worker.mjs` looks for forbidden words in the raw bytes, also inside pictures. The two bytes `/A` stand there by chance: 34 times in a scan of 14 MB. It also refuses what most programs write since PDF 1.5 (`ObjStm`, `XRef`), a file saved twice (`Prev`) and any link (`Annots`, `URI`).
+## In one sentence
+Files stay in our own PostgreSQL, in the table that holds them today; nothing is bought, no outside store, no new library. A company keeps a year of return photos in about 50 GB.
 
 ## RULE ZERO
-Which blocks make this, and can a company build the same without us? The files field and the files of a record, which stand on every record type a company makes. No new block, no type known by name. The proof is a made-up type.
+Which blocks make this, and can a company build the same without us? The files field and the files of a record, which stand on every record type a company makes. No new block, no type known by name. Proved on made-up types ("Repairs", "Loads").
 
-## What is built
-**A. Room.** One table `platform.file_room`: for each tenant and environment the bytes it may keep and the bytes it keeps. No login reads or writes it.
-1. `file_room_left` replaces the number 104857600 in all four functions that hold it now (0370 twice, 0398, and what the join brings). A trigger on `document_versions` counts, so every way in is counted, also papers and what customers send. The count is made from the stored files when the migration runs.
-2. Without a row a company has 100 GiB. `staff file-room` shows it and changes it for one company: no migration, no restart. Less than it keeps is allowed; then nothing new goes in and nothing is lost.
-3. Warned from 80 %: whoever may add files reads beside the field how full it is and what to do. At 100 % the refusal says the same.
-4. One file: 100 MiB instead of 20. Waiting files: 400 MiB for a company instead of 40; of unsaved forms 120 MiB in all, 40 MiB a person, 20 MiB a file. A waiting manual no longer blocks forms. An upload gets time by its size.
-5. The column of the bytes is stored without a try to compress, so a piece can be read without the whole.
+## What a person can do now
+- Add 100 MB manuals, Word, Excel, text and CSV beside PDF and pictures; PDFs as makers send them, with links and scans.
+- Take photos with a phone and add them: they are made smaller before they are sent. A list shows small pictures at once.
+- Read beside the field, from 80 % on, that the room fills up.
+**Try it:** on any record with a files field, add a phone photo and a manual of 60 MB. Open the photo: it is 2000 points long. Then `staff file-room` shows what is kept.
 
-**B. Pictures.** A photo is made at most 2000 points long, upright, without place and device, before it is scanned and stored. The browser does it first when it can: less to send, and it reads what phones make (also HEIC on an iPhone). The server does it for all that still come large. What is small enough is kept byte for byte. A small picture is made in the same go and kept in `platform.file_small_pictures`; lists show it to who may open the file, and nobody else.
-The maker is the one of OUTSIDE-1-PICTURES, widened, not a second one. Public pictures are already made from the same stored file; their table holds only copies and stays.
+## FOR THE OWNER, one list, checked against migration `0447`
+- Tables `file_room` (what a company may keep and keeps), `file_room_server` (the same for the whole server, one line), `file_small_pictures`. No login may read or write them.
+- The application's login may run three functions more: `file_room_told` (how full, in percent, from 80 on, to who may add files there), `file_small_picture` and `file_small_picture_keep` (the small copy, to who may open the file itself).
+- Nobody may run: `file_room_usual`, `file_rooms`, `file_room_left`, `file_room_count`, `file_bytes_gone`, `file_open`, `file_piece`.
+- No role, no right of a person, no login more. Nothing reaches outside. Nothing is erased.
+- Changed in place, one passage each: `document_publish_stage`, `contact_upload_publish`, `time_picture_possible` (ask the room), `stage_document_upload`, `contact_upload_stage` (what may wait), `record_document_scan` (a refused file gives its bytes back at once).
+- Command of the installer: `staff file-room [--gib N] [--server-gib N] --ruling "..."`.
+**Small choices, to change if you like:**
+1. A company has 100 GiB once the installer has said what the whole server may keep, and 2 GiB until then.
+2. Photos are kept 2000 points long, quality 70; the original is not kept. A page of paper stays readable (about 170 points an inch). PNG stays as large as it comes, for drawings.
+3. Place, device and time that a camera writes into a photo are taken out. The day a file was added is kept, as before.
+4. Only the installer raises the room, for it costs disk.
+5. A photo that no browser and no server here can read (HEIC outside Safari) is refused with the kinds that are taken.
 
-**C. Kinds.** Word (.docx), Excel (.xlsx), text and CSV beside PDF, JPEG and PNG; without programs inside (macros), and Word and Excel of before 2007 are refused with the cure "save it as .docx". Checked in a process of its own with limits. The check of PDFs looks at the parsed objects, also in packed ones, and no longer at the bytes of pictures. Still refused: scripts, start actions, files inside, forms with programs, encryption. A design that names a new kind or more than 20 MiB needs a new reader rung.
+## Measured, 31 December, in the sandbox (4 cores, PostgreSQL 16)
+| What | Result |
+|---|---|
+| A photo of 12 million points, 5.0 MB | 675 KB stored, small copy 12 KB; 1.5 s |
+| 24 million points | 3.6 s and 1.0 GB in a process of its own; one at a time |
+| 75,000 files of 200 KB put in beside a real one | 69 s |
+| One photo more, first and beside 75,000 | 0.51 and 0.64 s |
+| Its small copy, made and there; the list; the photo opened | 0.45 and 0.06 s; 0.06 s; 0.10 s |
+| `pg_dump` of 15.4 GB, three at a time | 98 s |
+| `pg_restore` into a cluster that makes its writes safe | 160 s |
+| Every digest, length and the count compared before and after | the same, 75,002 files |
+| A check of a PDF of 98 MB | 0.4 s |
 
-**D. Proof at size.** 75,000 files on a made-up type: add one more, list, open, dump, put back, compare every digest and the count.
+**Said plainly:** the number of files is that of a year; their bytes are 15.4 GB, a third of the 50 GB reckoned, for this machine has no room for three times that. By the same speed 50 GB take about 5 minutes to copy and 9 to put back; that is reckoned, not run. The photos were made by a program with the spread of detail of real ones. Again: `scripts/dev/measure-file-room.ts [files] [kilobytes]`.
 
-## For FILE-SEARCH-1 and E1, also on the board
-- A file on a record is a row of `platform.document_versions`; its bytes are one row of `platform.document_blobs`, key (tenant_id, environment_id, owner_scope, digest). That does not change.
-- What is made of a file (small picture, text) hangs on that key with `ON DELETE CASCADE`: when a file goes, it goes. No bytes are taken away today by anything; that is E2 and E3.
-- `north_star_internal.file_piece(t, e, scope, digest, at, size)` is the one way for work in the background to read bytes. If files ever move, only this and the two readers for people change.
+## What was built
+1. **Room.** Every file is counted as it comes in, by triggers, whichever way: uploads, papers, customers, whatever comes later. The sum over all files that each upload made is gone. The migration stops if a function still holds the old number.
+2. **What may wait for its check:** 400 MiB a company, of it 120 for unsaved forms, 40 a person, 20 a file there; customers have 120 of their own.
+3. **Pictures.** The maker of OUTSIDE-1-PICTURES, widened, not a second one; so is the maker in the browser that FILL-FROM-FILE had. Small copies are made at the first look, so every file has one, also what customers send. Public pictures are made from the same stored file, and their table stays as it was.
+4. **Kinds:** `docs/execution/packets/FILE-TYPES-1.md`. A category that names a new kind or more than 20 MiB needs reader 324 (provisional). New kinds are only downloaded, never shown in the page.
+5. **Clocks.** Each adds a second for each MiB: the request, the check, the way out. The staff server gives only the two ways a file comes in more than its 15 seconds. A file over 20 MiB has one place of its own in each process, so slow lines never stop photos.
 
-## The virus check
-It stays and sees exactly what is stored. ClamAV takes 25 MB by default: the installer must set `StreamMaxLength`, `MaxFileSize` and `MaxScanSize` to 100M, or large files are refused, never let through unseen.
+## The five musts of the design's read
+1. Customers have their own room for what waits; a refused file gives its bytes back at once. Tested with 130 MiB of staff files waiting.
+2. All clocks named above; tested that a file may be slow and nothing else may. A real 100 MiB file over a slow line was not run.
+3. Small photos and PNG lose their notes too; tested large, small, turned and with something behind the end.
+4. When the bytes of a row go, by emptying or deleting, its small copy goes and the count falls; tested by emptying, which nothing does today. FILE-SEARCH-1 has its own trigger for the text.
+5. A number for the whole server ends every room; without it a company has 2 GiB.
+**Its shoulds:** done are 1 (said above), 2, 3, 4, 5 (PNG stays), 6, 7, 8, 9, 10. Of 3: one large place for each process, not for each company.
 
-## Small choices, for the owner to change
-1. 100 GiB for each company from the start. It is a limit, not disk that is paid at once.
-2. 2000 points and quality 70. A page of paper stays readable (about 170 points an inch). The original photo is not kept.
-3. The place where a photo was taken is taken off with the rest a camera writes.
-4. Only the installer raises the limit, for it costs disk.
+## For the join
+- `0447` and reader 324 are provisional. `carry_record_files` (0448 of BATCH-302) holds the old number: `taken > north_star_internal.file_room_left(...)` instead of its sums. The migration refuses until then.
+- Once `program_guard_tables` stands before it, the last lines of `0447` become a plain call. OUTSIDE-1-E1 needs answers for `file_room`, `file_room_server`, `file_small_pictures`.
+- `file_room_server` joins the governed list of tables without a tenant, as `workflow_start_limits` did: one line, one number.
+
+## Not checked
+- ClamAV itself with 100 MB: the installer must set three numbers (`docs/operations/staff-signin.md`); without them large files are refused, never let through.
+- HEIC on a real iPhone. The full run on GitHub.
 
 ## When to move the files out of PostgreSQL
-When the copies of one server no longer fit the night: about 1 TB, or some twenty shops of this size on one server. Then it is a question for the owner, for it costs money each month.
-
-## Not decided here
-Every night a whole dump of 50 GB is wasteful, for files never change. A copy that only takes what is new is the installer's to set up.
+When the copies of one server no longer fit the night: about 1 TB, some twenty shops of this size. That costs money each month and is the owner's question then. A copy each night that takes only what is new is the installer's to set up: files never change.
