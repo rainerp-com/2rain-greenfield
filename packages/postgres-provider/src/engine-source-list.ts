@@ -38,6 +38,10 @@ import {
   type SharedListTotal,
 } from '../../runtime/src/list-behavior/index.js';
 import {
+  agentDelegationOf,
+  standingAuthorityOf,
+} from '../../runtime/src/request-context.js';
+import {
   trustedContextForRequestRuntimeView,
   type CurrentPolicyGateway,
   type RequestRuntimeView,
@@ -79,6 +83,7 @@ import {
   readsAreLent,
   withTrustedRequestCheck,
   withTrustedRequestTransaction,
+  withManyReads,
   withoutReadSnapshot,
 } from './request-context.js';
 
@@ -254,14 +259,14 @@ export function createSourceListReader(options: {
       view,
       company,
     );
-  const askRights = async (
+  /** What each part and column rests on, asked with a memory of its own, so that
+   * a second time every question is asked again. */
+  const rightsOf = async (
     view: RequestRuntimeView,
-    source: ProvidedSource | undefined,
+    source: ProvidedSource,
     company: string,
     remaining: () => number,
-  ): Promise<AllowedSource | null> => {
-    if (!source) return null;
-    const { sourceId } = source;
+  ) => {
     const ask = await asker(view, company);
     const own = new Map<string, readonly OwnRecordsPlan[]>();
     const hidden = new Set<string>();
@@ -274,6 +279,33 @@ export function createSourceListReader(options: {
       may.own.forEach((plans, queryId) => own.set(queryId, plans));
       may.hidden.forEach((fieldId) => hidden.add(fieldId));
     }
+    const asked = new Set<string>();
+    for (const { columnId, rests } of source.columns)
+      if (rests && !(await ask(rests))) asked.add(columnId);
+    return { own, hidden, partIds, asked };
+  };
+  const askRights = async (
+    view: RequestRuntimeView,
+    source: ProvidedSource | undefined,
+    company: string,
+    remaining: () => number,
+  ): Promise<AllowedSource | null> => {
+    if (!source) return null;
+    const { sourceId } = source;
+    const rights = () => rightsOf(view, source, company, remaining);
+    // A source may have a part for every type there is: its questions are asked
+    // together, on one connection, and once more if a right changed meanwhile.
+    // Whether somebody may do an act is asked live, each time by itself, and so
+    // is everything an AI employee or work with nobody present asks.
+    const context = trustedContextForRequestRuntimeView(view);
+    const alone =
+      Boolean(agentDelegationOf(context) ?? standingAuthorityOf(context)) ||
+      [...source.parts, ...source.columns].some(
+        ({ rests }) => rests?.operationIds?.length,
+      );
+    const { own, hidden, partIds, asked } = await (alone
+      ? rights()
+      : withManyReads(pool, rights));
     const beside = () =>
       options.beside?.[sourceId]?.(view, company, partIds) ??
       Promise.resolve({ untold: 0, elsewhere: 0 });
@@ -281,9 +313,6 @@ export function createSourceListReader(options: {
     // waits here that the person may answer and not see.
     if (partIds.length === 0 && !(source.untold && (await beside()).untold > 0))
       return null;
-    const asked = new Set<string>();
-    for (const { columnId, rests } of source.columns)
-      if (rests && !(await ask(rests))) asked.add(columnId);
     const withheld = keptWithTheirUnits(source.columns, asked);
     return {
       source,

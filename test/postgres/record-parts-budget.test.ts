@@ -4,7 +4,10 @@
  * company makes no more work in the database than the page did before anybody
  * arranged it. What only the page itself offers (its own facts, its lines) is
  * read already and costs nothing; rows of another type are one list more, in
- * the page's own snapshot. Nothing of the design is walked for a part.
+ * the page's own snapshot. Nothing of the design is walked for a part. A list
+ * the platform keeps of everything (what the assistant did, on whatever types
+ * there are) reads by itself: a few questions for each such list, however many
+ * types the company has.
  */
 // First: the designs below read the application as soon as they are loaded.
 import '../helpers/use-books-design.js';
@@ -12,6 +15,7 @@ import '../helpers/use-books-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { enginesInUse } from '../../packages/canonical-model/src/engines-in-use.js';
 import {
   customizationTargets,
   layoutCommand,
@@ -106,40 +110,68 @@ test(
             ),
           };
           assert.ok(engines.sources.length >= 5, 'too few to be a proof');
-          // One part shows twenty-four things at most: the rest is a second one.
-          const everything = placed(engines);
+          const kept = new Set(
+            enginesInUse(design)!.sources.map(({ sourceId }) => sourceId),
+          );
+          const lists = engines.sources.filter(({ sourceId }) =>
+            kept.has(sourceId),
+          );
+          assert.ok(lists.length > 0 && lists.length < engines.sources.length);
+          const noMoreThan = (
+            after: Awaited<ReturnType<typeof loaded>>,
+            more: Partial<Record<keyof typeof after.counts, number>> = {},
+          ) => {
+            for (const count of [
+              'transactions',
+              'statements',
+              'authorization',
+              'repeats',
+            ] as const)
+              assert.ok(
+                after.counts[count] <=
+                  before.counts[count] + (more[count] ?? 0),
+                `${count}: ${String(after.counts[count])} with every part placed, ${String(before.counts[count])} before`,
+              );
+          };
+
           const first = layoutCommand(page, {
             action: 'addPart',
-            part: { label: 'Everything', entries: everything.slice(0, 24) },
+            part: {
+              label: 'Everything',
+              entries: placed({
+                ...engines,
+                sources: engines.sources.filter(
+                  ({ sourceId }) => !kept.has(sourceId),
+                ),
+              }),
+            },
           });
           await w.publish(first);
-          if (everything.length > 24)
-            await w.publish(
-              layoutCommand(pageOf(changed(design, first)), {
-                action: 'addPart',
-                part: { label: 'And the rest', entries: everything.slice(24) },
-              }),
-            );
           const after = await loaded();
           assert.match(after.html, /<h2>Everything<\/h2>/u);
-          assert.equal(
-            /<h2>And the rest<\/h2>/u.test(after.html),
-            everything.length > 24,
-          );
           assert.ok(
             sourcesOn(after.html).includes('page:facts') &&
               sourcesOn(after.html).some((id) => id.startsWith('page:lines/')),
           );
-          for (const count of [
-            'transactions',
-            'statements',
-            'authorization',
-            'repeats',
-          ] as const)
-            assert.ok(
-              after.counts[count] <= before.counts[count],
-              `${count}: ${String(after.counts[count])} with every part placed, ${String(before.counts[count])} before`,
-            );
+          noMoreThan(after);
+
+          await w.publish(
+            layoutCommand(pageOf(changed(design, first)), {
+              action: 'addPart',
+              part: {
+                label: 'Kept of everything',
+                entries: placed({ ...engines, sources: lists }),
+              },
+            }),
+          );
+          const withLists = await loaded();
+          assert.match(withLists.html, /<h2>Kept of everything<\/h2>/u);
+          noMoreThan(withLists, {
+            transactions: 8 * lists.length,
+            statements: 120 * lists.length,
+            authorization: 8 * lists.length,
+            repeats: 20 * lists.length,
+          });
         } finally {
           await w.close();
         }
