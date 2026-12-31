@@ -22,6 +22,7 @@ import {
   J,
   LATE_FEES,
   program,
+  REFUSE,
   standingYesWorld,
 } from '../helpers/standing-yes-world.js';
 import { signedIn } from '../helpers/standing-authority.js';
@@ -192,7 +193,8 @@ test(
           await t.test(
             'what is taken and not counted does not commit, and after the count nothing is written',
             async () => {
-              const at = await agreed('6');
+              const zarf = await w.zarf('6');
+              const at = await w.nudge('agree', zarf);
               const lease = (await w.lease())!;
 
               await assert.rejects(
@@ -202,27 +204,80 @@ test(
                     [at, digest, await w.line(AGREE)],
                   );
                   assert.equal(rows[0]?.answer, 'taken', J(rows));
-                  // Another operation, another key and another record.
-                  for (const [action, key] of [
-                    [CHANGE, at],
-                    [AGREE, randomUUID()],
-                  ])
-                    await assert.rejects(
-                      (async () => {
-                        await client.query('SAVEPOINT s');
-                        try {
-                          await client.query(
-                            `INSERT INTO platform.semantic_operation_receipts (tenant_id,environment_id,principal_id,release_id,release_content_hash,action_id,idempotency_key,input_digest,mutation_result,invocation_id,correlation_id,change_document_id,domain_event_id,outbox_id)
-                             SELECT p.tenant_id,p.environment_id,p.answered_by,gen_random_uuid(),'x',$2,$3,'x','{}',gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid()
-                               FROM platform.workflow_proposals p WHERE p.proposal_id=$1`,
-                            [at, action, key],
-                          );
-                        } finally {
-                          await client.query('ROLLBACK TO SAVEPOINT s');
-                        }
-                      })(),
-                      /standing\.otherRequest|permission denied/u,
+                  // Fixed values, so that nothing but the guard itself can refuse them.
+                  const insert = (
+                    table: string,
+                    row: Readonly<Record<string, unknown>>,
+                  ) => {
+                    const all = {
+                      tenant_id: w.tenantId,
+                      environment_id: w.environmentId,
+                      ...row,
+                    };
+                    return client.query(
+                      `INSERT INTO platform.${table} (${Object.keys(all).join(',')}) VALUES (${Object.keys(
+                        all,
+                      )
+                        .map((_, k) => `$${String(k + 1)}`)
+                        .join(',')})`,
+                      Object.values(all),
                     );
+                  };
+                  const STAGE = field('zarf_name');
+                  const receipt = (action: string, key: string) => () =>
+                    insert('semantic_operation_receipts', {
+                      action_id: action,
+                      idempotency_key: key,
+                    });
+                  const audit = (action: string) => () =>
+                    insert('trust_action_invocations', {
+                      action_id: action,
+                      outcome: 'SUCCEEDED',
+                    });
+                  const change =
+                    (type: string, record: string, changed: string) => () =>
+                      insert('trust_business_change_documents', {
+                        action_id: AGREE,
+                        record_type: type,
+                        record_id: record,
+                        changes: J([{ fieldId: changed.replace(':', '.') }]),
+                      });
+                  for (const [why, write, words] of [
+                    [
+                      'another operation is kept',
+                      receipt(CHANGE, at),
+                      /standing\.otherRequest/u,
+                    ],
+                    [
+                      'under another key',
+                      receipt(AGREE, randomUUID()),
+                      /standing\.otherRequest/u,
+                    ],
+                    [
+                      'another operation is done',
+                      audit(CHANGE),
+                      /standing\.otherStep/u,
+                    ],
+                    [
+                      'on another record',
+                      change(entity('zarf'), randomUUID(), STAGE),
+                      /standing\.otherRecord/u,
+                    ],
+                    [
+                      'on another type',
+                      change(entity('outing'), zarf, STAGE),
+                      /standing\.otherRecord/u,
+                    ],
+                    [
+                      'in another field than a move writes',
+                      change(entity('zarf'), zarf, FEE),
+                      /standing\.otherField/u,
+                    ],
+                  ] as const) {
+                    await client.query('SAVEPOINT s');
+                    await assert.rejects(write(), words, why);
+                    await client.query('ROLLBACK TO SAVEPOINT s');
+                  }
                   await client.query('SELECT platform.standing_yes_count($1)', [
                     at,
                   ]);
@@ -231,6 +286,202 @@ test(
               );
               assert.equal(await w.status(at), 'open');
               assert.equal((await w.answer(lease)).kind, 'done');
+            },
+          );
+
+          await t.test(
+            'an act that nobody counted, another figure and other words undo the act',
+            async () => {
+              const [table] = (
+                await pool.query<{
+                  name: string;
+                  id: string;
+                  fee: string;
+                  reason: string;
+                }>(
+                  `SELECT x->>'physicalTableName' AS name, x#>>'{recordIdentity,column}' AS id,
+                          (SELECT k->>'physicalName' FROM jsonb_array_elements(x->'columns') k WHERE k->>'canonicalFieldId'=$4) AS fee,
+                          (SELECT k->>'physicalName' FROM jsonb_array_elements(x->'columns') k WHERE k->>'canonicalFieldId'=$5) AS reason
+                     FROM platform.active_release_pointers p, LATERAL jsonb_array_elements(north_star_internal.workflow_release_projection($1,$2,p.release_id,'storage-target')->'entities') x
+                    WHERE (p.tenant_id,p.environment_id)=($1,$2) AND x->>'entityId'=$3`,
+                  [
+                    w.tenantId,
+                    w.environmentId,
+                    entity('zarf'),
+                    FEE,
+                    field('zarf_reason'),
+                  ],
+                )
+              ).rows;
+              /** With the database changed as a page server could never change it, which is
+               * what each of these stands for: what it does behind the count is seen. */
+              const spoiled = async (
+                at: string,
+                spoil: string,
+                mend: string,
+                words: RegExp,
+              ) => {
+                const lease = (await w.lease())!;
+                assert.equal(lease.proposalId, at);
+                await pool.query(spoil);
+                const end = await w.answer(lease);
+                await pool.query(mend);
+                const said = w.faults.splice(0).map(String).join(' ');
+                assert.ok(end.kind === 'waits', J(end));
+                assert.match(`${end.why} ${said}`, words);
+                assert.equal(await w.done(at), 0);
+                assert.equal(await w.status(at), 'open');
+                assert.equal((await w.answer(lease)).kind, 'done');
+              };
+              const [count] = (
+                await pool.query<{ said: string }>(
+                  "SELECT pg_get_functiondef('platform.standing_yes_count(uuid)'::regprocedure) AS said",
+                )
+              ).rows;
+              await spoiled(
+                await agreed('6'),
+                `CREATE OR REPLACE FUNCTION platform.standing_yes_count(proposal uuid) RETURNS TABLE (counted boolean, why text, plainly text, day_full boolean)
+                   LANGUAGE sql AS $$ SELECT true,NULL::text,NULL::text,false $$`,
+                count!.said,
+                /was not counted/u,
+              );
+              const later = (when: string, set: string) =>
+                [
+                  `CREATE FUNCTION public.spoil() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN
+                     SET LOCAL session_replication_role='replica';
+                     UPDATE north_star_module.${table!.name} SET ${set} WHERE ${table!.id}::text IN (SELECT p.record_id::text FROM platform.workflow_proposals p JOIN platform.standing_yes_asks q USING (proposal_id) WHERE q.state IN ('leased','done') AND p.taken_xid=pg_current_xact_id());
+                     SET LOCAL session_replication_role='origin';
+                     RETURN NULL; END $$;
+                   CREATE TRIGGER zz_spoil AFTER ${when} EXECUTE FUNCTION public.spoil();`,
+                  `DROP TRIGGER zz_spoil ON ${when.split(' ON ')[1]!.split(' ')[0]!}; DROP FUNCTION public.spoil();`,
+                ] as const;
+              await spoiled(
+                await agreed('6'),
+                ...later(
+                  "UPDATE ON platform.standing_yes_asks FOR EACH ROW WHEN (NEW.state='done')",
+                  `${table!.fee}='5000'`,
+                ),
+                /amount changed while it was done/u,
+              );
+              await w.signed(REFUSE, {
+                most_count: 5,
+                measure: 'none',
+                fixed: { [field('zarf_reason')]: 'It came too late.' },
+              });
+              await spoiled(
+                await w.nudge('refuse', await w.zarf('6')),
+                ...later(
+                  'INSERT ON platform.trust_business_change_documents FOR EACH ROW',
+                  `${table!.reason}='We just like to.'`,
+                ),
+                /Other words than the signed ones/u,
+              );
+            },
+          );
+
+          await t.test(
+            'what an owner signs is called as the design calls it, whatever the pages send',
+            async () => {
+              const id = await w.prepare(AGREE, LATE_FEES);
+              const { terms } = await w.signing.review(w.owner, COMPANY, id);
+              const said = J(terms);
+              assert.match(said, /Let “nudges” do this by itself: Agree/u);
+              assert.match(said, /Agree, on Zarf/u);
+              assert.match(said, /By the amount “Fee”/u);
+              assert.doesNotMatch(said, /Reminders|Add a note|Memo/u);
+              await w.asOwner('SELECT platform.standing_authority_end($1)', [
+                id,
+              ]);
+            },
+          );
+
+          await t.test('a robot never says no', async () => {
+            const at = await agreed('6');
+            const lease = (await w.lease())!;
+            const [answer] = (
+              (await asRobot(lease, (client, digest) =>
+                client.query<{ said: string }>(
+                  "SELECT platform.workflow_decline_proposal($1,$2,'No.') AS said",
+                  [at, digest],
+                ),
+              )) as { rows: { said: string }[] }
+            ).rows;
+            assert.equal(answer?.said, 'refused');
+            assert.equal(await w.status(at), 'open');
+            assert.equal((await w.answer(lease)).kind, 'done');
+          });
+
+          await t.test(
+            'two owners who signed at once cannot let one program fill in what the other yes counts by',
+            async () => {
+              const [counts] = await w.asOwner<{ id: string }>(
+                "SELECT authority_id::text AS id FROM north_star_internal.standing_yes_list($1) WHERE act=$2 AND stands='on'",
+                [COMPANY, AGREE],
+              );
+              const put = (state: string) =>
+                pool.query(
+                  `BEGIN; SET LOCAL session_replication_role=replica; UPDATE platform.standing_authorities SET state='${state}', stopped_at=${state === 'live' ? 'NULL' : 'now()'}, stop_reason=${state === 'live' ? 'NULL' : "'seat'"} WHERE authority_id='${counts!.id}'; COMMIT;`,
+                );
+              await put('suspended');
+              await w.signed(CHANGE, { ...LATE_FEES, fields: [FEE] });
+              await put('live');
+              const zarf = await w.zarf('6');
+              for (const at of [
+                await w.nudge('fee', zarf, '7'),
+                await agreed('6'),
+              ])
+                assert.match(
+                  String((await done(at))?.why),
+                  /Another standing yes counts by what this one fills in/u,
+                );
+              await w.end(CHANGE);
+              assert.equal((await done(await agreed()))?.state, 'done');
+            },
+          );
+
+          await t.test(
+            'which emails start a program is part of what was signed, and so is whatever is new',
+            async () => {
+              const client = await pool.connect();
+              const now = async () =>
+                (
+                  await client.query<{ digest: string }>(
+                    "SELECT north_star_internal.standing_program_digest($1,$2,$3,'workflow:nudges') AS digest",
+                    [w.tenantId, w.environmentId, COMPANY],
+                  )
+                ).rows[0]!.digest;
+              try {
+                await client.query(
+                  'BEGIN; SET LOCAL session_replication_role=replica',
+                );
+                const mail = async (from: string) => {
+                  await client.query(
+                    `UPDATE platform.workflow_definitions SET event_type='northstar.runtime:event.mail-received', record_type=NULL, mail=jsonb_build_object('from',$1::text) WHERE workflow_id='nudges'`,
+                    [from],
+                  );
+                  return now();
+                };
+                const one = await mail('parts@supplier.test');
+                assert.notEqual(await mail('anybody'), one);
+                assert.equal(await mail('parts@supplier.test'), one);
+                // A column of tomorrow counts as soon as it says something; an engine that
+                // was built anew does not.
+                await client.query(
+                  'ALTER TABLE platform.workflow_definitions ADD COLUMN tomorrow text',
+                );
+                assert.equal(await now(), one);
+                await client.query(
+                  "UPDATE platform.workflow_definitions SET engine_build='another'",
+                );
+                assert.equal(await now(), one);
+                await client.query(
+                  "UPDATE platform.workflow_definitions SET tomorrow='more'",
+                );
+                assert.notEqual(await now(), one);
+              } finally {
+                await client.query('ROLLBACK');
+                client.release();
+              }
             },
           );
 
@@ -312,11 +563,18 @@ test(
                 String((await done(at))?.why),
                 /The act changed since the standing yes was signed/u,
               );
-              const [told] = await w.asOwner<{ stands: string }>(
-                "SELECT stands FROM north_star_internal.standing_yes_list($1) WHERE act=$2 AND stands<>'ended' AND stands<>'unsigned'",
+              const [told] = await w.asOwner<{
+                changed: string;
+                stands: string;
+              }>(
+                "SELECT stands, changed FROM north_star_internal.standing_yes_list($1) WHERE act=$2 AND stands<>'ended' AND stands<>'unsigned'",
                 [COMPANY, AGREE],
               );
-              assert.equal(told?.stands, 'act');
+              // And where it was, in words.
+              assert.deepEqual(told, {
+                stands: 'act',
+                changed: 'a button copies it into what it makes',
+              });
               await w.signed(AGREE, LATE_FEES);
               assert.equal((await done(await agreed()))?.state, 'done');
             },

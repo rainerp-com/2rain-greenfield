@@ -38,6 +38,7 @@ import {
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { dailyRefusalWords } from './daily-items.js';
 import {
+  askWholeAct,
   checkAllConstraintsBut,
   commitConfirmedSteps,
   withRecordWrite,
@@ -89,9 +90,13 @@ export type AloneEnd =
       /** The same without a figure of the record; null: `why` names none. */
       readonly plainly: string | null;
       readonly dayFull: boolean;
+      /** The yes did not stand at that moment (it was stopped, or ended), so nothing
+       * was found out about this one: it waits, and goes on when the yes does. */
+      readonly notNow?: true;
     }
   | { readonly kind: 'again' };
 
+const NOT_NOW = 'The standing yes does not stand any more.';
 class Waits extends Error {
   override readonly name = 'StandingYesWaits';
   constructor(
@@ -147,7 +152,7 @@ async function doneAlone(
       ).rows[0]!.row,
     'read committed',
   );
-  if (!row) throw new Waits('The standing yes does not stand any more.');
+  if (!row) throw new Waits(NOT_NOW);
   const catalog = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   );
@@ -213,8 +218,10 @@ async function doneAlone(
     );
     if (result.outcome !== 'succeeded')
       throw new Waits('The act was refused. Nothing was done.');
-    // Last, after every other check of the commit: what it came to is read there, and
-    // the day takes it or all goes back.
+    // Last, after the rules over all of the act and every other check of the commit,
+    // which lock records of their own: what it came to is read there, and the day
+    // takes it or all goes back.
+    await askWholeAct();
     const counted = await withRecordWrite(
       host.pool,
       context,
@@ -241,6 +248,7 @@ const SAID: Readonly<Record<string, string>> = {
   'standingYes.belowZero': 'Its amount is below nothing.',
   'standingYes.otherCurrency': 'Its amount is in another currency.',
   'standingYes.otherFigure': 'Its amount changed while it was done.',
+  'standingYes.notCounted': 'It was not counted, so nothing of it was kept.',
   'standing.otherStep': 'It would also do something that was not signed.',
   'standing.otherRequest': 'It would also do something that was not signed.',
   'standing.otherRecord': 'It would also change another record.',
@@ -272,7 +280,7 @@ export async function answerAlone(
         'SELECT * FROM platform.standing_yes_identity($1,$2)',
         [ask.proposalId, ask.leaseToken],
       );
-      if (!row) throw new Waits('The standing yes does not stand any more.');
+      if (!row) throw new Waits(NOT_NOW);
       return {
         ...ask.scope,
         principalId: row.executor_principal_id,
@@ -310,6 +318,7 @@ export async function answerAlone(
         why: error.why,
         plainly: error.plainly,
         dayFull: error.dayFull,
+        ...(error.why === NOT_NOW && { notNow: true as const }),
       };
     // A fault says nothing of the act: the lease ends, and it is looked at again.
     // If it was done after all, the proposal is not open any more.
@@ -365,7 +374,13 @@ export async function answerWaiting(
           workerPool,
           scope,
           'SELECT platform.standing_yes_waits($1,$2,$3,$4,$5)',
-          [ask.proposalId, ask.leaseToken, end.why, end.plainly, end.dayFull],
+          [
+            ask.proposalId,
+            ask.leaseToken,
+            end.notNow ? null : end.why,
+            end.plainly,
+            end.dayFull,
+          ],
         );
     }
   }

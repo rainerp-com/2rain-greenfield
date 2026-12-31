@@ -2,7 +2,9 @@
 /**
  * STANDING-YES-1, slice 2, clicked in a real browser: an owner lets an app of
  * theirs settle a late fee by itself, up to 200.00 each. 85.00 is done and history
- * says how; 340.00 waits for a person and says why; one press stops everything.
+ * says how; 340.00 waits for a person and says why. Then a change of one field and
+ * a button that makes a record are signed as well; one press stops everything, and
+ * a passkey lets it go on.
  * Only the passkey itself is a fixture: Decisions belongs to the sign-in service.
  */
 import assert from 'node:assert/strict';
@@ -14,21 +16,28 @@ import pg from 'pg';
 import { PROGRAM_SOURCES } from '../../packages/canonical-model/src/program-source.js';
 import { WORKFLOW_OPEN_SOURCE } from '../../packages/canonical-model/src/workflow-sources.js';
 import { answerWaiting } from '../../packages/postgres-provider/src/standing-yes.js';
-import { STANDING_YES_DECISION } from '../../packages/postgres-provider/src/standing-yes-terms.js';
+import {
+  STANDING_YES_DECISION,
+  STANDING_YES_GO_ON_DECISION,
+} from '../../packages/postgres-provider/src/standing-yes-terms.js';
 import { OWNER, seatTheOwner, takeReadyList } from '../helpers/app-lists.js';
 import { lostBrowser } from '../helpers/lost-unit-clicks.js';
 import { NS } from '../helpers/program-door-world.js';
-import { withSignedApp, ZIBBET } from '../helpers/signed-app-world.js';
+import { field, withSignedApp, ZIBBET } from '../helpers/signed-app-world.js';
 import { decisionDesk, signedIn } from '../helpers/standing-authority.js';
 
 const act = (name: string) => `${NS}operation.custom_zibbet_${name}`;
 const right = (name: string) => `${NS}permission.custom_zibbet_${name}`;
+const LEVY = `${NS}entity.custom_levy`;
+const levyRight = (name: string) => `${NS}permission.custom_levy_${name}`;
 const role = (names: readonly string[]) => ({
   kind: 'saveStaffRole',
   role: {
     roleKey: 'yard-app',
     label: 'Yard app',
-    applicationPermissions: names.map(right).sort(),
+    applicationPermissions: names
+      .map((name) => (name.startsWith(NS) ? name : right(name)))
+      .sort(),
     choices: ['app', 'appShared'],
   },
 });
@@ -55,6 +64,26 @@ const DESIGN = [
     states: [{ label: 'Open' }, { label: 'Settled' }],
     transitions: [{ label: 'Settle', from: 'Open', to: 'Settled' }],
   },
+  {
+    kind: 'addRecordType',
+    label: 'Levy',
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text' }],
+  },
+  { kind: 'addLink', entity: LEVY, label: 'Zibbet', target: ZIBBET },
+  {
+    kind: 'declareDocumentGeneration',
+    schemaVersion: 'v6',
+    label: 'Raise levy',
+    source: ZIBBET,
+    target: {
+      kind: 'create',
+      entity: LEVY,
+      backLink: `${NS}relation.custom_levy_zibbet`,
+      header: [{ from: field('name'), to: `${NS}field.custom_levy_name` }],
+      repeat: 'once',
+    },
+  },
 ];
 const list = (name: string) => `${NS}surface.custom_${name}_list`;
 
@@ -63,7 +92,12 @@ test('the late fee of an app: signed for, done by itself, told in history, and s
     const { app, company, environment, pool, tenant } = signed;
     await signed.member(
       signed.owner,
-      await signed.role([[right('action_settle'), ZIBBET]]),
+      await signed.role([
+        [right('action_settle'), ZIBBET],
+        [right('levy_generate'), LEVY],
+        [levyRight('create'), LEVY],
+        [levyRight('read'), LEVY],
+      ]),
       null,
     );
     await signed.goLive(role(['action_settle', 'read']));
@@ -80,6 +114,10 @@ test('the late fee of an app: signed for, done by itself, told in history, and s
     const owner = await signedIn(pool, scope, false, seat);
     const desk = decisionDesk(pool.options as never, scope, {
       kind: STANDING_YES_DECISION,
+      outcome: 'grant',
+    });
+    const going = decisionDesk(pool.options as never, scope, {
+      kind: STANDING_YES_GO_ON_DECISION,
       outcome: 'grant',
     });
     const { host, port, database } = pool.options;
@@ -102,26 +140,27 @@ test('the late fee of an app: signed for, done by itself, told in history, and s
       assert.deepEqual(faults, []);
       return looked;
     };
-    const late = async (name: string, fee: string) => {
-      const { recordId } = await signed.create('custom_zibbet', {
-        name,
-        currency: 'CAD',
-        late_fee: fee,
-      });
+    const asks = async (more: object) => {
       await signed.forgetCalls();
       const asked = await signed.call(
         signed.connection,
         signed.key,
-        {
-          key: randomUUID(),
-          act: act('action_settle'),
-          record: recordId,
-          revision: 1,
-          says: 'It came back late.',
-        },
+        { key: randomUUID(), revision: 1, says: 'It came back late.', ...more },
         { path: 'ask' },
       );
       assert.equal(asked.status, 200, JSON.stringify(asked.body));
+    };
+    const zibbet = async (name: string, fee: string) =>
+      (
+        await signed.create('custom_zibbet', {
+          name,
+          currency: 'CAD',
+          late_fee: fee,
+        })
+      ).recordId;
+    const late = async (name: string, fee: string) => {
+      const recordId = await zibbet(name, fee);
+      await asks({ act: act('action_settle'), record: recordId });
       return recordId;
     };
     const b = await lostBrowser(app.baseUrl);
@@ -234,6 +273,95 @@ test('the late fee of an app: signed for, done by itself, told in history, and s
       );
       assert.match(await press(/Undo/u), /moved the record to another stage/u);
 
+      // A change of one field, and a button that makes a record.
+      await signed.goLive(
+        role(['action_settle', 'levy_generate', 'read', 'update']),
+      );
+      const signs = async (
+        what: RegExp,
+        fill: () => Promise<unknown>,
+        words: RegExp,
+      ) => {
+        await at(yeses);
+        await press('Let a program do something by itself');
+        const all = page.locator('form[data-step-ask]');
+        const choice = all.getByLabel(/Which program, and what it may do/u);
+        const label = (await choice.locator('option').allInnerTexts()).find(
+          (one) => what.test(one),
+        );
+        assert.ok(label, await said());
+        await choice.selectOption({ label });
+        await press('Show what goes with it');
+        await all.getByLabel('How many a day').fill('5');
+        await fill();
+        const read = await press('Review');
+        assert.match(read, words);
+        assert.match(
+          await press(/^\s*(?:Yes|Confirm|Let a)/u),
+          /written down/u,
+        );
+        const { rows } = await pool.query<{ id: string }>(
+          "SELECT authority_id::text AS id FROM platform.standing_authorities WHERE state='prepared' AND asker IS NOT NULL ORDER BY prepared_at DESC LIMIT 1",
+        );
+        const signing = JSON.stringify(
+          (await desk.review(owner, company, rows[0]!.id)).terms,
+        );
+        assert.match(signing, words);
+        await desk.sign(owner, company, rows[0]!.id);
+      };
+      await signs(
+        /Change a Zibbet, on Zibbet$/u,
+        () =>
+          page
+            .locator('form[data-step-ask]')
+            .getByRole('checkbox', { name: /^Weight/u })
+            .check(),
+        /Weight/u,
+      );
+      await signs(
+        /Raise levy, on Zibbet$/u,
+        () => Promise.resolve(),
+        /Raise levy, on Zibbet/u,
+      );
+      const elm = await zibbet('Elm', '5');
+      await asks({
+        act: act('update'),
+        record: elm,
+        values: { [field('weight')]: '12.5' },
+      });
+      assert.equal(await pass(), 1);
+      assert.match(
+        await record(elm),
+        /Weight.+12\.50?.+Done by the program “Yard Planner” by itself.+up to 5 a day\. This was number 1 of that day\./u,
+      );
+      const fir = await zibbet('Fir', '5');
+      await asks({ act: act('levy_generate'), record: fir });
+      assert.equal(await pass(), 1);
+      const { rows: made } = await pool.query<{ id: string }>(
+        "SELECT made_id::text AS id FROM platform.workflow_proposals WHERE record_id=$1 AND status='done' AND made_type=$2",
+        [fir, LEVY],
+      );
+      assert.equal(made.length, 1);
+
+      // A paused app is no changed one: nobody is called, and it goes on when it is on.
+      const app_is = (status: string) =>
+        pool.query(
+          'UPDATE platform.connections SET status=$1 WHERE connection_id=$2',
+          [status, signed.connection],
+        );
+      await late('Gum late', '5');
+      await app_is('paused');
+      assert.equal(await pass(), 0);
+      const paused = await at(yeses);
+      assert.match(paused, /The app is paused/u);
+      assert.doesNotMatch(paused, /Sign it again/u);
+      const { rows: calls } = await pool.query<{ n: number }>(
+        "SELECT count(*)::int AS n FROM platform.standing_yes_asks WHERE state='waits'",
+      );
+      assert.equal(calls[0]!.n, 1, 'only the one above the limit waits');
+      await app_is('active');
+      assert.equal(await pass(), 1);
+
       const now = await at(yeses);
       assert.match(now, /CAD 85\.00/u);
       await press('Stop all of them');
@@ -244,9 +372,19 @@ test('the late fee of an app: signed for, done by itself, told in history, and s
       await late('Dogwood late', '5');
       assert.equal(await pass(), 0);
       assert.match(await at(yeses), /Stopped with all programs/u);
+      await press('Stop all of them');
+      assert.match(await said(), /To let them go on, open Decisions/u);
+      const { terms: onward } = await going.review(owner, company, company);
+      assert.match(
+        JSON.stringify(onward),
+        /Yard Planner: Settle, on Zibbet, CAD 200\.00 each/u,
+      );
+      await going.sign(owner, company, company);
+      assert.equal(await pass(), 1);
+      assert.doesNotMatch(await at(yeses), /Stopped with all programs/u);
     } finally {
       await b.browser.close();
-      await Promise.all([desk.close(), worker.end()]);
+      await Promise.all([desk.close(), going.close(), worker.end()]);
     }
   });
 });

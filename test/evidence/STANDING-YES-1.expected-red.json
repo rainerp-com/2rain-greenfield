@@ -39,7 +39,7 @@
     },
     {
       "name": "sy1-nothing-without-a-signature",
-      "claim": "Ruling 1: what an owner only wrote down gives nothing. Without it a program acts by a yes that nobody signed.",
+      "claim": "Ruling 1: what an owner only wrote down is not looked at by the loop. Without it the loop leases a proposal for a yes that nobody signed; `standing_open` still refuses the act itself.",
       "file": "db/migrations/0490_standing_yes.sql",
       "original": "WHERE (x.tenant_id,x.environment_id,x.state)=(t,e,'live') AND x.asker IS NOT NULL AND s.stopped_at IS NULL ORDER BY",
       "replacement": "WHERE (x.tenant_id,x.environment_id)=(t,e) AND x.state IN ('live','prepared') AND x.asker IS NOT NULL AND s.stopped_at IS NULL ORDER BY",
@@ -124,6 +124,11 @@
           "file": "test/postgres/standing-yes.test.ts",
           "name": "a field by its name is filled in, and any other one waits",
           "expected": "standingYes\\.crosses|Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/standing-yes.test.ts",
+          "name": "the reason that a move asks for is the one that was signed",
+          "expected": "Missing expected rejection"
         }
       ]
     },
@@ -158,6 +163,57 @@
           "file": "test/postgres/standing-yes-walls.test.ts",
           "name": "whoever signed loses the right, the seat, the account: everything waits for people",
           "expected": "suspended"
+        }
+      ]
+    },
+    {
+      "name": "sy1-the-act-writes-only-what-was-signed",
+      "claim": "Ruling 7: under a lease only the signed fields and what the act itself writes are written. Without it an act that fills in Note may write a fee as well.",
+      "file": "db/migrations/0490_standing_yes.sql",
+      "original": "'field.'||encode(sha256(convert_to(f,'UTF8')),'hex')))) THEN RAISE",
+      "replacement": "'field.'||encode(sha256(convert_to(f,'UTF8')),'hex')))) AND false THEN RAISE",
+      "test": {
+        "files": ["test/postgres/standing-yes-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-walls.test.ts",
+          "name": "what is taken and not counted does not commit, and after the count nothing is written",
+          "expected": "otherField"
+        }
+      ]
+    },
+    {
+      "name": "sy1-what-was-done-was-counted",
+      "claim": "Ruling 4: an act of a robot that nobody counted does not commit. Without it a page server that skips the count passes every limit.",
+      "file": "db/migrations/0490_standing_yes.sql",
+      "original": "THEN RAISE EXCEPTION 'standingYes.notCounted'; END IF;",
+      "replacement": "THEN RETURN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/standing-yes-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-walls.test.ts",
+          "name": "an act that nobody counted, another figure and other words undo the act",
+          "expected": "\"kind\":\"done\""
+        }
+      ]
+    },
+    {
+      "name": "sy1-an-act-under-all-its-names",
+      "claim": "Ruling 6: a hold names a step by its operation, a rule that books by its move; both close it. Without it a program takes the free stock for its orders.",
+      "file": "db/migrations/0490_standing_yes.sql",
+      "original": "UNION SELECT act,'act' UNION SELECT move->>'transitionId','act' FROM it",
+      "replacement": "UNION SELECT move->>'transitionId','act' FROM it",
+      "test": {
+        "files": ["test/postgres/standing-yes-judge.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-judge.test.ts",
+          "name": "what goes by the act under any of its names closes it",
+          "expected": "a hold is placed at it"
         }
       ]
     }

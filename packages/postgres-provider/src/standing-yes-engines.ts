@@ -52,6 +52,24 @@ interface Yes {
   readonly used: number;
   readonly used_sum: string | null;
   readonly waiting: number;
+  readonly changed: string | null;
+}
+/** One act as the database judges it, in the words that would be signed. */
+interface Offer {
+  readonly act: string;
+  /** Why no program ever does it by itself; null: an owner can sign for it. */
+  readonly never: string | null;
+  readonly called: string;
+  readonly on_type: string;
+  readonly opens: string | null;
+  readonly fields:
+    | readonly {
+        readonly id: string;
+        readonly label: string;
+        readonly amount: boolean;
+        readonly worksWith: string | null;
+      }[]
+    | null;
 }
 interface Asker {
   readonly asker: string;
@@ -157,7 +175,7 @@ export function standingYesEngines({
   const yeses = (view: RequestRuntimeView, company: string) =>
     reading<Yes>(
       view,
-      'SELECT authority_id::text, program, may_do, counts, holder, stands, used, used_sum, waiting FROM north_star_internal.standing_yes_list($1)',
+      'SELECT authority_id::text, program, may_do, counts, holder, stands, used, used_sum, waiting, changed FROM north_star_internal.standing_yes_list($1)',
       [company],
     );
   const facts = (
@@ -189,7 +207,28 @@ export function standingYesEngines({
     ]),
   });
 
-  /** Everything that an owner could sign: which program, and what of it. */
+  const judge = (
+    view: RequestRuntimeView,
+    company: string,
+    acts: readonly StandingAct[],
+    fills: boolean,
+  ) =>
+    reading<Offer>(
+      view,
+      'SELECT * FROM platform.standing_yes_offer($1,$2::jsonb)',
+      [
+        company,
+        JSON.stringify(
+          acts.map(({ actId, typeId }) => ({
+            act: actId,
+            type: typeId,
+            fills,
+          })),
+        ),
+      ],
+    );
+  /** Everything that an owner could sign: which program, and what of it, as the
+   * database judges it; and what stays a person's, with why. */
   const offered = async (view: RequestRuntimeView, company: string) => {
     const [askers, design] = await Promise.all([
       reading<Asker>(view, 'SELECT * FROM platform.standing_yes_askers($1)', [
@@ -197,18 +236,39 @@ export function standingYesEngines({
       ]),
       signable(view.release.releaseId),
     ]);
-    const all = askers.flatMap(({ acts, asker, name }) =>
-      design.acts
-        .filter(({ actId }) => acts.includes(actId))
-        .map((act) => ({
-          id: `${asker} ${act.actId}`,
-          asker,
-          name,
-          act,
-          label: `${name}: ${act.label}, on ${act.typeLabel}`,
-        })),
+    const wanted = new Set(askers.flatMap(({ acts }) => acts));
+    const asked = design.acts.filter(({ actId }) => wanted.has(actId));
+    const judged = new Map(
+      asked.length
+        ? (await judge(view, company, asked, false)).map(
+            (one) => [one.act, one] as const,
+          )
+        : [],
     );
-    return { all, design };
+    const all = askers.flatMap(({ acts, asker, name }) =>
+      asked.flatMap((act) => {
+        const offer = judged.get(act.actId);
+        return offer && acts.includes(act.actId)
+          ? [
+              {
+                id: `${asker} ${act.actId}`,
+                asker,
+                name,
+                act,
+                offer,
+                label: `${name}: ${offer.never === null ? `${offer.called}, on ${offer.on_type}` : `${act.label}, on ${act.typeLabel}`}`,
+              },
+            ]
+          : [];
+      }),
+    );
+    return {
+      all: all.filter(({ offer }) => offer.never === null),
+      never: all.flatMap(({ label, offer }) =>
+        offer.never === null ? [] : [`${label}: ${offer.never}.`],
+      ),
+      design,
+    };
   };
   /** Whole hundredths of what somebody typed, or null: it is no such amount. */
   const cents = (typed: string | undefined): number | null => {
@@ -218,13 +278,21 @@ export function standingYesEngines({
       : null;
   };
 
+  const withUse = ({
+    label,
+    worksWith,
+  }: NonNullable<Offer['fields']>[number]) =>
+    worksWith ? `${label} (${worksWith})` : label;
   /** What was filled in, as terms; or what is wrong with it, and where. */
   const termsOf = (
-    name: string,
     act: StandingAct,
+    mayFill: NonNullable<Offer['fields']>,
     given: StepAnswers,
   ):
-    | { readonly terms: StandingYesTerms }
+    | {
+        readonly terms: StandingYesTerms;
+        readonly reads: Readonly<Record<string, string | undefined>>;
+      }
     | { readonly says: string; readonly at: string } => {
     const said = (id: string) => given[id]?.trim() ?? '';
     const wrong = (at: string, says: string) => ({ at, says });
@@ -252,7 +320,7 @@ export function standingYesEngines({
     if (amount?.currencyFieldId && !currency)
       return wrong('currency', 'Each record says its currency. Choose one.');
     const fields = said('fields').split(',').filter(Boolean);
-    const known = act.fields.filter(({ fieldId }) => fields.includes(fieldId));
+    const known = mayFill.filter(({ id }) => fields.includes(id));
     if (known.length !== fields.length)
       return wrong('fields', 'Choose from the list what it may fill in.');
     if (act.kind === 'set' && !known.length)
@@ -290,22 +358,11 @@ export function standingYesEngines({
         full_day: said('nextDay') === 'yes' ? 'nextDay' : 'person',
         waiting: said('waiting') === 'yes' ? 'too' : 'person',
         ...(asked && { fixed: { [asked.fieldId]: said('reason') } }),
-        words: {
-          program: name,
-          act: act.label,
-          type: act.typeLabel,
-          ...(amount && { amount: amount.label }),
-          ...(known.length && {
-            fields: known
-              .map(({ label, worksWith }) =>
-                worksWith.length ? `${label} (${worksWith.join('; ')})` : label,
-              )
-              .join(', '),
-          }),
-          ...(act.opens.length && { opens: act.opens.join('; ') }),
-          ...(leaves && { untouched: leaves.label }),
-          ...(asked && { reason: `${asked.label}: ${said('reason')}` }),
-        },
+      },
+      reads: {
+        fields: known.map(withUse).join(', '),
+        untouched: leaves?.label,
+        reason: asked && `${asked.label}: ${said('reason')}`,
       },
     };
   };
@@ -315,7 +372,23 @@ export function standingYesEngines({
       may: (view, { company }: StepThing) => owns(view, company),
       read: async (view, { company }, given, { filled }) => {
         if (!company) return { kind: 'refused', reason: 'unavailable' };
-        const { all, design } = await offered(view, company);
+        const { all, design, never } = await offered(view, company);
+        // What a person is asked for whatever is signed, each with why.
+        const stays: StepPart[] = never.length
+          ? [
+              {
+                kind: 'table',
+                title: 'These stay a person’s, every time',
+                columns: [{ label: 'What, and why' }],
+                rows: never.map((one) => [one]),
+              },
+            ]
+          : [];
+        if (!all.length && never.length)
+          return {
+            kind: 'nothing',
+            says: `Nothing that a program of your company prepares can be signed for. ${never.join(' ')}`,
+          };
         if (!all.length)
           return {
             kind: 'nothing',
@@ -324,8 +397,12 @@ export function standingYesEngines({
         // The only one stands there already, with what it offers below it.
         const what = given.what || (all.length === 1 ? all[0]!.id : '');
         const chosen = all.find(({ id }) => id === what);
+        const mayFill =
+          (chosen?.act.kind === 'set' &&
+            (await judge(view, company, [chosen.act], true))[0]?.fields) ||
+          [];
         const filledIn = chosen
-          ? termsOf(chosen.name, chosen.act, given)
+          ? termsOf(chosen.act, mayFill, given)
           : { at: 'what', says: 'Choose the program and what it may do.' };
         if (!filled || !chosen || 'says' in filledIn)
           return {
@@ -334,6 +411,7 @@ export function standingYesEngines({
               follows(
                 'What stands on no yes here is asked of a person, every time. So is what is above your numbers.',
               ),
+              ...stays,
             ],
             starts: { what },
             choices: {
@@ -343,16 +421,9 @@ export function standingYesEngines({
                 label,
               })),
               currency: CURRENCIES.map((id) => ({ id, label: id })),
-              fields: (chosen?.act.fields ?? [])
-                .filter(
-                  ({ amount, fieldId }) => !amount || fieldId === given.amount,
-                )
-                .map(({ fieldId, label, worksWith }) => ({
-                  id: fieldId,
-                  label: worksWith.length
-                    ? `${label} (${worksWith.join('; ')})`
-                    : label,
-                })),
+              fields: mayFill
+                .filter(({ amount, id }) => !amount || id === given.amount)
+                .map((one) => ({ id: one.id, label: withUse(one) })),
               leaves: (chosen?.act.keepsAway ?? []).map(
                 ({ fieldId, label }) => ({ id: fieldId, label }),
               ),
@@ -361,26 +432,26 @@ export function standingYesEngines({
             problem: filled && 'says' in filledIn ? filledIn.says : null,
             ...(filled && 'says' in filledIn && { problemAt: filledIn.at }),
           };
-        const { terms } = filledIn;
-        const { act, asker } = chosen;
+        const { reads, terms } = filledIn;
+        const { act, asker, offer } = chosen;
         const upTo =
           terms.most_one === undefined
             ? `${String(terms.most_count)} a day`
             : `${terms.currency ?? ''} ${hundredths(terms.most_one)} each, ${terms.currency ?? ''} ${hundredths(terms.most_day!)} and ${String(terms.most_count)} a day`;
-        const { fields, opens, reason, untouched } = terms.words as Readonly<
-          Record<string, string | undefined>
-        >;
         return {
           kind: 'review',
           parts: [
             facts([
               ['Program', chosen.name],
-              ['What it does by itself', `${act.label}, on ${act.typeLabel}`],
+              [
+                'What it does by itself',
+                `${offer.called}, on ${offer.on_type}`,
+              ],
               ['Up to', upTo.trim()],
-              ['It fills in only', fields],
-              ['What that opens', opens],
-              ['It gives as a reason', reason],
-              ['It leaves alone where this says yes', untouched],
+              ['It fills in only', reads.fields],
+              ['What that sets off', offer.opens],
+              ['It gives as a reason', reads.reason],
+              ['It leaves alone where this says yes', reads.untouched],
               ['Last day', terms.last_day],
               [
                 'What does not fit in a day',
@@ -398,6 +469,11 @@ export function standingYesEngines({
                 ? ['No amount is counted here.']
                 : []),
               'A limit for one does not stop many small ones; only the sum of the day does.',
+              ...(terms.measure === 'field' && act.kind !== 'make'
+                ? [
+                    'Where the amount itself is changed, the greater of before and after counts.',
+                  ]
+                : []),
               'Nobody reads one before it is done. You answer for it, with the rights you have at that moment.',
               SIGN,
             ),
@@ -480,6 +556,7 @@ export function standingYesEngines({
               ['What it does by itself', one.may_do],
               ['Up to', one.counts],
               ['How it stands', YES_STANDS[one.stands]],
+              ['What changed', one.changed],
               ['Done today', String(one.used)],
               ['What that came to', one.used_sum],
               ['Who answers for it', one.holder],

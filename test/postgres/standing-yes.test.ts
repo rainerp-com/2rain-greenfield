@@ -18,6 +18,7 @@ import {
   J,
   LATE_FEES,
   RAISE,
+  REFUSE,
   standingYesWorld,
 } from '../helpers/standing-yes-world.js';
 import { field } from '../helpers/workflow-flow-world.js';
@@ -258,6 +259,52 @@ test(
           );
 
           await t.test(
+            'an amount that is lowered counts by what it was',
+            async () => {
+              await w.end(AGREE);
+              await w.signed(CHANGE, { ...LATE_FEES, fields: [FEE] });
+              const less = await done(
+                await w.nudge('fee', await w.zarf('150'), '1'),
+              );
+              assert.deepEqual(
+                [less?.state, less?.figure],
+                ['done', '15000'],
+                J(less),
+              );
+              await waits(
+                await w.nudge('fee', await w.zarf('5000'), '1'),
+                /^CAD 5000\.00 is above 200\.00, the most for one\.$/u,
+              );
+              const more = await done(
+                await w.nudge('fee', await w.zarf(null), '7'),
+              );
+              assert.deepEqual([more?.state, more?.figure], ['done', '700']);
+              await w.end(CHANGE);
+              await w.signed(AGREE, LATE_FEES);
+            },
+          );
+
+          await t.test(
+            'the reason that a move asks for is the one that was signed',
+            async () => {
+              const REASON = field('zarf_reason');
+              await assert.rejects(
+                w.prepare(REFUSE, { most_count: 5, measure: 'none' }),
+                /standingYes\.never/u,
+              );
+              await w.signed(REFUSE, {
+                most_count: 5,
+                measure: 'none',
+                fixed: { [REASON]: 'It came too late.' },
+              });
+              const zarf = await w.zarf('5');
+              const at = await done(await w.nudge('refuse', zarf));
+              assert.equal(at?.state, 'done', J(at));
+              assert.equal((await w.read(zarf))[REASON], 'It came too late.');
+            },
+          );
+
+          await t.test(
             'what a button makes, once, from its record',
             async () => {
               await w.signed(RAISE, { most_count: 5, measure: 'none' });
@@ -325,6 +372,22 @@ test(
               await w.runOut(at);
               await w.going.sign(w.owner, COMPANY, COMPANY);
               assert.equal((await done(at))?.state, 'done');
+              // The same through the loop itself: stopped in the moment after it was leased.
+              const next = await agreed('1');
+              await pool.query(`
+                CREATE FUNCTION public.stop_now() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+                  UPDATE platform.standing_stops SET stopped_at=clock_timestamp(),stopped_by='${w.owner.principalId}' WHERE stopped_at IS NULL; RETURN NULL; END $$;
+                CREATE TRIGGER stop_now AFTER INSERT ON platform.standing_yes_asks FOR EACH ROW EXECUTE FUNCTION public.stop_now();`);
+              const held = await done(next);
+              await pool.query(
+                'DROP TRIGGER stop_now ON platform.standing_yes_asks; DROP FUNCTION public.stop_now();',
+              );
+              assert.deepEqual([held?.state, held?.why], ['again', null]);
+              assert.equal(await w.pass(), 0);
+              const { terms } = await w.going.review(w.owner, COMPANY, COMPANY);
+              assert.match(J(terms), /\d\d:\d\d:\d\d\.\d{3} \(UTC\)/u);
+              await w.going.sign(w.owner, COMPANY, COMPANY);
+              assert.equal((await done(next))?.state, 'done');
             },
           );
         } finally {
