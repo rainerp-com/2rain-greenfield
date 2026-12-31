@@ -155,6 +155,41 @@ const zeroOf = (patch: CustomizationPatch | undefined) =>
         stands: patch.requires.zeroStands === true,
       }
     : null;
+/** What was counted for a review, as it is stored beside it: how many stand at 0,
+ * and whether 0 means nothing on credit already. */
+export type CountedAtZero = Readonly<
+  Pick<
+    Extract<
+      Extract<CustomizationPatch, { kind: 'guardMove' }>['requires'],
+      { kind: 'creditLimit' }
+    >,
+    'atZero' | 'zeroStands'
+  >
+>;
+export const countOf = (
+  patch: CustomizationPatch | undefined,
+): CountedAtZero | null => {
+  const now = zeroOf(patch);
+  return (
+    now && {
+      atZero: now.many,
+      ...(now.stands ? { zeroStands: true as const } : {}),
+    }
+  );
+};
+/** A saved change with what was counted for its review, and no other count. */
+export function withCount(
+  patch: CustomizationPatch,
+  counted: CountedAtZero | null,
+): CustomizationPatch {
+  if (patch.kind !== 'guardMove' || patch.requires.kind !== 'creditLimit')
+    return patch;
+  const requires = { ...patch.requires };
+  delete requires.atZero;
+  delete requires.zeroStands;
+  return { ...patch, requires: { ...requires, ...counted } };
+}
+
 /** What the approver reads beside the change itself; null where none begins.
  * `drafted`: the same change as its author read it, where that differs. */
 export function atZeroSentence(

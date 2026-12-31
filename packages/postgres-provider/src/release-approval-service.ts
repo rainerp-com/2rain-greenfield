@@ -1,8 +1,10 @@
 import {
   loadPersistedDiffRelease,
   releaseDiffBinding,
-  withAssistantNote,
 } from './release-diff-binding.js';
+import { storedAdditions } from './reviewed-additions.js';
+import { reviewedBinding } from './reviewed-text.js';
+import type { CountedAtZero } from './credit-limit-zero.js';
 import {
   ACTIVATION_ATTEMPT_CONTRACT_VERSION,
   APPROVAL_CONTRACT_VERSION,
@@ -91,6 +93,7 @@ interface PreparationRow {
   release_diff_version: string | null;
   rendered_diff_evidence_digest: Uint8Array;
   reviewed_diff: string | null;
+  reviewed_counted: CountedAtZero | null;
   renderer_version: string;
   source_manifest_root: Uint8Array | null;
   target_manifest_root: Uint8Array;
@@ -285,14 +288,11 @@ export class PostgresReleaseApprovalService {
         context,
         release.release_id,
       );
-      // SIGNIN-KEY-1: the stored mark decides, never the caller.
-      const { rows: marks } = await client.query<{ helped: boolean }>(
-        'SELECT platform.staff_reviewed_change_assisted($1,$2,$3) AS helped',
-        [context.tenantId, context.environmentId, command.preparationId],
-      );
-      const diff = withAssistantNote(
+      // ANSWERS-SIGNED-1: the words are made again from the stored rows; those
+      // of the review are only compared.
+      const diff = reviewedBinding(
         releaseDiffBinding(source, candidate, direction),
-        marks[0]?.helped === true,
+        await storedAdditions(client, context, preparation, source, candidate),
       );
       if (
         diff.renderedText !== preparation.reviewed_diff ||
