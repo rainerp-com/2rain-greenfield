@@ -1,0 +1,18 @@
+# BATCH-302: one join: the webstore's first blocks
+
+You join finished, accepted pieces. The NEW branch packet/BATCH-302 is made from packet/BATCH-296 at 0ca7d3359b5a78cb982b62f7c498a82eb3b908df (batches 293 to 295 and all pieces of 296 are in; wait for nothing). Read first, all binding: from origin/claude/lane-briefs, folder lane-briefs: JOIN-RULES-1230.md (what is run here and what is not) and what it names. Of each piece its record and ALL its reviews (branches origin/claude/review-<piece>-..., files reviews/), every "For the join" and every should that names the join, whole.
+
+Each piece is a merge commit of its own, at exactly the commit named.
+
+1. **OUTSIDE-1-A1** eb97c080cb (a rule that asks before an action goes on). Batch 296 already holds OUTSIDE-1-A5, whose `closed-in-sets.ts` must build `guardMove` as `{kind, requires:{kind:'signed',field:'x'}, askedWhen}`. Its reader number goes above every one in your base. `unchangedFor` on an Issue must refuse `askedWhen` in words.
+2. **OUTSIDE-1-A6** 1ec7946a4682b5abe0f634acb8dc121b22842536 (files that come with a press). Its migration comes AFTER the last one in your base that writes `staff_member_closed_part` or `staff_part_waits` whole (0441 there). 0440 changes `staff_part_waits` in place in another written form: teach `lastFunctionText` that form. Reader 310 is taken. The record and the approver's sentence also say that "the new place does not take it" still stops the press.
+3. **More pieces come by note while you work, each accepted by its own read:** OUTSIDE-1-A2, -A3, -A4, -A7, -B2. Do not wait for them and do not take one without a note. What is known already: A2 and A4 both use migration 0421 and the suites 881 to 883; A4 states `staff_member_closed_part` anew from the last text and brings `wordsAgreed`, which needs a shape in `closed-in-sets.ts` (not open in a set); `move-condition.ts` keeps `words:` in the key of "each thing once"; A2's reader answers `wordsAgreed` by `agreedBefore`, with the company; `g16-linked-reads-s2` needs `asked-of-last.ts` and an assertion that this file never names `changes`.
+
+## Numbers
+Migrations 0530 on, readers from 410, suites from 1080: all provisional. If the loader refuses a gap, take the next free numbers of your base. The batches before yours land first; a note tells you when to merge main and to number anew. Beside you: 298 (with 297), 299, 300 and 301. Touch none of their pieces.
+
+## Always
+**Every closed part of a ready-form kind stands in `staff_member_closed_part` AND `staff_part_waits` AND `onNoForm`; both database functions are written from the LAST text in your base plus your lines: git shows no conflict there.** Afterwards compare the text of every function two pieces write, and say in the record which text won and why nothing of the other is lost. The page's own files (surface-runtime.ts, app-server.ts) name no postgres-provider. The PostgreSQL suites run on the books design (`run-postgres-suite.ts`). A question with more than five answers is a box, no menu (test/helpers/ask-boxes.ts). A test opens only the menu its button is in (`pressInMenu`). The assistant's first call stays under 16,384 bytes by shorter words, never by a higher limit. RULE ZERO: no page, type or trade is known by name. Everything stays closed; nothing reaches outside. If two pieces truly contradict each other: STOP, write it down, push. Never an advisor tool.
+
+When all pieces named so far are in and what you run here is green, write into the record AND into a commit line "PIECES IN BATCH-302": the read of the join begins there.
+Record docs/execution/packets/BATCH-302.md, with everything new in plain words for the owner. When a note says no more pieces come, the last commit's first line is: JOINED BATCH-302
