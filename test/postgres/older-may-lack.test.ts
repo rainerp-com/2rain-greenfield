@@ -111,6 +111,20 @@ test(
         'a must of new records',
       );
       refused(await a.tryAdd({ name: 'New' }), 'Tint');
+      // The same as the assistant sends it.
+      await assert.rejects(
+        a.world.invoke(
+          'custom_zorble_create',
+          {
+            recordId: randomUUID(),
+            legalEntityId: COMPANY,
+            values: { [id('field', 'zorble_name')]: 'New' },
+            relations: {},
+          },
+          { channel: 'AGENT' },
+        ),
+        /required operation input field is missing/u,
+      );
       assert.equal(await a.tryAdd({ name: 'New', tint: BLUE }), 'saved');
       // The mark asks the database nothing more, nor does a type without it.
       await a.add({ name: 'Warm', tint: BLUE });
