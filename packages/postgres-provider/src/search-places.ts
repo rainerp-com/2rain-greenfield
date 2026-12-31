@@ -37,7 +37,16 @@ export interface FoundByPlace {
   /** Types of which there are more than these. Only what this person may know
    * of counts: a file they may not open is not "more". */
   readonly more?: readonly string[];
+  /** FILE-SEARCH-3: what this place did not look into, as sentences: the page
+   * says them with the answer, the assistant too. They too hold only what this
+   * person may know of, numbers above all. */
+  readonly said?: readonly string[];
 }
+/** Of these records of a type, those that the type's own list gives this person. */
+export type RecordsSeen = (
+  entityId: string,
+  recordIds: readonly string[],
+) => Promise<ReadonlySet<string>>;
 export interface FindPlace {
   readonly placeId: string;
   /** `entityIds`: the types this person may search. Not asked again with a
@@ -46,6 +55,7 @@ export interface FindPlace {
     at: EnginePrepareAsk,
     entityIds: readonly string[],
     text: string,
+    seen: RecordsSeen,
   ): Promise<FoundByPlace>;
 }
 

@@ -21,6 +21,10 @@ import { parseServerTiming } from '../../packages/postgres-provider/src/request-
 import { registerFindPlace } from '../../packages/postgres-provider/src/search-places.js';
 import { FIND_SOURCE } from '../../packages/canonical-model/src/find-source.js';
 import {
+  MISSED_UNKNOWN,
+  NO_FILE_READ,
+} from '../../packages/runtime/src/file-text-missed.js';
+import {
   FILE_READER_LOGIN,
   fileTextWorker,
 } from '../../packages/postgres-provider/src/file-text-work.js';
@@ -91,6 +95,13 @@ test(
   { timeout: 900_000 },
   async (t) => {
     const release = keyedRoleReadsRelease(
+      // FILE-SEARCH-3: a type whose records every company shares.
+      {
+        kind: 'addRecordType',
+        label: 'Handbooks',
+        companyOwnership: 'tenantShared',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+      },
       ownJobs,
       readyList(FIND_SOURCE) as never,
     );
@@ -119,7 +130,13 @@ test(
         actor: string = w.ana.actor,
         company: string = COMPANY,
         again = 3,
-      ): Promise<{ body: string; rows: string[][]; more: boolean }> => {
+      ): Promise<{
+        body: string;
+        rows: string[][];
+        more: boolean;
+        /** FILE-SEARCH-3: what the page says it did not look into. */
+        missed: string;
+      }> => {
         const response = await fetch(
           `${app.baseUrl}/?${new URLSearchParams({ surface: LIST, [scope]: company, q }).toString()}`,
           {
@@ -139,6 +156,8 @@ test(
         return {
           body: plain(body).replaceAll(q, 'X'),
           more: /<p[^>]*data-list-more/u.test(body),
+          missed:
+            /<p[^>]*data-list-untold[^>]*>([^<]*)<\/p>/u.exec(body)?.[1] ?? '',
           rows: [
             ...body.matchAll(/<tr data-compact-card[^>]*>([\s\S]*?)<\/tr>/gu),
           ]
@@ -207,6 +226,38 @@ test(
           ),
         );
       };
+      /** The list of a record's files, as its page asks for it. */
+      const beside = async (
+        actor: string,
+        local: string,
+        recordId: string,
+        companyId: string | null = COMPANY,
+      ) => {
+        const response = await fetch(
+          `${app.baseUrl}/documents?${new URLSearchParams({
+            surface: `${NS}:surface.${local}_detail`,
+            record: recordId,
+            ...(companyId && { company: companyId }),
+            mode: 'list',
+          }).toString()}`,
+          { headers: { cookie: `northstar-demo-actor=${actor}` } },
+        );
+        const files = (await response.json()) as {
+          fileName: string;
+          notSearched?: string;
+        }[];
+        return {
+          status: response.status,
+          off: response.headers.get('x-files-unread'),
+          notes: response.ok
+            ? Object.fromEntries(
+                files.flatMap(({ fileName, notSearched }) =>
+                  notSearched === undefined ? [] : [[fileName, notSearched]],
+                ),
+              )
+            : null,
+        };
+      };
       const readAll = async () => {
         while (await reader.next());
       };
@@ -232,7 +283,15 @@ test(
             [],
             'saving a file read it',
           );
+          // Nothing reads files yet: said once, and beside no file.
+          assert.equal((await find('E47')).missed, NO_FILE_READ);
+          assert.deepEqual(await beside(w.ana.actor, MACHINE, kiln), {
+            status: 200,
+            ...{ off: '1', notes: {} },
+          });
           await readAll();
+          assert.equal((await find('E47')).missed, '');
+          assert.equal((await beside(w.ana.actor, MACHINE, kiln)).off, null);
           const hit = [
             'Harrow kiln',
             'Machines',
@@ -760,6 +819,226 @@ test(
       );
 
       await t.test(
+        'FILE-SEARCH-3: which files were not searched, and why: beside the file, under the answer and from the assistant',
+        async () => {
+          const none = 'QZXJ-91';
+          const missed = async (actor = w.ana.actor, company?: string) =>
+            (await find(none, actor, company)).missed;
+          const two =
+            '2 files on records you may open could not be read, or not all of them.';
+          assert.equal(await missed(), two);
+          // Also where something was found.
+          assert.equal((await find('E47')).missed, two);
+          assert.match((await find(none)).body, /Nothing found in what was/u);
+          const told = await assistantReads(
+            app.runtime,
+            w.ana.actor,
+            COMPANY,
+            FIND_SOURCE,
+            { text: none },
+          );
+          assert.ok(JSON.stringify(told.content).includes(two), 'assistant');
+          assert.equal(await missed(w.ana.actor, w.companyB), '');
+          const notes = async () => ({
+            ...(await beside(w.ana.actor, MACHINE, kiln)).notes,
+            ...(await beside(w.ana.actor, MACHINE, press)).notes,
+          });
+          const scan =
+            'Not all of it is searched: no words could be read on pages 2 to 4.';
+          const photo = 'Not searched: the picture could not be read.';
+          assert.deepEqual(await notes(), {
+            'scan.pdf': scan,
+            'second.jpg': photo,
+          });
+          const become = (name: string, change: string) =>
+            admin.query(
+              `UPDATE platform.file_text_reads r SET ${change} FROM platform.document_versions v
+                WHERE (v.tenant_id, v.environment_id, v.owner_scope, v.digest) = (r.tenant_id, r.environment_id, r.owner_scope, r.digest)
+                  AND v.file_name = '${name}'`,
+            );
+          await become('second.jpg', `pictures_why = 'noWords'`);
+          assert.deepEqual(
+            [await missed(), await notes()],
+            [
+              '1 file on a record you may open could not be read, or not all of it.',
+              { 'scan.pdf': scan },
+            ],
+            'a photo without words is told as a fault',
+          );
+          await become('second.jpg', `pictures_why = 'noProgram'`);
+          await become('scan.pdf', `pictures_why = 'waiting'`);
+          assert.equal(
+            await missed(),
+            '1 file on a record you may open is not read yet: search again later. ' +
+              '1 file on a record you may open has pictures whose words cannot be read here. Whoever runs this system can add that.',
+          );
+          assert.deepEqual(await notes(), {
+            'scan.pdf':
+              'Not all of it is searched yet: the words in the pictures on pages 2 to 4 are still to be read.',
+            'second.jpg':
+              'Not searched: words in pictures cannot be read here. Whoever runs this system can add that.',
+          });
+          await become('second.jpg', `pictures_why = 'failed'`);
+          await become(
+            'scan.pdf',
+            `pictures_why = 'unsupported', why = 'encrypted'`,
+          );
+          assert.equal(await missed(), two);
+          assert.equal(
+            (await notes())['scan.pdf'],
+            'Not searched: it is locked with a password.',
+          );
+          await become('scan.pdf', 'why = NULL');
+          // The count fails: the words that were found are told all the same.
+          await admin.query(
+            'ALTER FUNCTION platform.file_missed(uuid,text[],text[]) RENAME TO file_missed_away',
+          );
+          try {
+            const found = await find('E47');
+            assert.equal(found.rows.length, 1, 'a failed count lost the words');
+            assert.equal(found.missed, MISSED_UNKNOWN);
+          } finally {
+            await admin.query(
+              'ALTER FUNCTION platform.file_missed_away(uuid,text[],text[]) RENAME TO file_missed',
+            );
+          }
+          assert.equal(await missed(), two);
+        },
+      );
+
+      await t.test(
+        'FILE-SEARCH-3: who may not open the files learns nothing of them, not even a number',
+        async () => {
+          for (const right of ['permission.download', 'permission.view']) {
+            await w.holdsOnly(w.ben, {
+              key: 'clerk',
+              may: (id) => id !== `northstar.documents:${right}`,
+            });
+            assert.equal(
+              (await find('QZXJ-91', w.ben.actor)).missed,
+              '',
+              `without ${right} a number is told`,
+            );
+            assert.deepEqual(
+              (await beside(w.ben.actor, MACHINE, kiln)).notes ?? {},
+              {},
+              `without ${right} it is said beside the file`,
+            );
+          }
+          // Of a type they may not see, and of a type of which only theirs.
+          await w.holdsOnly(w.ben, {
+            key: 'clerk',
+            may: (id) => !id.includes(`permission.${MACHINE}`),
+          });
+          assert.equal((await find('QZXJ-91', w.ben.actor)).missed, '');
+          await w.holdsOnly(w.ben, { key: 'technician', may: () => true });
+          const before = (await find('QZXJ-91', w.ben.actor)).missed;
+          const job = (name: string, technician?: string) =>
+            w.made(
+              JOB,
+              { name, value: '10' },
+              { machine: kiln, ...(technician && { technician }) },
+            );
+          const theirs = await job('Unread of others');
+          await add(target(JOB, theirs), 'theirs.pdf', manual('Never told'));
+          assert.equal(
+            (await find('QZXJ-91', w.ben.actor)).missed,
+            before,
+            'a file on somebody else’s record is counted',
+          );
+          const mine = await job('Unread of Ben', w.ben.worker);
+          await add(target(JOB, mine), 'mine.pdf', manual('Told to Ben'));
+          const one =
+            '1 file on a record you may open is not read yet: search again later.';
+          assert.equal(
+            (await find('QZXJ-91', w.ben.actor)).missed,
+            `${before} ${one}`,
+          );
+          assert.deepEqual((await beside(w.ben.actor, JOB, mine)).notes, {
+            'mine.pdf': 'Not searched yet: its words are still to be read.',
+          });
+          assert.match(
+            (await find('QZXJ-91')).missed,
+            /2 files on records you may open are not read yet/u,
+          );
+          // An archived record is not searched, so its files are not missed.
+          const gone = await w.act(w.ana, JOB, 'archive', theirs);
+          assert.equal(gone.outcome, 'succeeded', JSON.stringify(gone));
+          assert.ok(
+            (await find('QZXJ-91')).missed.endsWith(one),
+            'a file on an archived record is counted',
+          );
+          await admin.query(
+            `INSERT INTO platform.document_link_events
+               (tenant_id, environment_id, link_id, event_no, taken_off, reason, actor_id, record_revision, release_id)
+             SELECT tenant_id, environment_id, link_id, 1, true, 'wrong job', actor_id, record_revision, release_id
+               FROM platform.document_versions WHERE file_name = 'mine.pdf'`,
+          );
+          assert.equal(
+            (await find('QZXJ-91', w.ben.actor)).missed,
+            before,
+            'a file that was taken off is counted',
+          );
+          await readAll();
+        },
+      );
+
+      await t.test(
+        'FILE-SEARCH-3: on a shared record the right to open in one company alone is none',
+        async () => {
+          const handbook = randomUUID();
+          const made = await w.invokeAs(w.ana, 'custom_handbooks_create', {
+            recordId: handbook,
+            values: { [`${NS}:field.custom_handbooks_name`]: 'Yard rules' },
+            relations: {},
+          });
+          assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+          const shared = {
+            surfaceId: `${NS}:surface.custom_handbooks_detail`,
+            recordId: handbook,
+            companyId: null,
+          } as DocumentTarget;
+          await add(shared, 'shared.pdf', manual('Badge SHXJ-71'));
+          await add(shared, 'shared.png', PIXEL, 'image/png');
+          await readAll();
+          const three =
+            '2 files on records you may open could not be read, or not all of them. 1 file on a record you may open is not read yet: search again later.';
+          const seen = await find('SHXJ-71');
+          assert.equal(seen.rows.length, 1);
+          assert.equal(seen.missed, three);
+          await w.holdsOnly(
+            w.ben,
+            {
+              key: 'clerk',
+              may: (id) => id !== 'northstar.documents:permission.download',
+            },
+            { key: 'helper', may: () => true, in: COMPANY },
+          );
+          const [there, never] = [
+            await find('SHXJ-71', w.ben.actor),
+            await find('SHXJ-72', w.ben.actor),
+          ];
+          assert.deepEqual(there.rows, [], 'a file on a shared record is told');
+          assert.equal(there.body, never.body);
+          assert.equal(
+            there.missed,
+            '2 files on records you may open could not be read, or not all of them.',
+            'a file on a shared record is counted',
+          );
+          assert.deepEqual(
+            (await beside(w.ben.actor, 'custom_handbooks', handbook, null))
+              .notes,
+            {},
+          );
+          await w.holdsOnly(w.ben, { key: 'clerk', may: () => true });
+          assert.equal((await find('SHXJ-71', w.ben.actor)).missed, three);
+          await admin.query(
+            `UPDATE platform.file_text_reads SET pictures_left = '{}', pictures_why = 'noWords' WHERE owner_scope = 'shared' AND pictures_why = 'waiting'`,
+          );
+        },
+      );
+
+      await t.test(
         'the reader can take, read and hand in, and nothing else',
         async () => {
           for (const statement of [
@@ -788,7 +1067,7 @@ test(
             `SELECT p.proname AS routine_name, r.rolname AS grantee FROM pg_proc p
            JOIN pg_namespace n ON n.oid = p.pronamespace CROSS JOIN pg_roles r
           WHERE p.proname LIKE 'file\\_%' AND n.nspname IN ('platform','north_star_internal') AND NOT r.rolsuper
-            AND (p.proname LIKE 'file\\_pictures\\_%' OR p.proname IN ('file_text_take','file_text_back','file_text_fields','file_text_opens','file_text_bytes','file_text_keep','file_text_find','file_text_wanted'))
+            AND (p.proname LIKE 'file\\_pictures\\_%' OR p.proname LIKE 'file\\_missed%' OR p.proname IN ('file_text_take','file_text_back','file_text_fields','file_text_opens','file_text_askers','file_text_open_to','file_text_bytes','file_text_keep','file_text_find','file_text_wanted'))
             AND r.rolname LIKE 'north%' AND has_function_privilege(r.oid, p.oid, 'EXECUTE') ORDER BY 2, 1`,
           );
           assert.deepEqual(
@@ -802,6 +1081,8 @@ test(
               'north_star_file_reader file_text_bytes',
               'north_star_file_reader file_text_keep',
               'north_star_file_reader file_text_take',
+              'north_star_runtime file_missed',
+              'north_star_runtime file_missed_on',
               'north_star_runtime file_text_find',
             ],
           );
@@ -848,9 +1129,34 @@ test(
               'an AI employee tells of a file its person may not open',
             );
             assert.doesNotMatch(said, /manual\.pdf|burner|Harrow/u);
+            assert.doesNotMatch(
+              said,
+              /could not be read/u,
+              'an AI employee counts files its person may not open',
+            );
           }
           await w.holdsOnly(w.ben, { key: 'clerk', may: () => true });
-          assert.match(await told(), /kiln manual\.pdf, page 2/u);
+          const open = await told();
+          assert.match(open, /kiln manual\.pdf, page 2/u);
+          assert.match(open, /2 files on records you may open could not be/u);
+          // Of a type of which its person sees only their own records.
+          await w.holdsOnly(w.ben, { key: 'technician', may: () => true });
+          const job = await w.made(
+            JOB,
+            { name: 'Asked for Ben', value: '10' },
+            { machine: kiln },
+          );
+          await add(target(JOB, job), 'asked.pdf', manual('Not of Ben'));
+          assert.match((await find('E47')).missed, /is not read yet/u);
+          const own = await told();
+          assert.match(own, /2 files on records you may open could not be/u);
+          assert.doesNotMatch(
+            own,
+            /not read yet/u,
+            'an AI employee counts a file on a record its person may not see',
+          );
+          await w.holdsOnly(w.ben, { key: 'clerk', may: () => true });
+          await readAll();
         },
       );
 
@@ -892,6 +1198,7 @@ test(
           );
           const client = await admin.connect();
           let each: number;
+          let missed: number;
           let bytes: number;
           try {
             await client.query('BEGIN');
@@ -909,6 +1216,17 @@ test(
             const start = performance.now();
             for (let i = 0; i < 20; i += 1) await ask();
             each = (performance.now() - start) / 20;
+            const from = performance.now();
+            for (let i = 0; i < 5; i += 1)
+              await client.query(
+                'SELECT * FROM platform.file_missed($1,$2,$3)',
+                [
+                  COMPANY,
+                  [`${NS}:entity.${MACHINE}`, `${NS}:entity.${VISIT}`],
+                  [],
+                ],
+              );
+            missed = (performance.now() - from) / 5;
             bytes = (
               await client.query<{ n: number }>(
                 'SELECT length(platform.document_app($1,$2)::text) AS n',
@@ -920,7 +1238,7 @@ test(
             client.release();
           }
           t.diagnostic(
-            `types ${String(rows[0]!.n)}, design ${String(bytes)} letters; transactions: no file ${String(without)} and ${String(nothing)}, one file ${String(named)} and ${String(hit)}; rights of one type ${each.toFixed(1)} ms`,
+            `types ${String(rows[0]!.n)}, design ${String(bytes)} letters; transactions: no file ${String(without)} and ${String(nothing)}, one file ${String(named)} and ${String(hit)}; rights of one type ${each.toFixed(1)} ms; what was not read ${missed.toFixed(1)} ms`,
           );
           assert.ok(
             nothing - without <= 2,
