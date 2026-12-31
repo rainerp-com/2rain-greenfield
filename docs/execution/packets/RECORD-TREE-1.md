@@ -2,7 +2,7 @@
 
 Status: DESIGN, third text (reads: REVISE at 8dad659b78, five musts, and at eb6a9cc0f8, three; all are cured below)
 CI tier: pending
-Branch `packet/RECORD-TREE-1` from `packet/BATCH-296` c110f6b0bc. Critical: rights, company separation, locks. Nothing is built yet; everything will be built closed.
+Branch `packet/RECORD-TREE-1` from `packet/BATCH-296` c110f6b0bc. Critical: rights, company separation, locks. Slice 1 is built, closed; the rest is design.
 
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The link, "May be changed later", the condition, the list over a source, the figure and the part of a page, each widened; one new kind of change says which links make the tree. Yes: on every type a company may change in Customize, its own and the built-in ones. No type is named in the code. The proof uses types made up in the test.
 
@@ -47,6 +47,15 @@ Branch `packet/RECORD-TREE-1` from `packet/BATCH-296` c110f6b0bc. Critical: righ
 5. From below: fields and hours; then costs. 6. Rights passing down (migration). 7. The assistant and the search.
 After each slice that touches rights (2, 5, 6) the read is asked for that slice.
 
+## Slice 1 as built
+- **For the owner, everything new in the database:** one migration (0447, provisional), one function, `record_tree_fault`: "do the records that are there already fit this tree?" It answers two places, too deep, a loop, or nothing, and names and counts no record. Two logins may call it, those that switch a release (`north_star_runtime`, `north_star_activation_verifier`), as with 0086. No table, login, right, role, tick or clock.
+- **Closed:** the kind `declareRecordTree` stands in `STAFF_KINDS_AFTER_OWN_REVIEW`. A design without a tree keeps its bytes and its reader; with one it asks for reader 324 (provisional).
+- **Where:** `record-tree.ts` (what a tree is), `record-tree-walk.ts` (the only place that walks), `record-tree-guard.ts`, `record-tree-swap.ts`, `declare-record-tree.ts` twice.
+- **Found by its tests:** two who moved two records into each other: one read a raw deadlock message. The key is now taken before any row is held, and that person reads the reason. Two companies can hold records under the same ID: each step names the company.
+- **A place that follows another link and cannot** stays as it was, and the chosen link changes, as LINK-START-1 has it.
+- **Not yet:** moving from one kind of place to another takes two changes (empty one, fill the other); the draft page warns of nothing beforehand, the switch says it; the refusal of the switch names no record, so the owner has to look: slice 2 gives the list that shows them.
+- `apa-written-value` of APPROVED-AMOUNT-1 follows its text, which has more lines after it; its claim is unchanged. Five older purposes of the drafter are shorter, to make room.
+
 ## Owed controls
 A loop by two at once; by a link that starts by itself; after a restore; by a move of the old release that commits just before the switch; another company's record in a walk; a hidden record's name, count or ID, also in the refusal of a loop, in the check at the switch and in the question before a move; a sum with a part left out; "not under" a hidden record; a role without the choice; one person with two roles of the same link, one passing down: the hidden field and the records below, asked of every statement of the rule.
 
@@ -54,4 +63,6 @@ A loop by two at once; by a link that starts by itself; after a restore; by a mo
 No stored path (2); one parent at a time (1); 20 levels and 20,000 records (5); passing down belongs to "own records only" and gives the role's acts below as well (rights 4, 5); costs come after hours; declared reports, automations, board and calendar cannot say "is under" yet. None of them needs new software, an outside service or a cost.
 
 ## Test it yourself
-Nothing yet: this is the design.
+1. Customize: add the types Cabin and Nook, a link "In nook" from Nook to Nook and "In cabin" from Nook to Cabin, and "May be changed later" for both. Publish.
+2. "Tree of records", a new tree: name it, tick both links, publish.
+3. Make nook A, and nook B in A. On A, "Change In nook" to B: "This cannot stand there: the place is this record itself or lies under it". Make a nook in a cabin and in a nook at once: it is refused too.
