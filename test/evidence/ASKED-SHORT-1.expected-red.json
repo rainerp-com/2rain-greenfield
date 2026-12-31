@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "packet": "ASKED-SHORT-1",
+  "entries": [
+    {
+      "name": "as1-worth-told",
+      "claim": "What an ask would have been worth is told only to who may see that amount. Without its own right the column tells it to everybody who opens the list.",
+      "file": "packages/canonical-model/src/asked-short-source.ts",
+      "original": "fieldIds: worths.flatMap(({ worth: { id, currency } }) => [",
+      "replacement": "fieldIds: worths.slice(0, 0).flatMap(({ worth: { id, currency } }) => [",
+      "test": { "files": ["test/postgres/asked-short-rights.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/asked-short-rights.test.ts",
+          "name": "Ana reads the worth; Ben reads the rest and no amount",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "as1-counted-twice",
+      "claim": "The same ask by the same person for the same customer within a day is one. Without it every press is another amount not earned.",
+      "file": "db/migrations/0447_asked_short.sql",
+      "original": "AND a.asked_at > now_at - interval '1 day' AND (a.asking_type, a.thing_type, a.thing_id) =",
+      "replacement": "AND a.asked_at > now_at AND (a.asking_type, a.thing_type, a.thing_id) =",
+      "test": { "files": ["test/postgres/asked-short.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/asked-short.test.ts",
+          "name": "the same ask within a day counts once",
+          "expected": "the same ask of one customer counted twice"
+        }
+      ]
+    },
+    {
+      "name": "as1-filled-by-pressing",
+      "claim": "A person cannot fill the table by pressing often: after sixty asks in a day nothing more is written, and the last one says so.",
+      "file": "db/migrations/0447_asked_short.sql",
+      "original": "SELECT count(*) >= 60 FROM",
+      "replacement": "SELECT count(*) >= 60000 FROM",
+      "test": { "files": ["test/postgres/asked-short.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/asked-short.test.ts",
+          "name": "nobody fills the table by pressing often",
+          "expected": "pressing often filled the table"
+        }
+      ]
+    },
+    {
+      "name": "as1-another-reason",
+      "claim": "A press that ended for another reason than a shortage is no ask, and what a press got over is none.",
+      "file": "packages/runtime/src/asked-short.ts",
+      "original": "const asks = heard.said.filter(({ words }) => why.includes(words));",
+      "replacement": "const asks = heard.said.filter(({ words }) => why !== words);",
+      "test": { "files": ["test/unit/asked-short.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/asked-short.test.ts",
+          "name": "a refused press is heard, and the refusal passes as it is",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/asked-short.test.ts",
+          "name": "what a press got over, or did not end for, is no ask",
+          "expected": "a press that ended for something else was kept"
+        },
+        {
+          "file": "test/unit/asked-short.test.ts",
+          "name": "a press inside another one is told once, by the outer one",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "as1-breaks-the-refusal",
+      "claim": "Keeping an ask never changes what the person is told of their press, whatever goes wrong with it.",
+      "file": "packages/runtime/src/asked-short.ts",
+      "original": "      // What was asked for is a help; the refusal is what the person needs.",
+      "replacement": "      throw new Error('the ask could not be kept');",
+      "test": { "files": ["test/unit/asked-short.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/asked-short.test.ts",
+          "name": "a refused press is heard, and the refusal passes as it is",
+          "expected": "the person read another refusal"
+        }
+      ]
+    },
+    {
+      "name": "as1-open-in-a-set",
+      "claim": "The choice is closed in the real sign-in inside a set of changes as well as alone.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "carries(one, 'of=askedShort')",
+      "replacement": "carries(one, 'of=nothingOfTheKind')",
+      "test": { "files": ["test/unit/asked-short.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/asked-short.test.ts",
+          "name": "it is closed in the real sign-in, alone and inside a set",
+          "expected": "open inside a set"
+        }
+      ]
+    }
+  ]
+}
