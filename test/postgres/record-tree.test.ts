@@ -35,7 +35,7 @@ test('records stand in a tree', { timeout: 1_200_000 }, async (t) => {
     async ({ connection, pool }) => {
       const w = await shoreWorld(connection, pool, 'record-tree');
       try {
-        await t.test('records from before the tree must fit it', async (s) => {
+        await t.test('records from before the tree must fit it', async () => {
           // What is there before the tree: the switch looks at it below.
           const a = await w.add('nook', 'Old A');
           const b = await w.add('nook', 'Old B', { in_nook: a });
@@ -72,55 +72,53 @@ test('records stand in a tree', { timeout: 1_200_000 }, async (t) => {
           );
           await w.move('nook', chain.at(-1)!, 'in_nook', null);
 
-          await s.test(
-            'a move of the old release that commits just before the switch is seen',
-            async () => {
-              const column = physicalNameFor(
-                'column',
-                `${link('nook_in_nook')}/target-record-id`,
+          // A move of the old release that commits just before the switch.
+          {
+            const column = physicalNameFor(
+              'column',
+              `${link('nook_in_nook')}/target-record-id`,
+            );
+            const table = physicalNameFor('table', entity('nook'));
+            // The test's pool has one connection; the old writer needs its own.
+            const old = new pg.Client(connection);
+            await old.connect();
+            try {
+              // As a module write does: the live pointer is held first.
+              await old.query('BEGIN');
+              await old.query(
+                'SELECT 1 FROM platform.active_release_pointers WHERE tenant_id = $1 FOR SHARE',
+                [w.app.runtime.identity.tenantId],
               );
-              const table = physicalNameFor('table', entity('nook'));
-              // The test's pool has one connection; the old writer needs its own.
-              const old = new pg.Client(connection);
-              await old.connect();
-              try {
-                // As a module write does: the live pointer is held first.
-                await old.query('BEGIN');
-                await old.query(
-                  'SELECT 1 FROM platform.active_release_pointers WHERE tenant_id = $1 FOR SHARE',
-                  [w.app.runtime.identity.tenantId],
-                );
-                await old.query(
-                  `UPDATE north_star_module."${table}" SET "${column}" = $2 WHERE record_id = $1`,
-                  [a.recordId, b.recordId],
-                );
-                const switching = refusalOf(w.activate(loop));
-                // The switch must be waiting for that pointer before it ends.
-                for (let look = 0; ; look += 1) {
-                  const waits = await pool.query(
-                    `SELECT 1 FROM pg_stat_activity
+              await old.query(
+                `UPDATE north_star_module."${table}" SET "${column}" = $2 WHERE record_id = $1`,
+                [a.recordId, b.recordId],
+              );
+              const switching = refusalOf(w.activate(loop));
+              // The switch must be waiting for that pointer before it ends.
+              for (let look = 0; ; look += 1) {
+                const waits = await pool.query(
+                  `SELECT 1 FROM pg_stat_activity
                       WHERE wait_event_type = 'Lock'
                         AND query LIKE '%active_release_pointers%FOR UPDATE%'`,
-                  );
-                  if (waits.rowCount) break;
-                  assert.ok(look < 400, 'the switch never waited');
-                  await new Promise((resolve) => setTimeout(resolve, 10));
-                }
-                await old.query('COMMIT');
-                assert.match(
-                  await switching,
-                  /^CUSTOMIZE_RECORD_TREE_STORED: A record stands inside itself/u,
                 );
-              } finally {
-                await old.query('ROLLBACK');
-                await old.end();
+                if (waits.rowCount) break;
+                assert.ok(look < 400, 'the switch never waited');
+                await new Promise((resolve) => setTimeout(resolve, 10));
               }
-              await pool.query(
-                `UPDATE north_star_module."${table}" SET "${column}" = NULL WHERE record_id = $1`,
-                [a.recordId],
+              await old.query('COMMIT');
+              assert.match(
+                await switching,
+                /^CUSTOMIZE_RECORD_TREE_STORED: A record stands inside itself/u,
               );
-            },
-          );
+            } finally {
+              await old.query('ROLLBACK');
+              await old.end();
+            }
+            await pool.query(
+              `UPDATE north_star_module."${table}" SET "${column}" = NULL WHERE record_id = $1`,
+              [a.recordId],
+            );
+          }
           const activated = await w.activate(loop);
           assert.equal(
             activated.status,

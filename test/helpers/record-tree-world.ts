@@ -28,7 +28,7 @@ export interface Placed {
   readonly recordId: string;
 }
 interface Outcome {
-  readonly outcome: string;
+  readonly outcome?: string;
   readonly readBack?: Placed | null;
   readonly error?: { code?: string; message?: string };
 }
@@ -39,7 +39,9 @@ const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
 export async function refusalOf(press: Promise<unknown>): Promise<string> {
   try {
     const { outcome, error } = (await press) as Outcome;
-    return error ? `${String(error.code)}: ${String(error.message)}` : outcome;
+    return error
+      ? `${String(error.code)}: ${String(error.message)}`
+      : (outcome ?? 'succeeded');
   } catch (error) {
     const { code, message } = error as { code?: string; message?: string };
     return `${String(code)}: ${String(message)}`;

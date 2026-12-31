@@ -15,7 +15,7 @@
         {
           "file": "test/postgres/record-tree.test.ts",
           "name": "a record never stands inside itself",
-          "expected": "succeeded|did not match"
+          "expected": "did not match the regular expression"
         }
       ]
     },
@@ -87,13 +87,8 @@
       "kills": [
         {
           "file": "test/postgres/record-tree.test.ts",
-          "name": "a move of the old release that commits just before the switch is seen",
-          "expected": "did not match|never waited"
-        },
-        {
-          "file": "test/postgres/record-tree.test.ts",
           "name": "records from before the tree must fit it",
-          "expected": "."
+          "expected": "did not match the regular expression"
         }
       ]
     },
