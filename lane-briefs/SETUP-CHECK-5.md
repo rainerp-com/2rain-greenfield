@@ -16,6 +16,7 @@ Sizes of a number box; a box that is closed taken for open; a step that writes s
 ## 3. How we see that it is right
 - U01 to U12 and V01 to V05 with their twins become tests; what reads "nothing found" is pressed.
 - **The machine** (`packet/CHECK-MACHINE-1`, newest commit), 1,000 worlds with numbers nobody used (from 800001), on your **last** code: every way pressed, **not one refused**; each sure find opened by hand. What it still finds you cure and run another 500 with new numbers, until 500 in a row are clean. After that run you change no line of the check.
+- **The machine's own list** (`test/fixtures/config-machine-causes.json` on `packet/CHECK-MACHINE-1` at a7b48dc3bf, 32 small worlds under 15 causes). It was made with the check of SETUP-CHECK-3, so much of it is cured by now. Press it again with yours, by the command that stands on top of the `.md` beside it. Say for each cause: gone, still there, or right by a ruling, with the reason. What is still false "nothing found" is cured.
 - The 127 designs, all: the table before and after; each fault that is new or gone opened by hand.
 - All proofs of the record once on the last tree. Under two seconds for the largest design.
 
