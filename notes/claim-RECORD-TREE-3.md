@@ -1,4 +1,0 @@
-by RECORD-TREE-3, 2026-12-31T09:19Z
-
-Slice 3 of trees of records, the tree on a page: open and close it, add below, move a branch with everything under it in one yes, a list "everything under this", built-in types in their own kind. CODE FINAL at fabb41f8099cd954f88991445e0919241ad92a6f on packet/RECORD-TREE-3 (the must of its first read is cured), being read (finding read-RECORD-TREE-3 will say whether it may go into a batch). It holds packet/RECORD-TREE-1 at 0b9f4863c. No migration; reader 325 and suites 914, 915 provisional. Built closed: a tree is there only for a design that declares one.
-For RECORD-TREE-5 and -6: one step down stands once now, stepBelow in record-tree-walk.ts, and walkBelow goes by it. For RECORD-TREE-6: link-change-gateway.ts tells in `trees` in which trees a record moves, and empties its other place by itself; the words on who sees a moved branch go beside that.
