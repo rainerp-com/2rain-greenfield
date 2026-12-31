@@ -24,7 +24,7 @@ import {
   VISIT,
 } from '../helpers/blocks-proof-service.js';
 import { documentPdfText } from '../helpers/document-pdf-text.js';
-import { N, field, relation, when, type Json } from '../helpers/proof-world.js';
+import { N, field, when, type Json } from '../helpers/proof-world.js';
 import { withCompany } from '../helpers/proof3-world.js';
 
 const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
