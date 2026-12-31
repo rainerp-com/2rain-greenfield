@@ -51,8 +51,8 @@
       "name": "rf1-fixed-choice-goes-live",
       "claim": "A choice that is fixed once goes live.",
       "file": "packages/postgres-provider/src/release-verification-service.ts",
-      "original": "          inputContract?.createOnlyFieldIds?.includes(scenario.subjectId),",
-      "replacement": "          !inputContract && scenario.subjectId === '',",
+      "original": "inputContract?.createOnlyFieldIds?.includes(scenario.subjectId)",
+      "replacement": "!inputContract && scenario.subjectId === ''",
       "test": { "files": ["test/postgres/fixed-once-live.test.ts"] },
       "kills": [
         {

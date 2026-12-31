@@ -61,9 +61,12 @@ const made = (parent: typeof tip) =>
 
 test('a right that a change loses is refused while the list of rights names it', () => {
   const lost = made(standing);
-  assert.equal(lost.status, 'rejected', 'a lost right went by unsaid');
+  assert.equal(lost.status, 'rejected');
   const said = JSON.stringify(lost.status === 'rejected' && lost.diagnostics);
-  assert.match(said, /COMPILER_PERMISSION_ACKNOWLEDGEMENT_STALE/u);
+  assert.ok(
+    said.includes('COMPILER_PERMISSION_ACKNOWLEDGEMENT_STALE'),
+    `a lost right went by unsaid: ${said.slice(0, 500)}`,
+  );
   assert.ok(said.includes(LOST), said.slice(0, 500));
 });
 

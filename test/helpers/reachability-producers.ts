@@ -106,6 +106,7 @@ export const reachabilityProducers = [
     'test/unit/ux-empty-wording.test.ts',
     'test/unit/xlsx-writer.test.ts',
     'test/unit/file-taken-in.test.ts',
+    'test/unit/lost-right-refused.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-8.test.ts',
@@ -474,6 +475,7 @@ export const reachabilityProducers = [
     'test/unit/declare-expected-need-customize.test.ts',
     'test/unit/approval-steps.test.ts',
     'test/unit/file-text.test.ts',
+    'test/unit/fixed-once-examples.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',
