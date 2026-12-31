@@ -77,7 +77,12 @@ test('a program begins nothing of a part that is away or ending', () =>
       await parts.row(company, 'ending');
       const late = await make('Late');
       assert.equal(late.status, 404, JSON.stringify(late.body));
-      assert.deepEqual(await make('Alder'), first, 'the first answer stands');
+      const again = await make('Alder');
+      assert.deepEqual(
+        [again.status, again.body],
+        [first.status, first.body],
+        'the first answer stands',
+      );
       const changed = await send({
         act: act('update'),
         key: 'change-it-1',

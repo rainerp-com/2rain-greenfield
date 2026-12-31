@@ -242,7 +242,7 @@
       "name": "code-flow-told-by-right",
       "claim": "A proposal is told only to who may do the act (point 5, 7).",
       "file": "packages/postgres-provider/src/workflow-answers.ts",
-      "original": "        : !definitionOf(view, row.act) ||\n          (await operations.previewTaskEligibility(\n            own,\n            [row.act],\n            // Of a list that all companies share: by whoever may change it for all.\n            row.app && sharedByAll(view, row.record_type)\n              ? null\n              : row.company_id,\n          )) !== 'eligible') ||",
+      "original": "        : !definitionOf(view, row.act) ||\n          (await operations.mayByRight(\n            own,\n            [row.act],\n            // Of a list that all companies share: by whoever may change it for all.\n            row.app && sharedByAll(view, row.record_type)\n              ? null\n              : row.company_id,\n          )) !== 'eligible') ||",
       "replacement": "        : !definitionOf(view, row.act)) ||",
       "test": {
         "files": ["test/postgres/workflow-proposals-told.test.ts"]
