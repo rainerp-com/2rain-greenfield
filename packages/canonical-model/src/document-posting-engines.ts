@@ -75,6 +75,10 @@ import {
   OTHER_NAMES_OPERATION_READER,
 } from './other-names.js';
 import {
+  declaresRecordTrees,
+  RECORD_TREE_OPERATION_READER,
+} from './record-tree.js';
+import {
   RECORD_CODE_OPERATION_READER,
   declaresRecordCodes,
 } from './record-codes.js';
@@ -978,6 +982,9 @@ export function postingOperationReaderFloors(
     declared.push(PARTNER_CODE_OPERATION_READER);
   // OTHER-NAMES-1: one below this would find nothing by them.
   if (declaresOtherNames(revision)) declared.push(OTHER_NAMES_OPERATION_READER);
+  // RECORD-TREE-1: one below this would let a record stand inside itself.
+  if (declaresRecordTrees(revision))
+    declared.push(RECORD_TREE_OPERATION_READER);
   // CLOSE-LIST-1: a runtime below this rung would let the press through.
   if (declaresReadyBefore(revision))
     declared.push(READY_BEFORE_OPERATION_READER);

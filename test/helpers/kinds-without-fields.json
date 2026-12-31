@@ -99,6 +99,7 @@
   "declareCostLines",
   "declareOtherNames",
   "declarePartnerCodes",
+  "declareRecordTree",
   "declareNewBeside",
   "declareOddRule",
   "declareEnginePart"

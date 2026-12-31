@@ -1,0 +1,172 @@
+// postgres-suite: postgres-911 (estimate 180 s)
+/**
+ * RECORD-TREE-1 on PostgreSQL: moves in a tree that meet, and moves nobody
+ * chose. The types are a made-up shore's (`record-tree-types.ts`).
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
+import { entity, link, WHERE_IT_IS } from '../helpers/record-tree-types.js';
+import { refusalOf, shoreWorld } from '../helpers/record-tree-world.js';
+
+const LOOP =
+  /^said: This cannot stand there: the place is this record itself or lies under it in “Where it is”\./u;
+
+test('moves in a tree', { timeout: 1_200_000 }, async (t) => {
+  await withEphemeralPostgres(
+    'record-tree-moves',
+    async ({ connection, pool }) => {
+      const w = await shoreWorld(connection, pool, 'record-tree-moves', [
+        WHERE_IT_IS,
+      ]);
+      try {
+        await t.test('of two who move at once, one waits', async () => {
+          for (let round = 0; round < 8; round += 1) {
+            const a = await w.add('nook', `X${String(round)}`);
+            const b = await w.add('nook', `Y${String(round)}`);
+            // Both have read their page before either says yes.
+            const yes = [
+              await w.look('nook', a, 'in_nook', b),
+              await w.look('nook', b, 'in_nook', a),
+            ];
+            const said = await Promise.all(yes.map((one) => refusalOf(one())));
+            assert.deepEqual(
+              said.map((one) => (LOOP.test(one) ? 'loop' : one)).sort(),
+              ['loop', 'succeeded'],
+            );
+            const [atA, atB] = [
+              await w.place('nook', a),
+              await w.place('nook', b),
+            ];
+            assert.ok((atA === null) !== (atB === null), 'one of them moved');
+          }
+        });
+
+        await t.test('a link that starts by itself is asked too', async () => {
+          // A chart shows a nook. A nook that names a chart stands in the one
+          // it shows, unless somebody says otherwise.
+          await w.ship({
+            kind: 'changeSet',
+            patches: [
+              {
+                kind: 'addRecordType',
+                label: 'Chart',
+                companyOwnership: 'entityOwned',
+                fields: [{ label: 'Name', type: 'text', required: true }],
+              },
+              {
+                kind: 'addLink',
+                entity: entity('chart'),
+                target: entity('nook'),
+                label: 'Shows',
+              },
+              {
+                kind: 'addLink',
+                entity: entity('nook'),
+                target: entity('chart'),
+                label: 'Chart',
+              },
+              {
+                kind: 'declareLinkLater',
+                entity: entity('nook'),
+                links: [link('nook_chart')],
+                change: 'yes',
+              },
+              {
+                kind: 'declareStartingValue',
+                entity: entity('nook'),
+                fieldId: link('nook_in_nook'),
+                from: `${link('nook_chart')} ${link('chart_shows')}`,
+              },
+              {
+                kind: 'addRecordType',
+                label: 'Shelf',
+                companyOwnership: 'entityOwned',
+                fields: [{ label: 'Name', type: 'text', required: true }],
+              },
+              ...[
+                ['shelf', 'shelf', 'In shelf'],
+                ['shelf', 'chart', 'Chart'],
+                ['chart', 'shelf', 'Shelf'],
+              ].map(([of, target, label]) => ({
+                kind: 'addLink',
+                entity: entity(of!),
+                target: entity(target!),
+                label,
+              })),
+              {
+                kind: 'declareLinkLater',
+                entity: entity('shelf'),
+                links: [link('shelf_chart')],
+                change: 'yes',
+              },
+              {
+                kind: 'declareStartingValue',
+                entity: entity('shelf'),
+                fieldId: link('shelf_in_shelf'),
+                from: `${link('shelf_chart')} ${link('chart_shelf')}`,
+              },
+              {
+                kind: 'declareRecordTree',
+                stands: 'yes',
+                name: 'Shelves',
+                links: [link('shelf_in_shelf')],
+              },
+            ],
+          });
+          const a = await w.add('nook', 'S1');
+          const b = await w.add('nook', 'S2', { in_nook: a });
+          const free = await w.add('nook', 'S3');
+          const showsFree = await w.add('chart', 'Free', { shows: free });
+          const showsB = await w.add('chart', 'Within', { shows: b });
+          await w.move('nook', a, 'chart', showsFree);
+          assert.equal(await w.place('nook', a), free.recordId, 'it follows');
+          // Where a person may change the place itself, the page leaves it as
+          // it is when it cannot follow, and changes the chosen link alone.
+          await w.move('nook', a, 'chart', showsB);
+          assert.equal(
+            await w.place('nook', a),
+            free.recordId,
+            'no loop is stored',
+          );
+          // A shelf's place is written by the system alone, in the same write.
+          // What cannot follow stays as it was and holds back nothing else.
+          const outer = await w.add('shelf', 'Outer');
+          const inner = await w.add('shelf', 'Inner', { in_shelf: outer });
+          const other = await w.add('shelf', 'Other');
+          const toInner = await w.add('chart', 'To inner', { shelf: inner });
+          await w.move('shelf', outer, 'chart', toInner);
+          assert.equal(
+            await w.place('shelf', outer),
+            null,
+            'no loop is stored',
+          );
+          await w.move('shelf', other, 'chart', toInner);
+          assert.equal(
+            await w.place('shelf', other),
+            inner.recordId,
+            'it follows',
+          );
+        });
+
+        await t.test('taken off, the links are plain again', async () => {
+          await w.ship({
+            kind: 'declareRecordTree',
+            tree: 'northstar.app:record_tree.custom_where_it_is',
+            stands: 'no',
+          });
+          const a = await w.add('nook', 'P1');
+          const b = await w.add('nook', 'P2', { in_nook: a });
+          await w.move('nook', a, 'in_nook', b);
+        });
+      } finally {
+        await w.close();
+      }
+    },
+    LINEAGE_INSTALL_VOLUME,
+  );
+});

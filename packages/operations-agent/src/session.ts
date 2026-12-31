@@ -5,6 +5,9 @@ import {
 } from '../../canonical-model/src/ready-before.js';
 import { readyBeforePress } from '../../runtime/src/ready-before-press.js';
 import { wordsElsewhere } from '../../canonical-model/src/words-agreed.js';
+import { pinnedRecordTrees } from '../../canonical-model/src/record-tree.js';
+import { askedUnder, treeMap } from './tree-words.js';
+import { selectionProblem } from './bulk-selection.js';
 import { reachWords } from '../../canonical-model/src/source-list.js';
 import { bulkStays } from '../../canonical-model/src/bulk-change.js';
 import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
@@ -853,6 +856,8 @@ interface ListAsk {
   view?: string;
   filters?: readonly ImmutableJsonValue[];
   parent?: Record<string, ImmutableJsonValue>;
+  /** RECORD-TREE-1: the record of a tree they stand under. */
+  under?: Record<string, ImmutableJsonValue>;
   scope?: 'parentScope' | 'referenceScope';
   /** The archived ones too, each marked: to find one to bring back. */
   archived?: true;
@@ -1579,6 +1584,13 @@ export class OperationsAgentSession {
           acts: await this.#acts(view),
         }),
         askableMap(await this.#askable(view)),
+        treeMap(
+          pinnedRecordTrees(view.projections.surface.payload),
+          (entityId) => {
+            const queryId = wholeListOf(catalog, entityId);
+            return queryId && usable.queries.has(queryId) ? queryId : undefined;
+          },
+        ),
       ]
         .filter(Boolean)
         .join('\n');
@@ -4053,7 +4065,7 @@ export class OperationsAgentSession {
       SOURCE_WORDS.some((word) => Object.hasOwn(args, word)) &&
       !Object.hasOwn(args, 'metric')
     ) {
-      const { search, view: listed, filters, parent, ...words } = args;
+      const { search, view: listed, filters, parent, under, ...words } = args;
       const instead = Object.entries({
         search,
         view: listed,
@@ -4064,6 +4076,11 @@ export class OperationsAgentSession {
         .map(
           ([word]) =>
             `arguments.${word} (with "by", "figures" or "rows" say it in "conditions")`,
+        );
+      // RECORD-TREE-1: no condition says what stands under a record.
+      if (under !== undefined)
+        instead.push(
+          'arguments.under (it goes with a list alone, without "by", "figures" or "rows")',
         );
       if (outside.length || instead.length)
         throw new WrongShape(
@@ -4183,6 +4200,7 @@ export class OperationsAgentSession {
           ...(typeof args.view === 'string' ? { view: args.view } : {}),
           ...(Array.isArray(args.filters) ? { filters: args.filters } : {}),
           ...(isRecord(args.parent) ? { parent: args.parent } : {}),
+          ...(isRecord(args.under) ? { under: args.under } : {}),
           ...(args.archived === true ? { archived: true } : {}),
         },
         input.cursor,
@@ -4506,6 +4524,27 @@ export class OperationsAgentSession {
       request,
       catalog,
     );
+    const usable = request.under && (await this.#usableIds(view, catalog));
+    const treeScope =
+      request.under &&
+      askedUnder(
+        pinnedRecordTrees(view.projections.surface.payload),
+        (entityId) => {
+          const queryId = wholeListOf(catalog, entityId);
+          return queryId && usable!.queries.has(queryId) ? queryId : undefined;
+        },
+        {
+          entityId: query.sourceEntityId,
+          links: catalog.relationLabels(query.queryId).flatMap((label) => {
+            const to = catalog.queries.find(
+              ({ queryId }) => queryId === label.queryId,
+            )?.sourceEntityId;
+            return to ? [{ relationId: label.relationId, to }] : [];
+          }),
+        },
+        request.under,
+      );
+    if (typeof treeScope === 'string') throw new ToolInputError(treeScope);
     const savedView = presetView?.columns !== undefined;
     const references =
       request.names?.references ??
@@ -4574,6 +4613,7 @@ export class OperationsAgentSession {
                   : {}),
                 ...(filters.length > 0 ? { fieldFilters: filters } : {}),
                 ...(parent ? { [request.scope ?? 'parentScope']: parent } : {}),
+                ...(treeScope ? { treeScope: { ...treeScope } } : {}),
               },
             },
             this.#options.companyId,
@@ -8539,6 +8579,9 @@ export class OperationsAgentSession {
       const { selection, change } = intent;
       if (!isRecord(selection))
         throw new ToolInputError('selection says which records of a list');
+      // Nothing it says may be left out in silence: each word narrows.
+      const wrong = selectionProblem(selection);
+      if (wrong !== null) throw new ToolInputError(wrong);
       const list = catalog.query(
         requiredText(selection.queryId, 'selection.queryId'),
       );
@@ -9250,6 +9293,17 @@ const notUsedWords = (words: readonly ImmutableJsonValue[]) => ({
 /** A statement that takes days and more under one word. */
 const takesInquiry = (query: QueryCatalogEntry): boolean =>
   query.readModel?.queries?.inquiryOwner !== undefined;
+/** The type's own whole list. */
+const wholeListOf = (
+  catalog: PinnedCatalog,
+  entityId: string,
+): string | undefined =>
+  catalog.queries.find(
+    ({ queryId, queryType, sourceEntityId }) =>
+      queryType === 'list' &&
+      sourceEntityId === entityId &&
+      queryId === `${entityId.replace(':entity.', ':query.')}_list`,
+  )?.queryId;
 /** Arguments that this query has no use for, or cannot read. */
 function unusedArguments(
   query: QueryCatalogEntry,
@@ -9263,6 +9317,7 @@ function unusedArguments(
           view: text,
           filters: Array.isArray,
           parent: isRecord,
+          under: isRecord,
           metric: text,
           archived: (value) => typeof value === 'boolean',
         }

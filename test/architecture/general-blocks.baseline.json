@@ -420,6 +420,7 @@
     "declare-prepared-bills.ts": "stood on 27 December 2026",
     "declare-new-beside.ts": "the link block of every form: a record of any linked type is added from the form that links to it, on that type's own form with fewer fields (new-beside-clicks, on made-up types)",
     "declare-ready-before.ts": "the block \"Ready before\": any step of any record type waits until lists of the company are empty (ready-before, ready-before-clicks, on made-up types)",
+    "declare-record-tree.ts": "the link block: links a company chooses, on any types it may change, make a tree in which no record stands inside itself, whoever writes (record-tree, record-tree-moves, on made-up types)",
     "declare-record-codes.ts": "the block \"Codes to scan\", on any record type; its codes are a part of a record page and its acts stand behind buttons (record-codes-clicks, scan-forms-clicks, on made-up types)",
     "declare-record-copy.ts": "the button block: what a copy of any record takes along, for the button \"Make a copy\"; it has no page (COPY-RECORD-1, record-copy and record-copy-prices, on made-up types)",
     "declare-result-mark.ts": "stood on 27 December 2026",

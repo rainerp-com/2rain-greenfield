@@ -218,6 +218,8 @@
     "test/unit/declare-other-names-customize.test.ts": 15,
     "test/unit/declare-own-company-bills-customize.test.ts": 56,
     "test/unit/declare-partner-codes-customize.test.ts": 15,
+    "test/unit/bulk-selection.test.ts": 8,
+    "test/unit/declare-record-tree-customize.test.ts": 15,
     "test/unit/declare-permission-by-name-customize.test.ts": 22,
     "test/unit/declare-place-plan-customize.test.ts": 21,
     "test/unit/declare-prepared-bills-customize.test.ts": 15,

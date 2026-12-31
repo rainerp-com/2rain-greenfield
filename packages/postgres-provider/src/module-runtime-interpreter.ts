@@ -247,6 +247,18 @@ import { structureBindings } from '../../canonical-model/src/structure.js';
 import { PARTNER_CODE_TAKEN, partnerCodeTaken } from './partner-code-guard.js';
 import { requireAcyclicStructure } from './structure-guard.js';
 import {
+  holdTreesOf,
+  RECORD_TREE_REFUSED,
+  recordTreeRefused,
+} from './record-tree-guard.js';
+import {
+  RECORD_TREE_TOO_DEEP,
+  RECORD_TREE_TOO_LARGE,
+  recordsUnder,
+  treeTypes,
+} from './record-tree-walk.js';
+import { pinnedRecordTrees } from '../../canonical-model/src/record-tree.js';
+import {
   areSetParts,
   lockSetHeader,
   lockSetLines,
@@ -7277,6 +7289,22 @@ export class PostgresModuleRuntimeInterpreter
                   recordId: parsedInput.recordId,
                   relations: {},
                 },
+              ),
+            );
+          // RECORD-TREE-1: whoever may move a record in a tree, or bring one
+          // back, waits for another who does before the record is held. Any
+          // link of its type: its place can follow the one that is changed.
+          if (
+            (request.definition.effect.kind === 'setRelationEffect' ||
+              request.definition.effect.kind === 'restoreRecordEffect') &&
+            (!entity.legalEntity || request.recordCompanyId)
+          )
+            await withModuleRuntimeRole(client, () =>
+              holdTreesOf(
+                client,
+                request.view.projections.surface.payload,
+                entity.entityId,
+                entity.legalEntity ? request.recordCompanyId! : null,
               ),
             );
           recordCompany = entity.legalEntity
@@ -19224,7 +19252,12 @@ async function executeMutationOnClient(
         else
           await updateRecord(
             client,
-            { view: request.view, storage },
+            {
+              view: request.view,
+              storage,
+              // The made-up records of a check name one of each.
+              ...(!linksJudged(mode) && { verifying: true as const }),
+            },
             entity,
             input,
           );
@@ -19253,6 +19286,7 @@ async function executeMutationOnClient(
             entity.entityId,
           ),
         ]),
+        mode,
       );
       await writeOwnMove(
         client,
@@ -19272,7 +19306,7 @@ async function executeMutationOnClient(
         request.parentGuards,
         input.editCompany,
       );
-      await setRecordLink(client, request.view, storage, entity, input);
+      await setRecordLink(client, request.view, storage, entity, input, mode);
       break;
     case 'restoreRecordEffect':
       await requireExistingParentGuards(
@@ -19291,6 +19325,7 @@ async function executeMutationOnClient(
         input,
         false,
         keptAfterArchive(request.view.projections.operation.payload),
+        mode,
       );
       break;
     case 'transitionStateEffect':
@@ -20233,6 +20268,10 @@ async function insertRecord(
   await amountKept();
   if (linksJudged(mode))
     await requireOwnCode(client, { view, storage }, entity, input.recordId);
+  if (linksJudged(mode))
+    await requireTreePlace(client, { view, storage }, entity, input, {
+      created: true,
+    });
   await requireStays(
     client,
     storage,
@@ -20284,6 +20323,27 @@ async function requireOwnCode(
     throw failure(PARTNER_CODE_TAKEN, taken.sentence, entity.entityId, {
       ...taken,
     });
+}
+
+/** RECORD-TREE-1: whichever writer comes, a record never stands inside itself
+ * nor in two places of a tree; the refusal rolls the write back. */
+async function requireTreePlace(
+  client: PoolClient,
+  { view, storage }: AmountScope,
+  entity: StorageEntity,
+  input: MutationInput,
+  how?: Parameters<typeof recordTreeRefused>[6],
+): Promise<void> {
+  const refused = await recordTreeRefused(
+    client,
+    storage,
+    view.projections.surface.payload,
+    entity.entityId,
+    input.recordId,
+    input.editCompany ?? writerCompany(entity, input),
+    how,
+  );
+  if (refused) throw failure(RECORD_TREE_REFUSED, refused, entity.entityId);
 }
 
 /** EVERY-LINKED-1: what hangs on a finished record stays as it was asked for,
@@ -20639,7 +20699,8 @@ async function moveLine(
 
 async function updateRecord(
   client: PoolClient,
-  scope: AmountScope,
+  /** `verifying`: a new release is tried on made-up records. */
+  scope: AmountScope & { readonly verifying?: true },
   entity: StorageEntity,
   input: MutationInput,
   parent?: {
@@ -20714,6 +20775,12 @@ async function updateRecord(
   requireMutation(result.rowCount);
   await amountKept();
   await requireOwnCode(client, scope, entity, input.recordId);
+  // RECORD-TREE-1: a link that starts by itself moves a record as a chosen one.
+  const started = Object.keys(input.startedLinks ?? {});
+  if (started.length && !scope.verifying)
+    await requireTreePlace(client, scope, entity, input, {
+      written: started,
+    });
 }
 
 /**
@@ -21306,6 +21373,7 @@ async function setRecordLink(
   storage: StorageTargetPayloadV1,
   entity: StorageEntity,
   input: MutationInput,
+  mode: DocumentNumberMode,
 ): Promise<void> {
   const relation = storage.relations.find(
     (candidate) =>
@@ -21359,6 +21427,10 @@ async function setRecordLink(
   await withinTaken();
   await amountKept();
   await requireOwnCode(client, { view, storage }, entity, input.recordId);
+  if (linksJudged(mode))
+    await requireTreePlace(client, { view, storage }, entity, input, {
+      written: [relation.relationId],
+    });
 }
 
 /**
@@ -22317,6 +22389,7 @@ async function setArchiveState(
   archive: boolean,
   /** JOB-RIGHT-1: links that stay when the record they name is archived. */
   staysLinked: ReadonlySet<string>,
+  mode: DocumentNumberMode,
 ): Promise<void> {
   if (archive) {
     await lockLifecycleRecord(client, entity, input.recordId);
@@ -22375,6 +22448,8 @@ async function setArchiveState(
   await amountKept();
   if (!archive)
     await requireOwnCode(client, { view, storage }, entity, input.recordId);
+  if (!archive && linksJudged(mode))
+    await requireTreePlace(client, { view, storage }, entity, input);
 }
 
 /** Names no record: the person sees the old name on the page they pressed. */
@@ -23069,6 +23144,14 @@ async function executeQueryOnClient(
             client,
             request.view,
             storage,
+            entity,
+            list,
+            readScope,
+          ),
+          await treeScopePlan(
+            client,
+            storage,
+            request.view.projections.surface.payload,
             entity,
             list,
             readScope,
@@ -28176,6 +28259,129 @@ function relatedFilterPlan(
   });
 }
 
+interface ListTreeScopePlan {
+  readonly predicate: (alias: string, values: unknown[]) => string;
+}
+/**
+ * RECORD-TREE-1: what stands under one record, read by the shared walk before
+ * the list's statement and in its snapshot. The record at the top is read under
+ * this person's own conditions: one kept from them leaves no row, as one that is
+ * not there. Two companies can hold a record under the same ID, so a record of a
+ * company is met by its ID and its company.
+ */
+async function treeScopePlan(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  surfacePayload: unknown,
+  entity: StorageEntity,
+  list: AuthorizedSharedListRequest,
+  readScope: VerifiedLegalEntityReadScope | null,
+): Promise<ListTreeScopePlan | null> {
+  const asked = list.query.treeScope;
+  if (!asked) return null;
+  const tree = pinnedRecordTrees(surfacePayload).find(
+    (one) => one.treeId === asked.treeId,
+  );
+  const link =
+    asked.relationId === undefined
+      ? null
+      : storage.relations.find(
+          (one) =>
+            one.relationId === asked.relationId &&
+            one.sourceEntityId === entity.entityId,
+        );
+  if (!tree || !list.treeTop || link === undefined)
+    throw new SharedListContractError(
+      'LIST_FIELD_NOT_AUTHORIZED',
+      'a list kept to a tree was not authorized for it',
+      asked.treeId,
+    );
+  const types = treeTypes(storage, tree);
+  const top = requiredEntity(storage, list.treeTop.targetEntityId);
+  const values: unknown[] = [asked.recordId];
+  const where = [
+    `c.${quoted(top.recordIdentity.column)} = $1::uuid`,
+    ...(list.treeTop.own ?? []).map((plan) =>
+      ownRecordsPredicate(top, resolveOwnRecords(storage, plan), values, 'c'),
+    ),
+  ].join(' AND ');
+  const under = await recordsUnder(
+    client,
+    types,
+    types.findIndex(({ entityId }) => entityId === top.entityId),
+    asked.recordId,
+    {
+      where:
+        where +
+        legalEntityReadScopeJoinConjunction(top, readScope, values, 'c'),
+      values,
+    },
+    readScope?.legalEntityIds ?? [],
+  );
+  if (under === 'tooMany' || under === 'tooDeep')
+    throw failure(
+      under === 'tooMany'
+        ? 'MODULE_RECORD_TREE_TOO_LARGE'
+        : 'MODULE_RECORD_TREE_TOO_DEEP',
+      (under === 'tooMany' ? RECORD_TREE_TOO_LARGE : RECORD_TREE_TOO_DEEP)(
+        tree.label,
+      ),
+      asked.treeId,
+    );
+  const target = link ? requiredEntity(storage, link.targetEntityId) : entity;
+  // By a link the record at the top counts as well: its own jobs are under it.
+  let met = [
+    ...(under?.byType.get(target.entityId) ?? []),
+    ...(under && link && target.entityId === top.entityId
+      ? [{ id: asked.recordId, company: under.company }]
+      : []),
+  ];
+  if (link && met.length && list.treeTop.linkedOwn) {
+    const read: unknown[] = [met.map(({ id }) => id)];
+    const own = list.treeTop.linkedOwn.map((plan) =>
+      ownRecordsPredicate(target, resolveOwnRecords(storage, plan), read, 'c'),
+    );
+    const id = `c.${quoted(target.recordIdentity.column)}`;
+    const company = target.legalEntity
+      ? `c.${quoted(target.legalEntity.column)}::text`
+      : 'NULL::text';
+    const { rows } = await client.query<{ id: string; company: string | null }>(
+      `SELECT ${id}::text AS id, ${company} AS company FROM north_star_module.${quoted(target.physicalTableName)} c
+        WHERE c.tenant_id = north_star_internal.trusted_tenant_id()
+          AND c.environment_id = north_star_internal.trusted_environment_id()
+          AND ${id} = ANY($1::uuid[])
+          AND ${own.join(' AND ')}${legalEntityReadScopeJoinConjunction(target, readScope, read, 'c')}`,
+      read,
+    );
+    const known = (one: { id: string; company: string | null }) =>
+      `${one.id} ${one.company ?? ''}`;
+    const theirs = new Set(rows.map(known));
+    met = met.filter((one) => theirs.has(known(one)));
+  }
+  return {
+    predicate: (alias, operands) => {
+      if (!under) return 'false';
+      const column = qualified(
+        alias,
+        link ? link.relationColumn.physicalName : entity.recordIdentity.column,
+      );
+      const ids = parameter(
+        operands,
+        met.map(({ id }) => id),
+      );
+      // A link between two records of a company stays within it. A pair, and
+      // nothing beside it: only that is looked up and not gone through.
+      return target.legalEntity && entity.legalEntity
+        ? `(${column}, ${qualified(alias, entity.legalEntity.column)}) IN (
+             SELECT id, company FROM unnest(${ids}::uuid[], ${parameter(
+               operands,
+               met.map(({ company }) => company),
+             )}::uuid[]) AS stands(id, company))`
+        : `${column} = ANY(${ids}::uuid[])`;
+    },
+  };
+}
+
 /**
  * Resolves an exact parent restriction against the PINNED COMPILED relation,
  * never against caller input. The request names a relation identity; the
@@ -28493,6 +28699,8 @@ async function listSharedRecords(
   /** SMART-LIST-1: figures of the catalogue beside each record. */
   engine: EngineFigurePlan | null = null,
   searches: readonly ListSearch[] = [{ text: list.query.search, places: [] }],
+  /** RECORD-TREE-1: only what stands under one record of a tree. */
+  treeScope: ListTreeScopePlan | null = null,
 ): Promise<SemanticQueryResultEnvelope> {
   const sourceAlias = 'table_source';
   const selectedColumns = definition.selections.map((selection) => {
@@ -28640,6 +28848,7 @@ async function listSharedRecords(
       )}::uuid`,
     );
   }
+  if (treeScope) predicates.push(treeScope.predicate(sourceAlias, values));
   if (list.query.recordIds)
     predicates.push(
       `${qualified(sourceAlias, entity.recordIdentity.column)} = ANY(${parameter(
@@ -29036,6 +29245,9 @@ async function listSharedRecords(
     parentScope: list.query.parentScope,
     ...(list.query.referenceScope
       ? { referenceScope: list.query.referenceScope }
+      : {}),
+    ...(treeScope && list.query.treeScope
+      ? { treeScope: list.query.treeScope }
       : {}),
     ...(list.query.fieldFilters
       ? { fieldFilters: list.query.fieldFilters }

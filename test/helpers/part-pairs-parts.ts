@@ -2932,6 +2932,18 @@ part(
     names: 'on',
   },
 );
+// RECORD-TREE-1: places stand in places by the link they have.
+part(
+  'record.tree',
+  'A place stands in another place, as a tree',
+  'declareRecordTree',
+  {
+    kind: 'declareRecordTree',
+    stands: 'yes',
+    name: 'Where it is',
+    links: ['northstar.app:relation.location_parent'],
+  },
+);
 part(
   'record.newBeside',
   'A place can be added from a form that links to it',

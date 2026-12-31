@@ -63,6 +63,12 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason:
       'where a form offers "+ New"; it reads and writes no link of a saved record (new-beside.ts)',
   },
+  // RECORD-TREE-1: a move in a tree is a change of this very link; the guard
+  // asks for loops on what is stored then (record-tree-guard.ts).
+  'recordTrees[].links[]': {
+    class: 'emit',
+    reason: 'moving the record in its tree; the writer refuses a loop',
+  },
   // PARTS-BY-SECTION-1: whose cost the parts of a line are. Where a line stood
   // from which day is kept, so a change counts from its own day on (0334).
   'operations[].lineStock.host.costFor.relation': {

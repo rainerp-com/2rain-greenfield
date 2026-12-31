@@ -148,6 +148,7 @@ const KIND_EFFECTS: Readonly<
   declarePartnerCodes: NONE,
   // OTHER-NAMES-1: likewise; the list it makes has rights of its own.
   declareOtherNames: NONE,
+  declareRecordTree: NONE,
   declareNewBeside: NONE,
   declareReadyBefore: NONE,
   // BUDGET-CHARTS-1: what the income statement compares with.
@@ -328,6 +329,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareRecordCopy: 'Lets a record be copied with its lines',
   declarePartnerCodes: 'Finds things by the codes of a partner',
   declareOtherNames: 'Finds records by other names',
+  declareRecordTree: 'Lets records stand in a tree',
   declareNewBeside: 'Lets a record be added from the form that links to it',
   declareReadyBefore: 'Holds a step back until a list is empty',
   declareBudget: 'Compares the income statement with a budget',
