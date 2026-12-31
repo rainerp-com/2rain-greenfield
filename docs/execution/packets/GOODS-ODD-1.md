@@ -2,15 +2,42 @@
 
 Status: BUILDING
 CI tier: pull request
-Branch `packet/GOODS-ODD-1` from `packet/BATCH-296` b20d36da9c. Critical: stock, money, rights, one migration (0447, provisional).
+Branch `packet/GOODS-ODD-1` from `packet/BATCH-296` b20d36da9c. Critical: stock, money, rights, one migration (0447, provisional; reader 324, suites 910 to 913).
 
-## Before code
-**RULE ZERO.** Which blocks make this, and can a company build the same without us? (1) and (2): one more source of the shared catalogue, "Goods used on a record", shown by the general list, report or part, one figure of any record that takes stock, and three entries of the step catalogue. A company puts the buttons and the list where it wants them. (3): fields, two formulas and a rule on the lines of any arrival, all of them ordinary design; the only new thing is that a formula may fill what the stock engine reads. No code names a type or a trade.
+## FOR THE OWNER
+- **Two new rights, in no role and off for everybody.** "May use more than the list of stock says there is" (writes such a note and settles it) and "May say another cost of used goods, for one record only" (works only for who may see what goods cost). Each is a box on a role; nobody has it until you tick it.
+- **Three new tables, only ever added to, read by no login.** `goods_beyond`: goods used that the list did not have. `goods_beyond_settled`: what became of them. `goods_work_costs`: what a used thing counts on one record, with the reason.
+- **Fourteen new functions, all in 0447.** What a person may do here: `goods_odd_right`, `goods_odd_may`. Write a note: `goods_beyond_note`. Settle one: `goods_beyond_settle`. Say another cost: `goods_work_cost_say`. What a form did, for who sent it: `goods_odd_form_did`. The estimate: `goods_beyond_estimate`, `goods_beyond_cost` (told only to who may see costs). What is still open: `goods_beyond_left`, `goods_beyond_of_lines`, `goods_beyond_one`. The list with both figures: `goods_used_of`. Is the record there: `goods_odd_there`. The tables are only added to: `goods_odd_kept`.
+- **Four changed functions,** each from the text that stood last. `staff_choice_grants`: the two rights. `staff_member_closed_part` and `staff_part_waits`: close the new parts. `require_record_archivable`: a record or item is not put away while goods used stand open.
+- **No new setting. What stays closed:** `usedBeyond` and `workCost` (the rights and what they do) wait for your word in the real sign-in; `refused` (refused goods) waits for its own review; the three buttons wait as every engine's button does. Closed again, what is noted can still be settled. No company, seed or demo gets any of it.
 
-**(1) More than the list says.** The button stands on a record whose lines take stock. What is there goes on the ordinary slip and is confirmed as always. The rest is one row in a table of its own: line, item, how many, estimated cost of one, reason, who. No movement, no entry. The ordinary Take leaves out what is noted. Settled: "received after all" or "the count was wrong" prepares an ordinary slip once the goods are on the list, and the estimate ends in the posting of that slip, read from the movement; or "it was not used". Its own right, in no role.
+## RULE ZERO: which blocks, and can a company build the same without us?
+Yes, in Customize. (1) and (2) are one source of the shared catalogue ("Goods used on a record": a list, a report, a part of a page) and three entries of the step catalogue; a company puts buttons, list and part where it wants. (3) is ordinary design on the lines of any arrival at a price: four fields, two formulas, two rules. No code names a type or a trade.
 
-**(2) Another cost for this work.** A row beside the movement of a slip: what one counts on this record, with a reason. Movement, stock value and entry are not touched. Right: seeing stock costs, and a second new right to change them on a record.
+## What it does
+- **More than the list says.** 3 tubes on the list, 5 used: a slip for 3 is made and confirmed as always; 2 stand on the job at an estimated 4.00 each (the average there, else the last cost, else what a person who sees costs types, else "not known"). No movement, no entry, never below zero. The ordinary Take leaves out what is noted and says so. Settled as "came in after all" or "counted wrong", an ordinary slip takes them, only once the list has them, and the estimate ends when that slip is confirmed; discarded, it stands open again. "Not used" ends it at once.
+- **Another cost for this work.** A lens of 80.00 counts 60.00 on one repair. Movement, stock value, entry stay. The part on the record's page and the list show both. What comes back takes its part along; empty means the books' cost again.
+- **Refused goods.** People type how many arrived, how many are refused and not paid, how many are refused and borne by the good ones, and the price. 10 lamps at 9.00 with 1 borne: 9 at 10.00; with 1 not paid: 9 at 9.00. The cost of one is rounded up at 18 places, so the line always gives the very cent. Lots and numbers, the bill and the return to the supplier go by the good ones.
 
-**(3) Refused goods.** On the lines of an arrival: arrived, refused, who bears them, price. Quantity = arrived less refused. Cost of one = price, or price x arrived / good, rounded up at 18 places: the line then rounds to exactly the cent of price x arrived.
+## The dangers
+| Danger | What stops it |
+|---|---|
+| Two presses note it twice | The lock of the record that every slip takes, the form's key, and a second reading under the lock |
+| It is taken again by the ordinary Take | Take asks what is noted, inside its own lock |
+| An estimate ends though nothing moved | It is read from the movement of the slip, never from the slip |
+| A cost is told to who may not see it | The database gives no amount, no reason and no word that there is another |
+| Somebody writes over what was said meanwhile | What was read is compared behind the lock |
 
-**New:** migration (two tables, their functions, two rights, closed parts), one source, one figure, three buttons, two ticks, one ready form. **Not built:** a bill to a customer for goods that are not on the list, refused goods beside a line that is bought in another unit, a report of refusals.
+## Found on the way and cured
+- Refused goods could be approved but not turned on in a business that has arrivals: a helper field that is worked out may not come to a table with rows (ADR-0094). It is gone; nothing of that guard was touched.
+- A company whose lines already count "Arrived" gets "Arrived in all" beside it.
+- Costs of goods had no form on the Customize page; only the assistant reached it. It is listed now, so that page has one more form ("What goods cost").
+- `unsupported` moved from `patch.ts` to `apply/shared.ts`: a change kind that adds a field ran in a circle.
+
+## Checked
+@@CHECKED@@
+
+## Limits
+- The cost plan, "Profit and loss" and finishing a job use the books' figures, not the estimate or the other cost. "Still owed", the pick list and "still to order" count noted goods as open until they are settled. A bill by what was taken bills only what a slip took.
+- Refused goods are not said on lines bought in one unit and kept in another, nor on a line that is refused whole (it is not received). The order stays open for the refused ones. There is no report of refusals of its own; the fields can be reported like any other.
+- "Settle" and "Another cost" stand on every row that still counts; the wrong one of the two says in words why not.
