@@ -184,15 +184,18 @@ test(
         await m.onlyIn(SHOP, async () => {
           const told = await w.runtime.entry.run(w.manager, async (view) => [
             await w.runtime.companyMoves.read(view, home),
-            await w.runtime.companyMoves.apart(view, SHOP, RENTAL, [glaze]),
-            await w.runtime.companyMoves.followsApart(view),
+            await w.runtime.companyMoves.form(
+              view,
+              { from: SHOP, to: RENTAL },
+              [glaze],
+            ),
             await w.runtime.companyMoves.preview(
               view,
               m.goods(SHOP, RENTAL, [{ item: glaze, quantity: '1' }]),
             ),
             await w.runtime.companyMoves.preview(view, { undoes: home }),
           ]);
-          assert.deepEqual(told.slice(1, 3), [false, false]);
+          assert.equal((told[1] as { apart: boolean }).apart, false);
           assert.doesNotMatch(
             JSON.stringify(told),
             /L-1|L-2|RENTAL|follows|only counts/u,

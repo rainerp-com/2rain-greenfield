@@ -31,7 +31,8 @@ export const companyMoveFollowed = {
           )
         ).rows[0]!.own,
     ),
-  /** Each item as each of the two follows it now; null: all alike. */
+  /** Each item as each of the two follows it now; null: all alike. Asked only
+   * where some company follows an item in its own way. */
   async of(
     pool: Pool,
     view: RequestRuntimeView,
@@ -39,7 +40,6 @@ export const companyMoveFollowed = {
     pair: { readonly from: string; readonly to: string },
     items: readonly string[],
   ): Promise<FollowedInBoth | null> {
-    if (!(await companyMoveFollowed.anyApart(pool, view))) return null;
     const target = await storage();
     return moduleRead(pool, view, async (client) => {
       const from = await itemFollowed(client, target, pair.from, items);

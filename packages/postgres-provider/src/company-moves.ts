@@ -184,16 +184,20 @@ export interface CompanyMoveGateway {
   /** The person's companies, when there are two or more and it is open here. */
   companies(view: RequestRuntimeView): Promise<readonly CompanyMoveNamed[]>;
   recent(view: RequestRuntimeView): Promise<readonly CompanyMoveRecent[]>;
-  /** Whether any item is followed in two ways by companies of this person. */
+  /** Whether a company of the customer follows items in a way of its own. */
   followsApart(view: RequestRuntimeView): Promise<boolean>;
-  /** Whether these two companies of the person follow one of the items in two
-   * ways, so that a line of it has two numbers. */
-  apart(
+  /** What the form offers and asks: the companies of the person; whether any
+   * item may be followed in two ways at all; and whether these two companies
+   * follow one of these items so, for a line of it has two numbers. */
+  form(
     view: RequestRuntimeView,
-    from: string,
-    to: string,
+    pair: { readonly from: string; readonly to: string },
     items: readonly string[],
-  ): Promise<boolean>;
+  ): Promise<{
+    readonly companies: readonly CompanyMoveNamed[];
+    readonly byCompany: boolean;
+    readonly apart: boolean;
+  }>;
   read(view: RequestRuntimeView, moveId: string): Promise<CompanyMoveAnswer>;
   preview(
     view: RequestRuntimeView,
@@ -405,12 +409,24 @@ export function createCompanyMoveGateway(options: {
     );
 
   type Prepared = PreparedMove;
-  const companyIds = async (view: RequestRuntimeView) => {
+  /** The companies of the person, and in the same breath whether any company
+   * follows an item in a way of its own: most never do, and nothing more is
+   * asked then. */
+  const reach = async (
+    view: RequestRuntimeView,
+  ): Promise<{
+    readonly ids: readonly string[];
+    readonly byCompany: boolean;
+  }> => {
     const docs = documents(view);
-    if (!docs || !options.approvalPool) return [];
-    const ids = await ask<readonly string[]>(
+    if (!docs || !options.approvalPool) return { ids: [], byCompany: false };
+    const { ids, own } = await ask<{
+      readonly ids: readonly string[];
+      readonly own: boolean;
+    }>(
       view,
-      'platform.stock_company_move_companies($1,$2,$3,$4,$5)',
+      `jsonb_build_object('ids',platform.stock_company_move_companies($1,$2,$3,$4,$5),
+        'own',north_star_internal.stock_followed_by_company())`,
       pinned(view, docs),
     );
     const may: string[] = [];
@@ -423,8 +439,10 @@ export function createCompanyMoveGateway(options: {
         )) === 'eligible'
       )
         may.push(id);
-    return may.length > 1 ? may : [];
+    return { ids: may.length > 1 ? may : [], byCompany: own };
   };
+  const companyIds = async (view: RequestRuntimeView) =>
+    (await reach(view)).ids;
   const companyNames = async (
     view: RequestRuntimeView,
     ns: string,
@@ -457,10 +475,13 @@ export function createCompanyMoveGateway(options: {
       readonly to: string;
       readonly lines: readonly { readonly item: string }[];
     },
+    byCompany: boolean,
   ): Promise<FollowedInBoth | null> =>
-    companyMoveFollowed.of(pool, view, storageOf(view), move, [
-      ...new Set(move.lines.map(({ item }) => item)),
-    ]);
+    byCompany
+      ? companyMoveFollowed.of(pool, view, storageOf(view), move, [
+          ...new Set(move.lines.map(({ item }) => item)),
+        ])
+      : Promise.resolve(null);
 
   /** What is asked, with the IDs the press will give everything it makes. */
   const prepare = async (
@@ -495,7 +516,7 @@ export function createCompanyMoveGateway(options: {
         : null;
       if (!stored || !('move' in stored))
         throw new Refused('companyMove.unavailable');
-      await admitted(view, docs, stored);
+      const byCompany = await admitted(view, docs, stored);
       const idsAt = lineIds(stored.lines.length);
       const back: Prepared = {
         keys,
@@ -520,7 +541,7 @@ export function createCompanyMoveGateway(options: {
       };
       // A company that began or stopped following since keeps these goods in
       // another way now: they no longer go back as they came.
-      const followed = await followedIn(view, back);
+      const followed = await followedIn(view, back, byCompany);
       for (const l of back.lines) {
         const how = followed?.get(l.item);
         if (!how) continue;
@@ -552,7 +573,7 @@ export function createCompanyMoveGateway(options: {
     if (a.from === a.to) throw new Refused('companyMove.sameCompany');
     // Before anything else is read, so that every answer to a person without
     // both rights is the same one.
-    await admitted(view, docs, a);
+    const byCompany = await admitted(view, docs, a);
     const units = new Map<string, string>();
     for (const item of new Set(a.lines.map((l) => l.item))) {
       const read = await queryGateway.invoke(view, {
@@ -566,7 +587,7 @@ export function createCompanyMoveGateway(options: {
       units.set(item, unit);
     }
     const idsAt = lineIds(a.lines.length);
-    const followed = await followedIn(view, a);
+    const followed = await followedIn(view, a, byCompany);
     let wrong: { readonly says: string; readonly at: WrongNumber } | null =
       null;
     const lines: PlanLine[] = a.lines.map((l, index) => {
@@ -1019,14 +1040,15 @@ export function createCompanyMoveGateway(options: {
     view: RequestRuntimeView,
     docs: Documents,
     pair: { readonly from: string; readonly to: string },
-  ) => {
-    const own = await companyIds(view);
+  ): Promise<boolean> => {
+    const { ids: own, byCompany } = await reach(view);
     if (!own.includes(pair.from) || !own.includes(pair.to))
       throw new Refused('companyMove.unavailable');
     if (requiresIssueReview(view, docs.post.operationId))
       throw new Refused('companyMove.reviewed');
     if (await withoutAction(view))
       throw new Refused('companyMove.noStockAction');
+    return byCompany;
   };
   /** The release names the quantity of a movement only while a document of the
    * design posts stock (0413 `stock_quantity_column`). */
@@ -1036,37 +1058,41 @@ export function createCompanyMoveGateway(options: {
     return !facts?.fieldColumns.quantityDelta;
   };
 
+  /** These companies of the person by their names, in the order of those. */
+  const named = async (view: RequestRuntimeView, ids: readonly string[]) => {
+    const docs = documents(view);
+    if (!docs || !ids.length) return [];
+    const company = await companyNames(view, docs.ns, ids);
+    return ids
+      .map(company)
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  };
+
   return Object.freeze({
-    async companies(view) {
-      const docs = documents(view);
-      const ids = await companyIds(view);
-      if (!docs || !ids.length) return [];
-      const company = await companyNames(view, docs.ns, ids);
-      return ids
-        .map(company)
-        .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    },
-    followsApart: async (view) =>
-      (await companyMoveFollowed.anyApart(pool, view)) &&
-      (await companyIds(view)).length > 1,
-    async apart(view, from, to, items) {
-      const known = items.filter((item) => WHOLE_ID.test(item));
-      if (
-        ![from, to].every((one) => WHOLE_ID.test(one)) ||
-        from === to ||
-        !known.length
-      )
-        return false;
-      const own = await companyIds(view);
-      if (!own.includes(from) || !own.includes(to)) return false;
-      const followed = await companyMoveFollowed.of(
-        pool,
-        view,
-        storageOf(view),
-        { from, to },
-        known,
-      );
-      return [...(followed?.values() ?? [])].some((how) => how.from !== how.to);
+    companies: async (view) => named(view, await companyIds(view)),
+    followsApart: (view) => companyMoveFollowed.anyApart(pool, view),
+    async form(view, { from, to }, items) {
+      const { ids, byCompany } = await reach(view);
+      const known = [...new Set(items)].filter((item) => WHOLE_ID.test(item));
+      // How a company follows an item is told only to who holds both.
+      const both = from !== to && ids.includes(from) && ids.includes(to);
+      const followed =
+        byCompany && both && known.length
+          ? await companyMoveFollowed.of(
+              pool,
+              view,
+              storageOf(view),
+              { from, to },
+              known,
+            )
+          : null;
+      return {
+        companies: await named(view, ids),
+        byCompany,
+        apart: [...(followed?.values() ?? [])].some(
+          (how) => how.from !== how.to,
+        ),
+      };
     },
     documentType: (view) => documents(view)?.entity ?? null,
     lacks: async (view) =>

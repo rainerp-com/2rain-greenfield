@@ -74,8 +74,8 @@
       "name": "mv-told-of-the-other-company",
       "claim": "Whether another company follows an item is told only to who holds both.",
       "file": "packages/postgres-provider/src/company-moves.ts",
-      "original": "if (!own.includes(from) || !own.includes(to)) return false;",
-      "replacement": "if (own.length > 99) return false;",
+      "original": "const both = from !== to && ids.includes(from) && ids.includes(to);",
+      "replacement": "const both = from !== to;",
       "test": {
         "files": ["test/postgres/company-moves-two-numbers.test.ts"]
       },
@@ -83,7 +83,7 @@
         {
           "file": "test/postgres/company-moves-two-numbers.test.ts",
           "name": "who holds one company learns no number of it",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "Expected values to be strictly equal"
         }
       ]
     },

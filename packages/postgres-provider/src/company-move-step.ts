@@ -253,7 +253,19 @@ export function companyMoveEngines({
     if (sentence !== null)
       return { kind: 'refused', reason: 'refused', sentence };
     const [item, place] = [typeOf(view, 'item'), typeOf(view, 'location')];
-    const own = await moves.companies(view);
+    // Two numbers only where the two companies follow one of the goods apart.
+    const {
+      companies: own,
+      byCompany,
+      apart: two,
+    } = await moves.form(
+      view,
+      { from: answers.from || thing.company || '', to: answers.to || '' },
+      [
+        ...goodsIn(answers).flatMap(([, line]) => line.item ?? []),
+        ...(thing.entityId === item && thing.recordId ? [thing.recordId] : []),
+      ],
+    );
     const starts = {
       ...(own.some(({ id }) => id === thing.company) && {
         from: thing.company!,
@@ -278,19 +290,6 @@ export function companyMoveEngines({
         ...Object.keys(starts),
       ]),
     ].filter((key) => key.startsWith(`${GOODS}.`) && key.endsWith('.item'));
-    const chosen = goodsIn({ ...starts, ...answers }).flatMap(
-      ([, { item: one }]) => one ?? [],
-    );
-    // Two numbers only where the two companies follow one of the goods apart.
-    const more = await moves.followsApart(view);
-    const two =
-      more &&
-      (await moves.apart(
-        view,
-        answers.from || (starts as StepAnswers).from || '',
-        answers.to || '',
-        chosen,
-      ));
     const named = own.map(({ id, name }) => ({ id, label: name }));
     return {
       kind: 'ask',
@@ -312,7 +311,7 @@ export function companyMoveEngines({
             ]
           : []),
       ],
-      ...(more && !two && { closed: { [`${GOODS}.arrives`]: '' } }),
+      ...(byCompany && !two && { closed: { [`${GOODS}.arrives`]: '' } }),
       problem: null,
     };
   };
