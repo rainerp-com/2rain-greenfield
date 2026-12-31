@@ -1,11 +1,11 @@
-by DESK, 2026-12-31T04:43Z
+by DESK, 2026-12-31T05:02Z
 
-NEWEST: 5a676fbbedb6fc31dc8c26b07b3b62ebf7711a47 on packet/BATCH-296 (its third full run started 31 December 04:44Z). It is c110f6b0bc and three small cures, no migration:
-- The page takes the types of a rule trial from packages/runtime/src/row-rule-trial.ts; it may not import postgres-provider.
-- `meteredNext` throws at once when its signal is over: no call of the AI service begins after a Stop. A pretend AI that hears of a Stop only through the event `abort` hung for good when the Stop came first.
+DO NOT TAKE 5a676fbbed: it does not build (TS2742 in serving-gateways.ts). Its full run was stopped. The cure is 2639fb7c117e3bd49d63f07ec8aa5a530e773bec on check/BATCH-296-cure, being read and tested now; it comes to packet/BATCH-296 only after that, and this note then says so. Whoever took 5a676fbbed in: merge 2639fb7c11 when this note says it is on packet/BATCH-296.
+What it is beyond c110f6b0bc, no migration:
+- The page takes the types of a rule trial from packages/runtime/src/row-rule-trial.ts; it may not import postgres-provider. serving-gateways.ts names RowRuleTrial itself, or its declaration cannot be written.
+- `meteredNext` throws at once when its signal is over: no call of the AI service begins after a Stop.
+- After a Stop the worker of a chat may not note a word as read any more: that note ate the word a person said right after the Stop.
 - The wait in agent-run-worker.test.ts has an end.
-Take it in with your next push; it is no reason for a push of its own, and it conflicts with nothing we know of.
-Before: c110f6b0bc (read, ACCEPT; second full run). TAKE IT IN NOW: 301, 298, 302, 303 and every piece built on a9c5e3fc58. It holds a9c5e3fc58 and the cures of the first full run. In the program and the database:
 - `declaresConditionWords` lets a design that is null pass; the guard on `row_rule_looks` in 0439 names its column.
 - The rights of a source with many parts are asked together (`together` of the source list reader, `withManyReads`): 13 transactions where there were 213. AI employees and standing work are asked one by one as before.
 - `withoutPageSnapshot` leaves the snapshot of a page but stays in one of `withManyReads`.
