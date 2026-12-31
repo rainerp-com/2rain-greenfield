@@ -23,6 +23,7 @@ import { storageOf } from '../../packages/postgres-provider/src/charge-so-far.js
 import type { StepThing } from '../../packages/postgres-provider/src/step-engines.js';
 import { workflowSourceRows } from '../../packages/postgres-provider/src/workflow-source-reads.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { dayOfCompany } from './one-day.js';
 import type { Actor, FlowDesk } from './workflow-flow-desk.js';
 import {
   DAY,
@@ -41,6 +42,9 @@ import {
   query,
   relation,
 } from './workflow-flow-world.js';
+
+/** A day still to come, whenever this runs: what waits for it is waiting. */
+const LATER = dayOfCompany(40);
 
 const UPDATE = operation('quillon_update');
 const PROMISED = field('quillon_promised');
@@ -76,7 +80,7 @@ export const promiseWhenWeighed = () => {
   const late = sdk.query(${J(LATE)}, { recordId: event.recordId }).records[0]?.values[${J(LATE)}];
   if (due?.values[${J(STEP_DUE.gap)}] !== ${J(STEP_GAPS.noDate(PROMISED))} || late) return;
   const day = sdk.propose(${J(UPDATE)}, { recordId: event.recordId, patch: ${J(patch)} }, ${J(says)});
-  const said = sdk.waitFor([{ ticket: day }, { day: '2027-02-01' }]);
+  const said = sdk.waitFor([{ ticket: day }, { day: '${LATER}' }]);
   if (said.branch === 1) sdk.withdraw(day);
 `,
     fixtures: [
@@ -125,7 +129,7 @@ export const promiseWhenWeighed = () => {
           {
             call: {
               kind: 'waitFor',
-              branches: [{ ticket: 3 }, { day: '2027-02-01' }],
+              branches: [{ ticket: 3 }, { day: LATER }],
             },
             result: {
               branch: 0,

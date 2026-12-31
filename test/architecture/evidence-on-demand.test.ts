@@ -53,7 +53,7 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
 
   assert.match(
     workflow,
-    /^on:\n {2}pull_request:\n {4}types: \[labeled, synchronize, opened, reopened\]\n {2}workflow_dispatch:\n {4}inputs:\n {6}ref:\n(?: {8}.+\n)+? {6}controls:\n(?: {8}.+\n)+(?: {6}files:\n(?: {8}.+\n)+)? {6}mode:\n(?: {8}.+\n)+\n/mu,
+    /^on:\n {2}pull_request:\n {4}types: \[labeled, synchronize, opened, reopened\]\n {2}workflow_dispatch:\n {4}inputs:\n {6}ref:\n(?: {8}.+\n)+? {6}controls:\n(?: {8}.+\n)+(?: {6}files:\n(?: {8}.+\n)+)?(?: {6}day:\n(?: {8}.+\n)+)? {6}mode:\n(?: {8}.+\n)+\n/mu,
     'a labelled pull request or a dispatch with a ref, a controls filter and a mode',
   );
   assert.match(
@@ -163,6 +163,8 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
       'if',
       'ref',
       'FILES',
+      'DAY',
+      'DAY',
     ],
   );
   // The cited SHA is the resolved commit, never github.sha (on a dispatch that
@@ -291,7 +293,7 @@ test('mode=files takes 20 named files, and refuses a 21st, an unknown or an esca
       'head',
       Object.fromEntries(names.map((name) => [name, 'export {};\n'])),
     );
-    const validate = (files: readonly string[]) => {
+    const validate = (files: readonly string[], day = '') => {
       const output = join(sandbox.root, 'github-output');
       rmSync(output, { force: true });
       const result = spawnSync('bash', ['-c', block], {
@@ -300,6 +302,7 @@ test('mode=files takes 20 named files, and refuses a 21st, an unknown or an esca
         env: {
           ...process.env,
           FILES: files.join(' '),
+          DAY: day,
           GITHUB_OUTPUT: output,
         },
       });
@@ -321,6 +324,13 @@ test('mode=files takes 20 named files, and refuses a 21st, an unknown or an esca
       const refused = validate(files);
       assert.equal(refused.status, 1, files.join(' '));
       assert.match(refused.stdout, refusal);
+    }
+    // NEW-YEAR-1: the day of the runner's clock is one moment and nothing else.
+    assert.equal(validate(names.slice(0, 1), '2027-01-02T12:00Z').status, 0);
+    for (const day of ['tomorrow', '2027-01-02', '2027-01-02T12:00Z; id']) {
+      const refused = validate(names.slice(0, 1), day);
+      assert.equal(refused.status, 1, day);
+      assert.match(refused.stdout, /Refused the day/u);
     }
   } finally {
     sandbox.remove();

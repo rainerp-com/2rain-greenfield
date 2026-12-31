@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { today } from '../helpers/monthly-books-world.js';
+import { firstOf, today } from '../helpers/monthly-books-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -220,7 +220,7 @@ test('TAX-BOXES-1: boxes and filing', { timeout: 900_000 }, async (t) => {
             for (const [days, more, said] of [
               [Q2, {}, /starts on 2026-07-01/u],
               [['2026-08-01', '2026-09-30'], {}, /starts on 2026-07-01/u],
-              [['2026-07-01', '2027-03-31'], {}, /last day is over/u],
+              [['2026-07-01', firstOf(3)], {}, /last day is over/u],
               [
                 ['2026-07-01', '2026-09-30'],
                 { box: 'sold_with', account: '2100' },

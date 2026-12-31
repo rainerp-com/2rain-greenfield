@@ -12,6 +12,7 @@ import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import { TAX_COLUMNS } from '../../packages/canonical-model/src/tax-sources.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
+import { today } from '../helpers/monthly-books-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -99,7 +100,7 @@ test('TAX-BOXES-1: the part', { timeout: 900_000 }, async (t) => {
             // What the void took off stands there for the return to come.
             assert.equal(books['2100'], '100');
             assert.equal(books['2110'], '40');
-            const open = await w.boxes(shop.id, '2026-10-01', '2026-12-31');
+            const open = await w.boxes(shop.id, '2026-10-01', today());
             assert.equal(open[OWED], '-1.40');
           },
         );
