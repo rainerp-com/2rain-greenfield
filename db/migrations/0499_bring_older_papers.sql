@@ -68,7 +68,7 @@ REVOKE ALL ON FUNCTION north_star_internal.open_item_adopt_whys(uuid, uuid, date
 CREATE FUNCTION north_star_internal.open_item_older(released uuid, of_company uuid)
 RETURNS TABLE(entity text, record uuid, item jsonb, revision bigint, currency text, total numeric, balance numeric, day date, number text,
   party uuid, waits boolean)
-LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp SET enable_nestloop = off AS $$
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp SET enable_nestloop = off SET jit = off AS $$
 #variable_conflict use_column
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); listed jsonb; BEGIN
   SELECT jsonb_agg(jsonb_build_object('entity', d.entity_id, 'record', d.record_id)) INTO listed FROM platform.open_item_post_dispositions d
@@ -104,7 +104,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 -- What stands open on the papers that are in the books, against what the account holds, for each side and currency.
 CREATE FUNCTION north_star_internal.open_item_ties(released uuid, of_company uuid)
 RETURNS TABLE(direction text, currency text, papers numeric, account numeric)
-LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp SET enable_nestloop = off AS $$
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp SET enable_nestloop = off SET jit = off AS $$
 #variable_conflict use_column
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   storage jsonb; kind record; header jsonb; at jsonb; sums jsonb := '[]'; own jsonb; BEGIN
@@ -205,11 +205,12 @@ $$;
 -- ---- Several groups in one press --------------------------------------------------------------------------------------------
 -- What is asked once for a transaction (the design, the rights, the locks) is asked once for many small groups. Nothing else
 -- changes: each group is whole or not there, and one that cannot enter takes the others of its press with it, unwritten; the
--- act then presses them one by one, so that only that one stays out.
+-- act then presses them one by one, so that only that one stays out. The text of 0498 goes with the name; four places change.
+ALTER FUNCTION platform.open_item_adopt_group(uuid, integer, uuid, bigint, text, uuid, text, text) RENAME TO open_item_adopt_groups;
 DO $$ DECLARE said text; pair text[]; BEGIN
-  said := pg_catalog.pg_get_functiondef('platform.open_item_adopt_group(uuid,integer,uuid,bigint,text,uuid,text,text)'::regprocedure);
+  said := pg_catalog.pg_get_functiondef('platform.open_item_adopt_groups(uuid,integer,uuid,bigint,text,uuid,text,text)'::regprocedure);
   FOREACH pair SLICE 1 IN ARRAY ARRAY[
-      ['platform.open_item_adopt_group(yes_key uuid, group_number integer,', 'platform.open_item_adopt_groups(yes_key uuid, group_numbers integer[],'],
+      ['platform.open_item_adopt_groups(yes_key uuid, group_number integer,', 'platform.open_item_adopt_groups(yes_key uuid, group_numbers integer[],'],
       ['  papers := yes.groups->(group_number - 1);
   IF papers IS NULL OR group_number < 1 THEN RAISE EXCEPTION ''ledger.invalidOperation''; END IF;
 ', '  IF coalesce(cardinality(group_numbers), 0) = 0 OR cardinality(group_numbers) <> (SELECT count(DISTINCT n) FROM unnest(group_numbers) n
@@ -223,9 +224,10 @@ DO $$ DECLARE said text; pair text[]; BEGIN
     IF length(said) - length(replace(said, pair[1], '')) IS DISTINCT FROM length(pair[1]) THEN
       RAISE EXCEPTION 'older papers: the press of a group no longer says "%"', pair[1]; END IF;
     said := replace(said, pair[1], pair[2]); END LOOP;
-  EXECUTE said; END $$;
+  EXECUTE said;
+  DROP FUNCTION platform.open_item_adopt_groups(uuid, integer, uuid, bigint, text, uuid, text, text); END $$;
 -- One group is several of one.
-CREATE OR REPLACE FUNCTION platform.open_item_adopt_group(yes_key uuid, group_number integer, released uuid, expected_fence bigint, operation text, request_key uuid,
+CREATE FUNCTION platform.open_item_adopt_group(yes_key uuid, group_number integer, released uuid, expected_fence bigint, operation text, request_key uuid,
   channel text, policy_version text) RETURNS jsonb
 LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT platform.open_item_adopt_groups(yes_key, ARRAY[group_number], released, expected_fence, operation, request_key, channel, policy_version) $$;
@@ -288,8 +290,10 @@ DO $$ DECLARE x record; said text; BEGIN
     EXECUTE replace(said, x.was, x.becomes); END LOOP; END $$;
 
 REVOKE ALL ON FUNCTION platform.open_item_adopt_ties(uuid, bigint, uuid), platform.open_item_adopt_plan(uuid, bigint, uuid),
+  platform.open_item_adopt_group(uuid, integer, uuid, bigint, text, uuid, text, text),
   platform.open_item_adopt_yes(text, uuid), platform.open_item_adopt_count(uuid),
   platform.open_item_adopt_groups(uuid, integer[], uuid, bigint, text, uuid, text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.open_item_adopt_ties(uuid, bigint, uuid), platform.open_item_adopt_plan(uuid, bigint, uuid),
+  platform.open_item_adopt_group(uuid, integer, uuid, bigint, text, uuid, text, text),
   platform.open_item_adopt_yes(text, uuid), platform.open_item_adopt_count(uuid),
   platform.open_item_adopt_groups(uuid, integer[], uuid, bigint, text, uuid, text, text) TO north_star_runtime;

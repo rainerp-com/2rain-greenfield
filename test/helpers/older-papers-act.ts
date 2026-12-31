@@ -327,6 +327,7 @@ function acting(w: OlderPapersWorld, surfaceId: string, actionId: string) {
   ) =>
     olderPapersEngine({
       pool: w.runtimePool,
+      queryGateway: w.app.runtime.queryGateway,
       approvalPool: w.issuerPool,
       actorIssuer: w.actors as never,
       ask: () => Promise.resolve(() => Promise.resolve(rights())),

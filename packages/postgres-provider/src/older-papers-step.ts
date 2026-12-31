@@ -27,6 +27,7 @@ import {
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import { ledgerOwnerType } from './ledger-owner-type.js';
 import { uuidV5 } from './linked-step-runner.js';
@@ -170,6 +171,7 @@ function wholeRefusal(error: unknown): StepRefused | null {
 
 export function olderPapersEngine(options: {
   readonly pool: Pool;
+  readonly queryGateway: SemanticQueryGateway;
   readonly actorIssuer: TrustedActorEnvelopeIssuer;
   /** Without the login that attests a yes nothing can be booked. */
   readonly approvalPool?: Pool | undefined;
@@ -182,6 +184,7 @@ export function olderPapersEngine(options: {
 }): StepEngine {
   const {
     pool,
+    queryGateway,
     actorIssuer,
     approvalPool,
     now: clock = () => performance.now(),
@@ -606,7 +609,16 @@ export function olderPapersEngine(options: {
             'No paper from before the books is waiting. Every one that has something open is in them.',
         };
       const { groups, more } = within(plan.groups);
-      const parts = await partsOf(pool, view, plan, groups, more, rights);
+      const parts = await partsOf(
+        pool,
+        queryGateway,
+        view,
+        company,
+        plan,
+        groups,
+        more,
+        rights,
+      );
       if (!groups.length) return { ...refused('none'), parts };
       const asking = {
         kind: 'ask' as const,
@@ -783,7 +795,9 @@ const spreads = (view: RequestRuntimeView, entities: ReadonlySet<string>) =>
 /** Everything a person reads before the yes. */
 async function partsOf(
   pool: Pool,
+  gateway: SemanticQueryGateway,
   view: RequestRuntimeView,
+  company: string,
   plan: OlderPapers,
   groups: OlderPapers['groups'],
   more: number,
@@ -801,7 +815,7 @@ async function partsOf(
   const staying = plan.papers.filter(({ stays }) => stays !== null);
   const shown = coming.slice(0, NAMED);
   const names = who
-    ? await olderNames(pool, view, [...shown, ...staying])
+    ? await olderNames(pool, gateway, view, company, [...shown, ...staying])
     : null;
   const eve = dayText(plan.eve!);
   const enters = sums(coming, 'left');

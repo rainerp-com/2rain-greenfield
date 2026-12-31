@@ -25,13 +25,13 @@ import {
 } from '../../runtime/src/request-runtime-view.js';
 import type { restsAsker } from '../../runtime/src/engine-rests.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
-import { dueStorage } from './meter-readings.js';
+import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import { readManyRecordLabels } from './many-record-labels.js';
 import {
   areOwnRecords,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
 import { openingBillSentence } from './opening-bill-words.js';
-import { recordLabelFields } from './record-labels.js';
 import { withRecordRead } from './record-writer-transaction.js';
 import { storageOf } from './release-payload.js';
 
@@ -204,11 +204,13 @@ export function olderPapers(
   return now;
 }
 
-/** Whom these papers are held to, by the name and code of that record. Asked only
- * where this person may read names there. */
+/** Whom these papers are held to: each name by the read that asks whether this
+ * person may open that very record. */
 export async function olderNames(
   pool: Pool,
+  gateway: SemanticQueryGateway,
   view: RequestRuntimeView,
+  company: string,
   papers: readonly Pick<OlderPaper, 'entity' | 'party'>[],
 ): Promise<ReadonlyMap<string, string>> {
   const storage = await storageOf(pool, view);
@@ -233,27 +235,20 @@ export async function olderNames(
         ({ relationId }) => relationId === links.get(entity),
       )?.targetEntityId,
   );
-  await withRecordRead(
-    pool,
-    trustedContextForRequestRuntimeView(view),
-    (client) =>
-      withModuleRuntimeRole(client, async () => {
-        for (const [entityId, of] of byParty) {
-          if (!entityId) continue;
-          const at = dueStorage(storage, entityId, 'shared');
-          const { title, code } = recordLabelFields(view, entityId);
-          const text = (id: string | undefined) =>
-            id ? `nullif(btrim(r.${at.column(id)}::text), '')` : 'NULL::text';
-          const { rows } = await client.query<{ id: string; name: string }>(
-            `SELECT r.${at.id}::text AS id, coalesce(${text(title)}, ${text(code)}) AS name FROM ${at.table} r
-              WHERE r.tenant_id = north_star_internal.trusted_tenant_id()
-                AND r.environment_id = north_star_internal.trusted_environment_id() AND r.${at.id} = ANY($1::uuid[])`,
-            [[...new Set(of.flatMap(({ party }) => party ?? []))]],
-          );
-          for (const { id, name } of rows) if (name) named.set(id, name);
-        }
-      }),
-  );
+  for (const [entityId, of] of byParty) {
+    const ids = of.flatMap(({ party }) => party ?? []);
+    if (!entityId || !ids.length) continue;
+    const read = await readManyRecordLabels(
+      pool,
+      gateway,
+      view,
+      storage,
+      entityId,
+      ids,
+      company,
+    );
+    for (const [id, name] of read) named.set(id, name);
+  }
   return named;
 }
 

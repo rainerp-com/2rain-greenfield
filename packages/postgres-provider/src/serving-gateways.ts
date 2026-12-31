@@ -1662,6 +1662,7 @@ export function composeServingGateways(
       ? [
           olderPapersEngine({
             pool: runtimePool,
+            queryGateway,
             actorIssuer,
             approvalPool: options.approvalPool,
             ask: askWithActs,

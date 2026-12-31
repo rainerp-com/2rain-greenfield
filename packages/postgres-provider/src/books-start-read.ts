@@ -30,6 +30,7 @@ registerEngineSourceReader({
     declared,
     view,
     pool,
+    queryGateway,
     company,
     only,
   }) => {
@@ -51,7 +52,7 @@ registerEngineSourceReader({
       const names = declared.columns.some(
         ({ columnId }) => columnId === OLDER_PAPERS.who,
       )
-        ? await olderNames(pool, view, papers)
+        ? await olderNames(pool, queryGateway, view, company, papers)
         : null;
       const rows = papers.map((one) => ({
         rowId: `${one.entity} ${one.record}`,
