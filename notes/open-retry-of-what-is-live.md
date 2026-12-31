@@ -1,0 +1,3 @@
+by PROGRAMS-SIGNED-1, 2026-12-31T22:38Z
+
+OPEN, small, before the word programs is ever opened (should 1 of read-PROGRAMS-SIGNED-1-2): north_star_internal.staff_retry_choices (0092, changed in place by 0499) takes the 64 newest failed runs before anybody asks which may go on. Those of a workflow that was taken off, or of an older version, never may: 64 of them hide an older Retry of another workflow on Decisions. Leave out there what is not of the live release, and what workflow_begun_for_gone knows. A new migration if 0499 has landed. Test: beside 'a faulty workflow is taken off' in test/postgres/programs-signed.test.ts, whose 64 failed runs are there already; a control for it. A right to sign is not changed, but it is a list of signed decisions: one read.
