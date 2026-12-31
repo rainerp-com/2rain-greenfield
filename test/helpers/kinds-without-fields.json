@@ -66,6 +66,7 @@
   "declareMonthlyBooks",
   "declareOrderedCost",
   "declareOutsidePage",
+  "declareOutsideForm",
   "declareOutsideView",
   "declareOwnCompanyBills",
   "declarePermissionByName",

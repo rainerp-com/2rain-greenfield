@@ -85,6 +85,7 @@ import {
 import { ORDERED_PARTS_SURFACE_READER } from '../../packages/canonical-model/src/ordered-cost.js';
 import { LINKED_PAPER_SURFACE_READER } from '../../packages/canonical-model/src/linked-paper.js';
 import { LINKED_NAME_SURFACE_READER } from '../../packages/canonical-model/src/linked-names.js';
+import { OUTSIDE_FORM_SURFACE_READER } from '../../packages/canonical-model/src/outside-form.js';
 import { OUTSIDE_VIEW_SURFACE_READER } from '../../packages/canonical-model/src/outside-view.js';
 import { LINE_MOVE_SURFACE_READER } from '../../packages/canonical-model/src/line-move.js';
 import { TAKE_BACK_SURFACE_READER } from '../../packages/canonical-model/src/press-undo.js';
@@ -610,6 +611,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     ROLE_SENDS_OPERATION_READER,
     // OUTSIDE-1, in the family of pages.
     OUTSIDE_VIEW_SURFACE_READER,
+    OUTSIDE_FORM_SURFACE_READER,
     // INTERCO-BILL-1, in the family of operations.
     OWN_COMPANY_BILLS_OPERATION_READER,
     TICK_ACTIONS_OPERATION_READER,

@@ -2262,6 +2262,18 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: OUTSIDE_VIEW,
   },
+  // OUTSIDE-1-C6: the record type a form makes identifies it.
+  declareOutsideForm: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareOutsideForm',
+      entity: id('entity.custom_repair_order'),
+      fields: [id('field.custom_repair_order_name')],
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
   // FIRST-PAGE-1: a list the destination took away cannot stand on a page.
   declareFirstPage: {
     source: repairOrders,

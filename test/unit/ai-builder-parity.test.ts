@@ -1776,6 +1776,8 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   'declareOutsideView',
   // and in outside-page.test.ts.
   'declareOutsidePage',
+  // OUTSIDE-1-C6: and in outside-form.test.ts.
+  'declareOutsideForm',
   // MENU-COUNT-1: and in declare-menu-count-customize.test.ts.
   'declareMenuCount',
   // SCREENS-UPGRADE-1: and in declare-company-look-customize.test.ts.

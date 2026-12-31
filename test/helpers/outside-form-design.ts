@@ -15,7 +15,10 @@ import {
   applyCustomizationPatches,
   parseCustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { storageTarget } from './composed-application-suite.js';
 import { readApp } from './labour-cost-fixture.js';
+import { releaseOf } from './time-billing-fixture.js';
 
 export type Json = Record<string, unknown>;
 export const NS = 'northstar.app';
@@ -252,3 +255,15 @@ export const pageOfForm =
     title: `Page of ${title}`,
     parts: parts.map((one) => `${one} ${formOf(now, title).formId}`),
   });
+
+/** That company, installed as a next version of the application. */
+export const companyRelease = (changes: readonly unknown[]) => {
+  const { design, said } = companyWith(...changes);
+  assert.equal(said, null);
+  return releaseOf({ ...design, package: readApp().package } as never);
+};
+/** Where such a release keeps its records. */
+export const releasedStorage = (changes: readonly unknown[]) =>
+  storageTarget(
+    parseCompiledApplication(companyRelease(changes)).application.compiled,
+  ) as unknown as Json;

@@ -247,6 +247,7 @@ export const BLOCKS = {
       // OUTSIDE-1: who may see what of a type, for people without a role.
       'declareOutsideView',
       'declareOutsidePage',
+      'declareOutsideForm',
     ],
     engines: [],
   },

@@ -2466,6 +2466,18 @@ part(
   },
 );
 part(
+  'form.outside',
+  'People outside may ask for a job by its name',
+  'declareOutsideForm',
+  {
+    kind: 'declareOutsideForm',
+    entity: entity(JOB),
+    title: 'Ask us for a job',
+    fields: [`${NS}:field.${JOB}_name`],
+    must: [`${NS}:field.${JOB}_name`],
+  },
+);
+part(
   'page.outsideJobs',
   'A page where a customer finds their finished jobs',
   'declareOutsidePage',
