@@ -39,11 +39,6 @@
         },
         {
           "file": "test/postgres/part-rows.test.ts",
-          "name": "an older picture does not save",
-          "expected": "'ending' !== 'there'"
-        },
-        {
-          "file": "test/postgres/part-rows.test.ts",
           "name": "a thing begins beside a posting of it: one waits, nobody in a circle, and nobody else at all",
           "expected": "part.companyHasNot"
         }
@@ -85,11 +80,6 @@
           "file": "test/postgres/part-rows.test.ts",
           "name": "two in one moment: the ending waits for a press, and a press for the ending",
           "expected": "nothing was written"
-        },
-        {
-          "file": "test/postgres/part-rows.test.ts",
-          "name": "an older picture does not save",
-          "expected": "'ending' !== 'there'"
         }
       ]
     },
@@ -122,11 +112,6 @@
           "file": "test/postgres/part-rows.test.ts",
           "name": "two in one moment: the ending waits for a press, and a press for the ending",
           "expected": "nothing was written"
-        },
-        {
-          "file": "test/postgres/part-rows.test.ts",
-          "name": "an older picture does not save",
-          "expected": "'ending' !== 'there'"
         }
       ]
     },
