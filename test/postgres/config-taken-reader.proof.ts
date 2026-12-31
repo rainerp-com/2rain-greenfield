@@ -64,7 +64,8 @@ const keptBy = ({ books }: Desk) => {
     release: () =>
       anyhow(
         `INSERT INTO platform.stock_hold_releases(tenant_id,environment_id,hold_id,reason,principal_id,request_key)
-         SELECT tenant_id,environment_id,hold_id,'It is good',gen_random_uuid(),$1 FROM platform.stock_holds`,
+         SELECT tenant_id,environment_id,hold_id,'It is good',gen_random_uuid(),$1 FROM platform.stock_holds h
+           WHERE NOT EXISTS (SELECT FROM platform.stock_hold_releases r WHERE r.hold_id=h.hold_id)`,
         [randomUUID()],
       ),
     /** The lots of this ware have a day, and this one of it is over. */
@@ -130,7 +131,7 @@ async function lotCame(
 
 /** B3: goods that lie there, and are not free. */
 const notFree = async (desk: Desk) => {
-  const { order, take, issue, act, books, driver } = desk;
+  const { order, take, act, books, driver } = desk;
   const { full, ware, place, seller, shelf } = await shop(desk);
   const kept = keptBy(desk);
   const some = await full('K1', 3);
@@ -138,7 +139,7 @@ const notFree = async (desk: Desk) => {
   const repair = await order(REPAIRS, shelf, [[some, '5']]);
   const sale = await order(SALES, shelf, [[some, '3']]);
   const slip = await take('three', SALES, sale.id, null);
-  await issue(
+  await desk.issue(
     'held for a repair',
     SALES,
     slip,
@@ -146,7 +147,7 @@ const notFree = async (desk: Desk) => {
   );
   // The way out: the repair lets go.
   await act('it lets go', REPAIRS, 'action_change', repair.id, null);
-  await issue('let go', SALES, slip, null);
+  await desk.issue('let go', SALES, slip, null);
 
   // The place is held back, and let go.
   const cellar = await place('W2');
@@ -154,7 +155,7 @@ const notFree = async (desk: Desk) => {
   const next = await order(SALES, shelf, [[some, '1']]);
   const held = await take('one', SALES, next.id, null);
   await kept.holdPlace(shelf);
-  await issue(
+  await desk.issue(
     'the place is held',
     SALES,
     held,
@@ -166,7 +167,7 @@ const notFree = async (desk: Desk) => {
     'LINE_STOCK_HOLD_REFUSED|is free at this location',
   );
   await kept.release();
-  await issue('released', SALES, held, null);
+  await desk.issue('released', SALES, held, null);
 
   // A lot: held back, and past its day.
   await books.trackNumbers();
@@ -189,16 +190,16 @@ const notFree = async (desk: Desk) => {
   };
   const first = await takeLot('L-1');
   await kept.holdLot(lots, 'L-1');
-  await issue(
+  await desk.issue(
     'the lot is held',
     SALES,
     first,
     'INVENTORY_STOCK_HELD|Number L-1',
   );
-  await issue('another lot', SALES, await takeLot('L-2'), null);
+  await desk.issue('another lot', SALES, await takeLot('L-2'), null);
   await kept.release();
   await kept.pastItsDay(lots, 'L-1');
-  await issue('past its day', SALES, first, 'INVENTORY_LOT_EXPIRED');
+  await desk.issue('past its day', SALES, first, 'INVENTORY_LOT_EXPIRED');
 };
 
 /** B1: who may see what goods cost. `goes`: whether the bench may. */
@@ -266,7 +267,7 @@ const held = (asked: string, goes: boolean) => async (desk: Desk) => {
 
 /** S1, and what the list found beside it: stock in the books. */
 const inTheBooks = async (desk: Desk) => {
-  const { order, books, act, papers, make } = desk;
+  const { order, books, act, papers } = desk;
   const { ware, goods, seller, shelf } = await shop(desk);
   await books.start(day(5));
   await books.home('CAD');
@@ -358,7 +359,6 @@ const inTheBooks = async (desk: Desk) => {
   await active('2100', true);
   await books.close(day(1));
   await send('closed books', REFUSED);
-  assert.ok(make);
 };
 
 describe('what the read found left out is stated as the application does it', () => {

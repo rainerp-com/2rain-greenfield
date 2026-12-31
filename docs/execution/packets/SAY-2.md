@@ -1,16 +1,16 @@
 # SAY-2: order lines that hold and take stock say what they need
 
-Status: CODE FINAL
+Status: BUILDING (SAY-2-CURE: its last gates run)
 CI tier: pull request
 **For the owner.** A check tells before anybody works with a set-up what in it will not fit. Of an order whose lines take goods from stock it could only say "not known". Now it can tell.
-- **An example.** Your stock is kept in the books, and nobody switched on "Take from stock" for them. The check now says: *"Take from stock", switched on where stock is kept in the books, is needed. It stands on another page, "Choose the accounts of stock".* Before, it said "not known", and the person at the shelf was the first to be refused.
-- **What it knows now:** holding goods for an order, waiting for them, taking them, letting them go and putting them back; the button that drafts a credit for what came back; draft orders from the list of what is short; and goods in, back to the seller and in again for a company that keeps its stock in the books.
-- **What did not move:** "nothing found" stays at 26 of 108 types. Types with an open question of their own about papers or stock went from 22 to 16.
-- **What would move it:** one word that the check lacks. A slip is written and made ready in one press, and the check believes that a new record always begins in its first stage.
-- **Five faults of today, found while pressing,** none cured here: they stand below.
+- **An example.** Your stock is kept in the books, and nobody switched on "Take from stock" for them. The check now says: *"Take from stock", switched on where stock is kept in the books, is needed. It stands on another page, "Choose the accounts of stock".* Before, the person at the shelf was the first to be refused.
+- **After its read (REVISE).** Goods can lie on the shelf and still not be free: held for a repair, booked, held back, or past their day. The check now says each, with a way out. And it no longer says that somebody can confirm a slip who may not see what goods cost.
+- **Nothing is left out by chance any more.** A list reads the program and the database. A new way to refuse turns it red until somebody states it.
+- **What did not move:** "nothing found" stays at 26 of 108 types. A slip is made ready in the same press, and the check cannot say that yet.
+- **Six faults of today** stand below, none cured here. The new one: stock that waits for the books is let go by no page, and stops every later sale of that ware.
 
-Branch `packet/SAY-2`, cut from b4d65b8848. `packet/SETUP-CHECK-1` at 20412cc30 is merged: its record says CODE FINAL, though no commit has that name yet. It brought its record and one test helper. Not merged: 90e02509f and 8ab863566, which came after it; the first brings batch 303 of main (1,281 files; it conflicts in two files that `regen-shared` writes). Nothing here ran on batch 303. Grants, migration, table: none; `package.json` only by `regen-shared`. No file of an engine or a page is changed.
-**RULE ZERO. Which blocks make this?** None is made: it states what the engines ask, reads only what a design declares, and names no trade, record type or field of a company. Its tests stand on made-up types (oil, wicks) that ordinary changes of Customize make.
+Branch `packet/SAY-2`, cut from b4d65b8848. For the cure I merged `packet/SAY-LEDGER` at 89499fa120 (with SAY-1-CURE, SETUP-CHECK-5 and main's batch 303). My `config-blocks-books.ts` and its proof are `config-blocks-stock-books.ts` and `config-stock-books.proof.ts` now. Grants, migration, table: none; `package.json` only by `regen-shared`. No file of an engine or a page is changed.
+**RULE ZERO. Which blocks make this?** None is made: it states what the engines ask, reads only what a design declares, and names no trade, record type or field of a company. Its tests stand on made-up types (oil, wicks, kites) that ordinary changes of Customize make.
 
 ## What is stated, and the minutes it took (reading, stating, pressing)
 | Act | Minutes | Where |
@@ -19,40 +19,47 @@ Branch `packet/SAY-2`, cut from b4d65b8848. `packet/SETUP-CHECK-1` at 20412cc30 
 | Draft a credit for what came back (`target:credit`) | 8 | `config-blocks-back.ts` |
 | Draft orders from a list (`ordersInto`) | 12 | `config-blocks-list.ts` |
 | Goods in, back, in again (`takeBack`), out and put back, with the stock in the books | 22 | `config-blocks-stock-books.ts` |
+| **The cure:** the list, B1, B2, B3, S1 and what the list found | @MIN@ | the same four |
 
-The last two ran side by side. New facts of a company, each with its page: every act of stock is switched on by itself for the books. Never recommended: a tax treatment, or which account.
+## The cure: a class, not four places
+- **The list** (`config-code-reach.ts`, `config-stock-guards.ts`, `config-stock-guards.test.ts`). Stock refuses mostly in TypeScript, so it reads that code from the functions an act runs, by name: every code, every sentence of a refusal, and all that it runs and writes in the database. From there `reachFrom` of SAY-LEDGER goes on, over every trigger. Five acts that move goods are held against 200 codes or so; the two buttons that write a slip or a return, holds, the credit and the list against their sentences. Each is stated, "not known" by name, or explained in one line. Planted: a trigger, a code, and eight sentences taken out, each red.
+- **What it does not see:** a branch (so it finds more than an act meets, and 50 or so lines explain that), a refusal of the database without a code, checks of a table, and why a credit drafts nothing (`planReturnCredit`: I went through its sentences by hand).
+- **For the join:** `reachFrom` gives one thing more, `runs`. When SAY-BOOK-CURE moves it, take that along.
+- **B1:** `costsOf` on a slip and its return, with the tick; on `statedTakeBack` without it. Where a role has the tick, the roles that have neither are named (`takenFrom`). Somebody with two roles, one of each, is told "cannot" and can: a right that another one stands in for cannot be said. Smallest change: `ActRight` gets `or`.
+- **B2:** `keptTo` on every limit that names a box. The price is SAY-1's: beside "above nothing", too, it is "not known".
+- **B3:** held for another record, booked, a place or lot held back, a lot past its day; the last only where slips have a box for a lot.
+- **S1:** nothing of that ware may wait. The way out keeps the next one from waiting; what waits already nobody can release (fault 6), and the sentence says so.
+- **What the list found beside the read,** each stated: a slip that waits for the books cannot come back; goods that left before the books cannot; goods do not go back to a seller in closed books, nor with an account that is used no more, nor where a cost was added since; an arrival of nothing, or at less than nothing; a day before a released entry; a ware that was merged since; a serial number that lies there already.
+- **S2** is cured in `packet/CHECK-JOIN-1`. When that is merged, `config-papers.test.ts` ("goods that come in") goes back to what it was in SAY-1. It now also takes either of two sentences, for `keptTo` stands beside the check of the line.
 
-## Pressed, on PostgreSQL at the gateway (by hand; `config-taken.proof.ts`, `config-stock-books.proof.ts`: 9 tests)
-- **171 presses,** each met, or refused by a code that is stated for that act; and seven by people with a role, each as the check names who may.
-- **Planted faults** (`config-taken.test.ts`, 10 tests): no place, no box, nobody may, no calendar, a list that lacks a must, an act not switched on. Each is told by its right name.
-- **What pressing corrected:** writing a slip needs the calendar too; what leaves at a cost is confirmed in the order in which it was written; a day before the books is refused by another code than I had read; an act that keeps no cost can never leave in the books.
-- **SAY-1's goods, pressed again,** because the books are asked around them: three proofs, all green.
-- **The machine:** 300 new worlds (60000 to 60299), 44,887 presses, of `packet/CHECK-MACHINE-1` d68a90394: with my code and with b4d65b8848 the same: holds 485, does not hold 128, not known 61, and the same finds. So 27 worlds hold a find of the check that was there before me (3 false alarms at once, 27 others to look at); this lane adds none and cures none. Run before the merge above, which changes no code of the check.
-- **Gates:** both type checks, eslint, prettier, `regen-shared --check`, `check-expected-red.sh` and the 77 unit tests of the check are green after the merge, as are the 94 of the walk and the three database proofs that use the merged helper (`config-ways` in 26 parts, `config-worked`, `config-papers`). `test/architecture`, before the merge: 572 green, 10 red; the same ten are red on b4d65b8848 in this sandbox (Docker, older commits, the lock of the matrix). The proofs of numbers, credit, list and books ran before the last small commit of code, which only names more keys as read.
+## Pressed, on PostgreSQL at the gateway (by hand)
+- **The designs of the read** (`config-taken-reader.proof.ts`, 6 tests, 32 presses, all green): R1, R2, W1 and W2 are refused by a code that is stated now; each has its right twin, which goes: the repair lets go, the place is released, another lot, the tick, the rights, a check for above nothing.
+- **Booked goods** are pressed by `booked-stock.test.ts` (5 green), by a slip too; no design here has things that are booked.
+- **The older proofs again:** @OLD@.
+- **Opened and not pressed:** a merged ware, a serial number twice, a cost or a bill that counts from a later day, two bills with tax, an average that leaves a wrong worth, goods that left before the books, a stock below nothing; and for goods that come in again: closed books and a switched-off account.
+- **The machine** makes no engines ("It also cannot make"), so it can find nothing here and was not run again.
+
+## Gates, on the last code
+@GATES@
 
 ## Before and after, over the 108 types a company built
-| | Before | After |
-|---|---|---|
-| nothing found / wrong / not known, stock outside the books | 26 / 3 / 79 | 26 / 4 / 78 |
-| the same, stock in the books and every act switched on | 26 / 3 / 79 | 26 / 3 / 79 |
-| with a paper or stock cause of their own, outside / inside | 22 / 23 | 16 / 18 |
+| | Before SAY-2 | SAY-2 | With the cure |
+|---|---|---|---|
+| nothing found / wrong / not known (`config-causes.mts`) | 26 / 3 / 79 | 26 / 3 / 79 | 26 / 3 / 79 |
 
-The fourth "wrong" is a right answer: "take goods in again" can never go where stock is not in the books, and the ready-made company offers that button all the same. My count of "a cause of their own" takes in a few words more than SAY-1's 20, and is the same before and after. `config-causes.mts`, which tells nothing of the company: 26 / 3 / 79 before and after. Our own 264: none known, before and after. The largest design takes 1.0 to 1.7 s, before 0.8 to 0.9.
+Our own 264: none known, before and after. @SPEED@
 
 ## What stayed "not known", and why
-- **Slips and returns (4 types):** "a record that begins in a later stage than its first" cannot be said. Smallest change: `Makes` gets the stage it is made in, and `#makes` in `config-walk.ts` starts there.
-- **Open lines in a file of SAY-1.** I was told to leave its files alone, so `config-blocks-goods.ts` still calls `effect=issue`, `effect=return`, `issueOperation`, `lines.place`, `roles.originalIssue`, `effect=takeBack` and `sendBackOperation` "not known", though they are stated now. Taking these two entries out of its `open` gives 13 / 14 types with a cause of their own instead of 16 / 18, and the same answers (run in a copy, not pushed)..
-- **The credit that the button drafts:** `gapOf` in `config-blocks-papers.ts` asks for a button that bills. One line there, once SAY-1 is read.
-- **Never pressed, each open by its own name:** the most on one slip, sets, a ware chosen later, planned cost, whose cost, lines that are followed, what an approval's no lets go, goods the supplier delivers, a quantity that is worked out; a credit with tax or for a bill made by slips; what is enough of a ware.
+- **Slips and returns:** "a record that begins in a later stage than its first" cannot be said. `packet/CHECK-JOIN-1`, part 2c.
+- **Open lines in a file of SAY-1:** `config-blocks-goods.ts` still calls `effect=issue`, `effect=return`, `issueOperation`, `lines.place`, `roles.originalIssue`, `effect=takeBack` and `sendBackOperation` "not known", though they are stated. Whoever may touch that file takes them out.
+- **The credit that the button drafts:** `gapOf` in `config-blocks-papers.ts` asks for a button that bills.
+- **Never pressed, each open by its own name:** the most on one slip, sets, a ware chosen later, planned cost, whose cost, lines that are followed, what an approval's no lets go, goods the supplier delivers, a quantity that is worked out; "its bill has to be paid" asked again where goods leave; a credit with tax or for a bill made by slips; what is enough of a ware.
 - **Point 4** (`moveLines`, moves between places, a count): not begun; no type of the 108 waits for them.
-- Opened and not pressed: more credits or lines at once than fit, and a line changed after it was billed.
 
-## One test of SAY-1 is changed
-`config-papers.test.ts` held that goods that come in are "not known" in the books. Point 3 states them, so it now holds the fault "not switched on". Where a caller tells what is filled in but not whether the stock is in the books, that fault is told beside "nobody said"; SAY-1's bills do the same with the first day of the books. Smallest cure, in `insideOf` of `config-check.ts`: what only one answer of an untold setting needs is open, no fault.
-
-## Faults of the program, for others
-1. **Closed books, wrong advice.** An arrival is received while the books are closed, and its entry waits. Taking those goods is then refused with "Enter the actual unit cost and one known currency … before receiving", though the cost is there (`inventory-posting-service.ts`, `STOCK_BOOKS_REFUSALS`, `costHoldRefused`).
-2. **No reason given.** With the stock in the books, an arrival dated before their first day is refused with "PostgreSQL rejected inventory posting (P0001)" (the same table lacks the word).
-3. **No reason given.** Without a business calendar the credit button says "semantic operation execution failed", and "Take" only `INVENTORY_TENANT_CALENDAR_UNDECLARED`.
-4. **A code in a sentence.** A place whose stock is offered is refused on "Put back" with `INVENTORY_DOCUMENT_RETURN_PLACE:` before the words (`line-stock-draft.ts:1270`).
-5. **A slip by hand.** No page offers it, but the gateway lets the owner make a slip and a line on it. It stays a draft for ever, is taken by nobody, and once it has a line it cannot be archived while that line is there.
+## Faults of the program, for others (`packet/WORDS-PLAIN` has the first five)
+1. **Wrong advice:** a ware that waits for the books is refused with "Enter the actual unit cost …" (`STOCK_BOOKS_REFUSALS`, `costHoldRefused`).
+2. **No reason given** for an arrival before the first day of the books: "PostgreSQL rejected inventory posting (P0001)".
+3. **No reason given** without a business calendar, by the credit button and by "Take".
+4. **A code in a sentence:** `INVENTORY_DOCUMENT_RETURN_PLACE:` on "Put back" (`line-stock-draft.ts:1270`).
+5. **A slip by hand** can be made over the gateway, and stays a draft for ever.
+6. **New: what waits for the books waits for ever.** `stock_release_hold` (0231:441) is run by tests alone, by no operation. So after an account was switched off once, no more of that ware can leave, also when it is in use again (pressed, R2). The refusals say "Release it first".
