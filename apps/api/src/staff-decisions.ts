@@ -8,6 +8,7 @@ import {
 } from '../../../packages/platform-runtime/src/index.js';
 import {
   assertActivationLineageKept,
+  assertStepBackLineageKept,
   CustomizationServiceRefusal,
   type UpgradeStagingMemory,
   type StaffReviewRequestOutcome,
@@ -93,6 +94,7 @@ async function assertDecisionKeepsLineage(
   context: TrustedRequestContext,
   pointerId: string,
   targetReleaseId: string,
+  stepBack: boolean,
 ): Promise<void> {
   const { rows } = await client.query<{
     live: Uint8Array | null;
@@ -119,7 +121,7 @@ async function assertDecisionKeepsLineage(
   const { live, target } = rows[0]!;
   check(target);
   if (live)
-    assertActivationLineageKept(
+    (stepBack ? assertStepBackLineageKept : assertActivationLineageKept)(
       { normalizedDefinitionBytes: live },
       { normalizedDefinitionBytes: target },
     );
@@ -184,8 +186,9 @@ export async function applyStaffDecision(
       for (const target of facts.targets) {
         const preparation = await client.query<{
           expected_pointer_id: string;
+          step_back: boolean;
         }>(
-          `SELECT expected_pointer_id
+          `SELECT expected_pointer_id, staff_step_back_by IS NOT NULL AS step_back
              FROM platform.release_activation_preparations
             WHERE tenant_id = $1 AND environment_id = $2
               AND preparation_id = $3 AND target_release_id = $4`,
@@ -202,6 +205,7 @@ export async function applyStaffDecision(
           actor,
           preparation.rows[0].expected_pointer_id,
           target.candidate,
+          preparation.rows[0].step_back,
         );
         const created = await approvals.createApprovalOnClient(client, actor, {
           approvingHumanId: actor.principalId,
@@ -283,8 +287,13 @@ export async function activateDecisionAttempt(
     const approval = await client.query<{
       expected_pointer_id: string;
       target_release_id: string;
+      step_back: boolean;
     }>(
-      `SELECT approval.expected_pointer_id, approval.target_release_id
+      `SELECT approval.expected_pointer_id, approval.target_release_id,
+              EXISTS (SELECT FROM platform.release_activation_preparations AS prep
+                WHERE prep.tenant_id = approval.tenant_id AND prep.environment_id = approval.environment_id
+                  AND prep.preparation_id = approval.preparation_id
+                  AND prep.staff_step_back_by IS NOT NULL) AS step_back
          FROM platform.release_activation_attempts AS attempt
          JOIN platform.release_approvals AS approval
            ON approval.tenant_id = attempt.tenant_id
@@ -296,11 +305,19 @@ export async function activateDecisionAttempt(
       [realm.tenantId, realm.environmentId, attempt],
     );
     check(approval.rows[0]);
+    // ROAD-SIGNED-1: the staff worker makes it live, for it asks once more, of whoever
+    // asked for it, what the version before gives back.
+    if (approval.rows[0].step_back)
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_NOT_APPROVED',
+        'a step back is made live by the staff worker alone; start it, and it goes live in its next pass',
+      );
     await assertDecisionKeepsLineage(
       client,
       system,
       approval.rows[0].expected_pointer_id,
       approval.rows[0].target_release_id,
+      false,
     );
   });
   const kernel = new PostgresReleaseActivationService(pool, {
@@ -449,8 +466,12 @@ export async function runApprovedActivations(
               AND (approval.approving_human_id <> approval.initiating_human_id
                 OR (approval.staff_own_approval IS NOT NULL
                     AND (approval.customization_upgrade_id IS NULL)
-                      = (prep.staff_review_patch_id IS NOT NULL)))
+                      = (prep.staff_review_patch_id IS NOT NULL
+                         OR prep.staff_step_back_by IS NOT NULL)))
+              -- ROAD-SIGNED-1: a step back is the way out: it goes live like a
+              -- design, whatever is set for new versions.
               AND (prep.staff_review_patch_id IS NOT NULL
+                OR prep.staff_step_back_by IS NOT NULL
                 OR (approval.customization_upgrade_id IS NOT NULL
                     -- OWNER-ACTIVATION-3: a committed switch is always
                     -- finished (D6); a new upgrade goes live only when the

@@ -209,6 +209,24 @@ once more and adds no second one (OWNER-WHEN-STUCK-1, migration 0503).
   has made no changes." `staff_own_approval` has the reason `owner-when-stuck` and names the
   others who could approve and had made a change (`makers`), beside those who left.
 
+## Amendment 2026-12-31 — one step back in the real sign-in is a decision like every other (accepted)
+
+Decided by the desk on 31 December 2026, on the owner's word of that day that it decides
+openings inside the product (ROAD-SIGNED-1). Until then a store with the real sign-in had no
+step back at all.
+
+- Whoever may change the application asks for it, from a change of the company or from a new
+  version of ours. Whoever asks is its **maker**; who made the version that comes back decides
+  nothing here.
+- Somebody else approves it with their passkey, or the sole owner by the exception above, with
+  the same record. A design reviewer may approve the way back from a change, never from a new
+  version of ours.
+- That a version was live once is no shorter way. A right given by name only, a role that names
+  more, and an approval that goes are asked of whoever asks, when it is prepared, read, signed,
+  recorded and when it goes live. The last one needs the owner's seat.
+- It goes back one step, to the version whose go-live the live one followed, by the evidence that
+  version was approved with. Another go-live in between ends the request, and it says so.
+
 ## Amendment 2026-12-21 — a business approval with a named approver (accepted)
 
 Orchestrator ruling, 2026-12-21, under the owner's 2026-12-20 decision

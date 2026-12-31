@@ -811,7 +811,7 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 3324;
+const CLASSIFIED = 3334;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -854,6 +854,7 @@ const PINNED_UNCLASSIFIED = [
   'calendar-set-booking-of-its-moment', // DO block (0479 changes the readers of the frozen calendar in place; nothing later restates them)
   'company-set-up-grant', // GRANT EXECUTE of a function of 0502, granted once and never again
   'code-flow-signed-in-rows-closed', // DO block (0507 puts the one word into functions that stand; nothing later restates them)
+  'changed-terms-told-to-nobody', // DO block (0509 changes staff_apply_decision in place; run red, nothing later restates it)
   'confirmation-grant-issuer-log-parameters', // ALTER ROLE (0213 issuer log parameters; nothing later resets them)
   'confirmation-grant-runtime-login-issues', // GRANT (0213 confirmation_grant_issue to the approval issuer only)
   'daily-step-worker-only', // GRANT (0255 item functions to the worker login only)
@@ -917,6 +918,8 @@ const PINNED_UNCLASSIFIED = [
   'sched4a-worker-cannot-read', // GRANT (0144 schedule inbox reads and mark to the staff runtime only)
   'sign-slot-floor-grant', // GRANT (0138 consent floor and waiting count to the Customize login only)
   'signed-terms-decide-at-the-migration', // UPDATE backfill (0390 approved_changes; runs once, nothing later rewrites it)
+  'step-back-design-reviewer', // DO block (0509, the same for staff_upgrade_preparation)
+  'step-back-worker-names-another', // DO block (0509, the same for staff_insert_review_preparation)
   'supplier-return-grant-row-implied', // INSERT seed (0234 capability_engine_grants; no later migration rewrites the row)
   't1-rights-no-wider', // INSERT seed (0296 capability_engine_grants; no later migration rewrites the rows)
   'tasks-survive-runtime-login-logs-no-parameters', // ALTER ROLE ... SET (0213 runtime log_parameter_max_length; nothing later resets it)

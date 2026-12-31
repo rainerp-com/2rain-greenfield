@@ -1,4 +1,4 @@
-// postgres-suite: postgres-905 (estimate 90 s)
+// postgres-suite: postgres-872 (estimate 90 s)
 /**
  * ARRANGE-MENU-1 in the real sign-in: closed until the installer names it; then
  * an owner arranges the menu, a second person says yes, and it is drawn so. The

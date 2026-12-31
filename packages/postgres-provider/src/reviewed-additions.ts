@@ -13,6 +13,7 @@ import type { ParsedRelease } from './composed-application-runtime.js';
 import { withCount, type CountedAtZero } from './credit-limit-zero.js';
 import { ReleaseApprovalError } from './release-approval-error.js';
 import { loadPersistedDiffRelease } from './release-diff-binding.js';
+import type { StepBackCounted } from './step-back-text.js';
 import { whatReturns, type ReviewedAdditions } from './reviewed-text.js';
 import { parseUpgradeRecord, type UpgradeRow } from './upgrade-record.js';
 
@@ -75,7 +76,9 @@ export async function storedAdditions(
   context: TrustedRequestContext,
   review: {
     readonly preparation_id: MintedUuid;
-    readonly reviewed_counted: CountedAtZero | null;
+    readonly reviewed_counted: CountedAtZero | StepBackCounted | null;
+    /** ROAD-SIGNED-1: who asked for this step back; null for everything else. */
+    readonly staff_step_back_by: string | null;
   },
   source: ParsedRelease,
   candidate: ParsedRelease,
@@ -88,12 +91,19 @@ export async function storedAdditions(
   );
   const { change, upgrade } = row!.found;
   const saved = change && read(change);
+  const design = ({ normalizedDefinitionBytes }: ParsedRelease) =>
+    parseNormalizedApplicationPackageJson(normalizedDefinitionBytes);
+  const counted = review.reviewed_counted;
+  const underWay = counted && 'underWay' in counted ? counted.underWay : [];
   return {
     answers: upgrade
       ? await answersOf(client, context, upgrade, source, candidate)
       : null,
     change: saved && {
-      now: withCount(saved.patch, review.reviewed_counted),
+      now: withCount(
+        saved.patch,
+        counted && 'underWay' in counted ? null : counted,
+      ),
       drafted: saved.patch,
     },
     returning:
@@ -103,6 +113,10 @@ export async function storedAdditions(
     // A program of a company is signed beside this text, as a term of its own.
     workflow: null,
     assistantHelped: change?.helped === true,
+    stepBack:
+      review.staff_step_back_by === null
+        ? null
+        : { live: design(source), back: design(candidate), underWay },
   };
 }
 

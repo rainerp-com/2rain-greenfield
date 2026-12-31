@@ -15,6 +15,7 @@ import type { PoolClient } from 'pg';
 
 import type { ParsedRelease } from './composed-application-runtime.js';
 import type { CountedAtZero } from './credit-limit-zero.js';
+import type { StepBackCounted } from './step-back-text.js';
 
 /**
  * What the approver of one release edge is shown and what the approval binds:
@@ -28,7 +29,7 @@ export interface ReleaseDiffBinding {
   readonly renderedText: string;
   readonly transitionPlanDigest: string | null;
   /** ANSWERS-SIGNED-1: what was counted for these words, kept beside them. */
-  readonly counted?: CountedAtZero | null;
+  readonly counted?: CountedAtZero | StepBackCounted | null;
 }
 
 export function releaseDiffBinding(

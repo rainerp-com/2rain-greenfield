@@ -21,7 +21,7 @@ import { AssistantSpendingStop } from './assistant-spending.js';
 import { createHash } from 'node:crypto';
 import type {
   PostgresCustomizationService,
-  StaffReviewRequestStatus,
+  StaffReviewRequestLine,
   StaffReviewSubmit,
   StaffReviewWithheld,
 } from './customization-service.js';
@@ -262,8 +262,7 @@ type StaffBannerNotice =
       readonly failures: number;
       readonly request: {
         readonly label: string;
-        readonly status:
-          StaffReviewRequestStatus['status'] | 'LIVE' | 'NOT_LIVE';
+        readonly status: StaffReviewRequestLine['status'];
         readonly patchId: string;
       };
     }
@@ -316,7 +315,9 @@ export async function activationGiveUps(
             given.reason = ANY($4::text[]) AS closed,
             coalesce(nullif(btrim(patch.display_label), ''),
                      CASE WHEN approval.customization_upgrade_id IS NOT NULL
-                          THEN 'an upgrade' END) AS change
+                          THEN 'an upgrade'
+                          WHEN prep.staff_step_back_by IS NOT NULL
+                          THEN 'one step back' END) AS change
        FROM platform.staff_activation_give_ups AS given
        JOIN platform.release_approvals AS approval
          ON approval.tenant_id = given.tenant_id
@@ -373,11 +374,13 @@ export async function ownApprovedChanges(
 > {
   const { rows } = await client.query<{
     payload: Buffer | null;
+    step_back: boolean;
     approved: string;
     stuck: boolean;
   }>(
     `SELECT patch.payload,
             approval.staff_own_approval->>'reason' = 'owner-when-stuck' AS stuck,
+            prep.staff_step_back_by IS NOT NULL AS step_back,
             to_char(approval.decided_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI "UTC"') AS approved
        FROM platform.release_approvals AS approval
        JOIN platform.release_activation_preparations AS prep USING (tenant_id, environment_id, preparation_id)
@@ -386,24 +389,29 @@ export async function ownApprovedChanges(
         AND patch.patch_id = prep.staff_review_patch_id
       WHERE approval.tenant_id = $1 AND approval.environment_id = $2
         AND approval.staff_own_approval IS NOT NULL
-        AND (patch.patch_id IS NOT NULL OR approval.customization_upgrade_id IS NOT NULL)
+        AND (patch.patch_id IS NOT NULL OR approval.customization_upgrade_id IS NOT NULL
+          OR prep.staff_step_back_by IS NOT NULL)
       ORDER BY approval.decided_at DESC, approval.approval_id
       LIMIT 5`,
     [context.tenantId, context.environmentId],
   );
-  return rows.map(({ payload, approved, stuck }) => ({
+  return rows.map(({ payload, approved, stuck, step_back: stepBack }) => ({
     reason: payload
       ? `approved by its own author, the sole owner, on ${approved}; nobody else checked it`
       : stuck
         ? `approved on ${approved} by the owner; everybody who could approve it then had made changes that it carries, and nobody who made none of them checked it`
-        : `approved on ${approved} by the only person who could approve it then; nobody else checked it with the company's own changes`,
+        : stepBack
+          ? `approved on ${approved} by the owner, who asked for it and was the only person who could approve it; nobody else checked it`
+          : `approved on ${approved} by the only person who could approve it then; nobody else checked it with the company's own changes`,
     failures: 0,
     // OWNER-JOURNEYS-5 (ruling 4): the same words as the request line.
     ownApproval: {
       label: payload
         ? customizeChangeTitleFromPayload(payload)
-        : 'New version of the application',
-      ...(!payload && { version: true as const }),
+        : stepBack
+          ? 'One step back'
+          : 'New version of the application',
+      ...(!payload && !stepBack && { version: true as const }),
     },
   }));
 }

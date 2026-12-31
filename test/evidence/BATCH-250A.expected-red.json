@@ -45,8 +45,8 @@
       "name": "b250-m1-rollback-holder-check",
       "claim": "LABOUR-COST-1 review M1 (wider grant): a rollback that lets every full role have a permission given by name only again needs the operator to hold it, as the author of an unmark must.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "          if (missing !== null)\n            throw rollbackNotHeld(",
-      "replacement": "          if (missing === 'never')\n            throw rollbackNotHeld(",
+      "original": "      if (missing !== null)\n        throw rollbackNotHeld(",
+      "replacement": "      if (missing === 'never')\n        throw rollbackNotHeld(",
       "test": {
         "files": ["test/postgres/by-name-narrows-holders.test.ts"]
       },

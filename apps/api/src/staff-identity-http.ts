@@ -69,6 +69,8 @@ const post=async(path,body)=>{
 // OWNER-SEAT-3: a decision the verifier refused says why, in plain words.
 const reasons={'decision target unavailable':'the person can no longer be named or removed this way: their account or approval role changed after you reviewed it',
   'reviewed decision changed':'the terms changed after you reviewed them',
+  // ROAD-SIGNED-1: the review was about the version that was live then.
+  'another version went live':'something else went live after you reviewed it, so it is about a version that is not live any more',
   'decision authority refused':'you no longer have the authority to make this decision',
   'decision requires a separate approver':'nobody may decide about themself',
   // SOLE-OWNER-APPROVAL-1: a second approver appeared after the press.
@@ -301,25 +303,27 @@ form.addEventListener('submit',async event=>{
         const scope=document.createElement('dl');
         paragraph(scope,'Tenant',terms.tenant);paragraph(scope,'Environment',terms.environment);
         paragraph(scope,'Company',terms.company||'All companies');paragraph(scope,'Outcome',terms.outcome);preview.append(scope);
-        let own=0,versions=0;
+        let own=0,versions=0,backs=0;
         for(const item of terms.targets){
           const heading=document.createElement('h2'),facts=document.createElement('dl');
           heading.textContent=selected.textContent;
           preview.append(heading);
           // SOLE-OWNER-APPROVAL-1: the sole owner approves their own change.
-          if(item.ownApproval){own+=1;if(item.upgrade)versions+=1;
+          if(item.ownApproval){own+=1;if(item.upgrade)versions+=1;if(item.stepBack)backs+=1;
             const note=document.createElement('p');note.setAttribute('data-own-approval','');
             const strong=document.createElement('strong');
             // UPGRADE-REPAIR-1: a design reviewer approves no new version.
             // OWNER-WHEN-STUCK-1: one who made changes is there already.
             const stuck=item.ownApproval.reason==='owner-when-stuck';
-            const way=stuck?'name a second approver who has made no changes':item.upgrade?'name a second approver':'name a reviewer';
+            // ROAD-SIGNED-1: nor the way back from one.
+            const ours=item.upgrade||(item.stepBack&&item.stepBack.version);
+            const way=stuck?'name a second approver who has made no changes':ours?'name a second approver':'name a reviewer';
             strong.textContent=item.ownApproval.sentence.replace(new RegExp(way+'[.]$'),'');
             const link=document.createElement('a');link.href='/staff';link.textContent=way;
             note.append(strong,link,document.createTextNode('.'));
             // Review L8: naming a reviewer starts with inviting the person.
             const help=document.createElement('p');help.setAttribute('data-own-approval-help','');
-            help.textContent=item.upgrade?'Invite the person on Staff first, then choose “Name second approver” here on Decisions. A design reviewer cannot approve a new version.':'Invite the person on Staff first, then name them a reviewer here on Decisions.';
+            help.textContent=ours?'Invite the person on Staff first, then choose “Name second approver” here on Decisions. A design reviewer cannot approve '+(item.stepBack?'the step back from a new version.':'a new version.'):'Invite the person on Staff first, then name them a reviewer here on Decisions.';
             for(const maker of item.ownApproval.makers||[]){const line=document.createElement('span');line.setAttribute('data-own-approval-maker','');
               line.textContent=' '+(maker.name||maker.person)+' can approve new versions too, and made changes that this one carries.';help.append(line);}
             // Ruling 4: everyone who could approve and stopped counting in the last 30 days.
@@ -330,13 +334,13 @@ form.addEventListener('submit',async event=>{
           preview.append(facts);
           if(item.diff)paragraph(facts,'Proposed changes',item.diff);
           for(const [key,value] of Object.entries(item)){
-            if(key!=='diff' && key!=='ownApproval' && value!==null)paragraph(facts,key.replace(/([a-z])([A-Z])/g,'$1 $2'),value);
+            if(key!=='diff' && key!=='ownApproval' && key!=='stepBack' && value!==null)paragraph(facts,key.replace(/([a-z])([A-Z])/g,'$1 $2'),value);
           }
         }
         reviewed={...choice,reviewed:result.digest};
         const confirmButton=document.querySelector('[value=decision]');
         // Review L6: a batch with someone else's change as well names both.
-        confirmButton.textContent=own===0?'Confirm with passkey':own===terms.targets.length?(versions===own?'Approve this new version myself':'Approve my own change'):'Approve, including my own change';
+        confirmButton.textContent=own===0?'Confirm with passkey':own===terms.targets.length?(versions===own?'Approve this new version myself':backs===own?'Approve my own step back':'Approve my own change'):'Approve, including my own change';
         confirmButton.disabled=false;
         return;
       }
