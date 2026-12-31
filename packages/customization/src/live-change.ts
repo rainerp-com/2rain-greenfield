@@ -342,19 +342,23 @@ function madeNothing(
       chain[index]!.kind !== 'declareLiveChange' && !same(of, next[index]),
   );
   if (at < 0)
-    return 'What this is about ended by another change since, so nothing changes by this.';
+    return asked.instead
+      ? 'In this form it does what it does today.'
+      : 'What this is about ended by another change since, so nothing changes by this.';
   // Both are made up to there, and not one change further.
-  const upTo = (stands: typeof now) => {
+  const upTo = (stands: typeof now, last = at + 1) => {
+    if (last <= held) return base;
     const made = replayCustomizationPatches(
       base,
-      chain.slice(0, at + 1),
+      chain.slice(0, last),
       origins.map((origin, index) =>
         index === held ? { ...origin, parent: base } : origin,
       ),
       undefined,
       {
         live: [],
-        all: stands.slice(0, at + 1).flatMap((of, index) =>
+        over: true,
+        all: stands.slice(0, last).flatMap((of, index) =>
           of.flatMap((one, member): UpgradeAnswer[] =>
             same(one, membersOf(chain[index]!)[member])
               ? []
@@ -374,9 +378,16 @@ function madeNothing(
       },
       held,
     );
-    return made.status === 'applied' ? made.authored : null;
+    return made.status === 'applied' ? stored(made.authored) : null;
   };
   if (!same(upTo(now), upTo(next))) return null;
+  // It made something, and all of it stays: a choice that a record can have.
+  const never = next.with(
+    at,
+    next[at]!.map(() => null),
+  );
+  if (!asked.instead && !same(upTo(never, at), upTo(next)))
+    return 'A record can have what this added, so it stays. Give it another name instead.';
   return asked.instead
     ? 'In this form it does what it does today.'
     : 'It wrote nothing into your design, so there is nothing of it to end here. Take it off where it was made.';

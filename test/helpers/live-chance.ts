@@ -396,3 +396,17 @@ export function byChance(
     refused,
   };
 }
+
+/** Fifty of the 300 designs; the parts run beside each other. */
+export function assertByChance(part: number): void {
+  const all = Array.from({ length: 50 }, (_, index) =>
+    byChance((part - 1) * 50 + index),
+  );
+  const sum = (of: 'live' | 'endings' | 'endingsOfEndings' | 'forms') =>
+    all.reduce((total, one) => total + one[of], 0);
+  assert.ok(all.every(({ live }) => live >= 5));
+  // Nothing is proved by designs in which hardly anything ends.
+  assert.ok(sum('endings') >= 60, `${String(sum('endings'))} endings`);
+  assert.ok(sum('endingsOfEndings') >= 25);
+  assert.ok(sum('forms') >= 8);
+}

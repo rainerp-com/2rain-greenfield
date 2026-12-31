@@ -38,7 +38,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Adds tasks to a booking slot” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "addCalculatedDisplayField": {
@@ -94,7 +94,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: Status already offers \"Loaned\".",
+    "general": "refused: A record can have what this added, so it stays. Give it another name instead.",
     "stays": "nothing has to"
   },
   "addDateTimeField": {
@@ -122,7 +122,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Adds a calculated value” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "addDocumentField": {
@@ -137,7 +137,12 @@
       "says": "It is there: nothing took it off."
     },
     "general": "ends whole; again: yes",
-    "stays": "nothing has to"
+    "stays": "nothing has to",
+    "forms": {
+      ".order sequential": "not said yet",
+      ".order any": "not said yet",
+      ".signers": "not said yet"
+    }
   },
   "addDocumentTemplateRevision": {
     "kind": "addDocumentTemplateRevision",
@@ -228,7 +233,7 @@
     "again": {
       "by": "the same change"
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Adds a linked step between records” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "addMapPlacement": {
@@ -358,7 +363,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "ends, but something else is left; again: yes",
     "stays": "said"
   },
   "addPresentationRevision": {
@@ -386,7 +391,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Adds a price plan version “service-fee”” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "addRecordTemplateBindingRevision": {
@@ -442,7 +447,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Adds time entries” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "addTimelineViewRevision": {
@@ -526,7 +531,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Amends a signature consent “Equipment sheet consent”” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "arrangeLayout": {
@@ -554,7 +559,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Binds a price plan” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareBookingClass": {
@@ -574,7 +579,7 @@
     "again": {
       "by": "the same change"
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Makes a record type reservable” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareBookingSet": {
@@ -595,7 +600,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Books a set of resources together” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareBookingSlot": {
@@ -609,7 +614,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Adds a booking slot” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareBudget": {
@@ -653,7 +658,7 @@
     "again": {
       "by": "the same change"
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Makes orders from the buying list” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareChangeHistory": {
@@ -693,7 +698,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Says what a clock asks” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareClockStages": {
@@ -777,7 +782,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Says what goes into the cost of what is made” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareCostPlan": {
@@ -797,7 +802,7 @@
     "again": {
       "by": "the same change"
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Keeps what a record was planned to cost” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareCustomerLink": {
@@ -825,7 +830,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Adds a clock for the whole day” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareDocumentEmail": {
@@ -875,7 +880,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Adds a button that makes a record “Raise repair order”” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareDocumentMatch": {
@@ -889,7 +894,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Matches documents” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareDocumentTax": {
@@ -903,7 +908,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: Fee note had a field called \"Tax\" that was put away with what is saved in it. Choose another name.",
+    "general": "refused: “Taxes a document” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareDue": {
@@ -966,7 +971,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: Fee note had a field called \"Due date\" that was put away with what is saved in it. Choose another name.",
+    "general": "refused: “Says when an invoice or bill is due” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareEnginePart": {
@@ -986,7 +991,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Adds a part to a page, or takes it off” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareErasing": {
@@ -1081,7 +1086,7 @@
     "again": {
       "by": "the same change"
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Says what is likely to come” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareFarDates": {
@@ -1184,7 +1189,7 @@
     "again": {
       "by": "the same change"
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Says whether held money is part of the price” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareItemFlow": {
@@ -1212,7 +1217,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Declares an item flow “Repair orders”” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareJournalCostObject": {
@@ -1226,7 +1231,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: The recorded relation has a different source or target.",
+    "general": "refused: “Posts a cost object to the journal” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareJournalTax": {
@@ -1240,7 +1245,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: stops: CANON_ID_DUPLICATE, CANON_ID_DUPLICATE, CANON_ID_DUPLICATE, CANON_ID_DUPLICATE",
+    "general": "refused: “Names the tax of a journal line” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareKeptLinks": {
@@ -1301,7 +1306,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Adds pay rates and labour cost” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareLifecycle": {
@@ -1316,7 +1321,19 @@
       "says": "It is there: nothing took it off."
     },
     "general": "ends whole; again: yes",
-    "stays": "nothing has to"
+    "stays": "nothing has to",
+    "forms": {
+      ".receiveStock": "not said yet",
+      ".receiveStock.unitCost": "not said yet",
+      ".receiveStock.currency": "not said yet",
+      ".receiveStock.trackingNumber": "not said yet",
+      ".receiveStock.gathers": "not said yet",
+      ".receiveStock.enteredUnits": "not said yet",
+      ".receiveStock.enteredUnits.unitCost": "not said yet",
+      ".sendStockBack": "not said yet",
+      ".sendStockBack.direction out": "not said yet",
+      ".sendStockBack.direction in": "not said yet"
+    }
   },
   "declareLineFill": {
     "kind": "declareLineFill",
@@ -1329,7 +1346,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Fills lines from a list” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareLineStock": {
@@ -1383,7 +1400,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: northstar.app:entity.custom_repair_order_lines_stock_slip already exists.",
+    "general": "refused: “Moves stock from lines” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareLinkLater": {
@@ -1464,7 +1481,7 @@
     "again": {
       "by": "the same change"
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Plans what open orders still need to be made and bought” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareMatching": {
@@ -1481,7 +1498,7 @@
     "again": {
       "by": "the same change"
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Says what a match with the bank may miss” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareMenuCount": {
@@ -1519,7 +1536,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Adds a part to the monthly books” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareNewBeside": {
@@ -1581,7 +1598,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: \"Order number\" already exists. Uniqueness can be declared when adding a new field.",
+    "general": "ends, but something else is left; again: Repair order already has a field called “Order number”. Choose it as the field the number stands in, or give the new one another name.",
     "stays": "nothing has to"
   },
   "declareOddRule": {
@@ -1642,7 +1659,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Tracks open amounts” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareOpenItemApplication": {
@@ -1656,7 +1673,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Applies payments to open amounts” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareOpenItemCarryIn": {
@@ -1670,7 +1687,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Carries in opening amounts” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareOpenItemPosting": {
@@ -1684,7 +1701,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Posts a document to the ledger” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareOrderedCost": {
@@ -1830,7 +1847,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Makes bills between your own companies” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declarePartnerCodes": {
@@ -1947,7 +1964,7 @@
     "again": {
       "by": "the same change"
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Says when invoices are prepared” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareReadyBefore": {
@@ -2167,7 +2184,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: This journal already has a link called “Shop”.",
+    "general": "refused: “Keeps income and costs apart by a list of your own” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareRoleReads": {
@@ -2218,7 +2235,7 @@
     "again": {
       "by": "the same change"
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Says what is made of a row of a list “Rent”” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareStartingValue": {
@@ -2238,7 +2255,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: What was looked up is kept in an optional field of the same kind, and where it came from in an optional text field.",
+    "general": "refused: “Says what a field starts as” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareStepDeadline": {
@@ -2273,7 +2290,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Lets a bill’s costs be added to stock” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareStructure": {
@@ -2298,7 +2315,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Lets lines contain a list” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "declareTakenLimit": {
@@ -2339,7 +2356,10 @@
       "says": "It is there: nothing took it off."
     },
     "general": "ends whole; again: yes",
-    "stays": "nothing has to"
+    "stays": "nothing has to",
+    "forms": {
+      ".credit": "not said yet"
+    }
   },
   "endPostingRule": {
     "kind": "endPostingRule",
@@ -2352,7 +2372,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Ends a posting rule” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "extendLifecycle": {
@@ -2366,8 +2386,29 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: Use names for the new states and actions that this lifecycle does not have yet.",
-    "stays": "nothing has to"
+    "general": "ends, but something else is left; again: Use names for the new states and actions that this lifecycle does not have yet.",
+    "stays": "nothing has to",
+    "forms": {
+      ".stock": "not said yet",
+      ".stock.moves": "not said yet",
+      ".stock.takeIn": "not said yet",
+      ".stock.beforeApproval": "not said yet",
+      ".stock.beforeApproval.take": "not said yet",
+      ".stock.beforeApproval.hold": "not said yet",
+      ".stock.waitsFrom": "not said yet",
+      ".stock.waitsFrom null": "not said yet",
+      ".stock.linesFollow": "not said yet",
+      ".stock.linesFollow.held true": "not said yet",
+      ".stock.linesFollow.held false": "not said yet",
+      ".stock.linesFollow.putBack true": "not said yet",
+      ".stock.linesFollow.putBack false": "not said yet",
+      ".stock.linesFollow.help true": "not said yet",
+      ".stock.linesFollow.help false": "not said yet",
+      ".stock.itemLater": "not said yet",
+      ".stock.sets": "not said yet",
+      ".stock.sets null": "not said yet",
+      ".stock.sets.amount": "not said yet"
+    }
   },
   "guardMove": {
     "kind": "guardMove",
@@ -2381,7 +2422,31 @@
       "says": "It is there: nothing took it off."
     },
     "general": "ends whole; again: yes",
-    "stays": "nothing has to"
+    "stays": "nothing has to",
+    "forms": {
+      ".requires notBooked": "not said yet",
+      ".requires.nobodyHas": "not said yet",
+      ".requires.stockLeaves": "not said yet",
+      ".requires.stockLeaves sale": "not said yet",
+      ".requires.stockLeaves adjustment": "not said yet",
+      ".requires partsTaken": "not said yet",
+      ".requires partsBack": "not said yet",
+      ".requires partsBilled": "not said yet",
+      ".requires bankMatched": "not said yet",
+      ".requires noOther": "not said yet",
+      ".requires.same": "not said yet",
+      ".requires creditLimit": "not said yet",
+      ".requires.amount.lines": "not said yet",
+      ".requires.agreed": "not said yet",
+      ".requires.letThrough": "not said yet",
+      ".requires.atZero": "not said yet",
+      ".requires.zeroStands": "not said yet",
+      ".requires billsPaid": "not said yet",
+      ".requires.share": "not said yet",
+      ".requires.amount": "not said yet",
+      ".requires.held": "not said yet",
+      ".requires.atOut": "not said yet"
+    }
   },
   "limitBookingStates": {
     "kind": "limitBookingStates",
@@ -2484,7 +2549,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Retires a signature slot” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "saveListView": {
@@ -2518,7 +2583,10 @@
       "by": "the same change"
     },
     "general": "ends whole; again: yes",
-    "stays": "nothing has to"
+    "stays": "nothing has to",
+    "forms": {
+      ".fileOnce": "not said yet"
+    }
   },
   "saveLogicBlock": {
     "kind": "saveLogicBlock",
@@ -2618,7 +2686,7 @@
     "again": {
       "says": "It is there: nothing took it off."
     },
-    "general": "ends whole; again: yes",
+    "general": "refused: “Sets time clock rules” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.",
     "stays": "not said yet"
   },
   "unNarrowPermission": {
@@ -2641,6 +2709,20 @@
       "by": "the same change"
     },
     "general": "ends whole; again: yes",
+    "stays": "nothing has to"
+  },
+  "declareBookableResource": {
+    "kind": "declareBookableResource",
+    "changed": {
+      "says": "Equipment is already bookable. (northstar.app:entity.custom_equipment)"
+    },
+    "takenOff": {
+      "says": "Equipment is already bookable. (northstar.app:entity.custom_equipment)"
+    },
+    "again": {
+      "says": "It is there: nothing took it off."
+    },
+    "general": "refused: It wrote nothing into your design, so there is nothing of it to end here. Take it off where it was made.",
     "stays": "nothing has to"
   }
 }

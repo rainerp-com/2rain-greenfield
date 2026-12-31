@@ -5,19 +5,12 @@
 import { randomUUID } from 'node:crypto';
 
 import {
-  canonicalizeNormalized,
-  normalizeApplicationPackage,
-} from '../../packages/canonical-model/src/index.js';
-import {
-  authoredOfStored,
   compileCustomizationCandidate,
   CustomizationPatchSchema,
-  type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
-import { edits } from '../../packages/customization/src/live-edits.js';
-import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
+import { workOutLiveChange } from '../../packages/customization/src/live-change.js';
 import { acknowledgement, sandbox, tip } from './left-out.js';
-import type { Case, Json } from './live-table.js';
+import type { Case } from './live-table.js';
 
 /** What the compiler says to a design without it: `ends`, or its words. */
 export function endedInCompiler(
@@ -55,34 +48,22 @@ export function endedInCompiler(
     upgradeReplay: true,
   });
   if (typeof live === 'string') return `the case itself: ${live}`;
-  // An upgrade lies behind it: the design before a change and the one after it
-  // are those of the replay. What was stored before the upgrade says less, and
-  // the difference would take our own newer words for a later change.
-  const design = (length: number): Json => {
-    if (!length) return source;
-    const made = replayCustomizationPatches(
-      source,
-      chain.slice(0, length),
+  // An upgrade lies behind it: the changes are played again on its version.
+  const ends = workOutLiveChange(
+    { kind: 'declareLiveChange', of: patchIds[at]! },
+    {
+      chain,
       origins,
-    );
-    if (made.status !== 'applied') throw new Error(JSON.stringify(made));
-    return made.authored;
-  };
-  const stored = (one: Json) =>
-    authoredOfStored(
-      new TextEncoder().encode(
-        canonicalizeNormalized(normalizeApplicationPackage(one)),
-      ),
-    );
-  // What a kind says stays of it is asked elsewhere (`live-change.ts`).
-  const ends: CustomizationPatch = {
-    kind: 'declareLiveChange',
-    of: patchIds[at]!,
-    difference: edits(stored(design(at + 1)), stored(design(at))) as never,
-  };
+      answers: [],
+      base: source,
+      held: 0,
+      tip: live.normalizedDefinitionBytes,
+    },
+  );
+  if ('refused' in ends) return ends.refused;
   const made = compile({
     base: 'tip',
-    chain: [...chain, ends],
+    chain: [...chain, ends.patch],
     parent: live,
   });
   return typeof made === 'string' ? made : 'ends';

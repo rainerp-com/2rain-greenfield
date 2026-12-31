@@ -62,6 +62,7 @@ import {
   type UpgradeAnswer,
 } from './upgrade-answers.js';
 import { isTenantId } from './apply/shared.js';
+import { edits, saysAlready } from './live-edits.js';
 import { played, stoodBefore, whatStands } from './what-stands.js';
 import { keepChoices, putAwayHere, stagesAway } from './put-away.js';
 import { pricedRecordBinding } from './apply/priced-record.js';
@@ -1341,6 +1342,8 @@ export interface ReplayAnswers {
   readonly all: readonly UpgradeAnswer[];
   /** CHANGE-1: the last change is an ending that is not live yet. */
   readonly ending?: boolean;
+  /** CHANGE-1: something ended in what is played, and is left out already. */
+  readonly over?: true;
 }
 export function replayCustomizationPatches(
   base: Definition,
@@ -1691,7 +1694,17 @@ export function replayCustomizationPatches(
             identityOnly,
             here.slice(0, memberIndex).filter((one) => one !== null),
           );
-          if (outcome) {
+          // CHANGE-1: without what ended it says what stands there already: it
+          // set that back once, and now there is nothing to set back.
+          if (
+            outcome &&
+            (stands.endings.size > 0 || answers?.over) &&
+            earlier &&
+            original &&
+            saysAlready(authored, edits(earlier, original))
+          ) {
+            applied.push(destinationPatch);
+          } else if (outcome) {
             const subject =
               ('subject' in outcome && outcome.subject) || outcome.message;
             if (board?.problem?.conflicts.length)

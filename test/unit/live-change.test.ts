@@ -13,7 +13,14 @@ import {
 } from '../../packages/customization/src/index.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { literalValidationDraft } from '../../packages/customization/src/validation-draft.js';
+import {
+  onLive,
+  type LiveEdit,
+} from '../../packages/customization/src/live-edits.js';
+import { DESIGN, same } from '../helpers/live-chance.js';
 import { asSeen, company, type LiveCompany } from '../helpers/live-company.js';
+import { firstPartyAuthored } from '../helpers/customization-fixture.js';
+import { basePatches, forfeitMember } from '../helpers/posting-rule-fixture.js';
 import {
   entity,
   id,
@@ -27,8 +34,12 @@ const NOTE = id('field', 'zorble_note');
 /** After every test: what a person says stands, and our next version. */
 const holds = (one: LiveCompany) => {
   const simply = one.simply();
-  assert.equal(asSeen(one.design(), simply), asSeen(simply, one.design()));
-  assert.equal(text(one.upgraded()), text(one.stored()));
+  same(
+    'a person would say',
+    asSeen(one.design(), simply),
+    asSeen(simply, one.design()),
+  );
+  same('our next version', text(one.upgraded()), text(one.stored()));
 };
 const text = (stored: Uint8Array) => new TextDecoder().decode(stored);
 
@@ -50,8 +61,8 @@ const rule = (design: Json, limit: string, fieldId = NOTE) =>
     ).validationTargets!.find(({ entityId }) => entityId === ZORBLE)!,
     { fieldId, check: 'maximumLength', limit, message: 'Too long.' },
   );
-function zorbles() {
-  const one = company();
+function zorbles(base: Json = DESIGN) {
+  const one = company(base);
   one.ship(type('Zorble', []));
   one.ship(
     life(
@@ -133,5 +144,358 @@ test('what holds money or stock is not ended until it says what stays of it', ()
   assert.match(
     one.ends('00000000-0000-4000-8000-000000000007'),
     /holds money, stock or a signature\. What stays of it/u,
+  );
+});
+
+const look = (accent: string): Json => ({
+  kind: 'declareCompanyLook',
+  accent,
+  ground: 'white',
+  corners: 'soft',
+  rows: 'comfortable',
+  mode: 'device',
+});
+const accent = (one: LiveCompany) =>
+  (one.design().companyLook as Json | undefined)?.accent;
+
+test('an ending of an ending: what it was about can be ended again, and stands in our next version', () => {
+  const one = zorbles();
+  const a = one.ship(look('teal'));
+  assert.equal(one.ends(a), 'live');
+  assert.equal(accent(one), undefined);
+  const first = one.chain.at(-1)!.id;
+  assert.equal(one.ends(first), 'live');
+  assert.equal(accent(one), 'teal');
+  holds(one);
+  assert.equal(one.ends(a), 'live');
+  assert.equal(accent(one), undefined);
+  holds(one);
+  // Ended already, by the last of them.
+  assert.match(one.ends(a), /not in your live design any more/u);
+});
+
+test('a must, no must again, and a must once more', () => {
+  const one = zorbles();
+  const optional = one.ship({
+    kind: 'addField',
+    entity: ZORBLE,
+    field: { label: 'Tint', type: 'text' },
+  });
+  const other = {
+    kind: 'addField',
+    entity: ZORBLE,
+    field: { label: 'Tint', type: 'text', required: true },
+  };
+  const tint = () =>
+    one
+      .rows('fields')
+      .find(({ fieldId }) => fieldId === id('field', 'zorble_tint'))!;
+  assert.match(
+    one.ends(optional, { instead: other }),
+    /may have nothing in “Tint”\. Say what is asked of them/u,
+  );
+  assert.equal(
+    one.ends(optional, { instead: other, old: 'whenEdited' }),
+    'live',
+  );
+  const asked = one.chain.at(-1)!.id;
+  assert.equal(tint().presence, 'required');
+  assert.equal(tint().askedOfOld, true);
+  holds(one);
+  assert.equal(one.ends(asked), 'live');
+  assert.equal(tint().presence, 'optional');
+  assert.equal(tint().askedOfOld, undefined);
+  holds(one);
+  // The must comes back by an ending: with the answer that was given for it.
+  assert.equal(one.ends(one.chain.at(-1)!.id), 'live');
+  assert.equal(tint().presence, 'required');
+  assert.equal(tint().askedOfOld, true);
+  holds(one);
+  assert.equal(one.ends(asked), 'live');
+  assert.equal(one.ends(optional, { instead: other, old: 'newOnly' }), 'live');
+  assert.equal(tint().presence, 'required');
+  holds(one);
+});
+
+test('what ended does not come back through a later one', () => {
+  const one = zorbles();
+  one.ship(field('Note'));
+  const a = one.ship(look('teal'));
+  const b = one.ship(look('plum'));
+  assert.equal(one.ends(a), 'live');
+  assert.equal(accent(one), 'plum');
+  holds(one);
+  assert.equal(one.ends(b), 'live');
+  assert.equal(accent(one), undefined);
+  holds(one);
+  // A comes back under B, which is ended: A stands.
+  assert.equal(one.ends(one.chain.at(-2)!.id), 'live');
+  assert.equal(accent(one), 'teal');
+  holds(one);
+});
+
+test('a later change that says what stood before the first one still counts', () => {
+  const one = zorbles();
+  one.ship(look('teal'));
+  const a = one.ship(look('plum'));
+  one.ship(look('teal'));
+  one.ship(look('plum'));
+  assert.equal(one.ends(a), 'live');
+  assert.equal(accent(one), 'plum');
+  holds(one);
+});
+
+const READ = 'northstar.app:permission.custom_zorble_read';
+const CREATE = 'northstar.app:permission.custom_zorble_create';
+const role = (permissions: readonly string[]): Json => ({
+  kind: 'saveStaffRole',
+  role: {
+    roleKey: 'desk',
+    label: 'Desk',
+    applicationPermissions: permissions,
+  },
+});
+const rights = (one: LiveCompany) =>
+  (one.rows('staffRoles').find(({ roleKey }) => roleKey === 'desk') ?? {})
+    .applicationPermissions;
+
+test('no right comes back by an ending, whatever kind it is about', () => {
+  const one = zorbles();
+  one.ship(role([READ]));
+  const wide = one.ship(role([READ, CREATE]));
+  const narrow = one.ship(role([READ]));
+  // The small role ends: the wide one would be there again.
+  assert.match(one.ends(narrow), /the role “Desk” may do more/u);
+  assert.equal(one.ends(wide), 'live');
+  assert.deepEqual(rights(one), [READ]);
+  holds(one);
+  // And with the wide one gone the small one has nothing to give back.
+  assert.match(one.ends(narrow), /wrote nothing into your design/u);
+  // The ending of the wide one ends: it stands again, under the small one.
+  assert.equal(one.ends(one.chain.at(-1)!.id), 'live');
+  assert.deepEqual(rights(one), [READ]);
+  assert.match(one.ends(narrow), /the role “Desk” may do more/u);
+});
+
+test('an approval neither goes nor changes by an ending, and an ended one does not come back', () => {
+  const one = zorbles();
+  one.ship(role([READ]));
+  one.ship({
+    ...role([READ]),
+    role: { ...(role([READ]).role as Json), roleKey: 'back', label: 'Back' },
+  });
+  const asks = (roleKey: string): Json => ({
+    kind: 'requireApproval',
+    entity: ZORBLE,
+    action: 'Close',
+    approver: { kind: 'role', roleKey },
+  });
+  const first = one.ship(asks('desk'));
+  const second = one.ship(asks('back'));
+  const yes = /a yes that is asked for today/u;
+  // Without the second the first would be asked again: others than today.
+  assert.match(one.ends(second), yes);
+  assert.equal(one.ends(first), 'live');
+  assert.match(JSON.stringify(one.rows('stateMachines')), /"back"/u);
+  holds(one);
+  assert.match(one.ends(second), yes);
+  // Worked out it is no approval at all, and not the one that ended.
+  const made = one.drafted({ kind: 'declareLiveChange', of: second }) as {
+    difference: LiveEdit[];
+  };
+  assert.doesNotMatch(
+    JSON.stringify(onLive(one.design(), made.difference)),
+    /"approver"/u,
+  );
+});
+
+test('a whole set ends in all its parts, and stays ended', () => {
+  const one = company(DESIGN);
+  one.ship(type('Quint', []));
+  const set = one.ship({
+    kind: 'changeSet',
+    patches: [
+      type('Zorble', []),
+      life(
+        'zorble',
+        [{ label: 'Open' }, { label: 'Closed' }],
+        [{ label: 'Close', from: 'Open', to: 'Closed' }],
+      ),
+      field('Note'),
+    ],
+  });
+  one.ship(field('Later'));
+  assert.match(one.ends(set), /“Later” came later|“Adds the field “Later””/u);
+  assert.equal(one.ends(one.chain.at(-1)!.id), 'live');
+  assert.equal(one.ends(set, { member: 2 }), 'live');
+  assert.equal(one.ends(set), 'live');
+  assert.ok(
+    one
+      .rows('entities')
+      .every(
+        ({ entityId, lifecycle }) =>
+          entityId !== ZORBLE || lifecycle === 'retired',
+      ),
+  );
+  holds(one);
+  assert.match(
+    one.ends(set, { member: 0 }),
+    /not in your live design any more/u,
+  );
+  // The whole of it comes back but the part that ended before.
+  assert.equal(one.ends(one.chain.at(-1)!.id), 'live');
+  holds(one);
+  assert.equal(
+    one.rows('fields').find(({ fieldId }) => fieldId === NOTE)!.lifecycle,
+    'retired',
+  );
+});
+
+test('no set takes an ending, and no change brings a difference of its own', () => {
+  const of = '00000000-0000-4000-8000-000000000001';
+  const said = parseCustomizationPatch({
+    kind: 'changeSet',
+    patches: [
+      field('Note'),
+      {
+        kind: 'declareLiveChange',
+        of,
+        difference: [{ at: ['staffRoles'], now: [] }],
+      },
+    ],
+  });
+  assert.equal(said.status, 'unsupported');
+  assert.match((said as { message: string }).message, /needs its own draft/u);
+  assert.ok(
+    !CustomizationPatchSchema.safeParse({
+      kind: 'changeSet',
+      patches: [field('Note'), { kind: 'declareLiveChange', of }],
+    }).success,
+  );
+});
+
+test('a difference is put on the design it was worked out on, and on no other', () => {
+  const one = zorbles();
+  const note = one.ship(field('Note'));
+  const made = one.drafted({ kind: 'declareLiveChange', of: note }) as {
+    difference: LiveEdit[];
+  };
+  assert.ok(onLive(one.design(), made.difference));
+  one.ship(field('Later'));
+  assert.equal(one.ends(note), 'live');
+  assert.equal(onLive(one.design(), made.difference), null);
+});
+
+test('a stage keeps its way on, and nothing leads into it any more', () => {
+  const one = zorbles();
+  const stage = one.ship({
+    kind: 'extendLifecycle',
+    entity: ZORBLE,
+    states: [{ label: 'Paused' }],
+    transitions: [
+      { label: 'Pause', from: 'Open', to: 'Paused' },
+      { label: 'Go on', from: 'Paused', to: 'Open' },
+    ],
+  });
+  assert.equal(one.ends(stage), 'live');
+  const machine = one.rows('stateMachines')[0]!;
+  assert.ok(JSON.stringify(machine.states).includes('Paused'));
+  assert.deepEqual(
+    (machine.transitions as Json[]).map(({ label }) => label).toSorted(),
+    ['Close', 'Go on'],
+  );
+  holds(one);
+});
+
+test('a choice that a record can have stays, and the words say so', () => {
+  const one = zorbles();
+  one.ship({
+    kind: 'addField',
+    entity: ZORBLE,
+    field: { label: 'Tint', type: 'choice', options: ['Blue', 'Red'] },
+  });
+  const choice = one.ship({
+    kind: 'addChoice',
+    enumField: id('field', 'zorble_tint'),
+    option: 'Grey',
+  });
+  assert.match(one.ends(choice), /A record can have what this added/u);
+  holds(one);
+});
+
+const number = (prefix: string, more: Json = {}): Json => ({
+  kind: 'declareNumbering',
+  entity: ZORBLE,
+  prefix,
+  start: '0101',
+  ...more,
+});
+test('a numbering ends by its own way: the numbers stay in their field', () => {
+  const one = zorbles();
+  const first = one.ship(number('J', { label: 'Number' }));
+  const counted = () =>
+    one
+      .rows('fields')
+      .find(({ fieldId }) => fieldId === id('field', 'zorble_number'))!;
+  const later = one.ship(number('K'));
+  assert.match(one.ends(first), /came later and stands in the place of/u);
+  // The letters of before count again.
+  assert.equal(one.ends(later), 'live');
+  assert.equal((counted().numbering as Json).prefix, 'J');
+  holds(one);
+  assert.equal(one.ends(first), 'live');
+  assert.equal(counted().numbering, undefined);
+  assert.notEqual(counted().lifecycle, 'retired');
+  holds(one);
+});
+
+test('a posting rule ends only where it is the one that stands', () => {
+  const one = company(firstPartyAuthored as Json);
+  for (const patch of basePatches)
+    one.ship(patch.kind === 'addLink' ? { ...patch, required: false } : patch);
+  const a = one.ship(forfeitMember);
+  const b = one.ship({ ...forfeitMember, replace: true });
+  const rules = () => (one.design().postingRules ?? []) as Json[];
+  assert.match(one.ends(a), /came later and stands in the place of/u);
+  assert.notEqual(rules()[0]!.retired, true);
+  assert.equal(one.ends(b), 'live');
+  assert.equal(rules()[0]!.retired, true);
+  // It ends once; and what it left behind is money, so it stays.
+  assert.match(one.ends(b), /not in your live design any more/u);
+  assert.match(
+    one.ends(one.chain.at(-1)!.id),
+    /holds money, stock or a signature/u,
+  );
+  assert.equal(text(one.upgraded()), text(one.stored()));
+});
+
+test('one that wrote nothing is refused, never called ended', () => {
+  const one = zorbles();
+  const twice = one.ship(look('teal'));
+  assert.match(
+    one.ends(twice, { instead: look('teal') }),
+    /does what it does today/u,
+  );
+});
+
+test('a place to sign, and a credit for corrected time, are refused as money is', () => {
+  const holdsWhat = (kind: string, more: Json) => {
+    const one = zorbles();
+    const of = '00000000-0000-4000-8000-000000000009';
+    one.chain.push({
+      ...one.chain.at(-1)!,
+      id: of,
+      change: { kind, ...more } as never,
+    });
+    return one.ends(of);
+  };
+  const refused = /holds money, stock or a signature/u;
+  assert.match(
+    holdsWhat('addDocumentField', { type: 'signature', label: 'Sign' }),
+    refused,
+  );
+  assert.match(
+    holdsWhat('declareTimeCorrections', { entity: ZORBLE, credit: ZORBLE }),
+    refused,
   );
 });

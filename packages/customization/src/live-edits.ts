@@ -73,6 +73,9 @@ export function edits(
   at: readonly Step[] = [],
 ): LiveEdit[] {
   if (same(was, now)) return [];
+  // One after the other, so that each thing in it is told by its name.
+  if (Array.isArray(was) && now === undefined)
+    return [...edits(was, [], at), { at, was: digest([]) }];
   if (Array.isArray(was) && Array.isArray(now)) {
     const name = naming(was, now);
     if (name) {
@@ -111,6 +114,16 @@ const memberOf = (list: unknown, name: string): unknown =>
     ? list.find((one) => named(one) === name || whole(one) === name)
     : undefined;
 
+const stepInto = (holder: unknown, step: Step): unknown =>
+  typeof step === 'string'
+    ? isObject(holder)
+      ? holder[step]
+      : undefined
+    : memberOf(holder, step.one);
+/** What stands at one place of a design; undefined: nothing. */
+export const standsAt = (design: Json, at: readonly Step[]): unknown =>
+  at.reduce<unknown>(stepInto, design);
+
 /**
  * The difference on a design. Null: the design is not the one it was worked
  * out on. `whatever`: our own words may be older ones there, so what differs is
@@ -125,20 +138,8 @@ export function onLive(
   for (const { at, was, now, place } of change) {
     const steps = [...at];
     const last = steps.pop()!;
-    let holder: unknown = design;
-    for (const step of steps)
-      holder =
-        typeof step === 'string'
-          ? isObject(holder)
-            ? holder[step]
-            : undefined
-          : memberOf(holder, step.one);
-    const stands =
-      typeof last === 'string'
-        ? isObject(holder)
-          ? holder[last]
-          : undefined
-        : memberOf(holder, last.one);
+    const holder = standsAt(design, steps);
+    const stands = stepInto(holder, last);
     if (typeof last === 'string' ? !isObject(holder) : !Array.isArray(holder)) {
       if (whatever) continue;
       return null;
@@ -148,6 +149,7 @@ export function onLive(
       (stands === undefined ? undefined : digest(stands)) !== was
     )
       return null;
+    if (whatever && same(stands, now)) continue;
     if (typeof last === 'string') {
       const row = holder as Json;
       if (now === undefined) delete row[last];
@@ -161,6 +163,12 @@ export function onLive(
   }
   return design;
 }
+
+/** Whether all that a difference puts into a design stands there already. */
+export const saysAlready = (
+  design: Json,
+  change: readonly LiveEdit[],
+): boolean => change.every(({ at, now }) => same(standsAt(design, at), now));
 
 /** The ID a row of a table is known by. */
 const rowId = (row: unknown): string | undefined => {
@@ -178,12 +186,19 @@ const rowsOf = (design: Json) =>
   );
 
 /** What is named in the second design and is a thing of the first alone: by the
- * rows that name it. A row can be known by the ID of what it is about. */
+ * rows that name it. A row can be known by the ID of what it is about, or have
+ * several of its own. */
 export function namesOfGone(
   before: Json,
   after: Json,
 ): readonly { readonly table: string; readonly row: Json }[] {
-  const there = new Set(rowsOf(after).map(({ row }) => rowId(row)));
+  const there = new Set(
+    rowsOf(after).flatMap(({ row }) =>
+      Object.keys(row).flatMap((key) =>
+        /^(?:id|\w+Id)$/u.test(key) ? [row[key]] : [],
+      ),
+    ),
+  );
   const gone = rowsOf(before).flatMap(({ row }) => {
     const id = rowId(row);
     return id !== undefined && !there.has(id) ? [JSON.stringify(id)] : [];

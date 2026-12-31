@@ -6,22 +6,36 @@
  * kind's own schema, so next month's kinds are in it by themselves.
  */
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 
 import {
+  canonicalize,
   canonicalizeNormalized,
   normalizeApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
 import { takenOffOf } from '../../packages/customization/src/change-kinds/index.js';
-import { putAway } from '../../packages/customization/src/put-away.js';
 import {
   applyCustomizationPatches,
   authoredOfStored,
   CustomizationPatchSchema,
   type CustomizationPatch,
+  type SingleCustomizationPatch,
 } from '../../packages/customization/src/index.js';
-import { heldBy } from '../../packages/customization/src/taken-off.js';
-import { edits, onLive } from '../../packages/customization/src/live-edits.js';
+import { putAway } from '../../packages/customization/src/put-away.js';
+import {
+  holdsOnLive,
+  workOutLiveChange,
+} from '../../packages/customization/src/live-change.js';
+import {
+  edits,
+  onLive,
+  standsAt,
+  type LiveEdit,
+} from '../../packages/customization/src/live-edits.js';
+import { membersOf } from '../../packages/customization/src/upgrade-answers.js';
+import type { LiveChange } from '../../packages/customization/src/what-stands.js';
+import { asSeen } from './live-company.js';
 
 export type Json = Record<string, unknown>;
 export interface Case {
@@ -37,12 +51,19 @@ export interface Row {
   readonly changed: Way;
   readonly takenOff: Way;
   readonly again: { readonly by: string } | { readonly says: string };
-  /** With the one general change: whether the design is what it was before. */
+  /** With the one general change: whether the design is what it was before; or
+   * why it is refused. */
   readonly general: string;
+  /** What its own way of taking it off keeps in use, and the general ending
+   * would put away: then the kind has to say what ends it (`ends`). */
+  readonly keeps?: readonly string[];
   /** What stays of it for what happened with it (`taken-off.ts`, `ends`). Money,
    * stock and signatures are not ended by the general change before it is said. */
-  readonly stays: 'nothing has to' | 'said' | 'not said yet';
+  readonly stays: Stays;
+  /** The forms of the kind that are judged otherwise than its plainest one. */
+  readonly forms?: Readonly<Record<string, Stays>>;
 }
+type Stays = 'nothing has to' | 'said' | 'not said yet';
 
 interface Def {
   readonly type: string;
@@ -212,6 +233,155 @@ const short = (change: Json, next: Json): string => {
   return `${String(next.kind)} with ${said.join(', ')}`;
 };
 
+/** Whether one place of a design says neither what the change wrote there nor
+ * what stood there before it: a later one wrote it. */
+const wroteOver = (design: Json, { at, was, now }: LiveEdit) => {
+  const says = standsAt(design, at) ?? null;
+  const text = (one: unknown) =>
+    Array.isArray(one) && !one.length
+      ? 'null'
+      : canonicalize((one ?? null) as never);
+  return (
+    text(says) !== text(now) &&
+    createHash('sha256')
+      .update(canonicalize(says as never))
+      .digest('hex') !== was
+  );
+};
+/** A difference on the design it was worked out on, as it goes live. */
+function put(
+  live: { readonly normal: Uint8Array; readonly authored: Json },
+  patch: LiveChange,
+) {
+  const design = onLive(live.authored, patch.difference as LiveEdit[]);
+  assert.ok(design);
+  putAway(
+    design,
+    live.authored,
+    JSON.parse(new TextDecoder().decode(live.normal)) as Json,
+    patch.old !== undefined,
+  );
+  return stored(design);
+}
+/** The fields, links and record types that are not put away. */
+const stillUsed = (design: Json): string[] =>
+  (
+    [
+      ['entities', 'entityId'],
+      ['fields', 'fieldId'],
+      ['relations', 'relationId'],
+    ] as const
+  ).flatMap(([table, key]) =>
+    ((design[table] ?? []) as Json[]).flatMap((row) =>
+      row.lifecycle === 'retired' ? [] : [String(row[key])],
+    ),
+  );
+const staysOf = (
+  forms: readonly SingleCustomizationPatch[],
+  design: Json,
+): Stays =>
+  !forms.some((one) => holdsOnLive(one))
+    ? 'nothing has to'
+    : forms.every((one) => {
+          const { ends } = takenOffOf(one.kind) as {
+            ends?: (patch: never, design: Json) => unknown;
+          };
+          return ends?.(one as never, design);
+        })
+      ? 'said'
+      : 'not said yet';
+
+/** The plainest value that a schema takes, as far as a form is judged by it. */
+function plainest(schema: Schema): unknown {
+  const { schema: at } = inner(schema);
+  const { type, options, values, entries, shape } = def(at);
+  if (type === 'union') return plainest(options![0]!);
+  if (type === 'literal') return values![0];
+  if (type === 'enum') return Object.values(entries!)[0];
+  if (type === 'array') return [];
+  if (type === 'boolean') return true;
+  if (type === 'number') return 1;
+  if (type === 'object')
+    return Object.fromEntries(
+      Object.entries(shape!).flatMap(([key, one]) =>
+        inner(one).may.has('optional') ? [] : [[key, plainest(one)]],
+      ),
+    );
+  return 'x';
+}
+/** Every value one option away from the plainest, with the option's name. */
+function options(schema: Schema, deep = 0): (readonly [string, unknown])[] {
+  const { schema: at, may } = inner(schema);
+  const {
+    type,
+    options: of,
+    values,
+    entries,
+    shape,
+    element,
+  } = def(at) as Def & {
+    readonly element?: Schema;
+  };
+  const out: (readonly [string, unknown])[] = [];
+  if (may.has('nullable')) out.push([' null', null]);
+  if (deep > 3) return out;
+  if (type === 'union')
+    out.push(
+      ...of!.flatMap((one) => [
+        ...(def(inner(one).schema).shape?.kind
+          ? [
+              [
+                ` ${String((plainest(one) as Json).kind)}`,
+                plainest(one),
+              ] as const,
+            ]
+          : []),
+        ...options(one, deep + 1),
+      ]),
+    );
+  const said = values ?? (entries ? Object.values(entries) : []);
+  if (said.length > 1)
+    out.push(...said.map((one) => [` ${String(one)}`, one] as const));
+  if (type === 'boolean') out.push([' true', true], [' false', false]);
+  if (type === 'array' && element)
+    out.push(
+      ['', [plainest(element)]],
+      ...options(element, deep + 1).map(
+        ([name, one]) => [` one${name}`, [one]] as const,
+      ),
+    );
+  if (type === 'object')
+    for (const [key, one] of Object.entries(shape!)) {
+      if (key === 'kind') continue;
+      const plain = plainest(at) as Json;
+      if (inner(one).may.has('optional'))
+        out.push([`.${key}`, { ...plain, [key]: plainest(one) }]);
+      out.push(
+        ...options(one, deep + 1).map(
+          ([name, value]) =>
+            [`.${key}${name}`, { ...plain, [key]: value }] as const,
+        ),
+      );
+    }
+  return out;
+}
+/** Every form of a kind that differs in one option from a plain one. */
+function formsOf(
+  kind: string,
+): readonly (readonly [string, SingleCustomizationPatch])[] {
+  const seen = new Set<string>();
+  return KINDS.filter((one) => {
+    const own = def(one).shape?.kind;
+    return own && others(undefined, own).includes(kind);
+  })
+    .flatMap((one) => [['', plainest(one)] as const, ...options(one)])
+    .flatMap(([name, form]) => {
+      if (seen.has(name)) return [];
+      seen.add(name);
+      return [[name, { ...(form as Json), kind }] as const];
+    }) as unknown as readonly (readonly [string, SingleCustomizationPatch])[];
+}
+
 export function rowOf(
   kind: string,
   { source, prefix, change }: Case,
@@ -280,17 +450,14 @@ export function rowOf(
     .slice(0, 4);
   /** How much of what the change wrote still stands. */
   const stands = (design: Json) => {
-    const { later } = onLive(design, wrote);
     const text = JSON.stringify(design);
-    return (
-      wrote.filter((edit) => {
-        const last = edit.at.at(-1)!;
-        return 'was' in edit && typeof last === 'object'
-          ? !last.one.startsWith('{') &&
-              text.includes(JSON.stringify(last.one.split(' ')[1]))
-          : false;
-      }).length + later.length
-    );
+    return wrote.filter((edit) => {
+      const last = edit.at.at(-1)!;
+      return 'was' in edit && typeof last === 'object'
+        ? !last.one.startsWith('{') &&
+            text.includes(JSON.stringify(last.one.split(' ')[1]))
+        : wroteOver(design, edit);
+    }).length;
   };
   /** Whether what the change wrote says something else now. Where it made
    * things of its own, one of those; a second thing beside them, on the same
@@ -342,39 +509,54 @@ export function rowOf(
       } else if (other(made.authored))
         changed ??= { by: short(sent, next), sends: next };
     }
-  // The one general change, by its own design rule and no list.
-  let general: string;
-  if (!wrote.length) general = 'writes nothing into the design';
-  else {
-    const ends = onLive(live.authored, wrote);
-    const whole = same(stored(ends.design).normal, before.normal);
-    try {
-      putAway(
-        ends.design,
-        live.authored,
-        JSON.parse(new TextDecoder().decode(live.normal)) as Json,
-      );
-      normalizeApplicationPackage(ends.design);
-      const back = send(
-        change,
-        stored(ends.design).authored,
-        chain.slice(0, -1),
-      );
-      general = `${whole ? 'ends whole' : 'ends, but not to the byte'}; again: ${'says' in back ? back.says : 'yes'}`;
-    } catch (error) {
-      general = `stops: ${String((error as Error).message).slice(0, 200)}`;
-    }
+  // The one general change, by its own rule and no list.
+  const patchIds = chain.map(
+    (_, index) =>
+      `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+  );
+  const about = chain.length - 1;
+  const ending = workOutLiveChange(
+    { kind: 'declareLiveChange', of: patchIds[about]! },
+    {
+      chain,
+      origins: patchIds.map((patchId) => ({ patchId, differentBase: false })),
+      answers: [],
+      base: before.authored,
+      held: about,
+      tip: live.normal,
+    },
+  );
+  const ended = 'patch' in ending ? put(live, ending.patch) : null;
+  let general = 'refused' in ending ? `refused: ${ending.refused}` : '';
+  if (ended) {
+    const whole =
+      asSeen(ended.authored, before.authored) ===
+      asSeen(before.authored, ended.authored);
+    const back = send(change, ended.authored, chain.slice(0, -1));
+    general = `${whole ? 'ends whole' : 'ends, but something else is left'}; again: ${'says' in back ? back.says : 'yes'}`;
   }
-  const members = chain.at(-1)!;
-  const stated = (
-    members.kind === 'changeSet' ? members.patches : [members]
-  ).filter((one) => one.kind === kind);
-  const needs = stated.some(
-    (one) =>
-      'cannot' in takenOffOf(one.kind) ||
-      heldBy(takenOffOf(one.kind), one).some((held) =>
-        ['money', 'stock'].includes(held),
-      ),
+  // What it holds values in, and its own way leaves in use.
+  const own_ =
+    takenOff && 'sends' in takenOff && takenOff.sends.kind === sent.kind
+      ? send(takenOff.sends)
+      : null;
+  const keeps =
+    ended && own_ && !('says' in own_)
+      ? stillUsed(own_.authored).filter(
+          (id) =>
+            !stillUsed(ended.authored).includes(id) &&
+            stillUsed(live.authored).includes(id),
+        )
+      : [];
+  const stated = membersOf(chain.at(-1)!).filter((one) => one.kind === kind);
+  const stays = staysOf(stated, live.authored);
+  const forms = Object.fromEntries(
+    formsOf(kind).flatMap(([name, form]) => {
+      const judged = staysOf([form], live.authored);
+      return judged === staysOf([formsOf(kind)[0]![1]], live.authored)
+        ? []
+        : [[name, judged]];
+    }),
   );
   const none = {
     says:
@@ -388,18 +570,14 @@ export function rowOf(
     takenOff: takenOff ?? none,
     again: again ?? { says: 'It is there: nothing took it off.' },
     general,
-    stays: !needs
-      ? 'nothing has to'
-      : stated.every((one) => 'ends' in takenOffOf(one.kind))
-        ? 'said'
-        : 'not said yet',
+    ...(keeps.length && { keeps }),
+    stays,
+    ...(Object.keys(forms).length && { forms }),
   };
 }
 
 /** Kinds that the general change cannot end, each with its reason in words. */
 const WHY_NOT: Readonly<Record<string, string>> = {
-  declareBookableResource:
-    'It writes nothing into the design: that a thing can be booked is read off the change itself. Its own `choices: null` ends it.',
   declareLiveChange:
     'It is the general change itself. An ending is ended by naming it.',
   changeSet: 'Each part of it is ended by itself, by its place in the set.',
@@ -464,12 +642,33 @@ export async function assertLiveTable(part: 1 | 2 | 3 | 4): Promise<void> {
       `${kind} does not say how it is changed or taken off a live design: UPDATE_LIVE_CHANGES=1`,
     );
     assert.deepEqual(rowOf(kind, example, pin), pin, kind);
+    // What holds money, stock or a signature is refused until it says what
+    // stays of it; so is what wrote nothing into the design.
+    if (pin.stays === 'not said yet') {
+      assert.match(pin.general, /^refused: “.* holds money, stock or a/u, kind);
+      continue;
+    }
+    if (
+      /^refused: (?:It wrote nothing into your design|A record can have what)/u.test(
+        pin.general,
+      )
+    )
+      continue;
     assert.match(
       pin.general,
-      /^ends whole;/u,
+      // Of a stage the way on stays, and of what has `ends` what it leaves.
+      'stays' in takenOffOf(kind as SingleCustomizationPatch['kind']) ||
+        pin.stays === 'said' ||
+        'ends' in takenOffOf(kind as SingleCustomizationPatch['kind'])
+        ? /^ends/u
+        : /^ends whole;/u,
       `${kind} is not ended by the general change, and says no reason`,
     );
-    // What holds money, stock or a signature is not ended like this.
+    assert.equal(
+      pin.keeps,
+      undefined,
+      `${kind}: its own way keeps something that the general ending puts away. Say what ends it (taken-off.ts, ends)`,
+    );
     if (pin.stays === 'nothing has to')
       assert.equal(endedInCompiler(whole), 'ends', kind);
   }

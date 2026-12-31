@@ -154,7 +154,7 @@ export function company(base: Json = firstPartyAuthored as Json) {
     simply: (): Json => {
       const made: CustomizationPatch[] = [];
       let design = base;
-      const make = (change: CustomizationPatch, mayGo?: true): Json => {
+      const make = (change: CustomizationPatch): Json => {
         const next = applyCustomizationPatches(
           made.length ? authoredOfStored(store(design)) : base,
           [...made, change],
@@ -166,15 +166,12 @@ export function company(base: Json = firstPartyAuthored as Json) {
           true,
           made.length,
         );
-        if (mayGo && next.status !== 'applied') return design;
-        assert.ok(
-          next.status === 'applied',
-          JSON.stringify(next).slice(0, 500),
-        );
-        return next.authored;
+        // It says what is there already, or a way on leads nowhere any more. If
+        // it did more than that, the live design is another one than this.
+        return next.status === 'applied' ? next.authored : design;
       };
-      for (const { change, was, mayGo } of struck(chain)) {
-        const next = make(change, mayGo);
+      for (const { change, was } of struck(chain)) {
+        const next = make(change);
         if (next === design) continue;
         design = withIdsOf(next, idsMade(was), design);
         made.push(change);
@@ -260,7 +257,6 @@ function wayOn(one: Struck | null | undefined): Struck | null {
       ...one!.was,
       less: (of) => (of.kind === 'extendLifecycle' ? kept(of) : of),
     },
-    mayGo: true,
   };
 }
 /** It makes nothing of its own. */
@@ -275,8 +271,6 @@ interface Recorded {
   readonly less?: (change: CustomizationPatch) => CustomizationPatch;
 }
 interface Struck {
-  /** It is only there for the records at a stage, where that still goes. */
-  readonly mayGo?: true;
   readonly change: CustomizationPatch;
   /** What was recorded in its place: its parts keep the IDs of then. */
   readonly was: Recorded;
@@ -365,10 +359,12 @@ export function asSeen(design: Json, beside: Json): string {
     kept.set(table, there);
   }
   for (const table of ['logicalFields', 'dateTimeFields', 'connectorBindings'])
-    if (seen[table])
+    if (seen[table]) {
       seen[table] = rowsOf(seen, table).filter(({ fieldId }) =>
         kept.get('fields')!.has(fieldId),
       );
+      if (!rowsOf(seen, table).length && !other[table]) delete seen[table];
+    }
   const only = (
     here: Json | undefined,
     there: Json | undefined,
@@ -402,6 +398,8 @@ export function asSeen(design: Json, beside: Json): string {
       return !stays;
     });
   }
+  // The answer about records of before is on the field, and in no change.
+  for (const field of rowsOf(seen, 'fields')) delete field.askedOfOld;
   const text = (value: unknown): unknown => {
     if (Array.isArray(value)) {
       const rows = value.filter(
