@@ -216,6 +216,16 @@ export async function programsWalk(f: BrowserStaffFixture) {
       'SELECT release_id AS id FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=($1,$2)',
       scope,
     );
+  /** This person, signed in at the identity origin with their passkey. */
+  const atIdentity = async (principal: string) => {
+    const handle = secret();
+    await f.pool.query(
+      `INSERT INTO platform.staff_sessions(tenant_id,environment_id,principal_id,family_id,method,assurance,authenticated_at,last_activity,absolute_deadline,identity_digest,application_digest,handoff_deadline,browser_binding)
+       VALUES($1,$2,$3,gen_random_uuid(),'webauthn','user-verified-passkey',now(),now(),now()+interval '12 hours',$4,$5,now(),$6)`,
+      [...scope, principal, digest(handle), randomBytes(32), randomBytes(32)],
+    );
+    return handle;
+  };
   /** What this person reads on Decisions, and their passkey. Only the ceremony of
    * the passkey is a fixture: the terms are read, bound and checked as ever. */
   const signs = async (
@@ -227,12 +237,7 @@ export async function programsWalk(f: BrowserStaffFixture) {
       outcome?: string;
     },
   ) => {
-    const handle = secret();
-    await f.pool.query(
-      `INSERT INTO platform.staff_sessions(tenant_id,environment_id,principal_id,family_id,method,assurance,authenticated_at,last_activity,absolute_deadline,identity_digest,application_digest,handoff_deadline,browser_binding)
-       VALUES($1,$2,$3,gen_random_uuid(),'webauthn','user-verified-passkey',now(),now(),now()+interval '12 hours',$4,$5,now(),$6)`,
-      [...scope, principal, digest(handle), randomBytes(32), randomBytes(32)],
-    );
+    const handle = await atIdentity(principal);
     const read = await f.identity.review(choice as never, handle);
     await scoped(f.identity.pool, f.realm, (client) =>
       client.query(
@@ -345,6 +350,11 @@ export async function programsWalk(f: BrowserStaffFixture) {
     sent,
     goesLive,
     signs,
+    /** The targets that Decisions lists for this person. */
+    offered: async (principal: string) =>
+      (await f.identity.choices(await atIdentity(principal))).map(
+        ({ target }) => target,
+      ),
     secondOwner,
     /** Drafted for the signed-in owner by their assistant's channel. */
     draft: async (change: unknown) =>

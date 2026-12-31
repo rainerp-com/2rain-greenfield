@@ -255,7 +255,30 @@ test(
               async () => {
                 const ran = rooms.state.asked;
                 const preparation = await walk.sent(saved);
+                // Without its text there is nothing to sign.
+                const lost = await pool.connect();
+                try {
+                  await lost.query('BEGIN');
+                  await lost.query(
+                    "SET LOCAL session_replication_role='replica'",
+                  );
+                  await lost.query(
+                    "UPDATE platform.workflow_verification_evidence SET review_words=''",
+                  );
+                  await assert.rejects(
+                    lost.query(
+                      `SELECT north_star_internal.workflow_words_to_sign(v.tenant_id,v.environment_id,v.verification_evidence_id,v.verified_release_id,NULL)
+                         FROM platform.workflow_verification_evidence v WHERE v.workflow_id=$1`,
+                      [workflowId],
+                    ),
+                    /the text of a program cannot be found/u,
+                  );
+                } finally {
+                  await lost.query('ROLLBACK');
+                  lost.release();
+                }
                 await signOnDecisions(preparation);
+                await walk.goesLive();
                 const [proof] = await rows<{
                   target: Record<string, unknown>;
                 }>(
@@ -271,7 +294,6 @@ test(
                   (target.ownApproval as { reason: string }).reason,
                   'sole-owner',
                 );
-                await walk.goesLive();
                 assert.ok(
                   keeper ?? rooms.state.asked > ran,
                   'it was tried in no room',
@@ -442,13 +464,27 @@ test(
                 const [run] = await runOf();
                 assert.equal(run?.reason, 'current-policy-refused');
                 await walk.robotMay(workflowId, [['outing', 'read']], 'again');
-                // Not by the pages' login, whoever it says it acts for.
+                // Not by hand, and not by the press that is for a store without passkeys.
                 await assert.rejects(
                   pool.query(
                     "UPDATE platform.workflow_runs SET status='RUNNABLE', reason=NULL WHERE run_id=$1",
                     [run.id],
                   ),
                   /requires its current staff Retry decision/u,
+                );
+                assert.equal(
+                  await withTrustedRequestTransaction(
+                    f.review!.runtime,
+                    await walk.ownerNow(),
+                    async (client) =>
+                      (
+                        await client.query<{ went: boolean }>(
+                          'SELECT platform.workflow_try_again($1) AS went',
+                          [run.id],
+                        )
+                      ).rows[0]!.went,
+                  ),
+                  false,
                 );
                 const read = await walk.signs(who.owner, {
                   kind: 'retry',
@@ -694,6 +730,155 @@ test(
                   await openPrograms(pool);
                   await limit(600);
                 }
+              },
+            );
+
+            await t.test(
+              'a faulty workflow is taken off while programs are shut; open again, nothing of it goes on, and the other one does',
+              async () => {
+                const other = 'levy-beside';
+                await walk.live(
+                  await walk.written({ ...made, workflowId: other }),
+                  second,
+                );
+                await walk.robotMay(other, [['outing', 'read']]);
+                /** What each of the two did about this record. */
+                const about = async (record: string) =>
+                  Object.fromEntries(
+                    (
+                      await rows<{ workflow: string; runs: number }>(
+                        `SELECT i.workflow_id AS workflow, count(r.run_id)::int AS runs FROM platform.workflow_instances i
+                           LEFT JOIN platform.workflow_runs r USING (tenant_id,environment_id,instance_id)
+                          WHERE i.trigger_record_id=$1 GROUP BY 1`,
+                        record,
+                      )
+                    ).map(({ workflow, runs }) => [workflow, runs]),
+                  );
+                /** Runs of the faulty one that are not at rest, and how many it has. */
+                const faulty = async () => ({
+                  all: (await walk.run(workflowId)).length,
+                  moving: (await walk.run(workflowId)).filter(
+                    ({ status }) =>
+                      !['QUARANTINED', 'SUSPENDED', 'CANCELLED'].includes(
+                        status,
+                      ) && status !== 'COMPLETED',
+                  ).length,
+                });
+                const open = await back('Ninth', '300');
+                await work(async () => (await asks(open)).length === 4);
+                const [ask] = await rows<{ id: string }>(
+                  'SELECT proposal_id AS id FROM platform.workflow_proposals WHERE record_id=$1 AND workflow_id=$2',
+                  open,
+                  workflowId,
+                );
+                // It failed sixty-four times,
+                const failing = await pool.connect();
+                try {
+                  await failing.query('BEGIN');
+                  await failing.query(
+                    "SET LOCAL session_replication_role='replica'",
+                  );
+                  await failing.query(
+                    'CREATE TEMP TABLE failed ON COMMIT DROP AS SELECT gen_random_uuid() AS run,gen_random_uuid() AS instance FROM generate_series(1,64)',
+                  );
+                  for (const [table, patch] of [
+                    [
+                      'workflow_instances',
+                      `'instance_id',failed.instance,'event_id',gen_random_uuid(),'trigger_record_id',gen_random_uuid(),
+                        'creation_occurrence_id',CASE WHEN row.creation_occurrence_id IS NOT NULL THEN gen_random_uuid() END`,
+                    ],
+                    [
+                      'workflow_runs',
+                      `'instance_id',failed.instance,'run_id',failed.run,'status','QUARANTINED','reason','current-policy-refused'`,
+                    ],
+                  ])
+                    await failing.query(
+                      `INSERT INTO platform.${table!}
+                       SELECT (jsonb_populate_record(row,jsonb_build_object(${patch!}))).*
+                         FROM platform.${table!} row CROSS JOIN failed
+                        WHERE row.instance_id=(SELECT instance_id FROM platform.workflow_instances WHERE trigger_record_id=$1 AND workflow_id=$2)`,
+                      [open, workflowId],
+                    );
+                  await failing.query('COMMIT');
+                } finally {
+                  failing.release();
+                }
+                // one start waits for its turn,
+                const hour = (starts: number) =>
+                  pool.query(
+                    'UPDATE north_star_internal.workflow_start_limits SET starts_per_hour=$1',
+                    [starts],
+                  );
+                await hour(1);
+                const waiting = await back('Tenth', '301');
+                await work(
+                  async () => Object.keys(await about(waiting)).length === 2,
+                );
+                // and then somebody shuts the word.
+                await closePrograms(pool);
+                await hour(600);
+                await pool.query(
+                  "UPDATE platform.workflow_deferred_starts SET not_before='2000-01-01' WHERE disposition='deferred'",
+                );
+                const meanwhile = await back('Eleventh', '302');
+                const before = await faulty();
+                try {
+                  const preparation = await walk.sent({
+                    kind: 'saveWorkflow',
+                    workflow: { workflowId, takenOff: true },
+                  });
+                  assert.ok(
+                    (await walk.offered(second)).includes(preparation),
+                    'the change that takes it off is not on Decisions',
+                  );
+                  await walk.signs(second, {
+                    kind: 'customize',
+                    company: null,
+                    targets: [preparation],
+                  });
+                  await walk.goesLive();
+                } finally {
+                  await openPrograms(pool);
+                }
+                const next = await back('Twelfth', '303');
+                await work(async () => (await asks(next)).length === 2);
+                assert.deepEqual(await about(next), { [other]: 1 });
+                // Nothing of it begins, goes on, or is asked any more.
+                assert.deepEqual(await about(waiting), {
+                  [workflowId]: 0,
+                  [other]: 0,
+                });
+                assert.deepEqual(await about(meanwhile), {});
+                assert.deepEqual(await faulty(), {
+                  all: before.all,
+                  moving: 0,
+                });
+                const listed = await withTrustedRequestTransaction(
+                  f.review!.runtime,
+                  await walk.ownerNow(),
+                  async (client) =>
+                    (
+                      await client.query<{ workflow: string }>(
+                        'SELECT DISTINCT workflow_id AS workflow FROM platform.workflow_proposal_rows(NULL,NULL,NULL,99)',
+                      )
+                    ).rows.map(({ workflow }) => workflow),
+                );
+                assert.deepEqual(listed, [other]);
+                await press(who.visit, open, 'sayYes', ask!.id);
+                assert.equal(await levies(open), 0);
+                const [stood] = await rows<{ id: string }>(
+                  "SELECT run_id AS id FROM platform.workflow_runs WHERE workflow_id=$1 AND status='QUARANTINED' LIMIT 1",
+                  workflowId,
+                );
+                await assert.rejects(
+                  walk.signs(second, {
+                    kind: 'retry',
+                    outcome: 'retry',
+                    company: f.company,
+                    targets: [stood!.id],
+                  }),
+                  /decision target unavailable/u,
+                );
               },
             );
           } finally {
