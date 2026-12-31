@@ -32,6 +32,7 @@ import {
   aside,
   decidingPerson,
   type OwnApproval,
+  verified,
 } from '../helpers/owner-decides.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -197,10 +198,9 @@ test('the owner approves the answers they gave, where everybody else who can app
           [said.reason, said.approvers, said.makers],
           ['owner-when-stuck', 2, [{ person: wes, name: 'Wes Maker' }]],
         );
-        // She reads her answers with it, signs, and the verifier's own question in
-        // the database says yes. From there `createApprovalOnClient` still refuses
-        // every answered version in the sign-in, whoever approves it: it renders
-        // the text without the answers. So the row is asked by itself.
+        // She reads her answers with it and signs; the verifier's own question in
+        // the database says yes, and so does the row by itself. Then the verifier
+        // makes the text again, with the answers, and records her approval.
         const { rows: read } = await pool.query<{ text: string }>(
           'SELECT reviewed_diff AS text FROM platform.release_activation_preparations WHERE preparation_id=$1',
           [preparation],
@@ -263,6 +263,26 @@ test('the owner approves the answers they gave, where everybody else who can app
               );
           });
         assert.deepEqual(await row(), ['owner-when-stuck', said.makers]);
+        assert.deepEqual(await verified(verifier, realm, proof), ['recorded']);
+        const { rows: kept } = await pool.query<{
+          by: string;
+          upgrade: string;
+          own: { reason: string; makers: unknown };
+        }>(
+          `SELECT approving_human_id::text AS by, customization_upgrade_id::text AS upgrade, staff_own_approval AS own
+             FROM platform.release_approvals WHERE staff_proof_id=$1`,
+          [proof],
+        );
+        assert.deepEqual(
+          kept.map(({ by, upgrade, own }) => [
+            by,
+            upgrade,
+            own.reason,
+            own.makers,
+          ]),
+          [[owner, upgradeId, 'owner-when-stuck', said.makers]],
+          'the approval of an answered version was not recorded as the one of an owner when stuck',
+        );
         await pool.query(
           'SELECT platform.set_release_approver_eligibility($1,$2,true,$3,$4)',
           [scope.tenantId, tess, owner, randomUUID()],

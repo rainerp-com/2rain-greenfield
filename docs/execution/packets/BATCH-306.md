@@ -21,7 +21,7 @@ Changed: `staff_release_target`, `staff_own_approval`, `staff_upgrade_made_by` (
 **Opens at once, by your own words of 31 December** ("Owner, when stuck. The owner may approve, but only if nobody without own changes can."): where everybody who can approve a new version of ours made changes that it carries, the owner may approve it, and reads that nobody else has checked it (OWNER-WHEN-STUCK-1). Never a design of the company, and whoever cannot be told to have made a part counts as somebody who can check.
 The worst it could do: a version goes live that only its makers looked at. If the terms change between reading and recording, it is refused, and the person is not told why until ROAD-SIGNED-1 (`reviewed decision changed` is still tried again, not written as refused).
 **Live from the first day:**
-- A company without a first day of its books reads nothing of books, accounts or journals at issue, payment, credit and void; with books, only who may read the journal sees the table of accounts at Issue (BOOKS-WORDS-1).
+- A company without a first day of its books reads nothing of books, accounts or journals at issue, payment, credit and void; with books, only who may read the journal sees the table of accounts at Issue (BOOKS-WORDS-1). Not yet so in one place, words only: a step that books by a rule, in a company that never touched the books beside others that have a first day (board: `books-words-company-never-seen`).
 - A yes that brings back what was typed before is recorded; until now the person read "Confirmed" and nothing happened. A yes that is refused for good says so by itself, with the reason (ANSWERS-SIGNED-1).
 - Where a company took a change with a new field back before it had staff accounts, its next change with a new field can be put up for a review.
 **Stays shut:** answering a new version of ours in the real sign-in (the desk decided it opens only when ROAD-SIGNED-1 is on main too; today there is no page to answer on there), and bringing older papers in (slice 1 of 5, nothing to press). An older paper with sales tax in it is refused until an accountant has said how it comes in.
@@ -37,7 +37,8 @@ The worst it could do: a version goes live that only its makers looked at. If th
 
 ## The join
 - **Conflicts only in derived lists** (`package.json`, `ci.yml`, `run-matrix.sh`, the counts of controls and tables) and in one paragraph of `staff-signin.md`, where both sentences stand.
-- **OWNER-WHEN-STUCK-1 meets ANSWERS-SIGNED-1** in `staff-decisions.ts` and `staff-identity-http.ts`, in different lines. An owner who approves when stuck goes the same way through the verifier, which makes the whole text again; whoever answered a new version counts as one who made a part of it (`staff_upgrade_maker`).
+- **OWNER-WHEN-STUCK-1 meets ANSWERS-SIGNED-1** in `staff-decisions.ts` and `staff-identity-http.ts`, in different lines. An owner who approves when stuck goes the same way through the verifier, which makes the whole text again; whoever answered a new version counts as one who made a part of it (`staff_upgrade_maker`). `staff-owner-answers` stopped before the verifier; it now goes on until the approval of an answered version is recorded, by an owner when stuck.
+- One control of STORAGE-ON-1 (`upgrade-blocks-while-it-can-run`) changed the text of 0223, which 0505 states anew: it changes 0505 now. The six tables of the standing yes (305) have their answer to a merge of records in `merge-points-at`.
 - **0506 makes a table and asks `program_guard_tables` behind it;** no later migration makes one.
 - The picture of the database was made anew from all 506 migrations and is, byte for byte, what git had joined.
 
