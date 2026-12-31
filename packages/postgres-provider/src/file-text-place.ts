@@ -7,7 +7,7 @@
  * 0466), before it counts; whether they may see the record itself, the search
  * asks of the list of its type. No type is named here.
  */
-import { standingAuthorityOf } from '@north-star/runtime';
+import { whoActs } from '@north-star/runtime';
 
 import { FIND_PROVIDER, FITS } from '../../canonical-model/src/find-source.js';
 import {
@@ -161,10 +161,10 @@ async function filesWith(
 export const filesPlace: FindPlace = {
   placeId: 'northstar.documents:files',
   async find(at, entityIds, text) {
-    // Work with nobody present looks in no file: only the policy gateway knows
-    // what such work may read.
-    if (standingAuthorityOf(trustedContextForRequestRuntimeView(at.view)))
-      return { found: [] };
+    // Work with nobody present, and an app, look in no file: only the policy
+    // gateway knows what such work may read.
+    const { kind } = whoActs(trustedContextForRequestRuntimeView(at.view));
+    if (kind === 'scheduledRun' || kind === 'program') return { found: [] };
     const all = await filesWith(at, entityIds, text);
     const codes = all.found.length ? null : codesOnly(text);
     return codes ? filesWith(at, entityIds, codes) : all;

@@ -1,7 +1,6 @@
 // FILE-SEARCH-1: the words of a file, each with its place. Every file here is
 // invented and built at test time.
 import assert from 'node:assert/strict';
-import { resolve } from 'node:path';
 import test from 'node:test';
 import { deflateSync } from 'node:zlib';
 import { createRequire } from 'node:module';
