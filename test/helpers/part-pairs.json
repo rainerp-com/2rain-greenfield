@@ -828,7 +828,8 @@
     ["record.tree","stage.plain","books.bill","raise.bill","step.bills","stock.hold","step.ownField","step.takes"],
     ["record.tree","stage.plain","paper.template","paper.decideDays","paper.email","paper.decide","step.opens"],
     ["raise.once","stage.plain","step.follows","record.tree","step.makes"],
-    ["calc.jobCount","calc.totalLinked","calc.totalPlain","rule.taken","stage.plain","role.kept","line.copy","stock.expected","books.bank","form.outside","record.tree","record.otherNames","menu.count","step.readyBefore","books.matching","books.rowRule","list.oddRule","record.partnerCodes","record.newBeside","view.no_bill_yet"]
+    ["calc.jobCount","calc.totalLinked","calc.totalPlain","rule.taken","stage.plain","role.kept","line.copy","stock.expected","books.bank","form.outside","record.tree","record.otherNames","menu.count","step.readyBefore","books.matching","books.rowRule","list.oddRule","record.partnerCodes","record.newBeside","view.no_bill_yet"],
+    ["stage.plain","role.kept","place.plan","place.fits"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],
@@ -2286,7 +2287,9 @@
     ["books.lineJob","record.tree"],
     ["raise.credit","record.tree"],
     ["time.jobStages","record.tree"],
-    ["record.tree","view.plan"]
+    ["record.tree","view.plan"],
+    ["place.fits","record.tree"],
+    ["place.plan","record.tree"]
   ],
   "differs": [
     ["stage.plain","record.field"],
@@ -4446,14 +4449,6 @@
     {"first":"page.outsideJobs","second":"link.changes","where":"saved","at":"link.changes","says":"CUSTOMIZE_LINK_LATER_INVALID: “Customer” of Jobs cannot change on a saved record: nobody has checked yet what else in this application goes by it. Leave it out; where it is wrong, make a new record."},
     {"first":"link.changes","second":"page.outsideJobs","where":"saved","at":"role.outside","says":"CUSTOMIZE_LINK_LATER_INVALID: “Customer” may be changed on saved records now, and with this change it could not: nobody has checked yet what else in this application goes by it. Take “May be changed later” off for it first, or leave this change out."},
     {"first":"role.outside","second":"link.changes","where":"saved","at":"link.changes","says":"CUSTOMIZE_LINK_LATER_INVALID: “Customer” of Jobs cannot change on a saved record: nobody has checked yet what else in this application goes by it. Leave it out; where it is wrong, make a new record."},
-    {"first":"link.changes","second":"role.outside","where":"saved","at":"role.outside","says":"CUSTOMIZE_LINK_LATER_INVALID: “Customer” may be changed on saved records now, and with this change it could not: nobody has checked yet what else in this application goes by it. Take “May be changed later” off for it first, or leave this change out."},
-    {"first":"place.fits","second":"record.tree","where":"form","at":"place.plan","says":"NOT PARSED: patches.6: Unrecognized key: \"order\""},
-    {"first":"role.kept","second":"place.plan","where":"form","at":"place.plan","says":"NOT PARSED: patches.6: Unrecognized key: \"order\""},
-    {"first":"place.plan","second":"role.kept","where":"form","at":"place.plan","says":"NOT PARSED: patches.6: Unrecognized key: \"order\""},
-    {"first":"role.kept","second":"place.fits","where":"form","at":"place.plan","says":"NOT PARSED: patches.6: Unrecognized key: \"order\""},
-    {"first":"place.plan","second":"record.tree","where":"form","at":"place.plan","says":"NOT PARSED: patches.6: Unrecognized key: \"order\""},
-    {"first":"record.tree","second":"place.plan","where":"form","at":"place.plan","says":"NOT PARSED: patches.6: Unrecognized key: \"order\""},
-    {"first":"record.tree","second":"place.fits","where":"form","at":"place.plan","says":"NOT PARSED: patches.6: Unrecognized key: \"order\""},
-    {"first":"place.fits","second":"role.kept","where":"form","at":"place.plan","says":"NOT PARSED: patches.6: Unrecognized key: \"order\""}
+    {"first":"link.changes","second":"role.outside","where":"saved","at":"role.outside","says":"CUSTOMIZE_LINK_LATER_INVALID: “Customer” may be changed on saved records now, and with this change it could not: nobody has checked yet what else in this application goes by it. Take “May be changed later” off for it first, or leave this change out."}
   ]
 }
