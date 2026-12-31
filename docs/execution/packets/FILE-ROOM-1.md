@@ -74,8 +74,7 @@ Which blocks make this, and can a company build the same without us? The files f
 - `file_room_server` joins the governed list of tables without a tenant, as `workflow_start_limits` did: one line, one number.
 
 ## Not checked
-- ClamAV itself, which is not on this machine. It leaves out what is over its limits and still answers "clean" unless `AlertExceedsMax yes` is set, so the scanner service tries it once with a harmless file and takes no file until it says so. The four lines stand in `docs/operations/staff-signin.md`.
-- HEIC on a real iPhone. The full run on GitHub.
+- HEIC on a real iPhone, and the full run on GitHub. ClamAV itself, which is not on this machine. It leaves out what is over its limits and still answers "clean" unless `AlertExceedsMax yes` is set, so the scanner service tries it once with a harmless file and takes no file until it says so. The four lines stand in `docs/operations/staff-signin.md`.
 
 ## When to move the files out of PostgreSQL
 When the copies of one server no longer fit the night: about 1 TB, some twenty shops of this size. That costs money each month and is the owner's question then. A copy each night that takes only what is new is the installer's to set up: files never change.
