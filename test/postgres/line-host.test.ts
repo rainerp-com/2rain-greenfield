@@ -14,6 +14,7 @@ import {
   isRecordLine,
   lineRemovalWords,
 } from '../../apps/web/src/surface-composition.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { PostgresCurrentPolicyGateway } from '../../packages/postgres-provider/src/current-policy.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, NS, type DemoActor } from '../agent/agent-world.js';
@@ -479,8 +480,20 @@ test('clocking out still works on an archived line of an archived record, and no
     /record has active dependent records/u,
     'a record was archived over its live line',
   );
-  assert.equal((await archive(w, TASK, line)).outcome, 'succeeded');
-  assert.equal((await archive(w, JOB, job)).outcome, 'succeeded');
+  // WORDS-PLAIN: nor is the line put away under the two who work on it.
+  await assert.rejects(archive(w, TASK, line), {
+    message:
+      'Ana Ruiz and Ben Okafor are still clocked in on this record. Each of them clocks out first, then archive it. Nothing was changed.',
+  });
+  // Put away before that was asked.
+  for (const [type, id] of [
+    [TASK, line],
+    [JOB, job],
+  ] as const)
+    await w.admin.query(
+      `UPDATE north_star_module.${physicalNameFor('table', `${NS}:entity.${type}`)} SET archived_at=clock_timestamp() WHERE record_id=$1`,
+      [id],
+    );
   await at(15);
   const out = await w.clockOut(w.ana, TASK, line, String(byTask.entryId), 1);
   assert.equal(out.seconds, 900, 'a person was locked into a clock');
