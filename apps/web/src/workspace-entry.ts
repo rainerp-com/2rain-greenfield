@@ -20,6 +20,9 @@ import { mayOpenList, sourceOfList } from './engine-list.js';
 import type { CompiledSurfaceDefinition } from './surface-contract.js';
 
 const preferences = new Map<string, string>();
+/** The company that the page being drawn is of. Another page of the same person
+ * that loads at that moment, in another company, does not change it. */
+const companyOfPage = new WeakMap<RequestRuntimeView, string>();
 export function workspacePrincipalKey(view: RequestRuntimeView) {
   const identity = trustedContextForRequestRuntimeView(view);
   return JSON.stringify([
@@ -31,8 +34,9 @@ export function workspacePrincipalKey(view: RequestRuntimeView) {
 /** FIRST-PAGE-1: the company this person chose last, for a page that belongs to
  * no list, and that choice kept from there. */
 export const rememberedCompany = (view: RequestRuntimeView) =>
-  preferences.get(workspacePrincipalKey(view));
+  companyOfPage.get(view) ?? preferences.get(workspacePrincipalKey(view));
 export const rememberCompany = (view: RequestRuntimeView, company: string) => {
+  companyOfPage.set(view, company);
   preferences.set(workspacePrincipalKey(view), company);
 };
 export async function workspaceList(
@@ -269,7 +273,7 @@ export async function resolveWorkspaceEntry(
   });
   if (explicit.length) {
     // Explicit context is validated against current active authorized membership.
-    if (!choice.invalid) preferences.set(key, explicit[0]!);
+    if (!choice.invalid) rememberCompany(view, explicit[0]!);
     return {
       options,
       parameter,
