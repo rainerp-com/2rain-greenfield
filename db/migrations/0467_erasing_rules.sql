@@ -1698,14 +1698,14 @@ DECLARE known bigint; top bigint; l jsonb; r uuid; held integer := 0; off intege
 -- line more; anything else stops here.
 DO $$ DECLARE one record; said text; BEGIN
   FOR one IN SELECT * FROM (VALUES
-      ('staff_choice_grants', $a$FROM ticks WHERE t ? 'ownResult'$a$,
+      ('north_star_internal', 'staff_choice_grants', $a$FROM ticks WHERE t ? 'ownResult'$a$,
         $b$FROM ticks WHERE t ? 'ownResult'
     UNION SELECT 'northstar.erasing:permission.hold','northstar.erasing:resource.records' FROM ticks WHERE t ? 'holdErasing'$b$),
-      ('staff_part_waits', $a$('roleChoices',jsonb_path_exists(change,'$.role.choices')),$a$,
+      ('north_star_internal', 'staff_part_waits', $a$('roleChoices',jsonb_path_exists(change,'$.role.choices')),$a$,
         $b$('roleChoices',jsonb_path_exists(change,'$.role.choices')),
-      ('eraseRules',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "holdErasing")')),$b$)) AS t(routine, was, becomes) LOOP
+      ('eraseRules',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "holdErasing")')),$b$)) AS t(space, routine, was, becomes) LOOP
     said := pg_catalog.pg_get_functiondef((SELECT p.oid FROM pg_catalog.pg_proc p
-      WHERE p.pronamespace = 'north_star_internal'::regnamespace AND p.proname = one.routine));
+      WHERE p.pronamespace = one.space::regnamespace AND p.proname = one.routine));
     IF length(said) - length(replace(said, one.was, '')) IS DISTINCT FROM length(one.was) THEN
       RAISE EXCEPTION 'OUTSIDE-1: % is not the text this change was written for', one.routine; END IF;
     EXECUTE replace(said, one.was, one.becomes); END LOOP; END $$;
