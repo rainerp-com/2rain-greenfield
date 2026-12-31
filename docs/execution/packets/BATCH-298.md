@@ -12,7 +12,7 @@ Branch `packet/BATCH-298`, on 293 to 297. Integrator lane: no new feature. Criti
 | Said anew: `person_asks`, `person_ask_answer`, `agent_limit_add`, `agent_limits_of` | Same logins as before. They also know messages, "Read", and a limit with a number ("above 3"). |
 | Said anew: `agent_trail_rows` (the pages alone) | An act about no record is told to its own person alone. |
 | Said anew, inner: `agent_trail_tie` | A file the assistant brings in belongs to its proof too. |
-| Guards | On questions: neither who gets nor who sends one is a robot; a message, an app's question and a workflow's keep to their own columns. New on `bank_account_holders`, said anew on `row_rule_looks` (both of 296): no robot stands there as a person. |
+| Guards | On questions: neither who gets nor who sends one is a robot; a message, an app's question and a workflow's keep to their own columns. New on `bank_account_holders` (of 296, which had left it out): no robot stands there as a person. |
 | Columns `told_by`, `above_many` | Who sent a message; "more than so many" on a limit. |
 
 **Open in the real sign-in's chat from the first day, by the owner's yes of 30 and 31 December 2026, exactly three parts:** (1) answers from the reports and lists the person may read; (2) putting a payment on papers and taking it off again, BOTH ways: a supplier's bills and a customer's payment on invoices; (3) naming the bank account. A person's yes stands before every change, every answer and act leaves its proof, and the card says what a press waits for. One list, `OPEN_PARTS` in `apps/api/src/staff-chat.ts`: `false` closes one. The chat itself is off until a company switches it on, as before.
@@ -23,10 +23,10 @@ Branch `packet/BATCH-298`, on 293 to 297. Integrator lane: no new feature. Criti
 |---|---|
 | BOOKS-READ-1 `bcc8c77336`, BOOKS-ASK-1 `157364665e`, BOOKS-HANDS-1 `e012b682fb`, SAY-ENTRY-1 `99562d1a74`, AI-SEND-1 `64d1282908` | 0452 `person_tells`, after all others |
 | BATCH-295 `e91e67b544` | 0434 to 0437 |
-| BATCH-296 `a9c5e3fc58` | 0438 to 0446 |
+| BATCH-296 `2a3b66cb2a`, its last commit | 0438 to 0446 |
 | BATCH-297 `33c4ec226d`; OUTSIDE-1-B2 `3e4796b1f8` | 0447 to 0451; none |
 
-Readers: operations 324, pages 322. 296 gets one more commit after `a9c5e3fc58` (its guard on `row_rule_looks`, which 0452 has here as well): not named when this was closed, not in.
+Readers: operations 324, pages 322.
 
 ## The join, by meaning
 - **ONE way to do an act: the gateway of SAY-ENTRY-1 (`assistant-acts.ts`); that of AI-SEND-1 is gone.** It stays because there the design says which acts a record has, the right to their operations is asked, and the engine is asked by its key whether it was done. From AI-SEND-1 it took: a name stands for an ID, what a colleague may not see is looked for before the plan and again right before, a limit with a number, the chat it is said in, an act about no record. One mark in the catalogue, `byAssistant`: `withYes` (turn back, repeat) always waits for a yes; `alone` (send) goes under the limits. Done `alone`, an act runs under the key written down for it: by that the database knows the assistant's own.
@@ -47,8 +47,8 @@ Readers: operations 324, pages 322. 296 gets one more commit after `a9c5e3fc58` 
 - **Eight closed parts of 296 would have opened:** 297 states the list of closed parts from an older text. 0451 has them all; test and control.
 - **A company without the books could not publish a page with the list of what the assistant did** (or one over lines of the bank): the release tried out a journal that nothing there can make. In 296 as well; `untriedOf`, test and control.
 - Red at the heads of others, green here: 297 `design-writes`, `role-shared-tables`, `record-names`, `part-pairs`; 296 `standing-authority`, `books-ask`, `record-parts-budget`.
-- From the board's list of traps, cured as in 296's own cure (`check/BATCH-296-cure`, not merged: its number is not named yet): the recorded pages have the script of CARD-1, 41 unit files their time, a design that is null asks for no words. The site's process now loads one more plain text helper (`linear-text.ts`, by 296's `money-text.ts`), named in its list.
-- **For 296:** its cure of `record-parts-budget` places the two lists of the proof too; at `a9c5e3fc58` that is refused at publishing, and once published costs 211 transactions. It needs `untriedOf` and the separate budget from here.
+- The recorded pages have the script of CARD-1 and 13 more unit files their time. The site's process now loads one more plain text helper (`linear-text.ts`, by 296's `money-text.ts`), named in its list.
+- **For 296:** its own cure of `record-parts-budget` places the two lists of the proof too; at `a9c5e3fc58` that same test was refused at publishing, and once published it costs 211 transactions. `untriedOf` and the separate budget stand here.
 - The warnings of 296 are read before a plan of the assistant in every way a paper is made; a price an app gives is marked "Typed over".
 
 ## Checked in the lane (no GitHub run was started)

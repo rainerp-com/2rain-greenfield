@@ -252,12 +252,9 @@ DECLARE named text:=nullif(current_setting('north_star.agent_proof',true),''); p
       nullif(NEW.mutation_result->>'recordId','')::uuid,nullif(NEW.mutation_result->>'revision','')::bigint) ON CONFLICT DO NOTHING;
   RETURN NULL; END $$;
 
--- CARD-1 (0440) and BANK-RULES-1 (0439): who says whose card an account is, and who looked at what a rule did, is a person.
+-- CARD-1 (0440): who says whose card an account is, is a person.
 CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id,back_principal_id ON platform.bank_account_holders
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id','back_principal_id');
-DROP TRIGGER standing_never_a_person ON platform.row_rule_looks;
-CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.row_rule_looks
-  FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');
 
 -- DOOR-1 (0450): a company's own app writes in no table that came since either.
 SELECT north_star_internal.program_guard_tables();

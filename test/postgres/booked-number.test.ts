@@ -693,7 +693,12 @@ test('BOOKED-NUMBER-1', { timeout: 1_200_000 }, async (t) => {
         const main = page.locator('main').first();
         const said = async () => (await main.innerText()).replace(/\s+/gu, ' ');
         const press = async (name: string) => {
-          await main.getByRole('button', { name, exact: true }).first().click();
+          // A click waits for the page it leads to; on a busy machine a booking
+          // takes longer than a page. What comes of it is asked below.
+          await main
+            .getByRole('button', { name, exact: true })
+            .first()
+            .click({ timeout: 60_000 });
           await page.waitForLoadState('networkidle');
         };
         const input = (name: string) =>

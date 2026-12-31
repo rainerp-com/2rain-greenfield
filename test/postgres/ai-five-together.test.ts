@@ -583,8 +583,10 @@ test(
               };
               // Half of its records are in other hands, so it is in the middle for
               // as long as that is wanted, on a machine of any speed.
+              // The new card, not the settled one above it: with the records in
+              // other hands already, the new one could not come.
               await panel
-                .getByRole('button', { name: 'Yes, do it' })
+                .locator('[data-live-yes]:not([disabled])')
                 .last()
                 .waitFor();
               const hands = await w.pool.connect();
