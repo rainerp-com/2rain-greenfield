@@ -16,7 +16,11 @@ Branch `packet/STANDING-YES-1A` from `packet/BATCH-296` at b3aa83431d. Critical:
 - Another reason than the one that was read is another yes: nothing is done.
 
 ## Checked (Node 22.24.0, PostgreSQL 16 in the sandbox)
-@@CHECKS@@
+- **Red first**, on b3aa83431d: with a reason that the act needs, "required move argument is missing"; with a reason that the code wrote, the review said "The code says so." and offered the yes. Green after the cure.
+- PostgreSQL: `workflow-asked-values` (new, made-up type), `workflow-proposals`, `workflow-told-doors`. Without a database: `act-asks` (new), `step-buttons`, `workflow-flow`, `workflow-host`, `workflow-clock`, `code-room-away`, `company-code-*`. Both type checks, eslint, prettier, `check-expected-red`, `regen-shared --check`.
+- One control, `sy1a-code-answers-for-a-person`: red and restored.
+- **Red already in the base, not from here:** `act-savepoints` (`companies-together.ts goods` has no line there) and `expected-red-live-target` (`b296-closed-part-inside-a-set` is to be pinned, `as-closed-sql` to go). Batch 296 cures them; its count CLASSIFIED was one too high as well. `repository-hygiene`: one test wants Docker.
+- **Not run:** clicking it in a browser, and the whole suites.
 
 ## Test it yourself (local demo)
 Give a type of your own an action that asks for a field, let a workflow propose it, place "Say yes" on its page: it asks, shows, does.
