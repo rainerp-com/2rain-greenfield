@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "packet": "PROGRAMS-APPS-SIGNED-1",
+  "entries": [
+    {
+      "name": "pas1-open-call-goes-on",
+      "claim": "A call of an app that is under way when the word goes off reads and writes nothing more: every transaction asks the word with the key.",
+      "file": "db/migrations/0500_programs_processes.sql",
+      "original": "  EXECUTE replace(said, was, 'SELECT north_star_internal.code_open(''programs'') AND ' || substr(was, 8)); END $$;",
+      "replacement": "  EXECUTE replace(said, was, was); END $$;",
+      "test": { "files": ["test/postgres/program-apps-signed.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/program-apps-signed.test.ts",
+          "name": "a call under way ends, and none begins",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "pas1-starts-while-shut",
+      "claim": "Neither process for apps listens while programs are closed in the database, whatever its settings say.",
+      "file": "apps/api/src/program-process.ts",
+      "original": "  if (!here[0]!.open)\n",
+      "replacement": "  if (!here[0])\n",
+      "test": { "files": ["test/unit/program-process.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/program-process.test.ts",
+          "name": "only a login that is itself, in a store that people sign in to, with the word on",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "pas1-any-login",
+      "claim": "A process for apps never serves on another login than its own, such as the installer's.",
+      "file": "apps/api/src/program-process.ts",
+      "original": "  if (!rows[0]?.itself)\n",
+      "replacement": "  if (!rows[0])\n",
+      "test": { "files": ["test/unit/program-process.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/program-process.test.ts",
+          "name": "only a login that is itself, in a store that people sign in to, with the word on",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "pas1-beside-another",
+      "claim": "The process that works out what strangers send never stands beside another service or login under one account, and no setting accepts it.",
+      "file": "apps/api/src/staff-services.ts",
+      "original": "    answer:\n      'it works out what strangers send, and the account must hold no login or key but its own',\n",
+      "replacement": "",
+      "test": { "files": ["test/unit/program-process.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/program-process.test.ts",
+          "name": "neither stands beside another service, and no setting accepts it",
+          "expected": "identity,erp,answer"
+        }
+      ]
+    },
+    {
+      "name": "pas1-proxy-not-named",
+      "claim": "Where a server of ours in front does not say who calls, nobody is let in and counted as everybody.",
+      "file": "apps/api/src/program-door.ts",
+      "original": "    if (from === null) {\n",
+      "replacement": "    if (from === '') {\n",
+      "test": { "files": ["test/unit/program-process.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/program-process.test.ts",
+          "name": "a server in front that does not say who calls is told of, and nobody is counted for it",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    }
+  ]
+}

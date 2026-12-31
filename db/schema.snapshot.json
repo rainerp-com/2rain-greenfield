@@ -203018,7 +203018,7 @@
       "language": "sql",
       "owner": "postgres",
       "result_type": "boolean",
-      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.connection_key_live(connection uuid, key uuid)\n RETURNS boolean\n LANGUAGE sql\n STABLE\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  SELECT EXISTS (SELECT FROM platform.connection_keys k JOIN platform.connections c USING (connection_id)\n    WHERE (k.connection_id, k.key_id) = (connection, key) AND c.status = 'active'\n      AND (k.ends_at IS NULL OR k.ends_at > clock_timestamp()))\n$function$\n",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.connection_key_live(connection uuid, key uuid)\n RETURNS boolean\n LANGUAGE sql\n STABLE\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  SELECT north_star_internal.code_open('programs') AND EXISTS (SELECT FROM platform.connection_keys k JOIN platform.connections c USING (connection_id)\n    WHERE (k.connection_id, k.key_id) = (connection, key) AND c.status = 'active'\n      AND (k.ends_at IS NULL OR k.ends_at > clock_timestamp()))\n$function$\n",
       "security_definer": false,
       "leakproof": false,
       "strict": false,
@@ -286628,6 +286628,24 @@
       "identity_arguments": "",
       "grantor": "postgres",
       "grantee": "postgres",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "name": "programs_here",
+      "identity_arguments": "",
+      "grantor": "postgres",
+      "grantee": "north_star_door",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "name": "programs_here",
+      "identity_arguments": "",
+      "grantor": "postgres",
+      "grantee": "north_star_program",
       "privilege_type": "EXECUTE",
       "is_grantable": false
     },
