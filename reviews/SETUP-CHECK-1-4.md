@@ -23,7 +23,7 @@ Beside this: `SETUP-CHECK-1-4.designs.ts` and `.run.ts` (`build`, `check`, `pres
 | ways pressed, all of the 775 worlds                        | 3,293; **7 refused**                                                       |
 | sure false alarms                                          | 3, all true by the ruling (the value is fixed once, or nobody may say yes) |
 
-- **700146, true:** a step writes on a record that is kept as it is (MUST 3). **700070, true, small:** a link cannot be changed while the record it leaves is kept, in whatever stage; the check says so for some stages only. **700347, not true:** a third record helps, and the machine makes two.
+- **700146, true:** a step writes on a record that is kept as it is (MUST 3). **700070, true, small:** a link cannot be changed while the record it leaves is kept, in whatever stage; the check says so for some stages only. **700347, not true:** a third record helps, and the machine makes two (READ, not pressed).
 - **Refused ways:** 700201, 700611, 700752, 700919: a step writes into a box that a formula fills (MUST 4). 700519, 700799: the act can be done, but the way does not say what to fill in. 700112: a step of the way is done "by" nobody.
 - "To look at": 81 of "nothing found". The 34 "never" are settled by the ways: 4 true. Of the 47 "stuck" 3 are the same worlds; 44 NOT CHECKED. Of 51 alarms I opened 3 (see SHOULD); 48 NOT CHECKED.
 
@@ -38,19 +38,17 @@ Never made: a link to its own type, two links to one type, a link in "no other",
 | "nothing found", **refused, 2** | **U02, U07**                                                                   |
 | "nothing found", other, 2       | U10: a hint tells it, and tells its right twin the same; U03 works, my mistake |
 
-## MUST (each design pressed; each cure tried in a copy and taken out)
+## MUST (U02, U07, V01, V02, V03 and V05 pressed; each cure tried in a copy and taken out)
 
 **1. The size of a number box (U02, V02).** "Load" wants above 1000, the box ends at 999.99; or 0 to 0.01 in two decimals. `allCases` knows the longest text, but not digits and decimals. **Cure:** hand them over like `longest`.
 **2. A box that is closed, taken for open (U07, V03).** `#open` looks at stages alone. What a yes went by is stated as `limit` with no values, and is always met; "only lines of their own" is not asked at all. **Cure:** name the values there, and count both as closed.
 **3. A step that writes skips what the other record asks (V05, 700146).** `#step` returns at `sets` before `#blocked`. In V05 "Fit" is refused every time. **Cure:** call it there.
 **4. A step that writes into a worked-out box (4 worlds).** T18 again, by a formula. **Cure:** `value(...).is === 'worked'` is a fault.
-**5. An act that works in one stage and never in another (V01).** `inTime` is content with one stage. The button stands at Under way too, and is refused there each time. **Cure:** a hint for each stage that is reached and where it never goes.
-
-With all five in the copy: 245 unit tests in six files green; of the machine's finds these are gone and no new one came; over 48 of the 127 designs no fault more or less (RAN; the other 79 NOT CHECKED).
+**5. An act that works in one stage and never in another (V01).** `inTime` is content with one stage. The button stands at Under way too, and is refused there each time. **Cure:** a hint for each stage that is reached and where it never goes. **With all five in the copy:** 245 unit tests in six files green; of the machine's finds these are gone and no new one came; over 48 of the 127 designs no fault more or less (RAN; the other 79 NOT CHECKED).
 
 ## SHOULD
 
-- **A "perhaps" is lost (V04).** "Not known" is told only where `!stages.size`: one hint about Archive hides it. The type then reads "nothing found" past the bound of 3 links. V04 itself works. The bound of states always ends in "not known" (READ).
+- **A "perhaps" is lost (V04).** "Not known" is told only where `!stages.size`: one hint about Archive hides it. The type then reads "nothing found" past the bound of 3 links. I ran the check on V04 and did not press it. The bound of states always ends in "not known" (READ).
 - **False faults, pressed and they work.** U03 right: `#settle` asks the check of a save again after a move, with the linked record already moved. U01 right: another running contract is taken to run for ever. U08 right: a button for each linked record makes nothing in the walk. 700033, 700271, 700562: an action presses its own button, which copies a box that may stay empty; "on no way it can ever be done", and it can.
 - **The hint "fill it in there, and press again"** is untrue in U07 (`onTheSpot`).
 
@@ -58,5 +56,4 @@ With all five in the copy: 245 unit tests in six files green; of the machine's f
 
 No. In 48 designs there are 123 hints each, and 8 of all 5,890 are this one (RAN). The words are good, but a hint has no kind, so a page cannot put it first. I would give `Hint` a kind and show these beside the faults. No must.
 
-**The size:** I saw nothing that can go. **The product as it is today:** nothing in it reads the check (READ).
-**NOT CHECKED:** the full suite, both type checks, `test/architecture`, the record's own figures.
+**The size:** I saw nothing that can go. **The product as it is today:** nothing in it reads the check (READ). **NOT CHECKED:** the full suite, both type checks, `test/architecture`, the record's own figures.
