@@ -152,6 +152,21 @@ test(
           assert.equal(open.seen?.state, 'waits', J(open.seen));
           assert.equal(await payments(), 1);
 
+          // Two wishes for one bill, answered at the same moment: it is paid once.
+          const twin = await w.bill(supplier, 'Twin', '10');
+          const both = [await y.nudge('pay', twin), await y.nudge('pay', twin)];
+          await Promise.all([y.pass(), y.pass()]);
+          y.faults.splice(0);
+          await y.pass();
+          const ends = await Promise.all(both.map((at) => y.ask(at)));
+          assert.equal(
+            ends.filter((one) => one?.state === 'done').length,
+            1,
+            J(ends),
+          );
+          assert.equal((await bills()).Twin, '0');
+          assert.equal(await payments(), 2);
+
           // Who took over the pages pays another bill under this yes: the day sees
           // which one the payment was used on.
           const { prepared } = y.host;
@@ -171,12 +186,13 @@ test(
                 ),
             },
           });
+          y.faults.splice(0);
           const other = await done('pay', power);
           Object.assign(y.host, { prepared });
           assert.equal(other.seen?.why, 'It would also change another record.');
           assert.deepEqual(
             [(await bills()).Power, (await bills()).Water, await payments()],
-            ['10', '71', 1],
+            ['10', '71', 2],
           );
 
           // A person at the same button: read, booked, and gone the second time.
@@ -210,8 +226,8 @@ test(
           assert.equal((await press()).kind, 'done');
           assert.equal((await bills()).Phone, '0');
           assert.equal((await press()).kind, 'refused');
-          assert.equal(await payments(), 2);
-          assert.equal((await grants())?.n, 2);
+          assert.equal(await payments(), 3);
+          assert.equal((await grants())?.n, 4);
         } finally {
           await y.close();
         }
