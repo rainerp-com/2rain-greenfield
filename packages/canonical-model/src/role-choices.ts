@@ -27,6 +27,7 @@ type Json = unknown;
 export const ROLE_CHOICES = [
   'addFiles',
   'addParties',
+  'closeMonth',
   'customers',
   'holdStock',
   'items',
@@ -35,8 +36,10 @@ export const ROLE_CHOICES = [
   'openFiles',
   'ownResult',
   'prepareMonth',
+  'readBank',
   'releaseStock',
   'reportFigures',
+  'seeCompany',
   'sendPapers',
   'takeStock',
 ] as const;
@@ -52,6 +55,11 @@ export const ROLE_SENDS_OPERATION_READER = 273;
 /** LOT-TRACE-1: nor the two ticks about held stock. Provisional; renumbered at
  * integration. */
 export const ROLE_HOLDS_OPERATION_READER = 300;
+
+/** LOOK-ONLY-1: nor one below this rung the ticks that read the bank
+ * lists and open the company's page.
+ * Provisional; renumbered at integration. */
+export const ROLE_LOOKS_OPERATION_READER = 352;
 
 const MARK = 'northstar.roles:permission.';
 /** LOT-TRACE-1: who may hold stock, and who may let it go. The database asks
@@ -80,7 +88,21 @@ export const OWN_RESULT_GRANT = [
   'northstar.ledger:capability.own_result',
 ] as const;
 
-/** What the company's own page shows to who prepares its month. */
+/** LOOK-ONLY-1: every list the bank gives, and no act of the bank. The right of
+ * an act (`bank_reconcile`) opens them too; this one presses nothing. */
+export const BANK_READ_GRANT = [
+  'northstar.ledger:permission.bank_read',
+  'northstar.ledger:capability.bank',
+] as const;
+
+/** LOOK-ONLY-1: the page of the company where the role is held, and of no other:
+ * its name, code and status, and what of its books the same role may read. */
+export const COMPANY_PAGE_GRANT = [
+  `${MARK}opens_own_company`,
+  'northstar.roles:scope.opens_own_company',
+] as const;
+
+/** What the company's own page shows to whom a tick opens it. */
 const OWN_COMPANY_FIELDS = [
   'legal_entity_code',
   'legal_entity_name',
@@ -226,6 +248,11 @@ const PRESS_TICKS = {
       'bookkeeping_bank_statement',
       'bookkeeping_bank_match',
     ],
+  },
+  // LOOK-ONLY-1: closing the books through a day, and never opening them again.
+  closeMonth: {
+    mark: 'closes_month',
+    presses: ['bookkeeping_books_close'],
   },
 } as const satisfies Partial<
   Record<
@@ -519,6 +546,18 @@ export function declaresHoldTicks(definition: Json): boolean {
   );
 }
 
+/** LOOK-ONLY-1: true when any staff role reads the bank lists, or opens the page
+ * of its company, by a tick. */
+export function declaresLookTicks(definition: Json): boolean {
+  return rows(definition, 'staffRoles').some(
+    ({ choices }) =>
+      Array.isArray(choices) &&
+      (choices.includes('readBank') ||
+        choices.includes('seeCompany') ||
+        choices.includes('closeMonth')),
+  );
+}
+
 /** ROLE-SEND-1: true when any staff role may send papers by a tick. */
 export function declaresRoleSends(definition: Json): boolean {
   return rows(definition, 'staffRoles').some(
@@ -602,6 +641,8 @@ export function roleChoiceGrants(
       STOCK_COST_UNSEEN_RESOURCE_ID,
     ]);
   if (has('ownResult')) grants.push(OWN_RESULT_GRANT);
+  if (has('readBank')) grants.push(BANK_READ_GRANT);
+  if (has('seeCompany')) grants.push(COMPANY_PAGE_GRANT);
   // A role that may not see contacts whole adds none.
   for (const tick of PRESS_TICK_NAMES)
     if (has(tick) && (tick !== 'addParties' || has('customers')))

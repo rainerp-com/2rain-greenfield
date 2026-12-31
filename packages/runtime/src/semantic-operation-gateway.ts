@@ -53,6 +53,7 @@ import {
   type TickedFields,
   sharedRecordFieldIds,
   type PressTick,
+  isCompanyEntity,
 } from '../../canonical-model/src/role-choices.js';
 import {
   CompiledIssueConditions,
@@ -7156,6 +7157,66 @@ export class SemanticOperationGateway {
     return this.#mayTouch(view, [{ entityId, recordId }]);
   }
 
+  /**
+   * LOOK-ONLY-1: whoever may not press this in the company of the record is told
+   * only that, whatever else was wrong with the press, and a record that is not
+   * there is answered the same: else the words of a refusal would say which IDs
+   * another company has. Asked only once a press has failed, of a refusal by the
+   * right too, so that both are looked up alike; who may press it in every
+   * company, or by a tick, hears what went wrong as before. So does everybody
+   * about a record that all companies share: it has no company in which the
+   * right could be missing.
+   */
+  async #pressedNowhere(
+    view: IssuedRequestRuntimeView,
+    requestInput: unknown,
+    invocation: TrustedSemanticOperationInvocation,
+    raised: unknown,
+  ): Promise<boolean> {
+    const request = isRecord(requestInput) ? requestInput : {};
+    const input = isRecord(request.input) ? request.input : {};
+    const { recordId } = input;
+    const definition = readPinnedOperationCatalog(view).find(
+      ({ operationId }) => operationId === request.operationId,
+    );
+    if (
+      !definition ||
+      definition.lifecycle !== 'active' ||
+      definition.effect.kind === 'createRecordEffect' ||
+      typeof recordId !== 'string' ||
+      invocation.tickCompanyId !== undefined ||
+      // A fault of the server is no answer about a record.
+      stableFailureCode(raised) === 'SEMANTIC_OPERATION_EXECUTION_FAILED' ||
+      !this.executor?.recordCompanies
+    )
+      return false;
+    const entityId = actedOn(view, definition);
+    if (!entityId) return false;
+    const read = registeredQueryFromPinnedView(
+      view,
+      definition.readBackQueryId,
+    );
+    if (read && !read.legalEntityScope && !isCompanyEntity(entityId))
+      return false;
+    const may = async (company: string | null) =>
+      (await this.previewTaskEligibility(
+        view,
+        [definition.operationId],
+        company,
+      )) === 'eligible';
+    if (await may(null)) return false;
+    const companies = isCompanyEntity(entityId)
+      ? [recordId]
+      : await this.executor.recordCompanies({
+          view,
+          context: trustedContextForRequestRuntimeView(view),
+          entityId,
+          recordId,
+        });
+    for (const company of companies) if (await may(company)) return false;
+    return true;
+  }
+
   /** READ-SCOPE-1: a restriction is judged in the record's own company; one
    * that cannot be told gets the stricter answer of all of them. */
   async #companiesOf(
@@ -9623,6 +9684,10 @@ export class SemanticOperationGateway {
           Object.freeze({
             arguments: capabilityAuthorization.readBackArguments,
             kind: 'registeredSemanticQueryPolicyInput',
+            // LOOK-ONLY-1: a tick that only opens the page, or that is there for
+            // another press, never carries this one, whatever rights stand
+            // beside it.
+            ...(tickCompanyId && tick ? { pressTick: tick } : {}),
             queryId: readBackDefinition.queryId,
             requestId: view.requestId,
             schemaVersion: 'northstar.semantic-query-policy-input/v1',
@@ -9733,7 +9798,12 @@ export class SemanticOperationGateway {
         }),
       );
       return rolePress ? answerOfTickPress(written) : written;
-    } catch (error) {
+    } catch (raised) {
+      const error =
+        !part &&
+        (await this.#pressedNowhere(view, requestInput, invocation, raised))
+          ? new SemanticOperationPolicyDeniedError(operationId, view)
+          : raised;
       if (!recorded && !part && this.executor) {
         const outcome =
           error instanceof SemanticOperationPolicyDeniedError

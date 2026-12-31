@@ -533,6 +533,7 @@ const suiteDefinitions = [
       'test/unit/reached-percentages.test.ts',
       'test/unit/reader-rung-registry.test.ts',
       'test/unit/ready-made-set-sources.test.ts',
+      'test/unit/ready-role.test.ts',
       'test/unit/ready-to-bill.test.ts',
       'test/unit/ready-to-check.test.ts',
       'test/unit/receipt-issue-reversal.test.ts',

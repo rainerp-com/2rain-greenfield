@@ -95,6 +95,18 @@ export function restsAsker(
     lists.set(queryId, asked);
     return asked;
   };
+  const readsAlone = async (permissionIds: readonly string[]) => {
+    for (const permissionId of permissionIds)
+      if (
+        (
+          await authorizeCurrentPolicy(policy, view, permissionId, {
+            legalEntityId: company,
+          })
+        ).decision === 'ALLOW'
+      )
+        return true;
+    return false;
+  };
   /** What the person may have of it, or null when it is kept from them. */
   return async (rests: EngineRests): Promise<AllowedRests | null> => {
     const own = new Map<string, readonly OwnRecordsPlan[]>();
@@ -106,7 +118,8 @@ export function restsAsker(
     }
     if (
       rests.operationIds?.length &&
-      !(await mayDo?.(view, rests.operationIds, company))
+      !(await mayDo?.(view, rests.operationIds, company)) &&
+      !(await readsAlone(rests.readBy ?? []))
     )
       return null;
     for (const queryId of rests.readQueryIds ?? [])

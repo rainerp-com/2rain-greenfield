@@ -491,6 +491,10 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * and ROLE-SHARED-1 and 2, rights (migrations 0378, 0401), beside `roleChoices`:
  *   rolePartiesAdd the tick by which it adds customers and suppliers
  *   roleMonthPrepare the tick by which it books due costs and prepares the bank
+ * and LOOK-ONLY-1 (migration 0408), beside `roleChoices`:
+ *   roleBankRead   the tick by which it reads the bank lists and presses nothing
+ *   roleCompanyPage the tick by which it opens the page of its own company
+ *   roleMonthClose the tick by which it closes the books of its own company
  * and ROLE-SEND-1 (migration 0379), another of them, with its own as well:
  *   roleSends      a role sends customers the papers it can open
  * and SHOP-STOCK-1, no part of a design, asked by its own reads (migration 0306):
@@ -524,6 +528,9 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'rolePapers',
   'ownResult',
   'roleMonthPrepare',
+  'roleBankRead',
+  'roleCompanyPage',
+  'roleMonthClose',
   'rolePartiesAdd',
   'roleSends',
   'lotExpiry',
@@ -544,12 +551,15 @@ type TickPart = StaffPart | 'stockRelease';
 export const ROLE_TICK_PARTS: Readonly<Partial<Record<RoleChoice, TickPart>>> =
   Object.freeze({
     addParties: 'rolePartiesAdd',
+    closeMonth: 'roleMonthClose',
     holdStock: 'stockHold',
     makePapers: 'rolePapers',
     ownResult: 'ownResult',
     prepareMonth: 'roleMonthPrepare',
+    readBank: 'roleBankRead',
     // Open with `stockHold`, and while anything is held (`stock_holds`).
     releaseStock: 'stockRelease',
+    seeCompany: 'roleCompanyPage',
     sendPapers: 'roleSends',
   });
 const tickParts = (change: unknown): readonly TickPart[] => {

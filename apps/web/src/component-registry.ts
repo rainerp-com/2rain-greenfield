@@ -488,7 +488,7 @@ import {
   SHARED_NAMES_PAGE_SIZE,
   type SharedNamesPage,
 } from './shared-names-page.js';
-import type { StaffRoleScreen } from './staff-role-screen.js';
+import type { StaffRoleChoice, StaffRoleScreen } from './staff-role-screen.js';
 import {
   LINE_CREDIT_LEFT_OUT,
   LINE_LIMITS_DO_NOT_SEE,
@@ -1013,6 +1013,8 @@ export type SurfaceDataRenderState =
       readonly popupButtons?: readonly PopupButton[];
       /** SCREENS-UPGRADE-1: the record page's buttons, on its edit form too. */
       readonly formButtons?: readonly RowButton[];
+      /** LOOK-ONLY-1: this person may not save this form, here. */
+      readonly mayNotSave?: true;
       readonly compositionTask?: string;
       readonly result?: SemanticQueryResultEnvelope;
       readonly declaredList?: DeclaredListRenderData;
@@ -4652,6 +4654,26 @@ export function rolesToGive(role: StaffRoleScreen | undefined): string {
     .join('');
 }
 
+/** The fields of the role form that say what was chosen, to be sent again. */
+const roleChosen = (base: string, request: StaffRoleChoice): string =>
+  `<input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
+  `<input type="hidden" name="previewLabel" value="${escapeHtml(request.label)}">` +
+  request.permissionIds
+    .map(
+      (id) =>
+        `<input type="hidden" name="previewRolePermission" value="${escapeHtml(id)}">`,
+    )
+    .join('') +
+  (request.sharedNames
+    ? '<input type="hidden" name="previewRoleSharedNames" value="yes">'
+    : '') +
+  (request.ticks ?? [])
+    .map(
+      (tick) =>
+        `<input type="hidden" name="previewRoleChoice" value="${tick}">`,
+    )
+    .join('');
+
 function roleForm(base: string, role: StaffRoleScreen): string {
   const filled = role.request ?? role.saved;
   const chosen = new Set(filled?.permissionIds ?? []);
@@ -4673,6 +4695,34 @@ function roleForm(base: string, role: StaffRoleScreen): string {
     unreadRoles(role) +
     '<button type="submit">Preview role</button></form>'
   );
+}
+
+/**
+ * LOOK-ONLY-1: a role that is ready to be given is the form above, filled in:
+ * the press previews it as if a person had ticked it. What it opens beside what
+ * it is for is named apart, before and after the press.
+ */
+function readyRoles(base: string, role: StaffRoleScreen): string {
+  const words = new Map(
+    role.choices.map(({ permissionId, label }) => [permissionId, label]),
+  );
+  return (role.ready ?? [])
+    .map(
+      (one) =>
+        `<section data-ready-role="${escapeHtml(one.id)}"><h3>${escapeHtml(one.label)}</h3><p>${escapeHtml(one.about)}</p>` +
+        (one.reached.length
+          ? '<h4>Named by it, so it can be opened too</h4><ul>' +
+            one.reached
+              .map((id) => `<li>${escapeHtml(words.get(id) ?? id)}</li>`)
+              .join('') +
+            '</ul><p>Untick what this role should not see.</p>'
+          : '') +
+        (one.leftOut.length
+          ? `<p>These boxes are not open here yet, so it comes without them: ${one.leftOut.map((tick) => `“${escapeHtml(ROLE_CHOICE_LABELS[tick])}”`).join(', ')}.</p>`
+          : '') +
+        `<form method="post">${roleChosen(base, one)}<button type="submit">Fill in “${escapeHtml(one.label)}”</button></form></section>`,
+    )
+    .join('');
 }
 
 export function roleTerms(role: StaffRoleScreen): string {
@@ -4756,24 +4806,7 @@ function renderRoleSlot(
 ): string | undefined {
   const request = role.request;
   if (!request) return undefined;
-  const chosen =
-    `<input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
-    `<input type="hidden" name="previewLabel" value="${escapeHtml(request.label)}">` +
-    request.permissionIds
-      .map(
-        (id) =>
-          `<input type="hidden" name="previewRolePermission" value="${escapeHtml(id)}">`,
-      )
-      .join('') +
-    (request.sharedNames
-      ? '<input type="hidden" name="previewRoleSharedNames" value="yes">'
-      : '') +
-    (request.ticks ?? [])
-      .map(
-        (tick) =>
-          `<input type="hidden" name="previewRoleChoice" value="${tick}">`,
-      )
-      .join('');
+  const chosen = roleChosen(base, request);
   switch (slot) {
     case 'selection':
       return role.terms
@@ -4787,6 +4820,7 @@ function renderRoleSlot(
           : '') +
         '<h2>Staff role</h2>' +
         rolesToGive(role) +
+        readyRoles(base, role) +
         roleForm(base, role) +
         (role.offer && role.terms
           ? `<form method="post">${chosen}` +
@@ -6135,7 +6169,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               : '') +
             rolesToGive(role) +
             (role?.choices.length
-              ? `<details class="draft-more"${role.saved ? ' open' : ''}><summary>${role.saved ? 'Saved staff role' : 'Staff role'}</summary>${roleForm(base, role)}</details>`
+              ? `<details class="draft-more"${role.saved ? ' open' : ''}><summary>${role.saved ? 'Saved staff role' : 'Staff role'}</summary>${readyRoles(base, role)}${roleForm(base, role)}</details>`
               : '') +
             (approval?.types.length
               ? `<details class="draft-more"${approval.saved ? ' open' : ''}><summary>${approval.saved ? 'Saved approval of a move' : 'Approval of a move'}</summary>${approvalForm(base, approval)}</details>`
@@ -7963,6 +7997,14 @@ function renderSections(context: SurfaceComponentContext): string {
       'sections-slot',
     );
   }
+  if (admission.status === 'notAllowed') {
+    const page = record && relatedSurface(context, 'record');
+    return slotPanel(
+      context,
+      `<section class="panel" role="note" data-may-not-save><p>${record ? 'You may read this record, but not change it.' : 'You may not add one here.'}${page ? ` <a href="${escapeHtml(surfaceHref(page, record.recordId, record.archived, context))}">Open the record</a>.` : ''}</p></section>`,
+      'sections-slot',
+    );
+  }
   if (admission.status === 'relationRefused') {
     return slotPanel(context, admission.refusal, 'sections-slot');
   }
@@ -8047,6 +8089,7 @@ type FormAdmissionDecision =
     }
   | { readonly status: 'surfaceUnsupported' }
   | { readonly status: 'operationUnsupported' }
+  | { readonly status: 'notAllowed' }
   | { readonly refusal: string; readonly status: 'relationRefused' }
   | { readonly freeze: string; readonly status: 'predicateRefused' };
 
@@ -8071,6 +8114,8 @@ function resolveFormAdmission(
   }
   const operation = operationForIntent(context, intent);
   if (!operation) return { status: 'operationUnsupported' };
+  if (context.data?.status === 'READY' && context.data.mayNotSave)
+    return { status: 'notAllowed' };
   const relationContent = renderRelationContent(context, record);
   if (relationContent.refusal !== '') {
     return {

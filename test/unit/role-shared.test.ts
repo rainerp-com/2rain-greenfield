@@ -89,6 +89,7 @@ test('a tick opens exactly its own presses', () => {
         'party_role_create',
         'party_update',
       ],
+      closeMonth: ['bookkeeping_books_close'],
       prepareMonth: [
         'bookkeeping_bank_match',
         'bookkeeping_bank_statement',
@@ -165,7 +166,7 @@ test('each tick brings one right, and adding needs to see contacts', () => {
     roleChoiceGrants(definition, {
       applicationPermissions: [right('sales_order_read')],
       choices,
-    }).filter(([id]) => /adds_|prepares_/u.test(id));
+    }).filter(([id]) => /adds_|prepares_|closes_/u.test(id));
   assert.deepEqual(grants(['addParties']), []);
   assert.deepEqual(grants(['addParties', 'customers']), [
     [
@@ -177,6 +178,12 @@ test('each tick brings one right, and adding needs to see contacts', () => {
     [
       'northstar.roles:permission.prepares_month',
       'northstar.roles:scope.prepares_month',
+    ],
+  ]);
+  assert.deepEqual(grants(['closeMonth']), [
+    [
+      'northstar.roles:permission.closes_month',
+      'northstar.roles:scope.closes_month',
     ],
   ]);
   // The company's own page: three fields, and no tick that lists companies.
@@ -308,6 +315,7 @@ test('the form names every right that does nothing for a role of one company', (
     'party_archive',
     'party_create',
   ]);
+  assert.ok(!idle(['closeMonth'], rights).includes('bookkeeping_books_close'));
   assert.deepEqual(idle([], ['sales_order_read']), []);
 });
 
@@ -327,6 +335,12 @@ test('each of the two waits for a name of its own where people sign in', () => {
     false,
   );
   assert.equal(waits(['customers'], ['roleChoices']), false);
+  // Nor does a yes to preparing the month let a role close it.
+  assert.equal(
+    waits(['closeMonth'], ['roleChoices', 'roleMonthPrepare']),
+    true,
+  );
+  assert.equal(waits(['closeMonth'], ['roleChoices', 'roleMonthClose']), false);
 });
 
 test('no deployed process says what else a tick may write', () => {
