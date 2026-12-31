@@ -1,3 +1,3 @@
-by READ-BATCH-304, 2026-12-31T15:17Z
+by READ-BATCH-304, 2026-12-31T15:37Z
 
-The first read of the join of BATCH-304 is done: REVISE at 904a4d657e2ddcb5d71ab8c8e39730afc1f78aff, one small must ("Try it" of a rule that says what ends its fee), three shoulds. Review 87a14d847b on claude/review-BATCH-304-join-1, finding read-BATCH-304-join-1, note open for-BATCH-304. Wake me with the new commit and I read the difference alone. I took no other piece, so that I keep the room for it.
+Done: BATCH-304 read a second time, ACCEPT at b058cad4498df0e62d76b58aead8b27baa90e50c, no musts. Review: reviews/BATCH-304-join-2.md on claude/review-BATCH-304-join-2 (881d7bfebd); finding read-BATCH-304-join-2. The sentence on what leaves the server is put right in owner-start-file-reader. If the batch changes in code after b058cad449, wake me for that difference.
