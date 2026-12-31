@@ -105,7 +105,8 @@ test(
         q: string,
         actor: string = w.ana.actor,
         company: string = COMPANY,
-      ) => {
+        again = 3,
+      ): Promise<{ body: string; rows: string[][] }> => {
         const response = await fetch(
           `${app.baseUrl}/?${new URLSearchParams({ surface: LIST, [scope]: company, q }).toString()}`,
           {
@@ -115,6 +116,13 @@ test(
         );
         const body = await response.text();
         assert.equal(response.status, 200, `${q}: ${String(response.status)}`);
+        // On a busy machine the page says that a part was not read in time: then
+        // nothing found proves nothing, so it is asked again.
+        if (/<p[^>]*data-list-unread/u.test(body)) {
+          t.diagnostic(`${q}: a part was not read in time`);
+          assert.ok(again > 0, `${q}: could not be read`);
+          return find(q, actor, company, again - 1);
+        }
         return {
           body: plain(body).replaceAll(q, 'X'),
           rows: [
