@@ -241,7 +241,12 @@ import {
   RECORD_TREE_REFUSED,
   recordTreeRefused,
 } from './record-tree-guard.js';
-import { belowNamedSql, treeTypes, type TreeType } from './record-tree-walk.js';
+import {
+  belowNamedSql,
+  namedAboveSql,
+  treeTypes,
+  type TreeType,
+} from './record-tree-walk.js';
 import {
   areSetParts,
   lockSetHeader,
@@ -22155,11 +22160,23 @@ async function executeQueryOnClient(
       filterPlans: Object.freeze(
         request.filterPlans.map((plan) =>
           plan.kind === 'ownRecordsPlan'
-            ? resolveOwnRecords(storage, plan)
+            ? resolveOwnRecords(
+                storage,
+                plan,
+                request.definition.queryType === 'get',
+              )
             : plan,
         ),
       ),
     }) as typeof request;
+  // RECORD-TREE-6: a walk is many short steps; compiling the statement first
+  // (JIT) took ten times as long as running it.
+  if (
+    request.filterPlans.some(
+      (plan) => plan.kind === 'ownRecordsPlan' && plan.tree !== undefined,
+    )
+  )
+    await client.query("SELECT set_config('jit','off',true)");
   const { arguments: argumentValue, definition, filterPlans, list } = request;
   const entity = requiredEntity(storage, definition.sourceEntityId);
   const relationPlans =
@@ -29394,7 +29411,7 @@ async function isOwnRecord(
   const own: string[] = [];
   appendQueryFilterPredicates(
     entity,
-    plans.map((plan) => resolveOwnRecords(storage, plan)),
+    plans.map((plan) => resolveOwnRecords(storage, plan, true)),
     values,
     own,
   );
@@ -29430,6 +29447,9 @@ interface ResolvedOwnRecords extends OwnRecordsPlan {
      * null where all companies share those. */
     readonly company: string | null;
     readonly identity: string;
+    /** Asked of a record or two that are known by their ID: each walks up. A
+     * list walks down once, from the person's own. */
+    readonly each: boolean;
   };
 }
 /** What a statement renders; an own-records plan only once it is resolved. */
@@ -29442,6 +29462,8 @@ const isResolvedOwn = (plan: OwnRecordsPlan): plan is ResolvedOwnRecords =>
 function resolveOwnRecords(
   storage: StorageTargetPayloadV1,
   plan: OwnRecordsPlan,
+  /** Few records, known by their ID (`walk.each`): the same answer. */
+  each = false,
 ): ResolvedOwnRecords {
   const parentLink =
     plan.parentRelationId === undefined
@@ -29507,6 +29529,7 @@ function resolveOwnRecords(
         types,
         at,
         named,
+        each,
         company: shared ? null : row.legalEntity!.column,
         identity: parentLink
           ? parentLink.relationColumn.physicalName
@@ -29555,7 +29578,16 @@ function ownRecordsPredicate(
   const person = `(SELECT linked.record_id FROM north_star_internal.staff_linked_record_read() AS linked
           WHERE linked.entity_id = ${parameter(values, plan.personEntityId)})`;
   if (plan.walk) {
-    const { types, at: type, named, company, identity } = plan.walk;
+    const { types, at: type, named, company, identity, each } = plan.walk;
+    if (each)
+      return namedAboveSql(
+        types,
+        type,
+        named,
+        at(identity),
+        company === null ? 'NULL::uuid' : at(company),
+        person,
+      );
     return `${company === null ? at(identity) : `(${at(identity)}, ${at(company)})`} IN (
         WITH RECURSIVE ${belowNamedSql('own_tree', types, named, person)}
         SELECT own_tree.id${company === null ? '' : ', own_tree.company'} FROM own_tree WHERE own_tree.t = ${String(type)})`;
@@ -30130,7 +30162,7 @@ async function rowOnPage(
         entity,
         request.filterPlans.map((plan) =>
           plan.kind === 'ownRecordsPlan'
-            ? resolveOwnRecords(storage, plan)
+            ? resolveOwnRecords(storage, plan, true)
             : plan,
         ),
         values,

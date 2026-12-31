@@ -164,6 +164,29 @@ export const belowNamedSql = (
 )})
    UNION ALL${stepsDown(name, types)})`;
 
+/** RECORD-TREE-6: whether one record is among `belowNamedSql`: it, or one it stands
+ * under, names `person` by one of `named`. `record` and `company` are columns of
+ * the row that is asked, or parameters. */
+export const namedAboveSql = (
+  types: readonly TreeType[],
+  at: number,
+  named: readonly { readonly at: number; readonly column: string }[],
+  record: string,
+  company: string,
+  person: string,
+) => `EXISTS (WITH RECURSIVE ${aboveSql('own_tree', types, at, record, company)}
+        SELECT FROM own_tree WHERE ${named
+          .map(({ at: k, column }) => {
+            const type = types[k]!;
+            return `(own_tree.t = ${String(k)} AND EXISTS (SELECT FROM ${table(type)}
+          WHERE ${HERE} AND c.${q(type.id)} = own_tree.id${
+            type.company === null
+              ? ''
+              : ` AND ${companyOf(type)} = own_tree.company`
+          } AND c.${q(column)} = ${person}))`;
+          })
+          .join(' OR ')})`;
+
 /** The links of one record that are filled in, by their place in its type.
  * `company`: a parameter with its cast, NULL where the writer does not say it. */
 export const filledSql = (type: TreeType, record: string, company: string) =>

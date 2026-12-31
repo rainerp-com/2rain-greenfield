@@ -22,6 +22,7 @@ import {
 } from '../../packages/customization/src/change-kinds/declare-role-reads.js';
 import { roleReadLines } from '../../packages/customization/src/role-read-words.js';
 import { holdsClosedPart } from '../../packages/postgres-provider/src/staff-review-kinds.js';
+import { ownStart } from '../../apps/web/src/own-record-words.js';
 import {
   readsOthersRecords,
   rolesShowPrice,
@@ -180,6 +181,46 @@ test('the form offers the trees a type stands in, and says that acts go with it'
 test('it waits for a review of its own, beside the kind it is a part of', () => {
   assert.equal(holdsClosedPart(trinkets as never), true);
   assert.equal(holdsClosedPart(cabins as never), false);
+});
+
+test('a new record’s page says in which two ways it may be theirs', async () => {
+  const own = (relationId?: string): OwnRecordsPlan => ({
+    kind: 'ownRecordsPlan',
+    entityId: 'x',
+    ...(relationId && { relationId }),
+    tree: { treeId: TREE, entityId: 'x', links: [], own: [] },
+  });
+  const says = async (rule: OwnRecordsPlan, recordId: string | null = 'me') =>
+    (await ownStart(
+      {
+        projections: {
+          surface: {
+            payload: {
+              recordTrees: [{ treeId: TREE, label: 'Where it is', links: [] }],
+            },
+          },
+        },
+      } as never,
+      {
+        previewOwnStart: () =>
+          Promise.resolve({
+            relationIds: rule.relationId ? [rule.relationId] : [],
+            rules: [rule],
+            recordId,
+          }),
+      },
+      'query',
+      [],
+      () => 'Minder',
+    ))!.sentence;
+  assert.match(
+    await says(own('minder')),
+    /only the records that name you as “Minder” or stand under one of yours in “Where it is”\. If that does not hold/u,
+  );
+  assert.match(
+    await says(own(), null),
+    /only the records that stand under one of yours in “Where it is”, and your sign-in is linked to no person yet/u,
+  );
 });
 
 test('a link of such a tree is filled in by a person alone', () => {

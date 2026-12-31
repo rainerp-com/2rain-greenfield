@@ -72,7 +72,7 @@
   "declareMenuCount": "counts entry zero zero=yes",
   "declareCompanyLook": "accent accent=blue accent=green accent=indigo accent=own accent=plum accent=rust accent=slate accent=teal brand corners corners=round corners=soft corners=square ground ground=grey ground=rose ground=sage ground=sky ground=warm ground=white labels labels=above labels=beside mode mode=dark mode=device mode=light rows rows=comfortable rows=compact",
   "declareStepDeadline": "closedFrom closedTo dayField days entity remove remove=yes state weekdays weekdays=1 weekdays=2 weekdays=3 weekdays=4 weekdays=5 weekdays=6 weekdays=7",
-  "declareRoleReads": "entity hiddenFields ownBy roleKey shownPrices",
+  "declareRoleReads": "entity hiddenFields ownBy ownUnder roleKey shownPrices",
   "declareCostLines": "action actionId binding buttons contractVersion entity fields hours hours=yes hoursLabel inputs kind=engineAction kind=userEntry label needs needs=any operationIds part perHour percent percentOf percentOf=hours percentOf=parts percentOf=perHour place place=everyPage place=line place=list place=part place=record place=row place=tickedRows predecessor revisionId slot source status status=active surface target text",
   "declareLabourCost": "by entity forWork forWork=yes worker",
   "declareLifecycle": "addCost apply cancels cap costObject currency direction direction=in direction=out document effectiveAt enteredUnits entity from gathers headerRelation initial item kind=again kind=net kind=reduce kind=stored label lines location locked minus of operation originalLine quantity referenceMatch role role=attention role=blocked role=inProgress role=success sourceLink sourceReference states targetReference to trackingNumber transitions undo unit unitCost usedFor",
