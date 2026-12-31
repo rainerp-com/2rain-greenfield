@@ -94,6 +94,16 @@ export function detectSpreadsheet(bytes, declaredType, fileName) {
 }
 
 /**
+ * What an Office package holds, told from the names of its parts, which stand
+ * in the clear in the directory at its end. Says nothing about its safety.
+ */
+export function packageKind(bytes) {
+  const end = bytes.subarray(Math.max(0, bytes.length - 4 * 1024 * 1024));
+  if (end.includes('word/document')) return 'word';
+  return end.includes('xl/workbook') ? 'excel' : null;
+}
+
+/**
  * Parses a spreadsheet into its tables. `format` is detectSpreadsheet's
  * answer. Throws FileTableRefusal for every refused file.
  */
@@ -540,7 +550,7 @@ const localName = (name) => {
  * Calls `onOpen(name, attrs, selfClosing)`, `onClose(name)` and
  * `onText(text)` for one XML part.
  */
-function walkXml(xml, onOpen, onClose, onText) {
+export function walkXml(xml, onOpen, onClose, onText) {
   let i = 0;
   const n = xml.length;
   while (i < n) {
@@ -616,7 +626,7 @@ function tagEnd(xml, start) {
 // ZIP: the central directory is read and checked before anything is unpacked
 // ---------------------------------------------------------------------------
 
-function zipDirectory(buffer, limits) {
+export function zipDirectory(buffer, limits) {
   let eocd = -1;
   for (
     let i = buffer.length - 22;
@@ -688,7 +698,7 @@ function tooLargeUnpacked(limits) {
 }
 
 /** One part's text, inflated with a hard cap at its declared size. */
-function zipText(zip, name) {
+export function zipText(zip, name) {
   const entry = zip.entries.get(name);
   if (!entry) return null;
   const { buffer } = zip;
@@ -761,7 +771,7 @@ function refuseMacros() {
 
 const REL_OFFICE = /\/officeDocument$/u;
 
-function relationships(zip, part) {
+export function relationships(zip, part) {
   const slash = part.lastIndexOf('/');
   const relsName = `${part.slice(0, slash + 1)}_rels/${part.slice(slash + 1)}.rels`;
   const xml = zipText(zip, relsName);

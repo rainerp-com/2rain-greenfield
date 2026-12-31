@@ -265,6 +265,7 @@ import {
   searchKeyServesText,
   withinSearchKeyCut as columnWithinSearchKeyCut,
 } from './search-key-predicate.js';
+import { listSearchTerms, type ListSearchTerm } from './search-places.js';
 import { holdNamedRecords, namedRecordIds } from './record-merge-lock.js';
 import { itemMergedSentence } from './inventory-posting-error.js';
 import { stockInBooks } from './record-merge-carry.js';
@@ -22341,6 +22342,13 @@ async function executeQueryOnClient(
             ? undefined
             : await mergedRecords(client, entity),
           await engineFigurePlan(client, request.view, storage, list),
+          await listSearchTerms(client, {
+            view: request.view,
+            entityId: entity.entityId,
+            companies: readScope?.legalEntityIds ?? null,
+            text: list.query.search,
+            matchMode: list.query.matchMode,
+          }),
         );
         // Workspace entry reads the company list before the editor asks for
         // its scoped records and calendar. Each returned master row already
@@ -27374,6 +27382,7 @@ function searchPredicate(
   text: string,
   matchMode: 'exact' | SharedListMatchMode,
   values: unknown[],
+  places: readonly ListSearchTerm[],
 ): string {
   const how =
     matchMode === 'nearly' || matchMode === 'begins' || matchMode === 'exactly'
@@ -27516,6 +27525,11 @@ function searchPredicate(
           AND ${qualified(alias, plan.child.archive.archivedAtColumn)} IS NULL${company}
           AND (${childTerms.join(' OR ')}))`);
   });
+  // OTHER-NAMES-1: and what each part of the product adds of its own.
+  for (const term of places)
+    terms.push(
+      `(${term(qualified(sourceAlias, entity.recordIdentity.column), (value) => parameter(values, value))})`,
+    );
   return terms.length === 0 ? 'false' : `(${terms.join(' OR ')})`;
 }
 
@@ -27533,6 +27547,7 @@ function mergedSearchPredicate(
   matchMode: 'exact' | SharedListMatchMode,
   merged: ReadonlyMap<string, string>,
   values: unknown[],
+  places: readonly ListSearchTerm[],
 ): string {
   const alias = 'table_merged';
   const sources = parameter(values, [...merged.keys()]);
@@ -27557,6 +27572,7 @@ function mergedSearchPredicate(
            text,
            matchMode,
            values,
+           places,
          )}${scope})`;
 }
 
@@ -27624,6 +27640,7 @@ async function listSharedRecords(
   merged: ReadonlyMap<string, string> = new Map(),
   /** SMART-LIST-1: figures of the catalogue beside each record. */
   engine: EngineFigurePlan | null = null,
+  places: readonly ListSearchTerm[] = [],
 ): Promise<SemanticQueryResultEnvelope> {
   const sourceAlias = 'table_source';
   const selectedColumns = definition.selections.map((selection) => {
@@ -27732,6 +27749,7 @@ async function listSharedRecords(
       list.query.search,
       list.query.matchMode,
       values,
+      places,
     );
     predicates.push(
       merged.size === 0
@@ -27746,6 +27764,7 @@ async function listSharedRecords(
             list.query.matchMode,
             merged,
             values,
+            places,
           )})`,
     );
   }
