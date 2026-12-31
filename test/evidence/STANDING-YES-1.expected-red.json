@@ -10,7 +10,7 @@
       "replacement": "    ({ id, said }) => said !== undefined && id !== button.company?.ask,",
       "test": {
         "files": ["test/unit/step-buttons.test.ts"],
-        "pattern": "STANDING-YES-1: what may be prepared"
+        "namePattern": "STANDING-YES-1: what may be prepared"
       },
       "kills": [
         {
