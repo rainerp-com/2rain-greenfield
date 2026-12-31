@@ -11,6 +11,7 @@
 import './config-blocks-shown.js';
 import { billGap, statedBill } from './config-blocks-bills.js';
 import { statedGoodsAct } from './config-blocks-goods.js';
+import { statedLinesAct } from './config-blocks-lines.js';
 import { statedPaperAct } from './config-blocks-papers.js';
 import {
   CALENDAR,
@@ -858,13 +859,23 @@ function movers(design: unknown): ReadonlyMap<string, readonly Json[]> {
 
 /** What an engine states of its own act; nothing: it does not yet. */
 const statedOf = (design: unknown, op: Json) =>
-  statedPaperAct(design, String(op.operationId)) ?? statedGoodsAct(design, op);
+  statedPaperAct(design, String(op.operationId)) ??
+  statedGoodsAct(design, op) ??
+  statedLinesAct(design, op);
+/** Of one that is stated: who makes the moves of its own documents with it. */
+const ownSteps = (stated: ReturnType<typeof statedOf>): string | undefined =>
+  stated && 'steps' in stated && typeof stated.steps === 'string'
+    ? stated.steps
+    : undefined;
 /** The act that makes this move. One operation of an engine may make several, so
  * each has a name of its own; one that is stated makes the one move it names. */
-const actOfMove = (design: unknown, op: Json, transitionId: string): string =>
-  effectOf(op).kind === 'transitionStateEffect' || statedOf(design, op)
+const actOfMove = (design: unknown, op: Json, transitionId: string): string => {
+  const stated = statedOf(design, op);
+  return effectOf(op).kind === 'transitionStateEffect' ||
+    (stated && !ownSteps(stated))
     ? String(op.operationId)
     : `${String(op.operationId)} ${transitionId}`;
+};
 
 /** Stages and the actions between them, with the values an action asks for. */
 registerConfigBlock({
@@ -945,9 +956,11 @@ registerConfigBlock({
           const inside =
             stated && 'inside' in stated ? stated.inside : undefined;
           const own = effectOf(op).kind === 'transitionStateEffect';
+          const steps = ownSteps(stated);
           if (
             !own &&
             !inside &&
+            !steps &&
             !open.some((one) => one.subject === `engine ${entityId}`)
           )
             open.push({
@@ -961,7 +974,9 @@ registerConfigBlock({
             block: 'stage',
             label: String(t.label),
             entityId,
-            by: person(design, op, narrowed),
+            by: steps
+              ? { kind: 'step', says: steps }
+              : person(design, op, narrowed),
             from: [target(t.fromState)],
             to: target(t.toState),
             ...(t.meaning === 'cancels' ? { cancels: true as const } : {}),
@@ -1053,10 +1068,10 @@ registerConfigBlock({
   open: {
     ...Object.fromEntries(
       // What a document of stock asks for stands with it (`goods that come in`).
-      ENGINE_KEYS.filter((key) => key !== 'documentPosting').map((key) => [
-        `operations.${key}`,
-        'engine: what it asks for inside',
-      ]),
+      ENGINE_KEYS.filter(
+        // And what lines ask that take stock (`lines that take stock`).
+        (key) => key !== 'documentPosting' && key !== 'lineStock',
+      ).map((key) => [`operations.${key}`, 'engine: what it asks for inside']),
     ),
   },
   states: (design): Statement => {
