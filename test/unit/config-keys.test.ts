@@ -25,6 +25,7 @@ import {
   datedWatch,
   errands,
   fullWatch,
+  ratedShifts,
   shifts,
 } from '../helpers/config-booking.js';
 import {
@@ -519,7 +520,7 @@ test('what is read is named, and what is named as read is read', () => {
     // What is booked is written by its own changes, all of them together.
     ...[
       ...[beaconVoyage({ release: true }), datedWatch()],
-      ...[shifts(), errands(), fullWatch()],
+      ...[shifts(), errands(), fullWatch(), ratedShifts()],
     ].map(bookingDesign),
   ]) {
     const { design: seen, reading } = watched(design, tree);

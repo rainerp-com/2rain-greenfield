@@ -909,3 +909,49 @@ at(
     );
   },
 );
+
+at(
+  'a lamp that goes out late',
+  () => bookingDesign(fullWatch()),
+  async ({ make, tries, pin, later, press }) => {
+    const lamp = await make('lamp', {}, { make: await make('make') });
+    const watch = await make('watch');
+    const pinned = () => pin(watch, 'watch', 'lamp');
+    const on = async (what: string, more: Values, code: string | null) =>
+      tries(
+        what,
+        'watch',
+        'lamp_start',
+        watch,
+        { ...(await pinned()), ...more },
+        code,
+      );
+    const booked = hours(2);
+    for (const [does, given] of [
+      ['hold', { resourceId: lamp, quantity: '1', interval: booked }],
+      ['confirm', undefined],
+    ] as const)
+      assert.equal(
+        await press('watch', `lamp_${does}`, watch, given ?? (await pinned())),
+        'succeeded',
+      );
+    await later(hoursUntil(3));
+    await on('no new end', {}, 'booking.invalidStart');
+    await on(
+      'an earlier end',
+      { interval: { ...booked, end: hour(1) } },
+      'booking.elapsedInterval',
+    );
+    await on(
+      'another start',
+      { interval: { ...booked, start: hour(2, '09:00'), end: hour(5) } },
+      'booking.startInPast',
+    );
+    await on(
+      'a later start',
+      { interval: { ...booked, start: hour(4), end: hour(5) } },
+      'booking.newEndOnly',
+    );
+    await on('all there', { interval: { ...booked, end: hour(5) } }, null);
+  },
+);

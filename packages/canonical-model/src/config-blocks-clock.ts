@@ -1,7 +1,7 @@
 /**
  * SAY-BOOK: what the engine of clocked time states (`operations.timeClock`):
- * a clock that starts, one that stops, and time that is put right, as they work
- * today. Every need stands in its code; the place is beside it. `T` is
+ * a clock that starts, one that stops, time that is put right, and what an hour
+ * of a person costs, as they work today. Every need stands in its code; the place is beside it. `T` is
  * `db/migrations/0398_time_rules.sql` (`time_apply`), `C` its `time_correct`,
  * `S` `time_stage_allows` (0303 and after).
  *
@@ -49,7 +49,7 @@ const clocks = (design: unknown) =>
     const clock = clockOf(op);
     return clock ? [{ op, clock }] : [];
   });
-const STATED = ['clockIn', 'clockOut', 'correct'] as const;
+const STATED = ['clockIn', 'clockOut', 'correct', 'setRate'] as const;
 type Stated = (typeof STATED)[number];
 const LEFT = {
   asks: 'engine: what a clock asks of whoever stops it, and which breaks it knows',
@@ -61,6 +61,8 @@ const LEFT = {
 function gapOf(design: unknown, clock: Json): string | null {
   if (!(STATED as readonly string[]).includes(String(clock.operation)))
     return String(clock.operation);
+  if (clock.operation === 'setRate')
+    return clock.by === undefined ? null : 'by';
   // What the Clock in asks is asked by the others of its block as well, and a
   // day that starts with a job makes itself when a job's clock starts.
   const near = clocks(design).filter(
@@ -98,6 +100,12 @@ const ARGUMENTS: Readonly<Record<Stated, Readonly<Record<string, string>>>> = {
     startedAt: 'from when',
     endedAt: 'until when',
     reason: 'why',
+  },
+  setRate: {
+    workerRecordId: 'whose rate it is',
+    effectiveFrom: 'from which day',
+    rate: 'what an hour costs',
+    currency: 'in which money',
   },
 };
 type Ask = (
@@ -300,6 +308,38 @@ const BY: Readonly<Record<Stated, (at: At) => void>> = {
       'Clock out first.',
     );
   },
+  // `labour_rate_apply` (0406). It writes a rate, and no time and no entry of
+  // the books: what the hours cost is worked out where it is read.
+  setRate: ({ operationId, ask, keeps }) => {
+    for (const [argument, refusal, says] of [
+      ['workerRecordId', 'timeClock.rateRefused', 'whose rate it is'],
+      [
+        'effectiveFrom',
+        'timeClock.rateDateRefused',
+        'from which day it counts',
+      ],
+      ['rate', 'timeClock.rateAmountRefused', 'what an hour costs'],
+      ['currency', 'timeClock.rateCurrencyUnknown', 'in which money'],
+    ] as const)
+      ask(
+        refusal,
+        `it has to be said ${says}`,
+        { kind: 'filled', value: act(operationId, argument) },
+        'Let the button ask for it, as a must.',
+      );
+    keeps(
+      'timeClock.rateAmountRefused',
+      'the rate is an amount of nothing or more, with at most four decimals',
+      'Type such an amount.',
+      act(operationId, 'rate'),
+    );
+    keeps(
+      'timeClock.rateCurrencyUnknown',
+      'the money has to be one that the books know',
+      'Choose another currency.',
+      act(operationId, 'currency'),
+    );
+  },
 };
 
 const right = (permissionId: unknown): ActRight => ({
@@ -317,7 +357,9 @@ function insideOf(op: Json, clock: Json): Inside {
         right(clock.recordReadPermission),
         ...(clock.operation === 'correct'
           ? [right(clock.timeReadPermission)]
-          : []),
+          : clock.operation === 'setRate'
+            ? [right(clock.rateReadPermission)]
+            : []),
       ],
       ...{ always: [], choices: [] },
     },
@@ -329,7 +371,7 @@ function whereOf(design: unknown, clock: Json) {
   const does = clock.operation as Stated;
   const entityId = String(clock.entityId);
   const at = (stage: Stage) => stageId(clock.blockId, stage);
-  if (followed(design, entityId) && does !== 'correct')
+  if (followed(design, entityId) && ['clockIn', 'clockOut'].includes(does))
     return does === 'clockIn'
       ? // Another person can clock in beside the first.
         { from: [at('none'), at('runs')], to: at('runs') }
@@ -386,8 +428,9 @@ export function statedClockAct(
       ...whereOf(design, clock),
       ...{ shows, fills, needs, inside: insideOf(op, clock) },
     } satisfies Pick<Act, 'entityId' | 'label'> & Partial<Act>,
-    // Whoever puts time right chooses whose it is.
-    sees: does === 'correct' ? [String(clock.workerEntityId)] : [],
+    // Whoever puts time right, or sets a rate, chooses whose it is.
+    sees:
+      clock.workerEntityId === undefined ? [] : [String(clock.workerEntityId)],
   };
 }
 
@@ -406,7 +449,8 @@ registerConfigBlock({
   reads: {
     operations: `operationId label lifecycle=active|retired
       timeClock(operation=${STATED.join('|')} blockId entityId day
-        recordReadPermission timeReadPermission workerEntityId
+        recordReadPermission timeReadPermission rateReadPermission
+        workerEntityId
         stages(entityId stateIds) openWork(entityId))`,
     timeClockRules: '',
     relations: `relationId sourceEntity@ref ownership=parentScopedChild|reference
@@ -433,11 +477,7 @@ registerConfigBlock({
         why,
       ]),
     ),
-    'operations.timeClock.operation=setRate':
-      'engine: what the hours of a person cost',
-    'operations.timeClock.rateReadPermission':
-      'engine: what the hours of a person cost',
-    'operations.timeClock.by': 'engine: what the hours of a person cost',
+    'operations.timeClock.by': 'engine: a rate that stands for a sort of work',
     'timeClockRules.overlap=switch': 'engine: a clock that moves with a person',
     'timeClockRules.overlap=allow': 'engine: several clocks of one person',
   },

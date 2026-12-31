@@ -319,6 +319,28 @@ export const shifts = (sees = true): readonly Change[] => [
   // The right to put time right is given by its name alone.
   putter(sees),
 ];
+/** Shifts whose hours cost what each person's rate says, where costs can be
+ * booked on a shift. Both rights are given by their names alone. */
+export const ratedShifts = (sees = true): readonly Change[] => {
+  const payer = role('payer', 'Payer', [
+    ...['shift_read', 'shift_create', 'shift_pay_rates_add'],
+    ...(sees ? ['shift_pay_rates'] : []),
+  ]);
+  payer.role.applicationPermissions.push(id('permission.party_read'));
+  return [
+    ...[type('Shift'), clocksOn('shift')],
+    {
+      ...{ kind: 'declareJournalCostObject', entityId: entity('shift') },
+      ...{ scope: 'line', relationId: id('relation.custom_journal_shift') },
+      operationId: id('operation.bookkeeping_draft_post'),
+    },
+    {
+      ...{ kind: 'declareLabourCost', entity: entity('shift') },
+      worker: id('entity.party'),
+    },
+    payer,
+  ];
+};
 /** Errands with stages and with lines, a clock on each: on the errand only
  * while it goes on, on a line while its errand is not over, and on a chore that
  * is open before the errand it belongs to. */

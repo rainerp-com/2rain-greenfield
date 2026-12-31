@@ -705,6 +705,16 @@ const BY: Readonly<Record<Stated, (at: At) => void>> = {
         'once its hours are over the hand-over asks for a new end, later than the old one',
         'Type a later end; the start stays.',
       );
+      keeps(
+        'booking.elapsedInterval',
+        'the new end has to be after now',
+        'Type a later end.',
+      );
+      keeps(
+        'booking.startInPast',
+        'the start of a late hand-over stays as it was booked',
+        'Change the end alone.',
+      );
       if (followsDates(at.design, changeOf(at.design, at.booking)))
         at.ask(
           'booking.datesReviewRequired',

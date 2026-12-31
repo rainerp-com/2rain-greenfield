@@ -17,6 +17,7 @@ import {
   bookingDesign,
   conditionless,
   errands,
+  ratedShifts,
   shifts,
 } from '../helpers/config-booking.js';
 import { clockedOf, type Values } from '../helpers/config-clock-world.js';
@@ -337,5 +338,38 @@ at(
         }
       }
     }
+  },
+);
+
+at(
+  'what an hour of a person costs',
+  () => bookingDesign(ratedShifts()),
+  async ({ make, tries, link, somebody }) => {
+    const [shift, worker] = [await make('shift'), await link()];
+    const all = {
+      ...{ workerRecordId: worker, effectiveFrom: '2026-09-01' },
+      ...{ rate: '25.50', currency: 'CAD' },
+    };
+    const on = (what: string, given: Values, code: string | null) =>
+      tries(what, 'shift', 'set_rate', shift, given, code, somebody('Payer'));
+    for (const [key, code] of [
+      ['workerRecordId', 'timeClock.rateRefused'],
+      ['effectiveFrom', 'timeClock.rateDateRefused'],
+      ['rate', 'timeClock.rateAmountRefused'],
+      ['currency', 'timeClock.rateCurrencyUnknown'],
+    ] as const)
+      await on(`no ${key}`, without(all, key), code);
+    await on(
+      'below nothing',
+      { ...all, rate: '-1' },
+      'timeClock.rateAmountRefused',
+    );
+    await on(
+      'no such money',
+      { ...all, currency: 'XXX' },
+      'timeClock.rateCurrencyUnknown',
+    );
+    await on('all there', all, null);
+    await on('all there, once more', { ...all, rate: '26' }, null);
   },
 );

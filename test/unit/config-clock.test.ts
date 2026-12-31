@@ -20,6 +20,7 @@ import {
   clocksOn,
   conditionless,
   errands,
+  ratedShifts,
   shifts,
 } from '../helpers/config-booking.js';
 import { entity, operation, type } from '../helpers/config-made-up.js';
@@ -37,8 +38,8 @@ const told = (design: Row, subject: string, input = ALL) =>
     .findings.filter((one) => one.subject === subject)
     .map(({ answer, question, story }) => [answer, question, story] as const);
 /** The button of an act without what it gives for this argument. */
-const lacking = (operationId: string, argument: string): Row => {
-  const design = structuredClone(shift);
+const lacking = (operationId: string, argument: string, from = shift): Row => {
+  const design = structuredClone(from);
   for (const { composition } of design.surfaces as Row[])
     for (const action of ((composition as Row | undefined)?.actions ??
       []) as Row[])
@@ -159,4 +160,40 @@ test('A clock that asks something, or a day that starts with a job, is “not kn
       key,
     );
   }
+});
+
+test('What an hour costs: nothing is found where all is there, and each fault by its name', () => {
+  const id = operation('shift_set_rate');
+  const design = bookingDesign(ratedShifts());
+  assert.deepEqual(told(design, id), []);
+  // The owner's seat has both rights; somebody who may not see rates sets none.
+  const payer: CheckInput = {
+    ...ALL,
+    people: [{ name: 'Ada', roles: [{ roleKey: 'payer', companies: 'all' }] }],
+  };
+  assert.deepEqual(told(design, id, payer), []);
+  assert.deepEqual(
+    told(bookingDesign(ratedShifts(false)), id, payer)[0]?.slice(0, 2),
+    ['doesNotHold', 'who'],
+  );
+  for (const one of ['workerRecordId', 'effectiveFrom', 'rate', 'currency']) {
+    const [only, ...more] = told(lacking(id, one, design), id);
+    assert.deepEqual(
+      [only?.[0], only?.[1], more.length],
+      ['doesNotHold', 'where', 0],
+      one,
+    );
+  }
+  // A rate for a sort of work is not stated.
+  const work = structuredClone(design);
+  for (const op of work.operations as Row[])
+    if (op.operationId === id)
+      Object.assign(op.timeClock as Row, {
+        by: [{ fieldId: 'x', kind: 'text' }],
+      });
+  assert.ok(
+    checkConfig(work, ALL).findings.some(
+      ({ subject }) => subject === 'operations.timeClock.by',
+    ),
+  );
 });
