@@ -91,8 +91,8 @@ export async function reportHorizon(
     `
     SELECT clock.at AS instant,time_zone AS zone,business_day_boundary::text AS boundary,
       to_char((clock.at AT TIME ZONE time_zone) - (business_day_boundary - time '00:00'), 'YYYY-MM-DD') AS day
-    FROM platform.inventory_tenant_calendars,
-      LATERAL (SELECT COALESCE($2::timestamptz, transaction_timestamp()) AS at) clock
+    FROM (SELECT COALESCE($2::timestamptz, transaction_timestamp()) AS at) clock,
+      LATERAL platform.business_calendar_of(clock.at)
     WHERE tenant_id=$1`,
     [tenantId, at?.toISOString() ?? null],
   );
