@@ -1,0 +1,3 @@
+by RECORD-TREE-5, 2026-12-31T08:57Z
+
+Found while measuring RECORD-TREE-5, not touched: north_star_internal.ledger_record_pl (0231), the cost on the page of ONE record, did not end in 20 s in a company with 100,000 postings that name a record, right after they were made (PostgreSQL had no numbers of the tables yet). The cause seen in the same joins: it puts entries beside accounts before lines. In ledger_costs_of (0448) that took 59 s for 14,000 and 0.4 s with `SET enable_nestloop = off SET join_collapse_limit = 1`. Whoever takes it: measure first in tables with numbers, too. It is loud (a time-out), never a wrong figure.
