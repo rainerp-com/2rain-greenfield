@@ -24,7 +24,10 @@ import {
   type LinkedHasRequirement,
 } from './linked-has-draft.js';
 import type { LinkedHasOffer } from '../../canonical-model/src/linked-has-schema.js';
-import { linkedHasOffers } from '../../canonical-model/src/linked-has.js';
+import {
+  linkedHasOffers,
+  type LinkedHasSeen,
+} from '../../canonical-model/src/linked-has.js';
 import { writableIn } from '../../canonical-model/src/given-text.js';
 import {
   givenNumbersOf,
@@ -173,6 +176,7 @@ export function recordFactOffers(
   source: unknown,
   entityId: string,
   canStay: (sourceEntityId: string) => boolean = () => false,
+  seen?: LinkedHasSeen,
 ): RecordFactOffers {
   const linkedHere = linkedHereOf(source, entityId).map((from) =>
     !from.throughLines && canStay(from.sourceEntityId)
@@ -186,7 +190,7 @@ export function recordFactOffers(
   const numbers = givenNumbersOf(source, entityId);
   const lists = lineListsOf(source, entityId);
   const sameable = sameableOf(source, entityId);
-  const namers = linkedHasOffers(source, entityId);
+  const namers = linkedHasOffers(source, entityId, seen);
   return {
     ...(namers.length ? { namers } : {}),
     ...(sameable?.parts.length ? { sameable } : {}),

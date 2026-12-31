@@ -103,6 +103,8 @@ export interface LinkedHasOffer {
   readonly throughRelationId?: string;
   /** The record's own link, in words. */
   readonly through?: string;
+  /** The type whose records it names. */
+  readonly namedEntityId: string;
   readonly relationId: string;
   readonly sourceEntityId: string;
   readonly label: string;

@@ -108,20 +108,42 @@ export const drafterLinkedHas = z.strictObject(parts);
 export const LINKED_HAS_GUIDANCE =
   "linkedHas makes the action need at least one record of another type that names it (\"Hand over only with an accepted permit of the customer that is valid until the return\"): named, the listed link of that other type; link, the listed link of the record type itself that leads to what is named, left out where the record itself has to be named; states, labels of its listed stages, one of which is enough; until (theirs, own), only when the person speaks of being valid long enough: a listed date of that other record that may not be before a listed date of this one. Unlike linkedHereIn it does not ask every one. The same question stands in askedWhen as the node { kind: 'linkedHas', schemaVersion: 'v6', throughRelationId (that link, or left out), relationId (named), stateIds (stage IDs), until }, never inside someLine; \"has none\" is { kind: 'not', schemaVersion: 'v6', term } around it (\"a photo only when the customer has no valid permit\").";
 
-/** The offers of one record type, as a part of the assistant's list. */
+/** What one record type offers, as a part of the assistant's list: over which
+ * of its links, and its own dates. What names those is listed once for all
+ * types (`listedNamers`): forty types that name a customer are not told to each
+ * of the forty. */
 export const offeredLinkedHas = (
   offers: readonly LinkedHasOffer[] | undefined,
 ): string => {
   if (!offers?.length) return '';
   const own = offers[0]!.ownDays;
-  return `. What can have to name it (linkedHas is possible) ${offers
-    .map(
-      (one) =>
-        `${one.throughRelationId ? `link ${one.throughRelationId}, ` : ''}named ${one.relationId} "${one.label}": stages ${one.states.map((state) => `${state.id} "${state.label}"`).join(', ')}${one.theirDays.length && own.length ? `, dates ${one.theirDays.map((day) => `${day.id} "${day.label}"`).join(', ')}` : ''}`,
-    )
-    .join(
-      '; ',
-    )}${own.length ? `; its own dates ${own.map((day) => `${day.id} "${day.label}"`).join(', ')}` : ''}`;
+  const ways = new Map(
+    offers.map((one) => [
+      one.throughRelationId,
+      `${one.throughRelationId ? `with link ${one.throughRelationId}` : 'with no link'} by what names ${one.namedEntityId}`,
+    ]),
+  );
+  return `. linkedHas is possible ${[...ways.values()].join(', ')}${own.length ? `; its own dates ${own.map((day) => `${day.id} "${day.label}"`).join(', ')}` : ''}`;
+};
+/** Every record type that names another one, by which link. */
+export const listedNamers = (
+  targets: readonly { readonly namers?: readonly LinkedHasOffer[] }[],
+): string => {
+  const all = new Map(
+    targets.flatMap(({ namers = [] }) =>
+      namers.map((one) => [one.relationId, one] as const),
+    ),
+  );
+  return all.size
+    ? `What names a record, for linkedHas (named, stages, dates): ${[
+        ...all.values(),
+      ]
+        .map(
+          (one) =>
+            `${one.namedEntityId} is named by ${one.relationId} "${one.label}": stages ${one.states.map((state) => `${state.id} "${state.label}"`).join(', ')}${one.theirDays.length ? `, dates ${one.theirDays.map((day) => `${day.id} "${day.label}"`).join(', ')}` : ''}`,
+        )
+        .join('; ')}`
+    : '';
 };
 
 export function draftedLinkedHas(

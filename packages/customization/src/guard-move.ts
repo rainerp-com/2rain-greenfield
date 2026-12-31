@@ -88,6 +88,7 @@ import {
   billsPaidSentence,
   BillsPaidRequirement,
 } from './bills-paid-draft.js';
+import type { LinkedHasSeen } from '../../canonical-model/src/linked-has.js';
 import { LinkedHasRequirement } from './linked-has-draft.js';
 import { settleEditLimits } from './apply/document.js';
 import {
@@ -591,6 +592,7 @@ function movesOf(source: Source, entityId: string): GuardMoveMove[] {
 /** Note §2.4: the catalog the screen form and the drafter choose from. */
 export function guardMoveTargets(source: Source): GuardMoveTarget[] {
   let label: ReturnType<typeof relationLabels> | undefined;
+  const seen: LinkedHasSeen = new Map();
   return source.entities.flatMap((entity) => {
     if (entity.lifecycle === 'retired') return [];
     const entityId = String(entity.entityId);
@@ -612,7 +614,12 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
     const credit = moves.length ? creditLimitOffer(source, entityId) : null;
     const billsPaid = moves.length ? billsPaidOffer(source, entityId) : null;
     const facts = moves.length
-      ? recordFactOffers(source, entityId, (type) => canStay(source, type))
+      ? recordFactOffers(
+          source,
+          entityId,
+          (type) => canStay(source, type),
+          seen,
+        )
       : {};
     const asked = moves.length
       ? factOffers(source, entityId, (label ??= relationLabels(source)))

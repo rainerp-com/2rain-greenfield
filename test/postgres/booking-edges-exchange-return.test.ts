@@ -41,6 +41,7 @@ const [TRAILER, RENT, PAPER] = [
   'custom_rents',
   'custom_papers',
 ] as const;
+const CERTIFICATE = 'custom_certificates';
 const state = (local: string) => `${NS}:state.${TRAILER}_${local}`;
 const STOPPED = ['out', 'awaiting_check', 'cleaning', 'in_repair'];
 /** Three links of a trailer to its papers: a rule of each kind reads one. */
@@ -113,7 +114,7 @@ function changes(): Patch[] {
   type(
     'Rents',
     RENT,
-    ['Agreed', 'On hire', 'Checking', 'Washing', 'Signed', 'Closed'],
+    ['Agreed', 'On hire', 'Checking', 'Washing', 'Signed', 'Closed', 'Vouched'],
     [
       ['Start', 'Agreed', 'On hire'],
       ['End', 'On hire', 'Checking'],
@@ -122,7 +123,16 @@ function changes(): Patch[] {
       ['Finish', 'Washing', 'Closed'],
       ['Sign off', 'On hire', 'Signed'],
       ['Settle', 'Signed', 'Closed'],
+      ['Vouch', 'On hire', 'Vouched'],
+      ['File', 'Vouched', 'Closed'],
     ],
+  );
+  // OUTSIDE-1-A3: a certificate names the trailer it is for.
+  type(
+    'Certificates',
+    CERTIFICATE,
+    ['Open', 'Given'],
+    [['Give', 'Open', 'Given']],
   );
   const link = (from: string, label: string, to: string) => ({
     kind: 'addLink',
@@ -144,6 +154,18 @@ function changes(): Patch[] {
     })),
     ...PAPERS.map((label) => link(TRAILER, label, PAPER)),
     link(RENT, 'Loader', TRAILER),
+    link(CERTIFICATE, 'Trailer', TRAILER),
+    {
+      kind: 'guardMove',
+      entity: entity(RENT),
+      action: 'Vouch',
+      requires: {
+        kind: 'linkedHas',
+        link: `${NS}:relation.${RENT}_loader`,
+        named: `${NS}:relation.${CERTIFICATE}_trailer`,
+        states: ['Given'],
+      },
+    },
   );
   const rule = (paper: string, more: object, otherwise?: 'warn') => ({
     kind: 'guardMove',
@@ -328,6 +350,30 @@ test('a booking cancelled after an exchange: the rent goes on with the other one
   await w.move(TRAILER, first, 'take_back');
   await endsWith(w, rent, second, 'the rent took the loader it gave back');
   assert.equal(await w.state(TRAILER, first), 'available');
+});
+
+test('what has to name the loader names the one the rent has now, not the first', async () => {
+  const w = await shared();
+  const [first, second] = await trailers(w, 'V');
+  const certified = async (trailer: string) => {
+    const { recordId } = await w.world.create(
+      CERTIFICATE,
+      { name: 'Certificate' },
+      { trailer },
+    );
+    await w.move(CERTIFICATE, recordId, 'give');
+  };
+  const rent = await started(w, 'V', first);
+  await certified(first);
+  await rent.exchange(second);
+  assert.equal(
+    await refused(w.move(RENT, rent.id, 'vouch')),
+    'MODULE_TRANSITION_GUARD_REFUSED',
+    'OUTSIDE-1-A3 the first loader was asked',
+  );
+  await certified(second);
+  await w.move(RENT, rent.id, 'vouch');
+  assert.equal(await w.state(RENT, rent.id), 'vouched');
 });
 
 test('returned before the rent starts: it starts with the loader it signed for, and goes on with that one', async () => {

@@ -357,6 +357,8 @@ test('it is closed for a signed-in owner until its own review', () => {
     // FACTS-OF-DATES-1: a rule about a link.
     'kind=whenThen',
     'askedWhen',
+    // OUTSIDE-1-A3: a record of another type that has to name it.
+    'kind=linkedHas',
     // SELL-HOME-1: what may be sold or written off.
     'nobodyHas',
     'stockLeaves',

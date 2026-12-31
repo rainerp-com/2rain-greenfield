@@ -28,36 +28,19 @@ const words = (target: GuardMoveTarget, one: LinkedHasOffer) =>
 const option = (value: string, label: string, chosen?: string) =>
   `<option value="${escapeHtml(value)}"${value === chosen ? ' selected' : ''}>${escapeHtml(label)}</option>`;
 
-/** The rule form: which record. */
-export function linkedHasForm(target: GuardMoveTarget): RecordFactForm[] {
-  const offers = target.namers ?? [];
-  return offers.length
+/** The rule form: what has to name it is asked on the next page. */
+export const linkedHasForm = (target: GuardMoveTarget): RecordFactForm[] =>
+  target.namers?.length
     ? [
         {
           legend: `an action on ${target.label} needs a record that names it`,
-          about: `Before an action on ${target.label}, it is looked at whether there is at least one record of a type you choose, in a stage you choose, and, if you want, valid until a date of the ${target.label}: a paper of the customer, a check of the machine, a course of the person. Stages and dates are asked on the next page.`,
+          about: `Before an action on ${target.label}, it is looked at whether there is at least one record of a type you choose that names it or what it links to, in a stage you choose, and, if you want, valid until a date of the ${target.label}: a paper of the customer, a check of the machine, a course of the person. Which one is asked on the next page.`,
           requires: 'linkedHas',
           given: ['namedAsk', 'yes'],
-          choices: [
-            {
-              ask: 'There has to be a',
-              selects: [
-                {
-                  name: 'named',
-                  label: 'Record',
-                  options: offers.map((one) => ({
-                    id: keyOf(one),
-                    label: words(target, one),
-                  })),
-                },
-              ],
-            },
-          ],
           boxes: [],
         },
       ]
     : [];
-}
 
 const untilOf = (form: Form, prefix: string) => {
   const [theirs, own] = [
@@ -98,10 +81,12 @@ export function linkedHasQuestion(
 ): { readonly title: string; readonly ask: string } | null {
   if (!target || form.requires !== 'linkedHas') return null;
   const offer = offerBy(target, text(form, 'named'));
-  if (!offer || linkedHasSubmission(target, form)) return null;
+  if (linkedHasSubmission(target, form)) return null;
   const hidden = Object.entries(form)
     .filter(
-      ([name]) => !/^(?:stage:|untilTheirs$|untilOwn$|namedSaid$)/u.test(name),
+      ([name]) =>
+        !/^(?:stage:|untilTheirs$|untilOwn$|namedSaid$)/u.test(name) &&
+        (offer || name !== 'named'),
     )
     .map(
       ([name, value]) =>
@@ -109,13 +94,19 @@ export function linkedHasQuestion(
     )
     .join('');
   const move = target.moves.find((m) => m.operationId === form.operationId);
+  const action = `“${escapeHtml(move?.label ?? 'The action')}” of ${escapeHtml(target.label)}`;
+  if (!offer)
+    return {
+      title: 'What has to be there?',
+      ask: `<form method="post" data-customize-form="linkedHas">${hidden}<p>${action} needs at least one record of this type.</p><label>Record <select name="named">${(target.namers ?? []).map((one) => option(keyOf(one), words(target, one))).join('')}</select></label><button>Next</button></form>`,
+    };
   const dates =
     offer.theirDays.length && offer.ownDays.length
       ? `<p>And valid long enough, if that matters: its date is not before the date of the ${escapeHtml(target.label)}. An empty date does not count.</p><label>${escapeHtml(offer.label)} <select name="untilTheirs">${option('', 'Not looked at')}${offer.theirDays.map(({ id, label }) => option(id, label, text(form, 'untilTheirs'))).join('')}</select></label> <label>not before, on the ${escapeHtml(target.label)}, <select name="untilOwn">${option('', 'Not looked at')}${offer.ownDays.map(({ id, label }) => option(id, label, text(form, 'untilOwn'))).join('')}</select></label>`
       : '';
   return {
     title: `Which ${offer.label} will do?`,
-    ask: `<form method="post" data-customize-form="linkedHas">${hidden}<input type="hidden" name="namedSaid" value="yes"><p>“${escapeHtml(move?.label ?? 'The action')}” of ${escapeHtml(target.label)} needs at least one ${escapeHtml(words(target, offer))}.</p>${form.namedSaid ? '<p role="alert">Tick at least one stage, and choose both dates or none.</p>' : ''}<fieldset class="panel"><legend>It is in one of these stages</legend>${offer.states.map(({ id, label }) => `<label><input type="checkbox" name="stage:${escapeHtml(id)}"${form[`stage:${id}`] === undefined ? '' : ' checked'}> ${escapeHtml(label)}</label>`).join(' ')}${dates}</fieldset>${RULE_BUTTON}</form>`,
+    ask: `<form method="post" data-customize-form="linkedHas">${hidden}<input type="hidden" name="namedSaid" value="yes"><p>${action} needs at least one ${escapeHtml(words(target, offer))}.</p>${form.namedSaid ? '<p role="alert">Tick at least one stage, and choose both dates or none.</p>' : ''}<fieldset class="panel"><legend>It is in one of these stages</legend>${offer.states.map(({ id, label }) => `<label><input type="checkbox" name="stage:${escapeHtml(id)}"${form[`stage:${id}`] === undefined ? '' : ' checked'}> ${escapeHtml(label)}</label>`).join(' ')}${dates}</fieldset>${RULE_BUTTON}</form>`,
   };
 }
 

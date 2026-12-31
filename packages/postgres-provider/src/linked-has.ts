@@ -273,9 +273,7 @@ export async function linkedHasFact(
       sourceEntityId,
     );
   const missing = SENTENCES.none(given.subject, phrase);
-  const seen = names.mayRead(condition.readQueryId)
-    ? (await besides(asked, now.named)).slice(0, 3)
-    : [];
+  const seen = (await besides(asked, now.named)).slice(0, 3);
   // Who may read none of them is told what is asked, and nothing of what is there.
   if (!seen.length) return hidden(missing);
   return tells(

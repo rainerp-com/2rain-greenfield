@@ -61,46 +61,49 @@ const ownedByCompany = (revision: unknown, entityId: string) =>
       e.companyOwnership === 'entityOwned',
   );
 
+/** What was worked out of one design, for a caller that asks about many of its
+ * types: every type that names a customer names the customer of them all. */
+export type LinkedHasSeen = Map<
+  string,
+  readonly Omit<LinkedHasOffer, 'ownDays' | 'through' | 'throughRelationId'>[]
+>;
+
 /** Every record type an action of this one can need a record of. */
 export function linkedHasOffers(
   revision: unknown,
   entityId: string,
+  seen: LinkedHasSeen = new Map(),
 ): readonly LinkedHasOffer[] {
   if (!ownedByCompany(revision, entityId)) return [];
   const ownDays = daysOf(revision, entityId);
-  const theirs = new Map<string, LinkedHasOffer['theirDays']>();
-  const offer = (one: LinkedHere): LinkedHasOffer => {
-    const { sourceEntityId } = one;
-    if (!theirs.has(sourceEntityId))
-      theirs.set(sourceEntityId, daysOf(revision, sourceEntityId));
-    return {
-      relationId: one.relationId,
-      sourceEntityId,
-      label: one.label,
-      states: one.states,
-      theirDays: theirs.get(sourceEntityId)!,
-      ownDays,
-    };
+  const namers = (of: string) => {
+    const known =
+      seen.get(of) ??
+      namersOf(revision, of).map(
+        ({ relationId, sourceEntityId, label, states }) => ({
+          namedEntityId: of,
+          relationId,
+          sourceEntityId,
+          label,
+          states,
+          theirDays: daysOf(revision, sourceEntityId),
+        }),
+      );
+    seen.set(of, known);
+    return known;
   };
   return [
-    ...namersOf(revision, entityId).map(offer),
+    ...namers(entityId).map((one) => ({ ...one, ownDays })),
     ...oneLinksOf(revision, entityId).flatMap((link) =>
-      namersOf(revision, link.targetEntityId).map((one) => ({
-        ...offer(one),
+      namers(link.targetEntityId).map((one) => ({
+        ...one,
+        ownDays,
         throughRelationId: link.relationId,
         through: link.label,
       })),
     ),
   ];
 }
-
-/** Whether there is any at all, for a page that only offers the question. */
-export const offersLinkedHas = (revision: unknown, entityId: string): boolean =>
-  ownedByCompany(revision, entityId) &&
-  [
-    entityId,
-    ...oneLinksOf(revision, entityId).map((one) => one.targetEntityId),
-  ].some((of) => namersOf(revision, of).length > 0);
 
 const typeLabel = (revision: unknown, entityId: string) =>
   String(
