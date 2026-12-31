@@ -9,6 +9,7 @@
 import type { Pool, PoolClient } from 'pg';
 
 import { STOCK_PART } from '../../canonical-model/src/stock-part-ids.js';
+import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import {
   parsePinnedOperationCatalog,
@@ -441,13 +442,40 @@ export function stockCorrectEngines(options: {
                   company,
                   item,
                   place,
-                  ...(number === null ? [] : [number]),
+                  ...(number === null
+                    ? []
+                    : [canonicalStockTrackingNumber(number)]),
                 ],
               )
             ).rows[0]!.n,
         ),
     );
   };
+
+  /** The place that was filled in is not the only one any more. */
+  const placeMoved = async (
+    view: RequestRuntimeView,
+    docs: StockAdjustmentDocuments,
+    company: string,
+    filled: string,
+    places: readonly string[],
+  ): Promise<StepRefused> => {
+    const other = places.find((id) => id !== filled);
+    if (!other || !places.includes(filled))
+      return no(
+        'changed',
+        'The place is not there any more. Look again. Nothing was changed.',
+      );
+    const name = await nameOf(view, typeOf(docs, 'place'), other, company);
+    return no(
+      'changed',
+      `There is a second place now${name ? `: ${name}` : ''}. Say which one you mean. Nothing was changed.`,
+    );
+  };
+  const SECOND_COMPANY = no(
+    'changed',
+    'You may do this in another company now as well. Say which one you mean. Nothing was changed.',
+  );
 
   const documentOf = (requestKey: string) =>
     uuidV5(requestKey, `${PRESS}|document`);
@@ -546,18 +574,8 @@ export function stockCorrectEngines(options: {
       const now = await standing(client, view, target, one.company, one.item);
       if (now?.unit !== one.unit) throw new Refuses(no('changed'));
       if (one.filled.place && now.places.join() !== one.place) {
-        const other = now.places.find((id) => id !== one.place);
-        const name =
-          other && now.places.includes(one.place)
-            ? await nameOf(view, typeOf(docs, 'place'), other, one.company)
-            : null;
         throw new Refuses(
-          no(
-            'changed',
-            other && now.places.includes(one.place)
-              ? `There is a second place now${name ? `: ${name}` : ''}. Say which one you mean. Nothing was changed.`
-              : 'The place is not there any more. Look again. Nothing was changed.',
-          ),
+          await placeMoved(view, docs, one.company, one.place, now.places),
         );
       }
       if (
@@ -565,12 +583,7 @@ export function stockCorrectEngines(options: {
         (await companiesOf(view, docs)).map(({ id }) => id).join() !==
           one.company
       )
-        throw new Refuses(
-          no(
-            'changed',
-            'You may do this in another company now as well. Say which one you mean. Nothing was changed.',
-          ),
-        );
+        throw new Refuses(SECOND_COMPANY);
       if (now.words && !(one.reason && one.happened))
         throw new Refuses(
           no(
@@ -700,12 +713,22 @@ export function stockCorrectEngines(options: {
           }
         : null;
     },
-    read: async (view, thing, answers, { filled, search }) => {
+    read: async (view, thing, answers, { filled, search, proof }) => {
       const docs = stockAdjustmentDocuments(view);
       if (!docs) return no('unavailable');
       const own = await companiesOf(view, docs);
       if (!own.length) return no('notAllowed');
-      return reading(view, docs, way, thing, own, answers, filled, search);
+      return reading(
+        view,
+        docs,
+        way,
+        thing,
+        own,
+        answers,
+        filled,
+        search,
+        proof ?? null,
+      );
     },
   });
 
@@ -730,6 +753,9 @@ export function stockCorrectEngines(options: {
     answers: StepAnswers,
     filled: boolean,
     search: StepAnswers,
+    /** At the yes: the place the review had filled in. It came back from a
+     * browser, so it only says in which words this is refused. */
+    reviewed: string | null,
   ): Promise<StepRefused | StepAsking | StepReading> => {
     const { target } = await options.storage(view.release.releaseId);
     const [thingType, placeType] = [
@@ -744,6 +770,8 @@ export function stockCorrectEngines(options: {
       null;
     if (company && !own.some(({ id }) => id === company))
       return no('notAllowed');
+    if (reviewed !== null && !answers.company && !oneCompany)
+      return SECOND_COMPANY;
     const onItem = thing.entityId === thingType && thing.recordId !== null;
     const item = onItem ? thing.recordId : answers.item || null;
     const itemName =
@@ -771,6 +799,8 @@ export function stockCorrectEngines(options: {
         'There is no place yet where goods can lie. Make one first. Nothing was changed.',
       );
     const onePlace = now?.places.length === 1 ? now.places[0]! : null;
+    if (reviewed !== null && now && company && !answers.place && !onePlace)
+      return placeMoved(view, docs, company, reviewed, now.places);
     // Somebody chose it, and it is not there any more: never another instead.
     if (onePlace && answers.place && answers.place !== onePlace)
       return no(
@@ -972,6 +1002,7 @@ export function stockCorrectEngines(options: {
       parts,
       agreed: agreed(figures),
       locks: null,
+      proof: () => whole.place,
       run: async ({
         requestKey,
         stillAgreed,

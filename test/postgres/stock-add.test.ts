@@ -315,6 +315,20 @@ test(
           assert.equal(await w.onHand(peas), 8);
         });
 
+        await t.test(
+          'a second place saved before the yes: by name too',
+          async () => {
+            const { yes } = await c.look('addStock', peas, { quantity: '1' });
+            await w.place('Attic');
+            assert.equal(
+              sentence(await yes()),
+              'There is a second place now: Attic (ATTIC). Say which one you mean. Nothing was changed.',
+            );
+            assert.equal(await w.onHand(peas), 8);
+            await w.onlyPlace(room);
+          },
+        );
+
         let annex = '';
         await t.test(
           'a second place made a moment before refuses it, by name',
