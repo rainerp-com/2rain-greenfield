@@ -247,8 +247,8 @@
       "kills": [
         {
           "file": "test/postgres/signed-move.test.ts",
-          "name": "a void that is not yet committed holds the move, which then refuses",
-          "expected": "void"
+          "name": "whoever asks in order to write holds the signature still, and a page that only looks holds nothing",
+          "expected": "OUTSIDE-1-A2 not held"
         }
       ]
     }
