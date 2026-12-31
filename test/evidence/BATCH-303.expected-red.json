@@ -52,6 +52,23 @@
           "expected": "BATCH-303 a part of a booking set is open in a set"
         }
       ]
+    },
+    {
+      "name": "b303-kept-field-of-the-plan",
+      "claim": "Rights: from whom a field that a plan is worked out from is kept, the page of a trip does not say whether the plan holds.",
+      "file": "packages/postgres-provider/src/step-needs.ts",
+      "original": "        .map(planRests);\n",
+      "replacement": "        .map(() => null);\n",
+      "test": {
+        "files": ["test/postgres/place-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/place-plan.test.ts",
+          "name": "from whom a field of the plan is kept: the page does not say whether it holds",
+          "expected": "BATCH-303 no-weight reads met where it is met"
+        }
+      ]
     }
   ]
 }

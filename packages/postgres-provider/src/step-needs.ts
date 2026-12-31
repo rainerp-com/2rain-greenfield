@@ -29,6 +29,10 @@ import {
   recordFactReads,
   type FactCatalogs,
 } from '../../canonical-model/src/record-fact.js';
+import {
+  boundPlacePlans,
+  planRests,
+} from '../../canonical-model/src/place-plan.js';
 import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
 import {
   guardNeedKind,
@@ -248,7 +252,28 @@ function engineNames(
       return (catalogs.queries as readonly Row[]).filter(({ queryId }) =>
         queryIds.includes(String(queryId)),
       );
-    default:
+    // The condition names the plan alone; whether it holds rests on every field
+    // and link of it (`planRests`), as its list does.
+    case 'planHolds':
+      return boundPlacePlans(view.projections.surface.payload)
+        .filter(({ entityId: of }) => of === condition.planEntityId)
+        .map(planRests);
+    // Each of these names the fields it looks at itself. A new kind has to say
+    // here which it is: a field that is kept from a person is found by it.
+    case 'linkedIn':
+    case 'linesIn':
+    case 'clocksStopped':
+    case 'linkedHereIn':
+    case 'textGiven':
+    case 'linkedActive':
+    case 'linksAgree':
+    case 'noOther':
+    case 'hasLine':
+    case 'bankMatched':
+    case 'unchangedFor':
+    case 'linkedHas':
+    case 'wordsAgreed':
+    case 'creditLimit':
       return [];
   }
 }

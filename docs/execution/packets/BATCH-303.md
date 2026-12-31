@@ -27,6 +27,7 @@ Branch `packet/BATCH-303` on `packet/BATCH-302`. It lands after it. Integrator: 
 
 ## What git joined and was not right
 - **A page that only looks held the trip still.** “What this step still needs” (OUTSIDE-1-A2) asks every condition in a transaction that may write nothing; `planHolds` took its locks there, which the database refuses, so the whole page of the trip failed. It asks `holdsStill` now, as the other conditions do. Its answer is compared with the action itself before every press in `place-plan` (`needsBeside`); control `b303-a-look-holds-nothing`.
+- **The same page told whether a plan holds to somebody from whom a field of it is kept** (found by the read of this join). The condition names the plan and none of its fields, so the kept one was not found. It rests on all that the plan's list rests on now, and says “Somebody of the company looks at this”, the same whether it holds or not; tested for two kept fields in both states, control `b303-kept-field-of-the-plan`. Every kind of condition has to say there which fields it looks at: a later one does not compile without.
 - **The two closed lists were written whole by the piece,** from an older text: 37 of the 150 parts that are closed today would have opened. Now 153 are closed and none was lost (counted in the picture of the database). They are changed in place, as 0449 does, and stop where the text is another one. The piece had put its three parts into the first list alone; they stand in all three places.
 - **What a design writes into** (`design-writes`): the two new steps, the two kinds and the plan each stand there with their reason. They write a link, a turn and booked times, worked out and read before the yes; no field and no amount is copied.
 - **An older control named a reason that is no longer said** (`su-two-cursors`, found by the read of TWO-PRICED-RULES-1); it names the sentence of its test.
@@ -49,6 +50,7 @@ OUTSIDE-1-E1 (c105bfea2b, accepted) joins last: it needs an answer for every tab
 
 ## Open, none a must of its read
 ROUTES-3B-2: “Book the new times” is refused where a role that the plan does not name follows the same dates of the trip; the cure is ordered in ROUTES-3C.
+The page “What this step still needs” judges a plan as it stands: where the action itself brings a value of the plan, such as the leaving time, it says how it is before that. The action asks again with the value.
 TWO-PRICED-RULES-1: that a draft at an old price is refused with two rules is proven by its unit test; the refusals in its PostgreSQL test also come from the record having moved on.
 
 ## Test it yourself
