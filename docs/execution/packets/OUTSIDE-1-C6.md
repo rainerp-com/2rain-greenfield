@@ -30,7 +30,12 @@ Branch `packet/OUTSIDE-1-C6` from `packet/BATCH-302` at 770d3a6c91 (A2, A4 and b
 - The first call of the assistant keeps under its limit by a shorter first sentence of `declareCostPlan`.
 
 ## Proof
-@@PROOF@@
+- **Unit, `outside-form.test.ts` (15):** each kind of gate on made-up types, both ways round; the exception; amounts; costs; what was said; what is signed; met or not; every kind of box; the form in Customize against the assistant.
+- **PostgreSQL:** `outside-form.test.ts` (4: read whole and opened by one yes; a form that differs waits and the pages stay; the owner's right taken away; no page, no form) and `outside-form-preview.test.ts` (an installed application over HTTP; the page of a real record before and after a need of the company is met, by the action's own reader).
+- **Controls, 13, each run red for its own reason and restored:** `c6-form-unsigned`, `c6-step-unsigned`, `c6-gate`, `c6-approval-is-a-gate`, `c6-shows-itself`, `c6-also-another`, `c6-certain-answer`, `c6-amount`, `c6-approval-by-what-was-said`, `c6-when-over-a-cost`, `c6-met-or-not`, `c6-without-a-page`, `c6-right`. They hold each control of the row.
+- **Green in the sandbox (Node 22.24.0, PostgreSQL 16):** the three type projects, eslint, prettier, `regen-shared --check`, all control texts, the picture of the database made anew; ten PostgreSQL files (137 tests: the door, its clicks, lines, pictures, whole, preview, migrations, the decisions, and these two) and `standing-authority`; 30 unit files that name something changed, among them `design-writes`, `closed-parts-kept`, `staff-review-kinds`, `customization-upgrade`; the agent's cases; `test/compiler` and `test/contracts`; 16 architecture files.
+- **Red here and not by this:** four tests of `dependency-boundaries` and one of `repository-hygiene` want a real Docker (the rest of `dependency-boundaries` was stopped, for it waited for that); one of `determinism` wants the pinned Node.
+- **Not run:** the other unit and architecture files, integration, the language coverage to its end (its decisions are written; it wants a whole run), the form in Customize by clicking in a browser. The preview was looked at in Chromium, wide and as a phone.
 
 ## Limits
 - What a form means to a company's own code (a workflow, a calculation) is not known: `gateIds` reads the design. C8 asks its approver before anything starts by a request.
