@@ -165,6 +165,8 @@ const shown = (view: RequestRuntimeView, value: ImmutableJsonValue): string =>
         : typeof value === 'number'
           ? String(value)
           : 'not shown here';
+const NO_BOX_HERE =
+  'The act asks for something that cannot be filled in here. Do it on the page of its record. Nothing was done.';
 const ANSWERED: Readonly<Record<FlowAnswered['answer'], string>> = {
   done: 'It is done.',
   agreed: 'It was answered with yes. The workflow does it itself.',
@@ -272,6 +274,13 @@ export function workflowEngines(
           wayOut: await named(view, found.record, found.proposal.company),
         });
       case 'refused':
+        // A payment in another currency than its account's: how much the bank shows
+        // for it has a box on the paper's own page only.
+        if (
+          found.error instanceof Error &&
+          found.error.message.startsWith('ledger.cashMovedNeeded:')
+        )
+          return refused('refused', { sentence: NO_BOX_HERE });
         throw found.error;
       case 'engine':
       case 'review':
@@ -568,8 +577,7 @@ export function workflowEngines(
       const asks = await asksOf(view, thing);
       if (asks === null)
         return refused('refused', {
-          sentence:
-            'The act asks for something that cannot be filled in here. Do it on the page of its record. Nothing was done.',
+          sentence: NO_BOX_HERE,
         });
       const told = asks.length ? await proposalOf(view, thing) : null;
       // It was there a moment ago: a right went away, or it was taken back.
@@ -638,7 +646,12 @@ export function workflowEngines(
             does.names,
           ),
         });
-      if (does.worth) parts.push({ kind: 'follows', sentences: [does.worth] });
+      // The words before a move that books say it already, where there are any.
+      if (
+        does.worth &&
+        !does.warnings?.some((one) => one.includes(does.worth!))
+      )
+        parts.push({ kind: 'follows', sentences: [does.worth] });
       for (const { recordTypeId, values, links, lines } of does.makes) {
         parts.push({
           kind: 'table',

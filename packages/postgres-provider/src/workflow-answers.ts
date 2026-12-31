@@ -48,7 +48,6 @@ import {
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { readByAPerson } from '../../runtime/src/review-warnings.js';
-import { warnsBeforeMove } from '../../operations-agent/src/catalog.js';
 import {
   MAXIMUM_RELATION_TARGETS,
   registeredSemanticQueryFromPinnedView,
@@ -1622,12 +1621,9 @@ export function createWorkflowAnswers(options: {
     row: Row,
     given: Values,
   ) => {
-    const definition = definitionOf(view, row.act);
-    return definition &&
-      warnsBeforeMove(
-        parsePinnedOperationCatalog(view.projections.operation.payload),
-        definition,
-      )
+    // Of every act on a record: the gateway says more than a condition does (what is billed, what
+    // is charged again, which bookings wait), and nothing where there is nothing.
+    return definitionOf(view, row.act) && !row.isNew
       ? readByAPerson({
           warnings: await operations.previewMoveWarnings(
             view as OwnView,
