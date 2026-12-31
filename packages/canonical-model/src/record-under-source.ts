@@ -1,7 +1,8 @@
 /**
  * RECORD-TREE-5: figures from below, "with everything under it". For every type
  * in whose records something may stand (`record-tree.ts`): each number field of
- * the types under it, and the hours people clocked there. A company picks one
+ * the types under it, the hours people clocked there, and what the books hold as
+ * their cost. A company picks one
  * like any other figure of the catalogue. No type, field or tree is named here,
  * and a design without a tree declares nothing.
  *
@@ -29,13 +30,13 @@ export const UNDER_PROVIDER = P;
 export const UNDER_LIMIT = 200_000;
 
 const local = (id: string) => id.slice(id.search(/[:.][^:.]*$/u) + 1);
-/** `fieldId`: null for the hours. */
+/** `what`: a field by its ID, or one of the two that are no field. */
 export const underFigureId = (
   treeId: string,
   entityId: string,
-  fieldId: string | null,
+  what: string,
 ): string =>
-  `${P}:figure.${local(treeId)}.${localType(entityId)}.${fieldId === null ? 'hours' : `of.${local(fieldId)}`}`;
+  `${P}:figure.${local(treeId)}.${localType(entityId)}.${what === 'hours' || what === 'cost' ? what : `of.${local(what)}`}`;
 /** What stands beside one of them: each has its own, for a list may show two. */
 export const underBeside = (figureId: string) => ({
   currency: `${figureId}.currency`,
@@ -46,7 +47,7 @@ export const underBeside = (figureId: string) => ({
 export interface UnderDetail {
   /** The part of the tree the sum goes through, its links alone. */
   readonly tree: BoundRecordTree;
-  /** The one field that is added up, or the clocks. */
+  /** What is added up, one of the three: a field, the clocks, the costs. */
   readonly field?: {
     readonly entityId: string;
     readonly fieldId: string;
@@ -56,6 +57,7 @@ export interface UnderDetail {
     readonly entityId: string;
     readonly queryId: string;
   }[];
+  readonly costs?: readonly { readonly entityId: string }[];
 }
 
 /** The types that can stand under one, at any depth; itself where it can. */
@@ -136,6 +138,34 @@ function numbersOf(def: unknown, entityId: string) {
   });
 }
 
+/** The read of one record by which the books know a type they keep costs of
+ * (`ledgerCostObjectCatalog`): its right is asked by the ledger's own function,
+ * which calls a record by a text of that read and tells nothing without one. */
+function costReadOf(def: unknown, entityId: string): string | undefined {
+  const texts = new Set(
+    rows(def, 'fields').flatMap((field) =>
+      target(field.entity) === entityId &&
+      (field.fieldType as Json).kind === 'textFieldType'
+        ? [String(field.fieldId)]
+        : [],
+    ),
+  );
+  const found = rows(def, 'queries').find(
+    (query) =>
+      active(query) &&
+      query.queryType === 'get' &&
+      query.tier === 'q0' &&
+      !query.readModel &&
+      target(query.sourceEntity) === entityId &&
+      (query.legalEntityScope as Json | undefined)?.cardinality ===
+        'exactlyOne',
+  );
+  return found &&
+    rows(found, 'selections').some(({ field }) => texts.has(target(field)))
+    ? String(found.queryId)
+    : undefined;
+}
+
 const EACH = 'the record itself and all that stands under it, at any depth';
 const ARCHIVED =
   'Archived records count as well, and how much is on them is said beside it. Whoever may not see every record in it is told nothing';
@@ -160,6 +190,12 @@ function figuresOf(revision: unknown): EngineFigureDeclaration[] {
         : [],
     ),
   );
+  const costs = new Map(
+    rows(revision, 'costObjects').flatMap(({ entityId }) => {
+      const read = costReadOf(revision, String(entityId));
+      return read === undefined ? [] : [[String(entityId), read] as const];
+    }),
+  );
   const lists = new Map<string, string | undefined>();
   const list = (entityId: string) => {
     if (!lists.has(entityId)) lists.set(entityId, listOf(revision, entityId));
@@ -171,9 +207,12 @@ function figuresOf(revision: unknown): EngineFigureDeclaration[] {
     return tops.flatMap((top) => {
       const under = typesUnder(tree, top);
       const figure = (
-        fieldId: string | null,
+        what: string,
         counted: ReadonlySet<string>,
-        more: Pick<EngineFigureDeclaration, 'label' | 'value' | 'about'> & {
+        more: Pick<
+          EngineFigureDeclaration,
+          'label' | 'value' | 'about' | 'judged'
+        > & {
           readonly currency?: EngineColumnDeclaration;
           readonly rests: Partial<EngineRests>;
           readonly detail: Omit<UnderDetail, 'tree'>;
@@ -186,7 +225,7 @@ function figuresOf(revision: unknown): EngineFigureDeclaration[] {
         const queryIds = types.flatMap((one) => list(one) ?? []);
         // A type nobody can list is no right that could be asked.
         if (queryIds.length < types.length) return [];
-        const figureId = underFigureId(tree.treeId, top, fieldId);
+        const figureId = underFigureId(tree.treeId, top, what);
         const { note } = underBeside(figureId);
         // No longer ID than the catalogue takes; it is then not offered.
         if (
@@ -228,6 +267,7 @@ function figuresOf(revision: unknown): EngineFigureDeclaration[] {
                 relationId,
               })),
             },
+            ...(more.judged && { judged: true }),
             known: 'every',
             overlaps: true,
             speaksOf: 'now',
@@ -238,11 +278,25 @@ function figuresOf(revision: unknown): EngineFigureDeclaration[] {
       };
       const types = [...new Set([top, ...under])].sort();
       const clocked = types.filter((one) => clocks.has(one));
+      const collecting = types.filter((one) => costs.has(one));
+      /** Money of which each record says its own currency. */
+      const inCurrencyOf = (what: string) => {
+        const { currency } = underBeside(underFigureId(tree.treeId, top, what));
+        return {
+          value: { kind: 'money', currency: { columnId: currency } },
+          currency: {
+            columnId: currency,
+            label: 'Currency',
+            value: { kind: 'text' },
+            empty: true,
+          },
+        } as const;
+      };
       return [
         // Of a type under which nobody clocks in, its own hours are the figure
         // of the time engine already.
         ...(clocked.some((one) => under.has(one))
-          ? figure(null, new Set(clocked), {
+          ? figure('hours', new Set(clocked), {
               label: 'Hours clocked',
               about: `the hours people were clocked in on ${EACH}, without a clock that still runs and without the clock of a whole day. No wage or cost is shown`,
               value: { kind: 'quantity', unit: 'h' },
@@ -255,34 +309,37 @@ function figuresOf(revision: unknown): EngineFigureDeclaration[] {
               },
             })
           : []),
+        ...(collecting.some((one) => under.has(one))
+          ? figure('cost', new Set(collecting), {
+              label: 'Cost in the books',
+              about: `what the books hold as the cost of ${EACH}. Labour that is not posted is not in it, and it says how much stock was taken whose cost is not in the books yet`,
+              ...inCurrencyOf('cost'),
+              rests: {
+                readQueryIds: collecting.map((one) => costs.get(one)!),
+              },
+              // Who may read the journals is the ledger's own to say.
+              judged: true,
+              detail: {
+                costs: collecting.map((entityId) => ({ entityId })),
+              },
+            })
+          : []),
         ...[...under].sort().flatMap((entityId) =>
           numbersOf(revision, entityId).flatMap(
             ({ fieldId, label, currency, unit }) => {
-              const beside = underBeside(
-                underFigureId(tree.treeId, top, fieldId),
-              ).currency;
               const by = currency?.kind === 'stored' ? currency.by : undefined;
               const of = labels.get(entityId) ?? entityId;
               return figure(fieldId, new Set([entityId]), {
                 label: entityId === top ? label : `${of}: ${label}`,
                 about: `“${label}” of all “${of}” added up, over ${EACH}`,
-                value: !currency
-                  ? { kind: 'quantity', unit }
+                ...(by !== undefined
+                  ? inCurrencyOf(fieldId)
                   : {
-                      kind: 'money',
-                      currency:
-                        currency.kind === 'fixed'
-                          ? currency.code
-                          : { columnId: beside },
-                    },
-                ...(by !== undefined && {
-                  currency: {
-                    columnId: beside,
-                    label: 'Currency',
-                    value: { kind: 'text' as const },
-                    empty: true as const,
-                  },
-                }),
+                      value:
+                        currency?.kind === 'fixed'
+                          ? { kind: 'money', currency: currency.code }
+                          : { kind: 'quantity', unit },
+                    }),
                 rests: {
                   fieldIds: [fieldId, ...(by === undefined ? [] : [by])],
                 },

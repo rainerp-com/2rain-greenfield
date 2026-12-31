@@ -84,6 +84,11 @@
           "file": "test/postgres/record-under-companies.test.ts",
           "name": "one company never counts what is another’s",
           "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/record-under-companies.test.ts",
+          "name": "many records, and one too many",
+          "expected": "Expected values to be strictly equal"
         }
       ]
     },
@@ -101,6 +106,57 @@
           "file": "test/postgres/record-under-companies.test.ts",
           "name": "many records, and one too many",
           "expected": "SOURCE_LIST_TOO_MANY"
+        }
+      ]
+    },
+    {
+      "name": "under-costs-without-the-journals",
+      "claim": "The costs of the books are told only to somebody who may read its journals.",
+      "file": "db/migrations/0448_record_costs.sql",
+      "original": "OR NOT coalesce(north_star_internal.ledger_may_read(company),false)",
+      "replacement": "OR north_star_internal.ledger_may_read(company) IS NULL",
+      "test": {
+        "files": ["test/postgres/record-under-costs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-under-costs.test.ts",
+          "name": "without one right, each in turn, no other value",
+          "expected": "the function itself told the costs"
+        }
+      ]
+    },
+    {
+      "name": "under-costs-of-books-that-differ",
+      "claim": "No cost is told of books whose lines and balances do not agree.",
+      "file": "db/migrations/0448_record_costs.sql",
+      "original": "  IF NOT tied THEN RETURN NEXT; RETURN; END IF;",
+      "replacement": "  IF tied IS NULL THEN RETURN NEXT; RETURN; END IF;",
+      "test": {
+        "files": ["test/postgres/record-under-costs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-under-costs.test.ts",
+          "name": "books that do not add up tell nothing",
+          "expected": "SOURCE_LIST_REFUSED"
+        }
+      ]
+    },
+    {
+      "name": "under-costs-waiting-unsaid",
+      "claim": "A sum without the cost of stock that was taken says so, and never stands as the whole.",
+      "file": "packages/postgres-provider/src/record-under-read.ts",
+      "original": "            waiting: BigInt(waiting),",
+      "replacement": "            waiting: 0n * BigInt(waiting),",
+      "test": {
+        "files": ["test/postgres/record-under-costs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-under-costs.test.ts",
+          "name": "stock whose cost is not in the books is said",
+          "expected": "Expected values to be strictly equal"
         }
       ]
     }

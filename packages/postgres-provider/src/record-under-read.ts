@@ -16,41 +16,59 @@ import {
   underBeside,
   type UnderDetail,
 } from '../../canonical-model/src/record-under-source.js';
+import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { registeredQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
 import {
   registerEngineSourceReader,
   type EngineRelation,
 } from './engine-source-reads.js';
 import { sqlText } from './engine-typed-rows.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
   placesOf,
   treeTypes,
   walkBelow,
   type RecordPlace,
 } from './record-tree-walk.js';
+import { withTrustedRequestRead } from './request-context.js';
 import { hoursOf } from './time-read.js';
 
 /** What is added up on one record and under it. */
 interface Sum {
-  amount: bigint;
+  /** Null where there is only something that waits. */
+  amount: bigint | null;
   /** The part of it on archived records. */
   archived: bigint;
   /** The one currency of it; null where there are two, or one is not named. */
   currency: string | null;
+  /** Things whose cost is not in it yet. */
+  waiting: bigint;
 }
+const NOT_WHOLE =
+  'The costs are not told here: you may not read all of the books they are in, or the books do not add up.';
 const PLACE =
   'A record stands in two places of this tree, so nothing is added up.';
+/** Before how many there are. */
+export const WAITING =
+  'Stock taken or put back whose cost is not in the books yet, and not in this: ';
 export const NOT_ONE_CURRENCY =
   'Not added up: the amounts are not all in one currency';
 
-const added = (to: Sum | undefined, one: Sum): Sum =>
-  to
-    ? {
-        amount: to.amount + one.amount,
-        archived: to.archived + one.archived,
-        currency: to.currency === one.currency ? to.currency : null,
-      }
-    : { ...one };
+const added = (to: Sum | undefined, one: Sum): Sum => {
+  if (!to) return one;
+  const [amounts, other] = to.amount === null ? [one, to] : [to, one];
+  return {
+    amount:
+      amounts.amount === null ? null : amounts.amount + (other.amount ?? 0n),
+    archived: to.archived + one.archived,
+    // What has no amount says nothing of the currency.
+    currency:
+      other.amount === null || other.currency === amounts.currency
+        ? amounts.currency
+        : null,
+    waiting: to.waiting + one.waiting,
+  };
+};
 
 /** The sums of all these records, by type and ID; null where they go round, or
  * deeper than a tree may be. Each record is handed up once, after all below it. */
@@ -96,8 +114,32 @@ export function sumsUp(
     : null;
 }
 
+const COSTS = `SELECT c.whole, c.entity, c.record_id::text AS id, c.currency, c.amount::text AS amount, c.waiting::text AS waiting
+           FROM north_star_internal.ledger_costs_of($1::uuid, $2::uuid, $3::text[], $4::uuid[]) c`;
+
 registerEngineSourceReader({
   provider: UNDER_PROVIDER,
+  /** The ledger's own function says who may have a cost, asked of no record. */
+  mayFigure: async ({ view, company, pool }, figureId) => {
+    const { costs } = view.engines!.figures.find(
+      (one) => one.figureId === figureId,
+    )!.detail as UnderDetail;
+    if (!costs) return true;
+    const { rows } = await withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) =>
+        withModuleRuntimeRole(client, () =>
+          client.query<{ whole: boolean }>(COSTS, [
+            view.release.releaseId,
+            company,
+            costs.map(({ entityId }) => entityId),
+            [],
+          ]),
+        ),
+    );
+    return rows.every(({ whole }) => whole);
+  },
   figure: async (
     { client, view, storage, companies },
     figureId,
@@ -106,7 +148,7 @@ registerEngineSourceReader({
     const figure = view.engines!.figures.find(
       (one) => one.figureId === figureId,
     )!;
-    const { tree, field, clocks } = figure.detail as UnderDetail;
+    const { tree, field, clocks, costs } = figure.detail as UnderDetail;
     const { company } = companies[0]!;
     const types = treeTypes(storage, tree);
     const top = types.findIndex(({ entityId }) => entityId === figure.ofTypeId);
@@ -183,8 +225,42 @@ registerEngineSourceReader({
       for (const row of rows) seconds[t]!.set(row.id, BigInt(row.seconds));
     }
 
-    const stored = field?.currencyFieldId !== undefined;
+    const spent = types.map(() => new Map<string, Sum>());
+    if (costs) {
+      const { rows } = await client.query<{
+        whole: boolean;
+        entity: string;
+        id: string;
+        currency: string | null;
+        amount: string | null;
+        waiting: string;
+      }>(COSTS, [
+        view.release.releaseId,
+        company,
+        costs.map(({ entityId }) => entityId),
+        ids ? ids.flatMap((of) => [...of]) : null,
+      ]);
+      for (const { whole, entity, id, currency, amount, waiting } of rows) {
+        if (!whole) return { kind: 'refused', why: NOT_WHOLE };
+        const t = types.findIndex(({ entityId }) => entityId === entity);
+        spent[t]!.set(
+          id,
+          added(spent[t]!.get(id), {
+            amount: amount === null ? null : exactUnits(amount),
+            archived: 0n,
+            currency,
+            waiting: BigInt(waiting),
+          }),
+        );
+      }
+    }
+
+    const stored = costs !== undefined || field?.currencyFieldId !== undefined;
     const sums = sumsUp(byType, (t, { id, archived, value, beside }) => {
+      if (costs) {
+        const one = spent[t]!.get(id);
+        return one && { ...one, archived: archived ? (one.amount ?? 0n) : 0n };
+      }
       const amount = field
         ? value === null
           ? undefined
@@ -196,6 +272,7 @@ registerEngineSourceReader({
             amount,
             archived: archived ? amount : 0n,
             currency: stored ? beside || null : '',
+            waiting: 0n,
           };
     });
     if (!sums) return { kind: 'tooMany' };
@@ -203,9 +280,9 @@ registerEngineSourceReader({
     const asked = recordIds && new Set(recordIds);
     const told = [...sums[top]!].filter(([id]) => !asked || asked.has(id));
     const written = (value: bigint) =>
-      field ? exactDecimal(value) : value.toString();
+      clocks ? value.toString() : exactDecimal(value);
     const shown = (value: string) =>
-      field ? value : hoursOf(`${value}::bigint`);
+      clocks ? hoursOf(`${value}::bigint`) : value;
     const { value } = figure;
     const unit =
       value.kind === 'money' && typeof value.currency === 'string'
@@ -218,15 +295,20 @@ registerEngineSourceReader({
       kind: 'statement',
       text: `SELECT u.id AS row_id, CASE WHEN u.currency IS NOT NULL THEN ${shown('u.amount')} END AS amount,
                     nullif(u.currency, '') AS currency,
-                    CASE WHEN u.currency IS NULL THEN ${sqlText(NOT_ONE_CURRENCY)}
-                         WHEN u.archived <> 0 THEN concat_ws(' ', trim_scale(${shown('u.archived')})::text, coalesce(nullif(u.currency, ''), nullif($5::text, '')), 'of it on archived records') END AS note
-               FROM unnest($1::text[], $2::numeric[], $3::numeric[], $4::text[]) AS u(id, amount, archived, currency)`,
+                    nullif(concat_ws('. ',
+                      CASE WHEN u.amount IS NOT NULL AND u.currency IS NULL THEN ${sqlText(NOT_ONE_CURRENCY)}
+                           WHEN u.archived <> 0 THEN concat_ws(' ', trim_scale(${shown('u.archived')})::text, coalesce(nullif(u.currency, ''), nullif($5::text, '')), 'of it on archived records') END,
+                      CASE WHEN u.waiting > 0 THEN ${sqlText(WAITING)} || u.waiting::text END), '') AS note
+               FROM unnest($1::text[], $2::numeric[], $3::numeric[], $4::text[], $6::bigint[]) AS u(id, amount, archived, currency, waiting)`,
       values: [
         told.map(([id]) => id),
-        told.map(([, one]) => written(one.amount)),
+        told.map(([, { amount }]) =>
+          amount === null ? null : written(amount),
+        ),
         told.map(([, one]) => written(one.archived)),
         told.map(([, one]) => one.currency),
         unit,
+        told.map(([, { waiting }]) => waiting.toString()),
       ],
       columns: {
         amount: figureId,

@@ -30,14 +30,14 @@ import type { Person } from '../helpers/time-clock-world.js';
 import { compare, number } from '../helpers/view-condition-fixture.js';
 
 const TREE = `${NS}:record_tree.custom_belongs_to`;
-const under = (type: string, fieldId: string | null) =>
-  underFigureId(TREE, entity(type), fieldId);
+const under = (type: string, what: string) =>
+  underFigureId(TREE, entity(type), what);
 const VALUE = under(MACHINE, field(`${JOB}_value`));
 const BOUGHT = under(MACHINE, PRICE);
 const SOLD = under(MACHINE, field(`${MACHINE}_sell_price`));
-const HOURS = under(MACHINE, null);
+const HOURS = under(MACHINE, 'hours');
 const JOB_VALUE = under(JOB, field(`${JOB}_value`));
-const JOB_HOURS = under(JOB, null);
+const JOB_HOURS = under(JOB, 'hours');
 const view = (type: string, columns: readonly string[]) => ({
   kind: 'saveListView',
   surface: `${NS}:surface.${type}_list`,

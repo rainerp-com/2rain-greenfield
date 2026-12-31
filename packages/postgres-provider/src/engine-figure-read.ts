@@ -86,6 +86,17 @@ export function figuresOfRecord(options: {
       let whole = true;
       for (const { rests } of figure.beside ?? [])
         if (rests && !(await ask(rests))) whole = false;
+      // RECORD-TREE-5: known for all records, and its engine judges who may
+      // have it: asked before anything is read, as for a list.
+      if (may && whole && figure.judged && figure.known === 'every')
+        whole = await withoutReadSnapshot(async () =>
+          Boolean(
+            await engineSourceReader(figure.provider).mayFigure?.(
+              { view, company, pool, queryGateway: gateway },
+              figure.figureId,
+            ),
+          ),
+        );
       if (may && whole) allowed.push({ figure, ...may });
     }
     const every = allowed.filter(({ figure }) => figure.known !== 'shown');

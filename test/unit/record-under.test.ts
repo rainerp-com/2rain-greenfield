@@ -127,7 +127,7 @@ const place = (id: string, above: string | null): RecordPlace => ({
   value: null,
   beside: null,
 });
-const one = () => ({ amount: 1n, archived: 0n, currency: '' });
+const one = () => ({ amount: 1n, archived: 0n, currency: '', waiting: 0n });
 test('added up from below, in whatever order the records come', () => {
   const tree = [
     place('a', null),
