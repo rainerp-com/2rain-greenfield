@@ -353,7 +353,8 @@ test('stock in the books: each act is asked whether it is switched on, and outsi
       /stock of the company in its books/u.test(story),
     ),
   );
-  // One that keeps no cost is offered nowhere on that page.
+  // One that keeps no cost is offered nowhere on that page; where nobody told
+  // anything of the company, that is no fault.
   const slip = operation('wick_calls_lines_stock_slip_take');
   assert.ok(
     told(made, slip, company('yes', [slip])).some(
@@ -361,4 +362,5 @@ test('stock in the books: each act is asked whether it is switched on, and outsi
         answer === 'doesNotHold' && /keeps a quantity alone/u.test(story),
     ),
   );
+  assert.ok(told(made, slip, {}).every(({ answer }) => answer === 'notKnown'));
 });

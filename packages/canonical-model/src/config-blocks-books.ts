@@ -81,8 +81,10 @@ function choiceOf(
       ),
       ...(costing === 'quantityOnly'
         ? {
-            [WITH_COST]:
-              'the cost of what it moves (it keeps a quantity alone, and stock in the books needs both)',
+            [WITH_COST]: setUp(
+              design,
+              `“${String(op.label ?? id)}” among the acts that are offered there (it keeps a quantity alone, and is not)`,
+            ),
           }
         : {}),
       ...(effect === 'takeBack'
