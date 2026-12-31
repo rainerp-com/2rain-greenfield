@@ -44,4 +44,4 @@ export type CompiledPaidAmount = z.infer<typeof CompiledPaidAmount>;
 
 /** A lower runtime would refuse the catalogue as malformed. Provisional:
  * renumbered at merge. */
-export const PAID_AMOUNT_OPERATION_READER = 312;
+export const PAID_AMOUNT_OPERATION_READER = 414;

@@ -98,7 +98,7 @@ export const BILLS_PAID_OPERATION_READER = 278;
 /** JOB-GAPS-276: a named list has a line. Provisional: renumbered at merge. */
 export const HAS_LINE_OPERATION_READER = 246;
 /** ROUTES-3: only for a move that waits until a place plan holds. */
-export const PLAN_HOLDS_OPERATION_READER = 414;
+export const PLAN_HOLDS_OPERATION_READER = 415;
 
 /** BANK-MATCH-1: a move stops until the bank showed the money of its record.
  * Provisional: renumbered at merge. */

@@ -595,6 +595,7 @@ export const reachabilityProducers = [
     'test/unit/source-explain.test.ts',
     'test/unit/booking-set-times-customize.test.ts',
     'test/unit/route-standing.test.ts',
+    'test/unit/paid-amount.test.ts',
   ]),
   nodeProducer('unit-9', 'unit', 'test:unit:core:9', [
     'test/unit/part-pairs-5.test.ts',
