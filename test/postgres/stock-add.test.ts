@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
+import { governedStorageTarget } from '../helpers/governed-storage-target.js';
 import { engineHttp, N, placedButton } from '../helpers/engine-press.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
 import {
@@ -16,6 +18,8 @@ import {
   correctedStock,
   correcting,
   correctingApplication,
+  correctingPages,
+  notSaidBefore,
   sentence,
   WALKS,
   whileItWaits,
@@ -40,6 +44,26 @@ test(
         const w = await correctedStock(fixture);
         const c = correcting(app.runtime, company);
         await w.onlyPlace(room);
+        const pages = correctingPages(app.baseUrl, company);
+        const target = await governedStorageTarget();
+        /** Filled in, read and agreed to over HTTP; then the document as it is
+         * stored is laid beside what the review had said, box by box. */
+        const said = async (
+          way: Way,
+          item: string,
+          typed: Readonly<Record<string, string>>,
+          by: Readonly<Record<string, string>> = {},
+        ) => {
+          const { facts, yes } = await pages.look(way, item, typed);
+          const { done, words } = await yes(by);
+          assert.ok(done, `${way} ${JSON.stringify(typed)}: ${words}`);
+          assert.deepEqual(
+            await notSaidBefore(pool, target, item, way, facts),
+            [],
+            'STOCK-ADD-CURE the document holds what the review did not say',
+          );
+          return facts;
+        };
 
         await t.test('a company asked today is asked, by boxes', async () => {
           const beans = await w.product('Runner beans');
@@ -261,6 +285,235 @@ test(
           },
         );
 
+        await t.test(
+          'what the review said is what is written, box by box',
+          async () => {
+            const cress = await w.product('Cress');
+            const added = await said('addStock', cress, { quantity: '4' });
+            assert.equal(added.get('Reason'), 'Added');
+            assert.equal(added.get('What happened'), undefined);
+            assert.match(added.get('Company') ?? '', /\S/u);
+            assert.match(
+              added.get('Day') ?? '',
+              /^\d{1,2} [A-Z][a-z]+ \d{4}$/u,
+            );
+            const off = await said('takeOffStock', cress, { quantity: '1' });
+            assert.equal(off.get('Reason'), 'Taken off');
+            const wire = await w.product('Wire', 'none', 'M');
+            const metres = await said('addStock', wire, { quantity: '07.50' });
+            assert.equal(metres.get('Put in'), '7.5 M');
+            const lots = await w.product('Nasturtium', 'batch');
+            await said('addStock', lots, { number: ' l-7 ', quantity: '3' });
+            await said('takeOffStock', lots, { number: 'L-7', quantity: '2' });
+            const tool = await w.product('Trowel', 'unit');
+            await said('addStock', tool, { number: 'T-1' });
+            await said('takeOffStock', tool, { number: 'T-1' });
+            // Where the words are asked, the review says them again.
+            await w.settings('codeAndNarrative');
+            for (const way of ['addStock', 'takeOffStock'] as const) {
+              const facts = await said(way, cress, {
+                quantity: '1',
+                reason: way === 'addStock' ? 'FOUND' : 'LOST',
+                happened: 'Behind the “old” shelf & under it',
+              });
+              assert.equal(
+                facts.get('Reason'),
+                way === 'addStock' ? 'Found' : 'Lost',
+              );
+              assert.equal(
+                facts.get('What happened'),
+                'Behind the “old” shelf & under it',
+              );
+            }
+            await w.settings('codeOnly');
+          },
+        );
+
+        await t.test(
+          'a value for a box that is not drawn is not read',
+          async () => {
+            const kale = await w.product('Kale');
+            const unasked = {
+              reason: 'THEFT',
+              happened: 'Somebody took them',
+              number: 'K-1',
+              cost: '9.00',
+            };
+            for (const way of ['addStock', 'takeOffStock'] as const) {
+              const facts = await said(way, kale, {
+                quantity: '2',
+                ...unasked,
+              });
+              assert.equal(
+                facts.get('Reason'),
+                way === 'addStock' ? 'Added' : 'Taken off',
+              );
+              for (const value of Object.values(unasked))
+                assert.ok(![...facts.values()].includes(value), value);
+            }
+            // Written into the yes itself, after the review was read.
+            const { facts, yes } = await pages.look('addStock', kale, {
+              quantity: '1',
+            });
+            const { done } = await yes(
+              Object.fromEntries(
+                Object.entries(unasked).map(([id, value]) => [
+                  `ask:${id}`,
+                  value,
+                ]),
+              ),
+            );
+            const papers = JSON.stringify(await w.written(kale));
+            assert.doesNotMatch(papers, /THEFT|Somebody took|K-1/u);
+            if (done)
+              assert.deepEqual(
+                await notSaidBefore(pool, target, kale, 'addStock', facts),
+                [],
+              );
+          },
+        );
+
+        await t.test(
+          'the day is the company’s, and another one is a change',
+          async () => {
+            const dill = await w.product('Dill');
+            const { rows } = await pool.query<{ zone: string }>(
+              'SELECT time_zone AS zone FROM platform.inventory_tenant_calendars WHERE tenant_id=$1',
+              [at.tenantId],
+            );
+            const zone = (timeZone: string) =>
+              seedBusinessCalendar(pool, { tenantId: at.tenantId, timeZone });
+            try {
+              // Twenty-five hours apart: never the same day.
+              await zone('Pacific/Kiritimati');
+              const east = await said('addStock', dill, { quantity: '3' });
+              const { yes } = await c.look('addStock', dill, {
+                quantity: '1',
+              });
+              const answer = await whileItWaits(
+                pool,
+                {
+                  ...at,
+                  legalEntityId: company,
+                  itemId: dill,
+                  locationId: room,
+                },
+                yes,
+                () => zone('Pacific/Pago_Pago'),
+              );
+              assert.equal(
+                answer?.kind,
+                'refused',
+                'STOCK-ADD-CURE it wrote a day nobody read',
+              );
+              assert.equal((answer as { reason: string }).reason, 'changed');
+              assert.equal(await w.onHand(dill), 3);
+              const west = await said('addStock', dill, { quantity: '1' });
+              assert.notEqual(east.get('Day'), west.get('Day'));
+            } finally {
+              await zone(rows[0]!.zone);
+            }
+          },
+        );
+
+        await t.test(
+          'a place that is held back: the review says so',
+          async () => {
+            const leek = await w.product('Leek');
+            assert.equal(
+              (await said('addStock', leek, { quantity: '2' })).get(
+                'State of the place',
+              ),
+              undefined,
+            );
+            await w.state(room, 'quarantine');
+            const facts = await said('addStock', leek, { quantity: '1' });
+            assert.equal(facts.get('State of the place'), 'Quarantine');
+            const { yes } = await c.look('addStock', leek, { quantity: '1' });
+            const answer = await whileItWaits(
+              pool,
+              { ...at, legalEntityId: company, itemId: leek, locationId: room },
+              yes,
+              () => w.state(room, 'damaged'),
+            );
+            assert.equal((answer as { reason: string }).reason, 'changed');
+            await w.state(room, 'usable');
+            assert.equal(await w.onHand(leek), 3);
+          },
+        );
+
+        await t.test(
+          'who may not see the places is told so before the yes',
+          async () => {
+            const chard = await w.product('Chard');
+            const before = await w.everything();
+            await fixture.measure(
+              'deny',
+              undefined,
+              undefined,
+              'location_read',
+            );
+            try {
+              for (const typed of [null, { quantity: '1' }]) {
+                const seen = await pages.look('addStock', chard, typed);
+                assert.match(
+                  seen.html,
+                  /You may not see the places where goods lie/u,
+                );
+                assert.equal(seen.reviewed, false);
+              }
+            } finally {
+              await fixture.measure(
+                'allow',
+                undefined,
+                undefined,
+                'location_read',
+              );
+            }
+            assert.deepEqual(await w.everything(), before);
+          },
+        );
+
+        await t.test(
+          'one filled link to a product is where the form starts',
+          async () => {
+            const chives = await w.product('Chives');
+            const starts = async (relations: Record<string, string>) => {
+              const walk = await fixture.create(
+                WALKS,
+                { name: 'Noon' },
+                relations,
+              );
+              const on = { type: WALKS, recordId: walk.recordId };
+              const seen = await c.read('addStock', on);
+              assert.deepEqual(boxes(seen), ['item', 'quantity']);
+              const { asks } = seen as {
+                asks: readonly { id: string; value: string }[];
+              };
+              return { on, value: asks[0]!.value };
+            };
+            const one = await starts({ packet: chives });
+            assert.equal(one.value, chives);
+            // Over HTTP it stands there already, and another can be chosen.
+            const form = await pages.look('addStock', one.on, null);
+            assert.match(form.html, new RegExp(chives, 'u'));
+            assert.match(form.html, /In EA\./u);
+            const other = await pages.look('addStock', one.on, {
+              item: peas,
+              quantity: '1',
+            });
+            assert.match(other.facts.get('Product') ?? '', /^Sugar peas/u);
+            const taken = await pages.look('addStock', one.on, {
+              item: chives,
+              quantity: '2',
+            });
+            assert.ok((await taken.yes()).done);
+            assert.equal(await w.onHand(chives), 2);
+            for (const none of [{}, { packet: chives, spare_packet: peas }])
+              assert.equal((await starts(none)).value, '');
+          },
+        );
+
         await t.test('a check of the company says its own words', async () => {
           assert.equal(
             sentence(await c.read('addStock', peas, { quantity: '501' })),
@@ -314,6 +567,41 @@ test(
           }
           assert.equal(await w.onHand(peas), 8);
         });
+
+        await t.test(
+          'a right taken away while the press waits says so',
+          async () => {
+            const { yes } = await c.look('addStock', peas, { quantity: '1' });
+            const right = (phase: 'deny' | 'allow') =>
+              fixture.measure(
+                phase,
+                undefined,
+                undefined,
+                'inventory_transaction_post',
+              );
+            try {
+              const answer = await whileItWaits(
+                pool,
+                {
+                  ...at,
+                  legalEntityId: company,
+                  itemId: peas,
+                  locationId: room,
+                },
+                yes,
+                () => right('deny'),
+              );
+              assert.equal((answer as { reason: string }).reason, 'notAllowed');
+              assert.equal(
+                sentence(answer),
+                'You do not have the right to correct the stock of this company.',
+              );
+            } finally {
+              await right('allow');
+            }
+            assert.equal(await w.onHand(peas), 8);
+          },
+        );
 
         await t.test(
           'a second place saved before the yes: by name too',
@@ -380,6 +668,30 @@ test(
           );
           await c.done('takeOffStock', peas, { quantity: '3', place: annex });
           assert.equal(await w.onHand(peas), before);
+          // With several places the review says the one that was chosen.
+          for (const way of ['addStock', 'takeOffStock'] as const) {
+            const facts = await said(way, peas, {
+              quantity: '1',
+              place: annex,
+              reason: 'THEFT',
+              happened: 'Somebody took them',
+            });
+            assert.equal(facts.get('Place'), 'Back room (BACK-ROOM)');
+          }
+          await fixture.measure('deny', undefined, undefined, 'location_read');
+          try {
+            assert.match(
+              sentence(await c.read('addStock', peas)),
+              /You may not see the places where goods lie/u,
+            );
+          } finally {
+            await fixture.measure(
+              'allow',
+              undefined,
+              undefined,
+              'location_read',
+            );
+          }
         });
 
         await t.test(
@@ -447,6 +759,12 @@ test(
               place: room,
             });
             assert.equal(await w.onHand(peas), before + 1);
+            await said('takeOffStock', peas, {
+              company,
+              quantity: '1',
+              place: room,
+            });
+            assert.equal(await w.onHand(peas), before);
             // One company follows a product by lot and this one does not: today
             // that is a dead end there, and it is said before anything is typed.
             await w.setUp(second.recordId);

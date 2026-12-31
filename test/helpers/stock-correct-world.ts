@@ -239,6 +239,7 @@ export async function whileItWaits<T>(
 /** A page in words: no marks, and what they stand for. */
 const plain = (html: string) =>
   html
+    .replace(/<(script|style)\b.*?<\/\1>/gsu, '')
     .replace(/<[^>]*>/gu, '')
     .replaceAll('&quot;', '"')
     .replaceAll('&#39;', "'")
@@ -246,6 +247,10 @@ const plain = (html: string) =>
     .replaceAll('&gt;', '>')
     .replaceAll('&amp;', '&')
     .trim();
+const alerts = (html: string) =>
+  [...html.matchAll(/role="alert"[^>]*>(.*?)<\/p>/gsu)]
+    .map(([, text]) => plain(text!))
+    .join(' ');
 /** The same buttons over HTTP, as a browser presses them. */
 export function correctingPages(
   baseUrl: string,
@@ -285,11 +290,12 @@ export function correctingPages(
       reviewed: 'stepDigest' in form,
       /** The yes; `more`: what somebody writes into the form by hand. */
       yes: async (more: Answers = {}) => {
-        assert.ok('stepDigest' in form, plain(html).slice(-1500));
+        assert.ok('stepDigest' in form, `no review: ${alerts(html)}`);
         const done = await http.post(path, { ...form, ...more });
         return {
           html: done.html,
-          words: plain(done.html),
+          /** What it says when it was not done. */
+          words: alerts(done.html),
           done: done.html.includes('data-step-done'),
         };
       },
@@ -340,22 +346,26 @@ export async function notSaidBefore(
 ): Promise<readonly string[]> {
   const entity = (local: string) =>
     target.entities.find(({ entityId }) => entityId === `${N}entity.${local}`)!;
-  const one = async (local: string, where: string, value: unknown) =>
+  const all = async (local: string, where: string, value: unknown) =>
     (
       await pool.query<{ row: Record<string, unknown> }>(
-        `SELECT to_jsonb(x) AS row FROM ${fulfillmentTable(entity(local))} x WHERE ${where}::text=$1 ORDER BY created_at DESC LIMIT 1`,
+        `SELECT to_jsonb(x) AS row FROM ${fulfillmentTable(entity(local))} x WHERE ${where}::text=$1`,
         [value],
       )
-    ).rows[0]!.row;
+    ).rows.map(({ row }) => row);
+  const one = async (local: string, id: unknown) =>
+    (await all(local, 'record_id', id))[0]!;
   /** Column by its plain name: a field, a link, or what every table has. */
   const boxesOf = (local: string, row: Record<string, unknown>) => {
+    const plainly = (id: string) =>
+      id
+        .replace(`${N}field.${local}_`, '')
+        .replace(`${N}relation.${local}_`, '')
+        .replace(/#inventory-reference$/u, '');
     const names = new Map(
       entity(local).columns.map(({ physicalName, canonicalFieldId }) => [
         physicalName,
-        String(canonicalFieldId ?? physicalName).replace(
-          `${N}field.${local}_`,
-          '',
-        ),
+        plainly(String(canonicalFieldId ?? physicalName)),
       ]),
     );
     for (const {
@@ -364,14 +374,21 @@ export async function notSaidBefore(
       relationColumn,
     } of target.relations)
       if (sourceEntityId === entity(local).entityId)
-        names.set(
-          relationColumn.physicalName,
-          relationId.replace(`${N}relation.${local}_`, ''),
-        );
-    return Object.entries(row).flatMap(([column, value]) =>
+        names.set(relationColumn.physicalName, plainly(relationId));
+    // The stored copies of a box, to look for it or to hold on to its record,
+    // are that box; a column that copies nothing keeps its own name.
+    const held = Object.entries(row).flatMap(([column, value]) =>
       value === null || value === ''
         ? []
         : [[names.get(column) ?? column, String(value)] as const],
+    );
+    return held.filter(
+      ([name, value]) =>
+        !name.startsWith('nsm_c_') ||
+        !held.some(
+          ([other, of]) =>
+            !other.startsWith('nsm_c_') && of.toLowerCase() === value,
+        ),
     );
   };
   const lineOf = (name: string) =>
@@ -379,17 +396,32 @@ export async function notSaidBefore(
       entity('inventory_transaction_line'),
       `inventory_transaction_line_${name}`,
     );
-  const line = await one('inventory_transaction_line', lineOf('item_id'), item);
   const parent = target.relations.find(
     ({ relationId }) =>
       relationId === `${N}relation.inventory_transaction_line_transaction`,
   )!.relationColumn.physicalName;
-  const paper = await one('inventory_transaction', 'record_id', line[parent]);
+  const recorded = fulfillmentColumn(
+    entity('inventory_transaction'),
+    'inventory_transaction_recorded_at',
+  );
+  const written = await Promise.all(
+    (await all('inventory_transaction_line', lineOf('item_id'), item)).map(
+      async (line) => ({
+        line,
+        paper: await one('inventory_transaction', line[parent]),
+      }),
+    ),
+  );
+  const { line, paper } = written.toSorted(
+    (a, b) =>
+      Date.parse(String(b.paper[recorded])) -
+      Date.parse(String(a.paper[recorded])),
+  )[0]!;
   const called = async (local: string, id: string, code: string) => {
-    const row = await one(local, 'record_id', id);
+    const row = await one(local, id);
     const of = (name: string) =>
       String(row[fulfillmentColumn(entity(local), `${local}_${name}`)]);
-    return `${of('name')} (${of(code)})`;
+    return of('name') === of(code) ? of('name') : `${of('name')} (${of(code)})`;
   };
   const { rows: zones } = await pool.query<{ zone: string }>(
     `SELECT v.time_zone AS zone FROM platform.business_calendar_versions v JOIN platform.business_calendars c USING (tenant_id,calendar_id)
@@ -407,7 +439,11 @@ export async function notSaidBefore(
   > = {
     legal_entity_id: async (id) => [
       'Company',
-      await called('legal_entity', id, 'code'),
+      String(
+        (await one('legal_entity', id))[
+          fulfillmentColumn(entity('legal_entity'), 'legal_entity_code')
+        ],
+      ),
     ],
     reason_code: (code) => ['Reason', REASONS[code] ?? `? ${code}`],
     reason_narrative: (words) => ['What happened', words],
@@ -534,6 +570,21 @@ export async function correctedStock(fixture: StockFixture) {
         false,
       )
     ).recordId;
+  /** What a place is for now, by its own form. */
+  const state = async (id: string, is: 'usable' | 'quarantine' | 'damaged') => {
+    const { rows } = await pool.query<{ revision: number }>(
+      `SELECT ${entity('location').optimisticRevision.column}::int AS revision FROM ${fulfillmentTable(entity('location'))} WHERE record_id=$1`,
+      [id],
+    );
+    await fixture.invoke('location_update', {
+      recordId: id,
+      expectedRevision: rows[0]!.revision,
+      patch: {
+        [`${N}field.location_status`]: `${N}option.location_status_${is}`,
+        [`${N}field.location_status_reason`]: is === 'usable' ? null : 'Damp',
+      },
+    });
+  };
   /** Puts every place away but this one, by its own action. */
   const onlyPlace = async (kept: string) => {
     const { rows } = await pool.query<{ id: string; revision: number }>(
@@ -702,6 +753,7 @@ export async function correctedStock(fixture: StockFixture) {
     product,
     setUp,
     settings,
+    state,
     written,
   };
 }

@@ -47,6 +47,7 @@ import {
   ModuleRuntimeInterpreterError,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
+import { optionLabel } from './page-labels.js';
 import { recordChoices } from './record-choices.js';
 import {
   readRecordLabels,
@@ -845,9 +846,11 @@ export function stockCorrectEngines(options: {
       company,
       rowId: null,
     });
-    return record?.withheldFieldIds?.includes(fieldId)
-      ? NOT_SHOWN
-      : (record?.displayValues?.[fieldId] ?? NOT_SHOWN);
+    const told = record?.values[fieldId];
+    return typeof told === 'string' &&
+      !record?.withheldFieldIds?.includes(fieldId)
+      ? (optionLabel(view, told) ?? 'not usable')
+      : NOT_SHOWN;
   };
 
   const madeAs = (
@@ -945,12 +948,15 @@ export function stockCorrectEngines(options: {
     // The one there is, unseen: a yes to it would be a yes to nobody knows what.
     if (onePlace && placeRead === null) return PLACES_NOT_SHOWN;
     const placeName = placeRead;
-    const quantity =
+    const typed =
       now?.followed === 'unit' ? '1' : (answers.quantity ?? '').trim();
+    // "7.50" is 7.5 on the document, and so on the review.
+    const isNumber = /^\d+(?:\.\d+)?$/u.test(typed);
+    const quantity = isNumber ? sumOf('0', typed, 1) : typed;
     const number =
       now && now.followed !== 'none' ? answers.number?.trim() || null : null;
     const given =
-      company && item && place && now?.unit && /^\d+(?:\.\d+)?$/u.test(quantity)
+      company && item && place && now?.unit && isNumber
         ? {
             company,
             item,

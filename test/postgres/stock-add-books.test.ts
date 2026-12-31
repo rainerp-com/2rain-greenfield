@@ -8,12 +8,14 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { fulfillmentTable } from '../../packages/postgres-provider/src/fulfillment.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { placeButtons } from '../helpers/as-saved.js';
 import { withBooks } from '../helpers/cost-home-designs.js';
 import { openStockDifferences } from '../helpers/count-books-world.js';
+import { governedStorageTarget } from '../helpers/governed-storage-target.js';
 import { firstStock } from '../helpers/first-stock-world.js';
-import { partForRecordWorld } from '../helpers/part-for-record-world.js';
+import { partForRecordService } from '../helpers/part-for-record-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -21,6 +23,8 @@ import {
 import {
   boxes,
   correcting,
+  correctingPages,
+  notSaidBefore,
   sentence,
   whileItWaits,
 } from '../helpers/stock-correct-world.js';
@@ -35,8 +39,9 @@ test(
     await withEphemeralPostgres(
       'stock-add-books',
       async ({ connection, pool }) => {
-        const w = await partForRecordWorld(
+        const w = await partForRecordService(
           authored,
+          undefined,
           'stock-add-books',
           connection,
           pool,
@@ -60,6 +65,28 @@ test(
           );
           const c = correcting(w.runtime as never, COMPANY);
           const drills = await w.item('DRILL');
+          const nails = await w.item('NAILS');
+          const target = await governedStorageTarget();
+          const pages = correctingPages(w.origin, COMPANY, 'manager');
+          /** Over HTTP: the document as it is stored beside its review. */
+          const said = async (
+            way: 'addStock' | 'takeOffStock',
+            typed: Readonly<Record<string, string>>,
+          ) => {
+            const { facts, yes } = await pages.look(way, nails, {
+              ...typed,
+              reason: 'THEFT',
+              happened: 'Somebody took them',
+            });
+            const { done, words } = await yes();
+            assert.ok(done, `${way} ${JSON.stringify(typed)}: ${words}`);
+            assert.deepEqual(
+              await notSaidBefore(pool, target, nails, way, facts),
+              [],
+              'STOCK-ADD-CURE the document holds what the review did not say',
+            );
+            return facts.get('What one costs');
+          };
           const on = (
             way: 'addStock' | 'takeOffStock',
             answers: Readonly<Record<string, string>> | null,
@@ -77,6 +104,31 @@ test(
           );
           await openStockDifferences(pool);
           const counts = await s.counts();
+
+          await t.test('several places: the one chosen is said', async () => {
+            assert.deepEqual(
+              boxes(await c.read('addStock', nails, null, 'manager')),
+              ['quantity', 'place', 'cost'],
+            );
+            const place = w.main;
+            assert.equal(
+              await said('addStock', {
+                place,
+                quantity: '2',
+                cost: 'CAD 2.00',
+              }),
+              'CAD 2.00',
+            );
+            await said('takeOffStock', { place, quantity: '1' });
+            await said('takeOffStock', { place, quantity: '1' });
+            const places = target.entities.find(
+              ({ entityId }) => entityId === 'northstar.app:entity.location',
+            )!;
+            await pool.query(
+              `UPDATE ${fulfillmentTable(places)} SET ${places.archive.archivedAtColumn}=now() WHERE record_id<>$1`,
+              [place],
+            );
+          });
 
           await t.test(
             'found, and nobody knows what one costs: asked',
@@ -160,9 +212,10 @@ test(
                 WHERE l.company_id=$1 GROUP BY e.entry_number ORDER BY e.entry_number DESC LIMIT 1`,
               [COMPANY],
             );
-            assert.equal(rows.length, 3);
-            assert.equal(rows[1]!.entry, 'D 5200 800, C 1200 800');
-            assert.equal(last.rows[0]!.entry, rows[1]!.entry);
+            // Three of the nails before, and three of the drills.
+            assert.equal(rows.length, 6);
+            assert.equal(rows[4]!.entry, 'D 5200 800, C 1200 800');
+            assert.equal(last.rows[0]!.entry, rows[4]!.entry);
             await s.agree('3200');
           });
 
@@ -192,6 +245,24 @@ test(
               const again = await yes();
               assert.equal(again?.kind, 'refused', JSON.stringify(again));
               assert.equal((again as { reason: string }).reason, 'changed');
+              await s.agree('4800');
+            },
+          );
+
+          await t.test(
+            'what the review said is what is written, in the books too',
+            async () => {
+              assert.equal(
+                await said('addStock', { quantity: '3', cost: 'CAD 2.00' }),
+                'CAD 2.00',
+              );
+              // Known by now: nobody is asked what one costs, and it is not read.
+              const more = { quantity: '1', cost: 'CAD 9.00' };
+              assert.equal(await said('addStock', more), undefined);
+              assert.equal(await said('takeOffStock', more), undefined);
+              // 3 stand at 2.00 beside the drills.
+              await s.agree('5400');
+              await said('takeOffStock', { quantity: '3' });
               await s.agree('4800');
             },
           );
@@ -239,7 +310,7 @@ test(
             },
           );
         } finally {
-          await w.runtime.close();
+          await w.close();
         }
       },
       LINEAGE_INSTALL_VOLUME,
