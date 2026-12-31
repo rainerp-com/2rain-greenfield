@@ -157,6 +157,8 @@ test('a Stop that came before the call sends nothing', async () => {
         conversation: [],
         signal: AbortSignal.abort(),
       }),
+      { name: 'AbortError' },
+      'the service was asked after a Stop',
     );
     assert.equal(server.seen.length, 0, 'the service was asked after a Stop');
   } finally {
