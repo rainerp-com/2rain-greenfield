@@ -1664,6 +1664,12 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'This company has no business calendar. An owner sets one up in Settings first.',
   'calendar.versionOutOfOrder':
     'A later change of this calendar stands already. Choose a day after it.',
+  'companySetup.notLive':
+    'No version of the application is live, so no company can be made. Tell whoever looks after the application.',
+  'companySetup.notThisWrite':
+    'Only the save that makes a company, or brings it back, prepares its stock. Make the company on its own page.',
+  'companySetup.scope':
+    'You are no longer signed in here. Sign in again and try once more.',
   'confirmation.grantCapReached':
     'Too many confirmations of yours are open at once. Wait a few minutes, then review again.',
   'confirmation.grantInvalid':
@@ -1959,6 +1965,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Something is still booked by this record. Finish or cancel the booking first.',
   MODULE_BOOKED_DATE_KEPT:
     'This date is also the date of a booking. Change it with the button for the dates of the booking.',
+  MODULE_COMPANY_NOT_SET_UP:
+    'The company was not saved, because its stock could not be prepared. Tell whoever looks after the application.',
   MODULE_DIRECT_ORDER_REFUSED:
     'An order that goes straight to a customer has one address for all its lines. Make an order of its own for the others.',
   MODULE_MERGE_STOCK_MOVED:

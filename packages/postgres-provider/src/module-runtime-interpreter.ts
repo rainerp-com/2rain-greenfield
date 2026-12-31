@@ -28,6 +28,7 @@ import {
   type MadeTotalPlan,
 } from './made-totals-read.js';
 import { companyDayWords } from '../../runtime/src/company-time.js';
+import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import type {
   CompiledMadeSource,
   UnreadTotal,
@@ -20672,6 +20673,8 @@ async function insertRecord(
   // DOOR-2: written by the database, which asks it all again. Such an act is of
   // no record that stands on an approval (`aloneActs`).
   if (changesNoRole(client)) {
+    // COMPANY-2: it leaves this writer early, so it never makes a company.
+    if (entity.legalEntityMaster) throw companyNotSetUp(entity, true);
     requireMutation(
       await writeOfApp(client, input.recordId, null, {
         ...input.patch,
@@ -20750,7 +20753,41 @@ async function insertRecord(
       );
     await recordCreations(client, entity, company, [input.recordId]);
   }
+  await setUpCompany(client, entity, input.recordId, mode, true);
 }
+
+/**
+ * COMPANY-2: a company is made or brought back with all that has to stand beside
+ * it, in this very write, or not at all. Which type is the company, the storage
+ * plan says. Our own check of a version makes companies that are nobody's: they
+ * get nothing, for the version it checks is not live yet.
+ */
+async function setUpCompany(
+  client: PoolClient,
+  entity: StorageEntity,
+  recordId: string,
+  mode: DocumentNumberMode,
+  creating: boolean,
+): Promise<void> {
+  if (!entity.legalEntityMaster || mode === 'verificationSentinel') return;
+  try {
+    await client.query('SELECT north_star_internal.company_set_up($1)', [
+      recordId,
+    ]);
+  } catch (error) {
+    // A stop, or two writes that hold each other up, stays what it is, so that
+    // it is tried again. Everything else is told in words.
+    if (uncertainFailure(error)) throw error;
+    throw Object.assign(companyNotSetUp(entity, creating), { cause: error });
+  }
+}
+
+const companyNotSetUp = (entity: StorageEntity, creating: boolean) =>
+  failure(
+    'MODULE_COMPANY_NOT_SET_UP',
+    `The company was not ${creating ? 'made' : 'brought back'}, because its stock could not be prepared. Nothing was saved.`,
+    entity.entityId,
+  );
 
 /** SMALL-GAPS-275: release verification fills every link of its made-up records
  * with a record of its own, so two of them never agree. As with a company's
@@ -22904,10 +22941,12 @@ async function setArchiveState(
   requireMutation(result.rowCount);
   await withinTaken();
   await amountKept();
-  if (!archive)
+  if (!archive) {
     await requireOwnCode(client, { view, storage }, entity, input.recordId);
-  if (!archive && linksJudged(mode))
-    await requireTreePlace(client, { view, storage }, entity, input);
+    if (linksJudged(mode))
+      await requireTreePlace(client, { view, storage }, entity, input);
+    await setUpCompany(client, entity, input.recordId, mode, false);
+  }
 }
 
 /** Names no record: the person sees the old name on the page they pressed. */

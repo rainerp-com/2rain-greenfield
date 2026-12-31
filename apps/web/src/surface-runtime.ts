@@ -780,6 +780,7 @@ import {
   workspaceSearch,
   resolveWorkspaceEntry,
   type WorkspaceEntry,
+  isMainCompany,
   rememberCompany,
   rememberedCompany,
   workspacePrincipalKey,
@@ -3481,6 +3482,8 @@ async function renderSurfaceRuntimeWithDataInContext(
           selection.selected,
           url,
           gateways.queryGateway,
+          // A page drawn as the answer to a press never picks a company.
+          { toRead: !feedback },
         );
   // ROLE-CHOICES-1: the page asks for a company this person cannot name for
   // its sections; the shared record itself is shown on a page of its own.
@@ -25181,7 +25184,7 @@ export async function openAccountsCompanies(
                 recordId: record.recordId,
                 label,
                 revision: record.revision,
-                main: record.values[field('is_default')] === true,
+                main: isMainCompany(record, COMPANY_LIST_QUERY.sourceEntityId),
               },
             ]
           : [];
