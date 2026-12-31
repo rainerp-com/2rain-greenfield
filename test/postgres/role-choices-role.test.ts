@@ -135,6 +135,9 @@ test('a box on a role waits for its own yes, and gives and takes exactly what it
           ['rolePartiesAdd', 'addParties'],
           // LOT-TRACE-1: with it opens the tick to release.
           ['stockHold', 'holdStock'],
+          // GOODS-ODD-1: each of the two by a name of its own.
+          ['usedBeyond', 'useBeyond'],
+          ['workCost', 'setWorkCost'],
         ] as const;
         const withHold = 'releaseStock';
         const never = ['ownResult'];

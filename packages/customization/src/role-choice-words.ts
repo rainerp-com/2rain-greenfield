@@ -31,6 +31,8 @@ export const ROLE_CHOICE_LABELS: Readonly<Record<RoleChoice, string>> =
     prepareMonth: 'May book the month’s due costs and prepare the bank',
     holdStock: 'May hold stock, so that it cannot leave',
     releaseStock: 'May release held stock',
+    useBeyond: 'May use more than the list of stock says there is',
+    setWorkCost: 'May say another cost of used goods, for one record only',
   });
 
 /** What is offered, in its order on the form and in every text. */
@@ -48,6 +50,8 @@ export const ROLE_CHOICE_ORDER: readonly RoleChoice[] = Object.freeze([
   'prepareMonth',
   'holdStock',
   'releaseStock',
+  'useBeyond',
+  'setWorkCost',
   'addParties',
 ]);
 
@@ -267,6 +271,10 @@ export function roleChoiceOpens(
       'Holds a lot, a serial number or a place of the company where the person holds the role, each time with a reason. From then on nothing of it leaves by any way, by nobody, until it is released: not shipped, used, moved, counted off or sent back, unless the hold lets it go back to the supplier. It takes the person’s right to see the stock of that company as well. It releases nothing: that is a box of its own.',
     releaseStock:
       'Releases what is held in the company where the person holds the role, each time with a reason. The stock can then leave again. Who held it and why, and who released it and why, stay to be read. It takes the person’s right to see the stock of that company as well. It holds nothing: that is a box of its own.',
+    useBeyond:
+      'Says, on a record of the company where the person holds the role, that more of an item was used than the list of stock has, each time with a reason. What is there is taken as always, on a slip that a person confirms, so the right to take stock is needed as well. The rest is written down on the record at an estimated cost: it moves no stock and stands in no books. It is on a list until somebody with this box settles it: the goods came in after all, the list was counted wrong, or they were not used. Stock never goes below zero. The estimated cost is shown to nobody who may not see what goods cost.',
+    setWorkCost:
+      'Says, on a record of the company where the person holds the role, that a thing taken for it counts at another cost there, each time with a reason, and takes that back again. Only that record counts it so: the value of the stock and the books stay as they are, and both figures are shown side by side. It works only for a person who may see what goods cost; this box alone shows no cost.',
     prepareMonth:
       'On the page of the company where the person holds the role, and of no other: books the months of prepaid costs that are due (costs spread over months), after reading each amount; brings in the lines of a bank statement; matches them with the entries it is shown, and takes back a match it made itself. The person then sees the lines and balances of the bank statement, the entries of the bank account of this company, and the amounts and accounts of the costs it books. It does not end a cost early, take back a booked month, book revenue or depreciate equipment (that is a run of its own). It does not complete, reopen or discard a reconciliation, book a fee or interest, close or reopen a month, write a journal or change an account: those are not on its page. When revenue is due in the same run, the owner books that run.',
   }[choice];

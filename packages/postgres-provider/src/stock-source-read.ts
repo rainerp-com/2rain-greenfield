@@ -21,7 +21,9 @@ import {
   STOCK_SETS_SOURCE,
   STOCK_TO_TAKE_SOURCE,
   STOCK_TRACE_SOURCE,
+  STOCK_USED_SOURCE,
 } from '../../canonical-model/src/stock-sources.js';
+import { goodsUsed } from './goods-used-read.js';
 import {
   registerEngineSourceReader,
   type EnginePrepareAsk,
@@ -731,6 +733,8 @@ registerEngineSourceReader({
         return wholeSets(at);
       case STOCK_SET_COSTS_SOURCE:
         return setCosts(at);
+      case STOCK_USED_SOURCE:
+        return goodsUsed(at);
       default:
         throw new Error(`The stock engine does not list ${sourceId}`);
     }

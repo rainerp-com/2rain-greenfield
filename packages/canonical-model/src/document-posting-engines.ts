@@ -436,8 +436,10 @@ import {
 } from './shared-names.js';
 import {
   PRESS_TICKS_OPERATION_READER,
+  ROLE_GOODS_ODD_OPERATION_READER,
   ROLE_HOLDS_OPERATION_READER,
   ROLE_PARTIES_OPERATION_READER,
+  declaresGoodsOddTicks,
   declaresHoldTicks,
   declaresPartiesAdd,
   ROLE_CHOICES_OPERATION_READER,
@@ -871,6 +873,8 @@ export function postingOperationReaderFloors(
     declared.push(ROLE_PARTIES_OPERATION_READER);
   // LOT-TRACE-1: nor that a role may hold stock, or let it go.
   if (declaresHoldTicks(revision)) declared.push(ROLE_HOLDS_OPERATION_READER);
+  if (declaresGoodsOddTicks(revision))
+    declared.push(ROLE_GOODS_ODD_OPERATION_READER);
   // ROLE-SEND-1: nor that a role may send them, nor whose record one is of.
   if (declaresRoleSends(revision) || sendsBesideOwnRecords(revision))
     declared.push(ROLE_SENDS_OPERATION_READER);
