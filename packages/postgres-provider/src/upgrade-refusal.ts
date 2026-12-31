@@ -6,9 +6,10 @@ import { withTrustedRequestTransaction } from './request-context.js';
 
 /** Why a new version was not taken, kept for Customize to show. The same report
  * once more, as at each start, leaves the questions that were worked out for it
- * (UPGRADE-REPAIR-1), and which version was pressed last stays always. Gives
- * what stands there. A file of its own: the start of the application asks for it before the service is loaded,
- * and a service that is loaded later knows no context of the start. */
+ * (UPGRADE-REPAIR-1); that no answer fits is asked again, for we can mend that.
+ * Which version was pressed last stays always. Gives what stands there. A file
+ * of its own: the start of the application asks for it before the service is
+ * loaded, and a service that is loaded later knows no context of the start. */
 export async function recordUpgradeRefusal(
   pool: pg.Pool,
   context: TrustedRequestContext,
@@ -30,7 +31,7 @@ export async function recordUpgradeRefusal(
           ON CONFLICT (tenant_id, environment_id, source_release_id, base_root)
           DO UPDATE SET recorded_at = clock_timestamp(), resolved = false, diagnostic = EXCLUDED.diagnostic
             || CASE WHEN told.diagnostic ? 'pressed' THEN jsonb_build_object('pressed', told.diagnostic->'pressed') ELSE '{}' END
-            || CASE WHEN told.diagnostic ? 'asks'
+            || CASE WHEN jsonb_array_length(told.diagnostic->'asks')>0
                 AND (told.diagnostic#>'{report,findings}', told.diagnostic#>'{report,blocked}')
                   = (EXCLUDED.diagnostic#>'{report,findings}', EXCLUDED.diagnostic#>'{report,blocked}')
               THEN jsonb_build_object('asks', told.diagnostic->'asks') ELSE '{}' END

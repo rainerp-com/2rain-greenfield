@@ -48,7 +48,7 @@ import {
   replayCustomizationPatches,
   type ReplayAnswers,
 } from './upgrade-replay.js';
-import { isAnswerable } from './upgrade-stands.js';
+import { isAnswerable, leftOpen } from './upgrade-stands.js';
 
 type Design = Readonly<Record<string, unknown>>;
 
@@ -201,7 +201,7 @@ export function upgradeAsks(input: AskInput): readonly UpgradeAsk[] | null {
     const known = groups.size;
     // Without a finding only what rests on something is left, and was not found
     // where the design stands: it is asked about by itself.
-    for (const found of made.findings.length ? made.findings : made.blocked) {
+    for (const found of leftOpen(made)) {
       const place = at(found)!;
       const finding: UpgradeFinding =
         'code' in found

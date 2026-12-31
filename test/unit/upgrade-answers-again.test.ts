@@ -15,6 +15,10 @@ import {
 } from '../../packages/customization/src/upgrade-answers.js';
 import { putAway } from '../../packages/customization/src/put-away.js';
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
+import {
+  leftOpen,
+  upgradeStandsOf,
+} from '../../packages/customization/src/upgrade-stands.js';
 import { leaves } from '../helpers/answered-chain.js';
 import { firstPartyAuthored } from '../helpers/customization-fixture.js';
 
@@ -234,4 +238,53 @@ test('a choice under another name, left out in a later version, stays under that
       ['rush', 'Express'],
     ],
   );
+});
+
+test('a list that is left out and made again under its name can be counted on a card in every later version', () => {
+  const surface = `${NS}surface.custom_delivery_list`;
+  const list = {
+    kind: 'saveListView',
+    surface,
+    label: 'Due today',
+    columns: [`${NS}list_column.custom_delivery_list_name`],
+    sort: [],
+    filters: [],
+  };
+  const chain: unknown[] = [type('Delivery'), list, list];
+  const first = [answerKept(leaves({ patchId: id(1), member: 0 }), [], 2)];
+  const lived = on(base, chain.slice(0, 2), { 0: base }, [], first);
+  assert.doesNotMatch(JSON.stringify(lived), /Due today/u);
+  const card = {
+    kind: 'addMetricCard',
+    surface,
+    label: 'Deliveries due',
+    view: /"viewId":"([^"]*due[^"]*)"/u.exec(
+      JSON.stringify(on(base, chain, { 0: base, 2: lived }, first, first)),
+    )![1],
+  };
+  const made = on(base, [...chain, card], { 0: base, 2: lived }, first, first);
+  assert.match(JSON.stringify(made), /Deliveries due/u);
+
+  // A report that only has changes which rest on another one asks as well.
+  const report = replayCustomizationPatches(
+    base,
+    [type('Delivery'), list, card].map(parsed),
+    [0, 1, 2].map((index) => ({
+      patchId: id(index),
+      differentBase: true,
+      ...(index === 0 && { parent: base }),
+    })),
+    undefined,
+    { live: [], all: [leaves({ patchId: id(1), member: 0 })] },
+  );
+  assert.ok(report.status === 'replayConflict');
+  assert.deepEqual(report.findings, []);
+  assert.deepEqual(
+    leftOpen(report).map(({ patchId }) => patchId),
+    [id(2)],
+  );
+  assert.deepEqual(upgradeStandsOf({ told: { report } }), {
+    state: 'asks',
+    answers: 1,
+  });
 });

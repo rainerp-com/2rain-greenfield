@@ -1473,6 +1473,10 @@ export function replayCustomizationPatches(
         const stays = new Set(
           [...parts(authored).values()].map(({ id }) => id),
         );
+        // Out of the design that is live already it stops nothing: what rested
+        // on it went with it then, and what came later was made without it. A
+        // page that comes back can so be arranged again (`failedLayouts`).
+        if (stoodAs?.[patchIndex]?.[memberIndex] === null) continue;
         for (const id of created) if (!stays.has(id)) failedIds.set(id, at);
         if (layoutKey) failedLayouts.set(layoutKey, at);
         continue;
@@ -1706,6 +1710,12 @@ export function replayCustomizationPatches(
                 ),
               );
             if (!conflicts.length) {
+              // What is made again under its old name is there again.
+              if (failedIds.size) {
+                const stood = parts(authored);
+                for (const [key, { id }] of parts(trial))
+                  if (!stood.has(key)) failedIds.delete(id);
+              }
               authored = trial;
               applied.push(destinationPatch);
             }

@@ -20,6 +20,8 @@ import { digest } from '../../apps/api/src/staff-protocol.js';
 import { openStaffPublisher } from '../../apps/api/src/staff-publisher.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import type { MintedUuid } from '../../packages/platform-runtime/src/index.js';
+import { canonicalize } from '../../packages/canonical-model/src/canonicalize.js';
+import { upgradeIdOf } from '../../packages/postgres-provider/src/customization-service.js';
 import { createComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
@@ -29,6 +31,7 @@ import { ITEM, shippedVersion, withOurs } from '../helpers/shipped-version.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { previewPaths } from '../helpers/staff-builder-preview.js';
 import { ownerSession, transport } from '../helpers/staff-preview-client.js';
+import { leaves } from '../helpers/answered-chain.js';
 import { plantTwin } from '../helpers/planted-upgrade.js';
 import { pending } from '../helpers/staff-passkey-review.js';
 import {
@@ -95,7 +98,11 @@ test('a sole owner takes a new version that carries the changes of the company, 
       );
 
       // A server of ours starts with a newer version, and the worker puts it up.
-      const ship = async (names: readonly string[], before: unknown) => {
+      const ship = async (
+        names: readonly string[],
+        before: unknown,
+        answered = false,
+      ) => {
         const next = shippedVersion(
           withOurs(
             names.map((label) => ({ label })),
@@ -126,6 +133,45 @@ test('a sole owner takes a new version that carries the changes of the company, 
           compiled: next.envelope,
           acknowledgement: next.acknowledgement,
         };
+        // One that was answered before the company had staff accounts is not
+        // put up for a decision: the yes to it would be refused.
+        if (answered) {
+          const was = (
+            await pool.query<{ payload: Buffer }>(
+              'SELECT payload FROM platform.customization_upgrades WHERE upgrade_id=$1',
+              [drafted.upgradeId],
+            )
+          ).rows[0]!.payload;
+          const bytes = Buffer.from(
+            canonicalize({
+              ...(JSON.parse(was.toString('utf8')) as object),
+              answers: [leaves({ patchId: changes[0]!, member: 0 })],
+            }),
+          );
+          const becomes = (payload: Buffer, from: string, to: string) =>
+            replica(
+              (client) =>
+                client.query(
+                  `UPDATE platform.customization_upgrades SET upgrade_id=$3, payload=$2, payload_digest=encode(sha256($2),'hex')
+                    WHERE upgrade_id=$1`,
+                  [from, payload, to],
+                ),
+              'COMMIT',
+            );
+          await becomes(bytes, drafted.upgradeId, upgradeIdOf(bytes));
+          const none: { status: string }[] = [];
+          await review.activations({
+            release,
+            staging: new Map(),
+            staged: none,
+          });
+          assert.deepEqual(
+            none,
+            [],
+            'a version that nobody may approve is put up for a decision',
+          );
+          await becomes(was, upgradeIdOf(bytes), drafted.upgradeId);
+        }
         const staged: { status: string; preparationId?: MintedUuid }[] = [];
         await review.activations({ release, staging: new Map(), staged });
         const preparation = staged[0]?.preparationId;
@@ -135,6 +181,7 @@ test('a sole owner takes a new version that carries the changes of the company, 
       const { drafted, release, preparation } = await ship(
         ['Dock note'],
         readCompiledRelease('apps/web/release/app.compiled'),
+        true,
       );
       // Answering a new version is not open in the real sign-in, by no way in:
       // the row itself is refused, in the very place of one that stands there.

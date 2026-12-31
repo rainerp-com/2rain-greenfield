@@ -1,4 +1,8 @@
-import type { UpgradeCode, UpgradeFinding } from './upgrade-diagnostics.js';
+import type {
+  BlockedEdit,
+  UpgradeCode,
+  UpgradeFinding,
+} from './upgrade-diagnostics.js';
 
 /**
  * UPGRADE-REPAIR-1: how a newer version of ours stands with a company, with
@@ -39,13 +43,26 @@ const OURS: ReadonlySet<string> = new Set<UpgradeCode>([
 ]);
 
 /** Whether a finding names a change of the company that it can answer for. */
-export const isAnswerable = (finding: UpgradeFinding): boolean =>
-  !OURS.has(finding.code) && finding.patchId !== undefined;
+export const isAnswerable = (finding: Open): boolean =>
+  !('code' in finding && OURS.has(finding.code)) &&
+  finding.patchId !== undefined;
+
+type Open = UpgradeFinding | BlockedEdit;
+/** What a report leaves open. Where nothing is found that does not fit, a change
+ * can still rest on one that is not there: then it is asked about by itself, so
+ * that no report ends without a question. */
+export const leftOpen = (
+  report:
+    | {
+        readonly findings: readonly UpgradeFinding[];
+        readonly blocked?: readonly BlockedEdit[];
+      }
+    | undefined,
+): readonly Open[] =>
+  report?.findings.length ? report.findings : (report?.blocked ?? []);
 
 /** The changes that are asked about: one with two findings is asked once. */
-export function askedPlaces(
-  findings: readonly UpgradeFinding[],
-): readonly string[] {
+export function askedPlaces(findings: readonly Open[]): readonly string[] {
   return [
     ...new Set(
       findings.map(({ patchId, memberIndex, editIndex }) =>
@@ -62,7 +79,10 @@ export interface UpgradeKnown {
         readonly code?: string;
         readonly staging?: unknown;
         readonly settles?: 'keepButtons';
-        readonly report?: { readonly findings: readonly UpgradeFinding[] };
+        readonly report?: {
+          readonly findings: readonly UpgradeFinding[];
+          readonly blocked?: readonly BlockedEdit[];
+        };
         /** The questions, where they are worked out; none: no answer fits. */
         readonly asks?: readonly unknown[];
       }
@@ -80,11 +100,15 @@ export function upgradeStandsOf({
   waiting,
 }: UpgradeKnown): UpgradeStands {
   if (told && !told.staging) {
-    const findings = told.report?.findings ?? [];
+    const findings = leftOpen(told.report);
     if (told.settles) return { state: told.settles };
     const ends = PEOPLE_END_IT[told.code ?? ''];
     if (ends) return { state: ends };
-    if ([told, ...findings].some(({ code }) => OURS.has(code ?? '')))
+    if (
+      [told, ...(told.report?.findings ?? [])].some(({ code }) =>
+        OURS.has(code ?? ''),
+      )
+    )
       return { state: 'ours' };
     return findings.length &&
       findings.every(isAnswerable) &&

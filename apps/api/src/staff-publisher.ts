@@ -178,7 +178,10 @@ export async function openStaffPublisher(
         // OUTSIDE-1: written on the verifier login, as the reviews are.
         writeOutsideNotes: () => service.writeOutsideNotes(verifier),
       },
-      close: () => Promise.all(pools.map((pool) => pool.end())),
+      close: async () => {
+        await service.stop();
+        return Promise.all(pools.map((pool) => pool.end()));
+      },
     };
   } catch (error) {
     await Promise.all(pools.map((pool) => pool.end().catch(() => undefined)));

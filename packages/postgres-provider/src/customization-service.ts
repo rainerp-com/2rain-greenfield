@@ -2,6 +2,7 @@ import {
   upgradeStandsOf,
   type UpgradeStands,
   isAnswerable,
+  leftOpen,
 } from '../../customization/src/upgrade-stands.js';
 import { partsThatRun } from '../../customization/src/parts-that-run.js';
 import { z } from 'zod';
@@ -1839,6 +1840,9 @@ export class PostgresCustomizationService {
   #asked:
     | { readonly key: string; readonly asks: readonly UpgradeAsk[] | null }
     | undefined;
+  /** What is worked out while nobody waits for it. */
+  #behind: Promise<void> = Promise.resolve();
+  readonly #stopping = new AbortController();
   /** The number of the version that this program came with. */
   #ownVersion: string | undefined;
 
@@ -1879,6 +1883,17 @@ export class PostgresCustomizationService {
     return 'report' in prepared
       ? this.#withQuestions(await this.#context(), prepared)
       : prepared;
+  }
+
+  /** Settled when the questions that this service works out are there. */
+  questionsBehind(): Promise<void> {
+    return this.#behind;
+  }
+
+  /** Before its connections close: nothing is worked out any longer. */
+  async stop(): Promise<void> {
+    this.#stopping.abort();
+    await this.#behind;
   }
 
   /** What a company is asked of a version that was prepared at the start. */
@@ -1934,7 +1949,12 @@ export class PostgresCustomizationService {
         tries,
         retryAt: now + upgradeStagingRetryDelay(tries, false),
       };
-      await this.prepareUpgrade();
+      // Whoever pressed does not wait for the questions either.
+      const prepared = await this.prepareUpgradeAtStart();
+      this.#behind = Promise.all([
+        this.#behind,
+        this.questionsOf(prepared, this.#stopping.signal),
+      ]).then(() => undefined);
     } catch (error) {
       console.error(
         'UPGRADE_PREPARATION_FAILED',
@@ -1968,7 +1988,9 @@ export class PostgresCustomizationService {
     )
       return null;
     if (
-      (await this.#upgrades(context)).some(
+      (
+        await this.#canBeApproved(context, state, await this.#upgrades(context))
+      ).some(
         (one) =>
           one.sourceReleaseId === live.releaseId && one.baseReleaseId === base,
       )
@@ -2182,8 +2204,8 @@ export class PostgresCustomizationService {
     // Those that stand there for this report are not worked out once more.
     if (
       known ||
-      !report?.findings.length ||
-      !report.findings.every(isAnswerable)
+      !leftOpen(report).length ||
+      !leftOpen(report).every(isAnswerable)
     )
       return refusal;
     try {
@@ -2226,6 +2248,22 @@ export class PostgresCustomizationService {
       [context.tenantId, context.environmentId],
     );
     return (rowCount ?? 0) > 0;
+  }
+
+  /** Without those that were answered before the company had staff accounts:
+   * the yes to them is refused (`upgrade_answers_closed`). */
+  async #canBeApproved(
+    context: TrustedRequestContext,
+    { upgrade }: Pick<ReleaseState, 'upgrade'>,
+    upgrades: readonly UpgradeRecord[],
+  ): Promise<readonly UpgradeRecord[]> {
+    const open = upgrades.filter(
+      ({ answers }) => !answersNew(answers, upgrade?.answers ?? []).length,
+    );
+    return open.length === upgrades.length ||
+      !(await this.#answersClosed(context))
+      ? upgrades
+      : open;
   }
 
   /** A person asks for the questions that could not be worked out before. */
@@ -7656,7 +7694,7 @@ export class PostgresCustomizationService {
     // upgrade with another result. The newest is tried first; the first that
     // this worker makes again is the one, and only if none is, the owner reads
     // why.
-    const ready = (await this.#upgrades(context))
+    const made = (await this.#upgrades(context))
       .toReversed()
       .filter(
         (upgrade) =>
@@ -7664,6 +7702,13 @@ export class PostgresCustomizationService {
           upgrade.baseReleaseId === base &&
           upgrade.candidateReleaseId !== live.releaseId,
       );
+    const ready = made.some(({ answers }) => answers.length)
+      ? await this.#canBeApproved(
+          context,
+          await this.#state(context, live.releaseId),
+          made,
+        )
+      : made;
     // UPGRADE-REPAIR-1: one that was answered and that the company went back
     // from: a person decides whether it comes again, and with which answers.
     const wentBack = await this.#onceLive(
@@ -10603,6 +10648,7 @@ export async function openCustomizationService(
     const pools = [adminPool, runtimePool, materializerPool, modulePool];
     return Object.freeze({
       async close() {
+        await service.stop();
         await Promise.all(pools.map((pool) => pool.end()));
       },
       service,
@@ -10856,7 +10902,7 @@ function parseUpgradeRecord(row: UpgradeRow): UpgradeRecord | null {
 
 /** UPGRADE-REPAIR-1: a UUID of version 8 (RFC 9562) out of the row's SHA-256.
  * Version 4 are the rows from before, which hold no answers. */
-function upgradeIdOf(payload: Uint8Array): MintedUuid {
+export function upgradeIdOf(payload: Uint8Array): MintedUuid {
   const hex = createHash('sha256')
     .update('northstar.customization-upgrade-id/v1\0')
     .update(payload)

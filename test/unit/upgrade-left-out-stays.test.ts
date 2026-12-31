@@ -273,6 +273,13 @@ test('stages that were left out can be declared again: the old ones come back, f
       transitions: [{ from: 'Hot', to: 'Done', label: 'Cool' }],
     }),
     parsed(text('Crate count')),
+    // It names a stage that was away by its ID.
+    parsed({
+      kind: 'declareStepDeadline',
+      entity: OVEN,
+      state: `${NS}state.custom_oven_cold`,
+      days: '2',
+    }),
   ];
   const lived = compileChain(
     {
@@ -281,7 +288,7 @@ test('stages that were left out can be declared again: the old ones come back, f
       chain: [chain[0]!, ...further],
       startAt: 1,
       tip: serializeRelease(without),
-      origins: [0, 2, 3, 4].map((index) => ({
+      origins: [0, 2, 3, 4, 5].map((index) => ({
         patchId: later(index),
         differentBase: false,
       })),
