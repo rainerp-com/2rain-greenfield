@@ -84,6 +84,23 @@ test("the open kinds are today's, and a set is never open on this page", () => {
   );
 });
 
+// OPEN-FOUR-1: two boxes ticked in one press are two buttons in one set.
+test('ticked buttons of acts that were opened go in one set, and with nothing else in it', () => {
+  const act = (action: string) => ({
+    kind: 'addPopupActionRevision',
+    target: { kind: 'engineAction', action },
+  });
+  const set = (...patches: unknown[]) =>
+    ({ kind: 'changeSet', patches }) as unknown as CustomizationPatch;
+  const open = openReviewKinds(new Set(['fitIn', 'addField']));
+  assert.deepEqual(open.inSet, ['fitIn']);
+  const may = (...patches: unknown[]) =>
+    changeIsOpen(set(...patches), open, 'byPerson');
+  assert.equal(may(act('fitIn'), act('fitIn')), true);
+  for (const other of [act('planDay'), act('addAiLimit'), field])
+    assert.equal(may(act('fitIn'), other), false, JSON.stringify(other));
+});
+
 // PART-OPEN-1: "Keep these buttons" adds every part a page has, in one set.
 test('a set of parts of engines is open once that kind is, and with nothing else in it', () => {
   const part = (more: object = {}) => ({

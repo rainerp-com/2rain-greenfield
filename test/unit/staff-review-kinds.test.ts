@@ -34,6 +34,7 @@ import {
   enginePart,
   engineParts,
 } from '../../packages/canonical-model/src/engine-parts.js';
+import { STEP_CATALOG } from '../../packages/canonical-model/src/step-catalog.js';
 import { lastFunctionText } from '../helpers/last-function-text.js';
 import { patchFieldNames } from '../helpers/patch-field-names.js';
 
@@ -138,6 +139,17 @@ test('one act behind a button opens by its name, the same in SQL, and nothing el
       assert.equal(open(name, other), false, JSON.stringify(other));
       assert.equal(open(name, button(act), other), false);
     }
+  }
+});
+
+// OPEN-FOUR-1: a press of a person. No workflow, app or assistant does or
+// prepares one of the three by itself.
+test('the three acts on trips are a person’s own press', () => {
+  for (const act of ['fitIn', 'bookNewTimes', 'planDay'] as const) {
+    const entry = STEP_CATALOG[act] as object;
+    assert.ok(!('workflowMayPrepare' in entry), act);
+    assert.ok(!('byAssistant' in entry), act);
+    assert.ok('notAStep' in entry, act);
   }
 });
 
