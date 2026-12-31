@@ -10,11 +10,8 @@
  * with a part that was not is “not known”, and `gapOf` says which part.
  */
 import { ACCOUNT_KINDS } from './account-kinds.js';
-import {
-  BOOKS_BEGUN,
-  BOOKS_SETTING,
-  type StatedAct,
-} from './config-blocks-papers.js';
+import { onceBegun, statedBooksAct } from './config-blocks-books.js';
+import type { StatedAct } from './config-blocks-papers.js';
 import {
   CALENDAR,
   OWN,
@@ -51,8 +48,6 @@ const kindName = (roleId: string): string => {
   return `“${names[roleId.slice(KIND.length)] ?? roleId}”`;
 };
 
-/** The set-up value “the first day of the books”. */
-export const BOOKS_START = 'firstDayOfTheBooks';
 /** The set-up value “the account that is named for this kind”: a rule takes that
  * one alone, and never the only account of its kind, as a paper does. */
 export const namedAccount = (roleId: string) => `account named for ${roleId}`;
@@ -192,47 +187,24 @@ export function statedLedgerAct(
   op: Json,
 ): StatedAct | undefined {
   const id = target(effectOf(op).transition);
-  const found =
-    id !== '' &&
-    rulesOf(design).find(({ post }) => String(post.transitionId) === id);
-  if (!found || gapOf(design, found) !== null) return undefined;
-  const page = operationOf(design, 'books_start');
-  return {
-    inside: {
-      contract: {
-        ...{ act: 'postingRule.post', label: String(op.label ?? 'Book it') },
-        values: {
-          [BOOKS_START]: {
-            is: 'setUp',
-            label: 'the first day of the books',
-            page: 'Set the first day of the books (books start)',
-            permissionId: target(page?.permission) || `${LEDGER}books_start`,
+  if (id === '') return statedBooksAct(design, op);
+  const found = rulesOf(design).find(
+    ({ post }) => String(post.transitionId) === id,
+  );
+  return found && gapOf(design, found) === null
+    ? {
+        inside: {
+          contract: {
+            ...{
+              act: 'postingRule.post',
+              label: String(op.label ?? 'Book it'),
+            },
+            ...{ always: [], ...onceBegun(design) },
           },
+          answers: [{ chosen: {} }],
         },
-        always: [],
-        choices: [
-          {
-            id: 'books',
-            label:
-              'Have the books of the company begun (“Set the first day of the books”)?',
-            width: 'company',
-            setting: BOOKS_SETTING,
-            answers: [
-              {
-                id: 'notBegun',
-                label: 'Not yet: nothing can be booked',
-                needs: [
-                  { value: BOOKS_START, refusal: 'ledger.booksNotStarted' },
-                ],
-              },
-              { id: BOOKS_BEGUN, label: 'Yes' },
-            ],
-          },
-        ],
-      },
-      answers: [{ chosen: {} }],
-    },
-  };
+      }
+    : undefined;
 }
 
 type Asked = { readonly actId: string; readonly need: Need };

@@ -93,6 +93,19 @@ export interface LedgerDesk {
   ) => Promise<void>;
   /** An act of the ledger on the company, by the end of its name. */
   readonly company: (act: string, says: Values) => Promise<string>;
+  /** The same, pressed: it goes, or is refused by a code that is stated. */
+  readonly act: (
+    what: string,
+    act: string,
+    says: Values,
+    code: string | null,
+  ) => Promise<void>;
+  /** Each box that has to be filled in left empty, one after another. */
+  readonly emptied: (
+    act: string,
+    says: Values,
+    codes?: Readonly<Record<string, string>>,
+  ) => Promise<void>;
   readonly note: (what: string) => void;
   /** Every way that the check gives of a made-up type, in this company. */
   readonly ways: (company: Company, atLeast: number) => Promise<void>;
@@ -123,7 +136,14 @@ export const atTheLedger = (
       else if (code === null) went += 1;
       else {
         refused += 1;
-        if (!acts.get(actId)?.needs.some(({ refusal }) => refusal === stated))
+        // By a need of the act, or inside it, where a box is left empty.
+        const act = acts.get(actId);
+        if (
+          !act?.needs.some(({ refusal }) => refusal === stated) &&
+          !JSON.stringify(act?.inside?.contract)?.includes(
+            `"refusal":"${stated}"`,
+          )
+        )
           no.push(`${actId}, ${what}: ${stated} is stated by nobody`);
       }
     };
@@ -166,6 +186,18 @@ export const atTheLedger = (
           const { recordId, said } = await create(type, values, links);
           assert.equal(said, 'succeeded', `${type} ${JSON.stringify(values)}`);
           return recordId;
+        };
+        const pressed: LedgerDesk['company'] = async (act, says) => {
+          const { revision } = await at.world.read('legal_entity', COMPANY);
+          return driver.invoke(
+            driver.owner(),
+            id(`operation.bookkeeping_${act}`),
+            {
+              ...{ recordId: COMPANY, expectedRevision: revision },
+              arguments: says,
+            },
+            false,
+          );
         };
         await work({
           ...{ at, driver, make, met },
@@ -248,17 +280,22 @@ export const atTheLedger = (
               code,
             );
           },
-          async company(act, says) {
-            const { revision } = await at.world.read('legal_entity', COMPANY);
-            return driver.invoke(
-              driver.owner(),
+          company: pressed,
+          act: async (what, act, says, code) =>
+            met(
+              what,
               id(`operation.bookkeeping_${act}`),
-              {
-                ...{ recordId: COMPANY, expectedRevision: revision },
-                arguments: says,
-              },
-              false,
-            );
+              await pressed(act, says),
+              code,
+            ),
+          async emptied(act, says, codes = {}) {
+            for (const key of Object.keys(says))
+              met(
+                `no ${key}`,
+                id(`operation.bookkeeping_${act}`),
+                await pressed(act, { ...says, [key]: '' }),
+                codes[key] ?? 'ledger.invalidOperation',
+              );
           },
           async ways(company, atLeast) {
             const own = [

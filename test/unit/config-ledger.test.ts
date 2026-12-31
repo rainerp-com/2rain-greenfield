@@ -11,15 +11,13 @@ import {
   checkConfig,
   type CheckInput,
 } from '../../packages/canonical-model/src/config-check.js';
-import {
-  BOOKS_START,
-  namedAccount,
-} from '../../packages/canonical-model/src/config-blocks-ledger.js';
+import { BOOKS_START } from '../../packages/canonical-model/src/config-blocks-books.js';
+import { namedAccount } from '../../packages/canonical-model/src/config-blocks-ledger.js';
 import {
   CALENDAR,
   type Company,
 } from '../../packages/canonical-model/src/config-contract.js';
-import type { Row } from '../helpers/company-rule-fixture.js';
+import { hireBase, type Row } from '../helpers/company-rule-fixture.js';
 import { entity, field, operation } from '../helpers/config-made-up.js';
 import {
   costs,
@@ -30,6 +28,7 @@ import {
 } from '../helpers/config-ledger.js';
 import { bookkeeping } from '../helpers/config-ledger-world.js';
 import { kindOfAccount } from '../helpers/config-papers.js';
+import { accountFor } from '../../packages/canonical-model/src/config-blocks-papers.js';
 
 const plain = ledgerDesign(pledges(), costs(), splits());
 const KINDS = [
@@ -166,4 +165,96 @@ test('What was never pressed stays “not known”, by its own name', () => {
       subject,
     );
   }
+});
+
+/** The acts of the ledger, as the application has them: with a button on a page of
+ * the company, as Customize puts it there. */
+const placed = (kind: string): Row => {
+  const design = structuredClone(hireBase());
+  const [page] = design.surfaces as Row[];
+  page!.popupActions = [{ revision: { target: { kind } } }];
+  return design;
+};
+const act = (name: string) => `northstar.app:operation.bookkeeping_${name}`;
+const ofAct = (design: Row, name: string, company: Company) =>
+  told(design, at(company), act(name));
+const BANK = [accountFor(kindOfAccount('cash'))];
+
+test('An act of the books that no page has a button for is never called wrong', () => {
+  const bare = changed((one) => {
+    for (const page of one.surfaces as Row[]) delete page.popupActions;
+  }, hireBase());
+  for (const name of ['bank_deposit', 'fixed_asset_accounts', 'books_close'])
+    assert.deepEqual(ofAct(bare, name, bookkeeping([])), [], name);
+});
+
+test('An act of the books with a button: nothing is found with all there, and each thing it lacks is told by name', () => {
+  for (const [kind, name] of [
+    ['depositReceipts', 'bank_deposit'],
+    ['startReconciliation', 'bank_statement'],
+  ] as const) {
+    const design = placed(kind);
+    assert.deepEqual(
+      ofAct(design, name, bookkeeping([], { name: 'north', setUp: BANK })),
+      [],
+      name,
+    );
+    const [only, ...more] = ofAct(design, name, bookkeeping([]));
+    assert.deepEqual(
+      [only?.answer, only?.question, only?.of, more.length],
+      ['doesNotHold', 'where', BANK[0], 0],
+    );
+  }
+  const closing = placed('closeBooks');
+  assert.deepEqual(ofAct(closing, 'books_close', bookkeeping([])), []);
+  const [begin] = ofAct(closing, 'books_close', {
+    ...bookkeeping([]),
+    settings: { books: 'notBegun' },
+  });
+  assert.deepEqual([begin?.answer, begin?.of], ['doesNotHold', BOOKS_START]);
+  const [day] = ofAct(closing, 'books_close', {
+    ...bookkeeping([]),
+    setUp: [],
+  });
+  assert.deepEqual([day?.answer, day?.of], ['doesNotHold', CALENDAR.id]);
+  const [who] = told(
+    closing,
+    {
+      ...at(bookkeeping([])),
+      people: [{ name: 'A clerk', roles: [] }],
+    },
+    act('books_close'),
+  );
+  assert.deepEqual([who?.answer, who?.question], ['doesNotHold', 'who']);
+});
+
+test('What can refuse an act of the books and was never pressed is told by its name', () => {
+  const words = checkConfig(hireBase(), at(bookkeeping([])))
+    .findings.filter(({ block }) => block === 'act of the books')
+    .map(({ answer, story }) => {
+      assert.equal(answer, 'notKnown');
+      return story;
+    })
+    .join('\n');
+  for (const code of ['booksStartStock', 'lateLines', 'fromStock', 'payout'])
+    assert.match(words, new RegExp(code, 'u'));
+});
+
+test('A journal by hand: its own day to be reversed on is a box that nobody can use, and that is told', () => {
+  const post = act('draft_post');
+  const [only, ...more] = told(hireBase(), at(bookkeeping([])), post);
+  assert.deepEqual([only?.answer, more.length], ['doesNotHold', 0]);
+  assert.match(only!.story, /“Reverse on”/u);
+  const without = changed((one) => {
+    for (const { documentPosting } of one.operations as Row[])
+      delete ((documentPosting as Row | undefined)?.roles as Row | undefined)
+        ?.reverseOn;
+  }, hireBase());
+  assert.deepEqual(told(without, at(bookkeeping([])), post), []);
+  const [begin] = told(
+    without,
+    at({ ...bookkeeping([]), settings: { books: 'notBegun' } }),
+    post,
+  );
+  assert.deepEqual([begin?.answer, begin?.of], ['doesNotHold', BOOKS_START]);
 });
