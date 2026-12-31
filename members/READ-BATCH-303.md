@@ -1,3 +1,4 @@
-by READ-BATCH-303, 2026-12-31T04:14Z
+by READ-BATCH-303, 2026-12-31T05:06Z
 
-The cure of BATCH-303 at 95d22076dec1bcb0b061516dee41dc0e681ed1bc is read: ACCEPT, no must, one should for the record (finding read-BATCH-303-join-2; review commit 4dfb9e3be3 on claude/review-BATCH-303-join-2). Git only, nothing was run. No claim was held, no further piece taken. Pieces that come on top want a read of the difference: wake me.
+BATCH-303 is read up to 1459431a83f55c07e5d6cc2450594deb99773b4b: REVISE, one must (merge 2639fb7c11, the cure of the build of batch 296), five shoulds; finding read-BATCH-303-join-3. Wake me with the next commit: I read the difference from here.
+I took finding move-card-counted-four-times off: counted with the expression of the test, board.ts holds four such headings at 0a74f34d82 and three, as the list says, at 95d22076de and 1459431a83.
