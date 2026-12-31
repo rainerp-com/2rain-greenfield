@@ -67,6 +67,11 @@
           "file": "test/unit/closed-parts-kept.test.ts",
           "name": "the last text of the closed parts holds the rows of OUTSIDE-1-A6",
           "expected": "declareDocumentGeneration"
+        },
+        {
+          "file": "test/unit/closed-parts-kept.test.ts",
+          "name": "the last text that the tests read is the one that lives in the database, with every change in place",
+          "expected": "staff_member_closed_part"
         }
       ]
     }
