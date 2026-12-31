@@ -244,6 +244,10 @@ function everyKey(): Row {
       ...{ operationKind: 'action', relationId: boat, whenLinkEmpty: 'stop' },
       setField: { fieldId: first, value: { kind: 'field', fieldId: name } },
     },
+    {
+      ...{ stepId: 'two', operationId: operation('boat_update') },
+      ...{ operationKind: 'action', whenLinkEmpty: 'stop', madeBy: 'one' },
+    },
   ];
   const at = [id('state.custom_boat_moored')];
   const kinds: Row[] = [

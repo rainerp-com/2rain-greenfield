@@ -1404,9 +1404,10 @@ class Walk {
       case 'filled':
         if (where.at !== 'own')
           return this.#elsewhere(where, want, { act, stage, everyWay });
+        // A form's own checks are asked with it: `#conditions`.
         return this.#fits(
           this.#given(act, stage, want.value, everyWay),
-          act.entityId,
+          act.makes ? '' : act.entityId,
           want.value,
         );
       case 'none':

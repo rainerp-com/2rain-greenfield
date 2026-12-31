@@ -441,8 +441,11 @@ export const WORKED: readonly Worked[] = [
     types: ['barge', 'freight'],
     wrong: () => emptySeal(false),
     right: () => emptySeal(true),
-    press: () => [
-      { make: 'barge' },
+    press: (which) => [
+      {
+        make: 'barge',
+        ...(which === 'right' ? { values: { note: 'a' } } : {}),
+      },
       { make: 'freight', links: { barge: 'barge' } },
       { press: 'action_ship', on: 'freight', of: 'freight' },
     ],
