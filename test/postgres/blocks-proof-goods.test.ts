@@ -18,10 +18,13 @@ import {
   ORDER,
   THING,
 } from '../helpers/blocks-proof-goods.js';
+import { placedButton, pressOnPage } from '../helpers/engine-press.js';
 import { refusal } from '../helpers/proof-hire-stock.js';
-import { N, field, relation } from '../helpers/proof-world.js';
+import { N, field, relation, words } from '../helpers/proof-world.js';
 import { withCompany } from '../helpers/proof3-world.js';
 import { transfers } from '../helpers/transfer-books.js';
+
+const MANAGER = { cookie: 'northstar-demo-actor=manager' };
 
 test('goods of blocks alone', { timeout: 900_000 }, (t) =>
   withCompany('blocks-proof-goods', GOODS_STEPS, async ({ w, company: c }) => {
@@ -118,6 +121,11 @@ test('goods of blocks alone', { timeout: 900_000 }, (t) =>
           });
           return { id, said };
         };
+        const archived = async (recordId: string) =>
+          w.tried(`${THING}_archive`, {
+            recordId,
+            expectedRevision: await w.revision(THING, recordId),
+          });
         const thinLine = await line(one, thin);
         assert.equal(thinLine.said, 'succeeded');
         const wrong = await line(one, head, thinLine.id);
@@ -131,17 +139,12 @@ test('goods of blocks alone', { timeout: 900_000 }, (t) =>
           await press(ORDER, one, 'send'),
           /A thing on this order may not go out by itself: name the line it goes with\./u,
         );
-        await w.press(`${THING}_update`, {
-          ...(await w.onRecord(THING, headLine.id)),
-          patch: {},
-          relations: { [relation(`${THING}_goes_with`)]: hoseLine.id },
-        });
+        // A saved line names no other line afterwards: it is taken off, and
+        // added again with the line it goes with.
+        assert.equal(await archived(headLine.id), 'succeeded');
+        assert.equal((await line(one, head, hoseLine.id)).said, 'succeeded');
         // The hose cannot be taken off while the head goes with it.
-        const { revision } = await w.world.read(THING, hoseLine.id);
-        const off = await w.tried(`${THING}_archive`, {
-          recordId: hoseLine.id,
-          expectedRevision: revision,
-        });
+        const off = await archived(hoseLine.id);
         assert.notEqual(off, 'succeeded');
         // They leave together, on one slip.
         await w.move(ORDER, one, 'send');
@@ -200,11 +203,21 @@ test('goods of blocks alone', { timeout: 900_000 }, (t) =>
             { item: bolt, from: a, to: b, quantity: much },
           ]);
           await w.press(operation, { recordId, expectedRevision });
-          await w.press(`${MOVE}_update`, {
-            ...(await w.onRecord(MOVE, move)),
-            patch: {},
-            relations: { [relation(`${MOVE}_${link}`)]: recordId },
-          });
+          const url = w.urlOf(MOVE, move);
+          const { done } = await pressOnPage(
+            async (form) => {
+              const answer = await fetch(url, {
+                method: 'POST',
+                redirect: 'manual',
+                headers: { ...MANAGER, origin: url.origin },
+                body: new URLSearchParams(form),
+              });
+              return { status: answer.status, html: await answer.text() };
+            },
+            placedButton('changeLink', MOVE, 'detail'),
+            { link: relation(`${MOVE}_${link}`), to: recordId },
+          );
+          assert.equal(done.status, 200, words(done.html).slice(-1500));
         };
         assert.match(await press(MOVE, move, 'send'), /“Sent by”/u);
         await goes('sent_by', from, road, '6');

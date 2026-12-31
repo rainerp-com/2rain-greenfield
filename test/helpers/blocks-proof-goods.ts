@@ -412,6 +412,18 @@ export const MOVE_STEPS: readonly Step[] = [
         },
       ]),
   },
+  // An edit form changes no link of a saved record; this block does.
+  {
+    name: 'The transfers are named on the job later',
+    draft: () => ({
+      kind: 'declareLinkLater',
+      entity: entity(MOVE),
+      links: ['sent_by', 'received_by'].map((one) =>
+        relation(`${MOVE}_${one}`),
+      ),
+      change: 'yes',
+    }),
+  },
   before(MOVE, 'Send', ['“Sent by” is filled in']),
   before(MOVE, 'Receive', ['“Received by” is filled in']),
   waits(MOVE, 'Check', {
