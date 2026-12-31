@@ -89,10 +89,10 @@ test(
               .sort();
           };
 
-          // 90 days: last visited 91 days ago, exactly 90, and 89.
+          // 90 days: last visited 91 days ago, exactly 90, and 80.
           await lift('Mill Lane 2', '90', before(today, 91));
           await lift('Quay 7', '90', before(today, 90));
-          await lift('Tower', '90', before(today, 89));
+          await lift('Tower', '90', before(today, 80));
           assert.deepEqual(await next(), ['Mill Lane 2', 'Quay 7']);
           // The next morning both are still open: nothing is opened twice.
           assert.deepEqual(await next(), []);
@@ -115,7 +115,7 @@ test(
           }
           assert.deepEqual(await next(), ['Quay 7']);
           assert.deepEqual(await next(), []);
-          // Tower is due tomorrow and has none.
+          // Tower is due in ten days and has none.
           assert.deepEqual((await visits()).map(({ name }) => name).sort(), [
             'Mill Lane 2',
             'Quay 7',

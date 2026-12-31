@@ -8,6 +8,7 @@ import {
   timeEntriesChange,
 } from '../../packages/customization/src/index.js';
 import { bindLineTotals } from '../../packages/canonical-model/src/line-totals.js';
+import { bindValidationAggregate } from '../../packages/canonical-model/src/formula-validation-bindings.js';
 import { companyQueryProblem } from '../../packages/canonical-model/src/company-query.js';
 import {
   formRefuses,
@@ -19,13 +20,17 @@ import {
 } from './blocks-proof-parts.js';
 import {
   GOODS_STEPS,
+  HIRE_STEPS,
   MOVE,
+  MOVE_STEPS,
   ORDER,
   PARTNER_STEPS,
+  SALE,
   THING,
   noneBefore,
 } from './blocks-proof-goods.js';
 import { CASK, KIND, LOW, PART, SHOP_STEPS } from './blocks-proof-shop.js';
+import { INVOICE, REPAIR } from './proof-hire-stock-steps.js';
 import { entity, field, relation, type Json } from './proof-names.js';
 import {
   composeSteps,
@@ -88,6 +93,54 @@ export const stepsOfMove = () =>
   linkedStepTargets(company(GOODS_STEPS)).find(
     ({ entityId }) => entityId === entity(MOVE),
   )?.steps ?? [];
+/** (b) That the transfer a move names is posted. */
+export const transferPosted = () =>
+  askedOf(
+    MOVE_STEPS,
+    waits(MOVE, 'Send', {
+      kind: 'linkedIn',
+      link: relation(`${MOVE}_sent_by`),
+      states: ['Posted'],
+    }),
+  );
+/** (d), (e) Of the steps an action of a sale or a repair may take, those that
+ * belong to no record type of the company: the stock's own would be. */
+export const stepsOnBuiltIn = () => {
+  const targets = linkedStepTargets(company(HIRE_STEPS));
+  return [SALE, REPAIR].map((type) => {
+    const steps =
+      targets.find(({ entityId }) => entityId === entity(type))?.steps ?? [];
+    return {
+      offered: steps.length > 0,
+      builtIn: steps
+        .map(({ operation }) => operation)
+        .filter((one) => !one.includes('operation.custom_')),
+    };
+  });
+};
+/** (d) What of a sale was billed: a figure of the page, and in a rule. */
+export function billedInRule() {
+  const billed: Step = {
+    name: 'Billed so far',
+    draft: () =>
+      worked(SALE, {
+        kind: 'total',
+        label: 'Billed so far',
+        source: { kind: 'made', entityId: entity(INVOICE) },
+        operator: 'count',
+      }),
+  };
+  const steps = [...HIRE_STEPS, billed];
+  return {
+    shown: askedOf(HIRE_STEPS, billed),
+    offered: (offeredOn(company(steps), SALE).totals ?? []).length,
+    said: bindValidationAggregate(
+      normalized(company(steps)) as never,
+      entity(SALE),
+      field(`${SALE}_billed_so_far`),
+    ),
+  };
+}
 /** (c) Hours that people clocked, asked for in a rule before an action. */
 export function clockedInRule() {
   const TRIAL = 'custom_trials';

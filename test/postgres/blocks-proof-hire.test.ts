@@ -149,8 +149,12 @@ test('a hire business of blocks alone', { timeout: 1_060_000 }, (t) =>
         };
         const first = await sale('Sale 1', y.p1);
         assert.equal(await w.state(PUMP, y.p1), 'sold');
+        // CANNOT BE SET UP: that the same press takes it out of stock, or
+        // puts it back. A person posts a slip, and reverses it.
+        assert.equal(await y.pieces(), '3/0');
         await w.move(SALE, first, 'take_back');
         assert.equal(await w.state(PUMP, y.p1), 'available');
+        assert.equal(await y.pieces(), '3/0');
         // It can be hired out again, and sold again.
         const second = await sale('Sale 2', y.p1);
         await w.move(SALE, second, 'bill_it');
@@ -166,6 +170,9 @@ test('a hire business of blocks alone', { timeout: 1_060_000 }, (t) =>
         );
         assert.equal(await w.state(PUMP, y.p1), 'sold');
         assert.equal(await w.state(SALE, second), 'billed');
+        assert.equal(await y.pieces(), '3/0');
+        await y.writtenOff('1', y.depot);
+        assert.equal(await y.pieces(), '2/0');
       },
     );
 

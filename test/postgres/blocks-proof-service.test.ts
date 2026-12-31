@@ -288,18 +288,20 @@ test('a service of blocks alone', { timeout: 900_000 }, (t) =>
           const text = documentPdfText(
             Buffer.from(await printed.arrayBuffer()),
           );
-          const at = [
-            'Quarry in April',
-            'North scale',
-            'Does it show zero?',
-            'Water in the pit',
-            'Barrier',
-            'Does it close?',
-          ].map((words) => {
-            assert.ok(text.includes(words), `${words}\n${text}`);
-            return text.indexOf(words);
-          });
-          void at;
+          // Each device stands above its own questions and what was answered;
+          // which device comes first is not chosen here.
+          const [front, ...devices] = text.split(
+            /^(?=North scale$|Barrier$)/mu,
+          );
+          assert.match(front!, /Quarry in April/u);
+          const under = (name: string) =>
+            devices.find((one) => one.startsWith(name))?.replace(/\s+/gu, ' ');
+          assert.equal(devices.length, 2, text);
+          assert.match(
+            under('North scale')!,
+            /Does it show zero\? Good - .*Dry\? Bad Water in the pit/u,
+          );
+          assert.match(under('Barrier')!, /Does it close\? Good/u);
         },
       );
     },

@@ -199,18 +199,19 @@ test('goods of blocks alone', { timeout: 900_000 }, (t) =>
           { parent: move, thing: bolt },
         );
         const transfer = transfers({ world: w.world, ns: N });
-        /** A person posts the transfer and names it on the job. */
+        /** A person writes the transfer, posts it, and names it on the job. */
         const goes = async (
           link: string,
           a: string,
           b: string,
           much: string,
+          { on = move, posted = true } = {},
         ) => {
           const { operation, recordId, expectedRevision } = await transfer([
             { item: bolt, from: a, to: b, quantity: much },
           ]);
-          await w.press(operation, { recordId, expectedRevision });
-          const url = w.urlOf(MOVE, move);
+          if (posted) await w.press(operation, { recordId, expectedRevision });
+          const url = w.urlOf(MOVE, on);
           const { done } = await pressOnPage(
             async (form) => {
               const answer = await fetch(url, {
@@ -227,6 +228,12 @@ test('goods of blocks alone', { timeout: 900_000 }, (t) =>
           assert.equal(done.status, 200, words(done.html).slice(-1500));
         };
         assert.match(await press(MOVE, move, 'send'), /“Sent by”/u);
+        // CANNOT BE SET UP: that the transfer it names is posted. One that is
+        // still a draft lets the job go on, and nothing has moved.
+        const early = await w.create(MOVE, { name: 'Too early' }, { from, to });
+        await goes('sent_by', from, road, '6', { on: early, posted: false });
+        assert.equal(await press(MOVE, early, 'send'), 'done');
+        assert.equal(await stands(), '10/0/0');
         await goes('sent_by', from, road, '6');
         assert.equal(await stands(), '4/6/0');
         assert.equal(await press(MOVE, move, 'send'), 'done');

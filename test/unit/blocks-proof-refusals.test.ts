@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  billedInRule,
   clockedInRule,
   countsByLink,
   formulaOf,
@@ -13,10 +14,12 @@ import {
   queryReadsTotal,
   sameOrder,
   stepsOfMove,
+  stepsOnBuiltIn,
   askedOf,
   sumOfSums,
   sumOfWorkedOut,
   totalSays,
+  transferPosted,
 } from '../helpers/blocks-proof-refused.js';
 import { NOT_THESE, SERVICE } from '../helpers/blocks-proof-service.js';
 
@@ -40,6 +43,25 @@ test('(a) a total does not count by an empty link', () => {
 });
 test('(b) no step of a company’s own record moves goods between two places', () => {
   assert.deepEqual(stepsOfMove(), []);
+});
+test('(b) a move cannot wait until the transfer it names is posted', () => {
+  assert.match(
+    transferPosted(),
+    /Moves has no link \S+custom_moves_sent_by\S+ to a record type with stages\./u,
+  );
+});
+test('(d), (e) no step of a sale or a repair takes a thing out of stock', () => {
+  assert.deepEqual(stepsOnBuiltIn(), [
+    { offered: true, builtIn: [] },
+    { offered: true, builtIn: [] },
+  ]);
+});
+test('(d) what was billed is shown, and no rule can read it', () => {
+  assert.deepEqual(billedInRule(), {
+    shown: 'taken',
+    offered: 0,
+    said: 'A rule cannot read “Billed so far”: billing does not lock the record. Show it on the page instead.',
+  });
 });
 test('(c) a rule before an action is offered no clocked hours', () => {
   const { offered, said } = clockedInRule();
