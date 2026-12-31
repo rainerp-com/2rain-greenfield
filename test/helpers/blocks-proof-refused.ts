@@ -7,6 +7,7 @@ import {
   linkedStepTargets,
   timeEntriesChange,
 } from '../../packages/customization/src/index.js';
+import { listedSteps } from '../../packages/customization/src/linked-step.js';
 import { bindLineTotals } from '../../packages/canonical-model/src/line-totals.js';
 import { bindValidationAggregate } from '../../packages/canonical-model/src/formula-validation-bindings.js';
 import { companyQueryProblem } from '../../packages/canonical-model/src/company-query.js';
@@ -103,20 +104,36 @@ export const transferPosted = () =>
       states: ['Posted'],
     }),
   );
-/** (d), (e) Of the steps an action of a sale or a repair may take, those that
- * belong to no record type of the company: the stock's own would be. */
-export const stepsOnBuiltIn = () => {
+/** (d), (e) The steps of the stock an action of a sale or a repair is offered,
+ * in the words of the form, with the only action each stands on. */
+export const stockSteps = () => {
   const targets = linkedStepTargets(company(HIRE_STEPS));
   return [SALE, REPAIR].map((type) => {
-    const steps =
-      targets.find(({ entityId }) => entityId === entity(type))?.steps ?? [];
-    return {
-      offered: steps.length > 0,
-      builtIn: steps
-        .map(({ operation }) => operation)
-        .filter((one) => !one.includes('operation.custom_')),
-    };
+    const target = targets.find(({ entityId }) => entityId === entity(type));
+    return (target ? listedSteps(target) : [])
+      .filter(({ acts }) =>
+        ['makeSlip', 'takeStock', 'takeBack'].includes(String(acts)),
+      )
+      .map((one) => [one.words ?? one.operationLabel, one.onlyAfter ?? []]);
   });
+};
+/** (d) The same sale, where taking back leads to a stage of its own. */
+export const takeBackElsewhere = () => {
+  const own: Step = {
+    name: 'Taking back to a stage of its own',
+    draft: () => ({
+      kind: 'extendLifecycle',
+      entity: entity(SALE),
+      states: [{ label: 'Taken back' }],
+      transitions: [
+        { label: 'End the sale', from: 'Handed over', to: 'Taken back' },
+      ],
+    }),
+  };
+  const steps = [...HIRE_STEPS, own];
+  return linkedStepTargets(company(steps))
+    .find(({ entityId }) => entityId === entity(SALE))!
+    .steps.filter(({ onlyAfter }) => onlyAfter?.includes('End the sale'));
 };
 /** (d) What of a sale was billed: a figure of the page, and in a rule. */
 export function billedInRule() {

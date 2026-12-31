@@ -14,7 +14,8 @@ import {
   queryReadsTotal,
   sameOrder,
   stepsOfMove,
-  stepsOnBuiltIn,
+  stockSteps,
+  takeBackElsewhere,
   askedOf,
   sumOfSums,
   sumOfWorkedOut,
@@ -50,11 +51,26 @@ test('(b) a move cannot wait until the transfer it names is posted', () => {
     /Moves has no link \S+custom_moves_sent_by\S+ to a record type with stages\./u,
   );
 });
-test('(d), (e) no step of a sale or a repair takes a thing out of stock', () => {
-  assert.deepEqual(stepsOnBuiltIn(), [
-    { offered: true, builtIn: [] },
-    { offered: true, builtIn: [] },
+test('(d), (e) a sale and a repair take the thing out of stock, and put it back', () => {
+  // Offered by the form, whether or not the press can do it: "Set it aside",
+  // "Let it go" and "Give up" also move the pump (blocks-proof-hire (e)).
+  assert.deepEqual(stockSteps(), [
+    [
+      ['Take pumps from stock', ['Set it aside', 'Hand over', 'Take back']],
+      ['Take back Set it aside', ['Let it go']],
+      ['Take back Let it go', ['Set it aside']],
+      ['Take back Hand over', ['Take back']],
+      ['Take from stock', []],
+    ],
+    [
+      ['Take pumps from stock', ['Give up']],
+      ['Take back Give up', ['Try again']],
+      ['Take from stock', []],
+    ],
   ]);
+});
+test('(d) taking back is not offered on an action that leads to a stage of its own', () => {
+  assert.deepEqual(takeBackElsewhere(), []);
 });
 test('(d) what was billed is shown, and no rule can read it', () => {
   assert.deepEqual(billedInRule(), {

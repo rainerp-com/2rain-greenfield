@@ -296,7 +296,14 @@ export async function openProofWorld(
         ),
       );
       if (!reviewed.grant)
-        throw new Error(`refused at the review: ${JSON.stringify(reviewed)}`);
+        throw new Error(
+          `refused at the review: ${JSON.stringify(
+            reviewed,
+            (_, one: unknown) =>
+              // The sentence of a refusal is no field of its own.
+              one instanceof Error ? { ...one, message: one.message } : one,
+          )}`,
+        );
       const done = await app.runtime.entry.run(MANAGER, (view) =>
         app.runtime.operationGateway.invoke(
           view,

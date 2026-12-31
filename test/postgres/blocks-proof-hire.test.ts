@@ -10,6 +10,7 @@ import test from 'node:test';
 import {
   CHECK_PART,
   CHECK_WORK,
+  GIVEN_UP,
   HIRE_STEPS,
   SALE,
 } from '../helpers/blocks-proof-goods.js';
@@ -141,22 +142,33 @@ test('a hire business of blocks alone', { timeout: 1_060_000 }, (t) =>
           );
           await w.create(
             `${SALE}_lines`,
-            { line_number: '1', what: 'Used pump', amount: '5200' },
-            { parent: id },
+            {
+              line_number: '1',
+              what: 'Used pump',
+              quantity: '1',
+              amount: '5200',
+            },
+            { parent: id, thing: y.item, from: y.depot },
           );
+          await w.move(SALE, id, 'set_it_aside');
+          assert.equal(await w.state(PUMP, pump), 'sold');
+          assert.equal(await y.pieces(), '3/0');
           await w.move(SALE, id, 'hand_over');
           return id;
         };
         const first = await sale('Sale 1', y.p1);
-        assert.equal(await w.state(PUMP, y.p1), 'sold');
-        // CANNOT BE SET UP: that the same press takes it out of stock, or
-        // puts it back. A person posts a slip, and reverses it.
-        assert.equal(await y.pieces(), '3/0');
+        // The hand-over took it out of stock; taking it back puts it there.
+        assert.equal(await y.pieces(), '2/0');
         await w.move(SALE, first, 'take_back');
+        assert.equal(await w.state(SALE, first), 'set_aside');
+        assert.equal(await y.pieces(), '3/0');
+        await w.move(SALE, first, 'let_it_go');
+        assert.equal(await w.state(SALE, first), 'agreed');
         assert.equal(await w.state(PUMP, y.p1), 'available');
         assert.equal(await y.pieces(), '3/0');
         // It can be hired out again, and sold again.
         const second = await sale('Sale 2', y.p1);
+        assert.equal(await y.pieces(), '2/0');
         await w.move(SALE, second, 'bill_it');
         const billed = (
           await w.world.list(`${N}query.${INVOICE}_lines_list`)
@@ -166,12 +178,10 @@ test('a hire business of blocks alone', { timeout: 1_060_000 }, (t) =>
         assert.deepEqual(billed, ['5200.00']);
         assert.match(
           await press(SALE, second, 'take_back'),
-          /^MODULE_OPERATION_PRECONDITION_REFUSED /u,
+          /"stopped":\{"code":"MODULE_OPERATION_PRECONDITION_REFUSED"/u,
         );
         assert.equal(await w.state(PUMP, y.p1), 'sold');
         assert.equal(await w.state(SALE, second), 'billed');
-        assert.equal(await y.pieces(), '3/0');
-        await y.writtenOff('1', y.depot);
         assert.equal(await y.pieces(), '2/0');
       },
     );
@@ -194,8 +204,30 @@ test('a hire business of blocks alone', { timeout: 1_060_000 }, (t) =>
         await w.edit(REPAIR, repair, {
           why_not_worth_it: 'The shaft costs more than a new pump',
         });
+        // Nothing says yet what leaves the stock: nothing happens at all.
+        assert.match(
+          await press(REPAIR, repair, 'give_up'),
+          /Nothing on this record is left to take from stock\./u,
+        );
+        assert.equal(await w.state(REPAIR, repair), 'pump_is_in');
+        assert.equal(await w.state(PUMP, y.p1), 'in_repair');
+        await w.create(
+          GIVEN_UP,
+          { line_number: '1', what: 'The pump', quantity: '1' },
+          { parent: repair, thing: y.item, from: y.depot },
+        );
         await w.move(REPAIR, repair, 'give_up');
         assert.equal(await w.state(PUMP, y.p1), 'written_off');
+        assert.equal(await y.pieces(), '2/0');
+        // CANNOT BE SET UP: that one press takes back an action that also moved
+        // another record. It says so, and nothing is put back by halves.
+        assert.match(
+          await press(REPAIR, repair, 'try_again'),
+          /“Scrap from repair” moved another record with it, and that is not taken back in one press\. Nothing was undone\./u,
+        );
+        assert.equal(await w.state(REPAIR, repair), 'beyond_repair');
+        assert.equal(await w.state(PUMP, y.p1), 'written_off');
+        assert.equal(await y.pieces(), '2/0');
         // Nobody can hire it any more.
         await w.clock(Date.now());
         const hire = await y.hire(alder, day(1), day(2));
@@ -204,10 +236,6 @@ test('a hire business of blocks alone', { timeout: 1_060_000 }, (t) =>
           await refusal(hire.hold(y.p1)),
           /booking\.resourceBlocked/u,
         );
-        // CANNOT BE SET UP: that the same press takes it out of stock. A
-        // person posts the adjustment.
-        assert.equal(await y.pieces(), '3/0');
-        await y.writtenOff('1', y.depot);
         assert.equal(await y.pieces(), '2/0');
       },
     );

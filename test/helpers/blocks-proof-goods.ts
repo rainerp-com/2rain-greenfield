@@ -35,6 +35,7 @@ import {
   SLOT,
 } from './proof-hire-stock-steps.js';
 import { N, entity, field, relation } from './proof-names.js';
+import { doesOn } from './lost-unit-design.js';
 import { SELL_STEPS } from './sell-home-steps.js';
 import { link, recordType, set, type Step } from './three-in-one-setup.js';
 import { before, rule as whenThen } from './when-then-steps.js';
@@ -46,6 +47,7 @@ export const MOVE = 'custom_moves';
 export const GOODS = `${MOVE}_lines`;
 export const SALE = 'custom_sales';
 export const CHECK_PART = `${CHECK}_parts`;
+export const GIVEN_UP = `${REPAIR}_given_up`;
 export const CHECK_WORK = `${CHECK}_work_done`;
 
 /** "At most 0" of a total, asked before one action. */
@@ -265,8 +267,42 @@ export const RETURN_STEPS: readonly Step[] = [
   ),
 ];
 
+/** Lines that say what leaves the stock, how many and from where: they give the
+ * actions of the record the steps that take it, and that put it back. */
+const leaves = (
+  type: string,
+  lines: string,
+  noun: string,
+  /** Where it is taken; and the stage its taking back leads to, for only in
+   * these it can be put back. */
+  stages: readonly string[],
+): Step => ({
+  name: `The ${noun} of ${type} leave the stock`,
+  draft: () => ({
+    kind: 'declareLineStock',
+    schemaVersion: 'v6',
+    recordType: entity(type),
+    lines: relation(`${lines}_parent`),
+    noun,
+    item: relation(`${lines}_thing`),
+    quantity: field(`${lines}_quantity`),
+    location: { on: 'line', link: relation(`${lines}_from`) },
+    take: {
+      when: 'button',
+      inStates: stages.map((stage) => `${N}state.${type}_${stage}`),
+    },
+    costing: 'quantityOnly',
+  }),
+});
+const stockOf = (lines: string) => [
+  link(entity(lines), 'Thing', entity('item'), false),
+  link(entity(lines), 'From', entity('location'), false),
+];
+
 /** (d) A used pump is sold, billed by an action of the sale, and taken back
- * only from the stage before that one. */
+ * only from the stage before that one. An action that moves another record is
+ * not taken back in one press, so the pump is set aside by an action of its
+ * own, and the hand-over moves the stock alone. */
 export const SALE_STEPS: readonly Step[] = [
   {
     name: 'Sales of used pumps',
@@ -284,6 +320,7 @@ export const SALE_STEPS: readonly Step[] = [
           label: 'Prices',
           fields: [
             { label: 'What', type: 'text', required: true },
+            hours('Quantity', { required: true }),
             {
               label: 'Amount',
               type: 'money',
@@ -292,24 +329,32 @@ export const SALE_STEPS: readonly Step[] = [
             },
           ],
         },
+        ...stockOf(`${SALE}_lines`),
         stages(
           SALE,
-          ['Agreed', 'Handed over', 'Billed', 'Taken back'],
+          ['Agreed', 'Set aside', 'Handed over', 'Billed'],
           [
-            ['Hand over', 'Agreed', 'Handed over'],
+            ['Set it aside', 'Agreed', 'Set aside'],
+            ['Let it go', 'Set aside', 'Agreed'],
+            ['Hand over', 'Set aside', 'Handed over'],
             ['Bill it', 'Handed over', 'Billed'],
-            ['Take back', 'Handed over', 'Taken back', true],
+            // Back to the stage it came from: only there "Take back" is offered.
+            ['Take back', 'Handed over', 'Set aside'],
           ],
         ),
-        alsoMoves(SALE, 'Hand over', 'pump', `${PUMP}_action_sell`),
+        alsoMoves(SALE, 'Set it aside', 'pump', `${PUMP}_action_sell`),
         alsoMoves(
           SALE,
-          'Take back',
+          'Let it go',
           'pump',
           `${PUMP}_action_take_the_sale_back`,
         ),
       ]),
   },
+  leaves(SALE, `${SALE}_lines`, 'pumps', ['set_aside', 'handed_over']),
+  doesOn(entity(SALE))('Hand over', 'Take pumps from stock'),
+  doesOn(entity(SALE))('Hand over', 'Take from stock'),
+  doesOn(entity(SALE))('Take back', 'Take back Hand over'),
   {
     name: 'The prices of a billed sale go on an invoice',
     draft: (authored) => {
@@ -360,8 +405,24 @@ export const GIVE_UP_STEPS: readonly Step[] = [
           field: { label: 'Why not worth it', type: 'text' },
         },
         { ...extend(REPAIR, [], []), editableIn: ['Pump is in'] },
+        {
+          kind: 'addLineTable',
+          entity: entity(REPAIR),
+          label: 'Given up',
+          fields: [
+            { label: 'What', type: 'text', required: true },
+            hours('Quantity', { required: true }),
+          ],
+        },
+        ...stockOf(GIVEN_UP),
       ]),
   },
+  leaves(REPAIR, GIVEN_UP, 'pumps', ['beyond_repair']),
+  doesOn(entity(REPAIR))('Give up', 'Take pumps from stock'),
+  doesOn(entity(REPAIR))('Give up', 'Take from stock'),
+  // Taken by Customize, and refused at every press: "Give up" also moves the
+  // pump. So nothing is put back by halves.
+  doesOn(entity(REPAIR))('Try again', 'Take back Give up'),
   waits(REPAIR, 'Give up', {
     kind: 'textGiven',
     field: field(`${REPAIR}_why_not_worth_it`),
