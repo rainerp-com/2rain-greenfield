@@ -76,6 +76,14 @@ Readers: operations 354, pages 326.
 - **A bank account that says its currency is "1020 US bank (USD)" since 301:** the assistant still finds it by the name a person says.
 - Two sentences on the proof stood twice in the list of refusals; what an app writes was in neither list of writers. Found by the architecture suite, which had not run on this batch before.
 
+## Found by the first full run (at 33b5af0ba6), cured
+- **A Return, and putting a made unit into stock, broke at their review.** `previewMoveWarnings` asks whether an app wrote the record and nobody looked since (DOOR-2). It took the type from `effect.entity`, which an act of an engine does not have. The type comes from the read-back of the act now, so the warning stands there too.
+- **A button that asks nothing refused its own yes** ("Something changed since you looked"), a copy without a question among them. The rule of AI-SEND-1 for that case stood before the older one and took off answers that the yes sends again. The older one goes first.
+- **The income statement over 200,000 lines was cut off by its own limit, by chance.** After five readings on one connection PostgreSQL took a general plan. The reads of `ledger-report-read-model` are planned each time and not compiled, as in `books-source-read`.
+- **The form still counted three rights for an app that the database refuses it** (the bank lists, the page of the company, closing its month): `roleChoiceGrants` leaves them out as `staff_choice_grants` does since 0469. Nobody had them.
+- The long architecture tests ran out of their 35 minutes: two of them worked out the same thing for every script, some 14 minutes in all. Each command and file is worked out once now: 4 seconds, with the same answers.
+- Two tests: the guest's list of rights is compared by `rightsListed`, as its sisters are; the assistant's payment abroad stands before the month is closed.
+
 ## Test it yourself (local demo)
 1. "Rent 850.00 from the bank, 60 % shop, 40 % office." Read 510.00 and 340.00, say yes, then "Post it". "Take back the one from today", yes.
 2. "Tell Ben that it is posted." It goes at once. Place the list "What the assistant did and answered": all of it stands there, each with whose yes.

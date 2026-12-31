@@ -4772,16 +4772,26 @@ export class PostgresModuleRuntimeInterpreter
       );
       for (const { definition: declared, recordId, pressing } of looked) {
         // DOOR-2: an app made it, or wrote in it last, and nobody looked since.
-        const [unchecked] = await withModuleRuntimeRole(
-          client,
-          async () =>
-            (
-              await client.query<{ name: string; made: boolean }>(
-                'SELECT name, made FROM north_star_internal.program_unchecked($1, $2)',
-                [declared.effect.entity.targetId, recordId],
-              )
-            ).rows,
-        );
+        // An act of an engine (a Return) names no type itself: its read-back does.
+        const entityId =
+          'entity' in declared.effect
+            ? declared.effect.entity.targetId
+            : registeredSemanticQueryFromPinnedView(
+                request.view,
+                (declared as RegisteredOperationDefinition).readBackQueryId,
+              )?.sourceEntityId;
+        const [unchecked] = entityId
+          ? await withModuleRuntimeRole(
+              client,
+              async () =>
+                (
+                  await client.query<{ name: string; made: boolean }>(
+                    'SELECT name, made FROM north_star_internal.program_unchecked($1, $2)',
+                    [entityId, recordId],
+                  )
+                ).rows,
+            )
+          : [];
         if (unchecked) warnings.push(uncheckedWords(unchecked));
         const definition = saysWhoWaits(operations, declared);
         // BILLED-STANDS-1: what is billed, or not billed yet, where the

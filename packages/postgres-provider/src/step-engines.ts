@@ -2328,6 +2328,28 @@ export function createStepButtonGateway(options: {
           act,
         };
       }
+      // The engine asks nothing of this person: the button opens on its review.
+      // Before the next one, or its yes would be compared with other answers.
+      if (
+        !filled &&
+        typed === null &&
+        seen.problem === null &&
+        seen.closed &&
+        wordedAsks(button).top.every(
+          ({ ask, open: asks }) =>
+            !asks ||
+            (Object.hasOwn(seen.closed!, ask.id) &&
+              // BOOKS-EASE-1: a list this person may not see closes a question
+              // that is asked: that is said, and nothing goes on by itself.
+              (ask.type === 'lines' || !ask.from)),
+        )
+      ) {
+        filled = true;
+        // As its yes will send it: every question, and no answer.
+        answers = { ...answers, ...taken(button, {}) };
+        closed = { ...closed, ...seen.closed };
+        continue;
+      }
       // AI-SEND-1: of this very thing nothing is asked, so it is read at once.
       if (
         !nothingLeft &&
@@ -2355,27 +2377,6 @@ export function createStepButtonGateway(options: {
         const already = Object.keys(closed).length;
         closed = { ...closed, ...seen.closed };
         if (Object.keys(closed).length > already) continue;
-      }
-      // The engine asks nothing of this person: the button opens on its review.
-      if (
-        !filled &&
-        typed === null &&
-        seen.problem === null &&
-        seen.closed &&
-        wordedAsks(button).top.every(
-          ({ ask, open: asks }) =>
-            !asks ||
-            (Object.hasOwn(seen.closed!, ask.id) &&
-              // BOOKS-EASE-1: a list this person may not see closes a question
-              // that is asked: that is said, and nothing goes on by itself.
-              (ask.type === 'lines' || !ask.from)),
-        )
-      ) {
-        filled = true;
-        // As its yes will send it: every question, and no answer.
-        answers = { ...answers, ...taken(button, {}) };
-        closed = { ...closed, ...seen.closed };
-        continue;
       }
       const named = turn < 8 ? byName(button, before, seen, answers) : null;
       if (!named) {
