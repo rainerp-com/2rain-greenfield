@@ -103,10 +103,11 @@ test('hours and lines go on a draft by themselves, each counted by what it adds'
       await s.move(JOB, job, 'approve_time');
       return job;
     };
-    const done = async (what: string, job: string) => {
+    /** `faults`: how often the engine itself refused; only the log says why. */
+    const done = async (what: string, job: string, faults = 0) => {
       const at = await y.nudge(what, job);
       await y.pass();
-      assert.deepEqual(y.faults, []);
+      assert.equal(y.faults.splice(0).length, faults);
       return { at, seen: await y.ask(at) };
     };
     const was = await bills();
@@ -178,21 +179,28 @@ test('hours and lines go on a draft by themselves, each counted by what it adds'
 
     // A line at nothing is left out, and history says so beside what was billed.
     await y.signed(LINES, { ...DRAFTS, most_count: 20, most_day: 90_000 });
-    const lined = async (name: string, charge: string) => {
-      const at = await s.job(name);
-      await s.made(
-        `${JOB}_lines`,
-        {
-          line_number: '2',
-          description: 'Gasket',
-          quantity: '1',
-          charge,
-        },
-        { parent: at, product: s.product },
+    /** A job with a line for each of these charges, opened. */
+    const lined = async (name: string, charges: string[], currency = 'CAD') => {
+      const at = await s.made(
+        JOB,
+        { name, currency },
+        { customer: s.customer, location: s.location },
       );
+      for (const [index, charge] of charges.entries())
+        await s.made(
+          `${JOB}_lines`,
+          {
+            line_number: String(index + 1),
+            description: 'Gasket',
+            quantity: '1',
+            charge,
+          },
+          { parent: at, product: s.product },
+        );
+      await s.move(JOB, at, 'open');
       return at;
     };
-    const partly = await lined('Partly', '0');
+    const partly = await lined('Partly', ['45', '0']);
     const left = await done('lines', partly);
     assert.equal(left.seen?.state, 'done', J(left.seen));
     assert.equal(left.seen.figure, '4500');
@@ -202,14 +210,9 @@ test('hours and lines go on a draft by themselves, each counted by what it adds'
     );
     // What no yes stands for: a line below nothing, and a draft in another currency.
     const drafts = await bills();
-    const below = await done('lines', await lined('Below', '-5'));
+    const below = await done('lines', await lined('Below', ['45', '-5']), 1);
     assert.equal(below.seen?.state, 'waits', J(below.seen));
-    const abroad = await s.job('Abroad');
-    await s.invoke(`${JOB}_update`, {
-      recordId: abroad,
-      expectedRevision: await s.revisionOf(JOB, abroad),
-      patch: { [field(`${JOB}_currency`)]: 'USD' },
-    });
+    const abroad = await lined('Abroad', ['45'], 'USD');
     const other = await done('lines', abroad);
     assert.equal(other.seen?.state, 'waits', J(other.seen));
     assert.equal(other.seen.why, 'Its amount is in another currency.');
