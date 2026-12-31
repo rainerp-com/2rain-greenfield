@@ -1,9 +1,9 @@
-// postgres-suite: postgres-964 (estimate 420 s)
+// postgres-suite: postgres-922 (estimate 170 s)
 /**
  * CHANGE-MUST: a box that older records may lack is asked of every new one,
- * whichever way it is made: a form, a file, a button, an app outside, a
- * workflow of the company's own that was written before, and an engine with an
- * insert of its own. Each is pressed, on record types that no code names.
+ * whichever way it is made: here a form, a file, a button, and an engine with an
+ * insert of its own; an app outside and a workflow of the company's own stand in
+ * `-app` and `-workflow`. On record types that no code names.
  */
 import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
@@ -41,9 +41,6 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
-import { withSignedApp } from '../helpers/signed-app-world.js';
-import { flowDesk } from '../helpers/workflow-flow-desk.js';
-import { probeAfterYes } from '../helpers/workflow-flow-walls.js';
 
 type Json = Record<string, unknown>;
 const LONG = { timeout: 1_200_000 };
@@ -206,115 +203,6 @@ test('a form, a file and a button', LONG, async (t) => {
     });
   }, release);
 });
-
-test('an app outside', LONG, () =>
-  withSignedApp(
-    [
-      {
-        kind: 'saveStaffRole',
-        role: {
-          roleKey: 'yard-app',
-          label: 'Yard app',
-          applicationPermissions: ['create', 'read', 'update'].map(
-            (name) => `${NS}:permission.custom_zibbet_${name}`,
-          ),
-          choices: ['app', 'appAlone'],
-        },
-      },
-    ],
-    async (app) => {
-      await app.goLive({
-        kind: 'addField',
-        entity: entity('zibbet'),
-        field: { label: 'Colour', ...marked },
-      });
-      assert.equal(await app.choose(), 'needsPasskey');
-      await app.sign();
-      const make = async (key: string, values: Json) => {
-        await app.forgetCalls();
-        const { status, body } = await app.call(
-          app.connection,
-          app.key,
-          { act: `${NS}:operation.custom_zibbet_create`, key, values },
-          { path: 'do' },
-        );
-        return { status, body: JSON.stringify(body) };
-      };
-      const name = { [field('zibbet', 'name')]: 'Alder' };
-      const without = await make('make-without-colour', name);
-      console.log('# an app without', without.status, without.body);
-      assert.ok(without.status >= 400 && without.status < 500, without.body);
-      assert.match(without.body, /colour/iu);
-      const all = await make('make-with-colour', {
-        ...name,
-        [field('zibbet', 'colour')]: 'green',
-      });
-      assert.equal(all.status, 200, all.body);
-    },
-  ),
-);
-
-test('a workflow that was written before the must', LONG, () =>
-  withEphemeralPostgres(
-    'older-workflow',
-    async ({ connection, pool }) => {
-      const desk = await flowDesk(connection, pool, 'older-workflow', [
-        'quillon',
-        'probe',
-      ]);
-      try {
-        await desk.automate(probeAfterYes());
-        const asked = async (name: string) => {
-          const { recordId } = await desk.world.create('custom_quillon', {
-            name,
-          });
-          await desk.work();
-          const { rows } = await desk.approver((answers, view) =>
-            answers.open(view, { record: recordId }),
-          );
-          return { rows, runs: await desk.runs(recordId) };
-        };
-        const before = await asked('Before');
-        assert.equal(before.rows.length, 1, 'the workflow does not run at all');
-        const drafted = await desk.service.draft(
-          {
-            kind: 'addField',
-            entity: entity('probe'),
-            field: { label: 'Colour', ...marked },
-          },
-          'visualBuilder',
-        );
-        assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
-        assert.match(
-          drafted.renderedDiff,
-          /“Colour” has to be filled in on every new “Probe”\. Records that are there already may have nothing in it/u,
-        );
-        await desk.service.approve(
-          drafted.patchId,
-          drafted.workflowReviewDigest,
-        );
-        const live = await desk.service.activate(drafted.patchId);
-        assert.equal(live.status, 'activated', JSON.stringify(live));
-        const after = await asked('After');
-        assert.equal(after.rows.length, 0);
-        const card = (await desk.service.workflows()).find(
-          ({ workflowId }) => workflowId === 'probe-after-yes',
-        );
-        assert.match(JSON.stringify(card), /examples no longer pass/u);
-        const { rows } = await pool.query(
-          `SELECT 1 FROM platform.trust_business_change_documents
-            WHERE tenant_id=$1 AND record_type=$2 AND revision=1
-              AND changes::text LIKE '%First probe%'`,
-          [desk.tenantId, entity('probe')],
-        );
-        assert.equal(rows.length, 0, 'a probe was made without its colour');
-      } finally {
-        await desk.close();
-      }
-    },
-    LINEAGE_INSTALL_VOLUME,
-  ),
-);
 
 test('an engine that writes its records itself', LONG, async () => {
   const source = 'custom_outgoing_requests';
