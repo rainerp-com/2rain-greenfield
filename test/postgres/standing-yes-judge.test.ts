@@ -521,9 +521,11 @@ test(
         await t.test(
           'of what the application fills in the act writes the value and its proof, and nothing it only reads',
           async () => {
-            const [value, proof, read] = ['name', 'currency', 'leave_alone'].map(
-              zarfField,
-            ) as [string, string, string];
+            const [value, proof, read] = [
+              'name',
+              'currency',
+              'leave_alone',
+            ].map(zarfField) as [string, string, string];
             const writes = await one<string[]>(
               'north_star_internal.standing_act_writes($1::jsonb,$2)',
               [
