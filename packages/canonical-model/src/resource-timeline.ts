@@ -34,7 +34,7 @@ export const WORK_PLAN_TOGETHER_READER = 236;
 export const WORK_PLAN_PLACES_READER = 248;
 /** SHOP-PLAN-3: only for a plan whose work waits for several, for
  * time, or for a place to stand. */
-export const WORK_PLAN_WAITS_SURFACE_READER = 326;
+export const WORK_PLAN_WAITS_SURFACE_READER = 421;
 export const timelineDigest = (body: TimelineBody) =>
   canonicalizeAndHash(body).contentHash;
 export function timelineReader(body: TimelineBody) {

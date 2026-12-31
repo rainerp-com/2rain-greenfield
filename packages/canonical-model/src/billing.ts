@@ -138,7 +138,7 @@ export const BILLING_WITH_TIME_SURFACE_READER = 262;
 /** TIME-PRICE-1: a plan has a price for a block of hours, or says what ends the
  * amounts it repeats. An older reader strict-parses both and would refuse the
  * release unnamed. Provisional: renumbered at merge. */
-export const BILLING_BLOCK_SURFACE_READER = 421;
+export const BILLING_BLOCK_SURFACE_READER = 422;
 /** The longest reason written on a line; its field holds at least this. */
 export const BILLING_LINE_WORDS_LIMIT = 240;
 /** The Generate charges operation's capability (s3b). */

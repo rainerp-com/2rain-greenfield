@@ -558,6 +558,7 @@ export const reachabilityProducers = [
     'test/unit/books-exam-first-day.test.ts',
     'test/unit/row-papers.test.ts',
     'test/unit/time-price.test.ts',
+    'test/unit/customization-work-plan-waits.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',
@@ -793,6 +794,7 @@ export const reachabilityProducers = [
     'test/unit/day-spans.test.ts',
     'test/unit/row-paper-share.test.ts',
     'test/unit/first-guess.test.ts',
+    'test/unit/work-plan-waits.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',
@@ -865,6 +867,7 @@ export const reachabilityProducers = [
     'test/unit/declare-ready-set-customize.test.ts',
     'test/unit/staff-draft-steps.test.ts',
     'test/unit/mail-parts.test.ts',
+    'test/unit/work-plan-made-up-shops.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
