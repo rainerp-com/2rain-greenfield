@@ -161,8 +161,8 @@
       "name": "b303-an-app-asks-and-the-person-gives",
       "claim": "Apps: an act that an app asks for and that asks whoever does it for a value gets that value from the person who says yes.",
       "file": "packages/postgres-provider/src/workflow-answers.ts",
-      "original": "        (await rowsOf(view, { proposal: proposalId }, 1))[0] ??\n        (await asksOf(view, { proposal: proposalId }, 1))[0];\n      const definition",
-      "replacement": "        (await rowsOf(view, { proposal: proposalId }, 1))[0];\n      const definition",
+      "original": "        (await rowsOf(view, only, 1))[0] ?? (await asksOf(view, only, 1))[0];",
+      "replacement": "        (await rowsOf(view, only, 1))[0];",
       "test": {
         "files": ["test/postgres/program-app-ask.test.ts"]
       },
