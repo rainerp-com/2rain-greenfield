@@ -1,4 +1,4 @@
-// postgres-suite: postgres-990 (estimate 300 s)
+// postgres-suite: postgres-900 (estimate 300 s)
 /**
  * PROGRAMS-SIGNED-1: a company's own workflow in the real sign-in, from its making
  * to a person's yes, with the word on in this test alone.

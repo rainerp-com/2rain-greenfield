@@ -8,7 +8,7 @@ import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
-import { withTrustedRequestRead } from './request-context.js';
+import { withRecordRead } from './record-writer-transaction.js';
 
 /** What a release holds of one kind, by content hash: it never changes. */
 const payloads = new Map<string, Promise<unknown>>();
@@ -31,7 +31,9 @@ export function payloadOf(
   const key = `${view.release.contentHash} ${familyId}`;
   const known = payloads.get(key);
   if (known) return known;
-  const load = withTrustedRequestRead(
+  // PROGRAMS-SIGNED-1: also asked inside a press, where the press's own connection
+  // holds the sign-in of the person: a second one would wait for it.
+  const load = withRecordRead(
     pool,
     trustedContextForRequestRuntimeView(view),
     async (client) => {
