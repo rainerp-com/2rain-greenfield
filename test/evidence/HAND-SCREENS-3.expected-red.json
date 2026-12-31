@@ -83,7 +83,7 @@
         {
           "file": "test/unit/shop-stock.test.ts",
           "name": "HAND-SCREENS-3 what takes from stock: an owner alone, one place for each unit, and what is gone can only go",
-          "expected": "not deep-equal"
+          "expected": "not to be strictly deep-equal"
         }
       ]
     }
