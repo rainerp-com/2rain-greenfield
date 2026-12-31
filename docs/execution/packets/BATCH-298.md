@@ -25,7 +25,7 @@ Branch `packet/BATCH-298`, on 293 to 297 and on batch 301 (it holds 299, 300 and
 | BATCH-295 `e91e67b544` | 0434 to 0437 |
 | BATCH-296 `2a3b66cb2a`, its last commit | 0438 to 0446 |
 | BATCH-297 `33c4ec226d`; OUTSIDE-1-B2 `3e4796b1f8` | 0466 to 0470; none |
-| BATCH-301 `981f10969d`, then `6e01a3eae1` | 0447 to 0465 |
+| BATCH-301 `981f10969d`, then `6e01a3eae1` and `a7c40bb549` | 0447 to 0465 |
 
 Readers: operations 354, pages 326.
 
@@ -49,17 +49,18 @@ Readers: operations 354, pages 326.
 - **A company without the books could be refused a page with the list of what the assistant did** (or one over lines of the bank): the release tried out a journal that nothing there can make. `untriedOf`, test and control.
 - Red at the heads of others, green here: 297 `design-writes`, `role-shared-tables`, `record-names`, `part-pairs`; 296 `standing-authority`, `books-ask`, `record-parts-budget`.
 - The recorded pages have the script of CARD-1 and 13 more unit files their time. The site's process now loads one more plain text helper (`linear-text.ts`, by 296's `money-text.ts`), named in its list.
-- **For 296, alone it stays red:** `record-parts-budget` at `2a3b66cb2a` says 213 transactions with every part placed, 2 before. Of five runs without `untriedOf` two were refused at publishing (a journal tried out) and three were not; why not always is not explained. The release of 296 does plan to try the journal, the one here does not.
+- **Of 296, before 301:** `record-parts-budget` at `2a3b66cb2a` says 213 transactions with every part placed, 2 before. Of five runs without `untriedOf` two were refused at publishing (a journal tried out) and three were not; why not always is not explained. The release of 296 does plan to try the journal, the one here does not.
 - The warnings of 296 are read before a plan of the assistant in every way a paper is made; a price an app gives is marked "Typed over".
 
 ## Checked in the lane (no GitHub run was started)
-- Both type projects, declarations, eslint, prettier, boundaries, names of documents, `regen-shared --check`, the quoted lines of all controls, shipped release, lineage, demo, the picture of the database made anew, the same after the last commit of 296, and compared with 296 and 297: nothing lost.
-- **PostgreSQL, green:** 43 files, what the merge of 296 touches again after it, among them `staff-chat` (both ways of a payment), `books-hands-walk`, `books-ask`, `person-tell`, `books-proof`, `standing-authority`, `program-door`, `outside-door`, `batch-296-joined`, `batch-297-closed`, `row-make`, `together-reports`, `own-pages-speed`.
-- **Controls run red and restored:** all `b298-…` (ten of them in the first part of this lane, not again), and those of others whose lines moved.
-- **Not run here, for GitHub:** the whole PostgreSQL, unit, agent, browser and architecture suites, and the other controls. Red here only for want of a real Docker or of history: `repository-hygiene`, `dependency-boundaries`, `g16-linked-reads-s2`, `check-records.sh`.
+- **After 301, as `agreement-early-check` asks:** the compiler, integration, agent and contract suites and all architecture tests; both type projects, declarations, eslint, prettier, boundaries, names of documents, language coverage, the quoted lines of all 9,861 controls, shipped release, lineage, demo, shards; both pictures of the database. 85 unit files that either side changed.
+- **PostgreSQL, green after 301:** all 35 files of this batch's own, and those nearest to both, among them `standing-authority`, `closed-words-301`, `look-only-walk`, `online-payment-door`, `online-payments`, `mailbox-outbox`, `mailbox-reading`, `currency-said`, `batch-301-rules-abroad`, `connection-core`, `outside-rows-walls`, `role-choices-role`, `ready-set-clicks`, `books-ask`, `own-pages-speed`.
+- **Controls run red and restored after 301:** the six new ones (a gain nobody read, twice; a key for payments; an app that closes a month, and its box; a dollar account by its name) and three older ones whose lines moved.
+- **Red here only for want of a real Docker, of the whole history or of another user than root:** three of `dependency-boundaries`, one of `repository-hygiene`, one of `ci-checkout`, `check-records.sh`.
+- **Not run here, for GitHub:** the whole PostgreSQL and browser suites, the other unit files and controls.
 
 ## Open
-- **Slow:** each of the two lists of the assistant's proof (296) asks the right to every record type by itself: about 105 transactions and 0.1 to 0.2 s more on a page where a company places it. `record-parts-budget` holds that number; every other part costs nothing.
+- **The assistant and a journal in another currency:** the ledger refuses to post it before a person read its worth on its page; the assistant hears that only as the step runs, not at the plan. A payment in dollars through an account in CAD likewise needs the bank's own figure, typed on the page of the payment.
 - **Before the word `asks` opens** (OUTSIDE-1-B2): long questions are not measured: give way between lines, measure 25 lines over five years, test the patience; write the kind of a program's error to the log.
 - **Before the door opens to apps:** an app MAY type a price in a draft where the owner signed that field (kept closed, ruled); the yes to an app's line says the record's number beside its name (297, should 1).
 - In a company with two currencies, a link given by name in a record made with its lines says nothing of its currency; the assistant is told to ask.
@@ -72,6 +73,7 @@ Readers: operations 354, pages 326.
 - `connection_staff_terms` and `connection_consume` are ours over 301's; `staff_member_closed_part` has all 151 rows of both; no other function is stated by both. Compared by script with both pictures: nothing is lost, and all 30 new tables of 301 refuse an app.
 - "Answers": in the real sign-in a list that the company did not add has no answer, and one whose right is gone is kept back (`staff-chat`).
 - **One way to send mail: `document_email_apply`, 301's.** `SEND_WAYS` gets no line for it: email by the assistant is not built, and a line without its engine would promise it. A test holds that nothing there leaves the company.
+- **A bank account that says its currency is "1020 US bank (USD)" since 301:** the assistant still finds it by the name a person says.
 - Two sentences on the proof stood twice in the list of refusals; what an app writes was in neither list of writers. Found by the architecture suite, which had not run on this batch before.
 
 ## Test it yourself (local demo)

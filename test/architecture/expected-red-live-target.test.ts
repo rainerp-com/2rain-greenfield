@@ -826,6 +826,8 @@ const PINNED_UNCLASSIFIED = [
   'ask-own-person-answers',
   // BATCH-294: they change the text a DO puts into staff_part_waits; read by hand, and run red.
   'b296-closed-part-inside-a-set', // DO-block clause (0444 staff_part_waits; the text that stands, nothing later restates it)
+  'b298-app-closes-a-month', // DO-block exchange (0469 role_press_held; run red, nothing later restates it)
+  'b298-app-gets-the-box', // DO-block exchange (0469 staff_choice_grants; run red, nothing later restates it)
   'b299-old-months-net-at-once', // DO-block phrase of bank_undone_pairs (0453; read by hand: nothing later says that function anew)
   'bank-explicit-only', // DO-block UPDATE (0201 bank engine grant rows explicit-only; nothing later rewrites them)
   'batch-257-send-recorded-by-a-robot', // DO-block trigger list (0245: the sends' rows)
