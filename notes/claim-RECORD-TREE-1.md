@@ -1,6 +1,0 @@
-by RECORD-TREE-1, 2026-12-31T07:56Z
-
-Trees of records: a company turns links of its record types into a tree (within one type or across several). Branch packet/RECORD-TREE-1; holds BATCH-296 at 79638c8f4d. Built closed. Contract and record: docs/execution/packets/RECORD-TREE-1.md there.
-SLICES 1 AND 2 ARE ACCEPTED at 73e84c9821, but take them only together with 079717821c42de35298ecaba5657ec4321e1bf95 or later: two architecture tests were red without it. Migration 0447 (one function), reader 324 and suites 912 and 913 are provisional; BATCH-303 has them taken.
-Second part of slice 2, being checked now, then read: a list over any source and a figure over its rows keep to everything under one record. New files: runtime/src/tree-asked.ts (which way, which rights; askedUnder moved there from tree-words.ts), postgres-provider/src/record-tree-rows.ts; recordsInTree in module-runtime-interpreter.ts is what treeScopePlan was made of; changed: engine-source-list.ts, source-report-run.ts, source-report-sql.ts, source-ask.ts, sources-answer.ts, bulk-selection.ts, session.ts.
-Beside me: RECORD-TREE-3 the tree on a page, RECORD-TREE-4 where it was, RECORD-TREE-5 figures from below, RECORD-TREE-6 rights that pass down.
