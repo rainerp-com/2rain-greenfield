@@ -207,7 +207,7 @@ test('one row at its edges', { timeout: 900_000 }, async (t) => {
           /Part 1 is 30\.00 CAD, and this row is in USD/u,
           taken.text.slice(-1500),
         );
-        // An entry in dollars of here is none of this line.
+        // An entry in dollars of here is none of this line: its account takes none.
         const wrong = await review(goods, {
           rule: ruleId('always_in_dollars'),
           day: may,
@@ -215,7 +215,7 @@ test('one row at its edges', { timeout: 900_000 }, async (t) => {
         });
         assert.match(
           wrong.text,
-          /does not touch the account of the line in its currency/u,
+          /Account 1020 Bank in USD is in USD and takes no CAD/u,
           wrong.text.slice(-1500),
         );
         assert.deepEqual(await entries(), []);

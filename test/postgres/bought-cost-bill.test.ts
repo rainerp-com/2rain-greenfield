@@ -17,6 +17,8 @@ import {
   REQUEST,
   tripSteps,
 } from '../helpers/bought-cost-steps.js';
+import { useOtherCurrencies } from '../helpers/other-currency.js';
+import { day } from '../helpers/proof2-repair-shop.js';
 import { withRepairWorld } from '../helpers/proof2-repair-world.js';
 
 test('what the supplier charged reaches the bill', { timeout: 900_000 }, (t) =>
@@ -153,6 +155,7 @@ test('what the supplier charged reaches the bill', { timeout: 900_000 }, (t) =>
       assert.match(await x.home(trip), /another line is linked to as well/u);
       assert.deepEqual(await x.drafts(), [['144.00', '144.00']]);
       const other = await started('Dollars');
+      await useOtherCurrencies(w.pool, w.company, { USD: [[day(), '1.35']] });
       await x.note(
         [{ trip: other.trip, wish: other.wish, amount: '135', count: '10' }],
         'USD',
