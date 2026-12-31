@@ -617,6 +617,8 @@ export function joinOrOpenReadSnapshot<T>(
 export async function withManyReads<T>(
   pool: Pool,
   work: () => Promise<T>,
+  /** What is left for these reads, where the request itself has no limit. */
+  within?: () => number,
 ): Promise<T> {
   if (
     currentReadSnapshot(pool) ||
@@ -631,11 +633,16 @@ export async function withManyReads<T>(
         manyReads.add(currentReadSnapshot(pool)!);
         return work();
       },
-      { retry: false },
+      { retry: false, ...(within && { within }) },
     );
   } catch (error) {
     if (!(error instanceof ReadSnapshotPolicyChangedError)) throw error;
-    return work();
+    if (!within) return work();
+    const outer = requestDeadline.getStore();
+    return requestDeadline.run(
+      () => Math.min(within(), outer?.() ?? Infinity),
+      work,
+    );
   }
 }
 /** The snapshots `withManyReads` opened: of an invocation, never of a page. */
@@ -677,13 +684,21 @@ export async function withReadSnapshot<T>(
       readonly signal: AbortSignal;
       readonly remainingMilliseconds: () => number;
     };
+    /** What is left for all of it, set where it opens and where it ends: its
+     * reads keep the time it opened with, at no statement of their own. */
+    readonly within?: () => number;
   } = {},
 ): Promise<T> {
   const existing = options.joinExisting && currentReadSnapshot(pool);
   if (existing && existing.acceptsReads) return work(() => existing.finish());
   const attempts = options.retry === false ? 1 : 2;
   for (let attempt = 1; ; attempt += 1) {
-    const snapshot = new ReadSnapshot(pool, options.deadline, options.opening);
+    const snapshot = new ReadSnapshot(
+      pool,
+      options.deadline,
+      options.opening,
+      options.within,
+    );
     try {
       const result = await requestEvidence.run(snapshot, () =>
         heldSnapshots.run(snapshot, () => work(() => snapshot.finish())),
@@ -844,6 +859,7 @@ class ReadSnapshot {
       readonly remainingMilliseconds: () => number;
     },
     private readonly opening?: SnapshotOpeningRead,
+    private readonly within?: () => number,
   ) {}
 
   get acceptsReads(): boolean {
@@ -950,15 +966,8 @@ class ReadSnapshot {
       if (!this.#client || !this.#identity) await this.#open(context);
       const client = this.#client!;
       try {
-        const incoming = requestDeadline.getStore();
-        if (this.deadline || incoming) {
-          await setTransactionDeadline(client, () =>
-            Math.min(
-              incoming?.() ?? Infinity,
-              this.deadline?.remainingMilliseconds() ?? Infinity,
-            ),
-          );
-        }
+        if (this.deadline || requestDeadline.getStore())
+          await this.#limit(client);
         return await joinedReads.run(this, () =>
           run(this.#roleBound(client, role), this.#held),
         );
@@ -969,6 +978,21 @@ class ReadSnapshot {
         throw error;
       }
     });
+  }
+
+  /** The time that is left holds for every step of a snapshot: its opening, each
+   * read and its end. The end asks for the live session of a signed-in person,
+   * which a long save of the same person may be holding. */
+  async #limit(client: PoolClient): Promise<void> {
+    const limits = [
+      requestDeadline.getStore(),
+      this.deadline?.remainingMilliseconds,
+      this.within,
+    ].filter((one) => one !== undefined);
+    if (limits.length > 0)
+      await setTransactionDeadline(client, () =>
+        Math.min(...limits.map((left) => left())),
+      );
   }
 
   /**
@@ -1053,11 +1077,7 @@ class ReadSnapshot {
         staffSessions.has(identity) ? 'BEGIN' : 'BEGIN READ ONLY',
       );
       open = true;
-      if (this.deadline)
-        await setTransactionDeadline(
-          client,
-          this.deadline.remainingMilliseconds,
-        );
+      await this.#limit(client);
       await setTrustedIdentity(client, identity);
       live =
         (
@@ -1104,11 +1124,7 @@ class ReadSnapshot {
           ? 'BEGIN ISOLATION LEVEL REPEATABLE READ'
           : 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY',
       );
-      if (this.deadline)
-        await setTransactionDeadline(
-          client,
-          this.deadline.remainingMilliseconds,
-        );
+      await this.#limit(client);
       await assertRuntimeLoginRole(client);
       await setTrustedIdentity(client, context, 'read');
       // Session verification publishes a database clock observation. Seal the

@@ -1118,11 +1118,11 @@ export function composeServingGateways(
     policy: async (view) => (await servingFor(view.release.releaseId)).policy,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
     // An AI employee and work with nobody present are asked live at every read.
-    together: (view, rights) => {
+    together: (view, rights, remaining) => {
       const context = trustedContextForRequestRuntimeView(view);
       return agentDelegationOf(context) || standingAuthorityOf(context)
         ? rights()
-        : withManyReads(runtimePool, rights);
+        : withManyReads(runtimePool, rights, remaining);
     },
     // Built below; a page asks only once all of this stands.
     acts: (kind) => engines.of(kind),
