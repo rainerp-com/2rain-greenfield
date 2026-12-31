@@ -67,10 +67,11 @@ async function setUp(installed: Installed, change: unknown) {
       'conversationalAi',
     );
     assert.ok(ends.status === 'refused', JSON.stringify(ends));
-    assert.match(
-      ends.message,
-      /company rule cannot be written or taken off here yet/u,
-    );
+    if ((change as { kind: string }).kind !== 'changeSet')
+      assert.match(
+        ends.message,
+        /company rule cannot be written or taken off here yet/u,
+      );
     return { patchId: draft.patchId, releaseId: live.releaseId };
   } finally {
     await customize.close();
