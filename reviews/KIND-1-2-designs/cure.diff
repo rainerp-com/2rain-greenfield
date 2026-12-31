@@ -1,0 +1,30 @@
+diff --git a/packages/postgres-provider/src/line-fill-action.ts b/packages/postgres-provider/src/line-fill-action.ts
+index 1d7797210..6e9ef8d26 100644
+--- a/packages/postgres-provider/src/line-fill-action.ts
++++ b/packages/postgres-provider/src/line-fill-action.ts
+@@ -264,7 +264,13 @@ export function fillLinesEngine(options: {
+             one.via === undefined
+               ? (row.relations[one.fieldId] ?? row.values[one.fieldId] ?? null)
+               : await holds(thing.entityId!, thing.recordId!, one.fieldId);
+-          if (value === undefined) return undefined;
++          if (
++            value === undefined ||
++            (value === null &&
++              one.via === undefined &&
++              startedLinks(view, fill).has(one.fieldId))
++          )
++            return undefined;
+           if (value !== null) same[one.fieldId] = value as never;
+         }
+         const [before] = await operationGateway.proposeChoices(view, {
+@@ -282,7 +288,9 @@ export function fillLinesEngine(options: {
+       ): Promise<Found> => {
+         // On the line itself: only what is copied is known by now.
+         if (relationId === undefined)
+-          return row.values[id] === undefined ? undefined : row.values[id];
++          return isEmpty(row.values[id]) && startedLinks(view, fill).has(id)
++            ? undefined
++            : row.values[id];
+         const first = linkOf(relationId);
+         const linked =
+           relationId === fill.targetLines

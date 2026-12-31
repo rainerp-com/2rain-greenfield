@@ -58,7 +58,11 @@ const words = { label: 'Note', type: 'text' };
 const hamper = (n: string, right: boolean) => [
   type(`${n} reed`, [number('Cost', right)]),
   type(`${n} pattern`),
-  lines(`${n}_pattern`, 'Weaves', [words, number('Rods', true), number('Cost')]),
+  lines(`${n}_pattern`, 'Weaves', [
+    words,
+    number('Rods', true),
+    number('Cost'),
+  ]),
   link(`${n}_pattern_lines`, 'Reed', `${n}_reed`, true),
   type(`${n} hamper`, [number('How many', true)]),
   lines(`${n}_hamper`, 'Weaves', [
@@ -215,7 +219,11 @@ const roof = () => [
   lines('sketch', 'Tiles', [words, number('Pieces', true)]),
   link('sketch_lines', 'Tile', 'tile', true),
   type('Roof', [number('How many', true)]),
-  lines('roof', 'Tiles', [words, number('Pieces', true), number('Price', true)]),
+  lines('roof', 'Tiles', [
+    words,
+    number('Pieces', true),
+    number('Price', true),
+  ]),
   link('roof_lines', 'Tile', 'tile', true),
   link('roof', 'Sketch', 'sketch', true),
   stages('roof', ['Planned', 'Laid', 'Lay']),
