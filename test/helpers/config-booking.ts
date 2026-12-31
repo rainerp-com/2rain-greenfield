@@ -1,0 +1,177 @@
+/**
+ * SAY-BOOK: things of a made-up trade (lamps and beacons) that are booked for
+ * a watch, for the statements of the booking engine. No code names these types;
+ * every part is a change of Customize.
+ */
+import {
+  bookableResourceTargets,
+  bookingOwnerTargets,
+  bookingStatesTargets,
+  draftBookableResource,
+  draftBookingSlot,
+  draftBookingStates,
+} from '../../packages/customization/src/index.js';
+import {
+  bookingRuleTargets,
+  draftResourceBlock,
+  draftResourceEligibility,
+  lifecycleStateField,
+} from '../../packages/customization/src/booking-rules.js';
+import { hireBase, type Row } from './company-rule-fixture.js';
+import {
+  designOf,
+  entity,
+  field,
+  id,
+  link,
+  operation,
+  relation,
+  stages,
+  type,
+} from './config-made-up.js';
+
+/** Changes, one after another; one that needs to see the design is a function. */
+export type Change = Row | ((design: Row) => unknown);
+export function bookingDesign(changes: readonly Change[]): Row {
+  let design = hireBase();
+  for (const one of changes)
+    design = designOf(
+      [typeof one === 'function' ? one(design) : one].flat(),
+      design,
+    );
+  return design;
+}
+export const slotOf = (owner: string, role: string) =>
+  id(`slot.custom_${owner}_${role}`);
+/** This type books one of those, under the name of the role. */
+export const books =
+  (
+    owner: string,
+    thing: string,
+    role = thing,
+    more: Row = { fulfilment: 'tracked', maxBackdateDays: 1 },
+  ): Change =>
+  (design) => {
+    const offers = bookableResourceTargets(design as never);
+    const known = offers.find(
+      (one) => one.entityId === entity(thing),
+    )?.declared;
+    const resource = draftBookableResource(offers, {
+      kind: 'declareBookableResource',
+      bookableResource: { action: 'declare', entityId: entity(thing) },
+    });
+    const slot = draftBookingSlot(
+      offers,
+      bookingOwnerTargets(design as never),
+      {
+        kind: 'declareBookingSlot',
+        bookingSlot: {
+          ...{ action: 'declare', role, ...more },
+          ...{ ownerEntityId: entity(owner), resourceEntityId: entity(thing) },
+          roleLabel: role.charAt(0).toUpperCase() + role.slice(1),
+        },
+      },
+      known ? [] : [resource],
+    );
+    return { kind: 'changeSet', patches: known ? [slot] : [resource, slot] };
+  };
+export const booksOnlyIn =
+  (owner: string, role: string, states: readonly string[], more: Row = {}) =>
+  (design: Row) =>
+    draftBookingStates(bookingStatesTargets(design), {
+      kind: 'limitBookingStates',
+      bookingStates: {
+        ...{ action: 'limit', slotId: slotOf(owner, role), states, ...more },
+      },
+    });
+/** When a thing is not booked: by its stage, its hours, its days off. */
+export const stops =
+  (
+    thing: string,
+    states: readonly string[],
+    plan?: Row,
+    later: string[] = [],
+  ) =>
+  (design: Row) => {
+    const machine = (design.stateMachines as Row[]).find(
+      (one) => (one.entity as Row).targetId === entity(thing),
+    );
+    const idOf = (one: string) => id(`state.custom_${thing}_${one}`);
+    return draftResourceBlock(bookingRuleTargets(design as never), {
+      kind: 'declareResourceBlock',
+      resourceBlock: {
+        ...{ action: 'declare', resourceEntity: entity(thing) },
+        ...(states.length
+          ? {
+              fieldId: lifecycleStateField(String(machine!.machineId)),
+              values: states.map(idOf),
+              ...(later.length ? { later: later.map(idOf) } : {}),
+            }
+          : {}),
+        ...(plan ? { plan } : {}),
+      },
+    });
+  };
+/** What is booked has to say the same as the record that books it. */
+export const sameAs =
+  (owner: string, role: string, own: readonly string[], theirs: string) =>
+  (design: Row) =>
+    draftResourceEligibility(bookingRuleTargets(design as never), {
+      kind: 'declareResourceEligibility',
+      eligibility: {
+        action: 'declare',
+        holdOperationId: operation(`${owner}_${role}_hold`),
+        condition: {
+          ...{ source: 'candidate', required: true },
+          ...{ workFields: own.map(field), fieldId: field(theirs) },
+        },
+      },
+    });
+
+/** A watch without stages that has one lamp, handed over and taken back. */
+export const lampWatch = (more?: Row): readonly Change[] => [
+  type('Lamp'),
+  type('Watch'),
+  books('watch', 'lamp', 'lamp', more),
+];
+/** A voyage with stages, that books a beacon only while it is agreed; a beacon
+ * of its own harbour, not while it is down, inside its hours, not on its days
+ * off. */
+export const beaconVoyage = ({
+  harbour = true,
+  first = 'Ready',
+}: { harbour?: boolean; first?: string } = {}): readonly Change[] => [
+  type('Beacon', [{ label: 'Harbour', type: 'text', required: harbour }]),
+  first === 'Ready'
+    ? stages('beacon', ['Ready', 'Down', 'Break'], ['Down', 'Ready', 'Mend'])
+    : stages('beacon', ['Down', 'Ready', 'Mend'], ['Ready', 'Down', 'Break']),
+  type('Rest', [
+    { label: 'From', type: 'date', required: true },
+    { label: 'To', type: 'date', required: true },
+  ]),
+  link('rest', 'Beacon', 'beacon', true),
+  type('Voyage', [{ label: 'Harbour', type: 'text', required: harbour }]),
+  {
+    ...stages(
+      'voyage',
+      ['Asked', 'Agreed', 'Agree'],
+      ['Agreed', 'Over', 'End'],
+      ['Agreed', 'Off', 'Call off'],
+    ),
+    transitions: [
+      { from: 'Asked', to: 'Agreed', label: 'Agree' },
+      { from: 'Agreed', to: 'Over', label: 'End' },
+      { from: 'Agreed', to: 'Off', label: 'Call off', cancels: true },
+    ],
+  },
+  books('voyage', 'beacon'),
+  booksOnlyIn('voyage', 'beacon', ['Agreed']),
+  sameAs('voyage', 'beacon', ['voyage_harbour'], 'beacon_harbour'),
+  stops('beacon', ['down'], {
+    calendar: { days: [1, 2, 3, 4, 5, 6, 7], from: '08:00', to: '18:00' },
+    timeOff: {
+      ...{ entityId: entity('rest'), relationId: relation('rest_beacon') },
+      ...{ fromFieldId: field('rest_from'), toFieldId: field('rest_to') },
+    },
+  }),
+];
