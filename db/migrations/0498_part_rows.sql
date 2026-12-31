@@ -89,8 +89,8 @@ INSERT INTO platform.part_rows(tenant_id,environment_id,company_id,part,thing_id
       CASE WHEN s.turned_on THEN 'begun' ELSE 'ending' END,(s.changed_at AT TIME ZONE 'UTC')::date,'carried',s.principal_id,s.changed_at
     FROM platform.stock_part_switches s ORDER BY s.change_no;
 -- Whoever says yes is a person (0245, 0469). An item is made by a file or an app too, as today.
-CREATE TRIGGER standing_never_a_person BEFORE INSERT ON platform.part_rows
-  FOR EACH ROW WHEN (NEW.door<>'thing') EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');
+CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.part_rows
+  FOR EACH ROW WHEN (NEW.door IS DISTINCT FROM 'thing') EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');
 
 CREATE OR REPLACE FUNCTION platform.stock_parts_on(c uuid) RETURNS TABLE(part text,item_id uuid)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$

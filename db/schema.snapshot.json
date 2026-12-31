@@ -298463,7 +298463,7 @@
       "schema": "platform",
       "relation": "part_rows",
       "name": "standing_never_a_person",
-      "definition": "CREATE TRIGGER standing_never_a_person BEFORE INSERT ON platform.part_rows FOR EACH ROW WHEN (new.door <> 'thing'::text) EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id')",
+      "definition": "CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.part_rows FOR EACH ROW WHEN (new.door IS DISTINCT FROM 'thing'::text) EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id')",
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false
