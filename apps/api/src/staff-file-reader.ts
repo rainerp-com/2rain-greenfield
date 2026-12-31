@@ -41,6 +41,10 @@ export async function runFileReader(settings: {
     process.stderr.write('FILE_TEXT_READER_FAILED\n'),
   );
   process.stdout.write('STAFF_FILE_READER_STARTED\n');
+  // The wait between two looks holds no process open, and nothing else does
+  // while the database is away: without this it would end there, unasked.
+  const alive = setInterval(() => undefined, 60_000);
   await stopped;
+  clearInterval(alive);
   await reader.close();
 }

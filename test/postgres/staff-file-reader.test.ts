@@ -1,4 +1,4 @@
-// postgres-suite: postgres-410 (estimate 75 s)
+// postgres-suite: postgres-410 (estimate 95 s)
 /**
  * OPEN-FOUR-1: the words of files behind the real sign-in, by the owner's yes of
  * 31 December 2026. `staff files` is a process of its own on its own login, and
@@ -357,10 +357,22 @@ test(
           await add(record, 'second sheet.pdf', sheet('Valve QV-1204'));
           await readBy(2);
           assert.match(await find(who.visit, 'QV-1204'), /second sheet\.pdf/u);
+          // The database is away for a while: it says so, stays, and goes on.
+          await f.pool.query(`ALTER ROLE ${FILE_READER_LOGIN} NOLOGIN`);
+          await f.pool.query(
+            'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename=$1',
+            [FILE_READER_LOGIN],
+          );
+          await wait(12_000);
+          assert.ok(!reader.ended(), 'it ended: ' + reader.output());
+          assert.match(reader.output(), /FILE_TEXT_READER_FAILED/u);
+          await f.pool.query(`ALTER ROLE ${FILE_READER_LOGIN} LOGIN`);
+          await add(record, 'after it.pdf', sheet('Gasket QG-3318'));
+          await readBy(3);
           await reader.stop();
           await add(record, 'third sheet.pdf', sheet('Nozzle QN-7730'));
           await wait(6_000);
-          assert.equal(await known(), 2, 'read after it was stopped');
+          assert.equal(await known(), 3, 'read after it was stopped');
         },
         {
           drafts: true,
