@@ -1,0 +1,78 @@
+/**
+ * BLOCKS-PROOF-1: what a company cannot set up today, each with the words it is
+ * refused in. Nothing is skipped: the cure turns the test over.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  clockedInRule,
+  countsByLink,
+  formulaOf,
+  itemNeedsItem,
+  queryReadsTotal,
+  sameOrder,
+  stepsOfMove,
+  askedOf,
+  sumOfSums,
+  sumOfWorkedOut,
+  totalSays,
+} from '../helpers/blocks-proof-refused.js';
+import { NOT_THESE, SERVICE } from '../helpers/blocks-proof-service.js';
+
+test('(a) an item cannot name the item it needs', () => {
+  assert.match(
+    itemNeedsItem(),
+    /A link on Item is optional and points to a record type you built\./u,
+  );
+});
+test('(a) no rule asks that the line it goes with is on the same order', () => {
+  assert.match(
+    sameOrder(),
+    /These links of Things do not lead to records of one type, so they cannot be compared\./u,
+  );
+});
+test('(a) a total does not count by an empty link', () => {
+  assert.match(
+    countsByLink(),
+    /No field northstar\.app:relation\.custom_orders_lines_goes_with to filter on\./u,
+  );
+});
+test('(b) no step of a company’s own record moves goods between two places', () => {
+  assert.deepEqual(stepsOfMove(), []);
+});
+test('(c) a rule before an action is offered no clocked hours', () => {
+  const { offered, said } = clockedInRule();
+  assert.equal(offered, 0);
+  assert.match(said, /Choose a field on this record type\./u);
+});
+for (const step of NOT_THESE)
+  test(`(g) ${step.name}`, () => {
+    assert.ok(askedOf(SERVICE, step).includes(step.says));
+  });
+test('(i), (k) the formula form does not name a total that is worked out', () => {
+  assert.match(
+    String(formulaOf('part', '=[Cost so far] * 2')),
+    /There is no field named “Cost so far”\./u,
+  );
+  assert.match(
+    String(formulaOf('cask', '=[Hours] * 2')),
+    /There is no field named “Hours”\./u,
+  );
+});
+test('(i), (k) a total adds up no figure that is worked out, and no total of a total', () => {
+  assert.equal(
+    totalSays(sumOfWorkedOut),
+    'A total sums a derived value or a required stored decimal of its lines.',
+  );
+  assert.equal(
+    totalSays(sumOfSums),
+    'A total of totals reads a total of the records it counts.',
+  );
+});
+test('(i), (k) a query reads no total of a record', () => {
+  assert.match(
+    String(queryReadsTotal()),
+    /hours reads a field or link that “Casks” does not show/u,
+  );
+});

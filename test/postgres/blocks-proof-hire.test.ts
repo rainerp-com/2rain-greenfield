@@ -27,6 +27,9 @@ import {
 import { N, at, field } from '../helpers/proof-world.js';
 import { withCompany } from '../helpers/proof3-world.js';
 
+/** What the page says before the yes, while what the return opened stands. */
+const OPENED =
+  /The return opened Checks Hire from .+ It has to be cancelled or archived first; if it is not, this is refused\./u;
 const MANAGER = { cookie: 'northstar-demo-actor=manager' };
 
 test('a hire business of blocks alone', { timeout: 1_060_000 }, (t) =>
@@ -90,7 +93,7 @@ test('a hire business of blocks alone', { timeout: 1_060_000 }, (t) =>
         assert.equal(await y.pieces(), '3/0');
         assert.equal(await w.state(PUMP, y.p1), 'in_check');
         // While the check is open the return stands; the page says why.
-        assert.notEqual(await neverHappened(hire), 'done');
+        assert.match(await neverHappened(hire), OPENED);
         assert.equal(await y.pieces(), '3/0');
         await w.move(CHECK, check, 'call_off');
         assert.equal(await w.state(PUMP, y.p1), 'available');
@@ -119,7 +122,7 @@ test('a hire business of blocks alone', { timeout: 1_060_000 }, (t) =>
             { parent: next.check },
           );
           assert.match(await press(CHECK, next.check, 'call_off'), sentence);
-          assert.notEqual(await neverHappened(next.hire), 'done');
+          assert.match(await neverHappened(next.hire), OPENED);
           assert.equal(await w.state(PUMP, pump), 'in_check');
         }
         assert.equal(await y.pieces(), '2/1');
@@ -157,7 +160,10 @@ test('a hire business of blocks alone', { timeout: 1_060_000 }, (t) =>
           Number(values[field(`${INVOICE}_lines_amount`)]).toFixed(2),
         );
         assert.deepEqual(billed, ['5200.00']);
-        assert.notEqual(await press(SALE, second, 'take_back'), 'done');
+        assert.match(
+          await press(SALE, second, 'take_back'),
+          /^MODULE_OPERATION_PRECONDITION_REFUSED /u,
+        );
         assert.equal(await w.state(PUMP, y.p1), 'sold');
         assert.equal(await w.state(SALE, second), 'billed');
       },
@@ -187,7 +193,10 @@ test('a hire business of blocks alone', { timeout: 1_060_000 }, (t) =>
         await w.clock(Date.now());
         const hire = await y.hire(alder, day(1), day(2));
         await hire.move('agree');
-        assert.notEqual(await refusal(hire.hold(y.p1)), 'done');
+        assert.match(
+          await refusal(hire.hold(y.p1)),
+          /booking\.resourceBlocked/u,
+        );
         // CANNOT BE SET UP: that the same press takes it out of stock. A
         // person posts the adjustment.
         assert.equal(await y.pieces(), '3/0');

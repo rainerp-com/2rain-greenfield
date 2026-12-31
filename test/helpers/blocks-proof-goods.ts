@@ -49,7 +49,7 @@ export const CHECK_PART = `${CHECK}_parts`;
 export const CHECK_WORK = `${CHECK}_work_done`;
 
 /** "At most 0" of a total, asked before one action. */
-const noneBefore = (
+export const noneBefore = (
   type: string,
   action: string,
   of: string,

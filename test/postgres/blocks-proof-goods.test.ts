@@ -16,6 +16,7 @@ import {
   GOODS_STEPS,
   MOVE,
   ORDER,
+  PARTNER_AT_SAVE,
   THING,
 } from '../helpers/blocks-proof-goods.js';
 import { placedButton, pressOnPage } from '../helpers/engine-press.js';
@@ -145,7 +146,7 @@ test('goods of blocks alone', { timeout: 900_000 }, (t) =>
         assert.equal((await line(one, head, hoseLine.id)).said, 'succeeded');
         // The hose cannot be taken off while the head goes with it.
         const off = await archived(hoseLine.id);
-        assert.notEqual(off, 'succeeded');
+        assert.match(off, /active dependent records|still/u);
         // They leave together, on one slip.
         await w.move(ORDER, one, 'send');
         const slip = (
@@ -162,6 +163,12 @@ test('goods of blocks alone', { timeout: 900_000 }, (t) =>
         );
         // CANNOT BE SET UP: that the other line is on the same order.
         assert.equal((await line(other, head, hoseLine.id)).said, 'succeeded');
+        // CANNOT BE SET UP: the same asked at the save of a line. The change is
+        // drafted and approved, and ends when it goes live.
+        await assert.rejects(
+          w.ship([PARTNER_AT_SAVE]),
+          /required relation arrangement cycle: northstar\.app:entity\.custom_orders_lines -> northstar\.app:entity\.custom_orders_lines/u,
+        );
       },
     );
 
