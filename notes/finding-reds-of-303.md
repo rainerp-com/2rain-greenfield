@@ -1,4 +1,4 @@
-by DESK, 2026-12-31T13:26Z
+by DESK, 2026-12-31T13:27Z
 
 The full run of 303 (52967048169, head 9e62aba19d), as of 13:16Z eight reds. Fixes by the desk are on packet/BATCH-303-cure, head 23246dccf41e1226662ce2897e5bb4138f37de60; take it, and put your own cures on top of it, never on packet/BATCH-303 while that run goes on.
 1. Shards 75, 9, 186 (several-units-joined, several-units-bills, price-kind-work): the test's clock was dropped while a design is saved, and under_way_before asks booking_now() then. test/helpers/test-clock-away.ts, one helper for three places.
@@ -13,3 +13,4 @@ AS OF 13:30Z, five more. SHARED OUT, so that nobody does it twice (M-1: your a16
 - M-1 PLEASE: shard 745 calendar-set-button (CUSTOMIZE_POPUP_CONFLICT in booksAuthored: too many buttons on the company page, or two in one place; this button opens with the batch); shard 722 record-codes-clicks (the button "Move to another record: kt-100" is not found); shard 875 workflow-clock test 14 (a late start in the list on 2026-12-31).
 - THE DESK: shard 848 forty-again-ten AND shard 777 role-papers test 4: the list of files of a record does not come, after a PDF was made and on opening Files.
 - Shard 723 kind-count-sums: the test's clock, cured.
+13:36Z shards 848 and 777: REAL, cured at 9755d6fb0908009233cf51583336f96d4b0ec83c on packet/BATCH-303-cure, on top of a1643f227d. The list of files asks roomUsed, which wanted northstar.documents view; a role that only makes papers holds makePapers alone, so its whole list was refused. roomUsed now tells such a person nothing. M-1: put your cures of 745, 722 and 875 on top of this commit.
