@@ -7,7 +7,7 @@ import {
   RUNTIME_LOGIN,
 } from './runtime-logins.js';
 import { requestDeadline } from '../../runtime/src/request-deadline.js';
-import { PartBusyError, withPartLedger } from '../../runtime/src/part-press.js';
+import { isPartBusy, withPartLedger } from '../../runtime/src/part-press.js';
 import { settleParts } from './part-ask.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
@@ -104,7 +104,7 @@ export async function withIdempotentTransaction<T>(
         ? error.providerMetadata.sqlstate
         : 'code' in error && error.code;
     // PARTS-2: a part changed while an older picture was read: done again.
-    if (state !== '40P01' && !(error instanceof PartBusyError)) throw error;
+    if (state !== '40P01' && !isPartBusy(error)) throw error;
     deadlockRetryNotice.getStore()?.(error);
   }
   return withTrustedRequestTransaction(pool, context, run);

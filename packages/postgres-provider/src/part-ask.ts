@@ -6,7 +6,7 @@
  * (`request-context.ts`): so a writer that knows nothing of parts is asked too,
  * also one whose function takes a lock of its own and shares nothing.
  *
- * `platform.part_press` shares that row and only then reads. Whoever begins or
+ * `north_star_internal.part_press` shares that row and only then reads. Whoever begins or
  * ends a part takes it alone and changes it, so he waits for whoever was here
  * first, and whoever comes after him reads what he wrote. At the end it does not
  * wait in a queue: this transaction holds rows that somebody before it in the
@@ -14,6 +14,7 @@
  */
 import type { PoolClient } from 'pg';
 
+import { partsHaveWidth } from '../../canonical-model/src/engine-parts.js';
 import {
   PartBusyError,
   partLedgerNow,
@@ -39,30 +40,30 @@ interface Ask {
 
 /** The lock could not be had, or the picture is older than the change. */
 const MOVED = new Set(['55P03', '40001']);
+/** A transaction that looked before somebody changed the row of the live version
+ * may not share it any more. It saves nothing, and is done again from the start. */
+export function olderPictureOfParts(error: unknown): never {
+  const { code } = (error ?? {}) as { readonly code?: unknown };
+  if (partsHaveWidth() && error instanceof Error && MOVED.has(String(code)))
+    throw new PartBusyError({ cause: error });
+  throw error;
+}
 
 /** What these acts are of in these companies, once for each set of companies. */
-async function partsOf(
+const partsOf = async (
   client: PoolClient,
   acts: readonly string[],
   companies: readonly string[] | null,
   atEnd: boolean,
-): Promise<readonly PartOfAct[]> {
-  try {
-    const { rows } = await client.query<PartOfAct>(
-      'SELECT act,part,label,finishes,state FROM platform.part_press($1::text[],$2::uuid[],$3)',
-      [acts, companies, atEnd],
-    );
-    return rows;
-  } catch (error) {
-    if (
-      error instanceof Error &&
-      'code' in error &&
-      MOVED.has(String(error.code))
-    )
-      throw new PartBusyError({ cause: error });
-    throw error;
-  }
-}
+): Promise<readonly PartOfAct[]> =>
+  (
+    await client
+      .query<PartOfAct>(
+        'SELECT act,part,label,finishes,state FROM north_star_internal.part_press($1::text[],$2::uuid[],$3)',
+        [acts, companies, atEnd],
+      )
+      .catch(olderPictureOfParts)
+  ).rows;
 
 async function require(
   client: PoolClient,
@@ -226,7 +227,7 @@ export async function partsStand(
   company: string | null,
 ): Promise<ReadonlySet<string>> {
   const found = await client.query<PartOfAct>(
-    'SELECT act,part,label,finishes,state FROM platform.part_acts($1::text[],$2::uuid[])',
+    'SELECT act,part,label,finishes,state FROM north_star_internal.part_acts($1::text[],$2::uuid[])',
     [acts, company === null ? null : [company]],
   );
   return new Set(acts.filter((act) => partRefusal(found.rows, [act]) === null));

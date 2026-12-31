@@ -722,7 +722,12 @@ import {
 import { unmetConditions, type ConditionNames } from './move-conditions.js';
 import { readyBeforeMove } from './ready-before.js';
 import { askPressOfParts, partsStand } from './part-ask.js';
-import { pressIsOf, pressWasAnswered } from '../../runtime/src/part-press.js';
+import {
+  PartAwayError,
+  PartBusyError,
+  pressIsOf,
+  pressWasAnswered,
+} from '../../runtime/src/part-press.js';
 import { stockBesideNote } from './stock-beside-move.js';
 import { stillToComeWarning } from './ordered-for-end.js';
 import { notWhileFinished, outsideBefore } from './record-stays.js';
@@ -35758,6 +35763,9 @@ export function translateModuleProviderError(
   if (error instanceof ModuleRuntimeInterpreterError) return error;
   if (error instanceof AppActAsksError)
     return failure(error.code, 'this act needs the yes of a person');
+  // PARTS-2: its own sentence, also where a step of another record was refused.
+  if (error instanceof PartAwayError || error instanceof PartBusyError)
+    return failure(error.code, error.message);
   const code = providerErrorProperty(error, 'code');
   const constraint = providerErrorProperty(error, 'constraint');
   const message = providerErrorProperty(error, 'message');

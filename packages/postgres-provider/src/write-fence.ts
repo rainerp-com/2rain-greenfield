@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { PoolClient } from 'pg';
 
-import { askPressOfParts } from './part-ask.js';
+import { askPressOfParts, olderPictureOfParts } from './part-ask.js';
 import { deadlockRetryNotice } from './request-context.js';
 
 /**
@@ -88,10 +88,12 @@ export async function holdBusinessWriteFence(
 ): Promise<boolean> {
   if (!Number.isSafeInteger(generation.fence) || generation.fence < 0)
     throw new TypeError('write fence must be a non-negative safe integer');
-  const result = await client.query<{ held: boolean }>(
-    'SELECT platform.hold_business_write_fence($1, $2, $3) AS held',
-    [generation.pointerId, generation.releaseId, generation.fence],
-  );
+  const result = await client
+    .query<{ held: boolean }>(
+      'SELECT platform.hold_business_write_fence($1, $2, $3) AS held',
+      [generation.pointerId, generation.releaseId, generation.fence],
+    )
+    .catch(olderPictureOfParts);
   if (result.rows[0]?.held !== true) return false;
   const resting = rests.getStore();
   if (resting && !resting.asked) {

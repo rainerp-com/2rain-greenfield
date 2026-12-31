@@ -258,7 +258,9 @@ test('the register refuses a width while an act goes through a door that does no
 
 test('no part of ours has a width yet, so nothing is asked of anybody', () => {
   assert.deepEqual(
-    sources.filter((path) => /width: '(?:company|item)'\s*[,}]/u.test(code(path))),
+    sources.filter((path) =>
+      /width: '(?:company|item)'\s*[,}]/u.test(code(path)),
+    ),
     [],
   );
 });

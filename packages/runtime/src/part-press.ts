@@ -122,6 +122,17 @@ export class PartBusyError extends Error {
   }
 }
 
+/** Whether this is one of the two, also where a writer carries it as its own. */
+const carries = (code: string) => (error: unknown) => {
+  for (let at = error, depth = 0; at && depth < 4; depth += 1) {
+    if ((at as { readonly code?: unknown }).code === code) return true;
+    at = (at as { readonly cause?: unknown }).cause;
+  }
+  return false;
+};
+export const isPartAway = carries('MODULE_PART_AWAY');
+export const isPartBusy = carries('MODULE_PART_BUSY');
+
 /** One part that one of the acts is of, in one company. */
 export interface PartOfAct {
   readonly act: string;

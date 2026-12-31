@@ -83,7 +83,7 @@ import type {
   TickRun,
 } from '../../runtime/src/tick-engine.js';
 import { partsHaveWidth } from '../../canonical-model/src/engine-parts.js';
-import { duringAct, PartAwayError } from '../../runtime/src/part-press.js';
+import { duringAct, isPartAway } from '../../runtime/src/part-press.js';
 import type { SemanticOperationGateway } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -886,11 +886,11 @@ function underItsPart(engine: StepEngine, stands?: ActStands): StepEngine {
       run: (yes: StepYes) =>
         duringAct({ acts: [kind], view, companies }, () => seen.run(yes)).catch(
           (error: unknown): StepRefused => {
-            if (!(error instanceof PartAwayError)) throw error;
+            if (!isPartAway(error)) throw error;
             return {
               kind: 'refused',
               reason: 'unavailable',
-              sentence: error.message,
+              sentence: (error as Error).message,
             };
           },
         ),
