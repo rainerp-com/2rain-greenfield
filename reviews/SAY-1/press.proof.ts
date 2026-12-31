@@ -19,7 +19,6 @@ import {
 import {
   designOf,
   field,
-  id,
   operation,
 } from '../../test/helpers/config-made-up.js';
 import { goodsBillsDesign } from '../../test/helpers/config-goods-bills.js';
@@ -31,7 +30,6 @@ import {
 import {
   eachLineSays,
   kindOfAccount,
-  wickGoods,
   wickPapers,
 } from '../../test/helpers/config-papers.js';
 import { pressWay, sayWay } from '../../test/helpers/config-ways.js';
@@ -171,6 +169,20 @@ at('W1', DESIGNS.W1!, async (desk) => {
     await papers.act('wick_jobs', 'job_bills_generate', job),
   );
   say('Issue after that', await papers.press('job_bills', 'issue', bill));
+});
+at('LATER', DESIGNS.LATER!, async (desk) => {
+  await desk.begin();
+  const { job, bill } = await billedJob(desk, ['finish']);
+  const { say, papers } = desk;
+  say(
+    'the job is closed before its bill is issued',
+    await papers.act('wick_jobs', 'action_close', job),
+  );
+  say('Issue', await papers.press('job_bills', 'issue', bill));
+  say(
+    '“Bill it” once more',
+    await papers.act('wick_jobs', 'job_bills_generate', job),
+  );
 });
 at('R2', DESIGNS.R2!, async (desk) => {
   const { papers, say, books } = desk;
@@ -523,6 +535,19 @@ at(
           await goods.bill(seller, day(1), came, more),
         ),
       );
+    const twice = await goods.bill(seller, day(1), came);
+    const review = await desk.driver.owner()((view) =>
+      desk.world.runtime.operationGateway.prepareIssueConfirmation(
+        view,
+        operation('oil_bills_action_issue'),
+        twice,
+        COMPANY,
+      ),
+    );
+    say(
+      'what a person reads before the yes to a fourth bill of it',
+      JSON.stringify([review.review.summary, review.review.rows]),
+    );
     const back = await goods.back(
       'oil_returned',
       came.arrival,

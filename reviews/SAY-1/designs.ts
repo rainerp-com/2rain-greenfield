@@ -28,7 +28,7 @@ import {
 
 const stage = (one: string) => id(`state.custom_wick_jobs_${one}`);
 /** The button of the jobs with other stages for it, and for what it billed. */
-const jobsWith = (gate: string[], hold: string[]) =>
+const jobsWith = (gate: string[], hold?: string[]) =>
   wickJobs(true).map((one) => {
     const patch = one as Row;
     return patch.kind === 'declareDocumentGeneration' &&
@@ -36,7 +36,10 @@ const jobsWith = (gate: string[], hold: string[]) =>
       ? {
           ...patch,
           gate: { states: gate.map(stage) },
-          target: { ...(patch.target as Row), holdStates: hold.map(stage) },
+          target: {
+            ...(patch.target as Row),
+            holdStates: hold?.map(stage),
+          },
         }
       : patch;
   });
@@ -122,6 +125,9 @@ export const DESIGNS: Readonly<Record<string, () => Row>> = {
       },
     ]),
   W1: () => designOf([...jobsWith(['closed'], ['open']), ...jobMoney()]),
+  /** Beside the eight, made after the check of W1: the button on a job that is
+   * done, and nothing said of how long it holds. Then the button's own stages. */
+  LATER: () => designOf(jobsWith(['done'])),
   W2: () => designOf([...wickGoods(true), ...oilPapers(), keeper([])]),
   W3: () =>
     hidden(designOf([...wickJobs(true), ...jobCredits()]), 'job_bills', [
