@@ -1,6 +1,6 @@
 # TIME-PRICE-1 — a price for a block of hours, when a repeating fee ends, and a bill line worked out from the other lines
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/TIME-PRICE-1` from `packet/BATCH-296` b20d36da9. Critical: money, one migration.
 
@@ -22,10 +22,20 @@ Which blocks make this, and can a company build the same in Customize without us
 - **End:** the service of a rule that holds only repeating amounts ends at that moment (`service-end.ts`), so periods, bills and corrections go on as they are. Things are those of the record and of its lines; an exchange is no return; nothing handed over: the agreed end. The moment, its cause and the count stand in the evidence and the draft; Issue asks again.
 - **Worked-out line** (`worked-line.ts`, `worked-lines.ts`, `worked-credits.ts`): part of the rules of any bill button. It counts the lines of the record on the SAME draft, so one currency, and never a worked-out line. Each press settles it; Issue refuses a draft on which it is out of date. It keeps what it counted, so credits add up to the last cent in any order. Rounded once, half a cent to even.
 - **Calculation v6** only for a plan with 1 or 2 (ADR-0083); every other plan keeps its bytes, digest and version, and every issued bill its figures.
-- Provisional numbers: migration 0447, readers 324 and 325, suites 910 to 914.
+- Provisional numbers: migration 0447, readers 324 and 325, suites 910 to 914 (one after the other from the highest here).
 
 ## Not built, and limits
 - Two sizes of block in one rule; a percentage over rent and other lines together (a price rule has percentages of its own time); worked-out lines on a button that bills a customer for each line.
 - An amount an hour does not count lines billed in shares or from stock, nor the hours a correction adds to time that is billed; the press says so.
+- A worked-out line cannot be dropped for one record by deleting it: the draft is then not issued. A person types a line of that kind, or the percentage stands on the record and is 0.
 - No form of Customize offers the three choices yet; the form for the other rules of a bill keeps a worked-out line. The form for prices has no weekly fixed amount; a rate plan has.
-@@REST@@
+- The runtime login can ask for the moments of return of records it names, as it can for their bookings; the pages show them only on the bill.
+
+## Checked
+- **Figures:** the search for the cheapest mix against a slow plain one over random times and prices, over 50,000 times while building and a smaller set kept in `time-price.test.ts`; the worked-out line against a slow count 20,000 times, and 4,000 random rows of credits that each give back exactly all of it.
+- **By clicking** (the page’s own forms on PostgreSQL): prices, Generate charges, Bill time and the credit button. The page says before the bill what the bill then says.
+- **PostgreSQL, all green:** 5 new files; `closed-parts-in-sets`, `application-grants`, `migrations`, `trust-substrate`; neighbours `docgen-bill`, `time-billing`, `time-billing-invoice-type`, `clock-corrections`, `credit-ahead-press`, `credit-invoice-lines`, `credit-frees-work`, `rate-start`, `price-of-time-lines`, `several-units-bills`, `three-in-one-line-hours`, `billing-hand-over-corrected`, `stage-bills-shop`, `stage-bills-limits`.
+- **Red on this base and not from here:** two tests of `standing-authority` name functions and columns of BATCH-296 (the team’s finding). Three tests of `dependency-boundaries` and one of `repository-hygiene` need real Docker; `check-records.sh` needs the whole history. None of the three runs in this sandbox.
+- **Controls:** nine in `test/evidence/TIME-PRICE-1.expected-red.json`, each run red for its own reason and restored; one had survived and showed a missing case (one key back, one out), now a test. Six older controls name the moved text; all six run red again.
+- **Speed**, before and after: bill 95 lines 0.28 s and 0.29 s, issue them 0.43 s and 0.45 s, page of the record 0.20 s and 0.18 s; an order with 60 keys: page 0.21 s and 0.22 s, Generate 0.13 s and 0.14 s. Asking what is back takes 12 ms among 200,000 booked records.
+- Both type projects, lint, prettier, `regen-shared --check`, 74 billing unit and integration files, the architecture files that name what changed; the parts of the language are decided (`decisions/TIME-PRICE-1.json`). Whole suites are GitHub’s.

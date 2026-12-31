@@ -35,7 +35,9 @@ export const weekly =
       also: [],
       schedule: 'days28',
       ...(kind && { serviceEnds: { kind } }),
-      ...(day && { serviceEnds: { kind: 'onDay' as const, fieldId: day } }),
+      ...(day && {
+        serviceEnds: { kind: 'onDay' as const, fieldId: day as never },
+      }),
     });
     // The form has no week for an amount that repeats; a rate plan has.
     return JSON.parse(
