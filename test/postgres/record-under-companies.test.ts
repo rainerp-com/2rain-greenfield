@@ -158,8 +158,13 @@ test('sums from below, for each company its own', async (t) => {
     const box = await crate('Box', ['5.25', 'CAD', '0.125'], { in_crate: big });
     const there = w.companyB;
 
-    const page = (company: string, recordId: string, ...ids: string[]) =>
-      w.run(w.ana.actor, async (view) =>
+    const page = (
+      company: string,
+      recordId: string,
+      ids: readonly string[],
+      who = w.ana,
+    ) =>
+      w.run(who.actor, async (view) =>
         (
           await w.world.runtime.figuresOfRecord(view as never, {
             company,
@@ -172,20 +177,20 @@ test('sums from below, for each company its own', async (t) => {
           values[underBeside(figureId).note] ?? null,
         ]),
       );
-    const list = async (company: string, figureId: string) =>
+    const list = async (company: string, figureId: string, who = w.ana) =>
       Object.fromEntries(
-        (
-          await w.list(w.ana, CRATE, { engine: [figureId] }, company)
-        ).records.map(({ values }) => [
-          values[field(`${CRATE}_name`)],
-          [
-            values[figureId],
-            values[underBeside(figureId).currency],
-            values[underBeside(figureId).note],
-          ]
-            .filter(Boolean)
-            .join(' '),
-        ]),
+        (await w.list(who, CRATE, { engine: [figureId] }, company)).records.map(
+          ({ values }) => [
+            values[field(`${CRATE}_name`)],
+            [
+              values[figureId],
+              values[underBeside(figureId).currency],
+              values[underBeside(figureId).note],
+            ]
+              .filter(Boolean)
+              .join(' '),
+          ],
+        ),
       );
 
     await t.test('one company never counts what is another’s', async () => {
@@ -209,16 +214,36 @@ test('sums from below, for each company its own', async (t) => {
       });
       const all = [SITE_COST, SITE_WEIGHT, SITE_AREA];
       // The sites are everybody's; what stands on them is each company's own.
-      assert.deepEqual(await page(COMPANY, north, ...all), [
+      assert.deepEqual(await page(COMPANY, north, all), [
         ['15.25', 'CAD', null],
         ['1.125', null, null],
         ['12.5', null, null],
       ]);
-      assert.deepEqual(await page(there, north, ...all), [
+      assert.deepEqual(await page(there, north, all), [
         ['733', 'USD', null],
         ['73', null, null],
         ['12.5', null, null],
       ]);
+    });
+
+    await t.test('a shared type is asked for as a whole', async () => {
+      const all = [SITE_COST, SITE_WEIGHT, SITE_AREA];
+      const told = async () => {
+        const site = await page(COMPANY, north, all, w.ben);
+        const crates = await list(COMPANY, WEIGHT, w.ben);
+        return [site.map(([value]) => value), crates.Big];
+      };
+      const every = { key: 'all', may: () => true };
+      await w.holdsOnly(w.ben, every);
+      assert.deepEqual(await told(), [['15.25', '1.125', '12.5'], '1.125']);
+      // All the same rights in this company alone: every crate, but not where
+      // the sites of all companies stand.
+      await w.holdsOnly(w.ben, { ...every, in: COMPANY });
+      assert.deepEqual(
+        await told(),
+        [['withheld', 'withheld', 'withheld'], '1.125'],
+        'where a shared record stands was told by a sum',
+      );
     });
 
     await t.test(
@@ -235,10 +260,12 @@ test('sums from below, for each company its own', async (t) => {
         // A record without an amount says nothing of the currency.
         assert.equal(costs.Big, '15.25 CAD');
         assert.equal(costs.Free, '');
-        assert.deepEqual(await page(COMPANY, north, SITE_COST), [
+        assert.deepEqual(await page(COMPANY, north, [SITE_COST]), [
           [null, null, NOT_ONE_CURRENCY],
         ]);
-        assert.deepEqual(await page(COMPANY, free, COST), [[null, null, null]]);
+        assert.deepEqual(await page(COMPANY, free, [COST]), [
+          [null, null, null],
+        ]);
         assert.equal((await list(COMPANY, WEIGHT)).Mixed, '2');
       },
     );
@@ -304,7 +331,7 @@ test('sums from below, for each company its own', async (t) => {
       const first = await timed('100,000 records', weight);
       // Big and Free weigh 1 each, Box and 99,999 like it 0.125.
       assert.equal(first.answer, '12502');
-      const [one] = await page(COMPANY, box, WEIGHT);
+      const [one] = await page(COMPANY, box, [WEIGHT]);
       assert.equal(one![0], '12501');
       await many(100_000, UNDER_LIMIT - count);
       const full = await timed('200,000 records', weight);

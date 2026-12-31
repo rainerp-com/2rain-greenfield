@@ -6,8 +6,8 @@
       "name": "under-part-told-as-whole",
       "claim": "Rights 3: a sum from below is told only to somebody who may read every record in it (silent harm: a sum over records that are kept from this person).",
       "file": "packages/canonical-model/src/record-under-source.ts",
-      "original": "                one === top && !under.has(top) ? [] : list(one)!,",
-      "replacement": "                one === top || under.has(one) ? [] : list(one)!,",
+      "original": "                one === top && !under.has(top) ? [] : list(one)!.id,",
+      "replacement": "                one === top || under.has(one) ? [] : list(one)!.id,",
       "test": {
         "files": ["test/postgres/record-under.test.ts"]
       },
@@ -162,6 +162,23 @@
           "file": "test/postgres/record-under-costs.test.ts",
           "name": "stock whose cost is not in the books is said",
           "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "under-shared-type-by-a-part-of-a-right",
+      "claim": "Where a record that all companies share stands is told by a sum only to somebody who may open the list of that type itself, not by a right in one company or a tick.",
+      "file": "packages/canonical-model/src/record-under-source.ts",
+      "original": "                shared ? [id] : [],",
+      "replacement": "                shared && !id ? [id] : [],",
+      "test": {
+        "files": ["test/postgres/record-under-companies.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-under-companies.test.ts",
+          "name": "a shared type is asked for as a whole",
+          "expected": "where a shared record stands was told by a sum"
         }
       ]
     }

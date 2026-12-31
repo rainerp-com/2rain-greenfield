@@ -79,6 +79,7 @@ test('a sum rests on every type it goes through, whole, and on no other', () => 
     queryIds: [list('cabin'), list('nook'), list('trinket')],
     // Whoever is kept to their own cabins sees those rows, each with its sum.
     wholeQueryIds: [list('nook'), list('trinket')],
+    sharedQueryIds: [],
     fieldIds: [field('trinket_weight')],
     links: [...LINKS].sort().map((relationId) => ({
       queryId: list(relationId.includes('_nook_in') ? 'nook' : 'trinket'),
@@ -89,6 +90,7 @@ test('a sum rests on every type it goes through, whole, and on no other', () => 
   assert.deepEqual(rests('nook', 'nook_room'), {
     queryIds: [list('nook')],
     wholeQueryIds: [list('nook')],
+    sharedQueryIds: [],
     fieldIds: [field('nook_room')],
     links: [{ queryId: list('nook'), relationId: link('nook_in_nook') }],
   });
@@ -102,6 +104,7 @@ test('a type every company shares has them, and two trees are told apart', () =>
   const rent = figures.find(({ ofTypeId }) => ofTypeId === entity('bay'))!;
   assert.equal(rent.label, 'Cabin: Rent, with everything under it');
   assert.deepEqual(rent.rests.queryIds, [list('bay'), list('cabin')]);
+  assert.deepEqual(rent.rests.sharedQueryIds, [list('bay')]);
   const two = offered(...shoreTypes(), ...numbers, WHERE_IT_IS, {
     ...WHERE_IT_IS,
     name: 'Put away',
