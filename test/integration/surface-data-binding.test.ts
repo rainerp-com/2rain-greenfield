@@ -9850,6 +9850,56 @@ test('order entry: choice, advisory preference invalidation, foreign scope and i
     0,
   );
 });
+test('COMPANY-2: with several companies a page opens to be read in the main one, else in the first this person may open, and what a press asks gets none', async () => {
+  const f = await orderEntryWitness();
+  const [other, main] = f.scopes as [string, string];
+  const row = f.executor.rows.get(main)!;
+  f.executor.rows.set(main, {
+    ...row,
+    values: { ...row.values, [`${f.ns}:field.legal_entity_is_default`]: true },
+  });
+  const parameter = `${f.ns}:parameter.sales_order_list_legal_entity_scope`;
+  const path = `/?surface=${encodeURIComponent(f.list.surfaceId)}`;
+  const opens = async (token: string) => {
+    const page = await renderSurfaceRuntimeWithData(
+      await issuedView(f.entry, token),
+      path,
+      f.gateways,
+    );
+    return page.location
+      ? new URL(page.location, 'http://fixture.local').searchParams.get(
+          parameter,
+        )
+      : page.statusCode;
+  };
+  assert.equal(await opens('b'), main);
+  // Opened to be read, it is nobody's choice yet: a press still has none.
+  const entered = await resolveWorkspaceEntry(
+    await issuedView(f.entry, 'b'),
+    f.list,
+    new URL(path, 'http://fixture.local'),
+    f.gateways.queryGateway,
+  );
+  assert.equal(entered!.selected, null);
+  // The company the person opened last goes before the main one.
+  await resolveWorkspaceEntry(
+    await issuedView(f.entry, 'c'),
+    f.list,
+    new URL(`${path}&${parameter}=${other}`, 'http://fixture.local'),
+    f.gateways.queryGateway,
+  );
+  assert.equal(await opens('c'), other);
+  // Who may not open the main one is not sent there, and is told nothing of it.
+  const third = randomUUID();
+  f.executor.rows.set(third, { ...row, recordId: third });
+  f.allowed.add(third);
+  f.allowed.delete(main);
+  const elsewhere = await opens('d');
+  assert.ok([other, third].includes(String(elsewhere)), String(elsewhere));
+  // With no company at all there is none to open.
+  f.allowed.clear();
+  assert.equal(await opens('d'), 422);
+});
 test('order entry: stale edits retain inputs, released documents stay locked, persisted removal confirms immutable archive and committed readback never retries', async () => {
   const f = await orderEntryWitness();
   let editor = (await f.open())!;
@@ -16033,27 +16083,28 @@ test('WAREHOUSE-MODE: the warehouse opens each List view with its count in the c
     readCompiledSurfaceDataBinding(f.view, surfaceOf(local)).query
       .legalEntityScope!.operand.parameterId;
 
-  // Navigation names the Warehouse among Inventory's destinations.
+  // Two authorized companies and no choice yet: neither is called the main one,
+  // so the page opens in the first, by an address that names it (COMPANY-2).
   const unchosen = await render();
+  assert.equal(unchosen.statusCode, 303);
+  assert.equal(
+    new URL(unchosen.location!, 'http://fixture.local').searchParams.get(
+      scopeParameter,
+    ),
+    f.scopes[0],
+  );
+
+  const chosen = await render({ [scopeParameter]: scope });
+  assert.equal(chosen.statusCode, 200);
+  assert.match(chosen.html, /<h1>Warehouse<\/h1>/u);
+  // Navigation names the Warehouse among Inventory's destinations.
   assert.match(
-    unchosen.html,
+    chosen.html,
     new RegExp(
       `<a href="/\\?surface=${encodeURIComponent(warehouse)}[^"]*"[^>]*><span class="nav-icon" aria-hidden="true"><svg[^<]*>(?:<[^>]+>)*</svg></span><span>Warehouse</span>`,
       'u',
     ),
   );
-  // Two authorized companies and no choice yet: the page asks for one and
-  // reads nothing for the tiles.
-  assert.equal(unchosen.statusCode, 422);
-  assert.match(
-    unchosen.html,
-    /data-diagnostic-code="QUERY_LEGAL_ENTITY_SCOPE_REQUIRED"/u,
-  );
-  assert.doesNotMatch(unchosen.html, /data-launcher-tile=/u);
-
-  const chosen = await render({ [scopeParameter]: scope });
-  assert.equal(chosen.statusCode, 200);
-  assert.match(chosen.html, /<h1>Warehouse<\/h1>/u);
   const tiles = [
     ...chosen.html.matchAll(
       /<a class="launcher-tile" href="([^"]+)" data-launcher-tile="([^"]+)"><strong class="launcher-tile__label">([^<]+)<\/strong>(?:<span class="launcher-tile__count" data-launcher-count>(\d+)<\/span>)?(?:<span class="launcher-tile__view">([^<]+)<\/span>)?/gu,
