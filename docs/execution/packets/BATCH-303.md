@@ -97,11 +97,12 @@ Said anew, with the same callers: eleven functions of bookings and the calendar,
 - `companyListOf` and `titlesOf` were moved to a file of their own by both sides, the same text; one stands.
 - **Warnings** (AI-WARNS-1): the two buttons change bookings, a link and a number. None of these carries a warning of the company, so there is none to pass by; `ai-warns` walks every file that reads a review.
 
-## Checked in the lane (no run on GitHub)
-CHECKS
-
-## What comes later into this batch
-Batch 301 with 299 and 300 is in, as batch 298 has it, with the cures of its full run (1ac375189f); both land first, and what they cure until then is taken in. Whoever adds a table gives an answer for it in the list of E1 (`erasing-columns` names what is missing) and calls `program_guard_tables()` behind it. Where 301 starts a workflow for a file handed in, `AND v.carried_from IS NULL` is added (BATCH-302.md).
+## Checked in the lane, and on GitHub by name
+- **Here, on the joined tree:** both type projects, the build, eslint and prettier on every changed file, `regen-shared --check`, the picture of the database (488 migrations), all 10,152 control texts, `git diff --check`; contracts, compiler, agent and integration, each whole; the architecture tests, but for those that need Docker or the whole history (`dependency-boundaries` 20 to 22, `repository-hygiene` 10, `pr-records-reuse` 17, `record-claim-fidelity`, `preflight`, `test-lock-observability`): GitHub runs them.
+- **PostgreSQL here:** over 150 files by name: every new file of the pieces, and those where batches 298 and 301 meet them (files and mail, payments online, currencies, apps, the assistant, roles, bookings and the calendar, trees, how long things are kept, upgrades).
+- **GitHub, two early checks:** at 8dae9a7862 eight files red: six were cures of 298 and 301 not yet in, one theirs since, one here (`own-pages`). At b2c5a0521b green, but for two of batch 298, cured in 33b5af0ba6. With the clock at 2 January 2027: green.
+- **Controls:** the join has 16 of its own, each run red here for the reason it names.
+- **What the checks found, and is cured:** 13 new tables without the guard against programs (fifth read); what a proposed step books at home was read from the workflow and not from what the person fills in; a request taken back held its record; the job lists of `ci.yml`, twice.
 
 ## Open, none a must of its read
 The page “What this step still needs” judges a plan as it stands: where the action itself brings a value of the plan, such as the leaving time, it says how it is before that. The action asks again with the value.
