@@ -1,8 +1,8 @@
 import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-view';
 import { DocumentsProjectionSchema } from '../../../packages/canonical-model/src/schemas.js';
 import {
-  DOCUMENT_BLOB_MAX_BYTES,
-  DOCUMENT_CONTENT_TYPES,
+  EVERY_FILE,
+  filesTakenHere,
 } from '../../../packages/canonical-model/src/documents.js';
 import { escapeHtml } from './html.js';
 
@@ -82,6 +82,8 @@ export function renderFilesFields(
   view: RuntimeViewContract.RequestRuntimeView,
   target: FilesFieldsTarget,
   mode: FilesFieldsMode,
+  /** Whether the newer kinds and larger files are open (`takesMoreFiles`). */
+  more = true,
 ): string {
   const projection = view.projections.documents;
   if (!projection) return '';
@@ -92,17 +94,26 @@ export function renderFilesFields(
   );
   if (!fields.length) return '';
   const blocks = fields.map((field) => {
-    const categories = declaration.categories.filter(
+    const declared = declaration.categories.filter(
       (category) => category.fieldId === field.fieldId,
     );
-    const types = categories.length
-      ? new Set(categories.flatMap((category) => category.contentTypes))
-      : new Set<string>(DOCUMENT_CONTENT_TYPES);
+    // One that names newer kinds alone takes nothing while those are closed.
+    const categories = declared
+      .map((category) => ({ ...category, ...filesTakenHere(category, more) }))
+      .filter(({ contentTypes }) => contentTypes.length);
+    if (declared.length && !categories.length)
+      return `<div class="files-field" data-document-field="${escapeHtml(field.fieldId)}" data-files-field><h3 class="files-field__label">${escapeHtml(field.label)}</h3><p class="files-field__note">Files of this kind are not taken here yet. Whoever runs this system can open them.</p><ul class="files-grid" data-document-rows data-files-grid></ul></div>`;
+    const every = filesTakenHere(EVERY_FILE, more);
+    const types = new Set<string>(
+      categories.length
+        ? categories.flatMap((category) => category.contentTypes)
+        : every.contentTypes,
+    );
     const image = [...types].every((type) => IMAGE_TYPES.includes(type));
     const accept = [...types].join(',');
     const limit = categories.length
       ? Math.min(...categories.map((category) => category.maxBytes))
-      : DOCUMENT_BLOB_MAX_BYTES;
+      : every.maxBytes;
     const limitLabel = megabytes(limit);
     const kinds = typeWords([...types]);
     const canUpload = mode.kind === 'record' && mode.uploads;

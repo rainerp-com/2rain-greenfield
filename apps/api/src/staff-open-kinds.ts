@@ -66,7 +66,15 @@ const ALONE_TITLES: Readonly<Record<string, string>> = {
   pickList: 'A company adds a list of what is to be taken from stock next',
   stockHold:
     'A company holds lots, numbers and places, so that nothing of them leaves, and ticks who may hold and who may release',
+  usedBeyond:
+    'Goods that were used and that the list of stock does not have are noted on the record until somebody settles them, and a company ticks who may',
+  openPapersHome:
+    'Whoever may bring old open papers into a company also sees which currency its books are kept in',
+  workCost:
+    'A used thing counts at another cost on one record only, and a company ticks who may say so',
   takeOffFiles: 'A file is taken off a record with a reason, and put back',
+  moreFiles:
+    'People add Word, Excel, text and CSV files, files of up to 100 MB, and a company may keep more than 100 MB of files',
   outsideDoor:
     'An owner may show pages to people outside the company, with a passkey',
   outsideBasket:

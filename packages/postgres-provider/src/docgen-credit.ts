@@ -19,6 +19,7 @@ import {
   DOCGEN_LINE_CAP,
   docgenLineNumberFieldId,
 } from '../../canonical-model/src/document-generation.js';
+import { WORKED_WORDS } from '../../canonical-model/src/worked-line.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import type { ReturnCreditOffer } from '../../canonical-model/src/return-credit.js';
 import {
@@ -67,6 +68,7 @@ import {
   type UnusedTimeBinding,
   type UnusedTimePlan,
 } from './unused-time-plan.js';
+import { workedCreditsLeft } from './worked-credits.js';
 import { recordSuppliedLines } from './open-item-capability-executor.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 
@@ -171,7 +173,7 @@ const isCorrected = (
 ) => binding.generation.target.kind === 'correctedTime';
 
 /** What the button would draft now: goods that came back, or time not used. */
-function planCredit(
+async function planCredit(
   { ctx, storage, binding, company, recordId }: Asked,
   {
     context,
@@ -188,9 +190,48 @@ function planCredit(
     recordId,
     ...(lock && { lock }),
   };
-  return isUnused(binding)
-    ? planUnusedTime({ ...asked, ctx, view, binding })
-    : planReturnCredit({ ...asked, binding });
+  const plan = isUnused(binding)
+    ? await planUnusedTime({ ...asked, ctx, view, binding })
+    : await planReturnCredit({ ...asked, binding });
+  if (!plan.drafts.length) return plan;
+  // TIME-PRICE-1: lines go back with what was worked out from them.
+  const drafts: CreditDraft[] = [];
+  for (const draft of plan.drafts) {
+    const adds = new Map<string, bigint>();
+    for (const { invoiceLineId, cents } of draft.lines)
+      adds.set(invoiceLineId, (adds.get(invoiceLineId) ?? 0n) + cents);
+    const left = await workedCreditsLeft(
+      client,
+      {
+        storage,
+        operations: (
+          view.projections.operation.payload as { operations: unknown }
+        ).operations,
+        scope: {
+          tenantId: context.tenantId,
+          environmentId: context.environmentId,
+          company,
+        },
+      },
+      binding.credit.credits,
+      draft.invoiceId,
+      adds,
+    );
+    drafts.push({
+      ...draft,
+      lines: [
+        ...draft.lines,
+        ...left.map(({ invoiceLineId, name, cents }) => ({
+          invoiceLineId,
+          quantity: null,
+          cents,
+          words: WORKED_WORDS.creditBack(name),
+          worked: true as const,
+        })),
+      ],
+    });
+  }
+  return { ...plan, drafts };
 }
 
 const NOTHING_BACK =
@@ -322,7 +363,7 @@ export async function previewCredit(
         draft.lines.map((line) => [
           draft.number,
           line.words,
-          ...(line.quantity === null ? [] : [line.quantity]),
+          ...(isUnused(asked.binding) ? [] : [line.quantity ?? '']),
           `${draft.currency} ${centsText(line.cents)}`,
         ]),
       ),

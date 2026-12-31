@@ -24,6 +24,7 @@ export {
   CustomFieldSchema,
 } from '../../canonical-model/src/record-members.js';
 
+import { unsupported } from './apply/shared.js';
 import {
   postingChoiceSchema,
   postingShape,
@@ -1717,16 +1718,7 @@ function unsupportedKind(kind: unknown): UnsupportedCustomization {
   );
 }
 
-export function unsupported(
-  missingCapability: string,
-  message: string,
-): UnsupportedCustomization {
-  return Object.freeze({
-    message,
-    missingCapability,
-    status: 'unsupported' as const,
-  });
-}
+export { unsupported };
 
 /** Bind new authoring choices once, before persistence. Replay parses the stored member verbatim. */
 export function preparePatchForRecording(

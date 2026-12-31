@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { SOURCE_FORMS } from './source-forms.js';
+import { LIVE_FORMS } from './source-forms.js';
 
 /**
  * PAGES-1: the one list of what can stand on a page a company makes, for its
@@ -78,7 +78,7 @@ export const pagePartSchemas = (id: z.ZodType<string>) => ({
   known: z.strictObject({
     kind: z.literal('known'),
     source: id,
-    show: z.enum(SOURCE_FORMS),
+    show: z.enum(LIVE_FORMS),
   }),
   /**
    * OUTSIDE-1-B1, “Try it”: a question of the catalogue (`engineQuestions`)

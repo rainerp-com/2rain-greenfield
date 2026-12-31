@@ -29,6 +29,7 @@ import {
   type SourceReportPart,
   type SourceSorted,
 } from '../../canonical-model/src/source-report-read.js';
+import { storedLinkColumn } from '../../canonical-model/src/record-sources.js';
 import { usedSourceColumns } from '../../canonical-model/src/source-report-body.js';
 import {
   conditionColumns,
@@ -69,6 +70,8 @@ import './tax-source-read.js';
 import './together-source-read.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { personOf } from './engine-read-common.js';
+import { namedUnder } from './record-tree-rows.js';
+import { rowsUnder } from '../../runtime/src/tree-asked.js';
 import { withReportReadSnapshot } from './report-read-snapshot.js';
 import {
   withoutReadSnapshot,
@@ -401,6 +404,21 @@ export async function prepareSourceReport(
         };
   const here = await seen(run, source);
   const theirs = stood && (await seen(run, stood));
+  // RECORD-TREE-1: the company at work alone says what stands where.
+  if (taking.under && source.companies === 'several')
+    return {
+      kind: 'refused',
+      why: 'This adds up several companies, so it cannot be kept to what stands under one record.',
+    };
+  const under =
+    taking.under &&
+    (await rowsUnder(run.ask, run.view, source.columns, taking.under));
+  if (under === null) return { kind: 'hidden' };
+  const named =
+    under &&
+    storedLinkColumn(
+      source.columns.find(({ columnId }) => columnId === under.columnId)!,
+    );
   const { pool, view, company, remaining, queries } = run;
   const context = trustedContextForRequestRuntimeView(view);
   const several =
@@ -475,9 +493,16 @@ export async function prepareSourceReport(
     moved.push(
       `“${source.label}” goes back to ${since}: nothing before that day is counted here.`,
     );
+  if (under && (times.length > 0 || since !== undefined))
+    moved.push(
+      `“${under.tree.label}” is taken as it stands today: what stood under the record then and was moved since is not in here.`,
+    );
   // A part is never shown as the whole.
   const keptParts =
-    mine.partly || theirs?.partly === true || several?.partly === true;
+    mine.partly ||
+    theirs?.partly === true ||
+    several?.partly === true ||
+    under?.partly === true;
   const answers = Object.fromEntries([...asked.also].map((id) => [id, 'yes']));
   const chosen = chosenOf(choices);
   /** What every reader is told, whichever step it is asked in. */
@@ -490,7 +515,12 @@ export async function prepareSourceReport(
     // A figure that is kept from this person is not worked out at all.
     declared: {
       ...of,
-      columns: of.columns.filter((c) => !hidden.has(c.columnId)),
+      columns: [
+        ...of.columns.filter((c) => !hidden.has(c.columnId)),
+        ...(of === source && named && named.columnId !== under.columnId
+          ? [named]
+          : []),
+      ],
     },
     remaining,
     ...time,
@@ -527,6 +557,9 @@ export async function prepareSourceReport(
       await budget(client);
       const person = await personOf(client);
       return withModuleRuntimeRole(client, async () => {
+        const there =
+          under && (await namedUnder(client, storage, company, under));
+        if (there && 'why' in there) return { kind: 'refused', why: there.why };
         const relationOf = (
           of: ProvidedSource,
           may: Seen,
@@ -558,7 +591,10 @@ export async function prepareSourceReport(
           kept: may.kept,
           hidden,
           most: run.groups * 10,
-          ...(of === source && { taking }),
+          ...(of === source && {
+            taking,
+            under: there && named && { column: named, names: there.names },
+          }),
         });
         const said: string[] = [];
         let workedOut: WorkedOutMark | undefined;

@@ -12,8 +12,10 @@ import {
   linksOf,
   type LinkRest,
 } from '../../../canonical-model/src/link-later.js';
+import { recordTreeLinks } from '../../../canonical-model/src/record-tree.js';
 import { linkReferencePaths } from '../../../canonical-model/src/link-set-dependents.js';
 import {
+  ownTreeOf,
   roleReadsOf,
   restrictableRoles,
 } from '../../../canonical-model/src/role-reads.js';
@@ -27,6 +29,7 @@ import {
   isTenantId,
   list,
   refusal,
+  TENANT_LOCAL_PREFIX,
   version,
 } from './shared.js';
 
@@ -44,8 +47,24 @@ export const laterOperationId = (entityId: string, relationId: string) => {
   const own = link.startsWith(`${local}_`)
     ? link.slice(local.length + 1)
     : link;
-  return `${namespace!}:operation.${local}_set_${own}`;
+  // What a company adds to a built-in type has its own mark in its name.
+  const mark = isTenantId(entityId) ? '' : TENANT_LOCAL_PREFIX;
+  return `${namespace!}:operation.${mark}${local}_set_${own}`;
 };
+
+/**
+ * RECORD-TREE-3: on a built-in type only a link that no module of ours goes by:
+ * one the company added, or one to the same type, which says what a record
+ * stands in. Whom an order is for is not such a link. On its own types: any.
+ */
+const mayBeAsked = (def: Row, entityId: string, relationId: string) =>
+  isTenantId(entityId) ||
+  recordTreeLinks(def).some(
+    (one) =>
+      one.relationId === relationId &&
+      target(one.sourceEntity) === entityId &&
+      (isTenantId(relationId) || target(one.targetEntity) === entityId),
+  );
 
 const updateOf = (def: Row, entityId: string) =>
   rows(def, 'operations').find((op) => {
@@ -119,7 +138,7 @@ export function linkLaterHosts(
   return rows(def, 'entities').flatMap((entity): LinkLaterHost[] => {
     const entityId = String(entity.entityId);
     const update = updateOf(def, entityId);
-    if (!isTenantId(entityId) || lines.has(entityId) || !update) return [];
+    if (lines.has(entityId) || !update) return [];
     const machine = rows(def, 'stateMachines').find(
       (m) => target(m.entity) === entityId,
     );
@@ -129,6 +148,7 @@ export function linkLaterHosts(
       .map((r) => String(r.relationId))
       .filter((id) => {
         if (only && !only.has(id)) return false;
+        if (!mayBeAsked(def, entityId, id)) return false;
         const set = now.find((one) => one.relationId === id);
         return (
           set ||
@@ -187,13 +207,9 @@ export function applyLinkLater(
   const type = rows(authored, 'entities').find(
     (e) => e.entityId === patch.entity,
   );
-  if (
-    !type ||
-    !isTenantId(patch.entity) ||
-    lineTypes(authored).has(patch.entity)
-  )
+  if (!type || lineTypes(authored).has(patch.entity))
     return fail(
-      `Choose a record type you built, not one of its lines (${patch.entity}).`,
+      `Choose a record type, not one of its lines (${patch.entity}).`,
     );
   const label = String(type.label);
   const host = linkLaterHosts(authored).find(
@@ -214,6 +230,10 @@ export function applyLinkLater(
         )
       )
         return fail(`${label} has no such link of its own (${relationId}).`);
+      if (!mayBeAsked(authored, patch.entity, relationId))
+        return fail(
+          `“${words(relationId)}” of ${label} is a link of ours and cannot change later. Choose one you added, or one that says in which other ${label} it stands.`,
+        );
       if (isPlaceOfStock(authored, relationId))
         return fail(
           `“${words(relationId)}” says where the stock of ${label} is. Let it change on the booking tasks of ${label} (“the place may be changed”), which look at its stock first.`,
@@ -327,6 +347,11 @@ export function linkLaterSentences(from: Row, to: Row): string[] {
   );
   return linkLaterHosts(to, told).flatMap((host) => {
     const own = roleReadsOf(to).filter((one) => one.entityId === host.entityId);
+    const passing = new Set(
+      roleReadsOf(to).flatMap((one) =>
+        (ownTreeOf(to, one)?.links ?? []).map(({ relationId }) => relationId),
+      ),
+    );
     return host.links.flatMap(({ value, label, now }) => {
       const was = before.get(value) ?? null;
       if (JSON.stringify(was) === JSON.stringify(now)) return [];
@@ -354,6 +379,13 @@ export function linkLaterSentences(from: Row, to: Row): string[] {
               'or',
             )}, for as long as that stands.`
           : 'Nothing that is billed, booked or taken from stock goes by this link, so it may also change after that.',
+        // RECORD-TREE-6: a link of a tree in which it passes down moves all of
+        // what stands under the record as well.
+        ...(passing.has(value)
+          ? [
+              `Access change: what a role sees as its own passes down by this link. Whoever changes it may take the record, with everything that stands under it, out of one person’s sight and put it into another’s.`,
+            ]
+          : []),
         ...own
           .filter((one) => one.ownRelationId === value)
           .map(

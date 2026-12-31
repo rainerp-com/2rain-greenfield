@@ -6,6 +6,7 @@
 import { pickedByWords } from '../../../packages/canonical-model/src/ask-list.js';
 import {
   LEFT_OUT,
+  LIST_GIVEN,
   pickablesOf,
   rowsFilled,
   type ReadySet,
@@ -21,6 +22,7 @@ import type {
   ReadySetStepShown,
 } from '../../../packages/postgres-provider/src/ready-set-run.js';
 import type { StepPart } from '../../../packages/postgres-provider/src/step-engines.js';
+import type { FileImportState } from '../../../packages/runtime/src/record-file-import.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import { escapeHtml as h } from './html.js';
 import { ASK_SEARCH, stepAskControl } from './step-button.js';
@@ -84,6 +86,70 @@ interface Page {
   readonly status: number;
 }
 
+/** Beside the address of a page of files: the step of a set its list is for. */
+export const LIST_FOR = 'importSet';
+/** Beside that: another file is given, whatever was given before. */
+export const LIST_ANEW = 'importNew';
+export const listHref = (
+  href: string,
+  setId: string,
+  key: string,
+  anew = false,
+): string =>
+  `${href}&${new URLSearchParams({ [LIST_FOR]: `${setId} ${key}`, ...(anew && { [LIST_ANEW]: 'yes' }) }).toString()}`;
+/** Which step of which set a page of files is asked for; null for none. */
+export const listForOf = (
+  url: URL,
+): { readonly setId: string; readonly key: string } | null => {
+  const said = url.searchParams.get(LIST_FOR);
+  const at = said?.indexOf(' ') ?? -1;
+  return said && at > 0
+    ? { setId: said.slice(0, at), key: said.slice(at + 1) }
+    : null;
+};
+/** The lists a set takes, each from its own page: a file, or rows that are
+ * pasted or typed there. */
+function listsAsked(
+  { set, lists }: ReadySetShown,
+  answers: SetAnswers,
+  /** The set is not agreed to: what was filled in is saved on the way there. */
+  saves: boolean,
+): string {
+  const steps = set.steps.filter((one) => one.lists);
+  return steps.length
+    ? `<fieldset data-ready-set-lists><legend>Lists</legend>${steps
+        .map(({ stepId, label }) => {
+          const own = lists.filter((one) => one.stepId === stepId);
+          return `<h3>${h(label)}</h3>${
+            own.length
+              ? `<ul>${own
+                  .map(({ key, title, href }) => {
+                    const given = answers[LIST_GIVEN + key];
+                    const at = listHref(href, set.setId, key, true);
+                    return `<li data-ready-set-list="${h(key)}">${h(title)}: ${
+                      given
+                        ? `<strong>${h(nameOfList(given))}</strong>${hidden(ANSWER + LIST_GIVEN + key, given)} <label><input type="checkbox" name="${h(`drop:${key}`)}" value="yes"> Leave this list out</label> `
+                        : 'no list yet. '
+                    }${
+                      saves
+                        ? `<button class="secondary-action" name="setThen" value="${h(`list ${key}`)}">${given ? 'Give another' : 'Give a list'}</button>`
+                        : `<a href="${h(at)}">${given ? 'Give another' : 'Give a list'}</a>`
+                    }</li>`;
+                  })
+                  .join('')}</ul>`
+              : '<p>No page of this app takes such a list. Whoever may customize adds “Records from a file” for it.</p>'
+          }`;
+        })
+        .join('')}</fieldset>`
+    : '';
+}
+const nameOfList = (given: string): string => {
+  try {
+    return String((JSON.parse(given) as { readonly name?: unknown }).name);
+  } catch {
+    return 'a list';
+  }
+};
 const BLANK_ROWS = 2;
 /** The questions with what was answered; it saves without being complete. */
 function questions(set: ReadySet, answers: SetAnswers): string {
@@ -140,6 +206,7 @@ const STATES: Readonly<Record<ReadySetStepShown['state'], string>> = {
   left: 'Left out',
   stays: 'Stays',
   refused: 'Cannot be done',
+  there: 'Here already',
   unread: 'Not looked at yet, because one before it cannot be done',
 };
 const stepRow = (
@@ -150,9 +217,11 @@ const stepRow = (
 ) => {
   const words = `<strong>${h(step.label)}</strong>`;
   return `<li data-ready-set-step="${h(step.key)}" data-ready-set-state="${step.state}">${
-    choose && step.state !== 'done'
-      ? `<label><input type="checkbox" name="${h(`do:${step.key}`)}" value="yes"${step.state === 'left' ? '' : ' checked'}> ${words}</label>`
-      : words
+    choose && step.state === 'there'
+      ? hidden(`do:${step.key}`, 'yes') + words
+      : choose && step.state !== 'done'
+        ? `<label><input type="checkbox" name="${h(`do:${step.key}`)}" value="yes"${step.state === 'left' ? '' : ' checked'}> ${words}</label>`
+        : words
   } (${STATES[step.state]})${step.why ? ` <span role="alert">${h(step.why)}</span>` : ''}<p>${h(step.does)}${step.effects.length ? ` <strong>${h(step.effects.join(' '))}</strong>` : ''}${step.back ? ` ${h(step.back)}` : ''}</p>${parts(step.parts)}</li>`;
 };
 
@@ -199,11 +268,15 @@ function open(
         drawing,
         state === 'asking' ? 'save' : 'review',
         revision,
-        `${questions(set, answers)}<small class="form-hint">Leave out what you do not know yet. Nothing is done before you read all of it and say yes.</small>${state === 'asking' ? '<button class="secondary-action" name="setThen" value="stay">Save for later</button>' : ''}<button class="primary-action" name="setThen" value="review">Read what it does</button>`,
+        `${questions(set, answers)}${listsAsked(shown, answers, state === 'asking')}<small class="form-hint">Leave out what you do not know yet. Nothing is done before you read all of it and say yes.</small>${state === 'asking' ? '<button class="secondary-action" name="setThen" value="stay">Save for later</button>' : ''}<button class="primary-action" name="setThen" value="review">Read what it does</button>`,
         ' data-step-ask',
       ) + putAway,
     );
-  const list = `<ol data-ready-set-steps>${steps.map((one) => stepRow(one, drawing, false)).join('')}</ol>`;
+  const note =
+    shown.stop && (state === 'done' || state === 'takenBack')
+      ? `<p role="alert" data-ready-set-note>${h(shown.stop)}</p>`
+      : '';
+  const list = `${note}<ol data-ready-set-steps>${steps.map((one) => stepRow(one, drawing, false)).join('')}</ol>`;
   const at = steps.findIndex((one) => one.state === 'todo');
   const back = state === 'takingBack' || state === 'takenBack';
   const standing = steps.some((one) => one.state === 'done');
@@ -271,15 +344,23 @@ function open(
 }
 
 function review(
-  { shown, answers, steps, problems, digest }: ReadySetReview,
+  { shown, answers, steps, problems, digest, asks }: ReadySetReview,
   way: 'do' | 'back',
   drawing: Drawing,
 ): Page {
   const { set, revision } = shown;
+  const answerThere = shown.lists
+    .filter(({ key }) => asks[key])
+    .map(
+      ({ key, title, href }) =>
+        `<p><a data-ready-set-asks href="${h(listHref(href, set.setId, key))}">Answer it on the page of “${h(title)}”</a></p>`,
+    )
+    .join('');
   const say = problems.length
-    ? `<div role="alert" data-ready-set-problems><p>There is no yes to this yet:</p><ul>${problems.map((one) => `<li>${h(one)}</li>`).join('')}</ul></div>`
+    ? `<div role="alert" data-ready-set-problems><p>There is no yes to this yet:</p><ul>${problems.map((one) => `<li>${h(one)}</li>`).join('')}</ul>${answerThere}</div>`
     : '';
   const choose = way === 'do';
+  const ends = !choose && steps.every((one) => one.state === 'stays');
   return {
     title: set.label,
     status: problems.length ? 422 : 200,
@@ -287,7 +368,7 @@ function review(
       drawing,
       choose ? 'yes' : 'yesBack',
       revision,
-      `${choose ? answered(answers) + hidden('setChoose', 'yes') : ''}${hidden('setDigest', digest)}<ol data-ready-set-steps>${steps.map((one) => stepRow(one, drawing, choose)).join('')}</ol>${problems.length ? '' : `<button class="primary-action" name="setThen" value="yes">${choose ? 'Yes, do all of this' : steps.some((one) => one.state !== 'stays') ? 'Yes, take it back' : 'Yes, leave these as they are'}</button>`}${choose ? '<button class="secondary-action" name="setThen" value="review">Read it again with these ticks</button>' : ''}`,
+      `${choose ? answered(answers) + hidden('setChoose', 'yes') : ''}${hidden('setDigest', digest)}<ol data-ready-set-steps>${steps.map((one) => stepRow(one, drawing, choose)).join('')}</ol>${ends && !problems.length && shown.state === 'takingBack' ? '<p data-ready-set-ends>This yes ends it. What was taken back already can then not be put back from here any more: it would have to be brought in again by hand.</p>' : ''}${problems.length ? '' : `<button class="primary-action" name="setThen" value="yes">${choose ? 'Yes, do all of this' : ends ? 'Yes, leave these as they are' : 'Yes, take it back'}</button>`}${choose ? '<button class="secondary-action" name="setThen" value="review">Read it again with these ticks</button>' : ''}`,
       ' data-ready-set-review',
     )}${form(drawing, choose ? 'edit' : 'open', revision, choose ? `${answered(answers)}<button class="secondary-action">Change the answers</button>` : '<button class="secondary-action">Leave it as it is</button>')}`,
   };
@@ -310,6 +391,43 @@ function other(
         status: 409,
         html: `${heading(title)}<p role="alert" data-ready-set-refused>${h(answer.sentence)}</p>${answer.goOn ? form(drawing, 'goOn', revision, '<button class="primary-action">Go on</button>') : ''}`,
       };
+}
+/** What became of a list that was given for a step of a set: its own page goes on
+ * asking, or the set is shown with it. */
+export async function readySetListGiven(
+  gateway: ReadySetGateway,
+  view: RequestRuntimeView,
+  at: {
+    readonly setId: string;
+    readonly company: string;
+    readonly revision: number;
+  },
+  key: string,
+  file: Parameters<ReadySetGateway['giveList']>[3],
+  drawing: Drawing,
+): Promise<
+  | Page
+  | { readonly location: string }
+  | { readonly page: FileImportState }
+  | null
+> {
+  const now = await gateway.giveList(view, at, key, file);
+  if (!now) return null;
+  if ('kind' in now) return withBack(other(now, drawing, at.revision), drawing);
+  if ('page' in now) return now;
+  if (now.saved) return { location: drawing.url };
+  const seen = await gateway.review(
+    view,
+    { ...at, revision: now.revision },
+    'do',
+    now.answers,
+  );
+  return (
+    seen &&
+    (isOther(seen)
+      ? withBack(other(seen, drawing, now.revision), drawing)
+      : withBack(review(seen, 'do', drawing), drawing))
+  );
 }
 const isOther = <T extends object>(
   answer: ReadySetAnswer<T>,
@@ -360,6 +478,8 @@ export async function readySetPage(
   const answers: Record<string, string> = {};
   for (const [name, value] of Object.entries(submission))
     if (name.startsWith(ANSWER)) answers[name.slice(ANSWER.length)] = value;
+  for (const name of Object.keys(submission))
+    if (name.startsWith('drop:')) delete answers[LIST_GIVEN + name.slice(5)];
   // One of a long list is written by its name; a menu beside it goes first.
   for (const [name, value] of Object.entries(submission))
     if (name.startsWith(ASK_SEARCH))
@@ -397,6 +517,12 @@ export async function readySetPage(
     }
     case 'save': {
       const now = await gateway.keep(view, here, answers);
+      if (now && !isOther(now) && setThen?.startsWith('list ')) {
+        const list = now.lists.find(({ key }) => key === setThen.slice(5));
+        return list
+          ? { location: listHref(list.href, setId, list.key, true) }
+          : null;
+      }
       if (!now || isOther(now) || setThen !== 'review') return draw(now);
       return drawReview('do', { ...here, revision: now.revision });
     }

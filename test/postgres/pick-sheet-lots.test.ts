@@ -21,7 +21,7 @@ import {
 } from '../helpers/daily-stock-world.js';
 import { ent } from '../helpers/line-stock-fixture.js';
 import { MANAGER, NS } from '../helpers/line-stock-world.js';
-import { lotPress } from '../helpers/lot-press.js';
+import { lotPress, lotSetup } from '../helpers/lot-press.js';
 import { MONDAY, TUESDAY, withPickSheet } from '../helpers/pick-sheet-world.js';
 import { switchStockTracking } from '../helpers/stock-tracking-owner.js';
 import { comesIn } from '../helpers/tracked-documents.js';
@@ -59,8 +59,8 @@ test(
           ['kit_build', KITS],
         ] as const)
           assert.equal(
-            (await choosePicks(base, ent(type), choice)).status,
-            303,
+            (await choosePicks(base, ent(type), choice)).given,
+            true,
           );
         // Something is needed on Monday and on Tuesday, by an order and a kit.
         const filter = await goods('FILTER', '5');
@@ -112,18 +112,7 @@ test(
               `SELECT (north_star_internal.inventory_business_period($1,clock_timestamp())-1)::text AS day`,
               [scope.tenantId],
             );
-            const expiry = `${base}/?${new URLSearchParams({ lotExpiry: '', company: COMPANY, item: paint }).toString()}`;
-            assert.equal(
-              (
-                await fetch(expiry, {
-                  method: 'POST',
-                  redirect: 'manual',
-                  headers: { ...MANAGER.headers, origin: base },
-                  body: new URLSearchParams({ act: 'on' }),
-                })
-              ).status,
-              303,
-            );
+            assert.ok((await lotSetup(base).turn(paint, true)).given);
             const dated = async (lot: string, expires: string) =>
               assert.ok(
                 (await lotPress(base)(paint, { act: 'date', lot, expires }))
@@ -321,8 +310,8 @@ test(
                   { stages: STAGES.stages },
                   { company: beside },
                 )
-              ).status,
-              303,
+              ).given,
+              true,
             );
             assert.equal((await sources(COMPANY)).length, 2);
             assert.deepEqual(
@@ -359,8 +348,8 @@ test(
         await t.test('taken off again: nobody has said', async () => {
           for (const type of ['repair_order', 'kit_build'])
             assert.equal(
-              (await choosePicks(base, ent(type), null)).status,
-              303,
+              (await choosePicks(base, ent(type), null)).given,
+              true,
             );
           assert.match(
             words((await page()).html),

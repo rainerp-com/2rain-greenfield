@@ -1,4 +1,4 @@
-// postgres-suite: postgres-933 (estimate 160 s)
+// postgres-suite: postgres-960 (estimate 160 s)
 /**
  * OUTSIDE-1-B3, the money: “Try it” beside the bills of the same thing where a set
  * leaves a price out and the list fills it, where a thing is linked and changes

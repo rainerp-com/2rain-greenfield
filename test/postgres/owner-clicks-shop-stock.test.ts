@@ -19,6 +19,7 @@ import {
   openDailyStock,
   pickListUrl,
   PICKS,
+  TAKES_BUTTON,
   sheetRows,
 } from '../helpers/daily-stock-world.js';
 import {
@@ -47,7 +48,7 @@ test('SHOP-STOCK-1 clicks', { timeout: 900_000 }, async (t) => {
     'owner-clicks-shop-stock',
     async ({ connection, pool }) => {
       const w = await prepareLineStockWorld(connection, pool, 'shop-clicks', {
-        before: [LOTS, PICKS, lotButtons()],
+        before: [LOTS, PICKS, lotButtons(), TAKES_BUTTON()],
       });
       const browser = await chromium.launch({
         ...(existsSync('/usr/bin/google-chrome') ? { channel: 'chrome' } : {}),
@@ -118,13 +119,9 @@ test('SHOP-STOCK-1 clicks', { timeout: 900_000 }, async (t) => {
         const field = (name: string) => page.locator(`[name="ask:${name}"]`);
 
         await t.test('dates are typed on the item’s own page', async () => {
-          await page.goto(
-            `${w.app.baseUrl}/?${new URLSearchParams({ surface: `${NS}surface.item_detail`, record: flour }).toString()}`,
-          );
-          await page
-            .getByRole('link', { name: 'Expiry dates of its lots' })
-            .click();
-          await press('Turn on for this item');
+          await onItem('Expiry dates for its lots');
+          await field('on').selectOption('yes');
+          await yes(/have no expiry date/u);
           for (const [name, day] of [
             ['X', '2034-01-31'],
             ['Y', '2034-03-31'],
@@ -149,8 +146,8 @@ test('SHOP-STOCK-1 clicks', { timeout: 900_000 }, async (t) => {
                     by: `${NS}field.custom_repair_order_needed_by`,
                   },
                 )
-              ).status,
-              303,
+              ).given,
+              true,
             );
             await page.goto(pickListUrl(w.app.baseUrl));
             await page.getByLabel('From').fill('2027-05-04');
@@ -216,9 +213,6 @@ test('SHOP-STOCK-1 clicks', { timeout: 900_000 }, async (t) => {
             await page.getByLabel('Within days').fill('3650');
             await press('Show');
             await page.getByRole('link', { name: 'FLOUR' }).first().click();
-            await page
-              .getByRole('link', { name: 'Expiry dates of its lots' })
-              .click();
             const lots = page.url();
             await onItem('Date of a lot');
             await field('lot').selectOption({ value: 'X' });
@@ -237,7 +231,7 @@ test('SHOP-STOCK-1 clicks', { timeout: 900_000 }, async (t) => {
             await page.goto(lots);
             assert.match(
               await said(),
-              /Kim Specimen .* Smelled and tested 5 on \d{4}/u,
+              /Expired lots that were allowed .*Kim Specimen .* Smelled and tested 5 on \d{4}/u,
             );
           },
         );

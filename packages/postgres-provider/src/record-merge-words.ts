@@ -26,6 +26,8 @@ export const RECORD_MERGE_GUARDS: Readonly<Record<string, string>> = {
     'It is a fixed asset that is still in the books, and its cost cannot move to another record. Dispose of it there first.',
   costWaits:
     'Some of its cost waits on an account while it is being made. Take that back on its page first (“Take waiting cost back”).',
+  usedOpen:
+    'Goods were used that the list of stock did not have, and nobody settled them yet. Settle them first, where goods used on a record are listed.',
   held: 'Another record has it now, or it has another record itself, as a job has the unit it took. Finish or cancel the record that has the other one first.',
   stockUnit:
     'The two items are kept in different units, so one cannot stand in for the other.',

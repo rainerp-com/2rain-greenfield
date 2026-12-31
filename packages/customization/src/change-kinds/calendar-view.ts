@@ -1,3 +1,4 @@
+import { calendarDigest } from '@north-star/canonical-model';
 import { z } from 'zod';
 import { addCalendarViewRevision } from '../apply/calendar.js';
 import {
@@ -12,6 +13,10 @@ import { draftId, draftName } from './draft-ids.js';
 export const calendarView = defineChangeKind({
   kind: 'addCalendarViewRevision',
   upgrade: true,
+  takenOff: {
+    holds: 'nothing',
+    seal: (patch) => ({ ...patch, resultDigest: calendarDigest(patch.body) }),
+  },
   boardRevision: true,
   refusal: {
     code: 'CUSTOMIZE_CALENDAR_CONFLICT',

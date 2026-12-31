@@ -311,8 +311,8 @@
       "name": "bill-price-form-for-staff",
       "claim": "Nor does a ready form of the signed-in Customize write it.",
       "file": "packages/postgres-provider/src/staff-review-kinds.ts",
-      "original": "      return !Object.hasOwn(at, 'billPrice');",
-      "replacement": "      return true;",
+      "original": "      return !Object.hasOwn(at, 'billPrice') && !Object.hasOwn(at, 'refused');",
+      "replacement": "      return !Object.hasOwn(at, 'refused');",
       "test": {
         "files": ["test/unit/staff-review-kinds.test.ts"]
       },

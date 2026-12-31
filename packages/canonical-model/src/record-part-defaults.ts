@@ -1,5 +1,6 @@
 import {
   FILES_MEMBER,
+  NOTICES_MEMBER,
   sourcesOf,
   type ArrangedParts,
   type RecordPartEntry,
@@ -125,6 +126,35 @@ export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
     'document',
     'for',
     'party',
+  ]),
+  part('notices', 'Lots on hand', 'numbers/lots', 'table', [
+    'company',
+    'lot',
+    'on_hand',
+    'expires',
+    'state',
+  ]),
+  part(
+    'notices',
+    'Expired lots that were allowed',
+    'numbers/expired_allowed',
+    'table',
+    ['company', 'lot', 'expired', 'allowed', 'by', 'when', 'why', 'taken'],
+  ),
+  part(
+    'notices',
+    'What is to be taken from stock',
+    'numbers/takes_from_stock',
+    'table',
+    ['kind', 'stages', 'by', 'units'],
+  ),
+  part('notices', 'Who entered the expiry dates', 'numbers/lot_days', 'table', [
+    'company',
+    'lot',
+    'expires',
+    'by',
+    'when',
+    'why',
   ]),
   part(
     'notices, every page',
@@ -432,6 +462,25 @@ export interface PageKind extends ArrangedParts {
    * the layout says so by the member `page/notices`. */
   readonly arrangedBefore?: boolean;
 }
+/** Whether what a part shows stands on the page again by itself without it: its
+ * company arranged the page while that was still drawn by hand. */
+export const comesBack = (
+  { order, parts = [] }: ArrangedParts & { readonly order: readonly string[] },
+  id: string,
+): boolean => {
+  const off = parts.filter((one) => one.id === id);
+  const shown = sourcesOf(off);
+  return (
+    order.includes(NOTICES_MEMBER) &&
+    defaultPartsFor({
+      parts: parts.filter((one) => one.id !== id),
+      composed: true,
+      arrangedBefore: true,
+    }).some(({ entries }) => entries.some(({ source }) => shown.has(source)))
+  );
+};
+export const COMES_BACK =
+  'This page was arranged when what stands here could not be taken off yet: without this part it would come back by itself. To hide it, keep the part and say when it shows.';
 /** The defaults that speak for a page: none once its company arranged it, but for
  * what was drawn by hand then and has no place of its own there yet. */
 export function defaultPartsFor(

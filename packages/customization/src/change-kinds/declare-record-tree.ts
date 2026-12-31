@@ -131,6 +131,8 @@ const asked = (offer: unknown) => offered(offer).stands === 'yes';
 export const recordTreeKind = defineChangeKind({
   kind: 'declareRecordTree',
   upgrade: true,
+  // A record stands in one place, and never inside itself.
+  takenOff: { holds: ['check'] },
   refusal: {
     code: 'CUSTOMIZE_RECORD_TREE_INVALID',
     repairable: true,

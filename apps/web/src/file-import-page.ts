@@ -40,6 +40,9 @@ export interface FileImportPage {
   readonly backHref: string;
   /** The page's own address with no step: Start again. */
   readonly startHref: string;
+  /** BOOKS-START-1: the list is for a step of a ready-made set, whose one yes
+   * covers it: nothing is brought in from here. */
+  readonly forSet?: string;
   readonly state?: FileImportState;
   /** The company's name before there is a state that says it. */
   readonly company?: string;
@@ -153,7 +156,7 @@ export function renderFileImportPage(page: FileImportPage): string {
     : company
       ? `<p data-import-company>Into <strong>${h(company)}</strong></p>`
       : '<p data-import-company>The name of the company could not be read.</p>';
-  const heading = `<header class="surface-heading surface-heading--slot"><div><h1>${h(page.start?.title ?? `Import ${target.entityLabel} from a file`)}</h1>${page.start?.title ? `<p>${h(target.entityLabel)}</p>` : ''}${whose}</div><div class="surface-heading__actions"><a class="secondary-action" href="${h(page.backHref)}">Back to the list</a></div></header>`;
+  const heading = `<header class="surface-heading surface-heading--slot"><div><h1>${h(page.start?.title ?? `Import ${target.entityLabel} from a file`)}</h1>${page.start?.title ? `<p>${h(target.entityLabel)}</p>` : ''}${whose}</div><div class="surface-heading__actions"><a class="secondary-action" href="${h(page.backHref)}">${page.forSet === undefined ? 'Back to the list' : `Back to “${h(page.forSet)}”`}</a></div></header>`;
   const again = `<p><a href="${h(page.startHref)}">Choose another file</a></p>`;
   const problem = (text: string | undefined) =>
     text ? `<p class="panel" role="alert">${h(text)}</p>` : '';
@@ -337,7 +340,7 @@ export function renderFileImportPage(page: FileImportPage): string {
       match.missing.length
         ? `<p class="panel" role="status">Every record needs ${h(match.missing.join(', '))}, and no column has ${match.missing.length === 1 ? 'that name' : 'those names'}.</p>`
         : ''
-    }<form class="panel" method="post">${carried('check')}${kinds}${ways}${asks}${match.asksStyle ? styleChoice(page.style) : ''}${totalsAsked(page)}<table><caption>Columns of the file · ${String(match.rows)} rows</caption><thead><tr><th scope="col">Column</th><th scope="col">Example</th><th scope="col">Goes to</th>${money.size ? '<th scope="col">Currency</th>' : ''}<th scope="col">Proposal</th></tr></thead><tbody>${rows}</tbody></table>${money.size ? `<p>For each column that goes to ${h(match.fields.flatMap((field) => (money.has(field.fieldId) ? [field.label] : [])).join(', '))}, say in which currency its amounts are. Nothing is guessed and nothing is converted.</p>` : ''}<button class="primary-action" type="submit">Check the file</button></form>${fieldForms}${again}`;
+    }<form class="panel" method="post">${carried('check')}${kinds}${ways}${asks}${match.asksStyle ? styleChoice(page.style) : ''}${totalsAsked(page)}<table><caption>Columns of the file · ${String(match.rows)} rows</caption><thead><tr><th scope="col">Column</th><th scope="col">Example</th><th scope="col">Goes to</th>${money.size ? '<th scope="col">Currency</th>' : ''}<th scope="col">Proposal</th></tr></thead><tbody>${rows}</tbody></table>${money.size ? `<p>For each column that goes to ${h(match.fields.flatMap((field) => (money.has(field.fieldId) ? [field.label] : [])).join(', '))}, say in which currency its amounts are. Nothing is guessed and nothing is converted.</p>` : ''}<button class="primary-action" type="submit">${page.forSet === undefined ? 'Check the file' : `Take this list to “${h(page.forSet)}”`}</button></form>${fieldForms}${again}`;
   }
 
   function checkStep(

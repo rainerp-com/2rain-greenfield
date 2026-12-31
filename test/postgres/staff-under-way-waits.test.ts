@@ -1,4 +1,4 @@
-// postgres-suite: postgres-932 (estimate 120 s)
+// postgres-suite: postgres-974 (estimate 120 s)
 /**
  * UPGRADE-REPAIR-1, slice 2, in the real sign-in: an approved change that would
  * leave somebody on a clock waits, however many passes the worker makes; the

@@ -209,11 +209,11 @@
       ]
     },
     {
-      "name": "b303-under-a-record-is-not-added-up",
-      "claim": "The assistant: a list asked for what stands under a record and to be added up at once is refused in words, never added up over all records.",
+      "name": "b303-under-a-record-keeps-a-sum-to-it",
+      "claim": "The assistant: a list that is added up, or read row by row, for what stands under a record is kept to those records, never read over all of them.",
       "file": "packages/operations-agent/src/session.ts",
-      "original": "      if (under !== undefined)\n",
-      "replacement": "      if (under === null)\n",
+      "original": "const { search, view: listed, filters, parent, ...words } = args;",
+      "replacement": "const { search, view: listed, filters, parent, under: _left, ...words } = args;",
       "test": {
         "files": ["test/postgres/record-tree-lists.test.ts"]
       },
@@ -273,6 +273,40 @@
           "file": "test/postgres/record-tree-lists.test.ts",
           "name": "the assistant asks for it, with the same rights",
           "expected": "BATCH-303 the list of the record at the top was not noted"
+        }
+      ]
+    },
+    {
+      "name": "b303-a-closed-search-says-so",
+      "claim": "The search over everything answers no assistant whose host keeps it closed, as the real sign-in does until the owner's yes.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "        ...(!this.#open('findAnything') && { typed: false }),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/file-search.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-search.test.ts",
+          "name": "BATCH-303: where the host keeps it closed the assistant is told so, in words, and nothing else",
+          "expected": "BATCH-303 a closed search answered"
+        }
+      ]
+    },
+    {
+      "name": "b303-more-files-wait-for-a-word",
+      "claim": "Behind a real sign-in newer kinds of files, files over 20 MB and more than 100 MB for a company wait for the installer's word: whichever way a file comes, the database takes what it took before.",
+      "file": "db/migrations/0484_file_room.sql",
+      "original": "    OR 'moreFiles' = ANY(north_star_internal.staff_open_change_kinds(t, e))\n",
+      "replacement": "    OR true\n",
+      "test": {
+        "files": ["test/postgres/file-room.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-room.test.ts",
+          "name": "BATCH-303: until the installer opens more, a file is what it was before, and the person is told",
+          "expected": "A file here is a PDF, a JPEG or a PNG of at most 20 MB"
         }
       ]
     }

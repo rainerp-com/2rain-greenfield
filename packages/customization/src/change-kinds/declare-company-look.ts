@@ -65,6 +65,7 @@ const choices =
 export const companyLookKind = defineChangeKind({
   kind: 'declareCompanyLook',
   upgrade: true,
+  takenOff: { holds: 'nothing' },
   // It names no record type: a replay refused is one the destination has already.
   replayBlockingId: { expected: (patch) => patch },
   refusal: {

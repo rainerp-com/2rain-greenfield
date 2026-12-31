@@ -179,7 +179,10 @@ export async function openStaffPublisher(
         writeOutsideNotes: () => service.writeOutsideNotes(verifier),
         writeErasingNotes: () => service.writeErasingNotes(verifier),
       },
-      close: () => Promise.all(pools.map((pool) => pool.end())),
+      close: async () => {
+        await service.stop();
+        return Promise.all(pools.map((pool) => pool.end()));
+      },
     };
   } catch (error) {
     await Promise.all(pools.map((pool) => pool.end().catch(() => undefined)));

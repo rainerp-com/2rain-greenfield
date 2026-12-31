@@ -17,6 +17,7 @@ import test from 'node:test';
 
 import { PART_STATE_WORDS } from '../../packages/canonical-model/src/record-parts.js';
 import { AI_TRAIL_PROVIDER } from '../../packages/canonical-model/src/ai-trail-source.js';
+import { STOCK_USED_SOURCE } from '../../packages/canonical-model/src/stock-source-ids.js';
 import {
   customizationTargets,
   layoutCommand,
@@ -111,9 +112,11 @@ test(
             ),
           };
           assert.ok(engines.sources.length >= 5, 'too few to be a proof');
-          // What the assistant did and read: a part for every type there is.
+          // What the assistant did and read: a part for every type there is. And
+          // the goods used on a record, which a company places itself: a list too.
           const keptOfAll = ({ sourceId }: { readonly sourceId: string }) =>
-            sourceId.startsWith(`${AI_TRAIL_PROVIDER}:`);
+            sourceId.startsWith(`${AI_TRAIL_PROVIDER}:`) ||
+            sourceId === STOCK_USED_SOURCE;
           const lists = engines.sources.filter(keptOfAll);
           assert.ok(lists.length > 0 && lists.length < engines.sources.length);
           const noMoreThan = (

@@ -67,6 +67,8 @@ const select = (name: string, label: string, key: Listed) => ({
 export const expectedNeedKind = defineChangeKind({
   kind: 'declareExpectedNeed',
   upgrade: true,
+  // The buying plan counts it.
+  takenOff: { holds: ['stock'] },
   refusal: {
     code: 'CUSTOMIZE_EXPECTED_NEED_INVALID',
     repairable: false,

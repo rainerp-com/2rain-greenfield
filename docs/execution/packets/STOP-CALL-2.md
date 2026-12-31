@@ -1,7 +1,7 @@
 # STOP-CALL-2: what the read of STOP-CALL-1 left over
 
 Status: BUILT, CODE FINAL
-CI tier: pending
+CI tier: pull request
 Branch `packet/STOP-CALL-2` from `packet/STOP-CALL-1` 322fb33361. No migration, function, right, login, table, page, setting or package. Nothing is opened.
 **RULE ZERO.** No page, list or button is touched; this is the platform's own worker for chats. No type, trade or company is named.
 

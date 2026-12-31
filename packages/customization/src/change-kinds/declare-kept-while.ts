@@ -86,6 +86,7 @@ export function keptWhileOffers(
 export const keptWhileKind = defineChangeKind({
   kind: 'declareKeptWhile',
   upgrade: true,
+  takenOff: { holds: ['check'] },
   refusal: {
     code: 'CUSTOMIZE_KEPT_WHILE_INVALID',
     repairable: true,

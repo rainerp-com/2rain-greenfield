@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { pagePartKey, pagePartSchemas } from './page-parts.js';
 
 import { formedSources, standsAnywhere } from './engine-sources.js';
-import { type SourceFormKind } from './source-forms.js';
+import { isLiveForm, type LIVE_FORMS } from './source-forms.js';
 
 /**
  * FIRST-PAGE-1: what each role of the company meets first, in the company's
@@ -84,7 +84,7 @@ export const formSourcesOnPages = (def: unknown): readonly string[] =>
       one.kind === 'known' ? [String(one.source)] : [],
     ),
   );
-const FORM_NAMES: Readonly<Record<SourceFormKind, string>> = {
+const FORM_NAMES: Readonly<Record<(typeof LIVE_FORMS)[number], string>> = {
   talk: 'Talk',
   standing: 'What runs, and where it stands',
   ticks: 'Tasks to tick off',
@@ -225,12 +225,15 @@ export function firstPageChoices(
     );
   }
   for (const source of formedSources(def).values())
-    if (standsAnywhere(source) && !gone?.has(source.sourceId))
-      add(
-        { kind: 'known', source: source.sourceId, show: source.form.kind },
-        `${FORM_NAMES[source.form.kind]}: ${source.label}`,
-        null,
-      );
+    if (standsAnywhere(source) && !gone?.has(source.sourceId)) {
+      const { kind } = source.form;
+      if (isLiveForm(kind))
+        add(
+          { kind: 'known', source: source.sourceId, show: kind },
+          `${FORM_NAMES[kind]}: ${source.label}`,
+          null,
+        );
+    }
   return choices;
 }
 

@@ -1,3 +1,4 @@
+import { EVERY_FILE } from './documents.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 import {
   createdLists,
@@ -33,8 +34,8 @@ const rowsOf = (def: unknown, key: string): readonly Row[] => {
 };
 /** What a files field without kinds takes. */
 const EVERYTHING = {
-  types: ['application/pdf', 'image/jpeg', 'image/png'],
-  bytes: 20 * 1024 * 1024,
+  types: EVERY_FILE.contentTypes as readonly string[],
+  bytes: EVERY_FILE.maxBytes,
 };
 
 export interface FilePlace extends DocumentGenerationFilePlace {

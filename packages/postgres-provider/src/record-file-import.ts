@@ -53,6 +53,7 @@ import { detectSpreadsheet } from '@north-star/runtime/file-table';
 import { givenBackLine } from '../../runtime/src/report-csv-cell.js';
 import type { Across } from '../../runtime/src/import-profile/pasted-table.js';
 import type { ColumnProfile } from '../../runtime/src/import-profile/profile.js';
+import type { FileLists } from './file-import-lists.js';
 import { fileRowContent, type PlanHead } from './file-rows.js';
 import {
   archivedByHand,
@@ -272,7 +273,10 @@ export function recordFileImport(
       releaseId: string,
     ) => Promise<StorageTargetPayloadV1 | null>;
   },
-): RecordFileImportGateway {
+): RecordFileImportGateway & {
+  /** BOOKS-START-1: a list under a yes that covers more than it. */
+  readonly lists: FileLists | null;
+} {
   /** The one create a file can fill, from the pinned release alone. */
   function creating(
     view: RequestRuntimeView,
@@ -2828,6 +2832,7 @@ export function recordFileImport(
       }
     },
     ...returns,
+    lists: files?.lists ?? null,
     ...(files && {
       jobs: {
         look: files.look,

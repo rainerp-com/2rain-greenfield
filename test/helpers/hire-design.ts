@@ -88,6 +88,11 @@ export interface HireRule {
   /** Its price rule goes live in a release of its own, which `remake`
    * rolls back. Never for the first type, whose rule brings the invoice. */
   readonly later?: true;
+  /** TIME-PRICE-1: its price rule, drafted another way from the same choices. */
+  readonly drafted?: (
+    authored: Record<string, unknown>,
+    rule: PriceRuleChoice,
+  ) => CustomizationPatch;
 }
 /** Billed for its agreed time, times the units it states. */
 export const UNITS = { local: 'custom_unit_orders', tools: '' } as const;
@@ -258,7 +263,7 @@ export function composeHires(
     };
     if (!type.ahead)
       if (type.later) later.push(rule);
-      else add(draftPriceRule(authored, rule));
+      else add((type.drafted ?? draftPriceRule)(authored, rule));
     if (type.fee)
       add(
         draftPriceRule(authored, {

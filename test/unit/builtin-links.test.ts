@@ -181,11 +181,11 @@ test('a required link, a link to a built-in record, and a link on another built-
   const cases: [Row, RegExp][] = [
     [
       { ...salesOrderAgreementLink(), required: true },
-      /A link on Sales order is optional and points to a record type you built\./u,
+      /A link on Sales order is optional and points to a record type you built, or to another Sales order\./u,
     ],
     [
       { ...salesOrderAgreementLink(), target: 'northstar.app:entity.item' },
-      /A link on Sales order is optional and points to a record type you built\./u,
+      /A link on Sales order is optional and points to a record type you built, or to another Sales order\./u,
     ],
     [
       {

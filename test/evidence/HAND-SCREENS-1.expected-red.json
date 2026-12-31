@@ -23,8 +23,8 @@
       "name": "hs-pay-rates-open-at-once",
       "claim": "Pay rates stay closed on the page until the person who may read them opens them.",
       "file": "apps/web/src/component-registry.ts",
-      "original": "answer.folded && rows ?",
-      "replacement": "!answer.folded && rows ?",
+      "original": "answer.folded && body ?",
+      "replacement": "!answer.folded && body ?",
       "test": {
         "files": ["test/unit/hand-screens-parts.test.ts"]
       },

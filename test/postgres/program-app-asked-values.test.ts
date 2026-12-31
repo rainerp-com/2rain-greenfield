@@ -1,4 +1,4 @@
-// postgres-suite: postgres-957 (estimate 120 s)
+// postgres-suite: postgres-976 (estimate 200 s)
 /**
  * STANDING-YES-1A: an app of the company asks for an act that wants a reason of
  * whoever does it. The app cannot send one; the page of "Say yes" has the box,
@@ -20,13 +20,16 @@ import { field, withSignedApp, ZIBBET } from '../helpers/signed-app-world.js';
 const act = (name: string) => `${NS}operation.custom_zibbet_${name}`;
 const right = (name: string) => `${NS}permission.custom_zibbet_${name}`;
 const WHY = `${NS}field.custom_zibbet_why`;
-const role = (names: readonly string[]) => ({
+const role = (
+  names: readonly string[],
+  choices: readonly string[] = ['app', 'appShared'],
+) => ({
   kind: 'saveStaffRole',
   role: {
     roleKey: 'yard-app',
     label: 'Yard app',
     applicationPermissions: names.map((one) => right(one)).sort(),
-    choices: ['app', 'appShared'],
+    choices,
   },
 });
 const DESIGN = [
@@ -118,4 +121,57 @@ test('an app asks for an act that wants a reason, and the person gives it on the
     // What was left empty is no value of anybody.
     assert.doesNotMatch(form.says, /The app says so/u);
   });
+});
+
+test('a move without a condition has something to say: whoever says yes reads it on that page too', async () => {
+  const alone = (names: readonly string[]) => role(names, ['app', 'appAlone']);
+  await withSignedApp(
+    [alone(['create', 'read']), ...DESIGN],
+    async (signed) => {
+      await signed.member(
+        signed.owner,
+        await signed.role([[right('action_finish'), ZIBBET]]),
+        null,
+      );
+      await signed.goLive(alone(['action_finish', 'create', 'read']));
+      await takeReadyList(signed, WORKFLOW_OPEN_SOURCE);
+      await seatTheOwner(signed);
+      assert.equal(await signed.choose(), 'needsPasskey');
+      await signed.sign();
+      const send = async (path: 'ask' | 'do', asked: object) => {
+        await signed.forgetCalls();
+        const { body, status } = await signed.call(
+          signed.connection,
+          signed.key,
+          { key: randomUUID(), ...asked },
+          { path },
+        );
+        assert.equal(status, 200, JSON.stringify(body));
+        return body as unknown as {
+          readonly ask?: string;
+          readonly record?: string;
+        };
+      };
+      const { record } = await send('do', {
+        act: act('create'),
+        values: { [field('name')]: 'Alder' },
+      });
+      const { ask } = await send('ask', {
+        act: act('action_finish'),
+        record,
+        revision: 1,
+      });
+      const seen = await pressedList(
+        signed,
+        `${NS}surface.custom_asked_by_a_workflow_or_an_app_list`,
+      ).review('sayYes', ask!);
+      // Once: by the act, and not again by the words that stand beside it.
+      assert.equal(
+        seen.says.split('Nobody has checked it').length,
+        2,
+        seen.says,
+      );
+      assert.match(await seen.yes(), /Done: Finish/u);
+    },
+  );
 });

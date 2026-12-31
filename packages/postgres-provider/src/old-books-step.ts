@@ -30,7 +30,12 @@ import {
   wordsOf,
 } from './opening-balances-step.js';
 import { insidePress } from './record-writer-transaction.js';
-import type { StepEngine, StepList, StepTurned } from './step-engines.js';
+import type {
+  StepEngine,
+  StepList,
+  StepStood,
+  StepTurned,
+} from './step-engines.js';
 
 // ---- Amounts, exact: four places are more than any currency of the books has.
 const PLACES = 4;
@@ -279,14 +284,34 @@ export function turnedMonths(
   };
 }
 
+/** The books as they will be once the balances of the same yes are in. */
+function withBalances(
+  now: MovingIn,
+  currency: string,
+  before: readonly StepStood[],
+): MovingIn {
+  const own = before.filter((one) => one.currency === currency);
+  if (!own.length || now.standing.some((one) => one.currency === currency))
+    return now;
+  const stood = new Map<string, bigint>();
+  for (const { of, amount } of own.flatMap(({ rows }) => rows))
+    stood.set(of, (stood.get(of) ?? 0n) + units(amount));
+  return {
+    ...now,
+    standing: [...now.standing, { currency, entryNumber: 0 }],
+    stood: [...stood].map(([code, value]) => ({ code, amount: signed(value) })),
+  };
+}
+
 export function oldBooksEngine(
   options: Parameters<typeof openingPresses>[0],
 ): StepEngine {
   const { pool, operationGateway } = options;
-  const { actsOf, invoke, movingIn, review, press, back } =
+  const { actsOf, invoke, movingIn, review, press, back, whole } =
     openingPresses(options);
   type View = Parameters<typeof operationGateway.invoke>[0];
   return Object.freeze({
+    ...whole,
     kind: 'oldBooks',
     async may(view, thing) {
       const acts = actsOf(view, thing);
@@ -438,7 +463,7 @@ export function oldBooksEngine(
       const now = acts && (await movingIn(view, thing, acts.post));
       return now ? wordsOf(now, all) : [];
     },
-    async turns(view, thing, list) {
+    async turns(view, thing, list, before = []) {
       const acts = actsOf(view, thing);
       const by = new Map<string, number[]>();
       for (const [at, { currency }] of list.records.entries())
@@ -452,7 +477,12 @@ export function oldBooksEngine(
             says: [],
             records: list.records.map((_, at) => ({ at, why: NOT_STARTED })),
           };
-        const turned = turnedMonths(list, own, currency, now);
+        const turned = turnedMonths(
+          list,
+          own,
+          currency,
+          withBalances(now, currency, before),
+        );
         says.push(...turned.says);
         records.push(...turned.records);
       }

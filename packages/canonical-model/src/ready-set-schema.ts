@@ -83,6 +83,22 @@ const setStep = z.strictObject({
   /** Only when this question was answered with yes. */
   when: localId.optional(),
   answers: z.array(setAnswer).max(40),
+  /** For an act on the rows of somebody's list: it is done with a list for each
+   * page of "Records from a file" whose rows do it. Which pages those are the
+   * design says, so a set names no record type; a page nobody gives a list for
+   * is left out. */
+  lists: z.literal(true).optional(),
+  /** Amounts that were answered in rows, for an act whose list has two sides.
+   * Without a list they are the list; beside one they are only held against it. */
+  typed: z
+    .strictObject({
+      each: localId,
+      of: localId,
+      sides: z.tuple([localId, localId]),
+      /** The question that says their currency. */
+      currency: localId,
+    })
+    .optional(),
 });
 
 export const readySetSchema = (id: z.ZodType<string>) =>

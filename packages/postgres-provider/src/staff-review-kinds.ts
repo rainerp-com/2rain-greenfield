@@ -415,9 +415,12 @@ export const STAFF_PARTS_CLOSED: Readonly<
     ],
     declareLineStock: ['beforeApproval'],
     // BILL-PRICE-1: a bill at another price than its goods came in at.
-    declareStockCosts: ['billPrice'],
+    // GOODS-ODD-1: and refused goods on the lines of an arrival.
+    declareStockCosts: ['billPrice', 'refused'],
     // BILL-FIRST-1: how many days back stock may be dated.
     declareFarDates: ['of=stockBack'],
+    // ASKED-SHORT-1: what was asked for and not to be had, kept.
+    declareChangeHistory: ['of=askedShort'],
     // RECORD-FOLLOWS-2: two buttons that make one type, and dates with a time.
     declareDocumentGeneration: [
       'perLinked',
@@ -437,6 +440,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=moveLines',
       // STAGE-BILLS-1: an agreed total, what waits, a difference, a deposit.
       'kind=rules',
+      // TIME-PRICE-1: a line worked out from the other lines of its bill.
+      'workedOut',
       // OUTSIDE-1-A5: several lists, chosen lines, and copied choices and
       // addresses.
       'moreLines',
@@ -466,9 +471,13 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'closingDay',
       // FEE-AT-28-1: a fee charged once, billed with the first bill of its time.
       'orWith',
+      // TIME-PRICE-1: a price for a block of hours.
+      'blockHours',
+      'serviceEnds',
     ],
     // SEVERAL-UNITS-1: lines billed together with their record.
-    bindRatePlan: ['pricedBy', 'gaps', 'within', 'rhythm'],
+    // TIME-PRICE-1: and what ends an amount that repeats.
+    bindRatePlan: ['pricedBy', 'gaps', 'within', 'rhythm', 'serviceEnds'],
     // CREDIT-LIMIT-2: who may agree work on credit, and who may pass the limit.
     // SMALL-GAPS-275: and what the linked records are.
     // PARTS-BY-SECTION-1: an action that waits for the record a line stands on.
@@ -504,6 +513,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
     ],
     // JOB-GAPS-276: prices that come with a ready-made list.
     declareLineFill: ['amounts'],
+    // SHOP-PLAN-3: work that waits for several others, for time to pass, and
+    // for a place to stand.
+    addWorkPlan: ['afterRows', 'intoRelationId', 'passing', 'stands'],
     // BUDGET-CHARTS-1: a report may open while its chart is not reviewed.
     // EXPLAIN-1: a report over a source may open while “say what changed” waits.
     addReportRevision: [
@@ -582,6 +594,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // BATCH-276: a credit that lowers the account each of its lines was billed
     // to: a supplier's bill, or an invoice whose lines choose their account.
     declareOpenItem: ['eachAccount'],
+    // RECORD-TREE-6: what is a role's own passes down a tree of records.
+    declareRoleReads: ['ownUnder'],
   },
 });
 
@@ -640,6 +654,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   pickList       one list by place of what is to be taken next
  * and FILE-OFF-1, no part of a design, asked by its own door (migration 0370_file_off):
  *   takeOffFiles   a file is taken off a record with a reason, and put back
+ * and FILE-ROOM-1, no part of a design, asked at every file (migration `file_room`):
+ *   moreFiles      Word, Excel, text and CSV, files over 20 MB, and more room
  * and DROP-SHIP-1, stock and money (migration 0311):
  *   directDelivery the supplier delivers to the customer: goods in and out at once
  * and OUTSIDE-1, no part of a design, asked by the door itself (migration
@@ -651,6 +667,13 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * `erasing_rules`): without it no rule can be written down, signed or listed:
  *   eraseRules     an owner may sign how long words and files are kept, and a
  *                  company may tick who may press "Do not erase"
+ * and GOODS-ODD-1, stock and money (migration `goods_odd`), asked by their own
+ * functions, each with the tick on a role that goes with it:
+ *   usedBeyond     goods used that the list of stock does not have, noted
+ *   workCost       another cost of used goods, for one record only
+ * and BOOKS-START-1, no part of a design, asked by the reader of old open papers
+ * (migration `ready_set_lists`):
+ *   openPapersHome whoever may bring them in reads which currency the books have
  * and BILL-FIRST-1, money (migration 0407):
  *   billArrivalAlone a supplier's bill is compared with its arrival, without an order
  * and CALENDAR-SET-1, one act of an engine behind a button (STAFF_ACTS_OPENABLE):
@@ -690,6 +713,10 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'outsideBasket',
   'setCalendar',
   'eraseRules',
+  'moreFiles',
+  'usedBeyond',
+  'workCost',
+  'openPapersHome',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 
@@ -715,6 +742,8 @@ export const ROLE_TICK_PARTS: Readonly<Partial<Record<RoleChoice, TickPart>>> =
     releaseStock: 'stockRelease',
     seeCompany: 'roleCompanyPage',
     sendPapers: 'roleSends',
+    setWorkCost: 'workCost',
+    useBeyond: 'usedBeyond',
   });
 const tickParts = (change: unknown): readonly TickPart[] => {
   const choices = (change as { role?: { choices?: unknown } }).role?.choices;
@@ -851,6 +880,8 @@ const onNoForm = (change: unknown): boolean => {
             // OUTSIDE-1-A6: files that go along.
             'files',
             'kind=files',
+            // TIME-PRICE-1: a line worked out from the others.
+            'workedOut',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addBookingSlotTasks' &&
           [
@@ -898,15 +929,24 @@ const onNoForm = (change: unknown): boolean => {
             'documentKind=label',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addRecordType' && carries(one, 'pricedLines')) ||
+        // ASKED-SHORT-1: what was asked for and not to be had, kept.
+        (one.kind === 'declareChangeHistory' &&
+          carries(one, 'of=askedShort')) ||
         (one.kind === 'declareLineStock' && carries(one, 'beforeApproval')) ||
         (one.kind === 'addRatePlanVersion' &&
-          (carries(one, 'closingDay') || carries(one, 'orWith'))) ||
+          (carries(one, 'closingDay') ||
+            carries(one, 'orWith') ||
+            carries(one, 'blockHours'))) ||
+        ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&
+          carries(one, 'serviceEnds')) ||
         // PREPAID-SPREAD-1: costs that are booked over months. BATCH-272: income too.
         // BILL-ACCOUNT-1: and lines that say which account they go to.
         (one.kind === 'declareOpenItemPosting' &&
           (carries(one, 'spreadCosts') ||
             carries(one, 'recognizeOverTime') ||
             carries(one, 'lineAccounts'))) ||
+        // GOODS-ODD-1: refused goods on the lines of an arrival.
+        (one.kind === 'declareStockCosts' && carries(one, 'refused')) ||
         // BATCH-276: a credit line by line on accounts its lines chose.
         (one.kind === 'declareOpenItem' && carries(one, 'eachAccount')) ||
         // BANK-MATCH-1: booked with nobody asked, or waiting for the bank.
@@ -922,6 +962,11 @@ const onNoForm = (change: unknown): boolean => {
           // YEAR-SLIPS-1: and a layout for the rows of a report.
           ['words', 'documentKind=reportRow', 'kind=row', 'kind=company'].some(
             (part) => carries(one, part),
+          )) ||
+        // SHOP-PLAN-3: work that waits for others, for time and for a place.
+        (one.kind === 'addWorkPlan' &&
+          STAFF_PARTS_CLOSED.untilOwnReview.addWorkPlan!.some((part) =>
+            carries(one, part),
           )) ||
         // LINK-DAYS-1: a customer link that stays open for days.
         // READ-LINK-90-1: or readable for days.
@@ -1017,7 +1062,7 @@ export function readyFormMember(member: SingleCustomizationPatch): boolean {
       return at.type === 'signature';
     // BILL-PRICE-1: a bill at another price waits for its own review.
     case 'declareStockCosts':
-      return !Object.hasOwn(at, 'billPrice');
+      return !Object.hasOwn(at, 'billPrice') && !Object.hasOwn(at, 'refused');
     // What is exchanged and what is stock, never dates or corrections.
     case 'addBookingSlotTasks': {
       const choices = at.choices as Readonly<Record<string, unknown>>;

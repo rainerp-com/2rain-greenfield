@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import {
-  isSourceForm,
+  isLiveForm,
   type SourceForm,
 } from '../../../packages/canonical-model/src/source-forms.js';
 import { escapeHtml as h } from './html.js';
@@ -130,7 +130,7 @@ export function renderLivePart(part: LivePart, id: string): string {
   return `<div class="live-scope live-on-page" data-live-sign="${sign.slice(0, 16)}" data-live-holder="${part.form.kind}" data-live-with="${h(part.form.kind === 'standing' ? (part.form.opens ?? part.source) : part.source)}"${marks}>${inner}</div>`;
 }
 
-export const showsLive = (show: string): boolean => isSourceForm(show);
+export const showsLive = (show: string): boolean => isLiveForm(show);
 
 export const LIVE_PARTS_STYLESHEET_HREF = registerStaticAsset(
   'live-parts',

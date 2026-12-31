@@ -23,7 +23,7 @@
       "name": "company-code-own-read-through",
       "claim": "What a role is kept to of its own records counts as kept, also through a company's own query.",
       "file": "packages/canonical-model/src/role-reads.ts",
-      "original": "      ...(entry.ownRelationId === undefined\n        ? []",
+      "original": "      ...(!keptToOwn(entry)\n        ? []",
       "replacement": "      ...(entry !== undefined\n        ? []",
       "test": {
         "files": ["test/unit/company-code-joined.test.ts"]

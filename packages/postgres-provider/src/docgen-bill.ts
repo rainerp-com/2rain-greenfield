@@ -27,7 +27,10 @@ import {
   takesDiscount,
   type NamedDiscount,
 } from '../../canonical-model/src/priced-supply.js';
-import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
+import {
+  inTaxCatalog,
+  taxOfLine,
+} from '../../canonical-model/src/document-tax.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
 import {
   readablePressNotes,
@@ -158,6 +161,12 @@ import {
   type TakenUnit,
 } from './docgen-taken.js';
 import { handTypedBills } from './docgen-hand-typed.js';
+import {
+  NOTHING_WORKED,
+  workedMoved,
+  workedReads,
+  writeWorked,
+} from './worked-lines.js';
 import {
   centsText,
   changedLineSentence,
@@ -752,11 +761,16 @@ export async function executeBill(
   const toldBill = [...told, document.entityId];
   // An amount of a bill adds up its lines, which have a right of their own.
   const toldBillLines = [...told, ...draftReads(issue)];
+  // TIME-PRICE-1: a line worked out from the others says what they come to.
+  const toldWorked = [
+    ...toldBillLines,
+    ...workedReads(r.view, source.entityId, item.entityId),
+  ];
   const creditTypes = taken
     ? creditTypesOf(r.view.projections.operation.payload)
     : [];
   const mayRead = await readableRecordTypes(r.view, ctx.queryGateway, company, [
-    ...toldBillLines,
+    ...toldWorked,
     ...toldBought,
     ...[...otherTypes, ...creditTypes].flatMap(draftReads),
     ...pressStopReads(r.view, storage, source.entityId),
@@ -2398,7 +2412,7 @@ export async function executeBill(
           }
           // N2, fix round 1: a stored code outside the catalog grammar is a
           // named per-line refusal, so the withdrawals still commit.
-          if (taxCode !== undefined && !TAX_CODE_PATTERN.test(taxCode)) {
+          if (taxCode !== undefined && !inTaxCatalog(taxCode)) {
             refusals.push(
               cannotBill(
                 line,
@@ -2454,7 +2468,7 @@ export async function executeBill(
             lineId: randomUUID(),
             cents: amount.toString(),
             ...(roleId !== undefined && { roleId }),
-            ...(taxCode !== undefined && { taxCode }),
+            ...taxOfLine(taxCode),
             ...(code && 'kind' in code && { taxKind: code.kind }),
             ...(copied.length && { cells: copied }),
             replaces: more === undefined ? replaced(line, unit) : undefined,
@@ -2633,7 +2647,18 @@ export async function executeBill(
       // TOGETHER-1: all of the customers or none, also when something of this one
       // could still be taken back.
       if (only !== undefined && refusals.length) refuseWith(...refusals);
-      if (!lines.length && !withdraw.length) {
+      const workScope = { client, storage, view: r.view, company };
+      const workRecord = {
+        entityId: source.entityId,
+        recordId: sourceId,
+        revision: expectedRevision,
+      };
+      if (
+        !lines.length &&
+        !withdraw.length &&
+        // TIME-PRICE-1: or a line worked out from the others is out of date.
+        (refusals.length || !(await workedMoved(workScope, issue, workRecord)))
+      ) {
         notes.push(...(await editedLines([], [])));
         if (party === null && refusals.length === 1 && refusals[0] === nobody)
           nothingToBill(nobody!, ...notes);
@@ -2904,89 +2929,107 @@ export async function executeBill(
               states: holdStates,
             }
           : undefined;
+      const claimed = lines.map(
+        (line): Parameters<typeof recordSuppliedLines>[1]['rows'][number] => ({
+          legalEntityId: company,
+          itemId: written.documentId!,
+          lineId: line.lineId,
+          lineRevision: 1,
+          ...(line.earned === undefined
+            ? { earnedPeriodEnd: line.taken?.earnedPeriodEnd ?? pressDay }
+            : { earnedThrough: line.earned }),
+          counterpartyId: party!,
+          currency: currency!,
+          supplyKey: billKey(
+            generation,
+            bill,
+            sourceId,
+            line.sourceLine,
+            line.taken?.id,
+            line.share || line.more !== undefined ? line.lineId : undefined,
+            line.more === undefined ? 'share' : 'difference',
+          ),
+          sources: [
+            {
+              entityId: lineEntity.entityId,
+              recordId: line.sourceLine,
+              revision: line.sourceRevision,
+              ...(line.more !== undefined && {
+                difference: {
+                  cents: String(line.more),
+                  ...(line.moreOf !== undefined && {
+                    of: String(line.moreOf),
+                  }),
+                },
+              }),
+            },
+            // Two records: it is no second bill of the line (0275).
+            ...(line.more !== undefined
+              ? [{ entityId: source.entityId, recordId: sourceId }]
+              : []),
+            ...(line.taken
+              ? [
+                  {
+                    entityId: taken!.slipLineEntityId,
+                    recordId: line.taken.id,
+                    revision: Number(line.taken.revision),
+                  },
+                ]
+              : []),
+          ],
+          ...(line.taken && {
+            claim: {
+              quantityLineId: line.taken.id,
+              originLineId: line.sourceLine,
+              quantity: line.taken.out,
+              amountMinor: line.cents,
+            },
+          }),
+          ...(line.share && {
+            share: {
+              shareLineId: line.sourceLine,
+              shareFrom: percentText(line.share.from),
+              sharePercent: percentText(line.share.percent),
+              shareAgreedMinor: String(line.share.agreedMinor),
+              shareMinor: String(line.share.minor),
+              ...(line.share.deposit && {
+                shareDepositAgreedMinor: String(line.share.deposit.agreedMinor),
+                shareDepositMinor: String(line.share.deposit.minor),
+              }),
+            },
+          }),
+          useFences: [],
+          consumeOnce: true,
+          headerFence: fenceNow,
+          ...(hold && { hold }),
+          declarationDigest: digest,
+        }),
+      );
+      // TIME-PRICE-1: then the lines that are worked out from these.
+      const worked = refusals.length
+        ? NOTHING_WORKED
+        : await writeWorked(workScope, issue, workRecord, {
+            rows: claimed,
+            withdrawn: withdraw,
+            headerFence: fenceNow,
+            hold,
+          });
+      notes.push(
+        ...worked.notes.map((text) => ({
+          text,
+          plain:
+            'A line of this bill is worked out from its other lines. Ask someone who may read them.',
+          about: toldWorked,
+        })),
+      );
       const afterReceipt = async (transaction: PoolClient) => {
         await recordSuppliedLines(transaction, {
           supplier: DOCGEN_CAPABILITY,
           operationId: r.definition.operationId,
           requestKey: r.idempotencyKey,
-          said: written.said,
-          rows: lines.map((line) => ({
-            legalEntityId: company,
-            itemId: written.documentId!,
-            lineId: line.lineId,
-            lineRevision: 1,
-            ...(line.earned === undefined
-              ? { earnedPeriodEnd: line.taken?.earnedPeriodEnd ?? pressDay }
-              : { earnedThrough: line.earned }),
-            counterpartyId: party!,
-            currency: currency!,
-            supplyKey: billKey(
-              generation,
-              bill,
-              sourceId,
-              line.sourceLine,
-              line.taken?.id,
-              line.share || line.more !== undefined ? line.lineId : undefined,
-              line.more === undefined ? 'share' : 'difference',
-            ),
-            sources: [
-              {
-                entityId: lineEntity.entityId,
-                recordId: line.sourceLine,
-                revision: line.sourceRevision,
-                ...(line.more !== undefined && {
-                  difference: {
-                    cents: String(line.more),
-                    ...(line.moreOf !== undefined && {
-                      of: String(line.moreOf),
-                    }),
-                  },
-                }),
-              },
-              // Two records: it is no second bill of the line (0275).
-              ...(line.more !== undefined
-                ? [{ entityId: source.entityId, recordId: sourceId }]
-                : []),
-              ...(line.taken
-                ? [
-                    {
-                      entityId: taken!.slipLineEntityId,
-                      recordId: line.taken.id,
-                      revision: Number(line.taken.revision),
-                    },
-                  ]
-                : []),
-            ],
-            ...(line.taken && {
-              claim: {
-                quantityLineId: line.taken.id,
-                originLineId: line.sourceLine,
-                quantity: line.taken.out,
-                amountMinor: line.cents,
-              },
-            }),
-            ...(line.share && {
-              share: {
-                shareLineId: line.sourceLine,
-                shareFrom: percentText(line.share.from),
-                sharePercent: percentText(line.share.percent),
-                shareAgreedMinor: String(line.share.agreedMinor),
-                shareMinor: String(line.share.minor),
-                ...(line.share.deposit && {
-                  shareDepositAgreedMinor: String(
-                    line.share.deposit.agreedMinor,
-                  ),
-                  shareDepositMinor: String(line.share.deposit.minor),
-                }),
-              },
-            }),
-            useFences: [],
-            consumeOnce: true,
-            headerFence: fenceNow,
-            ...(hold && { hold }),
-            declarationDigest: digest,
-          })),
-          withdrawn: withdraw,
+          said: new Map([...written.said, ...worked.said]),
+          rows: [...claimed, ...worked.rows],
+          withdrawn: [...withdraw, ...worked.withdrawn],
         }).catch((error: unknown) => {
           // Another press or a return got there first: the database says so.
           const sentence = supplyRefusalSentence(error);

@@ -1,3 +1,5 @@
+import { timelineDigest } from '@north-star/canonical-model';
+
 import { addCalendarResourceRowsRevision } from '../apply/resource-rows.js';
 import {
   ResourceRowsDraft,
@@ -10,6 +12,10 @@ import { defineChangeKind } from './descriptor.js';
 export const resourceRowsView = defineChangeKind({
   kind: 'addCalendarResourceRowsRevision',
   upgrade: true,
+  takenOff: {
+    holds: 'nothing',
+    seal: (patch) => ({ ...patch, resultDigest: timelineDigest(patch.body) }),
+  },
   boardRevision: true,
   replayBlockingId: { expected: (patch) => patch.revisionId },
   refusal: {

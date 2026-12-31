@@ -242,6 +242,8 @@ const field = (
 export const placePlanKind = defineChangeKind({
   kind: 'declarePlacePlan',
   upgrade: true,
+  // What is booked with a trip is compared with what it can carry.
+  takenOff: { holds: ['check'] },
   refusal: {
     code: 'CUSTOMIZE_PLACE_PLAN_INVALID',
     repairable: true,

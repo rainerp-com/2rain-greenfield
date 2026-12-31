@@ -2851,7 +2851,7 @@
               "set": {
                 "setId": "northstar.app:ready_set.custom_start_the_books",
                 "label": "Start the books",
-                "about": "The first day this company keeps its books here, and its accounts. Say where the company is and save: its accounts are proposed, and you change them, leave some out or add your own, such as a second bank or a credit card. Your year begins in January; if that is wrong, ask your accountant before you begin. Taxes are entered on the page “Sales tax”.",
+                "about": "The first day of these books, and the accounts. Say where the company is and save: accounts are proposed. Change them, leave some out or add your own, such as a credit card. Say what each held or owed the day before, or give your old balances as a list; the list then counts. Your year begins in January; if that is wrong, ask your accountant first. Taxes are entered on the page “Sales tax”.",
                 "status": "active",
                 "offered": {
                   "noneIn": "northstar.start:source.begun",
@@ -2893,6 +2893,25 @@
                       {
                         "optionId": "other",
                         "label": "Another country: I type my own accounts"
+                      }
+                    ]
+                  },
+                  {
+                    "questionId": "currency",
+                    "label": "Currency of the amounts below",
+                    "type": "choice",
+                    "options": [
+                      {
+                        "optionId": "CAD",
+                        "label": "CAD"
+                      },
+                      {
+                        "optionId": "USD",
+                        "label": "USD"
+                      },
+                      {
+                        "optionId": "EUR",
+                        "label": "EUR"
                       }
                     ]
                   },
@@ -3061,6 +3080,16 @@
                             "label": "Stock"
                           }
                         ]
+                      },
+                      {
+                        "questionId": "holds",
+                        "label": "Held the day before",
+                        "type": "amount"
+                      },
+                      {
+                        "questionId": "owes",
+                        "label": "Owed the day before",
+                        "type": "amount"
                       }
                     ],
                     "from": {
@@ -3117,10 +3146,74 @@
                         "row": "name"
                       }
                     ]
+                  },
+                  {
+                    "stepId": "more",
+                    "label": "Accounts of the old books",
+                    "act": "putAccounts",
+                    "lists": true,
+                    "answers": []
+                  },
+                  {
+                    "stepId": "papers",
+                    "label": "What was open",
+                    "act": "carryIn",
+                    "lists": true,
+                    "answers": []
+                  },
+                  {
+                    "stepId": "balances",
+                    "label": "Balances of the day before",
+                    "act": "openBooks",
+                    "lists": true,
+                    "typed": {
+                      "each": "accounts",
+                      "of": "code",
+                      "sides": ["holds", "owes"],
+                      "currency": "currency"
+                    },
+                    "answers": []
+                  },
+                  {
+                    "stepId": "months",
+                    "label": "Old books by month",
+                    "act": "oldBooks",
+                    "lists": true,
+                    "answers": []
                   }
                 ]
               }
             }
+          }
+        ]
+      },
+      {
+        "id": "old_books",
+        "kind": "parts",
+        "about": "For a company that moves over from other books: its accounts from a file, the balances of the day before the books start, and what the old books said month by month. “Start the books” takes these lists too, under its one yes.",
+        "name": "Old books",
+        "needs": ["books"],
+        "parts": [
+          {
+            "form": "filePage",
+            "on": {
+              "type": "legal_entity"
+            },
+            "does": "putAccounts"
+          },
+          {
+            "form": "filePage",
+            "on": {
+              "type": "bookkeeping_draft"
+            },
+            "does": "openBooks"
+          },
+          {
+            "form": "filePage",
+            "on": {
+              "type": "bookkeeping_draft"
+            },
+            "does": "oldBooks"
           }
         ]
       },

@@ -8752,7 +8752,10 @@ function mergeSearchKey(
 }
 
 /** An entity's shape without the members two roots may add to (columns,
- *  checks, indexes, ...): two plans for one table must agree on this. */
+ *  checks, indexes, ...): two plans for one table must agree on this. Whether
+ *  a design still shows the record type is no part of it (UPGRADE-REPAIR-1):
+ *  one company puts it away while its version before, or another company, has
+ *  it, and the table is the same one. */
 function nonAdditiveEntityShape(entity: StorageEntityTarget) {
   const {
     abiFunctionChecks: _abiFunctionChecks,
@@ -8764,6 +8767,7 @@ function nonAdditiveEntityShape(entity: StorageEntityTarget) {
     foldedColumns: _foldedColumns,
     searchKey: _searchKey,
     indexes: _indexes,
+    lifecycle: _lifecycle,
     uniqueKeys: _uniqueKeys,
     ...base
   } = entity;
@@ -8776,6 +8780,7 @@ function nonAdditiveEntityShape(entity: StorageEntityTarget) {
   void _foldedColumns;
   void _searchKey;
   void _indexes;
+  void _lifecycle;
   void _uniqueKeys;
   return base.factStorage
     ? { ...base, factStorage: withoutQuantityDeltaName(base.factStorage) }

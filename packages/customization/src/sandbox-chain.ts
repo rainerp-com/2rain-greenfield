@@ -7,7 +7,9 @@ import { COMPILE_REFERENCE_PATH } from '@north-star/canonical-model';
 import type { UntrustedDefinitionSandboxAttestation } from '@north-star/compiler';
 
 import { createChainApplier } from './apply.js';
+import { upgradeAsks } from './upgrade-asks.js';
 import { compileCustomizationCandidate } from './candidate.js';
+import { replayCustomizationPatches } from './upgrade-replay.js';
 import {
   parseSerializedRelease,
   serializeRelease,
@@ -29,6 +31,7 @@ export function compileChain(
   sandbox: UntrustedDefinitionSandboxAttestation,
 ): SandboxResponse {
   let parent = parseSerializedRelease(request.tip);
+  if (request.questions) return asked(request);
   const steps: SandboxStep[] = [];
   const seen = new Map<string, Record<string, unknown>>();
   // COMPILE-PERF-2: each prefix continues the previous prefix's replay
@@ -58,6 +61,7 @@ export function compileChain(
       ...(request.origins && { origins: request.origins }),
       upgradeReplay: !!request.upgradeBaseRoot,
       ...(request.activeRoleKeys && { activeRoleKeys: request.activeRoleKeys }),
+      ...(request.answers && { answers: request.answers }),
       ...(applier && { applier }),
       ...(request.changeSetPreview &&
         length === request.chain.length && { changeSetPreview: true }),
@@ -65,7 +69,8 @@ export function compileChain(
     });
     if (result.status === 'replayConflict') {
       const { findings, blocked } = result;
-      const code = findings[0]!.code;
+      // Only something that rests on what was left out, and was not listed.
+      const code = findings[0]?.code ?? 'RETIRED_TARGET';
       return {
         code,
         message: UPGRADE_CODES_V1[code],
@@ -157,6 +162,41 @@ export function compileChain(
     parent = result;
   }
   return { status: 'compiled', steps };
+}
+
+/** UPGRADE-REPAIR-1: what the company is asked. */
+function asked(request: SandboxRequest): SandboxResponse {
+  const { base, retained, chain, origins = [], activeRoleKeys } = request;
+  const live = request.answers?.live ?? [];
+  const asks =
+    retained && base !== 'tip'
+      ? upgradeAsks({ base, retained, chain, origins, activeRoleKeys, live })
+      : null;
+  if (asks)
+    return {
+      code: 'CUSTOMIZE_ASKED',
+      message: 'The company is asked.',
+      status: 'refused',
+      asks,
+    };
+  // A design that a change was drafted on may be wanted first: the report says
+  // which, as in the compile itself.
+  const made =
+    base === 'tip'
+      ? null
+      : replayCustomizationPatches(base, chain, origins, activeRoleKeys, {
+          live,
+          all: live,
+        });
+  return {
+    code: 'CUSTOMIZE_ANSWER_NOT_ASKED',
+    message:
+      'What stops this version is a fault of ours, and no answer changes it.',
+    status: 'refused',
+    ...(made?.status === 'replayConflict' && {
+      replayDiagnostics: { findings: made.findings, blocked: made.blocked },
+    }),
+  };
 }
 
 /**

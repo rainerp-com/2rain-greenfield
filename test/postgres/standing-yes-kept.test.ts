@@ -1,4 +1,4 @@
-// postgres-suite: postgres-961 (estimate 215 s)
+// postgres-suite: postgres-980 (estimate 215 s)
 /**
  * STANDING-YES-1, slice 2, on PostgreSQL: what the words of a program are worth, what
  * the list tells somebody from whom the company keeps the amount, what is written

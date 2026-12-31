@@ -4003,7 +4003,8 @@ test('permission replay distinguishes an occupied restriction from a missing ope
   }
 });
 
-test('an unclassified package refusal carries the package ID and no patch attribution', () => {
+// UPGRADE-REPAIR-1: the company answers for one change, whatever its code.
+test('an unclassified refusal of one change carries the package ID and names that change', () => {
   const target = applied(
     base,
     Array.from({ length: 8 }, (_, i) => ({
@@ -4028,9 +4029,9 @@ test('an unclassified package refusal carries the package ID and no patch attrib
       [
         'WHOLE_PACKAGE_FAILURE',
         id('package.application'),
-        undefined,
-        undefined,
-        undefined,
+        '1',
+        0,
+        'addMetricCard',
       ],
     ],
   );

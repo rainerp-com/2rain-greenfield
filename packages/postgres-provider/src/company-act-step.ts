@@ -54,7 +54,7 @@ import {
   WorthChanged,
   type Abroad,
 } from './worth-before-yes.js';
-import { booksRefused } from './books-refused.js';
+import { booksRefused, FIRST_DAY_STAYS } from './books-refused.js';
 import { saysItWaits } from './ready-before.js';
 import {
   duringPress,
@@ -67,7 +67,11 @@ import { currencyTaskInputReview } from './currency-review.js';
 import { fixedAssetTaskInputReview } from './fixed-asset-review.js';
 import { intercompanyTaskInputReview } from './intercompany-review.js';
 import { recordChoices } from './record-choices.js';
-import { withRecordWrite } from './record-writer-transaction.js';
+import {
+  withRecordRead,
+  withRecordWrite,
+} from './record-writer-transaction.js';
+import { foldedKey } from './row-matches.js';
 import { stockSetupTaskInputReview } from './stock-setup-review.js';
 import type {
   StepAnswers,
@@ -180,6 +184,71 @@ const IN_USE: Readonly<
     asks: 'SELECT platform.ledger_account_used($1::uuid,$2) AS used',
     says: (name, use) =>
       `Account ${name} is in use by now: ${use === 'entry' ? 'an entry stands on it' : 'the settings of the books name it'}. Switched off, whatever books on it would be refused.`,
+  },
+};
+/** How the ledger is asked for a thing by its name, and whether it is the one the
+ * answers describe, in words. */
+const THERE: Readonly<
+  Record<
+    NonNullable<BooksAct['makes']>['thing'],
+    {
+      readonly asks: string;
+      readonly same: (
+        found: Readonly<Record<string, unknown>>,
+        answers: StepAnswers,
+      ) => string | null;
+    }
+  >
+> = {
+  account: {
+    asks: 'SELECT platform.ledger_account_rests($1::uuid,ARRAY[$2::text])->0 AS found',
+    same: ({ code, label, kind, active }, answers) =>
+      active === true &&
+      kind === answers.kind &&
+      foldedKey(String(label)) === foldedKey(answers.label ?? '')
+        ? `Account ${String(code)} “${String(label)}” is here already with this name and kind, so nothing is done.`
+        : null,
+  },
+};
+/** How the ledger is asked what holds something that all books rest on, and what
+ * its answer is in words. */
+interface Holding {
+  readonly why: string;
+  readonly count: number;
+  readonly entries: readonly {
+    readonly number: number;
+    readonly day: string;
+  }[];
+}
+const entriesTold = ({ count, entries }: Holding): readonly string[] =>
+  entries.length
+    ? [
+        `In the books stands what does not go with this: ${entries.map(({ number, day }) => `journal entry ${String(number)} of ${day}`).join(', ')}${count > entries.length ? `, and ${String(count - entries.length)} more` : ''}.`,
+      ]
+    : [];
+const HOLDS_ALL: Readonly<
+  Record<
+    NonNullable<BooksAct['holdsAll']>,
+    {
+      readonly asks: string;
+      readonly says: (found: Holding) => string;
+      /** What the company booked itself, where the thing itself stays. */
+      readonly under: (found: Holding) => string;
+    }
+  >
+> = {
+  booksStart: {
+    asks: 'SELECT platform.ledger_start_rests($1::uuid,$2::uuid[],$3) AS found',
+    says: (found) =>
+      [
+        ...entriesTold(found),
+        FIRST_DAY_STAYS[found.why] ?? `The books refused it: ${found.why}`,
+      ].join(' '),
+    under: (found) =>
+      [
+        ...entriesTold(found),
+        'This company has booked something of its own beside what was brought in here, so all of it stays. One list alone can still be taken back on its own page.',
+      ].join(' '),
   },
 };
 /** Long text (a pasted statement) is told by how much it is. */
@@ -517,6 +586,27 @@ export function companyActEngines(options: {
     };
   };
 
+  /** `run`: what the act set stays, and that run of a set asks; null: it goes. */
+  const holding = async (
+    view: RequestRuntimeView,
+    what: NonNullable<BooksAct['holdsAll']>,
+    thing: StepThing,
+    going: ReadonlySet<string>,
+    run: string | null,
+  ): Promise<Holding | null> => {
+    const { rows } = await withRecordRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) =>
+        client.query<{ found: Holding | null }>(HOLDS_ALL[what].asks, [
+          thing.company,
+          [...going],
+          run,
+        ]),
+    );
+    return rows[0]?.found ?? null;
+  };
+
   return BOOKS_ACTS.map((act): StepEngine =>
     Object.freeze({
       kind: act.kind,
@@ -534,6 +624,22 @@ export function companyActEngines(options: {
           ? (await own(view, operation, [])).map(({ id }) => id)
           : [];
       },
+      ...(act.holdsAll && {
+        stays: async (view, thing, _own, going) => {
+          const found = await holding(view, act.holdsAll!, thing, going, null);
+          return found ? HOLDS_ALL[act.holdsAll!].says(found) : null;
+        },
+        staysUnder: async (view, thing, run) => {
+          const found = await holding(
+            view,
+            act.holdsAll!,
+            thing,
+            new Set(),
+            run,
+          );
+          return found ? HOLDS_ALL[act.holdsAll!].under(found) : null;
+        },
+      }),
       ...(act.makes && {
         usedBy: async (view, thing, answers) => {
           const { thing: what, by } = act.makes!;
@@ -549,6 +655,20 @@ export function companyActEngines(options: {
           );
           const used = rows[0]?.used;
           return used ? IN_USE[what].says(name, used) : null;
+        },
+        standsAlready: async (view, thing, answers) => {
+          const { thing: what, by } = act.makes!;
+          const { rows } = await withRecordRead(
+            pool,
+            trustedContextForRequestRuntimeView(view),
+            (client) =>
+              client.query<{ found: Record<string, unknown> | null }>(
+                THERE[what].asks,
+                [answers.company ?? thing.company, answers[by] ?? ''],
+              ),
+          );
+          const found = rows[0]?.found;
+          return found ? THERE[what].same(found, answers) : null;
         },
       }),
       async read(view, thing, answers, { filled, named = {}, settled }) {

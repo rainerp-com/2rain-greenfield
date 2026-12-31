@@ -16,6 +16,7 @@ import './paper-read.js';
 import './place-plan-read.js';
 import './program-app-read.js';
 import './ready-before-read.js';
+import './record-under-read.js';
 import './reminders-read.js';
 import './books-start-read.js';
 import './row-make-read.js';

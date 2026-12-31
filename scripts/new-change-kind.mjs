@@ -174,6 +174,9 @@ export function ${n.camel}Offers(
 export const ${n.descriptor} = defineChangeKind({
   kind: '${n.kind}',
   upgrade: true,
+  // What it holds (taken-off.ts): 'nothing' only where nobody may do more
+  // without it, and nothing is checked, billed or booked less.
+  takenOff: { holds: ['right', 'check', 'money', 'stock'] },
   refusal: {
     code: '${n.code}',
     repairable: false,

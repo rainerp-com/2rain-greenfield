@@ -1,5 +1,5 @@
 {
-  "$comment": "Seconds of each test:unit:core file as GitHub measured it, node test runner per-file duration, three files at a time, and 6 s for each file to start (the parts took 4 to 11 s a file more than the files say): runs 52237424642 (parts 1 to 6 and 8, on 462244ce2) and 52252353165 (part 7, on b3fdd18bc), 2026-12-28. scripts/unit-parts.mjs places a new file by these; a file without an entry counts default seconds. BATCH-284's twelve new files: measured on its lane's machine under load. BATCH-289's own new files and those of batch 288 without a time: measured on its lane's machine, divided by what the files with a time took longer there. BATCH-290: 21 files had none; theirs are read in a sandbox and taken 1.48 times, as the median of the other files is. BATCH-291: twelve files, measured in a busy sandbox, with 6 s to start. BATCH-302: five files, measured in its sandbox, with 6 s to start. BATCH-303: eight files, measured in a busy sandbox. BATCH-296: 28 new files, 15 from run 52883130704, 13 as one laptop took them.",
+  "$comment": "Seconds of each test:unit:core file as GitHub measured it, node test runner per-file duration, three files at a time, and 6 s for each file to start (the parts took 4 to 11 s a file more than the files say): runs 52237424642 (parts 1 to 6 and 8, on 462244ce2) and 52252353165 (part 7, on b3fdd18bc), 2026-12-28. scripts/unit-parts.mjs places a new file by these; a file without an entry counts default seconds. BATCH-284's twelve new files: measured on its lane's machine under load. BATCH-289's own new files and those of batch 288 without a time: measured on its lane's machine, divided by what the files with a time took longer there. BATCH-290: 21 files had none; theirs are read in a sandbox and taken 1.48 times, as the median of the other files is. BATCH-291: twelve files, measured in a busy sandbox, with 6 s to start. BATCH-296: 28 new files, 15 from run 52883130704, 13 as one laptop took them. SHOP-PLAN-3: three files, measured in a sandbox and taken 1.48 times, with 6 s to start.",
   "default": 10,
   "files": {
     "test/unit/acct-doc-baseline.test.ts": 7,
@@ -178,6 +178,7 @@
     "test/unit/customization-sandbox-step-cache.test.ts": 28,
     "test/unit/customization-timeline-view.test.ts": 25,
     "test/unit/customization-two-stage-draft.test.ts": 14,
+    "test/unit/customization-work-plan-waits.test.ts": 18,
     "test/unit/customization-work-plan.test.ts": 51,
     "test/unit/customization.test.ts": 493,
     "test/unit/customize-forms.test.ts": 255,
@@ -563,6 +564,7 @@
     "test/unit/record-stays.test.ts": 10,
     "test/unit/record-tree-stays.test.ts": 3,
     "test/unit/record-type-reuse.test.ts": 9,
+    "test/unit/record-under.test.ts": 12,
     "test/unit/record-wait-ring.test.ts": 12,
     "test/unit/record-wait-truth.test.ts": 27,
     "test/unit/record-writer-request-key.test.ts": 7,
@@ -590,10 +592,10 @@
     "test/unit/return-credit.test.ts": 42,
     "test/unit/returned-unit.test.ts": 43,
     "test/unit/reverse-on-surface.test.ts": 7,
-    "test/unit/reworded-kinds-1.test.ts": 93,
-    "test/unit/reworded-kinds-2.test.ts": 50,
-    "test/unit/reworded-kinds-3.test.ts": 38,
-    "test/unit/reworded-kinds-4.test.ts": 76,
+    "test/unit/reworded-kinds-1.test.ts": 313,
+    "test/unit/reworded-kinds-2.test.ts": 270,
+    "test/unit/reworded-kinds-3.test.ts": 258,
+    "test/unit/reworded-kinds-4.test.ts": 296,
     "test/unit/role-choices.test.ts": 8,
     "test/unit/role-line.test.ts": 7,
     "test/unit/role-papers.test.ts": 8,
@@ -772,8 +774,10 @@
     "test/unit/words-agreed.test.ts": 13,
     "test/unit/work-log-customize.test.ts": 17,
     "test/unit/work-log-web.test.ts": 7,
+    "test/unit/work-plan-made-up-shops.test.ts": 13,
     "test/unit/work-plan-read.test.ts": 7,
     "test/unit/work-plan-times.test.ts": 9,
+    "test/unit/work-plan-waits.test.ts": 7,
     "test/unit/work-plan.test.ts": 8,
     "test/unit/workflow-clock.test.ts": 13,
     "test/unit/workflow-condition-replay.test.ts": 7,
@@ -790,6 +794,10 @@
     "test/unit/x30-capability-moves.test.ts": 9,
     "test/unit/xlsx-writer.test.ts": 7,
     "test/unit/zone-data-entries.test.ts": 39,
-    "test/unit/zone-data-guard.test.ts": 7
+    "test/unit/zone-data-guard.test.ts": 7,
+    "test/unit/time-price.test.ts": 8,
+    "test/unit/worked-lines.test.ts": 30,
+    "test/unit/refused-goods.test.ts": 44,
+    "test/unit/asked-short.test.ts": 6
   }
 }

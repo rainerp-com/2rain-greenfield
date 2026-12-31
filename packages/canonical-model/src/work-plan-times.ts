@@ -26,6 +26,49 @@ export interface WorkPlace {
   readonly of: readonly string[] | null;
   /** Seconds from the beginning of the work; null: as long as the work. */
   readonly needed: number | null;
+  /** SHOP-PLAN-3: the work stands there afterwards. */
+  readonly stands?: WorkStand;
+  /** ... and it is not needed before: a place for only after the work. */
+  readonly only?: true;
+}
+/** SHOP-PLAN-3: how long the work stands in a place after its end, round the
+ * clock, and how many places of it that takes. */
+export interface WorkStand {
+  readonly seconds: number;
+  readonly places: number;
+}
+/** Work that is done and still stands somewhere, until then. */
+export interface WorkStanding {
+  readonly id: string;
+  /** Null: the plan had chosen the place, and nothing says which it was. */
+  readonly resourceId: string | null;
+  readonly of: readonly string[] | null;
+  readonly until: number;
+  readonly places: number;
+  /** Its own bookings of such places, uncut; they count once. */
+  readonly around?: readonly WorkAround[];
+}
+export interface WorkAround {
+  readonly resourceId: string;
+  readonly from: number;
+  readonly until: number;
+}
+/** Where one piece of work stands. */
+export interface StandsAt {
+  readonly resourceId: string;
+  /** The plan chose the place. */
+  readonly chosen: boolean;
+  readonly from: number;
+  readonly until: number;
+  readonly places: number;
+}
+export interface WorkStands {
+  readonly at: readonly StandsAt[];
+  /** No place for it afterwards, or not all it needs: it has begun, or it is
+   * booked, so it does not wait for one. */
+  readonly missing: boolean;
+  /** It begins later than it could, so that there is a place afterwards. */
+  readonly waited: boolean;
 }
 /** Whose hours the clock of the work adds up. */
 export type WorkClockedBy = 'first' | 'also' | 'all';
@@ -37,6 +80,8 @@ export class WorkPlanTooLarge extends Error {
     super('This work plan has more to try than one plan may.');
   }
 }
+
+const QUARTER = 900;
 
 interface Stretch {
   readonly from: number;
@@ -161,6 +206,16 @@ class Free {
       [...days].every(([day, seconds]) => seconds <= this.budget!.get(day)!)
     );
   }
+  /** The first moment from `t` on from which this many places are free without
+   * a break for so many seconds; null: never. */
+  fits(from: number, seconds: number, places: number): number | null {
+    for (let t: number | null = from; t !== null;) {
+      const until = this.until(t, places);
+      if (until !== null && until >= t + seconds) return t;
+      t = this.next(until ?? t, places);
+    }
+    return null;
+  }
   private spend(list: readonly Stretch[], sign: 1 | -1): Budget {
     if (!this.budget) return null;
     const budget = new Map(this.budget);
@@ -170,8 +225,9 @@ class Free {
     }
     return budget;
   }
-  /** One place less in each of these stretches. */
-  without(taken: readonly Stretch[]): Free {
+  /** One place less in each of these stretches, or so many. What stands there
+   * takes none of the hours a day that the resource itself has. */
+  without(taken: readonly Stretch[], places = 1, stands = false): Free {
     let out: WorkGap[] = [];
     let n = 0;
     const cuts = joined(taken);
@@ -183,14 +239,38 @@ class Free {
         const c = cuts[m]!;
         const [a, b] = [Math.max(from, c.from), Math.min(g.until, c.until)];
         if (a > from) out.push({ ...g, from, until: a });
-        if (b > a && g.places > 1)
-          out.push({ from: a, until: b, places: g.places - 1 });
+        if (b > a && g.places > places)
+          out.push({ from: a, until: b, places: g.places - places });
         from = Math.max(from, b);
       }
       if (from < g.until) out.push({ ...g, from });
     }
     out = out.filter((g) => g.until > g.from);
-    return new Free(out, this.spend(taken, -1), this.dayAt, this.count);
+    return new Free(
+      out,
+      stands ? this.budget : this.spend(taken, -1),
+      this.dayAt,
+      this.count,
+    );
+  }
+  /** One place more in these stretches, which the work itself has booked. */
+  more(own: readonly Stretch[]): Free {
+    if (!own.length) return this;
+    const cuts = joined(own);
+    const edges = [
+      ...new Set([...this.gaps, ...cuts].flatMap((s) => [s.from, s.until])),
+    ].sort((a, b) => a - b);
+    const out: WorkGap[] = [];
+    for (let n = 1; n < edges.length; n += 1) {
+      this.count();
+      const [from, until] = [edges[n - 1]!, edges[n]!];
+      const has = this.gaps[this.at(from)];
+      const places =
+        (has && has.from <= from ? has.places : 0) +
+        (cuts.some((c) => c.from <= from && c.until >= until) ? 1 : 0);
+      if (places) out.push({ from, until, places });
+    }
+    return new Free(out, null, this.dayAt, this.count);
   }
   /** With the work's own booked time free as well. */
   with(own: readonly Stretch[]): Free {
@@ -311,6 +391,8 @@ export interface TimedHost {
   /** Where each day begins (0 is today), and where the last one ends. */
   readonly midnights: readonly number[];
   readonly clockedBy: (w: WorkItem) => WorkClockedBy;
+  /** SHOP-PLAN-3: now, as today's hours are counted. */
+  readonly now: number;
   refuse(id: string, reason: WorkNotPlanned, of?: readonly string[]): void;
   /** Refuses all of them where one is; true when that was so. */
   holdBack(ids: readonly string[]): boolean;
@@ -337,6 +419,7 @@ export interface TimedHost {
       readonly remaining: number;
       readonly places: PlacedPlaces | null;
     },
+    stands: WorkStands | undefined,
     /** The moment all of them begin, and who could not begin before. */
     moment: { readonly t: number; readonly slow: readonly string[] } | null,
   ): void;
@@ -360,6 +443,18 @@ function progress(done: number, lengths: readonly number[]): number {
   return at;
 }
 
+/** The day (0 is today) of a moment; `midnights`: where each day begins, and
+ * where the last one ends. */
+export function dayIn(midnights: readonly number[], t: number): number {
+  let [low, high] = [0, midnights.length - 1];
+  while (low + 1 < high) {
+    const middle = (low + high) >> 1;
+    if (midnights[middle]! <= t) low = middle;
+    else high = middle;
+  }
+  return low;
+}
+
 export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
   let steps = 0;
   const count = () => {
@@ -367,19 +462,40 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
     if (steps > most) throw new WorkPlanTooLarge();
   };
   const { midnights } = host;
-  /** The day (0 is today) of a moment. */
-  const dayAt = (t: number) => {
-    let [low, high] = [0, midnights.length - 1];
-    while (low + 1 < high) {
-      const middle = (low + high) >> 1;
-      if (midnights[middle]! <= t) low = middle;
-      else high = middle;
-    }
-    return low;
-  };
+  const dayAt = (t: number) => dayIn(midnights, t);
   let free = new Map(
     [...host.resources.values()].map((r) => [r.id, freeOf(r, dayAt, count)]),
   );
+  /** SHOP-PLAN-3: the same round the clock, only bookings taken out: what
+   * stands in a place knows no working hours, no closed day and no end of the
+   * plan's days. */
+  let round = new Map(
+    [...host.resources.values()].map((r) => {
+      const end = midnights.at(-1)!;
+      const known = r.round ?? [
+        { from: midnights[0]!, until: end, places: r.atOnce },
+      ];
+      const later = { from: end, until: Infinity, places: r.atOnce };
+      return [r.id, new Free([...known, later], null, dayAt, count)] as const;
+    }),
+  );
+  const stand = (
+    id: string,
+    window: Stretch,
+    places: number,
+    own: readonly Stretch[],
+  ) => {
+    const other = outside([window], own);
+    const mine = outside([window], other);
+    for (const [list, n] of [
+      [other, places],
+      [mine, places - 1],
+    ] as const)
+      if (list.length && n > 0) {
+        free.set(id, free.get(id)!.without(list, n, true));
+        round.set(id, round.get(id)!.without(list, n, true));
+      }
+  };
   const usable = (id: string) => host.resources.get(id)?.down === false;
   const bookedOf = (w: WorkItem) => {
     const own = new Map<string, Stretch[]>();
@@ -405,6 +521,7 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
       { resourceId: w.resourceId, of: w.of ?? null, needed: w.needed },
       ...(w.also ?? []),
     ].flatMap((p, at) => {
+      if ('only' in p) return [];
       const seconds = p.needed ?? w.needed!;
       // A place with nobody chosen counts only where the plan may choose, and
       // a further one only where its own hours say that it is needed.
@@ -532,6 +649,8 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
     t: number,
     whole: boolean,
     roomOf: (id: string) => Free = (id) => free.get(id)!,
+    /** Those already tried for a place, as `place id`. */
+    tried?: ReadonlySet<string>,
   ): Found | null => {
     const ready = (id: string, seconds: number, n = 1) => {
       const until = roomOf(id).until(t, n);
@@ -548,7 +667,9 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
     const open = places
       .filter((p) => p.named === null)
       .sort((a, b) => b.length - a.length || a.at - b.at);
-    let able = open.map((p) => p.of.filter((id) => ready(id, p.length)));
+    let able = open.map((p) =>
+      p.of.filter((id) => !tried?.has(`${p.at} ${id}`) && ready(id, p.length)),
+    );
     if (matched(able).includes(null)) return null;
     for (const [n, place] of open.entries()) {
       let best: { id: string; end: number } | null = null;
@@ -574,10 +695,259 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
   };
 
   const take = (id: string, stretches: readonly Stretch[]) => {
-    if (stretches.length) free.set(id, free.get(id)!.without(stretches));
+    if (!stretches.length) return;
+    free.set(id, free.get(id)!.without(stretches));
+    round.set(id, round.get(id)!.without(stretches));
   };
   const reserve = (found: Found) => {
     for (const one of found.chosen) take(one.id, timeOf(one, found.run));
+  };
+
+  /** SHOP-PLAN-3: every place in which this work stands afterwards. `at` is that
+   * of its place among those of the work; `only`: it is not needed before. */
+  interface Standing {
+    readonly at: number;
+    readonly only: boolean;
+    readonly named: string | null;
+    readonly of: readonly string[];
+    readonly seconds: number;
+    readonly places: number;
+  }
+  const standings = new Map<string, readonly Standing[]>();
+  const standsOf = (w: WorkItem): readonly Standing[] => {
+    const known = standings.get(w.id);
+    if (known) return known;
+    const all = [
+      { resourceId: w.resourceId, of: w.of ?? null, stands: w.stands },
+      ...(w.also ?? []),
+    ].flatMap((p, at): Standing[] => {
+      const { stands, resourceId: named } = p;
+      if (!stands || stands.seconds <= 0 || stands.places <= 0) return [];
+      const only = 'only' in p;
+      const { places } = stands;
+      // One that goes with the work is there only where the work needs it.
+      if (only ? !named && !p.of : !placesOf(w).some((x) => x.at === at))
+        return [];
+      const of = (p.of ?? []).filter(
+        (id) => usable(id) && host.resources.get(id)!.atOnce >= places,
+      );
+      return [{ at, only, named, of: named ? [] : of, ...stands }];
+    });
+    standings.set(w.id, all);
+    return all;
+  };
+  const aroundOf = (list: readonly WorkAround[] | undefined, id: string) =>
+    joined((list ?? []).filter((s) => s.resourceId === id));
+  /** The first moment from `from` on at which the work may stand there. */
+  const standsFrom = (
+    w: Pick<WorkItem, 'around'>,
+    id: string,
+    from: number,
+    seconds: number,
+    places: number,
+  ) => round.get(id)!.more(aroundOf(w.around, id)).fits(from, seconds, places);
+  interface Put extends StandsAt {
+    readonly at: number;
+  }
+  /** When each place that goes with the work is left by the work itself. */
+  const leaves = (found: Found, at: number) => {
+    const c = found.chosen.find((x) => x.place.at === at)!;
+    return { id: c.id, from: timeOf(c, found.run).at(-1)!.until };
+  };
+  const endOf = (found: Found) => found.run.at(-1)!.until;
+  /** Where the work stands when it is done so; or by which moments its places
+   * would have to be left, so that there is one (null: never). */
+  const standAfter = (
+    w: WorkItem,
+    found: Found,
+  ): { readonly put: readonly Put[]; readonly until: Until[] } => {
+    const put: Put[] = [];
+    const until: Until[] = [];
+    const end = endOf(found);
+    for (const s of standsOf(w)) {
+      if (s.only) continue;
+      const { id, from } = leaves(found, s.at);
+      const last = end + s.seconds;
+      const first = standsFrom(w, id, from, last - from, s.places);
+      if (first !== from) until.push({ at: s.at, by: first });
+      else
+        put.push({
+          at: s.at,
+          resourceId: id,
+          chosen: s.named === null,
+          from,
+          until: last,
+          places: s.places,
+        });
+    }
+    const only = standsOf(w).filter((s) => s.only);
+    // One place is never counted for two of what it needs.
+    const kept = standsOf(w).flatMap((s) =>
+      s.only ? [] : [leaves(found, s.at).id],
+    );
+    const who = only.map((s) =>
+      s.named === null ? s.of.filter((id) => !kept.includes(id)) : [s.named],
+    );
+    for (let t = end; only.length;) {
+      const firsts = only.map((s, n) =>
+        who[n]!.map((id) => standsFrom(w, id, t, s.seconds, s.places)),
+      );
+      const got = matched(
+        who.map((ids, n) => ids.filter((_, m) => firsts[n]![m] === t)),
+      );
+      if (!got.includes(null)) {
+        if (t > end) until.push({ at: null, by: t });
+        else
+          only.forEach((s, n) =>
+            put.push({
+              at: s.at,
+              resourceId: got[n]!,
+              chosen: s.named === null,
+              from: end,
+              until: end + s.seconds,
+              places: s.places,
+            }),
+          );
+        break;
+      }
+      const next = firsts.flat().filter((x) => x !== null && x > t);
+      if (!next.length) {
+        until.push({ at: null, by: null });
+        break;
+      }
+      t = Math.min(...(next as number[]));
+    }
+    return { put, until };
+  };
+  /** The place that has to be left later (null: the end of the work). */
+  interface Until {
+    readonly at: number | null;
+    readonly by: number | null;
+  }
+  const putDown = (w: Pick<WorkItem, 'around'>, put: readonly Put[]) => {
+    for (const s of put)
+      stand(s.resourceId, s, s.places, aroundOf(w.around, s.resourceId));
+  };
+  /** Work that cannot wait stands where it can; what is full stays full. */
+  const standAnyway = (w: WorkItem, found: Found): WorkStands | undefined => {
+    const all = standsOf(w);
+    if (!all.length) return undefined;
+    const { put, until } = standAfter(w, found);
+    const end = endOf(found);
+    const at = [...put];
+    let missing = until.length > 0;
+    for (const s of all) {
+      if (put.some((p) => p.at === s.at)) continue;
+      const kept = s.only ? null : leaves(found, s.at);
+      const id =
+        kept?.id ??
+        s.named ??
+        s.of.find(
+          (one) =>
+            !at.some((p) => p.resourceId === one) &&
+            standsFrom(w, one, end, s.seconds, s.places) === end,
+        );
+      if (!id || !usable(id)) {
+        missing = true;
+        continue;
+      }
+      at.push({
+        at: s.at,
+        resourceId: id,
+        chosen: s.named === null,
+        from: kept?.from ?? end,
+        until: end + s.seconds,
+        places: s.places,
+      });
+    }
+    putDown(w, at);
+    return told(at, missing, false);
+  };
+  const told = (
+    put: readonly Put[],
+    missing: boolean,
+    waited: boolean,
+  ): WorkStands => ({
+    at: [...put]
+      .sort((a, b) => a.at - b.at)
+      .map(({ resourceId, chosen, from, until, places }) => ({
+        resourceId,
+        chosen,
+        from,
+        until,
+        places,
+      })),
+    missing,
+    waited,
+  });
+
+  /** The first moment after its start at which the same machines and people
+   * would leave the places late enough, or at which one of them is no longer
+   * free; null: not before anybody has more free time. In a stretch without
+   * such a change a later start never gives an earlier end, and the end moves
+   * at least as much as the start; so one step mostly finds it, else halving. */
+  const laterStart = (
+    found: Found,
+    until: readonly Until[],
+    whole: boolean,
+  ): number | null => {
+    if (until.some((u) => u.by === null)) return null;
+    const { start } = found;
+    const left = (one: Found, u: Until) =>
+      u.at === null ? endOf(one) : leaves(one, u.at).from;
+    const change = nextChange(
+      [...new Set(found.chosen.map((c) => c.id))].map((id) => free.get(id)!),
+      start,
+    );
+    const last = (change ?? midnights.at(-1)!) - 1;
+    const runAt = (t: number): Found | null => {
+      const run = runFrom(found.chosen, (id) => free.get(id)!, t, whole);
+      return run && { ...found, start: t, run };
+    };
+    const late = (t: number) => {
+      const one = runAt(t);
+      return !one || until.every((u) => left(one, u) >= u.by!);
+    };
+    const step = Math.max(...until.map((u) => u.by! - left(found, u)));
+    let high = Math.min(start + step, last);
+    if (high <= start || !late(high)) return null;
+    for (let low = start; low + 1 < high;) {
+      if (!late(high - 1)) break;
+      // Seconds since 1970: twice as many no longer fit in 32 bits.
+      const middle = Math.floor((low + high) / 2);
+      if (late(middle)) high = middle;
+      else low = middle;
+    }
+    const one = runAt(high);
+    if (!one || until.some((u) => left(one, u) === u.by)) return high;
+    // It ends behind that moment, over the end of a shift: any later start
+    // would do, however little later, so it begins at a whole quarter.
+    const quarter = Math.ceil(high / QUARTER) * QUARTER;
+    return quarter <= last ? quarter : null;
+  };
+  /** Everybody the work needs from exactly `t` on, and a place afterwards; or
+   * the first later moment worth asking before anybody has more free time. */
+  const beginAt = (
+    w: WorkItem,
+    t: number,
+  ):
+    { readonly found: Found; readonly put: readonly Put[] } | number | null => {
+    const places = openPlaces(w);
+    const whole = w.whole === true;
+    const tried = new Set<string>();
+    let next: number | null = null;
+    for (;;) {
+      const found = startAt(places, t, whole, undefined, tried);
+      if (!found) return next;
+      const { put, until } = standAfter(w, found);
+      if (!until.length) return { found, put };
+      const later = laterStart(found, until, whole);
+      if (later !== null && (next === null || later < next)) next = later;
+      // Somebody else may take longer, or leave a place that is free.
+      const other = found.chosen.find((c) => c.place.named === null);
+      if (!other) return next;
+      tried.add(`${other.place.at} ${other.id}`);
+    }
   };
 
   const daysOf = (stretches: readonly Stretch[]) => {
@@ -602,8 +972,9 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
       readonly missing?: readonly string[];
       readonly short?: number;
       readonly booked?: readonly Stretch[];
+      readonly stands?: WorkStands | undefined;
     },
-    moment: Parameters<TimedHost['finish']>[2],
+    moment: Parameters<TimedHost['finish']>[3],
   ) => {
     const first = found.chosen.find((c) => c.place.at === 0);
     const mainId = first?.id ?? w.resourceId ?? found.chosen[0]!.id;
@@ -644,6 +1015,7 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
           short: more.short ?? 0,
         },
       },
+      more.stands,
       moment,
     );
   };
@@ -686,6 +1058,91 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
     }
     held.set(w.id, result);
     return result;
+  };
+  /** SHOP-PLAN-3: where booked work stands whose booking holds all its hours,
+   * and work with no hours left: known before anything else is placed. */
+  const stood = new Map<string, WorkStands | undefined>();
+  const standBooked = (w: WorkItem) => {
+    const h = holdBooked(w);
+    if (!h || h.missing.length || remaining(w) > length(h.booked)) return;
+    const chosen = h.chosen.map((c) => ({
+      ...c,
+      time: firstOf(h.booked, c.place.length),
+    }));
+    stood.set(
+      w.id,
+      standAnyway(w, { start: h.booked[0]!.from, chosen, run: h.booked }),
+    );
+  };
+  const standIdle = (w: WorkItem) => {
+    if (remaining(w) > 0) return;
+    // Which machine or person it was is known only where one is chosen.
+    const run = [{ from: host.now, until: host.now }];
+    const taken = new Set<string>();
+    const chosen = standsOf(w).flatMap((s): Chosen[] => {
+      if (s.only) return [];
+      const place = placesOf(w).find((p) => p.at === s.at)!;
+      const id =
+        place.named ??
+        s.of.find(
+          (one) =>
+            !taken.has(one) &&
+            standsFrom(w, one, host.now, s.seconds, s.places) === host.now,
+        );
+      if (id === undefined) return [];
+      taken.add(id);
+      return [{ place, id, time: run }];
+    });
+    const lost = standsOf(w).some(
+      (s) => !s.only && !chosen.some((c) => c.place.at === s.at),
+    );
+    if (lost)
+      standings.set(
+        w.id,
+        standsOf(w).filter(
+          (s) => s.only || chosen.some((c) => c.place.at === s.at),
+        ),
+      );
+    const result = standAnyway(w, { start: host.now, chosen, run });
+    stood.set(
+      w.id,
+      lost ? { at: result?.at ?? [], missing: true, waited: false } : result,
+    );
+  };
+  /** Done work that still stands: before anything is placed. Where nothing
+   * says in which place, it takes the first that suits. */
+  const standDone = (all: readonly WorkStanding[]) => {
+    const order = (one: WorkStanding) =>
+      `${one.resourceId === null ? 1 : 0} ${one.id}`;
+    return [...all]
+      .filter((one) => one.until > host.now && one.places > 0)
+      .sort((a, b) =>
+        order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : a.until - b.until,
+      )
+      .map((one) => {
+        const could = (one.of ?? []).filter(usable);
+        const seconds = one.until - host.now;
+        const free = (id: string, long: number) =>
+          standsFrom(one, id, host.now, long, one.places) === host.now;
+        const id =
+          one.resourceId ??
+          could.find((x) => free(x, seconds)) ??
+          could.find((x) => free(x, 1)) ??
+          null;
+        if (id !== null && host.resources.has(id))
+          stand(
+            id,
+            { from: host.now, until: one.until },
+            one.places,
+            aroundOf(one.around, id),
+          );
+        return {
+          id: one.id,
+          resourceId: id,
+          until: one.until,
+          ...(one.resourceId === null && { unknown: true as const }),
+        };
+      });
   };
   const placeBooked = (w: WorkItem, floor: number): void => {
     const h = holdBooked(w)!;
@@ -733,10 +1190,12 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
     ];
     for (const c of rest?.chosen ?? [])
       take(c.id, outside(timeOf(c, rest!.run), own.get(c.id) ?? []));
+    const found = { start, chosen, run: [...h.booked, ...(rest?.run ?? [])] };
     report(
       w,
-      { start, chosen, run: [...h.booked, ...(rest?.run ?? [])] },
+      found,
       {
+        stands: stood.has(w.id) ? stood.get(w.id) : standAnyway(w, found),
         booked: h.booked,
         missing: h.missing.flatMap((p) => (p.named === null ? [] : [p.named])),
         short: h.missing.filter((p) => p.named === null).length,
@@ -763,11 +1222,36 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
       )
     )
       return 'sameTwice';
-    return matched(
-      places.filter((p) => p.named === null).map((p) => p.of),
-    ).includes(null)
-      ? 'nobodyCan'
-      : null;
+    if (
+      matched(places.filter((p) => p.named === null).map((p) => p.of)).includes(
+        null,
+      )
+    )
+      return 'nobodyCan';
+    // SHOP-PLAN-3: work that can still wait does not begin without a place.
+    const own = bookedOf(w);
+    const isBooked = places.some((p) => p.named !== null && own.has(p.named));
+    if (w.phase === 'started' || isBooked || !places.length) return null;
+    const after = standsOf(w);
+    for (const { named, places: n } of after) {
+      if (named === null) continue;
+      if (!host.resources.has(named)) return 'noResource';
+      if (!usable(named)) return 'resourceDown';
+      if (host.resources.get(named)!.atOnce < n) return 'tooFewPlaces';
+    }
+    const twice = after.flatMap((s) => (s.named ? [s.named] : []));
+    if (new Set(twice).size < twice.length) return 'sameTwice';
+    const open = after.filter((s) => s.only && s.named === null);
+    if (!matched(open.map((s) => s.of)).includes(null))
+      return after.some((s) => !s.only && !s.named && !s.of.length)
+        ? 'tooFewPlaces'
+        : null;
+    const all = [w, ...(w.also ?? [])];
+    return open.some(
+      (s) => !s.of.length && all[s.at]!.of?.some((id) => usable(id)),
+    )
+      ? 'tooFewPlaces'
+      : 'nobodyCan';
   }
 
   /** The first moment from `t` at which one of these alone could begin. */
@@ -831,7 +1315,8 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
     const booked = all.filter((w) => !idle.includes(w) && holdBooked(w));
     const open = all.filter((w) => !idle.includes(w) && !booked.includes(w));
     const ids = all.map((w) => w.id);
-    for (const w of idle)
+    for (const w of idle) {
+      if (!stood.has(w.id)) standIdle(w);
       host.finish(
         w,
         {
@@ -844,8 +1329,10 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
           remaining: 0,
           places: null,
         },
+        stood.get(w.id),
         null,
       );
+    }
     for (const w of booked)
       placeBooked(w, Math.max(...host.floorsOf([w], []).map((f) => f.t)));
     if (host.holdBack(ids) || !open.length) return;
@@ -863,6 +1350,9 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
       ? null
       : Math.max(...known.map((x) => x.t!));
     let found: Found[] = [];
+    let put: (readonly Put[])[] = [];
+    /** SHOP-PLAN-3: only a place afterwards was missing at an earlier moment. */
+    let waitsForPlace = false;
     while (t !== null) {
       // Nothing is tried before each place alone has somebody.
       const from: number = t;
@@ -878,21 +1368,39 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
         t = sure;
         continue;
       }
-      const before = free;
-      free = new Map(free);
+      const before = [free, round] as const;
+      [free, round] = [new Map(free), new Map(round)];
       found = [];
+      put = [];
+      let later: number | null = null;
       for (const w of open) {
-        const one = startAt(openPlaces(w), t, whole(w));
-        if (!one) break;
-        reserve(one);
-        found.push(one);
+        if (!standsOf(w).length || w.phase === 'started') {
+          const one = startAt(openPlaces(w), t, whole(w));
+          if (!one) break;
+          reserve(one);
+          found.push(one);
+          put.push([]);
+          continue;
+        }
+        const one = beginAt(w, t);
+        if (one === null || typeof one === 'number') {
+          later = one;
+          waitsForPlace ||= startAt(openPlaces(w), t, whole(w)) !== null;
+          break;
+        }
+        reserve(one.found);
+        putDown(w, one.put);
+        found.push(one.found);
+        put.push(one.put);
       }
       if (found.length === open.length) break;
-      free = before;
-      t = nextChange(
+      [free, round] = before;
+      const change = nextChange(
         involved.map((id) => free.get(id)!),
         t,
       );
+      t =
+        later === null || (change !== null && change < later) ? change : later;
     }
     if (t === null) {
       for (const w of open)
@@ -901,10 +1409,14 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
           open.length > 1
             ? 'togetherNever'
             : w.whole === true
-              ? 'noWholeShift'
-              : openPlaces(w).length > 1
-                ? 'placesNever'
-                : 'noRoom',
+              ? waitsForPlace
+                ? 'placeNever'
+                : 'noWholeShift'
+              : waitsForPlace
+                ? 'placeNever'
+                : openPlaces(w).length > 1
+                  ? 'placesNever'
+                  : 'noRoom',
           open.length > 1 ? ids.filter((id) => id !== w.id) : undefined,
         );
       host.holdBack(ids);
@@ -927,10 +1439,27 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
       report(
         w,
         one,
-        { waited, heldBy },
+        {
+          waited,
+          heldBy,
+          stands:
+            w.phase === 'started'
+              ? standAnyway(w, one)
+              : standsOf(w).length
+                ? told(put[n]!, false, waitsForPlace)
+                : undefined,
+        },
         { t: t!, slow: slow.map((x) => x.id) },
       );
     });
   };
-  return { refusalOf, place, holdBooked, steps: () => steps };
+  return {
+    refusalOf,
+    place,
+    holdBooked,
+    standBooked,
+    standIdle,
+    standDone,
+    steps: () => steps,
+  };
 }

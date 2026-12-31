@@ -1,4 +1,4 @@
-// postgres-suite: postgres-933 (estimate 120 s)
+// postgres-suite: postgres-962 (estimate 120 s)
 /**
  * FILE-SEARCH-1 on PostgreSQL: a file on a record of a made-up type is read
  * after it is saved, and the search over everything finds the record by a code
@@ -308,6 +308,29 @@ test(
             never.body,
             'another company’s file leaves a hint',
           );
+        },
+      );
+
+      await t.test(
+        'BATCH-303: where the host keeps it closed the assistant is told so, in words, and nothing else',
+        async () => {
+          const ask = (findAnything: boolean) =>
+            assistantReads(
+              app.runtime,
+              w.ana.actor,
+              COMPANY,
+              FIND_SOURCE,
+              { text: 'E47' },
+              { findAnything },
+            );
+          assert.match(JSON.stringify(await ask(true)), /manual\.pdf/u);
+          const shut = JSON.stringify(await ask(false));
+          assert.match(
+            shut,
+            /is not open to the assistant here\. Tell the person to type the words into that list/u,
+            'BATCH-303 a closed search answered',
+          );
+          assert.doesNotMatch(shut, /manual\.pdf|burner|Kiln/u);
         },
       );
 

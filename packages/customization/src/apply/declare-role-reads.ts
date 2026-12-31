@@ -4,6 +4,7 @@ import {
   markUpFields,
   restrictableRoles,
 } from '../../../canonical-model/src/role-reads.js';
+import { recordTreesOf } from '../../../canonical-model/src/record-tree.js';
 import type { RoleReadDeclaration } from '../../../canonical-model/src/role-reads-schema.js';
 import { compareCodeUnits } from '../../../canonical-model/src/diagnostics.js';
 import type { SingleCustomizationPatch } from '../patch.js';
@@ -40,6 +41,11 @@ export function applyRoleReads(
     return refuse(
       `Only a field you added to ${String(entity.label)} can be hidden (${stray}).`,
     );
+  if (
+    patch.ownUnder !== undefined &&
+    !recordTreesOf(authored).some(({ treeId }) => treeId === patch.ownUnder)
+  )
+    return refuse(`There is no such tree of records (${patch.ownUnder}).`);
   const all = (authored.roleReads ?? []) as RoleReadDeclaration[];
   const mine = (one: RoleReadDeclaration) =>
     one.roleKey === patch.roleKey && one.entityId === patch.entity;
@@ -57,8 +63,9 @@ export function applyRoleReads(
     JSON.stringify([
       before?.hiddenFieldIds ?? [],
       before?.ownRelationId,
+      before?.ownTreeId,
       before?.shownFieldIds ?? [],
-    ]) === JSON.stringify([hidden, patch.ownBy, shown])
+    ]) === JSON.stringify([hidden, patch.ownBy, patch.ownUnder, shown])
   )
     return refuse(
       before
@@ -67,7 +74,7 @@ export function applyRoleReads(
     );
   const next = [
     ...all.filter((one) => !mine(one)),
-    ...(hidden.length || patch.ownBy || shown.length
+    ...(hidden.length || patch.ownBy || patch.ownUnder || shown.length
       ? [
           {
             schemaVersion: version,
@@ -75,6 +82,7 @@ export function applyRoleReads(
             entityId: patch.entity,
             ...(hidden.length && { hiddenFieldIds: hidden }),
             ...(patch.ownBy && { ownRelationId: patch.ownBy }),
+            ...(patch.ownUnder && { ownTreeId: patch.ownUnder }),
             ...(shown.length && { shownFieldIds: shown }),
           } as RoleReadDeclaration,
         ]

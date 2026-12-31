@@ -1301,15 +1301,19 @@ function setBillRules(
       g.sourceEntityId === patch.source &&
       g.label === patch.label,
   );
-  if (button?.target.kind !== 'bill' || button.target.lines.kind === 'time')
-    return invalid('Choose a button that bills the lines of a record.');
+  if (button?.target.kind !== 'bill')
+    return invalid('Choose a button that bills a record.');
   if (
     JSON.stringify(asked.rules ?? null) === JSON.stringify(button.rules ?? null)
   )
     return invalid(`“${button.label}” already says that.`);
   if (asked.rules) button.rules = asked.rules;
   else delete button.rules;
-  const { relationId } = button.target.lines;
+  // Clocked time has no lines of its own: nothing is marked there.
+  const relationId =
+    button.target.lines.kind === 'time'
+      ? undefined
+      : button.target.lines.relationId;
   const { marks } = asked.rules ?? {};
   for (const other of buttons) {
     if (

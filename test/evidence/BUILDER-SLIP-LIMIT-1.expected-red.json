@@ -150,8 +150,8 @@
       "name": "slip-cap-draft",
       "claim": "Observe the maximum in the signed-in slip itself.",
       "file": "packages/postgres-provider/src/line-stock-draft.ts",
-      "original": "limitedSlipQuantity(p.status.quantity, row.limit_per_slip)",
-      "replacement": "p.status.quantity",
+      "original": "limitedSlipQuantity(owed, row.limit_per_slip)",
+      "replacement": "owed",
       "test": {
         "files": ["test/postgres/staff-stock-planning-part-2.test.ts"],
         "namePattern": "a signed-in owner publishes a demand plan that posts and reverses its confirmed stock cost"
@@ -204,8 +204,8 @@
       "name": "slip-cap-source",
       "claim": "Keep separate limits for two lines requesting the same product.",
       "file": "packages/postgres-provider/src/line-stock-draft.ts",
-      "original": "limitedSlipQuantity(p.status.quantity, row.limit_per_slip)",
-      "replacement": "limitedSlipQuantity(p.status.quantity, lines.rows[0]!.limit_per_slip)",
+      "original": "limitedSlipQuantity(owed, row.limit_per_slip)",
+      "replacement": "limitedSlipQuantity(owed, lines.rows[0]!.limit_per_slip)",
       "test": {
         "files": ["test/postgres/staff-stock-planning-part-2.test.ts"],
         "namePattern": "a signed-in owner publishes a demand plan that posts and reverses its confirmed stock cost"

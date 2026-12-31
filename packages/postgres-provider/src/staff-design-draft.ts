@@ -229,7 +229,12 @@ export function staffDesignDraft(
         if (!offer.customers.some((c) => c.id === request.customer))
           throw new Error('Choose a listed customer link.');
         const why =
-          (request.schedule === 'withTime' && STAFF_PRICE_PART_CLOSED) ||
+          ((request.schedule === 'withTime' ||
+            // TIME-PRICE-1: until their own review.
+            request.blockHours !== undefined ||
+            [request.unit, ...(request.also ?? [])].includes('hourBlock') ||
+            request.serviceEnds !== undefined) &&
+            STAFF_PRICE_PART_CLOSED) ||
           (request.pricedBy && offer.closed?.pricedBy) ||
           (request.fillGaps && offer.closed?.fillGaps);
         if (why) throw new Error(why);

@@ -33,6 +33,7 @@ export const preparedBillsOffers = (
 export const preparedBillsKind = defineChangeKind({
   kind: 'declarePreparedBills',
   upgrade: true,
+  takenOff: { holds: ['money'] },
   refusal: {
     code: 'CUSTOMIZE_PREPARED_BILLS_INVALID',
     repairable: false,

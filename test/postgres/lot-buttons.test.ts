@@ -14,7 +14,12 @@ import {
 } from '../helpers/daily-stock-world.js';
 import { installableRelease } from '../helpers/combined-business.js';
 import { engineForm, engineHttp, N } from '../helpers/engine-press.js';
-import { itemPage, placeLotButtons } from '../helpers/lot-press.js';
+import {
+  companyPage,
+  itemPage,
+  placeLotButtons,
+  lotSetup,
+} from '../helpers/lot-press.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
 import { trackedStockWorld, words } from '../helpers/tracked-stock-world.js';
 
@@ -102,16 +107,9 @@ test('BUTTON-ACTS-2 lots', { timeout: 500_000 }, async (t) => {
         );
       });
       await openDailyStock(f.pool, scope, ['lotExpiry']);
-      const on = await fetch(
-        `${f.app.baseUrl}/?${new URLSearchParams({ lotExpiry: '', company: f.scope, item: paint }).toString()}`,
-        {
-          method: 'POST',
-          redirect: 'manual',
-          headers: { cookie: COOKIE, origin: f.app.baseUrl },
-          body: new URLSearchParams({ act: 'on' }),
-        },
-      );
-      assert.equal(on.status, 303);
+      const { turn } = lotSetup(f.app.baseUrl, COOKIE, f.scope);
+      const on = await turn(paint, true);
+      assert.ok(on.given, words(on.html).slice(0, 900));
 
       await t.test(
         'the company’s own words on the page and the form',
@@ -264,6 +262,30 @@ test('BUTTON-ACTS-2 lots', { timeout: 500_000 }, async (t) => {
             "SELECT 1 FROM platform.stock_lot_dates WHERE expires_on='2098-01-31'",
           );
           assert.equal(rows.length, 0);
+          // Nor by a list, on the page of the company: that right is the same.
+          assert.equal((await turn(paint, true)).status, 200);
+          const list = lotSetup(
+            f.app.baseUrl,
+            'northstar-demo-actor=buyer',
+            f.scope,
+          );
+          const page = await (
+            await fetch(new URL(companyPage(f.scope), f.app.baseUrl), {
+              headers: { cookie: 'northstar-demo-actor=buyer' },
+            })
+          ).text();
+          assert.match(page, /class="shell-account/u);
+          assert.doesNotMatch(page, /Dates of lots from a list/u);
+          const pasted = await list.list('PAINT; T-1; 2098-01-31');
+          assert.equal(pasted.given, false);
+          assert.equal(
+            (
+              await f.pool.query(
+                "SELECT 1 FROM platform.stock_lot_dates WHERE expires_on='2098-01-31'",
+              )
+            ).rows.length,
+            0,
+          );
         },
       );
     },
@@ -279,7 +301,12 @@ test('BUTTON-ACTS-2 lots', { timeout: 500_000 }, async (t) => {
           popupActions: Record<string, unknown>[];
         }[]
       ).find(({ surfaceId }) => surfaceId === `${N}surface.item_detail`)!;
-      const own = surface.popupActions.splice(-2);
+      const isOwn = ({ target }: Record<string, unknown>) =>
+        ['dateLot', 'allowExpiredLot'].includes(
+          (target as { action: string }).action,
+        );
+      const own = surface.popupActions.filter(isOwn);
+      surface.popupActions = surface.popupActions.filter((one) => !isOwn(one));
       Object.assign(own[0]!, {
         actionId: DATED,
         label: { schemaVersion: 'v6', text: 'Stamp the tin' },

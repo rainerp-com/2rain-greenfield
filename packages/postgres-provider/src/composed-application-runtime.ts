@@ -38,6 +38,7 @@ import type { OwnResultGateway } from './own-result-read.js';
 import type { ErasingGateway } from './erasing.js';
 import type { OutsideDoorsGateway } from './outside-door.js';
 import type { OutsideRecordsGateway } from './outside-records-read.js';
+import type { RecordTreeLevels } from './record-tree-level.js';
 import type { RecordChangesGateway } from './record-changes-read.js';
 import type { RecordStaysGateway } from './record-tree-stays-read.js';
 import type { RecordCodesGateway } from '../../runtime/src/record-codes.js';
@@ -51,7 +52,7 @@ import type { CompanyMoveGateway } from './company-moves.js';
 import type { RecordMergeGateway } from './record-merge.js';
 import type { StepButtonGateway, StepEngines } from './step-engines.js';
 import type { MatchItself } from './match-steps.js';
-import type { ReadySetGateway } from './ready-set-run.js';
+import type { FilePages, ReadySetGateway } from './ready-set-run.js';
 import type { BookRowsItself } from './row-make-all.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
@@ -219,6 +220,7 @@ import {
   composedTaskInputReview,
 } from './bank-completion-review.js';
 import { chargesSoFar } from './charge-so-far.js';
+import type { AskedShortKeeper } from './asked-short.js';
 import { priceOfTime } from './price-of-time.js';
 import { drawingGateway } from './drawings.js';
 import type { DrawingGateway } from '../../runtime/src/drawings.js';
@@ -326,6 +328,8 @@ export type ComposedApplicationRuntimeOptions = (
   readonly metrics?: ObservabilityMetrics;
   /** Explicit local-only fixture identity and full-release grant provisioning. */
   readonly localDemoIdentity?: true;
+  /** BOOKS-START-1: the pages of files of a release, as the web offers them. */
+  readonly filePages?: FilePages;
   readonly localDemoWorkflowApprovals?: true;
   /**
    * The elapsed-time source the composed read ingress is timed from. It exists
@@ -389,6 +393,9 @@ export interface InventoryScopeProvisioning {
 
 export interface ComposedApplicationRuntime {
   readonly customizationUpgrade: UpgradePreparation | null;
+  /** Settled when what a company is asked of a new version is worked out, or
+   * could not be. The application is open long before. */
+  readonly customizationQuestions: Promise<void>;
   readonly activeReleaseId: MintedUuid;
   readonly entry: AuthenticatedRequestRuntimeEntryAdapter;
   /** AI-EMPLOYEE-S1: AI employee accounts, the owner's decisions, issuance. */
@@ -432,6 +439,8 @@ export interface ComposedApplicationRuntime {
   readonly recordChanges: RecordChangesGateway;
   /** RECORD-TREE-4: what stood in a record, and where it stood, and when. */
   readonly recordStays: RecordStaysGateway;
+  /** RECORD-TREE-3: what stands under a record, a level at a time. */
+  readonly recordTrees: RecordTreeLevels;
   /** SCAN-1: which record a barcode, a QR code or a tag belongs to. */
   readonly recordCodes: RecordCodesGateway;
   /** CLOSE-LIST-1: what a press waits for, as this person may read it. */
@@ -446,6 +455,8 @@ export interface ComposedApplicationRuntime {
   readonly papers: PaperService;
   /** LOST-UNIT-2: who was faster, and which roles may. */
   readonly pressTold: PressTold;
+  /** ASKED-SHORT-1: keeps what was asked for and was not to be had. */
+  readonly askedShort: AskedShortKeeper;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges: RecordMergeGateway;
   readonly companyMoves: CompanyMoveGateway;
@@ -749,31 +760,35 @@ export async function createComposedApplicationRuntime(
         );
     }
     let customizationUpgrade: UpgradePreparation | null = selected.diagnostic;
+    let questionsBehind: ((signal: AbortSignal) => Promise<void>) | undefined;
     if (selected.prepareReplay) {
       const { PostgresCustomizationService } =
         await import('./customization-service.js');
       try {
-        customizationUpgrade = options.customization
-          ? await new PostgresCustomizationService(
-              {
-                adminPool,
-                runtimePool,
-                materializerPool,
-                modulePool,
-                identities,
-              },
-              {
-                ...options.customization,
-                compiledApplication: selected.compiledApplication,
-                ...(options.localDemoIdentity
-                  ? { localDemoIdentity: true as const }
-                  : {}),
-                providerErrorMappings: options.providerErrorMappings,
-                writeInvariants: options.writeInvariants,
-                capabilityOperationExecutorFactories:
-                  options.capabilityOperationExecutorFactories ?? [],
-              },
-            ).prepareUpgrade()
+        const service =
+          options.customization &&
+          new PostgresCustomizationService(
+            {
+              adminPool,
+              runtimePool,
+              materializerPool,
+              modulePool,
+              identities,
+            },
+            {
+              ...options.customization,
+              compiledApplication: selected.compiledApplication,
+              ...(options.localDemoIdentity
+                ? { localDemoIdentity: true as const }
+                : {}),
+              providerErrorMappings: options.providerErrorMappings,
+              writeInvariants: options.writeInvariants,
+              capabilityOperationExecutorFactories:
+                options.capabilityOperationExecutorFactories ?? [],
+            },
+          );
+        customizationUpgrade = service
+          ? await service.prepareUpgradeAtStart()
           : await recordUpgradeRefusal(runtimePool, runtimeContext, {
               status: 'refused',
               code: 'CUSTOMIZE_UPGRADE_UNAVAILABLE',
@@ -781,6 +796,9 @@ export async function createComposedApplicationRuntime(
               sourceReleaseId: serving.releaseId,
               baseReleaseRoot: selected.baseReleaseRoot!,
             });
+        const prepared = customizationUpgrade;
+        questionsBehind =
+          service && ((signal) => service.questionsOf(prepared, signal));
       } catch {
         const refusal = {
           status: 'refused' as const,
@@ -837,11 +855,13 @@ export async function createComposedApplicationRuntime(
       ownResult,
       recordChanges,
       recordStays,
+      recordTrees,
       recordCodes,
       readyBefore,
       listFiles,
       fileImports,
       recordWithLines,
+      askedShort,
       papers,
       pressTold,
       recordMerges,
@@ -924,12 +944,20 @@ export async function createComposedApplicationRuntime(
             ).list(),
         )
       : null;
+    // UPGRADE-REPAIR-1: behind the open door, and no longer than it is open.
+    const stopping = new AbortController();
+    const customizationQuestions =
+      questionsBehind?.(stopping.signal) ?? Promise.resolve();
     return Object.freeze({
       customizationUpgrade,
+      customizationQuestions,
       activeReleaseId: serving.releaseId,
       async close() {
         if (closed) return;
         closed = true;
+        stopping.abort();
+        await customizationQuestions;
+        await askedShort.settled();
         await Promise.all(pools.map((pool) => pool.end()));
       },
       entry,
@@ -975,11 +1003,13 @@ export async function createComposedApplicationRuntime(
       ownResult,
       recordChanges,
       recordStays,
+      recordTrees,
       recordCodes,
       readyBefore,
       listFiles,
       fileImport: fileImports(randomBytes(32), undefined, bulkJobs),
       recordWithLines,
+      askedShort,
       papers,
       pressTold,
       recordMerges,

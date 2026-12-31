@@ -99,6 +99,7 @@ import {
 import { progressDeclarations } from './progress-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
 import { documentEmailSchemas } from './document-email-schema.js';
+import { askedShortSchemas } from './asked-short.js';
 import { changeHistorySchemas } from './change-history.js';
 import { amountMatchingSchemas } from './amount-matching.js';
 import { rowRuleSchemas } from './row-rule.js';
@@ -4028,6 +4029,8 @@ const stepDeadlines = {
 // HISTORY-1: the record types whose page lists its changes.
 const changeHistory = {
   ...changeHistorySchemas(CanonicalIdSchema),
+  // ASKED-SHORT-1: of which types what was not to be had is kept.
+  ...askedShortSchemas(CanonicalIdSchema),
   ...farDatesSchemas(CanonicalIdSchema),
   ...amountMatchingSchemas,
   ...rowRuleSchemas,

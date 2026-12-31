@@ -32,6 +32,7 @@ export const PermissionByNamePatch = z.strictObject({
 export const permissionByNameKind = defineChangeKind({
   kind: 'declarePermissionByName',
   upgrade: true,
+  takenOff: { holds: ['right'] },
   refusal: {
     code: 'CUSTOMIZE_PERMISSION_BY_NAME_INVALID',
     repairable: false,

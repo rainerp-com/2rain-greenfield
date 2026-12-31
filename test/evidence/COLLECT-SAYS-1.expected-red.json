@@ -40,7 +40,7 @@
         {
           "file": "test/postgres/collect-says.test.ts",
           "name": "COLLECT-SAYS-1: a name and a number are told only to who may read the type",
-          "expected": "\\+ .Nothing new to collect"
+          "expected": "\\+ .*“Lost”"
         },
         {
           "file": "test/postgres/collect-says.test.ts",
@@ -141,12 +141,12 @@
         {
           "file": "test/postgres/collect-says.test.ts",
           "name": "COLLECT-SAYS-1: a name and a number are told only to who may read the type",
-          "expected": "\\+ .*“Unpriced”"
+          "expected": "\\+ .*“Dive”"
         },
         {
           "file": "test/postgres/collect-says.test.ts",
           "name": "COLLECT-SAYS-1: without a customer, one sentence for all of them",
-          "expected": "\\+ .*“Unpriced”"
+          "expected": "\\+ .*“Dive”"
         },
         {
           "file": "test/postgres/collect-says.test.ts",

@@ -52,7 +52,9 @@ export const ROLE_CHOICES = [
   'reportFigures',
   'seeCompany',
   'sendPapers',
+  'setWorkCost',
   'takeStock',
+  'useBeyond',
 ] as const;
 export type RoleChoice = (typeof ROLE_CHOICES)[number];
 
@@ -76,6 +78,9 @@ export const ROLE_HOLDS_OPERATION_READER = 300;
  * lists and open the company's page.
  * Provisional; renumbered at integration. */
 export const ROLE_LOOKS_OPERATION_READER = 352;
+/** GOODS-ODD-1: nor the two about goods the list of stock does not have, and
+ * about another cost for one record. Provisional; renumbered at integration. */
+export const ROLE_GOODS_ODD_OPERATION_READER = 421;
 
 const MARK = 'northstar.roles:permission.';
 /** LOT-TRACE-1: who may hold stock, and who may let it go. The database asks
@@ -83,6 +88,13 @@ const MARK = 'northstar.roles:permission.';
 const HOLD_TICKS = {
   holdStock: 'holds_stock',
   releaseStock: 'releases_stock',
+} as const satisfies Partial<Record<RoleChoice, string>>;
+/** GOODS-ODD-1: who may use more than the list of stock says, and who may say
+ * what a used thing counts on one record. The database asks each again in the
+ * transaction that writes (`goods_odd_right`). */
+const GOODS_ODD_TICKS = {
+  setWorkCost: 'sets_work_cost',
+  useBeyond: 'uses_beyond',
 } as const satisfies Partial<Record<RoleChoice, string>>;
 export const HOLD_TICK_NAMES = Object.freeze(
   Object.keys(HOLD_TICKS),
@@ -581,6 +593,14 @@ export function declaresPartiesAdd(definition: Json): boolean {
 }
 
 /** LOT-TRACE-1: true when any staff role may hold stock or let it go. */
+export function declaresGoodsOddTicks(definition: Json): boolean {
+  return rows(definition, 'staffRoles').some(
+    ({ choices }) =>
+      Array.isArray(choices) &&
+      Object.keys(GOODS_ODD_TICKS).some((tick) => choices.includes(tick)),
+  );
+}
+
 export function declaresHoldTicks(definition: Json): boolean {
   return rows(definition, 'staffRoles').some(
     ({ choices }) =>
@@ -654,6 +674,16 @@ function released(definition: Json) {
 type Grant = readonly [permissionId: string, resourceId: string];
 const DOCUMENTS = 'northstar.documents:resource.attachments';
 
+/** The bank lists, the page of the company, and closing its month; and what is a
+ * person's word about goods (GOODS-ODD-1). */
+const NOT_FOR_AN_APP: readonly RoleChoice[] = [
+  'readBank',
+  'seeCompany',
+  'closeMonth',
+  'useBeyond',
+  'setWorkCost',
+];
+
 /**
  * The grants the ticks of one role bring, from the live design and the reads
  * the SAME role names; sorted as the role's version sorts them.
@@ -677,7 +707,10 @@ export function roleChoiceGrants(
       active.has(entityId),
     ),
   );
-  const has = (choice: RoleChoice) => choices.includes(choice);
+  // An app gets none of these, whatever its role says (staff_choice_grants).
+  const refused = choices.includes('app') ? NOT_FOR_AN_APP : [];
+  const has = (choice: RoleChoice) =>
+    choices.includes(choice) && !refused.includes(choice);
   const grants: Grant[] = [];
   const opened = [...active].filter((entityId) => {
     const found = listed(entityId);
@@ -720,6 +753,9 @@ export function roleChoiceGrants(
       grants.push(pressTickGrant(tick));
   for (const tick of HOLD_TICK_NAMES)
     if (has(tick)) grants.push(holdTickGrant(tick));
+  for (const [tick, mark] of Object.entries(GOODS_ODD_TICKS))
+    if (has(tick as RoleChoice))
+      grants.push([`${MARK}${mark}`, `northstar.roles:scope.${mark}`]);
   if (has('openFiles'))
     for (const action of ['view', 'download'])
       grants.push([`northstar.documents:permission.${action}`, DOCUMENTS]);

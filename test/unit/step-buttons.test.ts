@@ -84,6 +84,7 @@ import { TAX_RETURNS_SOURCE } from '../../packages/canonical-model/src/tax-sourc
 import { startsOfRecord } from '../../apps/web/src/scan-starts.js';
 import {
   STOCK_HOLDS_SOURCE,
+  STOCK_USED_SOURCE,
   STOCK_TRACE_SOURCE,
 } from '../../packages/canonical-model/src/stock-sources.js';
 import { bindTickActions } from '../../packages/canonical-model/src/tick-actions.js';
@@ -485,10 +486,10 @@ DESIGNS.push(
 );
 // MADE-COST-1: jobs that gather hours and other costs for what they make.
 DESIGNS.push(madeCostDesign() as Row);
-/** A trade that makes numbered goods, with the two lists a trace and a hold are
- * read on; their buttons are not written, so each has room (LOT-TRACE-1). */
+/** A trade that makes numbered goods, with the lists that a trace, a hold and the
+ * goods used on a record are read on; their buttons are not written, so each has room (LOT-TRACE-1). */
 DESIGNS.push(
-  [STOCK_TRACE_SOURCE, STOCK_HOLDS_SOURCE].reduce<Row>(
+  [STOCK_TRACE_SOURCE, STOCK_HOLDS_SOURCE, STOCK_USED_SOURCE].reduce<Row>(
     (design, sourceId) =>
       applied(
         design,

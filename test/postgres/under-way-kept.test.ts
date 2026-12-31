@@ -1,4 +1,4 @@
-// postgres-suite: postgres-930 (estimate 480 s)
+// postgres-suite: postgres-963 (estimate 480 s)
 /**
  * UPGRADE-REPAIR-1, slice 2: a design that this company never had live does not
  * go live while a clock runs that nobody could stop in it; a step back always

@@ -499,6 +499,33 @@ export interface StepWord {
   readonly says: string;
   readonly choices: readonly { readonly id: string; readonly label: string }[];
 }
+/** BOOKS-START-1: what a list that is not in yet would put on an account of one
+ * kind: an amount with its sign, credit below nothing. */
+export interface StepComing {
+  readonly accountKind: string;
+  readonly currency: string;
+  readonly amount: string;
+}
+/** BOOKS-START-1: a whole list of two sides in one currency, credit below
+ * nothing: where each account stands once it is in. */
+export interface StepStood {
+  readonly currency: string;
+  readonly rows: readonly { readonly of: string; readonly amount: string }[];
+}
+/** A whole list of two sides, held against what is there and what is still to
+ * come before it. */
+export interface StepHeldAgainst {
+  /** What does not agree, a sentence each. */
+  readonly problems: readonly string[];
+  /** What stands there and this list does not name, credit below nothing. */
+  readonly unnamed: readonly {
+    readonly of: string;
+    readonly amount: string;
+    readonly says: string;
+  }[];
+  /** What takes the rest of a list that was typed; null where nobody can say. */
+  readonly rest: string | null;
+}
 export interface StepEngine {
   readonly kind: string;
   /** STANDING-YES-1A: what this very thing asks beside the asks of the entry: an
@@ -589,6 +616,9 @@ export interface StepEngine {
     view: RequestRuntimeView,
     thing: StepThing,
     list: StepList,
+    /** BOOKS-START-1: before the yes: where each account will stand once a list
+     * that comes before this one is in. */
+    before?: readonly StepStood[],
   ): Promise<StepTurned>;
   /** BOOKS-IN-1: what in this company rests on what it did to such records, so
    * that a list of them is not taken back from under it; in words, with what to
@@ -601,6 +631,68 @@ export interface StepEngine {
     currency: string | null,
     own?: ReadonlySet<string>,
   ): Promise<string | null>;
+  /** BOOKS-START-1: why what it did has to stay, although all of `going` goes
+   * back in the same yes; null: nothing that is known by now. `own`: the records
+   * of its list that stand; none where it is an act on the company. Asked before
+   * the yes and before anything goes, so that nothing goes where not all can. */
+  stays?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+    own: readonly string[],
+    going: ReadonlySet<string>,
+  ): Promise<string | null>;
+  /** BOOKS-START-1: why what lists brought in has to stay, where that would rest
+   * on what this act set and that itself is not taken back, because it was done
+   * by hand or before; null: nothing stands on them. For an act on which all
+   * lists that post rest. `run`: the run of the set, whose own lists are no
+   * reason. Asked where `stays` is not. */
+  staysUnder?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+    run: string,
+  ): Promise<string | null>;
+  /** BOOKS-START-1: what the rows of a list rest on here that the list itself
+   * does not say: it is read before the yes, and a list that would rest on
+   * something else by then does not come in, with `moved`. */
+  restsOn?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+  ): Promise<{
+    readonly rows: readonly {
+      readonly label: string;
+      readonly value: string;
+    }[];
+    readonly moved: string;
+  } | null>;
+  /** BOOKS-START-1: why a list in these currencies cannot come in under a yes that
+   * covers more than it: what it comes to at home could not be told exactly
+   * beforehand. Null: it can. */
+  notBeside?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+    currencies: readonly string[],
+  ): Promise<string | null>;
+  /** BOOKS-START-1: what records worth these amounts would put where, before any
+   * of them is made. */
+  comes?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+    sums: readonly { readonly currency: string; readonly amount: string }[],
+  ): readonly StepComing[];
+  /** BOOKS-START-1: such a list before it is brought in, where other lists come
+   * before it. The act itself compares again when it is done. */
+  against?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+    list: {
+      readonly currency: string;
+      readonly rows: readonly {
+        readonly of: string;
+        readonly amount: string;
+      }[];
+      readonly coming: readonly StepComing[];
+    },
+  ): Promise<StepHeldAgainst | null>;
   /** SCAN-1: whether a scanned record can answer this ask here. */
   takes?(
     view: RequestRuntimeView,
@@ -648,6 +740,14 @@ export interface StepEngine {
    * it by now, as a sentence; null while nothing does. Asked inside the open
    * transaction, once the act that takes it back holds its lock. */
   usedBy?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+    answers: StepAnswers,
+  ): Promise<string | null>;
+  /** BOOKS-START-1: whether what it would make is there already, just as these
+   * answers say, in words; null where it is not. A set then passes over it: it
+   * was made by hand, or stayed when the set was taken back. */
+  standsAlready?(
     view: RequestRuntimeView,
     thing: StepThing,
     answers: StepAnswers,
@@ -2343,34 +2443,6 @@ export function createStepButtonGateway(options: {
           act,
         };
       }
-      // AI-SEND-1: of this very thing nothing is asked, so it is read at once.
-      if (
-        !nothingLeft &&
-        !linked &&
-        seen.closed &&
-        seen.problem === null &&
-        wordedAsks(button).top.every(
-          ({ ask, open }) =>
-            !open ||
-            (Object.hasOwn(seen.closed!, ask.id) &&
-              // BOOKS-EASE-1: a list this person may not see is said, not skipped.
-              (ask.type === 'lines' || !ask.from)),
-        )
-      ) {
-        nothingLeft = filled = true;
-        closed = { ...seen.closed };
-        // A look and its yes are one, whatever a form sent for what is not asked.
-        answers = Object.fromEntries(
-          Object.entries(answers).filter(([id]) => !Object.hasOwn(closed, id)),
-        );
-        continue;
-      }
-      // What this person is not asked is no answer that is missing.
-      if (problem && turn < 8 && seen.closed) {
-        const already = Object.keys(closed).length;
-        closed = { ...closed, ...seen.closed };
-        if (Object.keys(closed).length > already) continue;
-      }
       // The engine asks nothing of this person: the button opens on its review.
       if (
         !filled &&
@@ -2391,6 +2463,33 @@ export function createStepButtonGateway(options: {
         answers = { ...answers, ...taken(button, {}) };
         closed = { ...closed, ...seen.closed };
         continue;
+      }
+      // AI-SEND-1: of this very thing nothing is asked, so it is read at once.
+      if (
+        !nothingLeft &&
+        !linked &&
+        seen.closed &&
+        seen.problem === null &&
+        wordedAsks(button).top.every(
+          ({ ask, open }) =>
+            !open ||
+            (Object.hasOwn(seen.closed!, ask.id) &&
+              // BOOKS-EASE-1: a list this person may not see is said, not skipped.
+              (ask.type === 'lines' || !ask.from)),
+        )
+      ) {
+        nothingLeft = filled = true;
+        closed = { ...seen.closed };
+        // A look and its yes are one, whatever a form sent for what is not asked:
+        // the same answers as the rule before this one leaves.
+        answers = { ...answers, ...taken(button, {}) };
+        continue;
+      }
+      // What this person is not asked is no answer that is missing.
+      if (problem && turn < 8 && seen.closed) {
+        const already = Object.keys(closed).length;
+        closed = { ...closed, ...seen.closed };
+        if (Object.keys(closed).length > already) continue;
       }
       const named = turn < 8 ? byName(button, before, seen, answers) : null;
       if (!named) {

@@ -1,4 +1,7 @@
-import { DOCUMENT_CONTENT_TYPES } from '../../../packages/canonical-model/src/documents.js';
+import {
+  EVERY_FILE,
+  filesTakenHere,
+} from '../../../packages/canonical-model/src/documents.js';
 import { formPicks, type FieldPicks } from './field-picks.js';
 import {
   boxWords,
@@ -27,7 +30,12 @@ import type {
 import { writesFile } from '../../../packages/canonical-model/src/list-file.js';
 import { stepButton, type StepButtonShown } from './step-button.js';
 import { conditionRows } from './customize-condition.js';
-import { isSourceForm } from '../../../packages/canonical-model/src/source-forms.js';
+import {
+  leftEmpty,
+  startLink,
+} from '../../../packages/canonical-model/src/button-link.js';
+import { buttonPlace } from '../../../packages/canonical-model/src/popup-actions.js';
+import { isLiveForm } from '../../../packages/canonical-model/src/source-forms.js';
 import { renderLivePart } from './live-parts.js';
 import {
   FILES_MEMBER,
@@ -576,6 +584,8 @@ export interface SurfaceRelationPicker {
   readonly takes?: string;
   /** READ-SCOPE-1: chosen when the form opens; the person may change it. */
   readonly startsAs?: string;
+  /** RECORD-TREE-3: the address had one that cannot be chosen here. */
+  readonly leftEmpty?: true;
 }
 
 export type SurfaceRelationPickerState =
@@ -648,6 +658,8 @@ export interface SurfaceComponentRenderResult {
  * instant the request's "before today" views were counted at.
  */
 export interface DeclaredListRenderData {
+  /** RECORD-TREE-3: what a list kept to a tree is kept to, in words. */
+  readonly under?: string;
   /** SCREENS-UPGRADE-1: the record page's buttons shown on every row. */
   readonly rowButtons?: readonly RowButton[];
   /** SCREENS-UPGRADE-1: the Edit form a row's values are typed for. */
@@ -829,8 +841,6 @@ export type SurfaceDataRenderState =
       readonly fieldPreview?: {
         /** SIGNIN-PAGE-1: the whole Customize page is served here. */
         readonly page?: true;
-        /** PICK-LIST-1: where the owner says what the pick list is made of. */
-        readonly pickChoice?: string | null;
         /** SIGNIN-KEY-1: these choices began as the assistant's. */
         readonly assisted?: true;
         /** AI-NEW-RECORD-1: present where the assistant can be asked. */
@@ -999,6 +1009,8 @@ export type SurfaceDataRenderState =
       readonly documentsSection?: string;
       /** True when the document gateway can accept uploads for this page. */
       readonly documentsUploads?: boolean;
+      /** False while the newer kinds and larger files are closed here. */
+      readonly documentsMore?: boolean;
       /** SCREENS-UPGRADE-1: dates a timeline bar was moved to, not saved. */
       readonly proposedDates?: ProposedDates;
       readonly contactEvents?: readonly ContactRecordEvent[];
@@ -1598,6 +1610,7 @@ function collectionSwitcher(context: SurfaceComponentContext) {
           s.board &&
           (state.search ||
             state.referenceScope ||
+            state.treeScope ||
             state.includeArchived ||
             state.sortIsExplicit ||
             (view && !compatible))
@@ -2047,6 +2060,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
                   )
               : null,
           state: data.declaredList.state,
+          ...(data.declaredList.under && { under: data.declaredList.under }),
           ...(data.declaredList.edit && {
             typing: {
               edit: data.declaredList.edit,
@@ -3721,15 +3735,23 @@ function priceRuleForm(
     `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="designKind" value="priceRule"><input type="hidden" name="designRecord" value="${escapeHtml(rule.record)}">` +
     `<label>Price rule name<input name="previewLabel" maxlength="23" required value="${escapeHtml(values.previewLabel ?? '')}"></label>` +
     `<label>The price is<select name="designUnit">${designOptions(
-      PRICE_UNITS.map((unit) => [unit, PRICE_UNIT_WORDS[unit]]),
+      // TIME-PRICE-1: a block of hours is not open in the real sign-in.
+      PRICE_UNITS.filter((unit) => unit !== 'hourBlock').map((unit) => [
+        unit,
+        PRICE_UNIT_WORDS[unit],
+      ]),
       values.designUnit ?? 'day',
     )}</select></label><p>${escapeHtml(REPEATING_PRICE_WORDS)}</p><p>${escapeHtml([PRICING_WINDOW_WORDS.calendarMonth, CALENDAR_PRICE_WORDS.example, CALENDAR_PRICE_WORDS.remade].join(' '))}</p>` +
-    `<fieldset><legend>More time prices in this rule (optional)</legend><p>With several, the cheapest combination is charged: a price for 4 weeks (28 days), the usual long price, is used for three weeks when it costs less than three week prices. ${escapeHtml(PRICING_WINDOW_WORDS.serviceTerm)} ${escapeHtml(PRICE_LENGTH_WORDS)}</p>${TIME_PRICE_UNITS.map(
-      (unit) =>
-        `<label><input type="checkbox" name="${alsoControl(unit)}" value="1"${values[alsoControl(unit)] ? ' checked' : ''}>Also ${escapeHtml(PRICE_UNIT_WORDS[unit])}</label>`,
-    ).join(
-      '',
-    )}<p>Or month by month. With a month price: ${escapeHtml(PRICING_WINDOW_WORDS.month)} Without one: ${escapeHtml(PRICING_WINDOW_WORDS.fourWeek)} ${escapeHtml(EACH_PERIOD_WORDS)}</p><label><input type="checkbox" name="${EACH_PERIOD_CONTROL}" value="1"${values[EACH_PERIOD_CONTROL] ? ' checked' : ''}>Price each month on its own instead</label></fieldset>` +
+    `<fieldset><legend>More time prices in this rule (optional)</legend><p>With several, the cheapest combination is charged: a price for 4 weeks (28 days), the usual long price, is used for three weeks when it costs less than three week prices. ${escapeHtml(PRICING_WINDOW_WORDS.serviceTerm)} ${escapeHtml(PRICE_LENGTH_WORDS)}</p>${TIME_PRICE_UNITS.filter(
+      (unit) => unit !== 'hourBlock',
+    )
+      .map(
+        (unit) =>
+          `<label><input type="checkbox" name="${alsoControl(unit)}" value="1"${values[alsoControl(unit)] ? ' checked' : ''}>Also ${escapeHtml(PRICE_UNIT_WORDS[unit])}</label>`,
+      )
+      .join(
+        '',
+      )}<p>Or month by month. With a month price: ${escapeHtml(PRICING_WINDOW_WORDS.month)} Without one: ${escapeHtml(PRICING_WINDOW_WORDS.fourWeek)} ${escapeHtml(EACH_PERIOD_WORDS)}</p><label><input type="checkbox" name="${EACH_PERIOD_CONTROL}" value="1"${values[EACH_PERIOD_CONTROL] ? ' checked' : ''}>Price each month on its own instead</label></fieldset>` +
     `<label>Price currency<select name="designCurrency">${designOptions(
       PRICE_CURRENCIES.map((code) => [code, code]),
       values.designCurrency,
@@ -5438,11 +5460,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         (data.fieldPreview.page
           ? '<a href="/?customize">All your changes</a> · '
           : '') +
-        '<a href="/?customize=activation">Go-live settings</a> · <a href="/?customize=stock-tracking">Lot and serial numbers</a>' +
-        (data.fieldPreview.pickChoice
-          ? ` · <a data-customize-pick-list href="${escapeHtml(data.fieldPreview.pickChoice)}">What is to be taken from stock</a>`
-          : '') +
-        '</p>';
+        '<a href="/?customize=activation">Go-live settings</a> · <a href="/?customize=stock-tracking">Lot and serial numbers</a></p>';
       const givenUp = stopped.length
         ? '<section class="panel" role="alert" data-activation-given-up><h2>An approved change did not go live</h2>' +
           stopped
@@ -7477,21 +7495,24 @@ export const pageKindOf = (
     ) ?? false,
 });
 
+/** RECORD-TREE-3: the page a link leads to, in the company of what it opens. */
+const inCompany = (
+  context: SurfaceComponentContext,
+  company: string | undefined,
+): SurfaceComponentContext =>
+  company === undefined
+    ? context
+    : { ...context, legalEntitySelection: [company] };
+
 /** RECORD-PARTS-1: a way on, where this person's app has the page it opens. */
 function partWay(
   context: SurfaceComponentContext,
   way: PartWay,
   own: SemanticRecordDto | undefined,
+  /** Of a row: what it is called, for who hears the way alone. */
+  of?: string,
 ): string {
   const { opens } = way;
-  const formOf = (entityId: string, editor: boolean) =>
-    context.surfaces?.find(
-      (surface) =>
-        surface.lifecycle === 'active' &&
-        surface.surfaceRole === 'form' &&
-        (surface.documentEditor !== undefined) === editor &&
-        surfaceSourceEntityId(context.view, surface) === entityId,
-    );
   const [page, recordId, archived] =
     opens === 'thisPage'
       ? [context.surface, own?.recordId, own?.archived ?? false]
@@ -7501,19 +7522,41 @@ function partWay(
             opens.record.recordId,
             false,
           ]
-        : [
-            formOf(opens.form, true) ??
-              // A plain form of a new record: a type a company made.
-              (opens.recordId === undefined
-                ? formOf(opens.form, false)
-                : undefined),
-            opens.recordId,
-            false,
-          ];
+        : 'list' in opens
+          ? [listPageOf(context, opens.list, opens.shows), undefined, false]
+          : 'act' in opens
+            ? [
+                recordPageOf(context, opens.on.entityId),
+                opens.on.recordId,
+                false,
+              ]
+            : [
+                // A plain form is one of a new record: a type a company made.
+                formPageOf(context, opens.form, opens.recordId === undefined),
+                opens.recordId,
+                false,
+              ];
   if (!page) return '';
+  const button =
+    typeof opens === 'object' && 'act' in opens
+      ? page.popupActions?.find(
+          ({ revision }) =>
+            revision.status === 'active' &&
+            revision.target.kind === 'engineAction' &&
+            revision.target.action === opens.act &&
+            buttonPlace(revision) !== 'row',
+        )
+      : undefined;
+  if (typeof opens === 'object' && 'act' in opens && !button) return '';
   const more = way.with ? `&${new URLSearchParams(way.with).toString()}` : '';
+  const plain =
+    surfaceHref(page, recordId, archived, inCompany(context, way.company)) +
+    more;
+  const spoken = of
+    ? ` aria-label="${escapeHtml(`${way.label}${way.to ? `: ${way.to}` : ''}, ${of}`)}"`
+    : '';
   if (way.sends)
-    return `${way.before ? `<span>${escapeHtml(way.before)}:</span> ` : ''}<form method="post" action="${escapeHtml(surfaceHref(page, recordId, archived, context) + more)}" data-way-on>${Object.entries(
+    return `${way.before ? `<span>${escapeHtml(way.before)}:</span> ` : ''}<form method="post" action="${escapeHtml(plain)}" data-way-on>${Object.entries(
       way.sends,
     )
       .map(
@@ -7522,8 +7565,46 @@ function partWay(
       )
       .join(
         '',
-      )}<button class="secondary-action" type="submit">${escapeHtml(way.label + (way.to ? `: ${way.to}` : ''))}</button></form>`;
-  return `${way.before ? `<span>${escapeHtml(way.before)}:</span> ` : ''}<a class="secondary-action" data-way-on href="${escapeHtml(surfaceHref(page, recordId, archived, context) + more)}">${escapeHtml(way.label + (way.to ? `: ${way.to}` : ''))}</a>`;
+      )}<button class="secondary-action" type="submit"${spoken}>${escapeHtml(way.label + (way.to ? `: ${way.to}` : ''))}</button></form>`;
+  const href = button ? startLink(plain, button.revision.actionId) : plain;
+  return `${way.before ? `<span>${escapeHtml(way.before)}:</span> ` : ''}<a class="secondary-action" data-way-on href="${escapeHtml(href)}"${spoken}>${escapeHtml(way.label + (way.to ? `: ${way.to}` : ''))}</a>`;
+}
+
+/** The form of a type: the one that also edits it, else its plain one. */
+function formPageOf(
+  context: SurfaceComponentContext,
+  entityId: string,
+  plain: boolean,
+): CompiledSurfaceDefinition | undefined {
+  const forms = (context.surfaces ?? []).filter(
+    (surface) =>
+      surface.lifecycle === 'active' &&
+      surface.surfaceRole === 'form' &&
+      surfaceSourceEntityId(context.view, surface) === entityId,
+  );
+  return (
+    forms.find(({ documentEditor }) => documentEditor) ??
+    (plain ? forms[0] : undefined)
+  );
+}
+/** The list of a type; one that shows this link, where that is asked. */
+function listPageOf(
+  context: SurfaceComponentContext,
+  entityId: string,
+  shows: string | undefined,
+): CompiledSurfaceDefinition | undefined {
+  return context.surfaces?.find(
+    (surface) =>
+      surface.lifecycle === 'active' &&
+      surface.surfaceRole === 'list' &&
+      surface.list !== undefined &&
+      !surface.list.source &&
+      surfaceSourceEntityId(context.view, surface) === entityId &&
+      (shows === undefined ||
+        surface.list.columns.some(
+          ({ field, relation }) => relation && field === shows,
+        )),
+  );
 }
 
 /** RECORD-PARTS-1: one entry of a part, drawn from its answer alone. */
@@ -7555,7 +7636,7 @@ function renderKnownEntry(
       return `<a href="${escapeHtml(cell.page)}" target="_blank" rel="noopener">${escapeHtml(cell.text)}</a>`;
     const page = cell.record && recordPageOf(context, cell.record.entityId);
     return page
-      ? `<a href="${escapeHtml(surfaceHref(page, cell.record!.recordId, false, cell.record!.companyId ? { view: context.view, legalEntitySelection: [cell.record!.companyId] } : context))}">${escapeHtml(cell.text)}</a>`
+      ? `<a href="${escapeHtml(surfaceHref(page, cell.record!.recordId, false, inCompany(context, cell.record!.company)))}">${escapeHtml(cell.text)}</a>`
       : cell.text.includes('\n')
         ? `<span class="work-log-body">${escapeHtml(cell.text)}</span>`
         : escapeHtml(cell.text);
@@ -7563,7 +7644,7 @@ function renderKnownEntry(
   const data = context.data?.status === 'READY' ? context.data : undefined;
   const own = data?.composition?.record ?? data?.records[0];
   /** Those the company left there, in its order and its words. */
-  const waysOf = (ways: readonly PartWay[] = []) =>
+  const waysOf = (ways: readonly PartWay[] = [], of?: string) =>
     (
       entry.ways?.flatMap(({ wayId, label }) =>
         ways
@@ -7580,7 +7661,7 @@ function renderKnownEntry(
           ),
       ) ?? ways
     )
-      .map((way) => partWay(context, way, own))
+      .map((way) => partWay(context, way, own, of))
       .filter(Boolean);
   const { url = '', buttons = [] } = data?.partButtons ?? {};
   /** The buttons a company put beside these rows, here or wherever they are. */
@@ -7609,12 +7690,17 @@ function renderKnownEntry(
       ? [{ columnId, label: label ?? found.label, own: label !== undefined }]
       : [];
   });
+  const drawn = answer.rows.map((row) =>
+    row.whose === undefined
+      ? row
+      : { ...row, say: [row.whose, ...(row.say ?? [])] },
+  );
   const rows = !columns.length
     ? answer.rows.map(({ say }) => said(say)).join('')
     : !answer.rows.length
       ? ''
       : entry.show === 'table'
-        ? `<div class="data-table-wrap"><table class="review-pairs" role="table">${answer.caption ? `<caption>${escapeHtml(answer.caption)}</caption>` : ''}<thead role="rowgroup"><tr role="row">${columns.map(({ label }) => `<th scope="col" role="columnheader">${escapeHtml(label)}</th>`).join('')}${beside.length ? '<th scope="col" role="columnheader">Actions</th>' : ''}</tr></thead><tbody role="rowgroup">${answer.rows
+        ? `<div class="data-table-wrap"><table class="review-pairs" role="table">${answer.caption ? `<caption>${escapeHtml(answer.caption)}</caption>` : ''}<thead role="rowgroup"><tr role="row">${columns.map(({ label }) => `<th scope="col" role="columnheader">${escapeHtml(label)}</th>`).join('')}${beside.length ? '<th scope="col" role="columnheader">Actions</th>' : ''}</tr></thead><tbody role="rowgroup">${drawn
             .map(
               ({ rowId, cells, say, called }) =>
                 `<tr role="row" data-known-row="${escapeHtml(rowId)}">${columns
@@ -7635,7 +7721,7 @@ function renderKnownEntry(
                   )}${beside.length ? `<td role="cell" data-column-label="Actions" data-cell-role="actions" data-row-buttons>${pressed(rowId, called)}</td>` : ''}</tr>`,
             )
             .join('')}</tbody></table></div>`
-        : answer.rows
+        : drawn
             .map(
               ({ rowId, cells, say, called }) =>
                 (entry.show === 'figures'
@@ -7657,11 +7743,68 @@ function renderKnownEntry(
                       .join('')}</p>${said(say)}`) + pressed(rowId, called),
             )
             .join('');
+  /** RECORD-TREE-3: rows under one another, each opened by a link of its own.
+   * The page comes back at the row that was turned. */
+  const treeRow = (
+    row: RecordPartAnswer['rows'][number],
+    inside: string,
+  ): string => {
+    const { rowId, cells, say, called, stands, ways: own_ = [] } = row;
+    const id = `${partId}-${rowId}`.replaceAll(/[^a-z0-9-]/giu, '-');
+    const turn = stands?.turn;
+    const turned = turn
+      ? partWay(
+          context,
+          { wayId: '', label: '', opens: 'thisPage', with: turn.with },
+          own,
+        ).match(/href="([^"]*)"/u)?.[1]
+      : undefined;
+    const said_ = [
+      ...columns
+        .filter(({ columnId }) => cells[columnId])
+        .map(
+          ({ columnId, label, own: named }, at) =>
+            `<span${at ? ' class="muted"' : ''}>${named && at ? `${escapeHtml(label)} ` : ''}${cellHtml(cells, columnId)}</span>`,
+        ),
+      ...(say ?? []).map(
+        (one) => `<span class="muted">${escapeHtml(one)}</span>`,
+      ),
+    ].join(' ');
+    const pages = (stands?.pages ?? [])
+      .map((way) => partWay(context, way, own))
+      .join(' ');
+    const does = foldedButtons(
+      waysOf(own_, called).map((html) => ({
+        as: 'menu' as const,
+        letters: 0,
+        html,
+      })),
+      called ?? 'this row',
+    );
+    return `<li id="${escapeHtml(id)}" data-known-row="${escapeHtml(rowId)}"><div class="known-tree__row">${
+      turned !== undefined && called !== undefined
+        ? `<a class="known-tree__turn" data-tree-turn="${turn!.open ? 'close' : 'open'}" href="${turned}#${escapeHtml(id)}" aria-label="${escapeHtml(`${turn!.open ? 'Close' : 'Open'} ${called}`)}">${turn!.open ? '−' : '+'}</a>`
+        : '<span class="known-tree__turn" aria-hidden="true"></span>'
+    }${said_}${pages}${does}${beside.length && called !== undefined ? pressed(rowId, called) : ''}</div>${inside}</li>`;
+  };
+  const treeOf = (from: number, level: number): readonly [string, number] => {
+    let html = '';
+    let at = from;
+    while (at < answer.rows.length) {
+      const row = answer.rows[at]!;
+      if ((row.stands?.level ?? 1) < level) break;
+      const [inside, next] = treeOf(at + 1, level + 1);
+      html += treeRow(row, inside);
+      at = next;
+    }
+    return [html && `<ul class="known-tree">${html}</ul>`, at];
+  };
+  const body = entry.show === 'tree' ? treeOf(0, 1)[0] : rows;
   const ways = waysOf(answer.ways);
   const lookFor = answer.look
     ? `<form method="get" action="/" role="search" aria-label="${escapeHtml(answer.look.label)}">${answer.look.beside.map(([name, value]) => `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`).join('')}<label>${escapeHtml(answer.look.label)} <input type="search" name="${escapeHtml(answer.look.name)}" value="${escapeHtml(answer.look.value)}" maxlength="120"></label> <button type="submit" class="secondary-action">Look</button></form>`
     : '';
-  return `<div data-known="${escapeHtml(entry.source)}">${entry.heading ? `<h3>${escapeHtml(entry.heading)}</h3>` : ''}${answer.caption && entry.show !== 'table' && answer.rows.length ? said([answer.caption]) : ''}${answer.folded && rows ? `<details><summary>${escapeHtml(answer.folded)}</summary>${rows}</details>` : rows}${said(answer.state && !answer.say.length ? [PART_STATE_WORDS[answer.state]] : answer.say)}${lookFor}${ways.length ? (answer.ways?.some(({ sends }) => sends) ? `<div>${ways.join(' ')}</div>` : `<p>${ways.join(' ')}</p>`) : ''}</div>`;
+  return `<div data-known="${escapeHtml(entry.source)}">${entry.heading ? `<h3>${escapeHtml(entry.heading)}</h3>` : ''}${answer.caption && entry.show !== 'table' && answer.rows.length ? said([answer.caption]) : ''}${answer.folded && body ? `<details><summary>${escapeHtml(answer.folded)}</summary>${body}</details>` : body}${said(answer.state && !answer.say.length ? [PART_STATE_WORDS[answer.state]] : answer.say)}${lookFor}${ways.length ? (answer.ways?.some(({ sends }) => sends) ? `<div>${ways.join(' ')}</div>` : `<p>${ways.join(' ')}</p>`) : ''}</div>`;
 }
 
 /** RECORD-PARTS-1: a part whose every entry has nothing to say is not there,
@@ -7677,7 +7820,7 @@ export function renderKnownPart(
     context.data?.status === 'READY' ? (context.data.known ?? []) : [];
   const html = entries
     .map((entry, at) => {
-      const formed = isSourceForm(entry.show);
+      const formed = isLiveForm(entry.show);
       const answer = answers.find(
         (one) => one.source === entry.source && !one.live === !formed,
       );
@@ -8023,6 +8166,7 @@ function renderFormFilesFields(
     record
       ? { kind: 'record', recordId: record.recordId, uploads }
       : { kind: 'create' },
+    !(context.data?.status === 'READY' && context.data.documentsMore === false),
   );
 }
 
@@ -8232,7 +8376,7 @@ function renderRelationPicker(
             })
       }${seen}`
     : '';
-  return `<div class="form-field relation-picker" data-relation-id="${escapeHtml(picker.relationId)}"><label><span>${escapeHtml(label)}</span><select name="relation:${escapeHtml(picker.relationId)}"${takesMark(picker.takes, label)} autocomplete="off"${described ? ` aria-describedby="${described}"` : ''}${picker.required ? ' required' : ''}>${first}${options}</select></label>${findsByCode(context.view, picker.takes, label)}${besideSelect(besideOffer(context.view, picker.takes, picker.relationId), `relation:${picker.relationId}`, {})}${starts}${note ? `<p class="form-field__hint" id="${noteId}" data-field-hint>${escapeHtml(note)}</p>` : ''}</div>`;
+  return `<div class="form-field relation-picker" data-relation-id="${escapeHtml(picker.relationId)}"><label><span>${escapeHtml(label)}</span><select name="relation:${escapeHtml(picker.relationId)}"${takesMark(picker.takes, label)} autocomplete="off"${described ? ` aria-describedby="${described}"` : ''}${picker.required ? ' required' : ''}>${first}${options}</select></label>${findsByCode(context.view, picker.takes, label)}${besideSelect(besideOffer(context.view, picker.takes, picker.relationId), `relation:${picker.relationId}`, {})}${starts}${picker.leftEmpty ? `<p class="form-field__hint" role="status" data-link-left-empty>${escapeHtml(leftEmpty(label))}</p>` : ''}${note ? `<p class="form-field__hint" id="${noteId}" data-field-hint>${escapeHtml(note)}</p>` : ''}</div>`;
 }
 
 /** "Leave this empty": blank is filled in, ticked is not. */
@@ -10224,6 +10368,8 @@ export interface DeclaredListRenderInput {
   readonly selectionCell:
     ((record: SemanticRecordDto, title: string) => string) | null;
   readonly state: DeclaredListState;
+  /** RECORD-TREE-3: what it is kept to, where it is kept to a tree. */
+  readonly under?: string;
 }
 
 /**
@@ -10341,6 +10487,7 @@ function withheldNamesNote(
         `/?${declaredListParameters(refused.state, refused.base, {
           page: 1,
           referenceScope: undefined,
+          treeScope: undefined,
           search: '',
           sortIsExplicit: false,
         }).toString()}`,
@@ -10718,7 +10865,8 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
       (filter) => state.filterValues[filter.filterId] !== undefined,
     ) ||
     state.holds !== undefined ||
-    state.referenceScope !== undefined;
+    state.referenceScope !== undefined ||
+    state.treeScope !== undefined;
   const formHidden = [
     ...declaredListParameters(state, base, { page: 1 }).entries(),
   ]
@@ -10763,7 +10911,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
             '',
           )}</select></div><div class="form-field"><label for="${controlId('dir')}">Order</label><select id="${controlId('dir')}" name="dir"><option value="asc"${current?.direction === 'descending' ? '' : ' selected'}>Ascending</option><option value="desc"${current?.direction === 'descending' ? ' selected' : ''}>Descending</option></select></div>`
       : '';
-  const clearHref = `/?${declaredListParameters(state, base, { filterValues: {}, holds: undefined, referenceScope: undefined, page: 1, search: '' }).toString()}`;
+  const clearHref = `/?${declaredListParameters(state, base, { filterValues: {}, holds: undefined, referenceScope: undefined, treeScope: undefined, page: 1, search: '' }).toString()}`;
   // UI-POLISH-1: one control row -- search, filters, sort, Apply, then
   // Export at its end. On a phone the row folds behind one "Filter"
   // disclosure that counts what narrows the List, so records come first; on
@@ -10774,6 +10922,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
       (filter) => state.filterValues[filter.filterId] !== undefined,
     ).length +
     (state.referenceScope !== undefined ? 1 : 0) +
+    (state.treeScope !== undefined ? 1 : 0) +
     (state.holds?.length ?? 0);
   const exportControl = listExportControl(list, input, state, base, coverage);
   const controls = `<details class="list-filter" data-list-filter${input.engine?.answersText ? ' open' : ''}${activeFilters ? ` data-active-filters="${String(activeFilters)}"` : ''}><summary class="secondary-action">Filter${activeFilters ? ` <span class="list-filter__count" aria-label="${String(activeFilters)} active">${String(activeFilters)}</span>` : ''}</summary><form class="list-controls" data-list-search method="get" action="/">${formHidden}${labelsWithheld.size > 0 ? '' : `<div class="form-field list-controls__search"><label><span>Search ${escapeHtml(input.recordLabel.toLowerCase())}</span><input type="search" name="q" value="${escapeHtml(state.search)}" maxlength="240" autocomplete="off" placeholder="Search ${escapeHtml(input.recordLabel.toLowerCase())}"></label></div>`}${filterControls}${sortControls}<div class="list-controls__actions"><button type="submit">Apply</button>${narrowed ? `<a class="secondary-action" href="${escapeHtml(clearHref)}">Clear</a>` : ''}</div></form></details>`;
@@ -10793,6 +10942,10 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
       } <a href="${escapeHtml(`/?${declaredListParameters(state, base, { only: undefined, page: 1 }).toString()}`)}">Show all</a></span>`
     : '';
   // PAGES-1: and one that is kept to a value of a column.
+  // RECORD-TREE-3: and one that is kept to what stands under a record.
+  const underOne = state.treeScope
+    ? `<span class="muted" role="status" data-only-under>${escapeHtml(input.under ?? 'Only what stands under one record.')} <a href="${escapeHtml(`/?${declaredListParameters(state, base, { treeScope: undefined, page: 1 }).toString()}`)}">Show all</a></span>`
+    : '';
   const held = state.holds?.length
     ? `<span class="muted" role="status" data-only-with>${escapeHtml(
         state.holds
@@ -10838,6 +10991,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     fileGaps ||
     fileQuotes ||
     onlyThese ||
+    underOne ||
     held ||
     programSaid ||
     viewerNotice ||
@@ -10845,7 +10999,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     comparedPins ||
     pinnedFilters ||
     undeclaredPins
-      ? `<div class="list-notes">${programSaid}${onlyThese}${held}${fileGaps}${fileQuotes}${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${comparedPins}</div>`
+      ? `<div class="list-notes">${programSaid}${onlyThese}${underOne}${held}${fileGaps}${fileQuotes}${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${comparedPins}</div>`
       : '';
   // SMART-LIST-1: the day it speaks of, and that not all is shown.
   const workedOut =
@@ -11221,6 +11375,8 @@ export function renderDocumentSection(
     entityId: string;
   },
   scannerLabel: string | null,
+  /** Whether the newer kinds and larger files are open here. */
+  more = true,
 ): string {
   const projection = view.projections.documents;
   const declaration = projection
@@ -11269,16 +11425,21 @@ export function renderDocumentSection(
     .join('');
   const section = () => {
     const form = scannerLabel
-      ? `<form data-document-upload data-field=""><label>Choose file <input type="file" name="file" accept="${DOCUMENT_CONTENT_TYPES.join(',')},.csv"></label><label data-document-camera hidden>Take photo <input type="file" name="photo" accept="image/jpeg,image/png" capture="environment"></label><button type="submit">Attach</button></form>`
+      ? `<form data-document-upload data-field=""><label>Choose file <input type="file" name="file" accept="${filesTakenHere(EVERY_FILE, more).contentTypes.join(',')}${more ? ',.csv' : ''}"></label><label data-document-camera hidden>Take photo <input type="file" name="photo" accept="image/jpeg,image/png" capture="environment"></label><button type="submit">Attach</button></form>`
       : '';
     return `<div data-document-field=""><h3>Attachments</h3><ul data-document-rows></ul>${form}</div>`;
   };
   // Each files field is its own block, drawn outside the collapsed panel.
-  const blocks = renderFilesFields(view, target, {
-    kind: 'record',
-    recordId: target.recordId,
-    uploads: Boolean(scannerLabel),
-  });
+  const blocks = renderFilesFields(
+    view,
+    target,
+    {
+      kind: 'record',
+      recordId: target.recordId,
+      uploads: Boolean(scannerLabel),
+    },
+    more,
+  );
   const fieldBlocks = blocks
     ? `<section class="panel data-panel files-panel" data-files-section><h2>Images and files</h2>${blocks}</section>`
     : '';

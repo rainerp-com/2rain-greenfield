@@ -21,9 +21,15 @@ import {
   STOCK_HOLDS_SOURCE,
   STOCK_PROVIDER,
   STOCK_TRACE_SOURCE,
+  STOCK_USED_SOURCE,
 } from './stock-source-ids.js';
 
-export { STOCK_HOLDS_SOURCE, STOCK_PROVIDER, STOCK_TRACE_SOURCE };
+export {
+  STOCK_HOLDS_SOURCE,
+  STOCK_PROVIDER,
+  STOCK_TRACE_SOURCE,
+  STOCK_USED_SOURCE,
+};
 const S = `${STOCK_PROVIDER}:source.`;
 export const STOCK_MOVEMENTS_SOURCE = `${S}movements`;
 export const STOCK_AT_DAY_SOURCE = `${S}stock_at_day`;
@@ -108,6 +114,13 @@ export const STOCK_COLUMNS = {
   soldFor: `${NS}sold_for`,
   soldIn: `${NS}sold_in`,
   margin: `${NS}sold_margin`,
+  /** GOODS-ODD-1. */
+  usedHow: `${NS}used_how`,
+  booksCost: `${NS}books_cost`,
+  recordCost: `${NS}record_cost`,
+  oneCounts: `${NS}one_counts`,
+  costChanged: `${NS}cost_changed`,
+  saidBy: `${NS}said_by`,
 } as const;
 const C = STOCK_COLUMNS;
 
@@ -188,6 +201,15 @@ export const HOLD_STANDS = {
 /** The most steps a trace takes, and the most rows it tells. */
 export const TRACE_STEPS = 12;
 export const TRACE_ROWS = 2_000;
+/** GOODS-ODD-1: where goods used on a record stand. All but the first were not
+ * on the list of stock when they were used. */
+export const USED_HOW = {
+  stock: 'From stock',
+  open: 'Used, not on the list',
+  received: 'Not on the list then: they came in after all',
+  miscounted: 'Not on the list then: it was counted wrong',
+  notUsed: 'Not used after all',
+} as const;
 export const LOT_STANDING = {
   over: 'Expired',
   good: 'Good',
@@ -832,6 +854,7 @@ export function stockSources(
       order: [{ columnId: C.day, direction: 'ascending' }],
       limits: { rows: 2_000 },
     },
+    ...usedSource(definition, parts, item.slice(0, 4), unit, worthRests),
     traceSource(definition, ns, parts, unit),
     holdsSource(ns, parts, unit, places, items),
   ];
@@ -870,6 +893,163 @@ const record = (
   value: { kind: 'record', typeIds, title: { columnId: titleId } },
   empty: true,
 });
+
+/** GOODS-ODD-1: the goods used on the records whose lines take stock: what stock
+ * gave, less what came back, with its cost in the books and what it counts on the
+ * record; and what the list of stock did not have. */
+function usedSource(
+  definition: unknown,
+  parts: Parts,
+  item: readonly EngineColumnDeclaration[],
+  unit: EngineColumnDeclaration,
+  worthRests: EngineSourceDeclaration['parts'][number]['rests'],
+): readonly EngineSourceDeclaration[] {
+  const types = [
+    ...new Set(
+      rows(definition, 'operations').flatMap((operation) => {
+        const host = (operation.lineStock as Json | undefined)?.host as
+          Json | undefined;
+        return active(operation) && host ? [String(host.entity)] : [];
+      }),
+    ),
+  ].sort();
+  const lists = types.map((type) => companyListOf(definition, type, true));
+  if (!types.length || lists.includes(undefined)) return [];
+  const money = (
+    columnId: string,
+    label: string,
+    adds = true,
+  ): EngineColumnDeclaration => ({
+    columnId,
+    label,
+    value: { kind: 'money', currency: { columnId: C.currency } },
+    ...(adds && { adds: true as const }),
+    empty: true,
+    rests: worthRests,
+  });
+  const seen = [
+    C.forName,
+    C.title,
+    C.quantity,
+    C.unit,
+    C.usedHow,
+    C.booksCost,
+    C.recordCost,
+    C.reason,
+    C.day,
+  ];
+  const buttons = [
+    { label: 'Settle', does: 'settleBeyond' },
+    { label: 'Another cost for this record', does: 'sayWorkCost' },
+  ];
+  return [
+    {
+      sourceId: STOCK_USED_SOURCE,
+      label: 'Goods used on a record',
+      row: 'so many of one item that were used on a record: taken from stock and not put back, or used although the list of stock did not have them',
+      explains:
+        'The cost in the books is what the goods left stock at. The cost on this record is the same, unless a person who may see and change costs said another one for this record, with a reason: the books and the value of the stock then stay as they are. Goods the list did not have move no stock and are in no books: they count on the record at an estimate until somebody settles them.',
+      parts: [
+        {
+          ...parts[0]!,
+          rests: wholeLists([
+            ...new Set([
+              ...parts[0]!.rests.queryIds,
+              ...lists.flatMap((one) => one ?? []),
+            ]),
+          ]),
+        },
+      ],
+      columns: [
+        {
+          columnId: C.forRecord,
+          label: 'Record',
+          value: {
+            kind: 'record',
+            typeIds: types,
+            title: { columnId: C.forName },
+          },
+        },
+        text(C.forName, 'Record, by name'),
+        ...item,
+        unit,
+        quantity(C.quantity, 'Quantity'),
+        { columnId: C.usedHow, label: 'How', value: choice(USED_HOW) },
+        {
+          columnId: C.currency,
+          label: 'Currency',
+          value: { kind: 'text' },
+          empty: true,
+          rests: worthRests,
+        },
+        money(C.booksCost, 'Cost in the books'),
+        money(C.recordCost, 'Cost on this record'),
+        money(C.oneCounts, 'What one counts, where it was said', false),
+        {
+          columnId: C.costChanged,
+          label: 'Another cost was said',
+          value: { kind: 'yesNo' },
+          empty: true,
+          rests: worthRests,
+        },
+        text(C.reason, 'Why', true),
+        text(C.saidBy, 'Said by', true),
+        { columnId: C.day, label: 'Day', value: { kind: 'date' } },
+        { columnId: C.can, label: 'Still counts', value: { kind: 'yesNo' } },
+      ],
+      standsFor: { columnId: C.forRecord },
+      // What is settled whole keeps its row and has no button.
+      actsWhen: { columnId: C.can },
+      narrowedBy: [C.forRecord],
+      speaksOf: 'now',
+      companies: 'one',
+      order: [{ columnId: C.day, direction: 'descending' }],
+      limits: { rows: 1_000_000 },
+      ready: [
+        {
+          label: 'Goods used on records',
+          views: [
+            {
+              label: 'To settle',
+              columns: seen,
+              sort: [{ column: C.day, direction: 'ascending' }],
+              conditions: is(C.usedHow, 'open'),
+              totals: [C.recordCost],
+            },
+            {
+              label: 'Another cost was said',
+              columns: seen,
+              sort: [{ column: C.day, direction: 'descending' }],
+              conditions: {
+                kind: 'comparison',
+                schemaVersion: 'v6',
+                operator: 'equal',
+                left: {
+                  kind: 'engine',
+                  schemaVersion: 'v6',
+                  valueId: C.costChanged,
+                },
+                right: {
+                  kind: 'literal',
+                  schemaVersion: 'v6',
+                  scalar: { kind: 'boolean', value: true },
+                },
+              },
+              totals: [C.booksCost, C.recordCost],
+            },
+            {
+              label: 'Everything',
+              columns: seen,
+              sort: [{ column: C.day, direction: 'descending' }],
+              totals: [C.booksCost, C.recordCost],
+            },
+          ],
+          buttons,
+        },
+      ],
+    },
+  ];
+}
 
 /** LOT-TRACE-1: what a number went into and who got it, and what went into it
  * and who delivered it. Every name is read as the person who asks. */
