@@ -17,6 +17,8 @@ export type ClosedWorkerAnswer =
   | { readonly output?: undefined; readonly ended: 'bounds' | 'failed' };
 
 const MB = 1024 * 1024;
+/** Milliseconds in which a program that was ended must be gone. */
+const GONE_MS = 5_000;
 
 /**
  * Hands bytes nobody has reason to trust to a program in a process of its own,
@@ -69,11 +71,19 @@ export async function overPipes(
   bytes: Uint8Array,
   most: Pick<ClosedWorkerBounds, 'output' | 'clock'>,
   signal?: AbortSignal,
+  /** How it is ended, where killing the child itself is not enough. */
+  end: () => void = () => {
+    child.kill('SIGKILL');
+  },
 ): Promise<{ readonly output?: string; readonly code: number | null }> {
   const outputMax = most.output * MB;
   let late = false;
+  let giveUp: () => void = () => undefined;
+  let left: NodeJS.Timeout | undefined;
   const stop = () => {
-    child.kill('SIGKILL');
+    end();
+    // Whatever still holds its pipe, nobody waits for it for ever.
+    left ??= setTimeout(() => giveUp(), GONE_MS);
   };
   const timer = setTimeout(() => {
     late = true;
@@ -86,6 +96,10 @@ export async function overPipes(
         const chunks: Buffer[] = [];
         let size = 0;
         child.once('error', reject);
+        giveUp = () => {
+          child.stdout!.destroy();
+          resolve({ code: null });
+        };
         child.stdout!.on('data', (chunk: Buffer) => {
           size += chunk.length;
           if (size > outputMax) stop();
@@ -106,6 +120,7 @@ export async function overPipes(
     return answer;
   } finally {
     clearTimeout(timer);
+    clearTimeout(left);
     signal?.removeEventListener('abort', stop);
   }
 }

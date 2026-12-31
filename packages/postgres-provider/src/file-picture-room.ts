@@ -10,14 +10,20 @@
  * that is said, and pictures stay unread.
  */
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { overPipes } from './closed-worker.js';
 import {
-  firstInside,
   residentBytes,
+  RoomEnd,
   serviceHoldsRooms,
 } from './code-room-server.js';
 import {
@@ -34,16 +40,26 @@ const UPRIGHT = 'osd';
 const MOST_LANGUAGES = 4;
 const MB = 1024 * 1024;
 const LIMITS: Readonly<
-  Record<'dataBytes' | 'processes' | 'cpuSeconds' | 'residentBytes', number>
+  Record<
+    'dataBytes' | 'processes' | 'cpuSeconds' | 'residentBytes' | 'clock',
+    number
+  >
 > = Object.freeze({
   dataBytes: 1024 * MB,
   processes: 4,
   cpuSeconds: 60,
   /** All of a room, seen from outside: it counts shared memory too. */
   residentBytes: 1280 * MB,
+  /** Seconds from its start to its end. */
+  clock: 70,
 });
 /** Megabytes of words and seconds of the clock for one picture. */
-export const PICTURE_BOUNDS = Object.freeze({ output: 8, clock: 70 });
+export const PICTURE_BOUNDS = Object.freeze({
+  output: 8,
+  clock: LIMITS.clock,
+});
+/** Milliseconds in which a room that was ended must be gone. */
+const GONE_MS = 5_000;
 /** Points of one picture, and of a side; under `least` nothing is legible. */
 const POINTS = Object.freeze({ most: 40_000_000, side: 30_000, least: 16 });
 
@@ -141,6 +157,12 @@ export async function openPictureRoom(
   tighter: Partial<typeof LIMITS> = {},
   /** Test seam: what the server says of this service. */
   service?: Parameters<typeof serviceHoldsRooms>[1],
+  /** Test seam: a program that was taken over, in the place of the reader. */
+  taken?: {
+    readonly program: string;
+    readonly name: string;
+    readonly script: string;
+  },
 ): Promise<PictureRoom> {
   serviceHoldsRooms('the process that reads files', service);
   const limits = { ...LIMITS, ...tighter };
@@ -154,43 +176,60 @@ export async function openPictureRoom(
     const [disk, place] = [join(own, 'disk'), join(own, 'place')];
     mkdirSync(place, { mode: 0o755 });
     mkdirSync(join(disk, 'words/configs'), { recursive: true, mode: 0o755 });
-    fillBareDisk(disk, [[PROGRAM, PROGRAM]]);
+    fillBareDisk(
+      disk,
+      [PROGRAM, ...(taken ? [taken.program] : [])].map((one) => [one, one]),
+    );
+    if (taken) writeFileSync(join(disk, 'words', taken.name), taken.script);
     for (const file of [...languages, UPRIGHT].map(
       (one) => `${one}.traineddata`,
     ))
       copyFileSync(join(data, file), join(disk, 'words', file));
     copyFileSync(join(data, 'configs/tsv'), join(disk, 'words/configs/tsv'));
     const run = async (
-      args: readonly string[],
+      program: readonly string[],
       bytes: Uint8Array,
       signal?: AbortSignal,
     ) => {
       const outer = raiseRoom({
         ...{ disk, place, linux, limits },
-        program: [PROGRAM, ...args],
+        program,
         settings: { TESSDATA_PREFIX: '/words', OMP_THREAD_LIMIT: '1' },
       });
+      const end = new RoomEnd(outer);
+      // Where `unshare` alone was ended, the room must not live on without it.
+      outer.once('exit', () => void end.whole(GONE_MS));
       let tooBig = false;
       const watch = setInterval(() => {
-        const first = outer.pid === undefined ? null : firstInside(outer.pid);
+        const first = end.first();
         if (first === null || residentBytes(first) <= limits.residentBytes)
           return;
         tooBig = true;
-        // `unshare` takes the whole room with it.
-        outer.kill('SIGKILL');
+        end.now();
       }, 100);
+      let answer;
       try {
-        return {
-          ...(await overPipes(outer, bytes, PICTURE_BOUNDS, signal)),
-          tooBig,
-        };
+        answer = await overPipes(
+          outer,
+          bytes,
+          { ...PICTURE_BOUNDS, clock: limits.clock },
+          signal,
+          () => end.now(),
+        );
       } finally {
         clearInterval(watch);
+        await end.whole(GONE_MS);
       }
+      if (end.stands())
+        throw new RoomWallsMissing('a room for a picture cannot be ended');
+      return { ...answer, tooBig };
     };
     /** The program names itself in a room, or no room can be made. */
     const named = async () => {
-      const { output, code } = await run(['--version'], Buffer.alloc(0));
+      const { output, code } = await run(
+        [PROGRAM, '--version'],
+        Buffer.alloc(0),
+      );
       const name = /^tesseract \S+/u.exec(output ?? '')?.[0];
       if (code !== 0 || !name)
         throw new RoomWallsMissing(
@@ -215,10 +254,12 @@ export async function openPictureRoom(
         )
           return { why: 'tooLarge' };
         const { output, code, tooBig } = await run(
-          [
-            ...['stdin', 'stdout', '-l', languages.join('+')],
-            ...['--psm', LAYOUTS[layout], 'tsv'],
-          ],
+          taken
+            ? [taken.program, `/words/${taken.name}`]
+            : [
+                ...[PROGRAM, 'stdin', 'stdout', '-l', languages.join('+')],
+                ...['--psm', LAYOUTS[layout], 'tsv'],
+              ],
           picture,
           signal,
         );

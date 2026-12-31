@@ -57,13 +57,17 @@ Take a photo of a type plate, add it to any record, and later type the serial nu
 - **M1.** A room for a picture was made where the service had no limit of its own. It asks now what the keeper of CODE-ROOM-1 asks, by the same function, and looks at the room from outside as that one does; a test for each refusal.
 - Shoulds, all five: photos get every fourth turn; a lost room comes back; the true length of a turn is said; CI installs the program only where its test runs; turned points with a predictor and pictures that were cut off are read.
 
+## The second read: REVISE at 8aeb66b725 (`reviews/FILE-SEARCH-2-2.md`), cured
+- **M1.** A room was ended through `unshare`, which a program that was taken over can switch off. It is ended by its first process now, after its time, memory, output and at a stop, by one function for both kinds of room (`RoomEnd`); nobody waits for ever for one that was ended. A test with such a program in all four cases.
+- Shoulds, both: colours and 16-bit gray turned round are turned again (with a predictor they are read as they are); a sentence stands where it belongs.
+
 ## Controls (`test/evidence/FILE-SEARCH-2.expected-red.json`)
 `file-pictures-never-sure`, `file-pictures-scans-before-photos`, `file-pictures-server-fault-not-counted`: all three red for their reason and restored in the sandbox.
 Rights and companies apart have their tests here and the controls of FILE-SEARCH-1; the room has those of CODE-ROOM-1.
 
 ## Gates (Node 22.24.0 here, not the pinned 22.22.2; PostgreSQL 16 through fake-docker), 0 failed unless said
 - PostgreSQL: `file-search` 19 parts, `erasing-columns`, `standing-authority`.
-- Integration, with the program: `file-pictures` 11 parts (plate, eight kinds of scan, turns, refusals, a lost room, the room seen from outside, broken and hostile files, limits), two of them also as an ordinary account; `code-room` and `code-room-away`, because their walls' file was touched.
+- Integration, with the program: `file-pictures` 12 parts (plate, eight kinds of scan, turns, refusals, a program that was taken over, a lost room, the room seen from outside, broken and hostile files, limits), two of them also as an ordinary account; `code-room` and `code-room-away`, because their walls' file was touched.
 - Unit: every file that names what changed (103). Architecture: `run-commit-check`, `tenant-completeness`, `ci-tiers`, `test-reachability`, `code-room-boundary`, `evidence-on-demand`, `one-copy`, `general-blocks`, `expected-red-live-target`.
 - By hand: `startFileText` on its own login with the real program, a scan behind 75,000 photos.
 - Both type checks, ESLint and prettier on touched files, `regen-shared --check`, expected-red validate; the picture of the database made anew.

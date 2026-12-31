@@ -9,6 +9,7 @@
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
@@ -75,6 +76,7 @@ if (byUnit)
           'MemoryMax=4G',
           'MemorySwapMax=0',
           'TasksMax=400',
+          'OOMPolicy=continue',
           'Environment=FILE_PICTURES_IN_UNIT=1',
           `Environment=PATH=${process.env.PATH ?? ''}`,
         ].flatMap((one) => ['-p', one]),
@@ -441,6 +443,75 @@ else {
           'a room that is gone is held against the picture',
         );
       }
+    },
+  );
+
+  tried(
+    'a program that was taken over, clears its own end and forks, is gone with all its processes; the next picture is read',
+    async () => {
+      const mark = `left-behind-${randomUUID()}`;
+      const alive = () =>
+        readdirSync('/proc').filter((pid) => {
+          try {
+            return (
+              /^\d+$/u.test(pid) &&
+              readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes(mark)
+            );
+          } catch {
+            return false;
+          }
+        });
+      // 157, 1, 0: the signal that comes when `unshare` ends is switched off.
+      const clears = 'syscall(157, 1, 0, 0, 0, 0);';
+      const stays = `${clears} if (!fork) { ${clears} while (1) { sleep 1 } }`;
+      const waits = `${stays} while (1) { sleep 1 }`;
+      for (const [how, limits, script] of [
+        ['its time', { clock: 1 }, waits],
+        [
+          'its memory',
+          { residentBytes: 100 * 1024 * 1024 },
+          `${stays} my $x = 'a' x 300_000_000; while (1) { sleep 1 }`,
+        ],
+        [
+          'its output',
+          {},
+          `${stays} $| = 1; while (1) { print 'a' x 100_000 }`,
+        ],
+        ['a stop', {}, waits],
+      ] as const) {
+        const hostile = await openPictureRoom(limits, SERVICE, {
+          program: '/usr/bin/perl',
+          name: mark,
+          script,
+        });
+        const ends = new AbortController();
+        const start = performance.now();
+        try {
+          const reading = hostile.read(PLATE, 'page', ends.signal);
+          const settled = reading.catch((error: unknown) => error);
+          // Both are there before anything ends them; output comes too fast to see.
+          let most = 0;
+          while (most < 2 && performance.now() - start < 950) {
+            most = Math.max(most, alive().length);
+            await new Promise((settle) => setTimeout(settle, 5));
+          }
+          if (how !== 'its output')
+            assert.ok(most >= 2, `${how}: the program never came to stand`);
+          if (how === 'a stop') ends.abort();
+          const answer = await settled;
+          if (how === 'a stop') assert.ok(answer instanceof Error);
+          else assert.ok('why' in (answer as object), how);
+          assert.ok(
+            performance.now() - start < 6_000,
+            `${how}: the turn never ends`,
+          );
+          assert.deepEqual(alive(), [], `after ${how} its processes live on`);
+        } finally {
+          hostile.close();
+        }
+      }
+      const answer = await readFilePictures(room, PLATE, [1]);
+      assert.equal(finds(answer, '48-10736').length, 1);
     },
   );
 

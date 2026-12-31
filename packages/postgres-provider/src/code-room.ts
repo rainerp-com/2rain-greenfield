@@ -25,11 +25,10 @@ import { z } from 'zod';
 import { RoomPlaces, type PlaceLimits } from './code-room-places.js';
 import {
   endedForMemory,
-  firstInside,
   residentBytes,
+  RoomEnd,
   roomsLeftBehind,
   serviceHoldsRooms,
-  standsUnder,
 } from './code-room-server.js';
 import {
   roomBuilder,
@@ -90,8 +89,7 @@ class Room {
   readonly gone: Promise<void>;
   over = false;
   readonly #outer: ChildProcess;
-  /** Its first process: when that one dies the kernel ends all others. */
-  #first: number | null = null;
+  readonly #end: RoomEnd;
   #ending = false;
   /** Seen over its own limit, and when it was last looked at. */
   #tooBig = false;
@@ -107,10 +105,12 @@ class Room {
     readonly use: RoomUse,
   ) {
     this.#outer = builder.raise(use);
+    this.#end = new RoomEnd(this.#outer);
     const most = ROOM_LIMITS.residentMegabytes[use] * 1024 * 1024;
     const watch = setInterval(() => {
-      if (this.#first === null) return;
-      this.#tooBig ||= residentBytes(this.#first) > most;
+      const first = this.#end.first();
+      if (first === null) return;
+      this.#tooBig ||= residentBytes(first) > most;
       this.#seenAt = performance.now();
       if (this.#tooBig) this.end();
     }, 100);
@@ -119,10 +119,7 @@ class Room {
         clearInterval(watch);
         // `unshare` ends after the room's first process, and that one after all
         // others; seen once more, whatever happened to `unshare` itself.
-        while (this.#first !== null && this.#stands()) {
-          this.#kill(this.#first);
-          await pause(10);
-        }
+        await this.#end.whole();
         this.over = true;
         this.#hears(null);
         resolve();
@@ -143,8 +140,7 @@ class Room {
       this.#hears = (letter) => {
         clearTimeout(late);
         // Learned now, while nothing of a company has been in it.
-        this.#first = this.#outer.pid ? firstInside(this.#outer.pid) : null;
-        const warm = letter === 'w' && this.#first !== null;
+        const warm = letter === 'w' && this.#end.first() !== null;
         if (!warm) this.end();
         resolve(warm);
       };
@@ -157,14 +153,6 @@ class Room {
         this.end();
         this.#hears(null);
       },
-    );
-  }
-
-  #stands(): boolean {
-    return (
-      this.#first !== null &&
-      (standsUnder(this.#first, this.#outer.pid!) ||
-        roomsLeftBehind().includes(this.#first))
     );
   }
 
@@ -218,26 +206,10 @@ class Room {
     });
   }
 
-  /**
-   * Ends the room by its first process. A signal that hangs on `unshare` is a
-   * setting of that very process, which whoever holds it can clear.
-   */
   end(): void {
     if (this.#ending || this.over) return;
     this.#ending = true;
-    const outer = this.#outer.pid;
-    const first = this.#first ?? (outer ? firstInside(outer) : null);
-    if (first !== null && outer && standsUnder(first, outer))
-      return this.#kill(first);
-    this.#outer.kill('SIGKILL');
-  }
-
-  #kill(first: number): void {
-    try {
-      process.kill(first, 'SIGKILL');
-    } catch {
-      // It ended by itself in between.
-    }
+    this.#end.now();
   }
 }
 

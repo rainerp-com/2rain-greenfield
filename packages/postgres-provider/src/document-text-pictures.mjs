@@ -237,6 +237,10 @@ function withRowMarks(points, shape, mark) {
     out[y * (row + 1)] = mark;
     all.copy(out, y * (row + 1) + 1, y * row, (y + 1) * row);
   }
+  // Colours and fine grays have no table that could say it.
+  if (shape.turned && !shape.table && !mark)
+    for (let i = 0; i < out.length; i += 1)
+      if (i % (row + 1) !== 0) out[i] ^= 255;
   return out;
 }
 
