@@ -18,6 +18,10 @@ import {
   type CompanyQuerySourceOffer,
 } from '../../canonical-model/src/company-query.js';
 import { isLabel } from '../../canonical-model/src/label-paper.js';
+import {
+  companyPlaces,
+  isRowPaper,
+} from '../../canonical-model/src/row-papers.js';
 import { recordCodesOf } from '../../canonical-model/src/record-codes.js';
 import { linesEditedBy } from '../../canonical-model/src/own-lines.js';
 import { noteUnreadOffer, unreadOffers } from './unread-offers.js';
@@ -57,6 +61,7 @@ import type { RecordCopyOffer } from './change-kinds/declare-record-copy.js';
 import type { TakenLimitOffer } from './change-kinds/declare-taken-limit.js';
 import type { NewBesideOffer } from './change-kinds/declare-new-beside.js';
 import type { MenuCountOffer } from './change-kinds/declare-menu-count.js';
+import type { ReadySetOffer } from './change-kinds/declare-ready-set.js';
 import type { EnginePartOffer } from './change-kinds/declare-engine-part.js';
 import type { ReadyBeforeOffer } from './change-kinds/declare-ready-before.js';
 import type { MatchingOffer } from './change-kinds/declare-matching.js';
@@ -293,6 +298,7 @@ import {
 import { mapTargets, type MapTarget } from './map-revision.js';
 import type {
   WorkflowEngineFactTarget,
+  WorkflowFileFieldTarget,
   WorkflowTransitionTarget,
 } from '../../canonical-model/src/workflow-trigger-events.js';
 import type { WorkflowScheduleFieldTarget } from '../../canonical-model/src/workflow-schedule.js';
@@ -397,6 +403,8 @@ export interface DocumentTemplateTarget {
     readonly worked?: readonly DocumentTemplateChoice[];
   }>;
   readonly tables: readonly DocumentTemplateTable[];
+  /** YEAR-SLIPS-1: the fields of the company, for a layout for rows of a report. */
+  readonly company?: readonly DocumentTemplateChoice[];
   /**
    * PAPERS-LINKED-1: the records that link here, one entry a link and list,
    * with what can stand under each of them.
@@ -658,6 +666,7 @@ export interface CustomizationTargets {
   readonly takenLimitOffers?: readonly TakenLimitOffer[];
   readonly newBesideOffers?: readonly NewBesideOffer[];
   readonly menuCountOffers?: readonly MenuCountOffer[];
+  readonly readySetOffers?: readonly ReadySetOffer[];
   readonly enginePartOffers?: readonly EnginePartOffer[];
   readonly readyBeforeOffers?: readonly ReadyBeforeOffer[];
   readonly matchingOffers?: readonly MatchingOffer[];
@@ -824,6 +833,8 @@ export interface CustomizationTargets {
    * compiler's own binder).
    */
   readonly workflowConditionFieldTargets?: readonly WorkflowConditionFieldTarget[];
+  /** BILL-IN-1: the files fields a file may be handed in on. */
+  readonly workflowFileFieldTargets?: readonly WorkflowFileFieldTarget[];
   /** Whether something here posts the receipt of `goodsReceiptPosted`. */
   readonly workflowOldStart?: boolean;
   /** START-1: the saved views a clock may start one run for each record of. */
@@ -1341,6 +1352,7 @@ export function documentOffers(
     );
   };
   const coded = new Set(recordCodesOf(definition).map((one) => one.entityId));
+  const company = companyPlaces(definition as unknown as PaperDefinition);
   const documentTemplateTargets: DocumentTemplateTarget[] =
     definition.languageVersion === 'v6'
       ? definition.entities.flatMap((entity) => {
@@ -1428,6 +1440,7 @@ export function documentOffers(
               queries,
               tables,
               ...(linked.length && { linked }),
+              ...(company.length && { company }),
               templates,
               ...(coded.has(entityId) && { codes: true as const }),
               ...(linkedPublications.length ? { linkedPublications } : {}),
@@ -1459,6 +1472,7 @@ export function documentOffers(
         .filter(
           (t) =>
             !isLabel(t) &&
+            !isRowPaper(t) &&
             recordQueries.some(
               (q) => q.queryId === t.headerQueryId && q.legalEntityScope,
             ),

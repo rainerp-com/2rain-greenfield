@@ -39,7 +39,7 @@
     {
       "name": "intercompany-2-consolidation-liveness",
       "claim": "A2: the consolidated read applies the report reads' access per selected company: the pinned active release, the current policy epoch and a live company, not only journal read.",
-      "file": "db/migrations/0189_ledger_intercompany_gateway.sql",
+      "file": "db/migrations/0449_home_readers.sql",
       "original": "IF platform.ledger_report_access(c, released, pinned_fence, epoch) IS NOT TRUE THEN",
       "replacement": "IF north_star_internal.ledger_may_read(c) IS NOT TRUE THEN",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "intercompany-2-difference-nets-directions",
       "claim": "A3: 'matched' is per direction: two mismatches in opposite directions between the same companies each show their own difference line and never net to zero.",
-      "file": "db/migrations/0189_ledger_intercompany_gateway.sql",
+      "file": "db/migrations/0449_home_readers.sql",
       "original": "    SELECT 'difference', x.owed, x.owing, NULL::uuid, -sum(x.amount)::bigint\n      FROM eliminated x GROUP BY x.owed, x.owing)",
       "replacement": "    SELECT 'difference', least(x.owed, x.owing), greatest(x.owed, x.owing), NULL::uuid, -sum(x.amount)::bigint\n      FROM eliminated x GROUP BY least(x.owed, x.owing), greatest(x.owed, x.owing))",
       "test": {

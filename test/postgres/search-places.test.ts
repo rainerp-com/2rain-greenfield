@@ -1,4 +1,4 @@
-// postgres-suite: postgres-923 (estimate 90 s)
+// postgres-suite: postgres-953 (estimate 90 s)
 /**
  * OTHER-NAMES-1: the places of a search, where each part of the product adds
  * what it knows. The place here is a stand-in that knows words for records of a

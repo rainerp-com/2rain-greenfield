@@ -1,3 +1,5 @@
+import { WHOLE_ID } from '../../../packages/canonical-model/src/record-id.js';
+
 /**
  * SHOP-STOCK-1: two pages where the stock engine asks a company for its own
  * choices: which records take goods from stock, and which items have lots with
@@ -11,7 +13,6 @@ export const LOT_EXPIRY_PARAMETER = 'lotExpiry';
 export const PICK_LIST_PARAMETER = 'pickList';
 export const LOT_EXPIRY_TITLE = 'Expiry dates of lots';
 export const TO_TAKE_TITLE = 'What is to be taken from stock';
-const UUID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u;
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
 const realDay = (value: string) =>
   DAY.test(value) &&
@@ -397,7 +398,7 @@ async function expiryPage(
 ): Promise<DailyStockPage> {
   const { gateway } = context;
   const askedItem = url.searchParams.get('item');
-  const itemId = askedItem && UUID.test(askedItem) ? askedItem : null;
+  const itemId = askedItem && WHOLE_ID.test(askedItem) ? askedItem : null;
   let problem: string | null = null;
   if (form && !itemId) {
     if (form.act === 'rule')

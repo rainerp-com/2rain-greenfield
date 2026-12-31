@@ -321,6 +321,29 @@ export function singleCandidatePairs(review: MatchReview): string {
     .join(', ');
 }
 
+const matchReviewOf = (
+  pool: Pool,
+  view: RequestRuntimeView,
+  company: string,
+  args: Record<string, unknown>,
+) =>
+  withTrustedRequestTransaction(
+    pool,
+    trustedContextForRequestRuntimeView(view),
+    async (client) =>
+      (
+        await client.query<{ r: MatchReview | null }>(
+          'SELECT platform.bank_match_review($1,$2,$3,$4) AS r',
+          [
+            company.toLowerCase(),
+            view.release.releaseId.toLowerCase(),
+            view.pointer.fence,
+            JSON.stringify(args),
+          ],
+        )
+      ).rows[0]?.r ?? null,
+  ).catch(() => undefined);
+
 /**
  * ACCOUNTING-WIRING-2 (1e): the review step of "Match statement lines". It
  * reads, as the signed-in person (`bank_match_review`, reconcile permission),
@@ -329,27 +352,6 @@ export function singleCandidatePairs(review: MatchReview): string {
  * typed it lists the candidates and the pairs to type.
  */
 export function bankMatchTaskInputReview(pool: Pool) {
-  const read = (
-    view: RequestRuntimeView,
-    company: string,
-    args: Record<string, unknown>,
-  ) =>
-    withTrustedRequestTransaction(
-      pool,
-      trustedContextForRequestRuntimeView(view),
-      async (client) =>
-        (
-          await client.query<{ r: MatchReview | null }>(
-            'SELECT platform.bank_match_review($1,$2,$3,$4) AS r',
-            [
-              company.toLowerCase(),
-              view.release.releaseId.toLowerCase(),
-              view.pointer.fence,
-              JSON.stringify(args),
-            ],
-          )
-        ).rows[0]?.r ?? null,
-    ).catch(() => undefined);
   return {
     // The candidates need the bank account typed first: the review lists them.
     suggestions: async () => null,
@@ -373,7 +375,7 @@ export function bankMatchTaskInputReview(pool: Pool) {
         return refused(
           'The matches are not written as statement line = journal entry number (entry:line when not line 1), comma-separated.',
         );
-      const review = await read(view, company, page.arguments);
+      const review = await matchReviewOf(pool, view, company, page.arguments);
       if (review === undefined)
         return refused('The statement lines could not be read. Try again.');
       if (review === null)
@@ -431,6 +433,55 @@ export function bankMatchTaskInputReview(pool: Pool) {
         inputs: {},
         shown: {
           [pairsInput]: described.length === 0 ? 'None' : described.join('; '),
+        },
+      };
+    },
+  };
+}
+
+/** CURRENCY-1: the line of a statement that is posted as a fee or as interest, for what it is
+ * worth at home. What is wrong with the line the ledger says at the press; but a line that could
+ * not be read is no line without a rate, so then there is no yes to give. */
+export function bankLinePostTaskInputReview(pool: Pool) {
+  return {
+    suggestions: async () => null,
+    async review(
+      view: RequestRuntimeView,
+      action: BoundAction,
+      company: string,
+      inputs: Readonly<Record<string, string>>,
+    ): Promise<TaskInputReview | null> {
+      const inputOf = bankStepInputs(
+        view,
+        action,
+        BANK_CAPABILITY_IDS.linePost,
+      );
+      if (!inputOf) return null;
+      const typed: Record<string, string> = {};
+      for (const argument of ['bankAccountId', 'currency']) {
+        const input = inputOf.get(argument);
+        if (input && inputs[input] !== undefined)
+          typed[argument] = inputs[input];
+      }
+      const page = bankArgumentsFromPage('match', typed, () => []);
+      if ('refusal' in page) return null;
+      const review = await matchReviewOf(pool, view, company, page.arguments);
+      if (!review)
+        return refused('The statement line could not be read. Try again.');
+      const wanted = (inputs[inputOf.get('statementLine') ?? ''] ?? '').trim();
+      const line = review?.lines?.find((one) => String(one.line) === wanted);
+      if (!line || !review?.currency) return null;
+      return {
+        kind: 'reviewed',
+        inputs: {},
+        shown: {},
+        books: {
+          currency: review.currency,
+          amount: bankDecimal(
+            line.amount,
+            Number(review.minorUnit ?? 2),
+          ).replace('-', ''),
+          day: line.date,
         },
       };
     },

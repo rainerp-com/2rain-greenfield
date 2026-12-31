@@ -168,3 +168,10 @@ $b$),
     IF length(said) - length(replace(said, one.was, '')) IS DISTINCT FROM length(one.was) THEN
       RAISE EXCEPTION 'OUTSIDE-1-A6: % is not the text this change was written for', one.routine; END IF;
     EXECUTE replace(said, one.was, one.becomes); END LOOP; END $do$;
+
+-- BATCH-303, with 0464 (IN-FILES-1): a file handed in by a person starts a workflow. One that a button takes along was
+-- handed in before, where it came from, and starts nothing here.
+CREATE OR REPLACE FUNCTION north_star_internal.file_by_person(v platform.document_versions) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT v.generated_source IS NULL AND v.carried_from IS NULL AND NOT north_star_internal.is_not_a_person(v.tenant_id,v.environment_id,v.actor_id)
+    AND EXISTS (SELECT FROM platform.staff_accounts a WHERE (a.tenant_id,a.environment_id,a.principal_id)=(v.tenant_id,v.environment_id,v.actor_id)) $$;

@@ -54,7 +54,7 @@ import type { GonePast } from '../../../packages/canonical-model/src/ready-befor
 
 export type { StepButtonGateway, StepButtonShown };
 
-const SEARCH = 'find:';
+export const ASK_SEARCH = 'find:';
 /** Between a question and one of the things ticked for it. */
 const TICKED = '@';
 /** What is written beside the ticks: more of them, by what they are sent as. */
@@ -150,7 +150,7 @@ export function readStepSubmission(
     asked: Object.keys(submission).some(isReadyField),
     answers: { ...named(ANSWER), ...ticked },
     ...(files.length && { files }),
-    search: named(SEARCH),
+    search: named(ASK_SEARCH),
     linked: named(LINKED),
     yes: {
       digest: stepDigest,
@@ -298,7 +298,7 @@ function picked(
     `<input ${attributes}${ask.many ? '' : ` list="${h(listId)}"`} autocomplete="off" placeholder="Letters of its number or name" value="${h(ask.letters ?? (now ? boxWords(now, choices) : (ask.open && ask.value) || search))}">${offers()}`;
   // Several lines of one group pick from one list, which stands there once; one
   // that letters made shorter is its own.
-  const find = `name="${h(SEARCH + ask.id)}"`;
+  const find = `name="${h(ASK_SEARCH + ask.id)}"`;
   // The words are a way to the menu below; the menu is what is sent.
   return few
     ? `${box(`${find} aria-label="${h(`Letters of ${aria || ask.label}`)}"`)}${menu.replace(' required', '')}`
@@ -359,7 +359,7 @@ const STEP_NAMES: BoxNames = {
   name: (askId) => ANSWER + askId,
   id: domId,
   find: (ask, search, called) =>
-    `<span class="ask-search"><input type="search" name="${h(SEARCH + ask.id)}" value="${h(search)}" aria-label="${h(`Search ${called || ask.label}`)}"><button class="secondary-action" name="stepStage" value="edit" formnovalidate>Search</button></span>`,
+    `<span class="ask-search"><input type="search" name="${h(ASK_SEARCH + ask.id)}" value="${h(search)}" aria-label="${h(`Search ${called || ask.label}`)}"><button class="secondary-action" name="stepStage" value="edit" formnovalidate>Search</button></span>`,
 };
 export function control(
   ask: StepAskShown,
@@ -420,6 +420,23 @@ export function control(
   }
 }
 
+/** BOOKS-START-1: the box of one question, and the parts of what is read, for
+ * whoever asks and shows several acts at once. */
+export const stepAskControl = (
+  ask: StepAskShown,
+  called = '',
+  lists?: Set<string>,
+): string => control(ask, '', called, undefined, lists);
+export const stepParts = (
+  parts: readonly StepPart[],
+  words: ChangesInWords,
+): string =>
+  parts
+    .map((part) =>
+      drawn(part, (one) => h(typeof one === 'string' ? one : one.label), words),
+    )
+    .join('');
+
 /** What the yes really does, in the platform's words: the company's own words
  * on the button and on the yes may say anything. */
 const acts = ({ label, does, effects, fixed }: StepActShown): string =>
@@ -432,6 +449,35 @@ const shownOnce = ({
   says,
 }: NonNullable<Extract<StepAnswer, { kind: 'done' }>['once']>): string =>
   `<section data-step-once role="note"><p><strong>${h(says)}</strong></p><dl class="record-fields">${shown.map(({ label, value }) => `<dt>${h(label)}</dt><dd><code>${h(value)}</code></dd>`).join('')}</dl></section>`;
+/** MAIL-1: what an act came to outside, for the person who was sent there. */
+export interface StepCameBack {
+  /** The act's own label. */
+  readonly title: string;
+  readonly ok: boolean;
+  readonly says: string;
+  /** Not known yet: the page asks again by itself, at this query. */
+  readonly lookAgain?: string;
+}
+/** It is said on the page of any act: done, or why it was not. */
+export const cameBackAnswer = (told: StepCameBack | null): StepAnswer => {
+  const button = { title: told?.title ?? 'Not done', actionId: '', yes: '' };
+  return told?.ok
+    ? {
+        kind: 'done',
+        button: button as StepAnswer['button'],
+        says: [told.says],
+        goesOn: null,
+        digest: '',
+      }
+    : {
+        kind: 'refused',
+        button: button as StepAnswer['button'],
+        reason: 'notAllowed',
+        sentence:
+          told?.says ??
+          'This could not be done now. Nothing was changed. Begin again where you came from.',
+      };
+};
 
 export function stepPage(
   answer: StepAnswer,
@@ -506,7 +552,7 @@ export function stepPage(
     answer.kind === 'review' || answer.kind === 'waits'
       ? ''
       : Object.entries(from.search)
-          .map(([id, value]) => hidden(SEARCH + id, value))
+          .map(([id, value]) => hidden(ASK_SEARCH + id, value))
           .join('')
   }${marks(from.linked)}`;
   const file = page.fileFormat ? hidden('fileFormat', page.fileFormat) : '';
@@ -578,7 +624,9 @@ export function stepPage(
           .flatMap((one) => (one.type === 'lines' ? one.lines.flat() : [one]))
           .flatMap((one) =>
             one.private
-              ? [ANSWER, SEARCH].map((at) => [at + one.id, one.label] as const)
+              ? [ANSWER, ASK_SEARCH].map(
+                  (at) => [at + one.id, one.label] as const,
+                )
               : [],
           ),
       );
@@ -616,7 +664,7 @@ export function stepPage(
             },
             lists,
           ),
-          under: `${ask.of ? besideButton(page.beside?.(ask.of.entityId, ask.of.linkId) ?? null, ANSWER + ask.id, { chosen: { [ANSWER + ask.id]: BESIDE_CHOSEN, stepStage: 'edit' }, cancelled: { stepStage: 'edit' }, search: SEARCH + ask.id, quiet: ask.private === true, leaves }) : ''}${ask.leads && (ask.choices?.length ?? 0) > 1 ? '<button class="secondary-action ask-leads" name="stepStage" value="edit" formnovalidate>Show what goes with it</button>' : ''}${says.length ? askHint(says.join(' '), `${id}-hint`) : ''}${filled ? fromLinkMark(`${id}-link`) : ''}${wrong ? askError(problem!, `${id}-error`) : ''}`,
+          under: `${ask.of ? besideButton(page.beside?.(ask.of.entityId, ask.of.linkId) ?? null, ANSWER + ask.id, { chosen: { [ANSWER + ask.id]: BESIDE_CHOSEN, stepStage: 'edit' }, cancelled: { stepStage: 'edit' }, search: ASK_SEARCH + ask.id, quiet: ask.private === true, leaves }) : ''}${ask.leads && (ask.choices?.length ?? 0) > 1 ? '<button class="secondary-action ask-leads" name="stepStage" value="edit" formnovalidate>Show what goes with it</button>' : ''}${says.length ? askHint(says.join(' '), `${id}-hint`) : ''}${filled ? fromLinkMark(`${id}-link`) : ''}${wrong ? askError(problem!, `${id}-error`) : ''}`,
         };
       };
       const drawnAsk = (ask: StepAskShown) => {
@@ -740,7 +788,7 @@ export function stepPage(
       );
     case 'done':
       return whole(
-        `${paragraphs(answer.says, 'role="status" data-step-done')}${answer.once ? shownOnce(answer.once) : ''}${answer.made?.length ? `<ul data-step-made>${answer.made.map((one) => `<li>${said(one)}</li>`).join('')}</ul>` : ''}${answer.earlier && page.turn ? openAnew(page.turn.address) : ''}${paragraphs(answer.left ?? [], 'data-step-left')}${answer.stopped ? `<p role="alert" data-step-stopped>${h(answer.stopped)}</p>` : ''}${
+        `${paragraphs(answer.says, 'role="status" data-step-done')}${answer.once ? shownOnce(answer.once) : ''}${answer.away?.href.startsWith('https://') ? `<p><a class="primary-action" data-step-away rel="noreferrer" href="${h(answer.away.href)}">${h(answer.away.label)}</a></p>` : ''}${answer.made?.length ? `<ul data-step-made>${answer.made.map((one) => `<li>${said(one)}</li>`).join('')}</ul>` : ''}${answer.earlier && page.turn ? openAnew(page.turn.address) : ''}${paragraphs(answer.left ?? [], 'data-step-left')}${answer.stopped ? `<p role="alert" data-step-stopped>${h(answer.stopped)}</p>` : ''}${
           answer.goesOn
             ? `<p>The page goes on by itself. Leave it to stop; what was done stays.</p>${answer.act ? acts(answer.act) : ''}${form(
                 'confirm',

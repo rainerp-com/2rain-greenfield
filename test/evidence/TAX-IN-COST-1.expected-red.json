@@ -115,7 +115,7 @@
     {
       "name": "tic-credit-each-line-its-part",
       "claim": "Each credited line gives back its own claimed part of a tax, not a share of the bill’s.",
-      "file": "db/migrations/0405_tax_in_cost.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "sum((d->>'unrounded')::numeric * (100 - (d->>'recoverable')::numeric) * 0.01) AS unclaimed",
       "replacement": "sum((d->>'unrounded')::numeric) * 0.25 AS unclaimed",
       "test": {

@@ -7,6 +7,7 @@ import {
   documentDeadline,
   type DocumentGateway,
 } from '../../../packages/runtime/src/document-gateway.js';
+import { papersBack } from './row-papers.js';
 import { labelledThing } from '../../../packages/runtime/src/label-address.js';
 import { displayInstant } from './date-time-field.js';
 import {
@@ -108,6 +109,13 @@ export function mountDocumentHttp(
     // SCAN-1: labels to print, of one record or of several.
     const labels =
       request.method === 'GET' && mode === 'labels' && gateway.labels;
+    // YEAR-SLIPS-1: the papers a report makes for its rows.
+    const papersPrint =
+      request.method === 'GET' && mode === 'report-papers' && gateway.rowPapers;
+    const papersMake =
+      request.method === 'POST' &&
+      mode === 'report-papers-make' &&
+      gateway.rowPapers;
     const statements = gateway.statements;
     const statementIssue =
       request.method === 'POST' && mode === 'statement-issue' && statements;
@@ -144,12 +152,16 @@ export function mountDocumentHttp(
     );
     response.setHeader('x-content-type-options', 'nosniff');
     const write =
-      upload || Boolean(generate || statementIssue || statementResume || turn);
+      upload ||
+      Boolean(
+        generate || statementIssue || statementResume || turn || papersMake,
+      );
     const read =
       byteRead ||
       Boolean(
         templatePreview ||
         labels ||
+        papersPrint ||
         statementPreview ||
         statementDownload ||
         signatureReceipt,
@@ -168,8 +180,11 @@ export function mountDocumentHttp(
     const length = request.headers['content-length'];
     const sent = length ? Number(length) : DOCUMENT_BLOB_MAX_BYTES;
     const isLarge = upload && !(sent <= DOCUMENT_LARGE_BYTES);
+    // Making papers can take long; whoever makes them counts how many do so at
+    // once, and no upload waits for them.
+    const counted = write && !papersMake;
     if (
-      (write && (isLarge ? large : writes >= 2)) ||
+      (counted && (isLarge ? large : writes >= 2)) ||
       (read && reads >= 2) ||
       (picture && !(await turnOf(response, responseMilliseconds)))
     ) {
@@ -180,7 +195,7 @@ export function mountDocumentHttp(
     }
     let isLargeOut = false;
     if (isLarge) large = true;
-    else if (write) writes++;
+    else if (counted) writes++;
     if (read) reads++;
     const controller = new AbortController();
     let publicationCommitting = false;
@@ -373,6 +388,64 @@ export function mountDocumentHttp(
             );
             if (!publicationCommitting) remainingMilliseconds();
             return json(response, 201, metadata);
+          }
+          if (papersMake) {
+            const all = (name: string) => url.searchParams.getAll(name);
+            const back = url.searchParams.get('back') ?? '';
+            const returns = back.startsWith('/?') && !/[\r\n]/u.test(back);
+            const outcome = await papersMake
+              .make(
+                view,
+                {
+                  queryId: url.searchParams.get('report') ?? '',
+                  company: target.companyId ?? '',
+                  parameters: {
+                    ...Object.fromEntries(
+                      ['from', 'through', 'days'].flatMap((name) => {
+                        const value = url.searchParams.get(name);
+                        return value === null ? [] : [[name, value]];
+                      }),
+                    ),
+                    ...(all('also').length && { also: all('also') }),
+                  },
+                },
+                {
+                  digest: url.searchParams.get('review') ?? '',
+                  last: url.searchParams.get('last'),
+                },
+                deadline,
+              )
+              .then(({ kind }) => kind)
+              .catch((error: unknown) => {
+                // Without a page to go back to it is told as it is.
+                if (!(error instanceof DocumentRequestError) || !returns)
+                  throw error;
+                // The look it goes back to says why, as it reads it now.
+                return error.status === 409
+                  ? 'changed'
+                  : error.status === 429
+                    ? 'busy'
+                    : 'failed';
+              });
+            if (!returns) return json(response, 200, { outcome });
+            response.writeHead(303, { location: papersBack(back, outcome) });
+            return response.end();
+          }
+          if (papersPrint) {
+            const bytes = await papersPrint.print(
+              view,
+              target.companyId ?? '',
+              url.searchParams.getAll('paper'),
+              deadline,
+            );
+            remainingMilliseconds();
+            response.setHeader('content-type', 'application/pdf');
+            response.setHeader('content-length', bytes.length);
+            response.setHeader(
+              'content-disposition',
+              'inline; filename="papers.pdf"',
+            );
+            return response.end(bytes);
           }
           if (labels) {
             const bytes = await labels.call(
@@ -575,7 +648,7 @@ export function mountDocumentHttp(
       clearTimeout(timer);
       response.off('close', close);
       if (isLarge) large = false;
-      else if (write) writes--;
+      else if (counted) writes--;
       if (isLargeOut) largeOut = false;
       else if (read) reads--;
       if (picture) passOn();

@@ -44,6 +44,17 @@ export const CONDITION_TRUE_EVENT_TYPE =
 export const CLOCK_TRIGGER_SURFACE_READER = 304;
 /** The platform event type a definition that a clock starts persists. */
 export const CLOCK_DUE_EVENT_TYPE = 'northstar.runtime:event.clock-due';
+/** MAIL-2: a workflow that an email starts. Provisional. */
+export const MAIL_TRIGGER_SURFACE_READER = 323;
+/** BILL-IN-1: a workflow that may read a paper into a record. Provisional. */
+export const WORKFLOW_PAPERS_SURFACE_READER = 324;
+/** The platform event type a definition that an email starts persists. */
+export const MAIL_RECEIVED_EVENT_TYPE = 'northstar.runtime:event.mail-received';
+/** BILL-IN-1: a workflow that a file somebody hands in starts. Provisional. */
+export const FILE_TRIGGER_SURFACE_READER = 325;
+/** The platform event type a definition that such a file starts persists. */
+export const FILE_HANDED_IN_EVENT_TYPE =
+  'northstar.runtime:event.file-handed-in';
 export const WORKFLOW_PAYLOAD_VERSION = 'northstar.workflow-payload/v1';
 export const WORKFLOW_PROJECTION_FAMILY =
   'northstar.compiler:projection-family.workflow';

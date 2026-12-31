@@ -109,12 +109,11 @@ test('no posting writes such a warning into its text by itself', () => {
 
 /** Everything that reads the review of a posting, and who reads it there. */
 const READERS: Readonly<
-  Record<string, 'stops' | 'shows' | 'proves' | 'posts'>
+  Record<string, 'stops' | 'shows' | 'proves' | 'posts' | 'hands on'>
 > = {
   // Acts with nobody at the review: a plan, a job, a run of the AI.
   'packages/operations-agent/session.ts': 'stops',
   'packages/postgres-provider/bulk-jobs.ts': 'stops',
-  'packages/postgres-provider/match-steps.ts': 'stops',
   // BATCH-296: many rows by their rules, and a run of the AI, stop; at the row
   // itself a person reads the words.
   'packages/postgres-provider/row-make.ts': 'stops',
@@ -128,8 +127,10 @@ const READERS: Readonly<
   'packages/postgres-provider/serving-gateways.ts': 'shows',
   'packages/postgres-provider/company-act-step.ts': 'shows',
   // Posts a journal, on which no condition can stand (the test below).
-  'packages/postgres-provider/journal-turn-back.ts': 'posts',
-  'packages/postgres-provider/own-money-journal.ts': 'posts',
+  'packages/postgres-provider/journal-post-step.ts': 'posts',
+  // PAY-ONLINE-1: the one way to make a payment on papers. It hands each review to
+  // whoever asked for the payment, and all of those decide from it.
+  'packages/postgres-provider/paper-payment.ts': 'hands on',
   // Tries a release on records of its own before it is live.
   'packages/postgres-provider/release-verification-service.ts': 'proves',
 };
@@ -141,6 +142,23 @@ test('every way to run a posting is named here, and stops or shows the warning',
       (one) => one.file.replace('/src/', '/') === file,
     )!;
     if (READERS[file] === 'stops') assert.match(text, /readByAPerson\(/u, file);
+    if (READERS[file] === 'hands on') {
+      assert.match(text, /looked\?\.push\(review\)/u, file);
+      const askers = sources.filter(
+        (one) =>
+          /\bbookPaperPayments\(/u.test(one.text) &&
+          !/function bookPaperPayments\(/u.test(one.text),
+      );
+      assert.equal(askers.length, 2);
+      for (const one of askers) {
+        assert.match(one.text, /readByAPerson\(/u, one.file);
+        assert.equal(
+          one.text.match(/\bbookPaperPayments\(/gu)!.length,
+          one.text.match(/\blooked(?:: issued)?,?\s*\}?,\n/gu)!.length,
+          `${one.file} makes a payment without looking at its warnings`,
+        );
+      }
+    }
     if (READERS[file] === 'shows')
       assert.match(
         text,

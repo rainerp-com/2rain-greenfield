@@ -93,8 +93,8 @@ export type EngineValue =
     }
   /** The page of the staff sign-in where a person confirms an act on this row:
    * its path, `/page#values`. A reader draws it as a link that says `label`;
-   * opening it does nothing yet, and nothing goes by it. With `here` it is a
-   * page of the application itself, `/?name=value`. */
+   * opening it does nothing yet, and nothing goes by it. With `here` it is an
+   * address of this application itself, `/?name=value` or `/page?values`. */
   | { readonly kind: 'page'; readonly label: string; readonly here?: true };
 
 export interface EngineOption {
@@ -147,6 +147,10 @@ export interface EngineRests {
   }[];
   /** Acts: only who may do them is told ("may send", "may decide"). */
   readonly operationIds?: readonly string[];
+  /** LOOK-ONLY-1: rights to read alone. Whoever holds one is told without being
+   * allowed the acts of `operationIds`; it is asked in their place, never
+   * beside another member. */
+  readonly readBy?: readonly string[];
   /** Permissions of the platform that are no act of the design (sending a
    * customer a link). */
   readonly permissionIds?: readonly string[];
@@ -183,6 +187,18 @@ export function restsTogether(all: readonly EngineRests[]): EngineRests {
     nameFieldIds: every((one) => one.nameFieldIds),
     names: every((one) => one.names),
     operationIds: every((one) => one.operationIds),
+    // It stands for the acts of its own part alone: together with another
+    // part that asks an act, it would open that one's acts too.
+    readBy: every((one) =>
+      all.every(
+        (other) =>
+          !other.operationIds?.length ||
+          JSON.stringify(other.readBy ?? []) ===
+            JSON.stringify(one.readBy ?? []),
+      )
+        ? one.readBy
+        : [],
+    ),
     permissionIds: every((one) => one.permissionIds),
   } satisfies { readonly [K in keyof Required<EngineRests>]: EngineRests[K] };
   return {
@@ -203,6 +219,7 @@ const LISTS_OF = {
   fieldIds: () => [],
   nameFieldIds: () => [],
   operationIds: () => [],
+  readBy: () => [],
   permissionIds: () => [],
 } satisfies {
   readonly [K in keyof Required<EngineRests>]: (
@@ -213,6 +230,80 @@ const LISTS_OF = {
 export const listsTold = (rests: EngineRests): readonly string[] => [
   ...new Set(Object.values(LISTS_OF).flatMap((of) => of(rests))),
 ];
+
+const standingIds = new WeakMap<
+  object,
+  Readonly<Record<string, ReadonlySet<string>>>
+>();
+/** What stands in a design and is in use, by what it is. */
+function idsStanding(
+  revision: object,
+): Readonly<Record<string, ReadonlySet<string>>> {
+  const known = standingIds.get(revision);
+  if (known) return known;
+  type Row = Readonly<Record<string, unknown>>;
+  const rows = (key: string): readonly Row[] => {
+    const found = (revision as Row)[key];
+    return Array.isArray(found) ? (found as Row[]) : [];
+  };
+  const active = (key: string, id: string) =>
+    rows(key).flatMap((one) =>
+      one.lifecycle === 'retired' ? [] : [String(one[id])],
+    );
+  const fields = new Set(rows('fields').map((one) => String(one.fieldId)));
+  const found = {
+    queries: new Set(active('queries', 'queryId')),
+    relations: new Set(active('relations', 'relationId')),
+    operations: new Set(active('operations', 'operationId')),
+    permissions: new Set(active('permissions', 'permissionId')),
+    fields: new Set([
+      ...active('fields', 'fieldId'),
+      // A stage, or a figure that is worked out, stands where a list reads it.
+      ...active('calculatedDisplayFields', 'fieldId'),
+      ...rows('queries').flatMap((query) =>
+        query.lifecycle === 'retired' || !Array.isArray(query.selections)
+          ? []
+          : (query.selections as readonly Row[]).flatMap(({ field }) => {
+              const id = String((field as Row | undefined)?.targetId);
+              return fields.has(id) ? [] : [id];
+            }),
+      ),
+    ]),
+  };
+  standingIds.set(revision, found);
+  return found;
+}
+/**
+ * YEAR-SLIPS-1: whether everything these rights name still stands in a design.
+ * To ask a right to a field or a link that is gone is no question at all: what
+ * nobody hides counts as allowed. So whoever kept rights asks this first. What
+ * is no part of any design, a permission of the platform, always stands.
+ */
+export function restsStand(revision: unknown, rests: EngineRests): boolean {
+  if (typeof revision !== 'object' || revision === null) return false;
+  const ids = idsStanding(revision);
+  const spaces = new Set(
+    [...ids.queries!, ...ids.permissions!].map((id) => id.split(':')[0]),
+  );
+  const own = (id: string) => spaces.has(id.split(':')[0]);
+  return (
+    listsTold(rests).every((id) => ids.queries!.has(id)) &&
+    [
+      ...rests.fieldIds,
+      ...(rests.nameFieldIds ?? []),
+      ...(rests.names ?? []).flatMap(({ fieldIds }) => fieldIds),
+    ].every((id) => ids.fields!.has(id)) &&
+    (rests.links ?? []).every(({ relationId }) =>
+      ids.relations!.has(relationId),
+    ) &&
+    (rests.operationIds ?? []).every(
+      (id) => !own(id) || ids.operations!.has(id),
+    ) &&
+    (rests.permissionIds ?? []).every(
+      (id) => !own(id) || ids.permissions!.has(id),
+    )
+  );
+}
 
 /** One value beside each record of a type. */
 export interface EngineFigureDeclaration {
@@ -473,7 +564,14 @@ export interface EngineSourceDeclaration {
     readonly pick: EngineSourcePick;
   }[];
   /** Rows with the same value here belong together (one entry of the books). */
-  readonly together?: EngineColumnRef;
+  readonly together?: EngineColumnRef & {
+    /** What a reader calls such a bundle, where the column's own name does not say it. */
+    readonly named?: string;
+    /** Where such a bundle can be several of something (two entries of one act):
+     * the column that tells them apart. What only passes between them, and comes
+     * to nothing, is then no place the money went to. */
+    readonly several?: string;
+  };
   /** The column that names, by its `together`, what a row takes back. */
   readonly takesBack?: EngineColumnRef & {
     /** EXPLAIN-1: columns in which such a row is like the one it takes back; its
@@ -838,6 +936,7 @@ function sourceProblem(source: EngineSourceDeclaration): string | null {
       ...[source.together, source.takesBack].flatMap((one) =>
         one ? [one.columnId] : [],
       ),
+      ...(source.together?.several ? [source.together.several] : []),
     ].some((columnId) => kindOf(columnId) === undefined)
   )
     return 'is narrowed or held together by a column it does not have';
@@ -1192,6 +1291,10 @@ export class EngineSourceIndex {
         return { ...one, provider: provider.provider };
     }
     return undefined;
+  }
+  /** YEAR-SLIPS-1: whether everything this names still stands in the design. */
+  stands(rests: EngineRests): boolean {
+    return restsStand(this.#revision, rests);
   }
   /** What it offers, by name. */
   toJSON() {

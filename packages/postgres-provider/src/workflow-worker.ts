@@ -6,6 +6,7 @@ import {
 
 import {
   PostgresWorkflowConsumer,
+  withWorkflowTransaction,
   WorkflowDateRowsDeferred,
 } from './workflow-consumer.js';
 import {
@@ -14,6 +15,8 @@ import {
 } from './workflow-execution.js';
 import { CLOCK_LANES, registerWorkflowClocks } from './workflow-clock.js';
 import { PostgresWorkflowGateway } from './workflow-gateway.js';
+import { startByFile, startByMail } from './workflow-mail.js';
+import { WorkflowPapers, type PaperReaderServices } from './workflow-papers.js';
 import type { ModuleWriteInvariantProvider } from './module-write-invariants.js';
 
 /** One scheduler pass. Separate pools keep enumeration off the request role. */
@@ -22,6 +25,7 @@ export class PostgresWorkflowWorker {
   readonly #execution: PostgresWorkflowExecution;
   readonly #gateway: PostgresWorkflowGateway;
   readonly #clocks: ScheduledWorker;
+  readonly #papers: WorkflowPapers | undefined;
 
   constructor(
     private readonly workerPool: Pool,
@@ -30,13 +34,17 @@ export class PostgresWorkflowWorker {
     businessClock?: WorkflowBusinessClock,
     companyCodeHere = false,
     narrowsNoQuery = false,
+    /** BILL-IN-1: the reader of papers; without it none is read. */
+    reader?: PaperReaderServices,
   ) {
+    this.#papers = reader && new WorkflowPapers(runtimePool, reader);
     this.#consumer = new PostgresWorkflowConsumer(workerPool);
     this.#gateway = new PostgresWorkflowGateway(
       runtimePool,
       writeInvariants,
       narrowsNoQuery ? null : undefined,
       companyCodeHere,
+      this.#papers,
     );
     this.#clocks = registerWorkflowClocks((run, each, start) =>
       this.#gateway.found(run, each, start),
@@ -48,6 +56,11 @@ export class PostgresWorkflowWorker {
       undefined,
       businessClock,
     );
+  }
+
+  /** What is read beside the passes has ended: its answers are kept. */
+  async settled(): Promise<void> {
+    await this.#papers?.settled();
   }
 
   async poll(): Promise<void> {
@@ -70,6 +83,22 @@ export class PostgresWorkflowWorker {
         // deferred (surfaced above); running runs still advance.
         if (!(error instanceof WorkflowDateRowsDeferred)) continue;
       }
+      // BILL-IN-1, MAIL-2: what a handed-in file or an email starts, goes on in
+      // the same pass. Files first: a flood of mail keeps nobody's photo waiting.
+      for (const start of [startByFile, startByMail])
+        try {
+          await start(this.workerPool, scope);
+        } catch (error) {
+          failures.push(error);
+        }
+      // BILL-IN-1: the words of a paper that was read go after a year.
+      try {
+        await withWorkflowTransaction(this.workerPool, scope, (client) =>
+          client.query('SELECT platform.file_readings_blank()'),
+        );
+      } catch (error) {
+        failures.push(error);
+      }
       try {
         await this.#execution.tick(scope);
       } catch (error) {
@@ -90,6 +119,8 @@ export interface WorkflowSchedulerConfig {
   /** Its word that no query is narrowed beside it, so that a rule may read a
    * total (G13 B3). Left out, such a rule fails closed. */
   readonly narrowsNoQuery?: boolean;
+  /** BILL-IN-1: named by no deployment yet; a paper is read only with it. */
+  readonly papers?: PaperReaderServices;
 }
 
 export function workflowSchedulerConfig(
@@ -152,6 +183,7 @@ export function startWorkflowScheduler(
     config.businessClock,
     config.companyCodeHere,
     config.narrowsNoQuery,
+    config.papers,
   );
   const stop = superviseWorkerPolls(
     [...registrations.map((register) => register(workerPool)), worker],
@@ -161,6 +193,7 @@ export function startWorkflowScheduler(
     worker,
     async close() {
       await stop();
+      await worker.settled();
       await Promise.all([workerPool.end(), runtimePool.end()]);
     },
   };

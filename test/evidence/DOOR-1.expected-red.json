@@ -271,7 +271,7 @@
       "name": "door-1-no-key-for-anothers-kind",
       "claim": "A connection whose sealed keys another login opens takes no key of a program.",
       "file": "db/migrations/0469_program_door.sql",
-      "original": "  IF north_star_internal.connection_kind_of_another_login(c.connector_id) THEN\n    RAISE EXCEPTION 'connection.noProgram' USING ERRCODE = '42501'; END IF;\n",
+      "original": "  IF north_star_internal.connection_kind_of_another_login(c.connector_id) OR c.takes_payments_in IS NOT NULL THEN\n    RAISE EXCEPTION 'connection.noProgram' USING ERRCODE = '42501'; END IF;\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/program-door.test.ts"]

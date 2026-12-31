@@ -1091,7 +1091,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/field-changed.ts',
     // EXCEL-IN-1: which changes one press wrote, by their type and ID only.
     'packages/postgres-provider/src/file-import-jobs.ts',
-    // EXCEL-IN-1: whether anything came after an import was taken back.
+    // EXCEL-IN-1: which record went when its import was taken back, by revision.
     'packages/postgres-provider/src/file-row-records.ts',
     // NUMBER-OWN-1: when a record was made, for “the oldest first”.
     'packages/postgres-provider/src/give-numbers.ts',

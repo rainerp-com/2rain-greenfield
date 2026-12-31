@@ -224,6 +224,40 @@
           "expected": "BATCH-303 under a record was left out of a sum"
         }
       ]
+    },
+    {
+      "name": "b303-a-file-taken-along-starts-nothing",
+      "claim": "A workflow that begins when a file is handed in does not begin for a file that a button takes along from another record.",
+      "file": "db/migrations/0473_button_files.sql",
+      "original": "v.generated_source IS NULL AND v.carried_from IS NULL AND NOT",
+      "replacement": "v.generated_source IS NULL AND NOT",
+      "test": {
+        "files": ["test/postgres/workflow-file-starts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-file-starts.test.ts",
+          "name": "BATCH-303: a file that a button takes along was not handed in, and starts nothing",
+          "expected": "BATCH-303 a file taken along began a workflow"
+        }
+      ]
+    },
+    {
+      "name": "b303-a-paper-that-can-be-paid-waits",
+      "claim": "How long things are kept: a paper on which a customer can still pay online waits.",
+      "file": "db/migrations/0486_erasing_rules.sql",
+      "original": "AND l.state IN ('waiting','open')",
+      "replacement": "AND l.state IN ('paid')",
+      "test": {
+        "files": ["test/postgres/erasing-nights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/erasing-nights.test.ts",
+          "name": "a paper that can still be paid online waits",
+          "expected": "a page on which a customer can pay"
+        }
+      ]
     }
   ]
 }

@@ -68,6 +68,40 @@ const smallerPhoto = async (file, large, drawings) => {
   }, true);
 })();
 (() => {
+  // YEAR-SLIPS-1: many papers in several files, saved one after the other; the
+  // links stand for who has no script, and for a file that did not come.
+  for (const block of document.querySelectorAll('[data-print-parts]')) {
+    const button = block.querySelector('[data-print-all]');
+    const said = block.querySelector('[data-print-said]');
+    if (!button || !said) continue;
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      const links = [...block.querySelectorAll('[data-print-part]')];
+      let missing = 0;
+      for (const [at, link] of links.entries()) {
+        said.textContent = 'File ' + (at + 1) + ' of ' + links.length;
+        const answer = await fetch(link.href).catch(() => null);
+        if (!answer || !answer.ok) { missing += 1; continue; }
+        const file = await answer.blob();
+        const source = await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => resolve(null);
+          reader.readAsDataURL(file);
+        });
+        if (!source) { missing += 1; continue; }
+        const save = document.createElement('a');
+        save.href = source;
+        save.download = link.textContent + '.pdf';
+        save.click();
+      }
+      said.textContent = missing ? missing + ' of ' + links.length + ' files did not come. Open them below.' : 'All ' + links.length + ' files are saved.';
+      button.disabled = false;
+    });
+  }
+})();
+(() => {
   // UI-POLISH-1: on a wide screen the sidebar's groups are disclosures. They
   // start closed, except the group holding the current page and the first
   // (top work) group, and remember in this browser, per person, what was
@@ -2322,23 +2356,45 @@ const smallerPhoto = async (file, large, drawings) => {
       reader.readAsDataURL(file);
     });
     const names = (list) => list.map((entry) => entry.label).join(', ');
+    const hereButton = block.querySelector('[data-fill-here]');
+    const hereList = block.querySelector('[data-fill-here-list]');
+    const claimOf = (what) => new URLSearchParams({
+      formFill: what, surface: block.dataset.fillSurface, operation: block.dataset.fillOperation,
+      mode: block.dataset.fillMode, draft: block.dataset.fillMode === 'document' ? block.dataset.fillOperation : '', record: block.dataset.fillRecord, action: block.dataset.fillAction, page: window.location.search,
+    });
+    const post = (what, body) => {
+      const csrf = document.querySelector('meta[name=erp-csrf]')?.content;
+      return fetch('/?' + claimOf(what), { method: 'POST', credentials: 'same-origin', redirect: 'error', headers: { ...(csrf ? { 'x-erp-csrf': csrf } : {}), 'content-type': 'application/json' }, body });
+    };
+    // Files that came by email and this person may read: each is named with who
+    // it says it is from, as text.
+    hereButton?.addEventListener('click', async () => {
+      if (busy) return;
+      say('Looking for files of emails…');
+      const response = await post('here', '{}').catch(() => null);
+      const found = response?.ok ? (await response.json().catch(() => ({}))).files || [] : [];
+      hereList.replaceChildren(new Option('Choose a file', ''), ...found.map(({ ref, label }) => new Option(label, ref)));
+      hereList.hidden = !found.length;
+      say(found.length ? 'Choose the file. Nothing is saved until you save it yourself.' : 'There is no file of an email of the last 30 days that you may read.');
+      if (found.length) hereList.focus();
+    });
+    hereList?.addEventListener('change', () => { const ref = hereList.value; hereList.value = ''; if (ref) void run([{ here: ref }]); });
+    const reading = (on) => { busy = on; pick.disabled = on; photo.disabled = on; };
     const run = async (list) => {
       const files = Array.from(list);
       if (busy || !files.length) return;
-      busy = true;
-      pick.disabled = true;
+      reading(true);
       say('Checking and reading ' + files.length + (files.length === 1 ? ' file…' : ' files…'));
       try {
-        const query = new URLSearchParams({
-          formFill: 'read', surface: block.dataset.fillSurface, operation: block.dataset.fillOperation,
-          mode: block.dataset.fillMode, record: block.dataset.fillRecord, action: block.dataset.fillAction, page: window.location.search,
-        });
-        const ready = await Promise.all(files.map(shrink));
-        const body = JSON.stringify({ files: await Promise.all(ready.map(encode)) });
-        const csrf = document.querySelector('meta[name=erp-csrf]')?.content;
-        const response = await fetch('/?' + query, { method: 'POST', credentials: 'same-origin', redirect: 'error', headers: { ...(csrf ? { 'x-erp-csrf': csrf } : {}), 'content-type': 'application/json' }, body });
+        // A file of an email is named, and stays where it is.
+        const ready = await Promise.all(files.map((file) => file.here ? file : shrink(file)));
+        const body = JSON.stringify({ files: await Promise.all(ready.map((file) => file.here ? file : encode(file))) });
+        const response = await post('read', body);
         const answer = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(answer.message || 'The file could not be read. Try again.');
+        // BILL-IN-1: a form with lines keeps the paper at the server; an ordinary
+        // press, with all that was typed, takes it in.
+        if (answer.laid) { say('Read. It is being filled in…'); form.requestSubmit(form.querySelector('[data-fill-take]')); return; }
         let keeps = false;
         const papers = ready.filter(({ type }) => ['application/pdf', 'image/jpeg', 'image/png'].includes(type));
         if (recordId && papers.length) {
@@ -2364,8 +2420,7 @@ const smallerPhoto = async (file, large, drawings) => {
       } catch (error) {
         say(error instanceof Error ? error.message : 'The file could not be read. Try again.');
       } finally {
-        busy = false;
-        pick.disabled = false;
+        reading(false);
       }
     };
     pick.addEventListener('click', () => input.click());

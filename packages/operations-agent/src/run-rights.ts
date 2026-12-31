@@ -350,7 +350,8 @@ function byCurrency(
 export type PlannedFacts = Moved & {
   readonly recordTypeIds: readonly string[];
   readonly kind: LimitedKind;
-  /** What it is besides, as the design declares it: a move that books. */
+  /** What it is besides: a move that books, as the design declares it, or a file
+   * that makes records and books them. Its amount counts once. */
   readonly also?: readonly ConfirmationClass[];
   /** BULK-1: one deed that changes many records. */
   readonly bulk?: true;

@@ -22,6 +22,7 @@ import {
   type AssistantSpending,
 } from '../../../packages/postgres-provider/src/assistant-spending.js';
 import type { staffFieldPreview } from '../../../packages/postgres-provider/src/staff-field-preview.js';
+import type { GuessModel } from '../../../packages/postgres-provider/src/first-guess.js';
 import { ASSISTANT_DEFAULT_PRICES } from './assistant-endpoint.js';
 import { oneAtATime, STAFF_DRAFT_QUEUE_LIMIT } from './staff-drafting.js';
 import { check, type StaffRealm } from './staff-protocol.js';
@@ -189,6 +190,18 @@ export function limitedModel(
     },
   });
 }
+
+/**
+ * FIRST-GUESS-1: the model for guesses, counted as the chat is: the words of a
+ * record leave the house, so the company's written agreement and its limit are
+ * asked for at each call. That also means that only people who may change the
+ * application get guesses. No server is given this yet: before it opens,
+ * guesses get a purpose and an agreement of their own.
+ */
+export const countedGuesses =
+  (model: LimitedModel): GuessModel =>
+  (actor) =>
+    model(actor, 'chat');
 
 /** Any model of a person, one call at a time. */
 export function assistantModelFrom(

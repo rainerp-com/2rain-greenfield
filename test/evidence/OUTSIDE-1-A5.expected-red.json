@@ -90,7 +90,7 @@
     {
       "name": "a5-parts-closed-in-sets-sql",
       "claim": "A part of a button that is closed alone is closed inside a set of kinds that ready forms write, in the database.",
-      "file": "db/migrations/0438_button_lists_closed.sql",
+      "file": "db/migrations/0457_look_only.sql",
       "original": "exists(@.moreLines) || ",
       "replacement": "",
       "test": {

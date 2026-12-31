@@ -27,6 +27,15 @@ import { compileWorkflowBody } from '../../packages/postgres-provider/src/workfl
 import { PostgresWorkflowConsumer } from '../../packages/postgres-provider/src/workflow-consumer.js';
 import { PostgresWorkflowExecution } from '../../packages/postgres-provider/src/workflow-execution.js';
 import { PostgresWorkflowGateway } from '../../packages/postgres-provider/src/workflow-gateway.js';
+import {
+  documentAttachPermission,
+  DOCUMENT_PERMISSIONS,
+} from '../../packages/canonical-model/src/documents.js';
+import { DEMO_DOCUMENT_SCANNER } from '../../packages/postgres-provider/src/document-content.js';
+import {
+  WorkflowPapers,
+  type PaperReaderServices,
+} from '../../packages/postgres-provider/src/workflow-papers.js';
 import { generateWorkflowSdk } from '../../packages/postgres-provider/src/workflow-sdk.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { worldOver } from '../agent/agent-world.js';
@@ -51,6 +60,8 @@ export async function flowDesk(
   more: readonly unknown[] = [],
   /** The design of a company that has another trade as well. */
   release: typeof flowRelease = flowRelease,
+  /** BILL-IN-1: a scripted reader of papers for the worker. */
+  reader?: PaperReaderServices,
 ) {
   const { user, host, port, database } = connection;
   const databaseUrl = `postgresql://${String(user)}@${String(host)}:${String(port)}/${String(database)}`;
@@ -82,12 +93,46 @@ export async function flowDesk(
   const bindings = types.flatMap((type) =>
     ['create', 'read'].map((action) => rightOf(type, action)),
   );
+  // One that reads papers may put them on what it makes.
+  if (reader)
+    bindings.push(
+      ...types
+        .map((type) => rightOf(type, 'attach', type))
+        .map((one) => ({
+          ...one,
+          permissionId: documentAttachPermission(one.resourceId),
+        })),
+      ...(['view', 'upload', 'download'] as const).map((action) => ({
+        action,
+        permissionId: DOCUMENT_PERMISSIONS[action],
+        resourceId: 'northstar.documents:resource.attachments',
+      })),
+      {
+        action: 'read',
+        permissionId: 'northstar.runtime:permission.legal-entity-read-scope',
+        resourceId: 'northstar.runtime:scope.legal-entity',
+      },
+    );
+  const scans = rolePool(databaseUrl, 'north_star_document_scanner', 1);
+  /** How far `later` moved the clock on. */
+  let moved = 0;
+  const papers =
+    reader &&
+    new WorkflowPapers(
+      runtimePool,
+      {
+        files: { pool: scans, scanner: DEMO_DOCUMENT_SCANNER },
+        ...reader,
+      },
+      () => performance.now() + moved,
+    );
   const gateway = new PostgresWorkflowGateway(
     runtimePool,
     INVENTORY_WRITE_INVARIANTS,
     undefined,
     // As the local demo says: a company's own programs may run beside it.
     true,
+    papers,
   );
 
   /** Saved, verified, approved and made live. Returns what was read. */
@@ -176,6 +221,7 @@ export async function flowDesk(
     await consumer.claim(scope);
     for (let pass = 0; pass < 24; pass += 1) {
       await execution.tick(scope);
+      await papers?.settled();
       const { rows } = await pool.query(
         "SELECT 1 FROM platform.workflow_runs WHERE tenant_id=$1 AND status='RUNNABLE' LIMIT 1",
         [tenantId],
@@ -206,6 +252,7 @@ export async function flowDesk(
     service,
     execution,
     gateway,
+    papers,
     automate,
     publish,
     work,
@@ -306,6 +353,7 @@ export async function flowDesk(
     /** The worker's own clock, moved on. */
     later(milliseconds: number) {
       now = new Date(now.getTime() + milliseconds);
+      moved += milliseconds;
     },
     /** The runs a record started, with what each call gave. */
     async runs(recordId: string, workflowId?: string) {
@@ -329,7 +377,7 @@ export async function flowDesk(
       return rows;
     },
     async close() {
-      await Promise.all([worker.end(), runtimePool.end()]);
+      await Promise.all([worker.end(), runtimePool.end(), scans.end()]);
       await customization.close();
       await runtime.close();
     },

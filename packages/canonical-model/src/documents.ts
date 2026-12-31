@@ -115,7 +115,7 @@ export const DOCUMENT_CONTENT_TYPES = [
 ] as const;
 /** An older reader refuses a category that names one of the four newer kinds, or
  * more than the 20 MiB of before. */
-export const FILE_KINDS_SURFACE_READER = 324;
+export const FILE_KINDS_SURFACE_READER = 420;
 const FIRST_KINDS: readonly string[] = DOCUMENT_CONTENT_TYPES.slice(0, 3);
 export const takesNewerFiles = (category: {
   readonly contentTypes: readonly string[];

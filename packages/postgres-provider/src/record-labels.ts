@@ -276,6 +276,8 @@ export async function readRecordLabel(
   id: string,
   company: string,
   includeArchived = false,
+  /** False: only for who may open the record, not for who may read its name. */
+  acceptNamesOnly = true,
 ): Promise<string> {
   try {
     // SHARED-NAMES-1: only the title and the code are read from the answer,
@@ -288,7 +290,7 @@ export async function readRecordLabel(
         id,
         company,
         includeArchived,
-        true,
+        acceptNamesOnly,
       ),
       fields,
     );

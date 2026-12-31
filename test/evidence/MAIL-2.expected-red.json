@@ -1,0 +1,247 @@
+{
+  "version": 1,
+  "packet": "MAIL-2",
+  "entries": [
+    {
+      "name": "mail2-taken-twice",
+      "claim": "A message that comes back under a new number at the server is known by its bytes and not taken again.",
+      "file": "db/migrations/0461_mail_received.sql",
+      "original": "CREATE UNIQUE INDEX mail_received_bytes",
+      "replacement": "CREATE INDEX mail_received_bytes",
+      "test": {
+        "files": ["test/postgres/mailbox-reading.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mailbox-reading.test.ts",
+          "name": "a server that counts anew, or a message moved out and back, brings nothing twice",
+          "expected": "\\d+ !== 6"
+        },
+        {
+          "file": "test/postgres/mailbox-reading.test.ts",
+          "name": "words are taken away by a press or by their time, and do not come back",
+          "expected": "2 !== 0"
+        }
+      ]
+    },
+    {
+      "name": "mail2-second-run",
+      "claim": "One email has at most one run of a workflow, also if its mark were lost.",
+      "file": "db/migrations/0462_mail_starts.sql",
+      "original": "CREATE UNIQUE INDEX workflow_instances_mail_once",
+      "replacement": "CREATE INDEX workflow_instances_mail_once",
+      "test": {
+        "files": ["test/postgres/workflow-mail.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-mail.test.ts",
+          "name": "one email makes one run, whoever looks and whatever dies",
+          "expected": "a second run"
+        }
+      ]
+    },
+    {
+      "name": "mail2-step-after-the-right-went",
+      "claim": "A run makes no further step once its person may not read the mailbox any more.",
+      "file": "db/migrations/0462_mail_starts.sql",
+      "original": "      WHEN NOT north_star_internal.mail_may_read(i.tenant_id,i.environment_id,i.trigger_principal_id,m.connection_id) THEN 'clock-person-no-right'\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/workflow-mail.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-mail.test.ts",
+          "name": "who loses the right to read stops the run before its next step; so does a blanked email",
+          "expected": "'COMPLETED'"
+        }
+      ]
+    },
+    {
+      "name": "mail2-tied-in-another-company",
+      "claim": "An answer in the mailbox of one company never stands with a record of another.",
+      "file": "db/migrations/0461_mail_received.sql",
+      "original": "(x.tenant_id,x.environment_id,x.company_id,x.line_id)=(b.tenant_id,b.environment_id,b.company_id,a.line)",
+      "replacement": "(x.tenant_id,x.environment_id,x.line_id)=(b.tenant_id,b.environment_id,a.line)",
+      "test": {
+        "files": ["test/postgres/mailbox-reading.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mailbox-reading.test.ts",
+          "name": "an answer stands with its record by our own ID alone",
+          "expected": "\\+ +'[0-9a-f-]{36}'"
+        }
+      ]
+    },
+    {
+      "name": "mail2-tied-without-our-id",
+      "claim": "An email stands with a record by our own ID alone, never because it says it answers something.",
+      "file": "db/migrations/0461_mail_received.sql",
+      "original": "x.company_id,x.line_id)=(b.tenant_id,b.environment_id,b.company_id,a.line)",
+      "replacement": "x.company_id)=(b.tenant_id,b.environment_id,b.company_id)",
+      "test": {
+        "files": ["test/postgres/mailbox-reading.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mailbox-reading.test.ts",
+          "name": "an answer stands with its record by our own ID alone",
+          "expected": "\\+ +'[0-9a-f-]{36}'"
+        }
+      ]
+    },
+    {
+      "name": "mail2-stranger-sees",
+      "claim": "Who neither connected a mailbox nor was named for it is told nothing of what came.",
+      "file": "db/migrations/0461_mail_received.sql",
+      "original": "(b.connected_by = p OR EXISTS",
+      "replacement": "(true OR EXISTS",
+      "test": {
+        "files": ["test/postgres/mailbox-reading.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mailbox-reading.test.ts",
+          "name": "who may not read it is told nothing; whoever connected it names who does",
+          "expected": "from_address: 'ada@clinic.example'"
+        },
+        {
+          "file": "test/postgres/mailbox-reading.test.ts",
+          "name": "words are taken away by a press or by their time, and do not come back",
+          "expected": "mail\\.denied"
+        }
+      ]
+    },
+    {
+      "name": "mail2-keys-of-one-process",
+      "claim": "The process that reads mail opens no key of a mailbox that sends, and the one that sends no key of one that is read.",
+      "file": "db/migrations/0465_online_payments.sql",
+      "original": "     AND north_star_internal.connection_key_login(oc.connector_id) = session_user\n",
+      "replacement": "\n",
+      "test": {
+        "files": ["test/postgres/mailbox-reading.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mailbox-reading.test.ts",
+          "name": "each process opens only its own keys, and the reading one reads nothing back",
+          "expected": "1 !== 0"
+        }
+      ]
+    },
+    {
+      "name": "mail2-taken-after-the-end",
+      "claim": "A message that is on its way while the mailbox is ended is not written down.",
+      "file": "db/migrations/0461_mail_received.sql",
+      "original": " OR l.ticket_until <= clock_timestamp() OR NOT north_star_internal.mail_box_reads(b) THEN RETURN NULL",
+      "replacement": " OR l.ticket_until <= clock_timestamp() THEN RETURN NULL",
+      "test": {
+        "files": ["test/postgres/mailbox-reading.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mailbox-reading.test.ts",
+          "name": "a password that is refused pauses it; the end stops a look at once, and what it held is taken away by a press",
+          "expected": "taken after the end"
+        }
+      ]
+    },
+    {
+      "name": "mail2-failed-check-starts",
+      "claim": "An email whose sender failed the check starts nothing unless the workflow says so.",
+      "file": "db/migrations/0462_mail_starts.sql",
+      "original": "    WHEN m.sender_check = 'failed' AND NOT takes ? 'failedCheck' THEN 'checkFailed'\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/workflow-mail.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-mail.test.ts",
+          "name": "what does not fit, a copy, and mail nobody vouches for start nothing, and it says why",
+          "expected": "'orders: checkFailed'"
+        }
+      ]
+    },
+    {
+      "name": "mail2-unchecked-sender-starts",
+      "claim": "A workflow that asks who the sender is takes nobody’s word for it.",
+      "file": "db/migrations/0462_mail_starts.sql",
+      "original": "    WHEN m.sender_check = 'notChecked' AND wants ? 'sender' AND NOT takes ? 'notChecked' THEN 'notChecked'\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/workflow-mail.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-mail.test.ts",
+          "name": "what does not fit, a copy, and mail nobody vouches for start nothing, and it says why",
+          "expected": "from-clinic: waits"
+        }
+      ]
+    },
+    {
+      "name": "mail2-copy-starts",
+      "claim": "The same email by a second way starts nothing again.",
+      "file": "db/migrations/0462_mail_starts.sql",
+      "original": "x.became IN ('waits','started')))) THEN 'copy'",
+      "replacement": "x.became IN ('waits','started')))) THEN 'waits'",
+      "test": {
+        "files": ["test/postgres/workflow-mail.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-mail.test.ts",
+          "name": "what does not fit, a copy, and mail nobody vouches for start nothing, and it says why",
+          "expected": "'orders: copy'"
+        }
+      ]
+    },
+    {
+      "name": "mail2-over-its-share",
+      "claim": "Mail has at most a hundred runs under way at once.",
+      "file": "db/migrations/0462_mail_starts.sql",
+      "original": "every.mail_runs >= 100 OR",
+      "replacement": "every.mail_runs >= 100000 OR",
+      "test": {
+        "files": ["test/postgres/workflow-mail.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-mail.test.ts",
+          "name": "a flood stays in its own rows, and stops no other workflow",
+          "expected": "10 !== 5"
+        }
+      ]
+    },
+    {
+      "name": "mail2-another-domain-vouches",
+      "claim": "A sender is “checked” only where the domain that passed is the very one in From; a stranger's own domain that passes vouches for nobody else.",
+      "file": "packages/runtime/src/mail-parts.mjs",
+      "original": "domainOf(whose[0].value) === domain &&",
+      "replacement": "domainOf(whose[0].value) !== '' &&",
+      "test": {
+        "files": ["test/unit/mail-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/mail-parts.test.ts",
+          "name": "a pass counts only for the very domain that stands in From",
+          "expected": "'passed' !== 'none'"
+        },
+        {
+          "file": "test/unit/mail-parts.test.ts",
+          "name": "a check line is read as its grammar says, and one that cannot be read is no pass",
+          "expected": "'passed' !== 'none'"
+        },
+        {
+          "file": "test/unit/mail-parts.test.ts",
+          "name": "nobody is vouched for who cannot be read, and a name is no address",
+          "expected": "'passed' !== 'none'"
+        }
+      ]
+    }
+  ]
+}

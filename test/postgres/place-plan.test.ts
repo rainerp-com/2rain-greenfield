@@ -1,4 +1,4 @@
-// postgres-suite: postgres-901 (estimate 200 s)
+// postgres-suite: postgres-952 (estimate 200 s)
 /**
  * ROUTES-3A on PostgreSQL: people put stops in order with ordinary edits, and a
  * list tells for each when it is reached, what is on board after it and what

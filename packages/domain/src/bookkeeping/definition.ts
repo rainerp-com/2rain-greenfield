@@ -19,6 +19,10 @@ import {
 import { BANK_CAPABILITY_IDS, bookkeepingBankIds } from './bank.js';
 import { FIXED_ASSET_CAPABILITY_IDS } from '../../../canonical-model/src/fixed-asset-capabilities.js';
 import { bookkeepingFixedAssetIds } from './fixed-assets.js';
+import { CURRENCY_CAPABILITY_IDS } from '../../../canonical-model/src/currency-capabilities.js';
+import { bookkeepingCurrencyIds } from './currency.js';
+// It hands its table of wear to whatever lists one.
+import './wear-for-tax.js';
 
 const version = 'v6' as const;
 const normalizationProfileVersion = 'northstar.normalization/v6' as const;
@@ -127,6 +131,7 @@ export function bookkeepingModuleDefinition(
   const recognitionIds = bookkeepingRecognitionIds(namespace);
   const bankIds = bookkeepingBankIds(namespace);
   const fixedAssetIds = bookkeepingFixedAssetIds(namespace);
+  const currencyIds = bookkeepingCurrencyIds(namespace);
   // DOCUMENT-POSTING slice 1: the staged manual journal and its post.
   const draft = bookkeepingDraftDeclarations(
     namespace,
@@ -182,6 +187,7 @@ export function bookkeepingModuleDefinition(
         LEDGER_RECOGNITION_REVERSE_CAPABILITY_ID,
         ...Object.values(BANK_CAPABILITY_IDS),
         ...Object.values(FIXED_ASSET_CAPABILITY_IDS),
+        ...Object.values(CURRENCY_CAPABILITY_IDS),
         draft.capabilityId,
       ].map(ledgerCapability),
       report.capability,
@@ -298,6 +304,15 @@ export function bookkeepingModuleDefinition(
           op.permissionId,
         ),
       ),
+      // CURRENCY-1: other currencies, one permission for each act.
+      ...currencyIds.operations.map((op) =>
+        ledgerOperation(
+          op.operationId,
+          op.label,
+          op.capabilityId,
+          op.permissionId,
+        ),
+      ),
       ...draft.operations,
     ],
     package: {
@@ -338,6 +353,9 @@ export function bookkeepingModuleDefinition(
         ledgerPermission(p.permissionId, p.label),
       ),
       ...fixedAssetIds.permissions.map((p) =>
+        ledgerPermission(p.permissionId, p.label),
+      ),
+      ...currencyIds.permissions.map((p) =>
         ledgerPermission(p.permissionId, p.label),
       ),
       ...draft.permissions,

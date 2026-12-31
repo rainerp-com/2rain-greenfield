@@ -1,6 +1,6 @@
 -- OUTSIDE-1-B1: “Try it” on a page of the company waits in the real sign-in for its own review. No table, role,
 -- login, right or grant.
--- 1. north_star_internal.staff_member_closed_part: 0445's text and one row, the word `asks` of a page.
+-- 1. north_star_internal.staff_member_closed_part: 0458's text and one row, the word `asks` of a page.
 -- 2. north_star_internal.staff_part_waits: the same word inside a set of changes. No name opens it.
 
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
@@ -100,6 +100,10 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       -- SCAN-1: the code of the record on a paper, and labels.
       ('addDocumentTemplateRevision','$.**.kind ? (@ == "code")'),
       ('addDocumentTemplateRevision','$.**.documentKind ? (@ == "label")'),
+      -- YEAR-SLIPS-1: a layout for the rows of a report, its figures and fields of the company.
+      ('addDocumentTemplateRevision','$.**.documentKind ? (@ == "reportRow")'),
+      ('addDocumentTemplateRevision','$.**.kind ? (@ == "row")'),
+      ('addDocumentTemplateRevision','$.**.kind ? (@ == "company")'),
       ('declareRecordCodes','$.**.camera'),
       -- and a button that a scan starts.
       ('addPopupActionRevision','$.**.scan'),
@@ -180,6 +184,8 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('arrangeLayout','$.**.written'),
       -- BOOKS-REPORT-1: a report on what an engine lists.
       ('addReportRevision','$.**.sourceId'),
+      -- YEAR-SLIPS-1: and one that makes a paper for each of its rows.
+      ('addReportRevision','$.**.papers'),
       -- EXPLAIN-1: what changed between its two columns, line by line.
       ('addReportRevision','$.**.explain'),
       -- TICK-ACT-1: a button over the ticked rows of a list.
@@ -197,7 +203,9 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       -- BILL-FIRST-1: how many days back stock may be dated.
       ('declareFarDates','$.**.of ? (@ == "stockBack")'),
       -- BANK-MATCH-1: an action that waits until the bank shows the money of its record.
-      ('guardMove','$.**.kind ? (@ == "bankMatched")')
+      ('guardMove','$.**.kind ? (@ == "bankMatched")'),
+      -- FIRST-GUESS-1: a guess: words of a record go to the AI service at a save.
+      ('declareStartingValue','$.**.guess')
     ) closed(kind,part) WHERE closed.kind=member->>'kind' AND jsonb_path_exists(member,closed.part::jsonpath))
 $$;
 

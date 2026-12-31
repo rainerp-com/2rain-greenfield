@@ -39,6 +39,7 @@ import {
 } from '../../../packages/canonical-model/src/role-reads.js';
 import {
   isCompanyEntity,
+  pressOfOperation,
   pressTickOf,
 } from '../../../packages/canonical-model/src/role-choices.js';
 import { recordColumnPath } from '../../../packages/canonical-model/src/record-sources.js';
@@ -109,6 +110,7 @@ import type {
 import type { StepDraftLines } from '../../../packages/runtime/src/step-actions.js';
 import {
   FORM_FILL_UNAVAILABLE,
+  filesHereOffered,
   formFillOffered,
   type FillMode,
   type FormFillTarget,
@@ -135,6 +137,8 @@ import {
   BOOKING_LIMITED_COMMANDS,
   bookingStateLimit,
 } from '../../../packages/canonical-model/src/booking.js';
+import { RULE_WORTH_SEEN } from '../../../packages/canonical-model/src/currency-words.js';
+import { readsOfPostingStep } from '../../../packages/canonical-model/src/posted-amounts.js';
 import {
   cancelledOnlyStates,
   compiledStateField,
@@ -1751,10 +1755,11 @@ const returnCreditOperations = (
  */
 export function tickCompanyOf(
   record: { readonly entityId: string; readonly recordId: string },
-  operationId: string,
+  operation: Parameters<typeof pressOfOperation>[0] | undefined,
 ): string | null {
-  return isCompanyEntity(record.entityId) &&
-    pressTickOf({ operationId }) === 'prepareMonth'
+  return operation !== undefined &&
+    isCompanyEntity(record.entityId) &&
+    pressTickOf(pressOfOperation(operation)) !== null
     ? record.recordId
     : null;
 }
@@ -1774,7 +1779,14 @@ async function mayPress(
     return true;
   const [only, ...more] = operationIds;
   const company =
-    only !== undefined && !more.length ? tickCompanyOf(record, only) : null;
+    only !== undefined && !more.length && isCompanyEntity(record.entityId)
+      ? tickCompanyOf(
+          record,
+          parsePinnedOperationCatalog(view.projections.operation.payload).find(
+            ({ operationId }) => operationId === only,
+          ),
+        )
+      : null;
   return (
     company !== null &&
     (await gateway.previewTickEligibility(view, only!, company)) === 'eligible'
@@ -5364,6 +5376,8 @@ interface TaskSession {
      * when it was reviewed, and what the person goes past with the yes. */
     readonly ready?: Readonly<Record<string, ReadyStanding>>;
     readonly past?: Readonly<Record<string, readonly GonePast[]>>;
+    /** CURRENCY-1: what a posting step books at home, by operation and record. */
+    readonly worths?: Readonly<Record<string, string>>;
   } | null;
   /** LINES-MOVE-1: the lines and records to choose from, as first read. */
   offers?: TaskInputOffers;
@@ -8546,13 +8560,22 @@ async function submitTaskStage(
       // An exchange moves the other one by its own action: so do its rules.
       const looked: string[] = [...(exchange?.warnings ?? [])];
       const unlooked = new Set<string>();
+      const worths: Record<string, string> = {};
       const pinned = parsePinnedOperationCatalog(
         view.projections.operation.payload,
       );
       const ruled = ({ effect }: (typeof pinned)[number]) =>
         effect.kind === 'transitionStateEffect' &&
         effect.conditions !== undefined;
-      const moves = pinned.filter(
+      // CURRENCY-1: it books by a posting rule, maybe in another currency.
+      const booksByRule = ({ effect }: (typeof pinned)[number]) =>
+        effect.kind === 'transitionStateEffect' &&
+        readsOfPostingStep(
+          view.projections.query.payload,
+          effect.entity.targetId,
+          effect.transition.targetId,
+        ) !== null;
+      const warns = pinned.filter(
         (operation) =>
           ruled(operation) ||
           // SELL-HOME-1: which slip its stock still needs.
@@ -8565,6 +8588,9 @@ async function submitTaskStage(
               ),
             )),
       );
+      const moves = [
+        ...new Set([...warns, ...pinned.filter((one) => booksByRule(one))]),
+      ];
       for (const step of current.action.steps) {
         if (!moves.some((m) => m.operationId === step.operation.targetId))
           continue;
@@ -8616,6 +8642,29 @@ async function submitTaskStage(
               : [];
         for (const id of ids)
           if (typeof id === 'string' && id) {
+            // CURRENCY-1: what the step fills in, as far as it is known by now.
+            const answers = Object.fromEntries(
+              step.bindings.flatMap(({ path, value }) =>
+                path.length === 2 &&
+                path[0] === 'arguments' &&
+                ['record', 'input', 'selected', 'literal'].includes(
+                  value.source,
+                )
+                  ? [
+                      [
+                        path[1]!,
+                        resolveValue(
+                          value,
+                          current.data,
+                          { ...inputs, ...preparedRows[id] },
+                          {},
+                          {},
+                        ),
+                      ],
+                    ]
+                  : [],
+              ),
+            );
             // SELL-HOME-1: a press that would be refused is not offered.
             const stop = current.data.scope
               ? await gateways.operationGateway.previewMoveStop(
@@ -8646,8 +8695,22 @@ async function submitTaskStage(
                 step.operation.targetId,
                 id,
                 current.data.scope,
+                [],
+                answers,
               )),
             );
+            // CURRENCY-1: the yes holds for the rate it was shown.
+            const worth = await gateways.operationGateway.previewRuleWorth(
+              view as never,
+              step.operation.targetId,
+              id,
+              current.data.scope,
+              answers,
+            );
+            if (worth !== null) {
+              worths[`${step.operation.targetId} ${id}`] = worth;
+              looked.push(worth);
+            }
           }
       }
       if (generation !== current.preparation || current.confirmed)
@@ -8740,10 +8803,13 @@ async function submitTaskStage(
               `<p role="alert" data-move-warning>${h(MOVE_CONDITION_SENTENCES.warned([...new Set(looked)].join(' ')))}</p>`,
             ]
           : []),
-        ...[...unlooked].map(
-          (operationId) =>
-            `<p role="alert" data-move-unlooked>${h(MOVE_CONDITION_SENTENCES.unlooked(moves.find((m) => m.operationId === operationId)?.label ?? 'A step'))}</p>`,
-        ),
+        // CURRENCY-1: of a posting rule alone the books say it, and only in another currency.
+        ...[...unlooked]
+          .filter((id) => warns.some((m) => m.operationId === id))
+          .map(
+            (operationId) =>
+              `<p role="alert" data-move-unlooked>${h(MOVE_CONDITION_SENTENCES.unlooked(moves.find((m) => m.operationId === operationId)?.label ?? 'A step'))}</p>`,
+          ),
       ].join('');
       // BOOKED-STAGES-1: hours the record's own dates would leave unbilled are
       // said here, before they are recorded.
@@ -8815,6 +8881,7 @@ async function submitTaskStage(
             : current.offers
               ? Object.freeze(moveLinesShown(current.offers, inputs))
               : null,
+        ...(Object.keys(worths).length && { worths }),
         ...(stock ? { stock } : {}),
         ...(exchange ? { exchange: exchange.lines } : {}),
         ...(exchangeFollow ?? bookingFollow ?? {}),
@@ -9159,6 +9226,12 @@ async function submitTaskStage(
       const moved = moveLinesAnswers(current.action, values);
       if (moved) object.arguments = moved;
       Object.assign(object, current.prepared?.stepCarries);
+      // CURRENCY-1: what a posting rule books at home, as it was shown.
+      const worth =
+        current.prepared?.worths?.[
+          `${step.operation.targetId} ${String(object.recordId)}`
+        ];
+      if (worth) object[RULE_WORTH_SEEN] = worth;
       return object;
     };
     // TASKS-SURVIVE-1: before the first step, in one statement, the plan,
@@ -9436,7 +9509,7 @@ async function submitTaskStage(
           taskCompanyOf(
             current.data.ticked?.get(current.action.actionId),
             current.inputs,
-          ) ?? tickCompanyOf(current.data.record, operation.operationId);
+          ) ?? tickCompanyOf(current.data.record, operation);
         const result = await gateways.operationGateway.invoke(
           view,
           {
@@ -11692,7 +11765,8 @@ const renderPopupFillButton = (
 export function renderFillButton(target: {
   readonly surfaceId: string;
   readonly operationId: string;
-  readonly mode: FillMode | 'popup';
+  /** `document`: a form with lines, by the name of the open draft. */
+  readonly mode: FillMode | 'popup' | 'document';
   readonly recordId: string | null;
   readonly actionId?: string;
   /** Where files go on the saved record that the form shows. */
@@ -11711,7 +11785,7 @@ export function renderFillButton(target: {
   ]
     .map(([name, value]) => ` ${name}="${h(value!)}"`)
     .join('');
-  return `<div class="form-fill"${attributes} hidden><button type="button" class="secondary-action" data-fill-pick>Fill from file</button><input type="file" accept="application/pdf,image/jpeg,image/png,text/csv,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.xlsx" multiple hidden data-fill-input aria-label="Files to fill this form from"><button type="button" class="secondary-action" data-fill-photo hidden>Take photo</button><input type="file" accept="image/jpeg,image/png" capture="environment" hidden data-fill-camera aria-label="Photo to fill this form from"><span class="form-fill__status" role="status" aria-live="polite" data-fill-status>PDF, picture or spreadsheet. Nothing is saved until you save it yourself.</span><button type="button" class="link-action" data-fill-undo hidden>Undo fill</button><template data-fill-again-template><button type="button" class="secondary-action" data-fill-again>Add the photo</button></template><template data-fill-mark-template><button type="button" class="form-fill__mark" data-fill-mark></button><span class="form-fill__source" data-fill-source hidden></span></template></div>`;
+  return `<div class="form-fill"${attributes} hidden><button type="button" class="secondary-action" data-fill-pick>Fill from file</button><input type="file" accept="application/pdf,image/jpeg,image/png,text/csv,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.xlsx" multiple hidden data-fill-input aria-label="Files to fill this form from"><button type="button" class="secondary-action" data-fill-photo hidden>Take photo</button><input type="file" accept="image/jpeg,image/png" capture="environment" hidden data-fill-camera aria-label="Photo to fill this form from">${filesHereOffered() ? '<button type="button" class="link-action" data-fill-here>From an email</button><select data-fill-here-list aria-label="A file of an email" hidden></select>' : ''}<span class="form-fill__status" role="status" aria-live="polite" data-fill-status>PDF, picture or spreadsheet. Nothing is saved until you save it yourself.</span><button type="button" class="link-action" data-fill-undo hidden>Undo fill</button><template data-fill-again-template><button type="button" class="secondary-action" data-fill-again>Add the photo</button></template><template data-fill-mark-template><button type="button" class="form-fill__mark" data-fill-mark></button><span class="form-fill__source" data-fill-source hidden></span></template></div>`;
 }
 
 /**

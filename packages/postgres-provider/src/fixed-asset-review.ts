@@ -100,7 +100,7 @@ const PLAIN: Readonly<Record<string, string>> = Object.freeze({
     'That month is not posted for this asset, so there is nothing to reverse.',
   'fixedAsset.disposed': 'That asset is already disposed of.',
   'fixedAsset.costLineRefused':
-    'No such line: type the journal entry number and the line number of a debit on a fixed asset account.',
+    'No such line: type the journal entry number and the line number of a debit on a fixed asset account. A line of the balances that were brought in when the books started cannot be taken: what is worn already would be written off again.',
   'fixedAsset.costLineRegistered':
     'That purchase line is already in service as another asset.',
   'fixedAsset.inServiceBeforeCost':

@@ -109,6 +109,53 @@ export const sourcesOf = (
 ) =>
   new Set(parts.flatMap(({ entries }) => entries.map(({ source }) => source)));
 
+/** Whether this column of a source stands, always, on every record page of a type:
+ * a page that nobody arranged shows only the defaults. */
+export function standsOnPageOf(
+  definition: unknown,
+  typeId: string,
+  sourceId: string,
+  columnId: string,
+): boolean {
+  const { surfaces, queries } = definition as {
+    readonly surfaces: readonly {
+      readonly lifecycle?: string;
+      readonly surfaceRole?: string;
+      readonly dataSource?: { readonly targetId?: string };
+      readonly layouts?: readonly {
+        readonly body: ArrangedParts & { readonly mode: string };
+      }[];
+    }[];
+    readonly queries: readonly {
+      readonly queryId: string;
+      readonly sourceEntity?: { readonly targetId?: string };
+    }[];
+  };
+  const pages = surfaces.filter(
+    ({ lifecycle, surfaceRole, dataSource }) =>
+      lifecycle !== 'retired' &&
+      surfaceRole === 'record' &&
+      queries.find(({ queryId }) => queryId === dataSource?.targetId)
+        ?.sourceEntity?.targetId === typeId,
+  );
+  return (
+    pages.length > 0 &&
+    pages.every(({ layouts }) =>
+      layouts
+        ?.find(({ body }) => body.mode === 'detail')
+        ?.body.parts?.some(
+          ({ entries, when }) =>
+            !when &&
+            entries.some(
+              ({ source, columns }) =>
+                source === sourceId &&
+                columns.some((one) => one.columnId === columnId),
+            ),
+        ),
+    )
+  );
+}
+
 /** Whether a stored layout holds parts; only a reader that knows them serves it. */
 export const holdsParts = (surfaces: readonly object[]) =>
   surfaces.some((surface) =>
@@ -168,6 +215,8 @@ export interface PartCell {
   };
   /** TOTALS-LINE-1: the page with the records a total counted. */
   readonly open?: string;
+  /** An address of this application itself that it opens. */
+  readonly page?: string;
 }
 /** A way on from a part: it opens a page and does nothing by itself. */
 export interface PartWay {

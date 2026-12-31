@@ -107,6 +107,14 @@ const account = unit.extend({
   label: z.string(),
 });
 const balance = account.extend({ class: z.string(), dr: amount, cr: amount });
+/** CURRENCY-1: what a line in another currency than the books was in its own. */
+const ownCurrency = z.object({
+  currency: z.string(),
+  amount,
+  minor_unit: z.int().min(0).max(4),
+  /** None where only its worth at home changed. */
+  rate: z.string().nullable(),
+});
 const line = account.extend({
   account_id: z.uuid(),
   entry_id: z.uuid(),
@@ -123,6 +131,7 @@ const line = account.extend({
   dr: amount,
   cr: amount,
   running: amount,
+  own: ownCurrency.exactOptional(),
 });
 const period = account.extend({
   class: z.string(),
@@ -173,6 +182,12 @@ export function formatJournalAmount(value: string, exponent: number): string {
   );
 }
 
+/** "USD 1000.00 at 1.35", or that only its worth at home changed. */
+export const ownCurrencyWords = (own: z.infer<typeof ownCurrency>): string =>
+  own.amount === '0'
+    ? `what the ${own.currency} here is worth, only`
+    : `${own.currency} ${formatJournalAmount(own.amount, own.minor_unit)}${own.rate === null ? '' : ` at ${own.rate}`}`;
+
 /** One row of "Journal lines", on the page and in its file (LEDGER-FILE-1). */
 export function journalLineCells(
   r: Omit<
@@ -191,7 +206,9 @@ export function journalLineCells(
     r.label,
     r.role_id,
     r.qualifier ?? '—',
-    r.entry_kind,
+    r.own
+      ? `${OLD_BOOKS[r.entry_kind] ?? r.entry_kind}, ${ownCurrencyWords(r.own)}`
+      : (OLD_BOOKS[r.entry_kind] ?? r.entry_kind),
     source,
     money(r.dr),
     money(r.cr),
@@ -201,6 +218,11 @@ export function journalLineCells(
   ];
 }
 
+/** Months of old books: the second entry of a pair takes the first out again. */
+const OLD_BOOKS: Readonly<Record<string, string>> = {
+  oldBooks: 'Old books',
+  oldBooksOut: 'Old books, taken out again',
+};
 type Read = Parameters<SemanticQueryReadModelExecutor>[0];
 
 function periodBoundaryLabel(

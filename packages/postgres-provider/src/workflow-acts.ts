@@ -128,6 +128,8 @@ export function stepWords(
       if (step.milliseconds === null)
         return 'It waited. How long is not shown to you.';
       return `It waited ${flowBranchWords({ milliseconds: step.milliseconds }, type, proposal).replace(/ to pass$/u, '')}.`;
+    case 'readPaper':
+      return step.finished ? 'It read a file.' : 'It began to read a file.';
     default:
       return 'It looked at the time.';
   }
@@ -272,7 +274,7 @@ export function workflowEngines(
       : [{ label: 'Prepared by the workflow', value: workflowId }];
   const onWhat = async (view: RequestRuntimeView, one: FlowProposalShown) =>
     !one.record
-      ? 'No record: the clock started it'
+      ? 'No record: the clock started it, or an email'
       : one.isNew
         ? `A new record: ${typeWords(view, one.record.recordTypeId)}`
         : await named(view, one.record, one.company);
@@ -455,6 +457,7 @@ export function workflowEngines(
             does.names,
           ),
         });
+      if (does.worth) parts.push({ kind: 'follows', sentences: [does.worth] });
       for (const { recordTypeId, values, links } of does.makes)
         parts.push({
           kind: 'table',
@@ -591,7 +594,9 @@ export function workflowEngines(
             ? await named(view, run.record, run.company)
             : run.kept
               ? 'A record that is not shown to you'
-              : 'The clock',
+              : run.byMail
+                ? 'An email'
+                : 'The clock',
         },
         ...(run.clock?.late
           ? [
@@ -636,7 +641,13 @@ export function workflowEngines(
           trace,
           {
             label: (id) => actLabel(view, id),
-            starts: run.clock ? 'The clock starts it.' : 'A record starts it.',
+            starts: run.clock
+              ? 'The clock starts it.'
+              : run.byFile
+                ? 'A file that is handed in starts it.'
+                : run.byMail
+                  ? 'An email starts it.'
+                  : 'A record starts it.',
           },
           marks,
         ),

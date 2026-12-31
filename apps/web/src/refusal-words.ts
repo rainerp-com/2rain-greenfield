@@ -11,6 +11,11 @@
  * picture and from the services' source: a new one without a sentence turns it
  * red. No value of a refusal is ever shown, but the last closed day.
  */
+import { FIRST_DAY_STAYS } from '../../../packages/postgres-provider/src/books-refused.js';
+import {
+  CURRENCY_REFUSALS,
+  currencySentence,
+} from '../../../packages/canonical-model/src/currency-words.js';
 import {
   buttonNamed,
   whereButton,
@@ -26,9 +31,11 @@ import {
   companyMoveSentence,
   NO_NAMES,
 } from '../../../packages/postgres-provider/src/company-move-words.js';
+import { mailRefusalSentence } from '../../../packages/postgres-provider/src/mail-refusals.js';
 import { ownEquipmentSentence } from '../../../packages/postgres-provider/src/own-equipment-words.js';
 import { openingBillSentence } from '../../../packages/postgres-provider/src/opening-bill-words.js';
 import { taxRefusalSentence } from '../../../packages/postgres-provider/src/tax-words.js';
+import { readySetSentence } from '../../../packages/runtime/src/ready-set-words.js';
 import { recordCodeSentence } from '../../../packages/runtime/src/record-codes.js';
 import { personFacingRefusal } from '../../../packages/runtime/src/refusal-sentences.js';
 import { documentTaxRefusal } from './document-tax-refusals.js';
@@ -114,11 +121,13 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
       'documentChanged previewChanged repeatChanged requestKeyReused stalePolicy staleRelease staleRevision',
     lineFill: 'claimMismatch stalePreview',
     link: 'revisionConflict staleRevision',
+    mail: 'mailboxChanged readerUnknown signInGone',
     openItem:
       'dueDateChanged lineSourceChanged linesChanged policyChanged recordChanged staleRelease supplyTargetChanged supplyWithdrawRefused totalChanged',
     openItemPost: 'previewChanged recordChanged sourceChanged',
     postingRule: 'recordChanged',
     recognition: 'amountChanged previewChanged',
+    rowPapers: 'madeMeanwhile rightsMoved',
     schedule: 'conflict retryStale',
     standing: 'otherRequest otherStep scheduleChanged',
     stockCost: 'reviewChanged',
@@ -143,7 +152,6 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     billClaim: 'entitlementUnavailable voidUnavailable',
     bulk: 'unavailable',
     calendar: 'readUnavailable',
-    card: 'recordUnavailable unavailable',
     communication: 'unavailable',
     connection: 'denied notFound',
     costPlan: 'unavailable',
@@ -155,11 +163,13 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
       'accountUnavailable approvalDelegation companyUnavailable readUnavailable unavailable',
     lineFill: 'sourceUnavailable stateRefused',
     link: 'recordOtherCompany recordUnknown',
+    mail: 'companyUnknown denied ownerOnly',
     linkedStep: 'unavailable',
     openItem: 'recordMissing unavailable',
     openItemPost: 'sourceUnavailable',
     recordHold: 'unavailable',
     rolePress: 'denied',
+    rowPapers: 'notAllowed',
     schedule: 'unavailable',
     standing: 'notHeld otherCompany unavailable',
     stockAccounting: 'unavailable',
@@ -194,6 +204,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     daily: 'listInvalid',
     delivery: 'invalid',
     inbox: 'invalidAction',
+    mail: 'input',
     ledger: 'instantWithoutOffset invalidOperation invalidPeriod pageSize',
     openItem: 'invalidOperation',
     schedule: 'invalid stepPastInvalid',
@@ -250,7 +261,6 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
       'evidenceMismatch historyImmutable invalidAvailabilityAnswer invalidImport releaseNeedsReadCommitted requiresReadCommitted scopeRequired unexpectedModuleWrite',
     boundary: 'appendOnly',
     calendar: 'appendOnly mirrorFrozen requiresReadCommitted scopeInvalid',
-    card: 'applicationMismatch balanceMismatch fakeKeyVersion fakeOrigin invalidCaptureTime invalidDelivery invalidReason invalidSignature protectedReceipt providerKeyConflict requestConflict rolesParentRequired scope unknownCheckout wrongMerchant',
     communication: 'invalidScope requiresReadCommitted',
     confirmation: 'grantTooLarge sweepBatch',
     connection: 'transitionRefused',
@@ -260,9 +270,10 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     daily:
       'claimInvalid dueOutOfOrder dueWithoutCause finishInvalid itemDeadline itemFinal itemFixed otherRecord stepNotListed',
     docgen: 'raisedImmutable raisedUnbound releaseRefused',
-    email: 'answer answerSeconds',
+    email: 'answer answerSeconds order receivedFixed',
     fixedAsset:
       'belowResidual calendarRefused immutable invalidAmounts invalidLife invalidMode periodOutOfLife totalMismatch',
+    rowPapers: 'isolation sum',
     import: 'kept rehearsalCannotCommit reservationIsolation',
     inbox: 'requiresReadCommitted',
     inventory: 'documentImmutable documentIncomplete returnIsolation',
@@ -289,6 +300,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     recordFollows: 'refused review',
     recordHold: 'outsideWrite',
     run: 'finished',
+    paper: 'isolation kept unavailable',
     schedule:
       'advanceRefused beforeArmed claimInvalid deleteRefused finishInvalid handlerDeadline identityFixed kindUnknown occurrenceFinal occurrenceFixed recurrenceInvalid recurrenceThrew',
     secret: 'versionTaken',
@@ -339,13 +351,16 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'ledger.booksNotStarted': `The books of this company have not started yet. Set that day with ${buttonNamed('setBooksStart')} first. ${whereButton('setBooksStart')}`,
   'ledger.beforeBooksStart':
     'That day is before the books of this company start. Choose a later one.',
-  'ledger.booksStartLocked':
-    'The books of this company already hold an entry, so the day they start can no longer change.',
+  ...FIRST_DAY_STAYS,
   'ledger.chartBeforeBooksStart': `This company needs its accounts and its calendar before the books can start. Set them up with ${buttonNamed('setUpChart')} first. ${whereButton('setUpChart')}`,
+  'ledger.openingRefused':
+    'What the books hold does not agree with this list any more. Nothing was booked. Check the list again.',
+  'ledger.historyUnpaired':
+    'A month of old books is booked only together with its exact opposite on the day before the books start. Nothing was booked. Bring the list in again.',
   'ledger.openingDateRefused':
     'Opening amounts are booked on the day before the books start. Use that day.',
   'ledger.openingNotYet':
-    'The day before the books start has not passed yet, so opening amounts cannot be posted. Post them from that day on.',
+    'A journal of the kind Opening is not posted by this button. The balances of the day before the books start come in as a list: “Balances when the books start”, on the list of journals, once Customize has added it.',
   'ledger.calendarUnavailable':
     'This company has no business calendar, so nobody can say which day it is there. An owner sets one up first.',
   'ledger.accountInactive':
@@ -413,10 +428,6 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The documents belong to different companies. Undo each one in its own company.',
   'ledger.rateInvalid':
     'The exchange rate cannot be read. Enter two different currencies, a day and a rate above 0.',
-  'ledger.rateMissing':
-    'There is no exchange rate for these currencies on that day. Enter one first.',
-  'ledger.rateStale':
-    'The last exchange rate for these currencies is more than five days older than that day. Enter a newer one first.',
   'ledger.settlementsUnknown':
     'A payment here cannot be followed to the paper it settled, or a kind of paper was taken out of the design. Nothing is told, because a figure without it would be too small. Ask whoever changes the design.',
   'ledger.goodsNotSaid':
@@ -485,6 +496,10 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'An amount that this step posts is below 0. Correct it first.',
   'postingRule.recordPosted':
     'This record is posted. Take its reverse step before you change it.',
+  'postingRule.worthChanged':
+    'What this is worth in the currency of the books changed since you read it, so nothing was booked. Open it again and read the new figure.',
+  'postingRule.worthUnread':
+    'This step books an amount in another currency, and nobody read its rate yet. Open the record, press the step there and read it first. Nothing was booked.',
   'postingRule.roleUnmapped':
     'This company has no account for a part of this posting. Ask your bookkeeper to add it.',
 
@@ -820,6 +835,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The entry is in another currency than this bank account. Choose another one.',
   'bank.depositBeforeReceipt':
     'The deposit is dated before some of its money came in. Date it that day or later.',
+  'bank.comesWithPayout':
+    'This payment came online. It is brought to the bank with the payout it comes in, under “Payouts”.',
   'bank.countsTwice':
     'The paper on this line is in the books too, so one purchase would count twice. Match the line with the entry of its paper, or take the paper off the line.',
   'bank.paperLineBooked':
@@ -955,7 +972,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'fixedAsset.assetUnknown':
     'There is no asset with that number in this company. Check the number.',
   'fixedAsset.costLineRefused':
-    'No such line: type the number of the journal entry and of a debit line on a fixed asset account.',
+    'No such line: type the number of the journal entry and of a debit line on a fixed asset account. A line of the balances that were brought in when the books started cannot be taken: what is worn already would be written off again.',
   'fixedAsset.costLineRegistered':
     'That line is in service as another asset already.',
   'fixedAsset.costReversalDue':
@@ -1373,6 +1390,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'A record that is named here is archived, or cannot be used here. Choose another one.',
   MODULE_REQUIRED_FIELD_CLEAR_FORBIDDEN:
     'A field that has to be filled was emptied. Fill it in.',
+  MODULE_REQUIRED_FIELD_EMPTIED:
+    'A field that has to be filled would be left empty by this. Nothing was changed.',
   MODULE_REQUIRED_FIELD_MISSING:
     'A field that has to be filled is empty. Fill it in, then save again.',
   MODULE_REQUIRED_RELATION_MISSING:
@@ -1560,48 +1579,61 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   STOCK_TRACKING_SWITCH_ONE_WAY:
     'Lot and serial numbers cannot be switched off once they are on.',
 
-  // ---- Cards ----------------------------------------------------------------
-  'card.authorityChanged':
-    'Who may collect by card changed since this was started. Start a new collection.',
-  'card.captureExpired':
-    'The payment came after this collection ended. Look at it with the payment service, then record it by hand.',
-  'card.captureMismatch':
-    'The payment service reports another amount or payment than was asked for. Look at it there, then record it by hand.',
-  'card.checkoutExpired': 'The time to pay ran out. Start a new collection.',
-  'card.collectionPending':
-    'A collection for this invoice is running already. Open that one.',
-  'card.debtChanged':
-    'The invoice changed since this was started. Open it again and start a new collection.',
-  'card.incompatibleBooks':
-    'The books of this company do not take card payments as they are set up. Ask your bookkeeper.',
-  'card.invalidAmount':
-    'The amount cannot be collected by card. Check it and its currency.',
-  'card.merchantChanged':
-    'The account with the payment service changed since. Start a new collection.',
-  'card.merchantUnavailable':
-    'This company has no account with a payment service that is ready. An owner sets it up first.',
-  'card.needsReview':
-    'This collection waits for somebody to look at it, or is booked already. Open it to see.',
-  'card.postingChanged':
-    'The accounts this would be booked on changed since. Look at the collection again.',
-  'card.postingDayChanged':
-    'The payment came on another day than it was to be booked on. Look at the collection again.',
-  'card.providerReferenceChanged':
-    'The payment service names another payment than before. Look at it there before you go on.',
-  'card.providerUnavailable':
-    'The payment service does not answer. Try again in a few minutes.',
-  'card.reconciliationRequired':
-    'It is not known yet whether the customer paid. Look at the collection again in a few minutes, and do not start a second one.',
-  'card.releaseChanged':
-    'The application changed since this was started. Start a new collection.',
-  'card.revisionChanged':
-    'The invoice or its payment changed since. Open it again and look how it stands.',
-  'card.staleDelivery':
-    'A newer message of the payment service was taken already. Look at the collection again.',
-  'card.uncertainDelivery':
-    'It is not known whether the customer was asked to pay. Look at it with the payment service before you start again.',
-  'card.unconfirmed':
-    'This collection was not confirmed. Open it again and confirm it.',
+  // ---- Paying online ---------------------------------------------------------
+  'pay.answer':
+    'The payment service answered something that does not belong to what was asked. Nothing was changed; it is asked again.',
+  'pay.bookFirst':
+    'This payment is not booked yet. Book it first, then take back what came back.',
+  'pay.bookedAlready': 'This payment is booked already.',
+  'pay.bookedOtherwise':
+    'What was to be booked is not what the payment service confirmed. Nothing was booked.',
+  'pay.broughtAlready': 'This payout was brought to the bank already.',
+  'pay.changed':
+    'This paper changed since you looked at it. Open it again and ask once more.',
+  'pay.connection':
+    'This account with the payment service does not take payments in this currency, or is not switched on. Choose another one.',
+  'pay.connectionInput':
+    'A connection that takes payments needs its account there and at least one currency. Fill in both.',
+  'pay.connectionStands':
+    'The account and the currencies of a connection do not change once an owner said yes to it. Make a new connection.',
+  'pay.message':
+    'This message of the payment service cannot be read. Nothing was kept of it.',
+  'pay.more':
+    'That is more than is left to ask for. What was asked for already counts until its page is closed. Ask for less.',
+  'pay.notConfirmed':
+    'The payment service has not confirmed this payment yet. It is asked again by itself.',
+  'pay.nothingBack':
+    'Nothing of this payment went back that is not taken back already.',
+  'pay.otherAccount':
+    'This is of another account than this connection, so it is not booked here.',
+  'pay.partNotBooked':
+    'A payment in this payout is not booked yet. Book it first.',
+  'pay.partNotTakenBack':
+    'Money that went back is in this payout and is not taken back in the books yet. Do that first.',
+  'pay.payoutDiffers':
+    'What the payment service says of this payout and what stands in the books do not agree. Its row says why, and what to do.',
+  'pay.payoutBefore':
+    'This payout holds money from before this company connected the account, so it is not brought here. Its row says what to do.',
+  'pay.payoutOnlyCosts':
+    'This payout holds no payment, only what the payment service charged. Post its line of the bank as a cost.',
+  'pay.payoutNotSent': 'The payment service has not sent this payout yet.',
+  'pay.pagesOpen':
+    'Pages of this connection can still take money. They are being closed; it ends when the last one is.',
+  'pay.payoutsToCome':
+    'Money that this connection took is not paid out yet. End it, and it is over by itself after the last payout.',
+  'pay.requestConflict':
+    'This form was used for another request already. Open the paper again and ask once more.',
+  'pay.rowsStand':
+    'What was asked for and what the payment service confirmed stays as it is.',
+  'pay.ticketGone':
+    'This question to the payment service was answered already, or took too long. It is asked again by itself.',
+  'pay.trial': 'This is a trial: no money came.',
+  'pay.unavailable':
+    'You may not do this for payments of this company. Ask an owner.',
+  'pay.until':
+    'The last day to pay has to be today or later, and within a year. Choose another day.',
+  'pay.wentBack':
+    'All of this went back to the payer, and it is taken back in the books.',
 
   // ---- Settings, sign-in, connections, scheduled work ------------------------
   'calendar.changeNotFutureDayStart':
@@ -1818,6 +1850,39 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     '“Tax as printed” names a tax that is not on this document. Write each tax by its name on the list of taxes.',
   'tax.unknownJurisdiction':
     'This place is not known here. Choose one from the list.',
+  'taxReturn.account':
+    'Choose an account in use of the kind “Other current debts” or “Other current assets” that is no account of a tax. Nothing was filed.',
+  'taxReturn.booksNotStarted':
+    'The books of this company have not started, or hold nothing yet. Nothing was filed.',
+  'taxReturn.boxDiffers':
+    'The box that says what is owed is not what the tax accounts say. Read the form again. Nothing was filed.',
+  'taxReturn.changed':
+    'Something changed in the books since you read this. Read it again. Nothing was filed.',
+  'taxReturn.closed':
+    'The books are closed for that day. Name a later day for the entry, or ask who may to open that month again.',
+  'taxReturn.currency':
+    'Choose one of the currencies the tax of this office stands in; a return follows the currency of the last one that booked something. Nothing was filed.',
+  'taxReturn.currencies':
+    'These days hold tax in another currency than the return, for which the books hold no rate. Void those papers, a credit before the paper it credits, or turn the entry back if it was made by hand, and ask your accountant how to enter it. Nothing was filed.',
+  'taxReturn.days':
+    'Give a first and a last day, the first not after the last and not before the books start. Nothing was filed.',
+  'taxReturn.entryDay':
+    'The entry stands on the last day of the return or later, up to today. Nothing was filed.',
+  'taxReturn.filedEntry':
+    'This entry belongs to a tax return that was filed. It is turned back only by taking the return back, beside the return on the list of returns. Nothing was turned back.',
+  'taxReturn.laterFiled':
+    'A later return of this tax office is filed. Take that one back first. Nothing was taken back.',
+  'taxReturn.notNext':
+    'A return starts on the day after the last one that was filed. Nothing was filed.',
+  'taxReturn.notOver':
+    'A return is filed when its last day is over. Nothing was filed.',
+  'taxReturn.notTied':
+    'The tax of a paper is not what the books hold for it. Open “Trial balance” on the page of the company, press the tax account and find the entry by its number. Put it right first. Nothing was filed.',
+  'taxReturn.officeUnknown':
+    'Choose a tax office from the list. Nothing was filed.',
+  'taxReturn.undoDay':
+    'Name a day from the day of the return’s entry up to today. Nothing was taken back.',
+  'taxReturn.undone': 'This return is taken back already. Nothing was changed.',
   'taskJournal.limit':
     'You have too many tasks open at once. Finish or close some of them first.',
   'taskJournal.started':
@@ -2048,6 +2113,7 @@ const KIND_OF: ReadonlyMap<string, Kind> = new Map(
 /** For the architecture test: every code this list words itself. */
 export const LISTED_REFUSAL_CODES: readonly string[] = Object.freeze([
   ...Object.keys(OWN),
+  ...CURRENCY_REFUSALS,
   ...KIND_OF.keys(),
 ]);
 
@@ -2095,6 +2161,10 @@ function elsewhere(error: Error): string | null {
     }
     case 'recordCode':
       return recordCodeSentence(message);
+    case 'readySet':
+      return readySetSentence(message);
+    case 'mail':
+      return mailRefusalSentence(message);
     case 'workLog':
       return known(workLogSentence(message), workLogSentence('workLog.'));
     case 'tax':
@@ -2131,6 +2201,16 @@ const DEPTH = 4;
  * (its cause) speaks only when the outer one is not listed.
  */
 export function refusalWords(error: unknown): RefusalWords | null {
+  // Another currency is said wherever it stands: under a posting of stock too.
+  for (
+    let at: unknown = error, depth = 0;
+    at instanceof Error && depth < DEPTH;
+    at = at.cause, depth += 1
+  ) {
+    const sentence = currencySentence(at.message);
+    if (sentence)
+      return { code: CODE.exec(at.message)![1]!, sentence, certain: true };
+  }
   for (
     let at: unknown = error, depth = 0;
     at instanceof Error && depth < DEPTH;

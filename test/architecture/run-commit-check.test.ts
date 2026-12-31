@@ -44,6 +44,10 @@ const COMMITS: Listed = {
     1,
     'The worker login’s own transactions. They set no person, robot or authority; its functions decide.',
   ],
+  [`${PROVIDER}/mail-outbox-work.ts`]: [
+    1,
+    'The mail worker’s own login. It sets no person, robot or authority; its functions decide.',
+  ],
   [`${PROVIDER}/outside-rows-work.ts`]: [
     1,
     'The rows worker’s own login. It sets no person, robot or authority; its functions decide.',
@@ -56,9 +60,9 @@ const COMMITS: Listed = {
     1,
     'The clean-up login, which carries the lines of holds and rules to the copy outside. No request, no person.',
   ],
-  [`${PROVIDER}/hosted-card-service.ts`]: [
+  [`${PROVIDER}/payment-worker.ts`]: [
     1,
-    'The card worker’s login: a provider’s notice, no request.',
+    'The connection worker’s login: it asks a payment service and writes what it said, no request.',
   ],
   [`${PROVIDER}/document-scan-stage.ts`]: [
     1,
@@ -121,6 +125,10 @@ const ALONE: Listed = {
   [`${PROVIDER}/file-text-work.ts`]: [
     4,
     'The file reader’s own login. It sets no person, robot or authority; its functions decide.',
+  ],
+  [`${PROVIDER}/payment-listener.ts`]: [
+    3,
+    'The listener’s own login: a message from outside, no request and no person.',
   ],
   [`${PROVIDER}/record-import-jobs.ts`]: [
     1,

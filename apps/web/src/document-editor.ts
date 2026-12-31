@@ -12,6 +12,8 @@ import {
 } from '../../../packages/canonical-model/src/said-account.js';
 import { postingRoleLabel } from '../../../packages/customization/src/open-item-posting.js';
 import {
+  guessedFieldIds,
+  guessWordsPrint,
   LEAVE_EMPTY,
   mayLeaveEmpty,
   SUGGESTED_FIRST,
@@ -76,6 +78,22 @@ import {
   type LearnOffer,
 } from './partner-code-learn.js';
 import type { OrderLinesAsked } from '../../../packages/canonical-model/src/ordered-for.js';
+import {
+  linesFillOffered,
+  type OpenPaperForm,
+  type PaperFormOpener,
+} from './form-fill.js';
+import type {
+  PaperMark,
+  PaperReading,
+  PaperRow,
+  PaperTarget,
+} from '../../../packages/runtime/src/file-lines.js';
+import type { FieldProposal } from '../../../packages/runtime/src/file-read.js';
+import {
+  differenceWords,
+  type GivenRecord,
+} from '../../../packages/runtime/src/record-with-lines.js';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import {
@@ -96,6 +114,8 @@ import {
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type SemanticOperationResultEnvelope,
+  type GuessCase,
+  type SuggestedStart,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type {
   SurfaceDocumentEditor,
@@ -133,6 +153,7 @@ import {
   controlId,
   decimalProblem,
   declaredDefault,
+  proposalId,
   referenceKey,
   referenceText,
   renderCreatePanel,
@@ -144,6 +165,7 @@ import {
   type LookupState,
   type PossibleDuplicates,
   type ReferenceLookup,
+  renderFillButton,
 } from './editor-controls.js';
 import { escapeHtml as h } from './html.js';
 import { besideOffer } from './new-beside.js';
@@ -205,8 +227,10 @@ type DraftRow = {
   leftEmpty?: Set<string>;
   /** LINK-START-1: links the form suggested, each with where it is from. */
   suggested?: Map<string, string>;
-  /** CHOICE-MEMORY-1: what was proposed as chosen before, by field. */
+  /** CHOICE-MEMORY-1: what was proposed as chosen before, or guessed, by field. */
   remembered?: Map<string, ImmutableJsonValue>;
+  /** FIRST-GUESS-1: the words a guess was asked with already, by field. */
+  guessedFrom?: Map<string, string>;
   /** LINES-FOLLOW-1: the item the saved line names, where it may be chosen
    * later; null while it names none. */
   item?: string | null;
@@ -217,7 +241,20 @@ type DraftRow = {
    * keeps a number: each is counted once. `count` is what the line said after
    * the last of them. */
   scannedUnits?: { numbers: readonly string[]; count: string | null };
+  /** BILL-IN-1: what a paper said of a value here, as long as it stands as the
+   * paper left it: whoever changes it has looked at it. */
+  marks?: Map<string, PaperNote>;
+  /** What the form itself put on a new row. */
+  started?: Values;
 };
+interface PaperNote {
+  readonly value: ImmutableJsonValue;
+  /** `read`: a number read by eye, nothing else said against it. `other`: the
+   * person's own value stands, and the paper says this. */
+  readonly kind: 'sure' | 'read' | 'check' | 'empty' | 'other';
+  readonly says: string;
+  readonly words?: string;
+}
 type SaveStep = {
   label: string;
   templateReview?: string;
@@ -287,6 +324,21 @@ type Buffer = {
     before: Values;
     after: Values;
     unit?: string;
+  };
+  /** BILL-IN-1: a paper that was read into this form: it waits, or it is in. */
+  paper?: {
+    readonly reading: PaperReading;
+    readonly files: readonly string[];
+    readonly compare: Parameters<OpenPaperForm['lay']>[2];
+    /** What undoing it brings back; absent while it waits. */
+    undo?: {
+      readonly header: ReadonlyMap<
+        string,
+        { readonly had: ImmutableJsonValue; readonly laid: ImmutableJsonValue }
+      >;
+      readonly lines: ReadonlySet<string>;
+    };
+    said?: string;
   };
   /** PART-FOR-JOB-1: the lines that order more than is needed, as last asked. */
   extras: { keys: string; then: 'save' | 'saveThen' } | null;
@@ -369,6 +421,9 @@ function incomingNumbers(
   );
 }
 const COUNTED_NUMBER = 'tracking_number';
+/** BILL-IN-1: the page takes in the paper that was read; and gives it back. */
+const TAKE_PAPER = 'takePaper';
+const UNDO_PAPER = 'undoPaper';
 const expiry = 60 * 60 * 1000;
 /** Pages a field's search may accumulate; each is re-read on every response. */
 const maximumLookupPages = 10;
@@ -584,6 +639,106 @@ export async function documentEditor(
     return { html: '', statusCode: 409, fallback: true };
   return response;
 }
+
+/**
+ * BILL-IN-1: the open form a paper is read into. Its name is known to the page
+ * alone; it is answered only to the person who opened it, in the release and
+ * the company it was opened in, while nothing of it is saved.
+ */
+export const openPaperForm: PaperFormOpener = (view, session) => {
+  const buffer = buffers.get(session);
+  if (
+    !buffer ||
+    buffer.owner !== workspacePrincipalKey(view) ||
+    buffer.release !== view.release.contentHash ||
+    buffer.scope === null ||
+    buffer.recordId !== null ||
+    buffer.header.record ||
+    buffer.pending ||
+    buffer.busy ||
+    buffer.create ||
+    buffer.withheld !== 'none' ||
+    performance.now() - buffer.touched > expiry
+  )
+    return null;
+  const { definition, scope } = buffer;
+  const entityId = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  )
+    .flatMap((one) => one.inputContract?.relationInputs ?? [])
+    .find(
+      ({ relationId }) => relationId === definition.parentRelationId,
+    )?.targetEntityId;
+  if (!entityId) return null;
+  const named = (fields: SurfaceDocumentEditor['headerFields']) =>
+    new Map(fields.map(({ fieldId, label }) => [fieldId as string, label]));
+  const header = named([
+    ...definition.headerFields,
+    ...(definition.headerRelations ?? []),
+  ]);
+  const line = named([
+    ...definition.lineFields,
+    ...(definition.lineRelations ?? []),
+  ]);
+  const drawnOf = <T extends Pick<PaperTarget, 'fields' | 'links' | 'others'>>(
+    part: T,
+    labels: ReadonlyMap<string, string>,
+    /** A figure over the lines is asked too: it is compared, never written. */
+    totals: boolean,
+  ): T => ({
+    ...part,
+    fields: part.fields.flatMap((field) => {
+      const label = labels.get(field.fieldId);
+      return label !== undefined
+        ? [{ ...field, label }]
+        : totals && field.compared
+          ? [field]
+          : [];
+    }),
+    links: part.links.flatMap((link) => {
+      const label = labels.get(link.relationId);
+      return label === undefined ? [] : [{ ...link, label }];
+    }),
+  });
+  return {
+    entityId,
+    company: scope,
+    room: MOST_LINES - buffer.lines.filter((one) => !untouched(one)).length,
+    drawn: (target) => ({
+      ...drawnOf(target, header, true),
+      lines: target.lines
+        .filter(
+          ({ parentRelationId }) =>
+            parentRelationId === definition.parentRelationId,
+        )
+        .map((kind) => drawnOf(kind, line, true)),
+    }),
+    lay: (reading, files, compare) => {
+      buffer.paper = { reading, files, compare };
+      buffer.touched = performance.now();
+    },
+  };
+};
+/** A new line that nobody wrote on: a paper's lines take its place. */
+const untouched = (line: DraftRow) =>
+  !line.record &&
+  !line.removed &&
+  !line.marks &&
+  line.numbers === undefined &&
+  line.scannedUnits === undefined &&
+  [
+    ...new Set([
+      ...Object.keys(line.values),
+      ...Object.keys(line.started ?? {}),
+    ]),
+  ].every(
+    (id) => plainValue(line.values[id]) === plainValue(line.started?.[id]),
+  );
+/** Two spellings of one value: an empty box is no value, 5 is 5.00. */
+const plainValue = (value: ImmutableJsonValue | undefined) =>
+  typeof value === 'string'
+    ? (canonicalDecimal(value) ?? value.trim())
+    : (value ?? '');
 
 /** PART-FOR-JOB-1: "Order them anyway" is the save it stopped, with a yes. */
 const ORDER_EXTRA_SAVE = /^extra:(save|saveThen)$/u;
@@ -829,6 +984,7 @@ async function editorResponse(
       );
       if (value !== undefined) draft.values[field.fieldId] = value;
     }
+    draft.started = { ...draft.values };
     return draft;
   };
   /**
@@ -2727,6 +2883,283 @@ async function editorResponse(
           });
     return found;
   };
+  // ------------------------------------------- BILL-IN-1: a paper with lines
+  const plain = plainValue;
+  /** What is said beside a value, while it stands as the paper left it. */
+  const noteOf = (draft: DraftRow, fieldId: string) => {
+    const note = draft.marks?.get(fieldId);
+    return note && plain(draft.values[fieldId]) === plain(note.value)
+      ? note
+      : undefined;
+  };
+  /** One row of the paper into one row of the form. A value that a person put
+   * there stays, and the paper's is said beside it. */
+  const layRow = async (
+    draft: DraftRow,
+    fields: SurfaceDocumentEditor['headerFields'],
+    read: PaperRow,
+    given: GivenRecord,
+    marks: readonly PaperMark[],
+    workedOut: ReadonlySet<string>,
+  ) => {
+    const laid = new Map<
+      string,
+      { had: ImmutableJsonValue; laid: ImmutableJsonValue }
+    >();
+    const notes = (draft.marks ??= new Map<string, PaperNote>());
+    const free = (id: string) => {
+      const value = draft.values[id];
+      return (
+        value === undefined ||
+        value === null ||
+        value === '' ||
+        plain(value) === plain(draft.started?.[id])
+      );
+    };
+    const byId = new Map(
+      fields
+        .filter(
+          ({ fieldId, presentation }) =>
+            presentation?.kind !== 'derived' && !unseenIn(draft, fieldId),
+        )
+        .map((field) => [field.fieldId as string, field]),
+    );
+    const doubts = (id: string) =>
+      marks.filter((one) => one.id === id).map(({ reason }) => reason);
+    const from = (one: {
+      readonly snippet: string;
+      readonly source: FieldProposal['source'];
+    }) =>
+      `“${one.snippet}” — ${one.source.fileName}${one.source.page ? `, page ${String(one.source.page)}` : ''}${one.source.cell ? `, sheet ${one.source.sheet ?? ''}, cell ${one.source.cell}` : ''}`;
+    // What is chosen first moves what follows it; what the paper itself gives
+    // is then laid over that.
+    const keep = new Set([
+      ...Object.keys(given.links ?? {}),
+      ...Object.keys(given.values ?? {}),
+    ]);
+    for (const { relationId, words, ...said } of read.links) {
+      const field = byId.get(relationId);
+      const found =
+        given.links?.[relationId] ??
+        (field?.reference ? given.values?.[relationId] : undefined);
+      if (!field || typeof found !== 'string') continue;
+      if (!free(relationId)) {
+        if (draft.values[relationId] !== found)
+          notes.set(relationId, {
+            value: draft.values[relationId] ?? null,
+            kind: 'other',
+            says: `File says: ${words}`,
+            words: from(said),
+          });
+        continue;
+      }
+      const record = field.reference
+        ? await readSelectable(field, found, draft).catch(() => null)
+        : null;
+      if (!record) {
+        notes.set(relationId, {
+          value: null,
+          kind: 'empty',
+          says: `File says: ${words}. This form does not offer it here.`,
+          words: from(said),
+        });
+        continue;
+      }
+      const had = draft.values[relationId] ?? null;
+      draft.values[relationId] = found;
+      nextGeneration(referenceKey(draft.id, relationId));
+      await applyDerived(draft, relationId, record, keep, had);
+      laid.set(relationId, { had, laid: found });
+      const check = doubts(relationId);
+      notes.set(relationId, {
+        value: found,
+        kind: check.length ? 'check' : 'sure',
+        says: check.join(' ') || 'From file',
+        words: from(said),
+      });
+    }
+    for (const one of read.fields) {
+      const { fieldId, value, shown } = one;
+      const field = byId.get(fieldId);
+      if (!field || field.reference || workedOut.has(fieldId)) continue;
+      if (!free(fieldId) && plain(draft.values[fieldId]) !== plain(value)) {
+        notes.set(fieldId, {
+          value: draft.values[fieldId] ?? null,
+          kind: 'other',
+          says: `File says: ${shown}`,
+          words: from(one),
+        });
+        continue;
+      }
+      if (!choiceAdmits(field, draft, value)) {
+        notes.set(fieldId, {
+          value: null,
+          kind: 'empty',
+          says: `File says: ${shown}. This form does not offer it here.`,
+          words: from(one),
+        });
+        continue;
+      }
+      const had = draft.values[fieldId] ?? null;
+      draft.values[fieldId] = value;
+      if (dated.some((rule) => rule.fieldId === fieldId))
+        (draft.enteredValues ??= new Set()).add(fieldId);
+      laid.set(fieldId, { had, laid: value });
+      const check = doubts(fieldId);
+      notes.set(fieldId, {
+        value,
+        kind: check.length ? 'check' : one.check ? 'read' : 'sure',
+        says: check.join(' ') || (one.check ? 'Check' : 'From file'),
+        words: from(one),
+      });
+    }
+    // What stayed empty says why, at its own box.
+    for (const { id, reason } of marks)
+      if (id !== null && byId.has(id) && !notes.has(id) && free(id))
+        notes.set(id, {
+          value: draft.values[id] ?? null,
+          kind: 'empty',
+          says: reason,
+        });
+    return laid;
+  };
+  const takePaper = async () => {
+    const paper = buffer.paper;
+    if (!paper || paper.undo) return;
+    const { answer, given, marks, compared } = paper.reading;
+    const workedOut = new Set(compared);
+    const before = new Map(Object.entries(buffer.header.values));
+    const header = await layRow(
+      buffer.header,
+      headerFields,
+      answer,
+      given,
+      marks.filter(({ line }) => line === null),
+      workedOut,
+    );
+    // Whatever the header moved is taken back with it.
+    for (const [id, value] of Object.entries(buffer.header.values))
+      if (!header.has(id) && plain(before.get(id)) !== plain(value))
+        header.set(id, { had: before.get(id) ?? null, laid: value });
+    const rows = answer.lines[0]?.rows ?? [];
+    const kept = buffer.lines.filter(
+      (line) => !rows.length || !untouched(line),
+    );
+    const first = kept.length + 1;
+    buffer.lines = kept;
+    const doubted: number[] = [];
+    const lines = new Set<string>();
+    for (const [index, read] of rows.entries()) {
+      const line = await newRow(definition.lineFields);
+      buffer.lines.push(line);
+      lines.add(line.id);
+      const own = marks.filter((one) => one.line === index + 1);
+      await layRow(
+        line,
+        lineInputFields,
+        read,
+        given.lines[0]?.rows[index] ?? {},
+        own,
+        workedOut,
+      );
+      if (
+        own.some(({ id }) => id === null) ||
+        [...(line.marks?.values() ?? [])].some(
+          ({ kind }) => kind !== 'sure' && kind !== 'read',
+        )
+      )
+        doubted.push(first + index);
+    }
+    paper.undo = { header, lines };
+    // The paper's figures against its lines on the form as it stands: with what
+    // a person typed, and what the form filled in.
+    const own = (
+      fields: SurfaceDocumentEditor['headerFields'],
+    ): Record<string, ImmutableJsonValue> =>
+      Object.fromEntries(
+        fields.flatMap(({ fieldId, presentation }) => {
+          const value = buffer.header.values[fieldId];
+          return presentation?.kind === 'derived' || plain(value) === ''
+            ? []
+            : [[fieldId, value!]];
+        }),
+      );
+    const drawn = new Set(headerFields.map(({ fieldId }) => fieldId as string));
+    const differs = await paper
+      .compare(view, {
+        ...given,
+        values: {
+          ...Object.fromEntries(
+            Object.entries(given.values ?? {}).filter(([id]) => !drawn.has(id)),
+          ),
+          ...own(definition.headerFields),
+        },
+        links: own(definition.headerRelations ?? []),
+      })
+      .catch(() => null);
+    const count = [...(buffer.header.marks?.values() ?? [])].filter(
+      ({ kind }) => ['sure', 'read', 'check'].includes(kind),
+    ).length;
+    const everything = [buffer.header, ...buffer.lines].flatMap(({ marks }) => [
+      ...(marks?.values() ?? []),
+    ]);
+    // Said only where the paper gave a figure and all of them agree.
+    const figures = new Set(compared);
+    const compares = [answer, ...rows].some(({ fields }) =>
+      fields.some(({ fieldId }) => figures.has(fieldId)),
+    );
+    const told = [
+      `Filled ${String(count)} ${count === 1 ? 'field' : 'fields'} and ${String(rows.length)} ${rows.length === 1 ? 'line' : 'lines'} from ${paper.files.join(', ')}.`,
+      ...(doubted.length
+        ? [
+            `${doubted.length === 1 ? 'Line' : 'Lines'} ${doubted.slice(0, 10).join(', ')}${doubted.length > 10 ? ` and ${String(doubted.length - 10)} more` : ''} ${doubted.length === 1 ? 'needs' : 'need'} a look: what is missing or in doubt stands there.`,
+          ]
+        : []),
+      ...(everything.some(({ kind }) => kind === 'read')
+        ? [
+            'Numbers with “Check” were read by the assistant: compare them with the file.',
+          ]
+        : []),
+      ...(answer.unread.length
+        ? [
+            `Not found in the file: ${answer.unread.map(({ label }) => label).join(', ')}.`,
+          ]
+        : []),
+      ...marks.flatMap(({ id, line, reason }) =>
+        id === null && line === null ? [reason] : [],
+      ),
+      ...(compares && differs?.length === 0
+        ? ['Its sums are those of these lines.']
+        : []),
+      'Nothing is saved until you save it yourself.',
+    ];
+    const at = (line: number | null) =>
+      line === null ? null : first + line - 1;
+    const sums =
+      differs === null
+        ? [
+            'The figures of the file were not compared with this form yet, because something is missing or cannot stand as it is. Compare its total with the file yourself.',
+          ]
+        : differs.map((one) => differenceWords({ ...one, line: at(one.line) }));
+    paper.said = `<div role="status" class="draft-note${sums.length ? ' draft-note--problem' : ''}" data-paper-in><p>${h(told.join(' '))}</p>${sums.length ? `<ul data-paper-differs>${sums.map((one) => `<li>${h(one)}</li>`).join('')}</ul>` : ''}<button form="draft-editor-form" class="link-action" name="draftAction" value="${UNDO_PAPER}" formnovalidate>Undo fill</button></div>`;
+  };
+  /** The form as it was before the paper; what somebody typed since stays. */
+  const undoPaper = async () => {
+    const undo = buffer.paper?.undo;
+    if (!undo) return;
+    for (const [id, { had, laid }] of undo.header)
+      if (plain(buffer.header.values[id]) === plain(laid)) {
+        buffer.header.values[id] = had;
+        nextGeneration(referenceKey(buffer.header.id, id));
+      }
+    delete buffer.header.marks;
+    buffer.lines = buffer.lines.filter(({ id }) => !undo.lines.has(id));
+    if (!buffer.lines.length)
+      buffer.lines.push(await newRow(definition.lineFields));
+    delete buffer.paper;
+    buffer.notice =
+      '<div role="status" class="draft-note" data-paper-undone><p>Fill undone. Nothing was saved.</p></div>';
+  };
   /** LINK-START-1: puts a suggestion in each link left blank on a new row, once.
    * A line that reads its record waits until that record is there. */
   const suggestLinks = async (): Promise<boolean> => {
@@ -2737,6 +3170,42 @@ async function editorResponse(
         ([id, label]) => (label?.recordId ? [[id, label.recordId]] : []),
       ),
     );
+    /** What a line goes by of its record, as it is typed: nothing of it that
+     * this person is not shown. */
+    const above = Object.fromEntries(
+      Object.entries({ ...aboveLinks, ...buffer.header.values }).filter(
+        ([id]) => !unseenIn(buffer.header, id),
+      ),
+    );
+    const put = async (
+      draft: DraftRow,
+      fields: typeof headerFields,
+      one: SuggestedStart,
+    ) => {
+      const { fieldId } = one;
+      const field = fields.find((each) => each.fieldId === fieldId);
+      if (
+        !field ||
+        field.presentation?.kind === 'derived' ||
+        unseenIn(draft, fieldId) ||
+        draft.leftEmpty?.has(fieldId) ||
+        draft.suggested?.has(fieldId) ||
+        (one.link &&
+          !(await readSelectable(field, String(one.value), draft).catch(
+            () => null,
+          )))
+      )
+        return;
+      draft.values[fieldId] = one.value;
+      (draft.suggested ??= new Map()).set(fieldId, proposalNote(one));
+      // Emptied after it was seen, it stays empty.
+      if (one.told || one.guess !== undefined)
+        (draft.remembered ??= new Map()).set(fieldId, one.value);
+      any = true;
+    };
+    /** FIRST-GUESS-1: what is still blank, of every new row in one question. */
+    const blank: [DraftRow, typeof headerFields, GuessCase][] = [];
+    const guessable = guessedFieldIds(view);
     for (const [draft, fields, surfaceId] of [
       [buffer.header, headerFields, definition.headerFormSurfaceId] as const,
       ...buffer.lines
@@ -2753,14 +3222,19 @@ async function editorResponse(
           : lineRelationFields
         ).map(({ fieldId }) => fieldId),
       );
-      const chosen = Object.fromEntries(
-        fields.flatMap(({ fieldId }) => {
-          const value = draft.values[fieldId];
-          return links.has(fieldId) && typeof value === 'string' && value
-            ? [[fieldId, value]]
-            : [];
-        }),
-      );
+      const typed = (): Omit<GuessCase, 'operationId'> => ({
+        relations: Object.fromEntries(
+          fields.flatMap(({ fieldId }) => {
+            const value = draft.values[fieldId];
+            return links.has(fieldId) && typeof value === 'string' && value
+              ? [[fieldId, value]]
+              : [];
+          }),
+        ),
+        values: { ...draft.values },
+        // CHOICE-MEMORY-1: a line goes by the record above as it is typed.
+        ...(draft === buffer.header ? {} : { above }),
+      });
       const { operationId } = operationFor(
         view,
         surfaceFor(surfaces, surfaceId),
@@ -2769,37 +3243,47 @@ async function editorResponse(
       for (const one of await gateways.operationGateway.suggestStarts(
         view,
         operationId,
-        {
-          relations: chosen,
-          values: draft.values,
-          // CHOICE-MEMORY-1: a line goes by the record above as it is typed.
-          ...(draft === buffer.header
-            ? {}
-            : { above: { ...aboveLinks, ...buffer.header.values } }),
-        },
+        typed(),
         scope,
-      )) {
-        const { fieldId } = one;
-        const field = fields.find((each) => each.fieldId === fieldId);
-        if (
-          !field ||
-          field.presentation?.kind === 'derived' ||
-          unseenIn(draft, fieldId) ||
-          draft.leftEmpty?.has(fieldId) ||
-          draft.suggested?.has(fieldId) ||
-          (one.link &&
-            !(await readSelectable(field, String(one.value), draft).catch(
-              () => null,
-            )))
-        )
-          continue;
-        draft.values[fieldId] = one.value;
-        (draft.suggested ??= new Map()).set(fieldId, proposalNote(one));
-        // Emptied after it was seen, it stays empty.
-        if (one.told) (draft.remembered ??= new Map()).set(fieldId, one.value);
-        any = true;
-      }
+      ))
+        await put(draft, fields, one);
+      const words = typed();
+      const not = [
+        ...(draft.leftEmpty ?? []),
+        ...(draft.suggested?.keys() ?? []),
+      ];
+      // Asked again only when something else is typed.
+      const from = guessWordsPrint(
+        [words.relations, words.values, words.above],
+        new Set([
+          ...(draft.suggested?.keys() ?? []),
+          ...(buffer.header.suggested?.keys() ?? []),
+        ]),
+      );
+      const shows = guessable.filter(
+        (id) =>
+          fields.some(
+            ({ fieldId, presentation }) =>
+              fieldId === id && presentation?.kind !== 'derived',
+          ) &&
+          !draft.values[id] &&
+          !not.includes(id) &&
+          draft.guessedFrom?.get(id) !== from,
+      );
+      if (!shows.length) continue;
+      draft.guessedFrom ??= new Map();
+      for (const id of shows) draft.guessedFrom.set(id, from);
+      blank.push([draft, fields, { operationId, ...words, not, shows }]);
     }
+    const guesses = blank.length
+      ? await gateways.operationGateway.guessStarts(
+          view,
+          blank.map(([, , asks]) => asks),
+          scope,
+        )
+      : [];
+    for (const [at, [draft, fields]] of blank.entries())
+      for (const one of guesses[at]!) await put(draft, fields, one);
     return any;
   };
   /** GOING-OUT-1: a date that is far away is said once before it is saved; the
@@ -3747,6 +4231,10 @@ async function editorResponse(
       accessibleName,
       focus,
       error: buffer.errors.get(controlId(draft.id, field.fieldId)) ?? null,
+      proposed:
+        !draft.record &&
+        Boolean(draft.values[field.fieldId]) &&
+        draft.suggested?.has(field.fieldId) === true,
       resolvedInput: dated.some((rule) => rule.fieldId === field.fieldId),
       lineSource:
         draft.id === buffer.header.id
@@ -4575,6 +5063,10 @@ async function editorResponse(
                 await countScanned(
                   submission.draftAction.slice(SCANNED.length),
                 );
+            } else if (submission.draftAction === TAKE_PAPER) {
+              if (!refused) await takePaper();
+            } else if (submission.draftAction === UNDO_PAPER) {
+              await undoPaper();
             } else if (submission.draftAction === UNDO_SCAN) {
               undoScan();
             } else if (submission.draftAction?.startsWith(LEARN_CODE)) {
@@ -5110,7 +5602,7 @@ async function editorResponse(
       const from = draft.values[field.fieldId]
         ? draft.suggested?.get(field.fieldId)
         : undefined;
-      return `${from ? ` <strong data-suggested>${h(from)}</strong>` : ''}<input type="hidden" form="draft-editor-form" name="${h(name)}:asked" value="yes">${leaveEmptyBox(
+      return `${from ? ` <strong id="${h(proposalId(controlId(draft.id, field.fieldId)))}" data-suggested>${h(from)}</strong>` : ''}<input type="hidden" form="draft-editor-form" name="${h(name)}:asked" value="yes">${leaveEmptyBox(
         view,
         field.fieldId,
         field.label,
@@ -5122,7 +5614,17 @@ async function editorResponse(
         },
       )}`;
     };
+    const paperNote = (draft: DraftRow, fieldId: string) => {
+      const note = noteOf(draft, fieldId);
+      return note
+        ? `<small class="form-fill__mark form-fill__mark--${note.kind === 'sure' || note.kind === 'read' ? note.kind : 'check'}" data-paper-mark="${note.kind}"${note.words ? ` title="${h(note.words)}"` : ''}>${h(note.says)}</small>${note.words ? `<span class="sr-only">${h(note.words)}</span>` : ''}`
+        : '';
+    };
     const control = async (
+      ...asked: Parameters<typeof plainControl>
+    ): Promise<string> =>
+      (await plainControl(...asked)) + paperNote(asked[1], asked[2].fieldId);
+    const plainControl = async (
       surfaceId: string,
       draft: DraftRow,
       field: SurfaceDocumentEditor['headerFields'][number],
@@ -5523,6 +6025,21 @@ async function editorResponse(
             'this record',
           )
         : '';
+    // BILL-IN-1: offered on a new form alone, where such forms are filled, and
+    // not where its owner hid "Fill from file".
+    const paperFill =
+      linesFillOffered() &&
+      !frozen &&
+      layout?.fillFromFile !== false &&
+      openPaperForm(view, buffer.id)
+        ? `${renderFillButton({
+            surfaceId: surface.surfaceId,
+            operationId: buffer.id,
+            mode: 'document',
+            recordId: null,
+            fieldIds: definition.headerFields.map(({ fieldId }) => fieldId),
+          })}<button class="sr-only" name="draftAction" value="${TAKE_PAPER}" tabindex="-1" formnovalidate data-fill-take>Take in the file</button>`
+        : '';
     const documentKind = recordSurface.label.replace(/ detail$/i, '');
     return {
       statusCode,
@@ -5533,14 +6050,14 @@ async function editorResponse(
         // eyebrow, "New purchase order" in the document face, and the
         // neutral Draft badge beside it.
         titleStatus: `<header class="surface-heading surface-heading--slot"><div><p class="eyebrow">${h(documentKind)}</p><h1>${current ? 'Edit' : 'New'} ${h(documentKind.charAt(0).toLowerCase() + documentKind.slice(1))}</h1></div><span class="status-pill">Draft</span></header>`,
-        keyFacts: `${createPanel}<div id="editor-create-slot" data-editor-create-slot></div><section class="panel"><div class="draft-live" id="draft-editor-live" role="status" aria-live="polite" data-editor-live>${buffer.notice}</div>${
+        keyFacts: `${createPanel}<div id="editor-create-slot" data-editor-create-slot></div><section class="panel"><div class="draft-live" id="draft-editor-live" role="status" aria-live="polite" data-editor-live>${buffer.notice}</div>${buffer.pending ? '' : (buffer.paper?.said ?? '')}${
           paused
             ? '<p class="draft-paused" role="status">This order is paused while you create a record. Nothing you entered has changed.</p>'
             : ''
         }${steps}<form id="draft-editor-form" method="post" action="${h(action)}" data-document-editor novalidate>
       <button class="sr-only" name="draftAction" value="refresh" tabindex="-1" data-draft-default>Update draft</button>
       <input type="hidden" name="draftSession" value="${h(buffer.id)}"><input type="hidden" name="draftVersion" value="${buffer.version}">
-      ${layout ? `<div class="form-fields draft-header">${header}</div>` : `<fieldset><legend>${h(definition.headerLabel ?? 'Document details')}</legend><div class="form-fields draft-header">${header}</div></fieldset>`}${startsAsNotes(view, headerFields, (field) => noneBox(buffer.header, field, frozen))}${ruleNotes(
+      ${paperFill}${layout ? `<div class="form-fields draft-header">${header}</div>` : `<fieldset><legend>${h(definition.headerLabel ?? 'Document details')}</legend><div class="form-fields draft-header">${header}</div></fieldset>`}${startsAsNotes(view, headerFields, (field) => noneBox(buffer.header, field, frozen))}${ruleNotes(
         view,
         headerFields.map((field) => field.fieldId),
       )}</form></section>`,

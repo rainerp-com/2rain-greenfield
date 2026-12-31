@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg';
 
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import { readMergedRecords, standingMerges } from './record-merge-state.js';
+import { WHOLE_ID_ANY_CASE } from '../../canonical-model/src/record-id.js';
 
 /**
  * MERGE-RECORDS-1, review round 1 (6): the one lock on which a merge and
@@ -17,13 +18,12 @@ import { readMergedRecords, standingMerges } from './record-merge-state.js';
  */
 const KEY =
   "hashtextextended('northstar.record.merge:' || north_star_internal.trusted_tenant_id()::text || ':' || north_star_internal.trusted_environment_id()::text || ':' || named.id, 0)";
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 /** The record ids among values about to be stored, in one order. */
 export function namedRecordIds(values: Iterable<unknown>): readonly string[] {
   const ids = new Set<string>();
   for (const value of values)
-    if (typeof value === 'string' && UUID.test(value))
+    if (typeof value === 'string' && WHOLE_ID_ANY_CASE.test(value))
       ids.add(value.toLowerCase());
   return [...ids].sort();
 }

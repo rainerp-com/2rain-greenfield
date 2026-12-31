@@ -1,4 +1,4 @@
-// postgres-suite: postgres-452 (estimate 60 s)
+// postgres-suite: postgres-615 (estimate 60 s)
 /**
  * OUTSIDE-1, a guest's basket (migration `outside_guest`): what somebody without
  * a sign-in keeps, who can read and change it, when it is gone, and what the

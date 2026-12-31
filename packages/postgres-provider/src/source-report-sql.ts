@@ -298,15 +298,29 @@ export async function sortSourceStatement(
     const p = parts(input);
     const line = p.lineSql(into.lines);
     const day = dayColumnOf(source);
+    const several = source.together?.several;
     const src = `src AS (SELECT s.*,CASE WHEN s.line IS NULL THEN s.other END AS own FROM (
         SELECT ${p.raw(figureId)}::numeric AS value,${p.per(figureId)} AS per,${p.back} AS back,(${p.counts(keep)}) AS kept,
           ${line} AS line,${into.restBy ? p.text(into.restBy) : 'NULL::text'} AS other,
           ${into.against ? p.text(source.together!.columnId) : 'NULL::text'} AS bundle,
+          ${into.against && several !== undefined ? p.text(several) : 'NULL::text'} AS part,
           ${day === undefined ? 'NULL::text' : p.text(day)} AS day
         FROM (${p.from}) r) s)`;
+    const apart = new Set(
+      into.lines.flatMap((one) =>
+        one.kind === 'sorted' && one.apart ? [one.lineId] : [],
+      ),
+    );
     const add = (found: readonly z.infer<typeof lineRows>[number][]) => {
-      for (const { came, went, ...one } of found)
-        lines.push({ figureId, ...one, in: came, out: went });
+      for (const { came, went, ...one } of found) {
+        const both = one.line !== null && apart.has(one.line);
+        lines.push({
+          figureId,
+          ...one,
+          in: both ? '0' : came,
+          out: both ? '0' : went,
+        });
+      }
     };
     const answer = `per,line,own,${SUMS},coalesce(bool_or(value<>0),false) AS filled`;
     if (!into.against) {
@@ -323,16 +337,18 @@ export async function sortSourceStatement(
     }
     // Each bundle is looked at whole. What its chosen rows changed goes to the
     // lines of its other rows when those stand on one side, or all in one line;
-    // otherwise nobody can say which part was for what.
+    // otherwise nobody can say which part was for what. Where a bundle is several
+    // (two entries of one act), what only passes between them is no such line.
     const text = `WITH ${src}, whole AS MATERIALIZED (
         SELECT per,bundle,sum(value) FILTER (WHERE kept) AS moved,bool_or(value IS NULL) FILTER (WHERE kept) AS unknown,
           bool_or(back) FILTER (WHERE kept) AS back,min(day) FILTER (WHERE kept) AS day,
-          coalesce(-sum(value) FILTER (WHERE NOT kept),0) AS brought,coalesce(bool_or(value IS NULL) FILTER (WHERE NOT kept),false) AS gap
+          coalesce(-sum(value) FILTER (WHERE NOT kept),0) AS brought,coalesce(bool_or(value IS NULL) FILTER (WHERE NOT kept),false) AS gap,
+          count(DISTINCT part)>1 AS several
         FROM src GROUP BY per,bundle HAVING bool_or(kept)
       ), against AS MATERIALIZED (
         SELECT s.per,s.bundle,s.line,s.own,-sum(s.value) AS value,bool_or(s.value<0) AS came,bool_or(s.value>0) AS went
         FROM src s JOIN whole w ON w.bundle=s.bundle AND w.per IS NOT DISTINCT FROM s.per
-        WHERE NOT s.kept AND s.value<>0 GROUP BY 1,2,3,4
+        WHERE NOT s.kept AND s.value<>0 GROUP BY 1,2,3,4 HAVING NOT bool_or(w.several) OR sum(s.value)<>0
       ), shape AS (
         SELECT per,bundle,count(*) AS places,bool_or(came) AND bool_or(went) AS both_sides FROM against GROUP BY 1,2
       ), told AS MATERIALIZED (

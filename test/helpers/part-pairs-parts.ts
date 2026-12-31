@@ -3272,6 +3272,8 @@ export const NO_PART: Readonly<Record<string, string>> = {
   unNarrowPermission: 'takes role.narrow off',
   removeCompanyRule:
     'takes a company rule off, which no owner puts on: only our own setup does',
+  declareReadySet:
+    'a form of its own that presses the buttons other parts bring; it stops nothing; tried in declare-ready-set-customize.test.ts',
   declareCostLines:
     'needs a type that puts what it makes into stock, which no part here is; it stops nothing; tried in made-cost.test.ts',
   declareDocumentMatch:

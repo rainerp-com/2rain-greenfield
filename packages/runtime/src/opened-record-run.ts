@@ -373,6 +373,8 @@ export const WORDED: ReadonlySet<string> = new Set([
   'MODULE_OPERATION_PRECONDITION_REFUSED',
   // LOOKUP-KEEP-1: a field that starts from another record; names no amount.
   'MODULE_STARTING_VALUE_REFUSED',
+  // MUST-FILL-1: what filled a field with nothing; names labels only.
+  'MODULE_REQUIRED_FIELD_EMPTIED',
   // SERVICE-DUE-1: a lower reading, in the meter's words.
   'MODULE_METER_READING_REFUSED',
   // PARTNER-CODES-1: names only the code that was written.

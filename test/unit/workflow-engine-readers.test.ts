@@ -89,7 +89,8 @@ test('what the assistant is not offered to read is said by name, and what is ask
   assert.equal(asked.left.length, 41 + figures.size - 32);
   assert.match(
     unreadWords(asked.left),
-    /Not looked at: “Many 30!”.*“Many 38!”\. To use one of them/u,
+    // The figures of the design come after its lists (CURRENCY-1 has three).
+    /Not looked at: “Many 30!”.*“Many 38!”(?:, “[^“”]+”)*\. To use one of them/u,
   );
   assert.match(
     unreadWords(Array.from({ length: 23 }, (_, at) => String(at))),

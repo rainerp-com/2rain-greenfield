@@ -316,7 +316,8 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 DECLARE p uuid := north_star_internal.connection_owner(scope_company); c platform.connections; made uuid; now_over uuid[]; BEGIN
   c := north_star_internal.connection_row(scope_company, scope_connection, false);
   IF c.status = 'revoked' THEN RAISE EXCEPTION 'connection.notActive' USING ERRCODE = '55000'; END IF;
-  IF north_star_internal.connection_kind_of_another_login(c.connector_id) THEN
+  -- Nor is one that takes payments of customers (0465), of whatever kind it is.
+  IF north_star_internal.connection_kind_of_another_login(c.connector_id) OR c.takes_payments_in IS NOT NULL THEN
     RAISE EXCEPTION 'connection.noProgram' USING ERRCODE = '42501'; END IF;
   -- The same press again: the key is there, and nobody is told it twice.
   IF EXISTS (SELECT FROM platform.connection_keys k WHERE (k.connection_id, k.key_id) = (c.connection_id, new_key)) THEN RETURN NULL; END IF;

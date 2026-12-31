@@ -12,6 +12,7 @@ import {
   mayBeProposed,
   PROPOSED_INPUT,
   proposedStarts,
+  type CompiledMemory,
 } from '../../canonical-model/src/starting-value-schema.js';
 import type { ChosenTold } from '../../canonical-model/src/starting-value.js';
 import type { VoidAgain } from '../../canonical-model/src/open-item-void.js';
@@ -52,6 +53,8 @@ import {
   roleReadsOfView,
 } from './role-reads.js';
 import { recordWithoutFields } from './item-costs.js';
+import { RULE_WORTH_SEEN } from '../../canonical-model/src/currency-words.js';
+import { readsOfPostingStep } from '../../canonical-model/src/posted-amounts.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import {
   pressOfOperation,
@@ -62,6 +65,7 @@ import {
   type TickedFields,
   sharedRecordFieldIds,
   type PressTick,
+  isCompanyEntity,
 } from '../../canonical-model/src/role-choices.js';
 import { CompiledGuardAsked } from '../../canonical-model/src/asked-when-schema.js';
 import {
@@ -935,6 +939,58 @@ export interface SuggestedStart {
   readonly link: boolean;
   readonly from?: string;
   readonly told?: ChosenTold;
+  /** FIRST-GUESS-1: nothing was chosen before; why this could be it. */
+  readonly guess?: string;
+}
+/** FIRST-GUESS-1: more than so many values are no list to guess from. */
+export const GUESSED_FROM_AT_MOST = 300;
+/** FIRST-GUESS-1: a new record of which the form shows blank fields. */
+export interface GuessCase {
+  readonly operationId: string;
+  readonly relations: Readonly<Record<string, string>>;
+  readonly values?: Readonly<Record<string, unknown>>;
+  /** Of a line: the fields and links of its record, as they are typed. */
+  readonly above?: Readonly<Record<string, unknown>>;
+  /** Fields that have a proposal already, or that a person left empty. */
+  readonly not?: readonly string[];
+  /** The fields its form has: a guess for another one nobody would see. */
+  readonly shows?: readonly string[];
+}
+/** FIRST-GUESS-1: never a choice: it has no count, no day and nobody's name. */
+export interface GuessedChoice {
+  readonly value: ImmutableJsonValue;
+  /** Why, in one line. */
+  readonly guess: string;
+}
+export interface GuessQuestion extends Omit<ChoiceQuestion, 'same'> {
+  readonly cases: readonly {
+    readonly same: ChoiceQuestion['same'][number];
+    /** What is known of it, by its label: only what the person of `view` may
+     * read. It is told to the model as data. */
+    readonly words: Readonly<Record<string, string>>;
+  }[];
+}
+/** What this person may choose: each value with what it is called. */
+export type GuessList = readonly {
+  readonly value: string;
+  readonly label: string;
+}[];
+export interface GuessAsked {
+  readonly list: GuessList;
+  /** What of the record may be told, and what it is called. */
+  readonly tells: NonNullable<CompiledMemory['guess']>;
+}
+export interface GuessAsks {
+  /** The case, by its place, and the field a guess may be made for. */
+  readonly open: readonly {
+    readonly at: number;
+    readonly fieldId: string;
+    readonly entityId: string;
+    /** What was forgotten for this case, as a print (`choicePrint`): it is
+     * not guessed again. */
+    readonly not: readonly string[];
+  }[];
+  readonly lists: ReadonlyMap<string, GuessAsked>;
 }
 /** CHOICE-MEMORY-1: what was chosen before for the same values. */
 export interface ProposedChoice extends ChosenTold {
@@ -965,6 +1021,8 @@ export interface UnpaidBill {
 export interface TickPressOffer extends TickedFields {
   readonly companyIds: readonly string[];
 }
+/** CURRENCY-1: what a step fills in before it is taken, by field. */
+export type StepAnswersGiven = Readonly<Record<string, ImmutableJsonValue>>;
 export interface SemanticOperationExecutor {
   /** ROLE-SHARED-2: in which of these companies the tick opens this press, of
    * this record; and the fields the design keeps from it. Reads only. */
@@ -1001,6 +1059,25 @@ export interface SemanticOperationExecutor {
     request: Pick<SemanticOperationExecutionRequest, 'view' | 'context'> &
       ChoiceQuestion,
   ): Promise<readonly (ProposedChoice | null)[]>;
+  /** FIRST-GUESS-1: what may be guessed, and from which lists. */
+  guessAsks?(
+    request: Pick<SemanticOperationExecutionRequest, 'view' | 'context'> & {
+      readonly cases: readonly {
+        readonly entityId: string;
+        /** Absent: every field of the type that lets the form guess. */
+        readonly fieldId?: string;
+        readonly record: {
+          readonly values: Readonly<Record<string, unknown>>;
+          readonly links: Readonly<Record<string, string | null>>;
+          readonly given?: Readonly<Record<string, unknown>>;
+          readonly above?: Readonly<Record<string, unknown>>;
+        };
+        readonly not?: readonly string[];
+        readonly shows?: readonly string[];
+      }[];
+      readonly company: string | null;
+    },
+  ): Promise<GuessAsks>;
   askChoicesTogether?(
     request: Pick<SemanticOperationExecutionRequest, 'view' | 'context'> & {
       readonly definition: RegisteredRecordOperationDefinition;
@@ -1027,6 +1104,18 @@ export interface SemanticOperationExecutor {
   previewLinkedSteps?(
     request: LinkedStepPreviewRequest,
   ): Promise<LinkedStepPreview>;
+  /** CURRENCY-1: what a posting rule books at home on this step, in the sentence that
+   * `previewMoveWarnings` says; null where there is none. */
+  previewRuleWorth?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly definition: SemanticOperationExecutionRequest['definition'];
+    readonly recordId: string;
+    /** False for who may not see one of the figures it adds up. */
+    readonly amount: boolean;
+    /** What the step itself fills in, by field. */
+    readonly answers?: StepAnswersGiven;
+  }): Promise<string | null>;
   /** CREDIT-LIMIT-2: the figures of a move that lets a record through. */
   previewCreditFigures?(request: {
     readonly view: IssuedRequestRuntimeView;
@@ -1054,6 +1143,12 @@ export interface SemanticOperationExecutor {
     readonly company: string | null;
     /** The moves its linked steps make on the linked record. */
     readonly linkedMoveTargets: readonly LinkedMoveTarget[];
+    /** CURRENCY-1: a posting rule books on this step; `amount` is false for who
+     * may not see one of the figures it adds up. */
+    readonly booksByRule?: {
+      readonly amount: boolean;
+      readonly answers?: StepAnswersGiven;
+    };
   }): Promise<readonly string[]>;
   /** BOOKING-EDGES-1: read-only; what the owner's own rules refuse this move
    * for as the record stands now, in the words of the refusal; or null. */
@@ -1268,6 +1363,8 @@ export interface SemanticOperationExecutor {
    */
   ownsRecords?(request: OwnedRecordsRequest): Promise<boolean>;
   /** The companies in which a record with this ID stands; none: nowhere. */
+  /** Whether what is done here is one of several steps that go together. */
+  insideSteps?(): boolean;
   recordCompanies?(request: {
     readonly view: IssuedRequestRuntimeView;
     readonly context: TrustedRequestContext;
@@ -1381,6 +1478,12 @@ export interface OperationReview {
   /** CREDIT-PART-1: the summary names credit of the customer on no invoice, so
    * no words after it suggest a refund as if none had been given. */
   readonly otherCreditNamed?: true;
+  /** CURRENCY-1: a figure that is most likely a slip of the pen: a page asks
+   * whether it is right before it offers the yes. */
+  readonly lookAgain?: string;
+  /** CURRENCY-1: what the paper is worth in the currency of the books, in a
+   * sentence, for a press that shows no summary of its papers. */
+  readonly worth?: string;
   /** CUSTOMER-TERMS-1: when it is due and who said it, for the person who
    * issues it. A list tells the date among its own facts instead: the approver
    * may not be allowed to read who said it, and the total did not change. */
@@ -1831,18 +1934,27 @@ export interface StatedMoment {
   readonly reason: string | null;
 }
 
+export interface UseReviewRequest {
+  readonly view: IssuedRequestRuntimeView;
+  readonly context: TrustedRequestContext;
+  readonly definition: RegisteredCapabilityOperationDefinition;
+  readonly input: ImmutableJsonValue;
+  readonly company: string;
+}
+
 export interface IssueReviewRequest {
   readonly targetIssueSourceRead?: RegisteredQueryDefinition;
   readonly application?: TargetIssueApplication;
   /** MONEY-TO-BANK-1: the cash account the person picked, by its ID. */
   readonly cashAccount?: string;
+  /** CURRENCY-1: what the bank shows there, where that account is in another
+   * currency than the paper. */
+  readonly cashMoved?: string;
   /** PREPAID-SPREAD-1: the bill whose remaining months are booked now. */
   readonly endsRecord?: string;
   /** CREDIT-FREES-1: whether what a credit takes back whole is billed again;
    * "ask" is a page that can put the question. */
   readonly creditAgain?: CreditAgainAnswer;
-  /** BANK-RULES-1: the day on which a posted journal is turned back. */
-  readonly turnBackOn?: string;
   readonly view: IssuedRequestRuntimeView;
   readonly context: TrustedRequestContext;
   readonly definition: RegisteredCapabilityOperationDefinition;
@@ -2111,6 +2223,14 @@ export interface RegisteredCapabilityOperationExecutor {
    * once (`invokeTogether`), its approval bound to their one commit. */
   readonly joinsConfirmedSteps?: true;
   prepareIssueReview?(request: IssueReviewRequest): Promise<OperationReview>;
+  /** CURRENCY-1: what a use of a payment, or taking it off, gains or loses in
+   * the currency of the books, in a sentence; nothing in home money. */
+  reviewUse?(request: UseReviewRequest): Promise<string>;
+  /** CURRENCY-1: for an operation without a review of its own: the one a record
+   * in another currency gets, or null. Its yes is given to that input. */
+  reviewWorth?(
+    request: Omit<IssueReviewRequest, 'readBackDefinition'>,
+  ): Promise<OperationReview | null>;
   /** BILL-ACCOUNT-1: read-only; null for who may not issue there. */
   lineAccounts?(
     request: Pick<
@@ -2510,6 +2630,80 @@ export class SemanticOperationMediationAuthority {
     return input;
   }
 
+  /** BOOKS-IN-1: the yes to turning one posted journal back, also where its lines
+   * carry marks, whose Post wants a review of its own. The review of this act is
+   * `ledger_turn_back_review`: its digest over every line and the day is part of
+   * the input, and the ledger compares it before it posts the opposite. For
+   * another engine's paper, or without that digest, no grant is given. */
+  issueTurnBackGrant(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    input: {
+      readonly recordId: string;
+      readonly expectedRevision: number;
+      readonly arguments: {
+        readonly reversalDigest: string;
+        readonly reverseOn: string;
+      };
+    },
+  ): string {
+    const { reversalDigest, reverseOn, ...more } = input.arguments;
+    if (
+      !this.#postsJournal(view, operationId) ||
+      Object.keys(more).length > 0 ||
+      !/^[0-9a-f]{64}$/u.test(reversalDigest) ||
+      !/^\d{4}-\d{2}-\d{2}$/u.test(reverseOn)
+    )
+      throw new SemanticOperationConfirmationRequiredError(operationId);
+    return this.issueConfirmationGrant(view, operationId, input, reviewedGrant);
+  }
+
+  /** BOOKS-IN-1: the yes to one journal whose lines carry marks, or to balances
+   * that are brought in or taken back, inside a press whose own yes covers it. Its
+   * review is the ledger's (`ledger_manual_review`, `ledger_opening_review`): the
+   * digest over its lines and all they were held against is the whole of the
+   * input, and the ledger compares it before it posts. Reading a review gives no
+   * grant and stores none. */
+  issueJournalGrant(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    input: ImmutableJsonValue,
+  ): string {
+    const given = isRecord(input) ? input.arguments : undefined;
+    const digests = isRecord(given) ? given : {};
+    if (
+      !this.#postsJournal(view, operationId) ||
+      ![
+        'postingDigest',
+        'openingDigest',
+        // A month of old books: also where every account stands at its end, and
+        // the balances its list was held against. Never one without the other.
+        'held openingDigest stood',
+        'openingBackDigest',
+      ].includes(Object.keys(digests).sort().join(' ')) ||
+      Object.values(digests).some(
+        (digest) =>
+          typeof digest !== 'string' || !/^[0-9a-f]{64}$/u.test(digest),
+      )
+    )
+      throw new SemanticOperationConfirmationRequiredError(operationId);
+    return this.issueConfirmationGrant(view, operationId, input, reviewedGrant);
+  }
+
+  /** The ledger's own Post of a journal, and nothing that another engine posts. */
+  #postsJournal(view: IssuedRequestRuntimeView, operationId: string): boolean {
+    const definition = readPinnedOperationCatalog(view).find(
+      (operation) => operation.operationId === operationId,
+    );
+    return (
+      definition !== undefined &&
+      isRegisteredCapabilityOperation(definition) &&
+      'documentPosting' in definition &&
+      definition.documentPosting?.engine === JOURNAL_ENGINE &&
+      !declaresLinkedStep(definition)
+    );
+  }
+
   issueConfirmationGrant(
     view: IssuedRequestRuntimeView,
     operationId: string,
@@ -2756,6 +2950,10 @@ export interface CashAccountChoice {
   readonly accountId: string;
   readonly code: string;
   readonly label: string;
+  /** CURRENCY-1: the one it is in, for a company with other currencies. */
+  readonly currency?: string;
+  /** CURRENCY-1: that is not the currency of the books. */
+  readonly abroad?: boolean;
 }
 
 /**
@@ -2769,6 +2967,8 @@ export class CashAccountChoiceNeeded extends Error {
   constructor(
     reason: string,
     readonly choices: readonly CashAccountChoice[],
+    /** The currency of the paper. */
+    readonly currency?: string,
   ) {
     super(reason);
   }
@@ -3202,6 +3402,14 @@ export class SemanticOperationGateway {
       !(await this.previewMoveStop(view, operationId, recordId, company))
         ? figures
         : null;
+    // CURRENCY-1: bound as it is read here; the page says this very sentence.
+    const worth = await this.previewRuleWorth(
+      view,
+      operationId,
+      recordId,
+      company,
+      moveArguments,
+    );
     const inputOf = (
       told: LinkedStepPreview,
     ): Record<string, ImmutableJsonValue> => ({
@@ -3210,6 +3418,7 @@ export class SemanticOperationGateway {
       ...(moveArguments ? { arguments: moveArguments } : {}),
       ...(asked ? { ruleInputs: asked.inputs } : {}),
       ...(credit ? { [FIGURES_SEEN]: credit.seen } : {}),
+      ...(worth === null ? {} : { [RULE_WORTH_SEEN]: worth }),
       ...(rest ? { [BILLED_REST]: { ...rest } } : {}),
       ...(words.length ? { [WORDS_READ]: [...words] } : {}),
       linkedSteps: told.linkedSteps!.map(
@@ -3290,6 +3499,8 @@ export class SemanticOperationGateway {
     company: string | null,
     /** COMPANY-RULES-1: the steps this press does not do. */
     without: readonly string[] = [],
+    /** CURRENCY-1: what the step fills in, for what a posting rule books. */
+    answers?: StepAnswersGiven,
   ): Promise<readonly string[]> {
     await this.#requireOwn(view, operationId, recordId);
     assertRequestRuntimeView(view);
@@ -3321,6 +3532,14 @@ export class SemanticOperationGateway {
         ? (definition.effect.linkedSteps ?? [])
         : [],
     );
+    const reads =
+      definition.effect.kind === 'transitionStateEffect' && company
+        ? readsOfPostingStep(
+            view.projections.query.payload,
+            definition.effect.entity.targetId,
+            definition.effect.transition.targetId,
+          )
+        : null;
     if (
       (!ends &&
         // DOOR-2: an app may make one of these by itself.
@@ -3332,6 +3551,7 @@ export class SemanticOperationGateway {
                 ? undefined
                 : definition.effect.entity.targetId),
         ) &&
+        !reads &&
         !billsWork(view) &&
         !takesUpCharged(view, catalog, definition) &&
         ![definition, ...linkedMoveTargets.map((t) => t.definition)].some(
@@ -3353,6 +3573,16 @@ export class SemanticOperationGateway {
       recordId,
       company,
       linkedMoveTargets,
+      ...(reads && {
+        booksByRule: {
+          amount: !(
+            await fieldsHiddenFromRoles(this.currentPolicy, view, reads, [
+              company!,
+            ])
+          ).length,
+          ...(answers && { answers }),
+        },
+      }),
     });
   }
 
@@ -3479,6 +3709,53 @@ export class SemanticOperationGateway {
       definition: definition as RegisteredTransitionOperationDefinition,
       recordId,
       company,
+    });
+  }
+
+  /**
+   * CURRENCY-1: what a posting rule books at home on this step, or why the books would refuse
+   * it: the sentence of `previewMoveWarnings`, by itself. A door that asks for a yes shows it
+   * and sends it back as `RULE_WORTH_SEEN`; the writer books nothing else. Null where no rule
+   * posts on it, or in the money of the books. `answers`: what the step fills in; it is in the
+   * record when the entry is written, so the worth is that of the record with it.
+   */
+  async previewRuleWorth(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    company: string | null,
+    answers?: StepAnswersGiven,
+  ): Promise<string | null> {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    const reads =
+      company &&
+      definition?.lifecycle === 'active' &&
+      definition.effect.kind === 'transitionStateEffect'
+        ? readsOfPostingStep(
+            view.projections.query.payload,
+            definition.effect.entity.targetId,
+            definition.effect.transition.targetId,
+          )
+        : null;
+    if (
+      !reads ||
+      !this.executor?.previewRuleWorth ||
+      (await this.previewTaskEligibility(view, [operationId], company)) !==
+        'eligible'
+    )
+      return null;
+    return this.executor.previewRuleWorth({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition: definition as SemanticOperationExecutionRequest['definition'],
+      recordId,
+      amount: !(
+        await fieldsHiddenFromRoles(this.currentPolicy, view, reads, [company!])
+      ).length,
+      ...(answers && { answers }),
     });
   }
 
@@ -3886,6 +4163,31 @@ export class SemanticOperationGateway {
   }
 
   /**
+   * FIRST-GUESS-1: the values a text of this type takes from somewhere else
+   * than its own records, by field, as its form offers them.
+   */
+  async fieldChoices(
+    view: IssuedRequestRuntimeView,
+    entityId: string,
+    company: string,
+  ): Promise<ReadonlyMap<string, GuessList>> {
+    const said = await this.lineAccountOffers(view, entityId, company);
+    return new Map(
+      said
+        ? [
+            [
+              said.fieldId,
+              said.offers.map(({ code, label }) => ({
+                value: code,
+                label: `${code} ${label}`,
+              })),
+            ],
+          ]
+        : [],
+    );
+  }
+
+  /**
    * BILL-ACCOUNT-1: the lines of this type say their account: in which field,
    * and the accounts of this company they may say. Null, with nothing read, for
    * lines that do not; no accounts for a person who may not issue them here.
@@ -3986,6 +4288,72 @@ export class SemanticOperationGateway {
     );
   }
 
+  /** CURRENCY-1: read before the yes to a use of a payment, or to taking it
+   * off. Whoever may not press it is told nothing. */
+  async reviewUse(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    input: ImmutableJsonValue,
+    company: string,
+  ): Promise<string> {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    if (
+      !definition ||
+      !isRegisteredCapabilityOperation(definition) ||
+      (await this.previewTaskEligibility(view, [operationId], company)) !==
+        'eligible'
+    )
+      return '';
+    return (
+      (await this.#capabilityExecutors
+        .get(definition.effect.capability.targetId)
+        ?.reviewUse?.({
+          view,
+          context: trustedContextForRequestRuntimeView(view),
+          definition,
+          input,
+          company,
+        })) ?? ''
+    );
+  }
+
+  /** CURRENCY-1: what a post without a review of its own shows before the yes
+   * of a record in another currency; null where there is nothing to show. */
+  async reviewWorth(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    company: string,
+  ): Promise<OperationReview | null> {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    const review =
+      definition && isRegisteredCapabilityOperation(definition)
+        ? this.#capabilityExecutors.get(definition.effect.capability.targetId)
+        : undefined;
+    if (
+      !definition ||
+      !isRegisteredCapabilityOperation(definition) ||
+      !review?.reviewWorth ||
+      requiresIssueReview(view, operationId) ||
+      (await this.previewTaskEligibility(view, [operationId], company)) !==
+        'eligible'
+    )
+      return null;
+    return review.reviewWorth({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition,
+      recordId,
+      company,
+    });
+  }
+
   async prepareIssueConfirmation(
     view: IssuedRequestRuntimeView,
     operationId: string,
@@ -3997,7 +4365,7 @@ export class SemanticOperationGateway {
     rendered = true,
     endsRecord?: string,
     creditAgain?: CreditAgainAnswer,
-    turnBackOn?: string,
+    cashMoved?: string,
   ) {
     await this.#requireOwn(view, operationId, recordId);
     assertRequestRuntimeView(view);
@@ -4069,9 +4437,9 @@ export class SemanticOperationGateway {
           }
         : {}),
       ...(cashAccount !== undefined && { cashAccount }),
+      ...(cashMoved !== undefined && { cashMoved }),
       ...(endsRecord !== undefined && { endsRecord }),
       ...(creditAgain !== undefined && { creditAgain }),
-      ...(turnBackOn !== undefined && { turnBackOn }),
       view,
       context: trustedContextForRequestRuntimeView(view),
       definition,
@@ -4327,6 +4695,100 @@ export class SemanticOperationGateway {
         ...question,
       })) ?? question.same.map(() => null)
     );
+  }
+
+  /**
+   * FIRST-GUESS-1: what may be guessed for new records of these actions, by
+   * the rights of `view`; or, with a question, for one field without a record.
+   */
+  async guessAsks(
+    view: IssuedRequestRuntimeView,
+    asked: readonly GuessCase[] | GuessQuestion,
+    company: string | null,
+  ): Promise<GuessAsks | null> {
+    assertRequestRuntimeView(view);
+    const cases: Parameters<
+      NonNullable<SemanticOperationExecutor['guessAsks']>
+    >[0]['cases'][number][] = [];
+    if ('cases' in asked)
+      for (const { same } of asked.cases)
+        cases.push({
+          entityId: asked.entityId,
+          fieldId: asked.fieldId,
+          record: { values: {}, links: {}, given: same },
+        });
+    else {
+      const may = new Map<string, string | null>();
+      for (const one of asked) {
+        if (!may.has(one.operationId)) {
+          const definition = readPinnedOperationCatalog(view).find(
+            (op) => op.operationId === one.operationId,
+          ) as RegisteredRecordOperationDefinition | undefined;
+          may.set(
+            one.operationId,
+            definition?.effect.kind === 'createRecordEffect' &&
+              (await this.previewTaskEligibility(
+                view,
+                [one.operationId],
+                company,
+              )) === 'eligible'
+              ? definition.effect.entity.targetId
+              : null,
+          );
+        }
+        const entityId = may.get(one.operationId);
+        // Its place among the cases stays, also where nothing is asked.
+        cases.push({
+          entityId: entityId ?? '',
+          record: {
+            values: one.values ?? {},
+            links: one.relations,
+            ...(one.above && { above: one.above }),
+          },
+          ...(one.not && { not: one.not }),
+          ...(one.shows && { shows: one.shows }),
+        });
+      }
+    }
+    return (
+      (await this.executor?.guessAsks?.({
+        view,
+        context: trustedContextForRequestRuntimeView(view),
+        cases,
+        company,
+      })) ?? null
+    );
+  }
+
+  /**
+   * FIRST-GUESS-1: a guess for the blank fields of new records, one list for
+   * each, where nothing was chosen before. One question for all of them.
+   * Without a model there are none. It writes nothing.
+   */
+  guessStarts(
+    _view: IssuedRequestRuntimeView,
+    cases: readonly GuessCase[],
+    company: string | null,
+  ): Promise<readonly (readonly SuggestedStart[])[]> {
+    void company;
+    return Promise.resolve(cases.map(() => []));
+  }
+
+  /**
+   * FIRST-GUESS-1: the same for an engine that has words and no record yet.
+   * `proposeChoices` never answers with a guess: whoever asks here knows that
+   * it is none of a person's choices and no proof of anything.
+   *
+   * THE RULE OF THE CALLER: an answer is only shown to a person. No program
+   * writes it into a record, a draft, a rule or a proof; only a person's save
+   * does. `test/architecture/first-guess.test.ts` holds who calls this, and
+   * where each of them shows it.
+   */
+  guessChoices(
+    _view: IssuedRequestRuntimeView,
+    question: GuessQuestion,
+  ): Promise<readonly (GuessedChoice | null)[]> {
+    return Promise.resolve(question.cases.map(() => null));
   }
 
   /** CHOICE-MEMORY-1: before a press that makes many records by this action. */
@@ -7041,6 +7503,70 @@ export class SemanticOperationGateway {
     return this.#mayTouch(view, [{ entityId, recordId }]);
   }
 
+  /**
+   * LOOK-ONLY-1: whoever may not press this in the company of the record is told
+   * only that, whatever else was wrong with the press, and a record that is not
+   * there is answered the same: else the words of a refusal would say which IDs
+   * another company has. Asked only once a press has failed, of a refusal by the
+   * right too, so that both are looked up alike; who may press it in every
+   * company, or by a tick, hears what went wrong as before. So does everybody
+   * about a record that all companies share: it has no company in which the
+   * right could be missing.
+   */
+  async #pressedNowhere(
+    view: IssuedRequestRuntimeView,
+    requestInput: unknown,
+    invocation: TrustedSemanticOperationInvocation,
+    raised: unknown,
+  ): Promise<boolean> {
+    const request = isRecord(requestInput) ? requestInput : {};
+    const input = isRecord(request.input) ? request.input : {};
+    const { recordId } = input;
+    const definition = readPinnedOperationCatalog(view).find(
+      ({ operationId }) => operationId === request.operationId,
+    );
+    if (
+      !definition ||
+      definition.lifecycle !== 'active' ||
+      definition.effect.kind === 'createRecordEffect' ||
+      typeof recordId !== 'string' ||
+      invocation.tickCompanyId !== undefined ||
+      // BATCH-301: what several steps do together is over with the refusal of
+      // one, and nothing can be asked in it. Whoever put the steps together asked
+      // the rights of each before, and words the refusal.
+      this.executor?.insideSteps?.() ||
+      // A fault of the server is no answer about a record.
+      stableFailureCode(raised) === 'SEMANTIC_OPERATION_EXECUTION_FAILED' ||
+      !this.executor?.recordCompanies
+    )
+      return false;
+    const entityId = actedOn(view, definition);
+    if (!entityId) return false;
+    const read = registeredQueryFromPinnedView(
+      view,
+      definition.readBackQueryId,
+    );
+    if (read && !read.legalEntityScope && !isCompanyEntity(entityId))
+      return false;
+    const may = async (company: string | null) =>
+      (await this.previewTaskEligibility(
+        view,
+        [definition.operationId],
+        company,
+      )) === 'eligible';
+    if (await may(null)) return false;
+    const companies = isCompanyEntity(entityId)
+      ? [recordId]
+      : await this.executor.recordCompanies({
+          view,
+          context: trustedContextForRequestRuntimeView(view),
+          entityId,
+          recordId,
+        });
+    for (const company of companies) if (await may(company)) return false;
+    return true;
+  }
+
   /** READ-SCOPE-1: a restriction is judged in the record's own company; one
    * that cannot be told gets the stricter answer of all of them. */
   async #companiesOf(
@@ -9517,6 +10043,10 @@ export class SemanticOperationGateway {
           Object.freeze({
             arguments: capabilityAuthorization.readBackArguments,
             kind: 'registeredSemanticQueryPolicyInput',
+            // LOOK-ONLY-1: a tick that only opens the page, or that is there for
+            // another press, never carries this one, whatever rights stand
+            // beside it.
+            ...(tickCompanyId && tick ? { pressTick: tick } : {}),
             queryId: readBackDefinition.queryId,
             requestId: view.requestId,
             schemaVersion: 'northstar.semantic-query-policy-input/v1',
@@ -9627,7 +10157,12 @@ export class SemanticOperationGateway {
         }),
       );
       return rolePress ? answerOfTickPress(written) : written;
-    } catch (error) {
+    } catch (raised) {
+      const error =
+        !part &&
+        (await this.#pressedNowhere(view, requestInput, invocation, raised))
+          ? new SemanticOperationPolicyDeniedError(operationId, view)
+          : raised;
       if (!recorded && !part && this.executor) {
         const outcome =
           error instanceof SemanticOperationPolicyDeniedError
@@ -9840,6 +10375,9 @@ function assertClosedOperationArguments(
   if (letsThroughCredit(definition.effect)) admitted.add(FIGURES_SEEN);
   // OUTSIDE-1-A4: the words a person ticked on the page of the record.
   if (wordsOf(definition.effect).length) admitted.add(WORDS_READ);
+  // CURRENCY-1: the rate and the worth the yes to a posting step was given to.
+  if (definition.effect.kind === 'transitionStateEffect')
+    admitted.add(RULE_WORTH_SEEN);
   if (Object.keys(value).some((key) => !admitted.has(key))) {
     throw new MalformedSemanticOperationRequestError(
       'semantic operation input contains a key outside its compiled contract',

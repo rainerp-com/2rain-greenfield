@@ -348,7 +348,7 @@
       "name": "history-identity",
       "file": "packages/postgres-provider/src/receipt-reversal-history.ts",
       "claim": "An invalid identity sends no query.",
-      "original": "!UUID.test(target.recordId) ||",
+      "original": "!WHOLE_ID.test(target.recordId) ||",
       "replacement": "false ||",
       "test": {
         "files": ["test/unit/receipt-reversal-history.test.ts"],

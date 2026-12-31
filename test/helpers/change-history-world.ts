@@ -23,6 +23,7 @@ export async function withHistoryWorld(
   ) => Promise<void>,
   release = historyRelease(),
   models?: Parameters<typeof withOrderEntryFixture>[7],
+  formFill?: Parameters<typeof withOrderEntryFixture>[8],
 ) {
   await withOrderEntryFixture(
     async (f) => run({ f, ...(await worldOf(f)) }),
@@ -33,6 +34,7 @@ export async function withHistoryWorld(
     false,
     undefined,
     models,
+    formFill,
   );
 }
 
