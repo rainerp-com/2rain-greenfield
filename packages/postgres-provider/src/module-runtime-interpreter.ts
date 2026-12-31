@@ -20809,7 +20809,10 @@ async function insertRecord(
         'a company-owned create names no company',
         entity.entityId,
       );
-    await recordCreations(client, entity, company, [input.recordId]);
+    // What a new record is asked for was asked before the insert.
+    await recordCreations(client, { ...entity, asksNew: [] }, company, [
+      input.recordId,
+    ]);
   }
 }
 

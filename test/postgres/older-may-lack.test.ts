@@ -71,21 +71,20 @@ const fill = async (
         AND (archived_at IS NULL OR ${company.column('name')} = 'Gone')`,
     [value, COMPANY],
   );
+/** Every statement of this process, counted from before a runtime is opened: a
+ * login keeps the way to ask that it finds when it connects. */
+let sent = 0;
+const { query } = pg.Client.prototype;
+pg.Client.prototype.query = function (this: pg.Client, ...args: never[]) {
+  sent += 1;
+  return (query as (...all: never[]) => unknown).apply(this, args);
+} as never;
 /** How many statements the runtime sends for it. */
 const questions = async (run: () => Promise<unknown>): Promise<number> => {
-  const { query } = pg.Client.prototype;
-  let count = 0;
-  pg.Client.prototype.query = function (this: pg.Client, ...args: never[]) {
-    count += 1;
-    return (query as (...all: never[]) => unknown).apply(this, args);
-  } as never;
-  try {
-    await run();
-  } finally {
-    pg.Client.prototype.query = query;
-  }
-  assert.ok(count > 0, 'nothing was counted');
-  return count;
+  const before = sent;
+  await run();
+  assert.ok(sent > before, 'nothing was counted');
+  return sent - before;
 };
 const refused = (said: string, label: string) => {
   assert.notEqual(said, 'saved');
