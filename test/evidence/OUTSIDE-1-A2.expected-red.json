@@ -91,6 +91,166 @@
           "expected": "OUTSIDE-1-A2 outside"
         }
       ]
+    },
+    {
+      "name": "sn-own-by-type",
+      "claim": "Another record of the same type is not told to somebody who sees only their own (permissions).",
+      "file": "packages/postgres-provider/src/step-needs.ts",
+      "original": "const itself = READS_ITSELF[condition.kind];",
+      "replacement": "const itself = 'recordAndLines' as string;",
+      "test": {
+        "files": ["test/postgres/step-needs-kept.test.ts"],
+        "namePattern": "what a step still needs, where a person or an action is special"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-needs-kept.test.ts",
+          "name": "another record of the same type is told to nobody who sees only their own",
+          "expected": "OUTSIDE-1-A2 own thing"
+        }
+      ]
+    },
+    {
+      "name": "sn-own-when-by-type",
+      "claim": "Nor by a thing that is asked only when such a record says so (permissions).",
+      "file": "packages/postgres-provider/src/step-needs.ts",
+      "original": "from.kind === 'linked' ? [from.queryId] : [],",
+      "replacement": "from.kind === 'linked' ? [] : [],",
+      "test": {
+        "files": ["test/postgres/step-needs-kept.test.ts"],
+        "namePattern": "what a step still needs, where a person or an action is special"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-needs-kept.test.ts",
+          "name": "another record of the same type is told to nobody who sees only their own",
+          "expected": "OUTSIDE-1-A2 own when"
+        }
+      ]
+    },
+    {
+      "name": "sn-lines-of-the-linked",
+      "claim": "Whoever may not read the lines of a linked record is not told what they say (permissions).",
+      "file": "packages/postgres-provider/src/step-needs.ts",
+      "original": "condition.line ? [get(condition.line.entityId)] : []",
+      "replacement": "[]",
+      "test": {
+        "files": ["test/postgres/step-needs-kept.test.ts"],
+        "namePattern": "what a step still needs, where a person or an action is special"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-needs-kept.test.ts",
+          "name": "what rests on lines is told to nobody who may not read the lines",
+          "expected": "OUTSIDE-1-A2 lines"
+        }
+      ]
+    },
+    {
+      "name": "sn-lines-that-link-here",
+      "claim": "Nor whether a line of another record names this one (permissions).",
+      "file": "packages/postgres-provider/src/step-needs.ts",
+      "original": "[get(condition.throughLines.lineEntityId)]",
+      "replacement": "[]",
+      "test": {
+        "files": ["test/postgres/step-needs-kept.test.ts"],
+        "namePattern": "what a step still needs, where a person or an action is special"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-needs-kept.test.ts",
+          "name": "what rests on lines is told to nobody who may not read the lines",
+          "expected": "OUTSIDE-1-A2 lines"
+        }
+      ]
+    },
+    {
+      "name": "sn-agreed-price",
+      "claim": "What rests on an agreed price asks for the right to its line and its amount (permissions, money).",
+      "file": "packages/postgres-provider/src/step-needs.ts",
+      "original": "const agreed = agreedLines(view, storage, entityId);",
+      "replacement": "const agreed = agreedLines(view, storage, entityId).slice(0, 0);",
+      "test": {
+        "files": ["test/postgres/parts-settled.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-settled.test.ts",
+          "name": "OUTSIDE-1-A2: whoever may not read the agreed price is not told that it is billed or not",
+          "expected": "OUTSIDE-1-A2 agreed amount"
+        }
+      ]
+    },
+    {
+      "name": "sn-typed-in-for-a-yes",
+      "claim": "The page and the press never differ on what is typed in with the request for a yes.",
+      "file": "packages/postgres-provider/src/step-needs.ts",
+      "original": "effect.approval?.argumentFieldIds ?? effect.argumentFieldIds ?? []",
+      "replacement": "effect.argumentFieldIds ?? []",
+      "test": {
+        "files": ["test/postgres/step-needs-kept.test.ts"],
+        "namePattern": "what a step still needs, where a person or an action is special"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-needs-kept.test.ts",
+          "name": "what is typed in with the request for a yes is told as that",
+          "expected": "OUTSIDE-1-A2 approval"
+        }
+      ]
+    },
+    {
+      "name": "sn-own-step-sets",
+      "claim": "Nor on what the action’s own step sets.",
+      "file": "packages/postgres-provider/src/step-needs.ts",
+      "original": "steps.flatMap(({ setField }) => setField?.fieldId ?? [])",
+      "replacement": "steps.flatMap((): string[] => [])",
+      "test": {
+        "files": ["test/postgres/step-needs-kept.test.ts"],
+        "namePattern": "what a step still needs, where a person or an action is special"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-needs-kept.test.ts",
+          "name": "what the action’s own step writes is told as that",
+          "expected": "OUTSIDE-1-A2 own step"
+        }
+      ]
+    },
+    {
+      "name": "sn-own-step-adds",
+      "claim": "Nor on a total, where the action’s own step adds a line.",
+      "file": "packages/postgres-provider/src/step-needs.ts",
+      "original": "steps.some(({ addLine }) => addLine)",
+      "replacement": "steps.some(() => false)",
+      "test": {
+        "files": ["test/unit/step-needs.test.ts"],
+        "namePattern": "what the action writes itself"
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-needs.test.ts",
+          "name": "what the action writes itself makes \"asked only when\" a matter of the press",
+          "expected": "OUTSIDE-1-A2 adds"
+        }
+      ]
+    },
+    {
+      "name": "sn-an-action-holds",
+      "claim": "An action that waits for a signature holds it still; only a page that looks does not (signing).",
+      "file": "db/migrations/0421_signed_looked_at.sql",
+      "original": "IF current_setting('transaction_read_only') <> 'on' THEN",
+      "replacement": "IF current_setting('transaction_read_only') = 'on' THEN",
+      "test": {
+        "files": ["test/postgres/signed-move.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/signed-move.test.ts",
+          "name": "a void that is not yet committed holds the move, which then refuses",
+          "expected": "void"
+        }
+      ]
     }
   ]
 }
