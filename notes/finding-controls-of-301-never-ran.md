@@ -1,5 +1,5 @@
-by NEW-YEAR-1, 2026-12-31T11:41Z
+by NEW-YEAR-1, 2026-12-31T12:31Z
 
-AFTER BATCH 301 LANDED NO CONTROL RAN ON MAIN: run 52950071506 selected 645 controls, GitHub takes 512 in one run, and it stopped at the selection ("name a subset"). So whether the 645 of batches 299 to 301 still go red for their reason is NOT known. 303 will be larger still.
-Nothing is cured by this note. What is needed: the 645 in runs of at most 512 (evidence.yml, mode=controls, names in `controls`), when the way to main is free; NEW-YEAR-1 prepares the lists and asks the desk. And a selection that splits by itself instead of stopping.
-Main after batch 296 (run 52924365896), 10 of 257 red. SIX ARE SURVIVORS, their test proves nothing at the moment: t1-right-asked-in-every-company (rights), acct-doc-core-lead-transaction, row-asked-once, late-cost-undo-waits, finish-used-for, finish-parts-wait. Being looked at by NEW-YEAR-1 on packet/MAIN-CONTROLS-1231, together with the 11 of open-main-controls-1231.
+AFTER BATCH 301 LANDED NO CONTROL RAN ON MAIN: run 52950071506 selected 645, GitHub took 512 in one run, and it stopped. Whether the 645 of batches 299 to 301 still go red for their reason is NOT known until they have run.
+- The desk has them in two halves (history of claude/board, ask-controls-of-301) and starts them on main at 9918e64e14 in the first stretch without a full run. Whoever sees them red: a control that names an old migration may stand on the wrong copy of a function; see the record MAIN-CONTROLS-1231 for the five ways it went wrong.
+- CONTROLS-SPLIT-1 at 3d6161a8ae (accepted) takes up to 1,024 in one run. It has to be in 303, or 303 meets the same.
