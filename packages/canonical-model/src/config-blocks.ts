@@ -10,6 +10,11 @@
  */
 import './config-blocks-shown.js';
 import { billGap, statedBill } from './config-blocks-bills.js';
+import {
+  filledOnEach,
+  filledWhileThere,
+  readForChecks,
+} from './config-blocks-checks.js';
 import { statedMake } from './config-blocks-flow.js';
 import { statedGoodsAct } from './config-blocks-goods.js';
 import { statedPaperAct } from './config-blocks-papers.js';
@@ -569,7 +574,13 @@ registerConfigBlock({
                 .filter(({ ownership }) => ownership !== 'parentScopedChild')
                 .map((r) => readOf(design, target(r.targetEntity)))
                 .filter((read) => read?.legalEntityScope)
-                .map((read) => target(read!.permission)),
+                .map((read) => target(read!.permission))
+                // Its checks look at other records, by the eyes of whoever saves.
+                .concat(
+                  readForChecks(design, op.operationId).map((id) =>
+                    target(readOf(design, id)?.permission),
+                  ),
+                ),
             )
           : person(design, op, narrowed),
         ...unattended(op),
@@ -963,7 +974,13 @@ registerConfigBlock({
             block: 'stage',
             label: String(t.label),
             entityId,
-            by: person(design, op, narrowed),
+            by: withRights(
+              person(design, op, narrowed),
+              // A check before it looks at other records, by the same eyes.
+              readForChecks(design, op.operationId).map((id) =>
+                target(readOf(design, id)?.permission),
+              ),
+            ),
             from: [target(t.fromState)],
             to: target(t.toState),
             ...(t.meaning === 'cancels' ? { cancels: true as const } : {}),
@@ -2120,11 +2137,7 @@ registerConfigBlock({
               ? given
               : { ...NODE, kind: 'not', term: given };
       });
-      const there = new Set(
-        rows(one.gateWhen, 'facts')
-          .filter(({ kind, is }) => kind === 'choice' || is === 'filled')
-          .map((fact) => String(fact.field ?? fact.link)),
-      );
+      const there = filledWhileThere(one);
       const makes = String(goal.entityId ?? goal.documentEntityId ?? '');
       const bill = statedBill(design, one);
       const make = statedMake(design, one);
@@ -2168,12 +2181,16 @@ registerConfigBlock({
         if (required(to))
           ask(
             `“${fieldLabel(design, from)}” has to be filled in, because the new ${labelOf(design, makes)} needs it`,
-            {
-              ...{ kind: 'filled', value: from },
-              // Empty, the button is not there: then it asks nobody.
-              ...(!each && there.has(from) ? { asked: false } : {}),
-            },
-            `Let “${fieldLabel(design, from)}” be filled in while the button is there, or make it optional on ${labelOf(design, makes)}.`,
+            copiedFrom(from).at === 'here'
+              ? filledOnEach(design, from)
+              : {
+                  ...{ kind: 'filled', value: from },
+                  // Empty, the button is not there: then it asks nobody.
+                  ...(there.has(from) ? { asked: false } : {}),
+                },
+            copiedFrom(from).at === 'here'
+              ? `Let a check of the company ask for “${fieldLabel(design, from)}” on each ${labelOf(design, eachOf!)}.`
+              : `Let ${label} be there only while “${fieldLabel(design, from)}” is filled in.`,
             copiedFrom(from),
           );
       // And so for each line it copies.
@@ -2181,8 +2198,8 @@ registerConfigBlock({
         if (required(to))
           ask(
             `“${fieldLabel(design, from)}” has to be filled in on every line, because each new ${labelOf(design, linesTo)} needs it`,
-            { kind: 'filled', value: from },
-            `Make “${fieldLabel(design, from)}” a must on those lines, or optional on ${labelOf(design, linesTo)}.`,
+            filledOnEach(design, from),
+            `Let a check of the company ask for “${fieldLabel(design, from)}” on those lines.`,
             {
               ...{ at: 'here', none: 'meets' },
               relationId: String(lined!.fromRelationId),
@@ -2197,7 +2214,7 @@ registerConfigBlock({
           'Choose a stage those records get to.',
           { at: 'here', relationId: String(each.relationId), none: 'meets' },
         );
-      acts.push({
+      const act: Act = {
         actId: String(one.operationId),
         block: 'button',
         label: String(one.label),
@@ -2301,7 +2318,21 @@ registerConfigBlock({
           : make?.alsoMakes.length
             ? { alsoMakes: make.alsoMakes }
             : {}),
-      });
+      };
+      acts.push(act);
+      // What it can do beside takes more, and is asked as an act of its own.
+      if (make?.apart && act.by.kind === 'person')
+        acts.push({
+          ...act,
+          actId: `${act.actId} apart`,
+          label: make.apart.label,
+          by: withRights(
+            withRights(act.by, make.apart.inside, 'inside'),
+            make.apart.sees.map((id) => target(readOf(design, id)?.permission)),
+          ),
+          needs: [...act.needs, ...make.apart.needs],
+          alsoMakes: [...(act.alsoMakes ?? []), ...make.apart.alsoMakes],
+        });
       if (!make && !bill)
         open.push({
           block: 'button',

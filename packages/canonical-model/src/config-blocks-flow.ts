@@ -9,6 +9,15 @@
  * What is stated was pressed on PostgreSQL (`config-flow.proof.ts`). What was not
  * is “not known”, by its own name.
  */
+import { keptTo } from './config-blocks-bills.js';
+import {
+  alwaysFilled,
+  filledOnEach,
+  filledWhileThere,
+  hintsForChecks,
+  makerOf,
+  readForChecks,
+} from './config-blocks-checks.js';
 import {
   CALENDAR,
   OWN,
@@ -63,12 +72,19 @@ const ids = (value: unknown) => (value as readonly string[] | undefined) ?? [];
 /** What the engine says in a sentence of its own, all under one code. */
 const SAID = 'SEMANTIC_OPERATION_INPUT_INVALID';
 const MUST = 'MODULE_REQUIRED_FIELD_MISSING';
-/** `requireAmountAsApproved`: opened, and not pressed. */
+/** `requireAmountAsApproved`, `movesByAmount`: opened, and not pressed. Of steps in
+ * an order it is what their conditions read. */
 const amountOfYes = (design: unknown, entityId: string) =>
   live(design, 'stateMachines')
     .filter((machine) => target(machine.entity) === entityId)
     .flatMap((machine) => rows(machine, 'transitions'))
-    .some((move) => (move.approval as Json | undefined)?.amount !== undefined);
+    .some(
+      ({ approval }) =>
+        (approval as Json | undefined)?.amount !== undefined ||
+        rows((approval as Json | undefined)?.inOrder, 'steps').some(
+          ({ when }) => when !== undefined,
+        ),
+    );
 
 /** Every list a button copies, its first one first. */
 const listsOf = (goal: Json): readonly Json[] => [
@@ -122,6 +138,15 @@ export interface StatedMake {
   readonly record: Put;
   readonly line: Put;
   readonly alsoMakes: readonly Makes[];
+  /** The same button once more, where it makes a record that it need not make:
+   * an act of its own, with what that takes beside the first one's. */
+  readonly apart?: {
+    readonly label: string;
+    readonly needs: readonly Need[];
+    readonly inside: readonly string[];
+    readonly sees: readonly string[];
+    readonly alsoMakes: readonly Makes[];
+  };
 }
 
 /** What a button asks beside its own copies, that makes a record, undoes what a
@@ -146,10 +171,11 @@ export function statedMake(design: unknown, button: Json): StatedMake | null {
       ...{ block: 'made record', says, where, want, cure, refusal },
       otherwise: 'refuse',
     });
-  const keeps = (says: string, cure: string, ...values: readonly string[]) =>
-    ask(says, { kind: 'limit', values }, cure);
+  const keeps = (says: string, cure: string) =>
+    ask(says, { kind: 'limit', values: [] }, cure);
   const open = (says: string, why: string) =>
     ask(says, { kind: 'open', why }, 'Let the engine state it.');
+  const there = filledWhileThere(button);
 
   if (amountOfYes(design, source))
     open(
@@ -166,7 +192,10 @@ export function statedMake(design: unknown, button: Json): StatedMake | null {
       if (all.some((id) => !known.includes(id)))
         ask(
           `${nameOf(design, one.from)} may not hold an answer that ${label} has no partner for`,
-          { kind: 'limit', values: [String(one.from)] },
+          keptTo(design, [String(one.from)], {
+            kind: 'limit',
+            values: [String(one.from)],
+          }),
           `Say what each answer of ${nameOf(design, one.from)} becomes on the new record.`,
           where,
         );
@@ -222,8 +251,13 @@ export function statedMake(design: unknown, button: Json): StatedMake | null {
         `Show ${nameOf(design, short.neededFieldId)} on the lines.`,
         here,
       );
-      keeps(
+      ask(
         `one line at least needs more ${nameOf(design, short.neededFieldId)} than ${nameOf(design, short.haveFieldId)}`,
+        keptTo(
+          design,
+          [String(short.neededFieldId), String(short.haveFieldId)],
+          { kind: 'limit', values: [] },
+        ),
         'Type what is needed on a line; an empty box counts as nothing.',
       );
     }
@@ -235,8 +269,8 @@ export function statedMake(design: unknown, button: Json): StatedMake | null {
       if (isMust(design, to))
         ask(
           `${nameOf(design, one)} has to be filled in on every line, because each new ${labelOf(design, into)} needs it`,
-          { kind: 'filled', value: one },
-          `Make ${nameOf(design, one)} a must on those lines, or optional on ${labelOf(design, into)}.`,
+          filledOnEach(design, one),
+          `Let a check of the company ask for ${nameOf(design, one)} on those lines.`,
           here,
           MUST,
         );
@@ -272,8 +306,13 @@ export function statedMake(design: unknown, button: Json): StatedMake | null {
     ]))
       ask(
         `${nameOf(design, value)} has to be filled in, because ${label} makes a line from it`,
-        { kind: 'filled', value },
-        `Let ${nameOf(design, value)} be filled in while the button is there.`,
+        // Empty, the button is not there: then it asks nobody.
+        {
+          kind: 'filled',
+          value,
+          ...(there.has(value) ? { asked: false } : {}),
+        },
+        `Let ${label} be there only while ${nameOf(design, value)} is filled in.`,
       );
     if (unit)
       ask(
@@ -296,7 +335,19 @@ export function statedMake(design: unknown, button: Json): StatedMake | null {
   return {
     needs: [...needs, ...(linked?.needs ?? [])],
     inside: linked?.inside ?? [],
-    sees: linked?.sees ?? [],
+    sees: [
+      ...(linked?.sees ?? []),
+      // Each new record and line is saved by whoever presses, checks and all.
+      ...readForChecks(
+        design,
+        ...[
+          String(goal.entityId),
+          ...lists.map((list) => from(design, list.toRelationId)),
+          ...(own ? [from(design, own.toRelationId)] : []),
+          ...(linked?.alsoMakes ?? []).map(({ entityId }) => entityId),
+        ].map((entityId) => makerOf(design, entityId)?.operationId),
+      ),
+    ],
     record: putInto(design, [
       ...rows(goal, 'header'),
       ...(linked?.header ?? []),
@@ -382,8 +433,8 @@ function statedLinked(
     if (isMust(design, to))
       ask(
         `${nameOf(design, one)} has to be filled in on each ${of}, because the new ${labelOf(design, String(goal.entityId))} needs it`,
-        { kind: 'filled', value: one },
-        `Make ${nameOf(design, one)} a must on ${of}.`,
+        filledOnEach(design, one),
+        `Let a check of the company ask for ${nameOf(design, one)} on each ${of}.`,
         { ...here, none: 'meets' },
         MUST,
       );
@@ -422,12 +473,17 @@ function statedLinked(
     );
     const loose = listsOf(one.target as Json)
       .flatMap((list) => rows(list, 'map').map(pairOf))
-      .find((pair) => isMust(design, pair.to) && !isMust(design, pair.from));
+      .find(
+        (pair) =>
+          isMust(design, pair.to) &&
+          !isMust(design, pair.from) &&
+          !alwaysFilled(design, pair.from),
+      );
     if (loose)
       ask(
         `${nameOf(design, loose.from)} may be empty on a line of a ${of}, and each new line needs it`,
         { kind: 'open', why: 'Lines of a linked record are not followed.' },
-        'Make that box a must there.',
+        'Let a check of the company ask for it there.',
         OWN,
         MUST,
       );
@@ -607,8 +663,77 @@ function statedUndo(design: unknown, button: Json): StatedMake {
       }),
       rightOf(design, back),
     ],
-    types.map(({ entityId }) => entityId),
+    [
+      ...types.map(({ entityId }) => entityId),
+      ...readForChecks(
+        design,
+        ...types.flatMap(({ callOffOperationIds }) => callOffOperationIds),
+        ...(back === undefined ? [] : [back]),
+      ),
+    ],
   );
+}
+
+/** `creation`, `readHeaders` (`lines-moved.ts`): what a new record takes over from
+ * the one its lines come from. A name is typed. */
+function takenOver(design: unknown, source: string, goal: Json): Makes {
+  const title = live(design, 'queries')
+    .filter(
+      (one) =>
+        one.queryType === 'resolve' && target(one.sourceEntity) === source,
+    )
+    .flatMap((one) => rows(one, 'resolveMatchKeys'))
+    .filter(({ authority }) => authority === 'advisory')
+    .map(({ field, orderKey }) => ({
+      id: target(field),
+      at: Number(orderKey),
+    }))
+    .sort((a, b) => a.at - b.at)[0]?.id;
+  /** Read of the record by what its lines work out (`headerDependents`). */
+  const lines = new Set(
+    live(design, 'relations')
+      .filter(
+        (one) =>
+          one.ownership === 'parentScopedChild' &&
+          target(one.targetEntity) === source,
+      )
+      .map(({ relationId }) => relationId),
+  );
+  const readOver = (term: unknown): readonly string[] =>
+    !term || typeof term !== 'object'
+      ? []
+      : [
+          ...((term as Json).kind === 'path' &&
+          lines.has(ids((term as Json).relationIds)[0])
+            ? [String((term as Json).fieldId)]
+            : []),
+          ...Object.values(term).flatMap(readOver),
+        ];
+  const all = new Set([
+    ...alwaysAgree(design, source),
+    ...ids(goal.sameIds),
+    ...ids(goal.copyIds),
+    ...live(design, 'derivedDecimals').flatMap(({ expression }) =>
+      readOver(expression),
+    ),
+    ...live(design, 'fields')
+      .filter(
+        (one) => target(one.entity) === source && one.presence === 'required',
+      )
+      .map(({ fieldId }) => String(fieldId)),
+    ...live(design, 'relations')
+      .filter(
+        (one) => target(one.sourceEntity) === source && one.required === true,
+      )
+      .map(({ relationId }) => String(relationId)),
+  ]);
+  return {
+    entityId: source,
+    copies: [...all]
+      .filter((id) => id !== title && !isWorked(design, id))
+      .map((id) => ({ from: id, to: id })),
+    gives: title ? [{ to: title }] : [],
+  };
 }
 
 /**
@@ -650,9 +775,21 @@ function statedLineMove(design: unknown, button: Json): StatedMake {
     ...new Set([...alwaysAgree(design, source), ...ids(goal.sameIds)]),
   ];
   keeps(
-    `the other ${of} has to be of the same company, stand in a stage of ${label}${alike.length ? ` and say the same for ${alike.map((id) => nameOf(design, id)).join(' and ')}` : ''}; or a new one is made, which needs a name`,
+    `the other ${of} has to be of the same company, stand in a stage of ${label}${alike.length ? ` and say the same for ${alike.map((id) => nameOf(design, id)).join(' and ')}` : ''}`,
     `Choose another ${of}, or name a new one.`,
   );
+  // “would have more than 3 lines of”: the most that a total of it counts.
+  for (const one of live(design, 'rollups'))
+    if (
+      [
+        relationId,
+        ...rows(goal, 'along').map((along) => along.relationId),
+      ].includes(one.relationId)
+    )
+      keeps(
+        `the other ${of} has at most ${String(one.maximumLines)} ${labelOf(design, from(design, one.relationId))} afterwards, because “${String(one.label)}” counts them`,
+        `Choose another ${of}, or name a new one.`,
+      );
   // `judged`, `still`: what holds a line, or all of them.
   const tables = [
     relationId,
@@ -680,20 +817,37 @@ function statedLineMove(design: unknown, button: Json): StatedMake {
       { kind: 'open', why: 'Which lines those are was not pressed.' },
       'Let the engine state it.',
     );
-  return beside(
-    needs,
-    // Each line is edited, by whoever may edit one.
-    tables.map((entityId) =>
-      target(
-        live(design, 'operations').find(
-          ({ effect }) =>
-            (effect as Json).kind === 'updateRecordEffect' &&
-            target((effect as Json).entity) === entityId,
-        )?.permission,
-      ),
-    ),
-    tables,
+  // Into a new one: made by its own form's action (`creation`), in the same press.
+  const fresh = makerOf(design, source);
+  const more: Need[] = [];
+  asked(more).keeps(
+    `the new ${of} needs a name`,
+    'Type one beside the lines that go there.',
   );
+  return {
+    ...beside(
+      needs,
+      // Each line is edited, by whoever may edit one.
+      tables.map((entityId) =>
+        target(
+          live(design, 'operations').find(
+            ({ effect }) =>
+              (effect as Json).kind === 'updateRecordEffect' &&
+              target((effect as Json).entity) === entityId,
+          )?.permission,
+        ),
+      ),
+      tables,
+    ),
+    // `lineMoveProblem` takes none of a type that nobody adds.
+    apart: {
+      label: `${String(button.label)}, into a new one`,
+      needs: more,
+      inside: [target(fresh?.permission)],
+      sees: readForChecks(design, fresh?.operationId),
+      alsoMakes: [takenOver(design, source, goal)],
+    },
+  };
 }
 
 /** What of a record type a button gathers by, as it was pressed. */
@@ -724,6 +878,7 @@ function statedCollect(design: unknown, button: Json): StatedMake {
   const label = `“${String(button.label)}”`;
   const paper = String(button.sourceEntityId);
   const needs: Need[] = [];
+  const sees: string[] = [];
   const { ask, keeps } = asked(needs);
   const open = (says: string, why: string) =>
     ask(says, { kind: 'open', why }, 'Let the engine state it.');
@@ -746,6 +901,7 @@ function statedCollect(design: unknown, button: Json): StatedMake {
     'Make a new one.',
   );
   // “Choose the customer and currency of this invoice first”, “Set the period”.
+  const there = filledWhileThere(button);
   const [first, last] = [goal.periodFromFieldId, goal.periodToFieldId].map(
     String,
   ) as [string, string];
@@ -755,12 +911,12 @@ function statedCollect(design: unknown, button: Json): StatedMake {
   ])
     ask(
       `${nameOf(design, value)} has to be filled in, because ${label} gathers by it`,
-      { kind: 'filled', value },
-      `Let ${nameOf(design, value)} be filled in while the button is there.`,
+      { kind: 'filled', value, ...(there.has(value) ? { asked: false } : {}) },
+      `Let ${label} be there only while ${nameOf(design, value)} is filled in.`,
     );
   ask(
     `${nameOf(design, first)} may not be after ${nameOf(design, last)}`,
-    { kind: 'limit', values: [first, last] },
+    keptTo(design, [first, last], { kind: 'limit', values: [first, last] }),
     'Type a first day on or before the last one.',
   );
   keeps(`${label} gathers at most 200 records at once`, 'Take fewer days.');
@@ -822,28 +978,44 @@ function statedCollect(design: unknown, button: Json): StatedMake {
           `each ${of} needs a ${nameOf(design, value)}, or ${label} refuses them all`,
           'A form leaves it out, and who else fills it in is not followed.',
         );
-      else if (!isMust(design, value))
-        keeps(
+      else if (!isMust(design, value) && !alwaysFilled(design, value))
+        ask(
           `a ${of} without a ${nameOf(design, value)} stops ${label} for all of them`,
-          `Make ${nameOf(design, value)} a must on ${of}.`,
+          keptTo(design, [value], { kind: 'limit', values: [] }),
+          `Let a check of the company ask for ${nameOf(design, value)} on each ${of}.`,
         );
     }
-    keeps(
+    ask(
       `no ${of} may come to less than nothing`,
+      keptTo(design, [quantity.fieldId, price.fieldId].map(String), {
+        kind: 'limit',
+        values: [],
+      }),
       'What is given back is credited.',
     );
     for (const { from: id, to } of rows(one, 'copy').map(pairOf))
-      if (isMust(design, to) && !isMust(design, id))
+      if (
+        isMust(design, to) &&
+        !isMust(design, id) &&
+        !alwaysFilled(design, id)
+      )
         open(
           `${nameOf(design, id)} has to be filled in on each ${of}, because the line of the bill needs it`,
           'It stands on another record, and was not pressed.',
         );
     const words = one.words as Json | undefined;
-    if (words && isMust(design, words.toFieldId))
+    const chosen = (words?.link as Json | undefined)?.relationId;
+    const itself = words?.ownFieldId;
+    if (words && isMust(design, words.toFieldId)) {
+      // `readableWords`: a line says only what whoever presses may read.
+      if (itself !== undefined) sees.push(type);
+      if (chosen !== undefined)
+        sees.push(target(linkOf(design, chosen)?.targetEntity));
       keeps(
         `each ${of} has to have words for the line of the bill`,
         `Fill in what a ${of} is called.`,
       );
+    }
   }
   const lines = (item.lines as Json | undefined)?.relationId;
   return {
@@ -852,7 +1024,7 @@ function statedCollect(design: unknown, button: Json): StatedMake {
       needs.map((need) =>
         need.want.kind === 'stage' ? need : { ...need, whileIn: [draft] },
       ),
-      ...([[], []] as const),
+      ...([[], sees] as const),
     ),
     // What it puts into them hangs on other records.
     alsoMakes: lines ? [{ entityId: from(design, lines) }] : [],
@@ -941,7 +1113,7 @@ registerConfigBlock({
   nature: MAKES,
   reads: {
     documentGenerations: `operationId label lifecycle sourceEntityId gateStateIds
-      gateWhen
+      gateWhen(facts(kind=choice|field|link|yes field link is=empty|filled))
       target:create(entityId header(from to options(from)) lines(${LIST})
         moreLines(${LIST}) perLine(relationId) perLinked(relationId stateIds)
         ownLine(toRelationId map(from to)
@@ -949,14 +1121,21 @@ registerConfigBlock({
       target:takeBack(pressOperationId backOperationId)
       target:collect(periodFromFieldId periodToFieldId
         sources(entityId earnedFieldId billableStateIds quantity:field(fieldId)
-          price:field(fieldId) copy(from to) words(toFieldId)))
+          price:field(fieldId) copy(from to)
+          words(toFieldId ownFieldId link(relationId))))
       target:moveLines(linesRelationId along(relationId byRelationId)
-        sameIds)`,
+        sameIds copyIds)`,
     operations: 'operationId label lifecycle permission@ref',
     stateMachines: `entity@ref lifecycle initialState@ref
-      transitions(transitionId approval(amount) meaning=cancels toState@ref
-        fromState@ref)`,
-    formulaRules: 'lifecycle',
+      transitions(transitionId approval(amount inOrder(steps(when)))
+        meaning=cancels toState@ref fromState@ref)`,
+    formulaRules:
+      'lifecycle boundOperationIds predicate@condition effect=refuse',
+    queries: `queryType tier readModel sourceEntity@ref lifecycle
+      legalEntityScope resolveMatchKeys(authority field@ref orderKey)`,
+    rollups: 'fieldId lifecycle relationId label maximumLines',
+    derivedTotals: 'fieldId lifecycle expression@expression',
+    derivedDecimals: 'fieldId lifecycle expression@expression',
   },
   quiet: {
     'which answer it becomes is not followed; that it has one is': {
@@ -968,11 +1147,8 @@ registerConfigBlock({
         currency(fieldId code)))`,
     },
     'what the line of the bill says; whether it has to is asked': {
-      documentGenerations: `target:collect(sources(words(ownFieldId
-        link(relationId nameFieldId codeFieldId))))`,
-    },
-    'more that a new one takes over, where it is filled in': {
-      documentGenerations: 'target:moveLines(copyIds)',
+      documentGenerations: `target:collect(sources(words(
+        link(nameFieldId codeFieldId))))`,
     },
     'the other lines are left where they are, and it says how many': {
       documentGenerations: `target:create(lines(only(fieldId optionIds))
@@ -1008,6 +1184,28 @@ registerConfigBlock({
         : [],
     ),
   }),
+});
+/** Who reads what a check of the company looks at. Whoever makes a record, or does
+ * an action, holds the right with the act itself (`record`, `stage`, `button`). */
+registerConfigBlock({
+  block: 'read by a check',
+  nature: {
+    ...{ money: false, stock: false, givesRight: false },
+    changed: { none: 'No change alters a check of a live design.' },
+    takenOff: { none: 'No change takes a check off a live design.' },
+  },
+  reads: {
+    formulaRules: 'boundOperationIds predicate@condition lifecycle',
+    relations: 'relationId sourceEntity@ref targetEntity@ref lifecycle',
+    queries:
+      'queryType tier readModel sourceEntity@ref lifecycle legalEntityScope',
+    operations: `operationId lifecycle effect:createRecordEffect(entity@ref)
+      effect:updateRecordEffect(entity@ref) effect:transitionStateEffect`,
+    entities: 'entityId label lifecycle',
+    rollups: 'fieldId lifecycle relationId',
+    derivedTotals: 'fieldId lifecycle expression@expression',
+  },
+  states: (design): Statement => ({ needs: hintsForChecks(design) }),
 });
 
 // --------------------------------------------------------------- workflows
@@ -1268,6 +1466,20 @@ function statedWorkflow(
             { permissionId: target(op.permission), to: 'press' as const },
             ...[...new Set([target(op.readBack), ...ids(grants.queries)])]
               .map((query) => permissionOf(design, query))
+              .concat(
+                readForChecks(design, id).map((type) =>
+                  permissionOf(
+                    design,
+                    live(design, 'queries').find(
+                      (one) =>
+                        one.queryType === 'get' &&
+                        one.tier === 'q0' &&
+                        !one.readModel &&
+                        target(one.sourceEntity) === type,
+                    )?.queryId,
+                  ),
+                ),
+              )
               .filter((right, at, all) => right && all.indexOf(right) === at)
               .map((permissionId) => ({ permissionId, to: 'read' as const })),
           ],
