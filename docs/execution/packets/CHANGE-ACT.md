@@ -1,4 +1,4 @@
-**An action your people already use can ask for one more thing, from today, and insist on it.** Example: “Close” on a repair job closes it with one press. Now you want the slip number each time. In Customize, under “What “Close” asks for”, tick “Slip number” and “It has to be filled in”. From the go-live “Close” shows that box; left empty, it says “Fill in “Slip number”.” and closes nothing.
+**An action your people already use can ask for one more thing, from today, and insist on it.** Example: “Close” on a repair job closes it with one press. Now you want the slip number each time. In Customize, under “What “Close” on Repair jobs asks for”, tick “Slip number” and “It has to be filled in”. From the go-live “Close” shows that box; left empty, it says “Fill in “Slip number”.” and closes nothing.
 **You can take it off again the same way.** The box goes; the slip numbers people filled in stay on their jobs.
 **What people who work today notice:** one box more at the press. Whoever had the page open keeps what they typed and is shown the new box. If two people press on one job, one closes it and the other reads that it is done already.
 **A yes from before is never used for something else.** If “Close” needs a yes, a request that waits, or a yes nobody used, is taken back at the go-live. Whoever asked reads on the job what changed, and asks again there. Customize says before the go-live how many wait.
@@ -7,7 +7,7 @@
 
 # CHANGE-ACT — a live action asks one more thing, and a waiting yes is told
 
-Status: IN PROGRESS
+Status: CODE FINAL
 CI tier: pull request
 Lane 2026-12-31, `packet/CHANGE-ACT` from 0f28da3051, slice 3 of `CHANGE-1-design.md`. Migration 0490 and reader rung 421 are provisional: numbers at the join. No table, role, permission or dependency.
 
@@ -34,21 +34,27 @@ Lane 2026-12-31, `packet/CHANGE-ACT` from 0f28da3051, slice 3 of `CHANGE-1-desig
 ## Decisions
 - A link only fills an empty one: pointing a record elsewhere is its own act (LINK-SET-LATER).
 - A must link is not offered over ticked rows, in a workflow or by the assistant: a person does it on the record. The form over ticked rows demands every box it shows, as before.
-- What a workflow prepared before the go-live waits no more; nothing of it is done.
+- What a workflow prepared before the go-live asks for the new value too; from the worker's next round it waits no more, and nothing of it was done.
 - A rule judged before the action writes, and the value it looks at, refuse each other in words, in either order. See the first need below.
 - Files are asked for by the check that exists (`filesGiven`), not by this.
 - A new label of a field takes no request back; a check that is added, changed or ended does.
 
 ## What I need of the lanes beside me (their files, not touched)
 - **CHANGE-MUST**, `module-runtime-interpreter.ts`: `requireGuards` for a move reads the record with `patch: {}`. Given the values of the press, `judgedBeforeAsked` (`apply/lifecycle.ts`) can go.
-- **CHANGE-BUILD-1**: `declareLiveChange` of the trial is on no list. Red for that alone, in the base as well: `ai-builder-parity`, `design-writes`, `link-start`, `staff-review-kinds` (first test), `block-pairs`. `live-change.test.ts` puts shard 963 at 600 s, over its 480.
+- **CHANGE-BUILD-1**: the trial's `declareLiveChange` and `askedOfOld`, both in the base, are on no list. The message of each red names one of them alone: unit `ai-builder-parity`, `design-writes`, `link-start`, `staff-review-kinds` (test 1), `customization-upgrade` (test 142); architecture `block-pairs`, `general-blocks`, `preflight` (test 8). Its two `live-change` files make shard 963 600 s, over its 480: `test-reachability` (test 13) is red for that. I did not run the base itself.
 
 ## Controls (`test/evidence/CHANGE-ACT.expected-red.json`)
-@CONTROLS@
+All red as declared and restored here: `change-act-old-yes-goes`, `change-act-link-only-empty`, `change-act-asking-closed`.
+Repaired, since 0490 states their function again, red and restored: `under-way-kept`, `request-taken-back` of UPGRADE-REPAIR-1.
 Deleted, outside the five areas and no longer fitting: `fg-reason-nobody-could-write`, `fg-reason-required`, `fg-reason-blank` of FORM-GAPS-1; their tests in `given-text` stand and pass.
 
 ## Gates, in this sandbox, no run on GitHub
-@GATES@
+- Both type checks, ESLint and prettier on every changed file, `regen-shared --check`, `check-expected-red.sh`, app and demo release, boundaries, the database picture (490 migrations): clean.
+- PostgreSQL: my 7 files, `closed-parts-in-sets`, and 54 that name what I touch, all green in their last run. Twice red first: `lost-unit-clicks` (Customize took over 20 s on the loaded machine; first load 15.8 s here, 14.2 s on the base; it passed alone) and `approval-steps-closed` (its list of functions that read requests: two added).
+- Unit: 164 files that name what I touch. `company-rule` pins taken again: the offers and the assistant's words grew; the release bytes and the approver's text did not.
+- `test/architecture`, 76 files. Red besides the ones above: Docker is not here (`dependency-boundaries` 16 to 19, `repository-hygiene` 10, `tenant-completeness` 8), root and Docker (`test-lock-observability` 8 and 20), a short history (`ci-checkout` 2).
+- **Not run:** the other PostgreSQL, unit and browser files, a production build, anything on GitHub.
+- One new shard, 964: only five of the seven files found room.
 
 ## Test it yourself
 1. Customize, a record type with stages: “What “…” asks for”, tick a field twice, approve, activate. Press the action without it, then with it.
