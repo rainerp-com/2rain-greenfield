@@ -9,7 +9,7 @@ CI tier: pull request
 - **The one thing to know.** Such a rule can never book anything today. It asks for an account that is *named* for its kind, and no page of the application names one. I opened the books and added both accounts on their pages, and it was refused all the same.
 - **After its read (REVISE).** A journal that is matched with the bank cannot be turned back; the check now says so. And a rule that can never book, because a check of the company asks for a minus, is told as a fault.
 
-Branch `packet/SAY-LEDGER`, cut from b4d65b8848. For the cure I merged `packet/SAY-1` at 776209b39, its head then: `CODE FINAL SAY-1-CURE` was not there. Grants, migration, table: none; `package.json` only by `regen-shared`. No file of an engine or a page is changed; of SAY-1's files none by me.
+Branch `packet/SAY-LEDGER`, cut from b4d65b8848. For the cure I merged `packet/SAY-1` first at 776209b39, its head then, and at the end `CODE FINAL SAY-1-CURE` (8f765e95f), with SETUP-CHECK-5 and main's batch 303; gates and presses below ran after that. Grants, migration, table: none; `package.json` only by `regen-shared`. No file of an engine or a page is changed; of SAY-1's files none by me.
 **RULE ZERO. Which blocks make this?** None is made: it states what the ledger asks, reads what a design declares and the catalogue of the buttons (`books-acts.ts`), and names no trade, record type or field. Its tests stand on made-up types (lamps that are lent out).
 
 ## What is stated, and the minutes it took (reading, stating, pressing)
@@ -34,18 +34,17 @@ Files: `config-blocks-ledger.ts` (rules), `config-blocks-books.ts` (the rest), o
 ## The cure: a class, not five places
 - **The list** (`config-ledger-guards.ts`, `config-ledger-guards.test.ts`) reads `db/schema.snapshot.json`: for each act its functions, the tables they write, every trigger there, every code they raise, and each account it books on. Each is stated, a hint, "not known" by name, or explained in one line. A new guard, or a new refusal in an old one, is red; planted ones are in the test. It does not see checks of a table, or refusals that stand in TypeScript alone.
 - **B1, B2, B3** are stated and pressed. An account switched off since is one sentence (`switchedOff`) for all: the bank, a fee, a deposit and its void, a match undone, things that are kept, a journal, a rule.
-- **S1:** `keptTo` on every limit of a rule or a journal that names a box, the amount of a line too. What may not be below nothing is held against the check itself: so W1 is a fault ("Two checks can never both pass"), and a check for above nothing is none. Its decimals beside any check are "not known": that is the price.
+- **S1:** `keptTo` on every limit of a rule or a journal that names a box, the amount of a line too; not on "what is booked stays as it is", which asks for no value. What may not be below nothing is held against the check itself: so W1 is a fault ("Two checks can never both pass"), and a check for above nothing is none. Its decimals beside any check are "not known": that is the price.
 - **What the list found beside the read:** a journal that stands on a booked line of the bank; an entry that is not on that bank account; a month half booked stops closing; wear undone of a thing that is gone; one taken back that is sold; a repeated journal that is changed; "Reverse on" of the day itself.
 - **Two that the read names are not stated,** for a journal never meets them: `taxReturn.filedEntry` and `stockCost.sourceInUse` look only at entries of a return, or of a bill (`tax_return_file`, `stock_cost_sources`). Read, not pressed; so are most of the one-line explanations.
 
 ## Pressed, on PostgreSQL (`config-ledger.proof.ts`, `config-books.proof.ts`, by hand; 15 tests, all green)
 - **380 presses:** 95 went, 285 were refused, each by the code that is stated for that act; and 20 ways of the check in four designs, none refused. The reader's four designs are among them, by the people they name.
 - **Not at the gateway:** accounts are named, a month is closed, the calendar taken away, a job archived, a paper put on a line, a day named for a reversal, and one draft of a month, in the tables. That the draft of a month is really made is pressed by `repeating-journals.test.ts` (15 green, before the cure).
-- **The machine** makes no postings: 300 new worlds before the cure, all the same with and without my work; not run again, as ordered. The largest design takes 0.9 to 1.2 s.
+- **The machine** makes no postings: 300 new worlds before the cure, all the same with and without my work; not run again, as ordered. The largest design takes 0.8 to 1.1 s.
 
 ## Gates, on the last code
-- **Green:** both type checks, prettier, `regen-shared --check`, and 302 tests: all `config-*.test.ts` (277 before) and the four of `config-statements`.
-- **eslint:** green on my files. Three errors (`_` never used) came with the merge, in SAY-1's `config-papers.ts` and `config-papers.test.ts`; I left them to that lane.
+- **Green:** both type checks, eslint, prettier, `regen-shared --check`, and 302 tests: all `config-*.test.ts` (277 before) and the four of `config-statements`.
 - **Not run in the cure:** `test/architecture` but for that one file, `check-expected-red.sh`, the full suite, `check-records.sh`, the PostgreSQL files of others.
 
 ## Before and after
