@@ -220176,6 +220176,25 @@
     },
     {
       "schema": "north_star_internal",
+      "name": "programs_open",
+      "identity_arguments": "",
+      "kind": "f",
+      "language": "sql",
+      "owner": "postgres",
+      "result_type": "boolean",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.programs_open()\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$ SELECT north_star_internal.code_open('programs') $function$\n",
+      "security_definer": true,
+      "leakproof": false,
+      "strict": false,
+      "returns_set": false,
+      "volatility": "s",
+      "parallel_safety": "u",
+      "cost": 100,
+      "estimated_rows": 0,
+      "configuration": ["search_path=pg_catalog, pg_temp"]
+    },
+    {
+      "schema": "north_star_internal",
       "name": "programs_signed",
       "identity_arguments": "",
       "kind": "f",
@@ -267219,6 +267238,24 @@
     },
     {
       "schema": "north_star_internal",
+      "name": "programs_open",
+      "identity_arguments": "",
+      "grantor": "postgres",
+      "grantee": "north_star_module_runtime",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
+      "name": "programs_open",
+      "identity_arguments": "",
+      "grantor": "postgres",
+      "grantee": "postgres",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
       "name": "programs_signed",
       "identity_arguments": "",
       "grantor": "postgres",
@@ -286735,15 +286772,6 @@
       "identity_arguments": "",
       "grantor": "postgres",
       "grantee": "north_star_door",
-      "privilege_type": "EXECUTE",
-      "is_grantable": false
-    },
-    {
-      "schema": "platform",
-      "name": "programs_here",
-      "identity_arguments": "",
-      "grantor": "postgres",
-      "grantee": "north_star_module_runtime",
       "privilege_type": "EXECUTE",
       "is_grantable": false
     },

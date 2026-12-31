@@ -25,7 +25,7 @@ import {
 } from './engine-source-reads.js';
 import { didRelation } from './program-app-did.js';
 import { kitRelation, refusalsRelation } from './program-kit-read.js';
-import { PROGRAMS_CLOSED_LIST, readProgramsHere } from './programs-here.js';
+import { PROGRAMS_CLOSED_LIST } from './programs-here.js';
 import { sqlOptions } from './engine-typed-rows.js';
 
 const byKey = <K extends string>(
@@ -63,7 +63,11 @@ registerEngineSourceReader({
     // before still sees them, or its owner could end none.
     if (
       (sourceId === PROGRAM_SOURCES.apps || sourceId === PROGRAM_SOURCES.kit) &&
-      !(await readProgramsHere(at.client)).open &&
+      !(
+        await at.client.query<{ open: boolean }>(
+          'SELECT north_star_internal.programs_open() AS open',
+        )
+      ).rows[0]!.open &&
       (sourceId === PROGRAM_SOURCES.kit ||
         !(
           await at.client.query(

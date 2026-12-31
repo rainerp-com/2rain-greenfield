@@ -2,7 +2,7 @@
 
 Status: BUILDING
 CI tier: pull request
-Branch `packet/PROGRAMS-APPS-SIGNED-1` from `packet/PROGRAMS-SIGNED-1` at 956a647538. Critical: strangers' programs, rights, money, a migration. The half of PROGRAMS-SIGNED-1 about outside apps.
+Branch `packet/PROGRAMS-APPS-SIGNED-1` from `packet/PROGRAMS-SIGNED-1`, with that branch at 498307753 in it. Critical: strangers' programs, rights, money, a migration. The half of PROGRAMS-SIGNED-1 about outside apps.
 
 ## FOR THE OWNER
 **Nothing opens with this.** Where people sign in with a passkey, apps of others stay shut by the one word `programs`. It was tried with the word on, in tests alone: an owner makes a role for an app, writes the app down, gives it the role and a key and signs with the passkey; the app reads, does what it may do alone and asks for the rest; the owner says yes, somebody else says no; the owner turns it off and on, ends its key and ends it.
@@ -17,7 +17,7 @@ Branch `packet/PROGRAMS-APPS-SIGNED-1` from `packet/PROGRAMS-SIGNED-1` at 956a64
 
 **The worst if one of the two new processes is taken over:** the front holds no list, no table and no key but those that are sent to it while it is held. The process behind it can do what the apps that call at that moment may do, and nothing else.
 
-**New in the database (0500):** no table, no login, no right to data. The two logins of the door may ask one thing more: whether programs are open here. The word now also ends a call that is under way.
+**New in the database (0500):** no table, no login, no right to data. The two logins of the door, and the one that reads lists for the pages, may ask one thing more: whether programs are open here. The word now also ends a call that is under way.
 
 **New on the server, and it starts nowhere by itself:** `staff door` and `staff answer`, each an account, a login and a service of its own ([how](../../operations/apps-door.md)).
 
@@ -36,20 +36,21 @@ Branch `packet/PROGRAMS-APPS-SIGNED-1` from `packet/PROGRAMS-SIGNED-1` at 956a64
 4. On Decisions an app stands under "Connect a provider account", as every connection.
 
 ## What was found and cured
-- **"Say yes" to a new record or a move failed for every signed-in person**, for workflows as for apps ("Your app could not be opened just now", `STAFF_SESSION_HELD`): the review reads the release inside the press, in a second transaction that would have waited for the first. The demo cannot show it. Cured where it is read, for all who read it (`release-payload.ts`).
+- **"Say yes" to a new record or a move failed for every signed-in person**, for workflows as for apps ("Your app could not be opened just now", `STAFF_SESSION_HELD`): the review reads the release inside the press, in a second transaction that would have waited for the first. The demo cannot show it. Cured where it is read, for all who read it (`release-payload.ts`); PROGRAMS-SIGNED-1 found the same, and its control `ps1-second-connection-in-a-press` holds it.
 - **Nothing started the door.** Two modes now do. Neither listens unless the word is on, people sign in here, and the login is its own; each says why in one line. No setting stands in for the word, and none lets either stand beside another service or login.
 - **Behind a server in front everybody was one caller**, so one stranger with wrong keys could shut out every app for a minute. The front takes who calls from the servers its settings name, and from nobody else.
 - **A call under way went on for up to 60 seconds after the word was off.** It ends at its next transaction.
 - The front now holds 20 connections of one address and 200 in all; it had only the 200.
+- **The list of connected apps was empty where apps are shut,** with a button that refused after the whole form was filled in. It says "Workflows and apps of your company are not open here yet." and offers nothing that gives an app something. What takes away stays: an owner can always turn one off, end its keys and end it.
 - "mode" in the signed terms: nothing reads it but the page, which says the mode of the store.
 
 **RULE ZERO. Which blocks make this, and can a company build the same without us?** No page, list or button is new. The role block, two ready lists over engine sources and the acts of the step catalogue make all of it, on a type that the test made up. The two processes know no company, app or type.
 
 ## Proof
-- `program-apps-signed-clicks` (PostgreSQL, Chromium, the deployed ERP, identity, worker, door and answer processes, an app over TLS): the walk above; first with the word off, where the page says "Connecting an app is not open yet. Nothing was changed."
+- `program-apps-signed-clicks` (PostgreSQL, Chromium, the deployed ERP, identity, worker, door and answer processes, an app over TLS): the walk above; first with the word off, where the list says that it is not open here.
 - `program-apps-signed` (10): the word off: a call under way, a pass that was not taken, a new call, past the application, the list, writing one down, signing, both processes; what was asked before waits still when it is on again. Another login; a file at the socket's place; a second one; a new design that goes live beside them; nobody answers; one killed, and the act done once.
 - `program-process` (6, unit): settings, login, word, accounts, the words of each refusal, and the closed list of what the front loads.
-- Controls: CONTROLS_HERE
+- Controls: `pas1-open-call-goes-on`, `pas1-starts-while-shut`, `pas1-any-login`, `pas1-beside-another`, `pas1-proxy-not-named`.
 
 ## Limits and decisions, one line each
 - The front speaks HTTPS alone. A wrong or old certificate is the operator's to see; the unit files were not run on a server.
@@ -59,8 +60,6 @@ Branch `packet/PROGRAMS-APPS-SIGNED-1` from `packet/PROGRAMS-SIGNED-1` at 956a64
 
 ## For the joiner
 - Migration 0500 and the suites 901 and 902 are provisional; 0500 comes after 0499 and stops by itself where `connection_key_live` asks in another way.
-- `staff-main.ts` and `staff-services.ts` also get `staff programs` from PROGRAMS-SIGNED-1: keep both.
-- `CLASSIFIED` falls to 3292 by 0499 (956a647538), not by this. Three controls of 0499 still want a line in `PINNED_UNCLASSIFIED`: `code-flow-signed-in-rows-closed`, `workflow-yes-closed-not-listed`, `workflow-yes-ships-closed`.
 
 ## Test it yourself
 `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/program-apps-signed-clicks.test.ts` (2 minutes).
