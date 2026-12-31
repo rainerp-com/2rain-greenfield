@@ -60,24 +60,30 @@ test('a change of one field and a button, a paused app, and going on after a sto
       );
       assert.equal(made.length, 1);
 
-      // A paused app is no changed one: nobody is called, and it goes on when it is on.
+      // A paused app is no changed one: what it asked for is over, nobody is called to
+      // sign again, and the yes goes on when the app is on.
       const stands = (status: string) =>
         pool.query(
           'UPDATE platform.connections SET status=$1 WHERE connection_id=$2',
           [status, signed.connection],
         );
-      const gum = await zibbet('Gum', '5');
-      await asks({
-        act: act('update'),
-        record: gum,
-        values: { [field('weight')]: '3' },
-      });
+      const heavier = async (name: string, weight: string) => {
+        const recordId = await zibbet(name, '5');
+        await asks({
+          act: act('update'),
+          record: recordId,
+          values: { [field('weight')]: weight },
+        });
+        return recordId;
+      };
+      await heavier('Gum', '3');
       await stands('paused');
       assert.equal(await pass(), 0);
       const paused = await at(YESES);
       assert.match(paused, /The app is paused/u);
       assert.doesNotMatch(paused, /Sign it again/u);
       await stands('active');
+      await heavier('Hazel', '3');
       assert.equal(await pass(), 1);
 
       await at(YESES);
@@ -86,12 +92,7 @@ test('a change of one field and a button, a paused app, and going on after a sto
         await press(/^\s*(?:Yes|Confirm|Stop all)/u),
         /All programs of this company are stopped/u,
       );
-      const holly = await zibbet('Holly', '5');
-      await asks({
-        act: act('update'),
-        record: holly,
-        values: { [field('weight')]: '4' },
-      });
+      const holly = await heavier('Holly', '4');
       assert.equal(await pass(), 0);
       assert.match(await at(YESES), /Stopped with all programs/u);
       await press('Stop all of them');

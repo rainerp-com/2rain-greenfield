@@ -4772,16 +4772,18 @@ export class PostgresModuleRuntimeInterpreter
       );
       for (const { definition: declared, recordId, pressing } of looked) {
         // DOOR-2: an app made it, or wrote in it last, and nobody looked since.
-        const [unchecked] = await withModuleRuntimeRole(
-          client,
-          async () =>
-            (
-              await client.query<{ name: string; made: boolean }>(
-                'SELECT name, made FROM north_star_internal.program_unchecked($1, $2)',
-                [declared.effect.entity.targetId, recordId],
-              )
-            ).rows,
-        );
+        const [unchecked] = request.nobodyReads
+          ? []
+          : await withModuleRuntimeRole(
+              client,
+              async () =>
+                (
+                  await client.query<{ name: string; made: boolean }>(
+                    'SELECT name, made FROM north_star_internal.program_unchecked($1, $2)',
+                    [declared.effect.entity.targetId, recordId],
+                  )
+                ).rows,
+            );
         if (unchecked) warnings.push(uncheckedWords(unchecked));
         const definition = saysWhoWaits(operations, declared);
         // BILLED-STANDS-1: what is billed, or not billed yet, where the
@@ -4797,7 +4799,7 @@ export class PostgresModuleRuntimeInterpreter
           move &&
           company &&
           toldOf(view, storage, effect.entity.targetId, move);
-        if (told) {
+        if (told && !request.nobodyReads) {
           const granted = await readable(
             new Map(toldReads(view, storage).map((id) => [id, id])),
           );

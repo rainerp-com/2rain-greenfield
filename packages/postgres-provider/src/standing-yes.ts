@@ -24,6 +24,8 @@ import {
 } from '@north-star/runtime/request-runtime-view';
 import type { Pool } from 'pg';
 
+import { endsOrderedFor } from '../../canonical-model/src/line-stock.js';
+import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
 import { standingActLine } from '../../canonical-model/src/standing-act-line.js';
 import { warnsBeforeMove } from '../../operations-agent/src/catalog.js';
 import { operationFaultOf } from '../../runtime/src/operation-fault.js';
@@ -34,6 +36,7 @@ import {
   parsePinnedOperationCatalog,
   requiresIssueReview,
   SEMANTIC_OPERATION_REQUEST_VERSION,
+  takesUpCharged,
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
@@ -133,6 +136,23 @@ const asWorker = <R extends object>(
     async (client) => (await client.query<R>(sql, [...values])).rows[0],
   );
 
+/**
+ * Whether, by its design, a person may have to read something before this act: a
+ * warning of the owner's own, or a move that takes up again what is charged, sends
+ * out where something later is booked, or ends what is still on order. Where it then
+ * has something to say, the act is a person's. What is billed so far and who made
+ * the record stop no program.
+ */
+export const aPersonReadsFirst = (
+  view: OwnView,
+  catalog: ReturnType<typeof parsePinnedOperationCatalog>,
+  definition: ReturnType<typeof parsePinnedOperationCatalog>[number],
+): boolean =>
+  warnsBeforeMove(catalog, definition) ||
+  takesUpCharged(view, catalog, definition) ||
+  sendsWhereLaterIsBooked(catalog, definition.effect) ||
+  endsOrderedFor(view.projections.operation.payload, definition.operationId);
+
 /** The act, under the robot of the yes that has leased it. */
 async function doneAlone(
   host: StandingYesHost,
@@ -177,14 +197,16 @@ async function doneAlone(
     );
     if (taken.answer !== 'taken')
       throw new Waits(taken.why ?? 'It cannot be answered any more.');
-    // What a person would have to read before this act is a person's to read.
-    if (warnsBeforeMove(catalog, definition)) {
+    if (aPersonReadsFirst(own, catalog, definition)) {
       const words = readByAPerson({
         warnings: await host.operationGateway.previewMoveWarnings(
           own,
           row.act,
           row.record_id,
           row.company_id,
+          [],
+          undefined,
+          true,
         ),
       });
       if (words)

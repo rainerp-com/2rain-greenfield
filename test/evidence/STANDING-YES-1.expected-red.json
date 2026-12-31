@@ -23,7 +23,7 @@
     {
       "name": "sy1-prepares-more-closed",
       "claim": "In a signed-in store no yes is taken to a prepared act that books, bills, sends or moves stock, by a word of its own in the database, also where answering a workflow were open there already.",
-      "file": "db/migrations/0489_prepared_acts.sql",
+      "file": "db/migrations/0490_standing_yes.sql",
       "original": "    WHEN 'preparesMore' THEN NOT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode='pilot')",
       "replacement": "    WHEN 'preparesMore' THEN true",
       "test": {

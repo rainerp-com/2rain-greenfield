@@ -1154,6 +1154,9 @@ export interface SemanticOperationExecutor {
       readonly amount: boolean;
       readonly answers?: StepAnswersGiven;
     };
+    /** STANDING-YES-1: nobody reads it, so what stops no act is left out: what is
+     * billed so far, and that an app made the record. */
+    readonly nobodyReads?: true;
   }): Promise<readonly string[]>;
   /** BOOKING-EDGES-1: read-only; what the owner's own rules refuse this move
    * for as the record stands now, in the words of the refusal; or null. */
@@ -3539,6 +3542,8 @@ export class SemanticOperationGateway {
     without: readonly string[] = [],
     /** CURRENCY-1: what the step fills in, for what a posting rule books. */
     answers?: StepAnswersGiven,
+    /** STANDING-YES-1: whether nobody reads it: only what somebody has to read. */
+    nobodyReads = false,
   ): Promise<readonly string[]> {
     await this.#requireOwn(view, operationId, recordId);
     assertRequestRuntimeView(view);
@@ -3611,6 +3616,7 @@ export class SemanticOperationGateway {
       recordId,
       company,
       linkedMoveTargets,
+      ...(nobodyReads && { nobodyReads: true as const }),
       ...(reads && {
         booksByRule: {
           amount: !(
@@ -10650,7 +10656,7 @@ const billsWork = (view: IssuedRequestRuntimeView): boolean =>
 /** CANCELLED-CHARGES-1: a move of a record type that can be cancelled, in a
  * design with price rules: it may take a cancelled one up again, and then says
  * from when that is charged. */
-const takesUpCharged = (
+export const takesUpCharged = (
   view: IssuedRequestRuntimeView,
   catalog: readonly RegisteredOperationDefinition[],
   { effect }: RegisteredOperationDefinition,
