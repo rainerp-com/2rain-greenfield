@@ -1,6 +1,6 @@
 # GOODS-ODD-1: goods used that the list does not have, another cost for one work, refused goods
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/GOODS-ODD-1` from `packet/BATCH-296` b20d36da9c. Critical: stock, money, rights, one migration (0447, provisional; reader 324, suites 910 to 914).
 
@@ -36,11 +36,11 @@ Yes, in Customize. (1) and (2) are one source of the shared catalogue ("Goods us
 - `unsupported` moved from `patch.ts` to `apply/shared.ts`: a change kind that adds a field ran in a circle.
 
 ## Checked
-- **PostgreSQL, on made-up types: 33 files green.** `refused-goods` (9 cases: bill, books, sevenths, half a cent, lots, both ways back), `goods-beyond` (11: both rights and the closed part, a race, a discarded slip, one with a number, put away, a second company), `goods-work-cost` (8: a part put back, a race behind the lock, who sees no cost), and the neighbours: takes, holds, sets, parts put back, merges, bill price, stock costs, cost plan, parts of a page, role boxes, sign-in kinds and sets, grants, migrations, trust-substrate.
+- **PostgreSQL, on made-up types: 32 files green.** `refused-goods` (9 cases: bill, books, sevenths, half a cent, lots, both ways back), `goods-beyond` (11: both rights and the closed part, a race, a discarded slip, one with a number, put away, a second company), `goods-work-cost` (8: a part put back, a race behind the lock, who sees no cost), and the neighbours: takes, holds, sets, parts put back, merges, bill price, stock costs, cost plan, parts of a page, role boxes, sign-in kinds and sets, grants, migrations, trust-substrate.
 - **By clicking, in Chromium:** `goods-odd-clicks` (5 used where the list has 3, the slip, the list, settled, another cost, both figures on the page of the job) and `refused-goods-clicks` (turned on in Customize in a business with an arrival typed before; that one came in as it was, 4 for 36.00).
 - **Cents:** 4,000 odd quantities and prices, with exact half cents among them, against a slow plain sum: no cent apart.
 - **13 controls,** each run red for its own reason and restored. 37 older ones that name a text stated anew here point at 0447; they were not run again, their text is the same.
-- Both type projects, lint, prettier, `regen-shared --check`, `check-expected-red.sh`, @@UNIT@@.
+- Both type projects, lint, prettier, `regen-shared --check`, `check-expected-red.sh`, general blocks, boundaries, document names, language coverage; about 150 unit files that name a source, a button, a role, a formula, stock, merging or a pair of parts.
 - **How long:** Take 110 to 154 ms, before 147 to 186 (the same machine, busy). With 100,000 movements and 20,000 notes: Take the same, the page of a job 0.9 s (1.1 s with few), the list of the whole company 2.2 s (0.4 s with few).
 - **Red, and just as red on the base:** `standing-authority` (two; `row_make_*`, `bank_account_holders`), `act-savepoints`, `expected-red-live-target` (`as-closed-sql`, `b296-closed-part-inside-a-set`, `xp1-every-pair`). **Red for this machine alone:** four of the matrix lock (a real Docker), `ci-checkout` (a shallow copy of the history).
 - Not checked: no live model wrote a draft; the whole suites are the full run's. **Nobody else has read this piece yet:** stock, money, rights and a migration need that read before it is joined.
