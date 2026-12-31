@@ -108,7 +108,7 @@ export interface PlacesOffer {
 export interface PlacesNow {
   readonly top: readonly string[];
   readonly groups: readonly {
-    readonly groupId: string;
+    readonly groupId?: string;
     readonly label: string;
     readonly icon?: string;
     readonly entries: readonly string[];

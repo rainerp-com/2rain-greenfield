@@ -16,18 +16,19 @@ In Customize there is one form, "Arrange the menu". You see the menu as it is an
 ## How it works
 - One optional key `ownMenu` (groups with name, icon and entries; what stands above them; what has no link), one change kind `declareMenu`, surface reader 425 (provisional). `arrangedMenu` (`canonical-model/src/own-menu.ts`) is the ONE place that says where an entry stands, for lists and own pages, the compiler, the forms, the approver's words, the counts, the role guide.
 - The compiled `navigation` tree, pages, queries and rights are not touched. The release carries the resolved menu beside them; the shell draws it with what this person may open. No new question to the database for a menu with more than five lists; an arranged menu of five or fewer asks the same eligibility for those few.
-- A queue at the top of the sidebar is a link to a list, so it goes with it; the start page itself stays.
+- A queue at the top of the sidebar is a link to a list, so it goes with it, and the approver reads which; the start page itself stays.
 - The page's own form (`declareFirstPage`) and this one agree: it offers the arranged groups and moves the page in them.
 - **A new version of ours:** the choice stays; a new list stands at the end of the group its design names and is marked "new here"; one that went is passed over. New hook `askedOnce`: what is asked of a change only while it is drafted, never of a recorded one.
 - If an update of ours takes the only linked way to Customize, the one left without a link is drawn again.
 - The suggestion reads what engines do: money owed to the company with lines sells, money it owes buys, money without lines pays, goods from outside buy; what such a type needs or makes goes with it; lines and records nobody makes alone get no link.
 
 ## Tests
-- Unit: `declare-menu-customize` 11, `menu-suggestion` 2 (two trades under different names), one case in `customization-upgrade`, all pairs with the other parts answered (`part-pairs`).
+- Read: ACCEPT at b612319b3a, no musts; its shoulds 1 to 7 are cured after it (should 8, two people with the very same draft, is general and stays).
+- Unit: `declare-menu-customize` 14, `menu-suggestion` 2 (two trades under different names), one case in `customization-upgrade`, all pairs with the other parts answered (`part-pairs`).
 - PostgreSQL here: `arrange-menu-clicks` 5 (Chromium: by keys, on a phone, own page, renamed, five links or fewer, way back, taken back), `arrange-menu-upgrade` 1 (a list more and a list less), `staff-menu` 1 (real sign-in).
 - Controls, red and restored: `arrange-menu-way-back-refused`, `arrange-menu-hides-a-page`, `arrange-menu-written-unasked`.
 - Both type checks, eslint, `regen-shared --check`.
-- NOT run here: the whole suites. `merge-points-at` "every table" is red on this base too (six tables of 0498; cured in BATCH-305's cure). Tests that need a real Docker are red here.
+- NOT run here: the whole suites. `merge-points-at` "every table" is red on this base too (six tables of 0498; cured in BATCH-305's cure), and so is `act-savepoints`. Tests that need a real Docker are red here.
 
 ## Limits and decisions
 - **Menus for each role are not in it.** They would need: a menu per role in the key, a rule for who holds several, and the way back checked for each.

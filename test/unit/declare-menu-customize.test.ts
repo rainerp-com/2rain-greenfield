@@ -38,6 +38,7 @@ const BASE = [...TRADES, ...MORE, officeRole];
 const JOBS = surface(`${JOB}_list`);
 const ROUNDS = surface(`${ROUND}_list`);
 const MACHINES = surface(`${MACHINE}_list`);
+const KEPT = surface('item_list');
 const made = (...changes: readonly unknown[]): Json => {
   const { authored, said } = shop(...BASE, ...changes);
   assert.equal(said, null);
@@ -232,6 +233,58 @@ test('a page of the company stands in one place, by either form', () => {
     page({ page: id, menu: group.groupId }),
   );
   assert.equal(into(again), group.groupId);
+});
+
+test('an edit of a page leaves its place in the design, whatever the arranged menu says', () => {
+  const placed = as.groups[0]!.groupId;
+  const start = page({ menu: placed });
+  const id = ownPagesOf(made(start))[0]!.pageId;
+  const grouped = whole();
+  grouped.groups[0]!.entries.push(id);
+  for (const menu of [grouped, whole([id])]) {
+    const design = made(start, menu, page({ page: id, title: 'Front desk' }));
+    const [edited] = ownPagesOf(design);
+    assert.equal(edited!.title, 'Front desk');
+    assert.deepEqual(edited!.menu, { module: placed });
+  }
+  // One that its own form took off is not said to be new.
+  const off = made(start, grouped, page({ page: id, menu: 'none' }));
+  assert.ok(!arrangedMenu(off).fresh.has(id));
+  assert.match(
+    refused(
+      start,
+      grouped,
+      page({ page: id, menu: 'northstar.app:menu.gone' }),
+    ),
+    /Choose a listed place in the menu/u,
+  );
+});
+
+test('two lists of one name are told apart, and a suggested group is a new one', () => {
+  const design = structuredClone(plain);
+  const surfaces = design.surfaces as Json[];
+  for (const one of surfaces)
+    if (one.surfaceId === MACHINES || one.surfaceId === KEPT)
+      one.label = 'Things';
+  const [first, second] = labels(design, [MACHINES, KEPT]);
+  assert.match(first!, /^Things \(.+\)$/u);
+  assert.notEqual(first, second);
+  const [offer] = targetsOf(plain).menuOffers!;
+  const known = new Set(offer!.now.groups.map(({ groupId }) => groupId));
+  for (const { groupId } of offer!.suggested.groups)
+    assert.ok(groupId === undefined || known.has(groupId), groupId);
+});
+
+test('the approver reads which shortcut beside the start page goes with its list', () => {
+  const design = structuredClone(plain);
+  const head = (design.surfaces as Json[]).find(
+    ({ surfaceId }) => surfaceId === as.head,
+  )!;
+  (head.launcher as Json).tiles = [
+    { tileId: 'x', surface: ROUNDS, label: 'To drive', orderKey: 1 },
+  ];
+  const next = { ...design, ownMenu: made(whole([ROUNDS])).ownMenu };
+  assert.match(menuSentences(design, next).join(), /start page: “To drive”/u);
 });
 
 test('a list that comes later stands where the design puts it, at the end, and is said to be new', () => {

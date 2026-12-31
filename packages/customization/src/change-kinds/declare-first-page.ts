@@ -30,6 +30,7 @@ import {
   TOP_OF_MENU,
   menuGroups,
   menuWord,
+  pagePlaceAsks,
 } from '../apply/own-page.js';
 import {
   pageAskChoices,
@@ -277,6 +278,7 @@ export const firstPageKind = defineChangeKind({
   },
   targets: { key: 'firstPageOffers', offers: firstPageOffers },
   apply: applyFirstPage,
+  askedOnce: pagePlaceAsks,
   drafter: {
     input: FirstPagePatch,
     guidance:

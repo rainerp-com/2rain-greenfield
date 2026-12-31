@@ -13,7 +13,11 @@ import {
 } from '../../../canonical-model/src/own-menu.js';
 import { applyMenu, menuAsks } from '../apply/declare-menu.js';
 import { suggestedMenu } from '../menu-suggestion.js';
-import { defineChangeKind, type PlacesOffer } from './descriptor.js';
+import {
+  defineChangeKind,
+  type PlacesNow,
+  type PlacesOffer,
+} from './descriptor.js';
 import { draftId } from './draft-ids.js';
 
 /** The menu a company has now, and the one worked out for it. */
@@ -26,7 +30,8 @@ export interface MenuOffer {
     readonly stays?: StaysFor;
   }[];
   readonly now: MenuPlaces;
-  readonly suggested: MenuPlaces;
+  /** A group the menu does not have yet has no ID: it is a new one. */
+  readonly suggested: PlacesNow;
   /** The company arranged it; else it is as it comes. */
   readonly arranged: boolean;
   /** What heads the menu, above everything. */
@@ -77,6 +82,8 @@ export function menuOffers(
     ...now
   } = arrangedMenu(definition);
   if (known.size === 0) return [];
+  const stand = new Set(now.groups.map(({ groupId }) => groupId));
+  const suggested = suggestedMenu(definition);
   const headed = head
     ? ((definition.surfaces ?? []) as readonly Record<string, unknown>[]).find(
         ({ surfaceId }) => surfaceId === head,
@@ -91,7 +98,13 @@ export function menuOffers(
         ...(stays.has(entry) && { stays: stays.get(entry)! }),
       })),
       now: { top: now.top, groups: now.groups, noLink: now.noLink },
-      suggested: suggestedMenu(definition),
+      suggested: {
+        ...suggested,
+        groups: suggested.groups.map(({ groupId, ...group }) => ({
+          ...(stand.has(groupId) && { groupId }),
+          ...group,
+        })),
+      },
       arranged: ownMenuOf(definition) !== undefined,
       ...(headed !== undefined && { head: String(headed) }),
     },
@@ -162,7 +175,7 @@ export const menuKind = defineChangeKind({
     fields: [{ name: 'menu', label: 'The menu', control: 'places', places }],
     offerLabel: () => 'The whole application',
     offerNote: () =>
-      'What has no link is only out of the menu. Whoever may open it still finds it in the search, by its address and from the records it belongs to, and reports, imports, the assistant and permissions work as before. The menu is the same for everybody; each person sees of it what they may open.',
+      'What has no link is only out of the menu. Whoever may open it still finds it in the search, by its address and from the records it belongs to, and reports, imports, the assistant and permissions work as before. A shortcut to it beside the start page goes with it. The menu is the same for everybody; each person sees of it what they may open.',
     listed: true,
   },
 });

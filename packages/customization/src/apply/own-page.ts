@@ -57,6 +57,20 @@ export const menuGroups = (
           readonly label: string;
         }[]
       ).map(({ moduleId, label }) => ({ value: moduleId, label }));
+/** What is asked while it is drafted: a group of the menu is one it has. */
+export function pagePlaceAsks(
+  authored: Json,
+  patch: Extract<SingleCustomizationPatch, { kind: 'declareFirstPage' }>,
+): Outcome | null {
+  const { menu } = patch;
+  return menu?.includes(':menu.') &&
+    !menuGroups(authored).some(({ value }) => value === menu)
+    ? refusal(
+        'CUSTOMIZE_FIRST_PAGE_INVALID',
+        `Choose a listed place in the menu (${menu}).`,
+      )
+    : null;
+}
 /** A place in the arranged menu changes with the page's own; one that was not
  * named there stands where its page says. */
 function standsNow(authored: Json, pageId: string, place: string | null): void {
@@ -76,7 +90,10 @@ function standsNow(authored: Json, pageId: string, place: string | null): void {
     ...own,
     top: [...without(own.top), ...(place === TOP_OF_MENU ? [pageId] : [])],
     groups,
-    noLink: without(own.noLink),
+    noLink: [
+      ...without(own.noLink),
+      ...(place === NOT_IN_MENU ? [pageId] : []),
+    ],
   };
 }
 
@@ -225,10 +242,15 @@ export function applyOwnPage(
     roles: [...new Set(roles)],
     ...(first.length && { opensFirstFor: [...new Set(first)] }),
     ...(side && { side }),
-    ...(!side &&
-      place !== NOT_IN_MENU && {
-        menu: place === TOP_OF_MENU || isGroup(place) ? {} : { module: place },
-      }),
+    // Where it did not move, its place in the design stays as well: the arranged
+    // menu may say another one, or none.
+    ...(place === stood
+      ? before?.menu && { menu: before.menu }
+      : !side &&
+        place !== NOT_IN_MENU && {
+          menu:
+            place === TOP_OF_MENU || isGroup(place) ? {} : { module: place },
+        }),
     parts,
   };
   const said = (one: OwnPage) =>

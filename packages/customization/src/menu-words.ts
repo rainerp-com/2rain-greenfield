@@ -4,6 +4,8 @@ import {
   type ArrangedMenu,
 } from '../../canonical-model/src/own-menu.js';
 
+import { rows } from '../../canonical-model/src/record-fact.js';
+
 /** ARRANGE-MENU-1: what the author and the approver read of the menu. */
 const quoted = (names: readonly string[]) =>
   names.map((name) => `“${name}”`).join(', ');
@@ -48,6 +50,14 @@ export function menuSentences(from: unknown, to: unknown): string[] {
     out.push(
       `No link in the menu any more, for everybody: ${quoted(gone.map(name))}. This is no right: whoever may open it still finds it in the search, by its address and from the records it belongs to.`,
     );
+  // A shortcut beside the start page is a link to a list, and goes with it.
+  const shortcuts = rows(to, 'surfaces')
+    .filter(({ surfaceId }) => surfaceId === now.head)
+    .flatMap(({ launcher }) => rows(launcher, 'tiles'))
+    .filter(({ surface }) => gone.includes(String(surface)))
+    .map(({ label }) => String(label));
+  if (shortcuts.length)
+    out.push(`With them goes, beside the start page: ${quoted(shortcuts)}.`);
   const back = [...stands.keys()].filter((id) => before.noLink.includes(id));
   for (const id of back)
     out.push(

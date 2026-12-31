@@ -224,7 +224,11 @@ export function arrangedMenu(
   // By their names, as the menu of the design has them.
   const pages = ownPagesOf(def)
     .filter(({ side }) => !side)
-    .sort((a, b) => a.title.localeCompare(b.title));
+    .sort(
+      (a, b) =>
+        compareCodeUnits(groupNameKey(a.title), groupNameKey(b.title)) ||
+        compareCodeUnits(a.pageId, b.pageId),
+    );
   for (const { pageId, title } of pages)
     entries.set(pageId, {
       entry: pageId,
@@ -232,6 +236,23 @@ export function arrangedMenu(
       ownPage: true,
       occasional: false,
     });
+
+  // Two of one name are told apart by where the design has them.
+  const byName = Map.groupBy(entries.values(), ({ label }) =>
+    groupNameKey(label),
+  );
+  for (const same of byName.values())
+    if (same.length > 1)
+      for (const one of same) {
+        const list = listed.find(({ surfaceId }) => surfaceId === one.entry);
+        const group = list
+          ? modules.find(({ moduleId }) => moduleId === moduleOf(list))?.label
+          : 'a page of your own';
+        entries.set(one.entry, {
+          ...one,
+          label: `${one.label} (${String(group ?? one.entry)})`,
+        });
+      }
 
   const settings: Group = {
     groupId: settingsGroup(def),

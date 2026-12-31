@@ -11,6 +11,10 @@ import test from 'node:test';
 
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import {
+  PLACES_CSP_HASH,
+  PLACES_SCRIPT,
+} from '../../apps/web/src/places-client.js';
+import {
   CUSTOMIZE,
   NOT_OPEN,
   signedInOwnerOf,
@@ -50,7 +54,10 @@ test(
               .map(([, key, value]) => [key!, value!] as const)
               .filter(([key]) => key !== '_csrf'),
           );
-        const { html } = await who.visit(FORM);
+        const { html, policy } = await who.visit(FORM);
+        // The form's own script runs behind this sign-in too.
+        assert.ok(html.includes(PLACES_SCRIPT));
+        assert.ok(policy.includes(PLACES_CSP_HASH), policy);
         const typed = boxes(html);
         const given = JSON.parse(
           /data-places-given="([^"]*)"/u
