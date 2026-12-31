@@ -764,8 +764,9 @@ test(
                       ) && status !== 'COMPLETED',
                   ).length,
                 });
+                // Each asks one thing about the outing, and one about its zibbet.
                 const open = await back('Ninth', '300');
-                await work(async () => (await asks(open)).length === 4);
+                await work(async () => (await asks(open)).length === 2);
                 const [ask] = await rows<{ id: string }>(
                   'SELECT proposal_id AS id FROM platform.workflow_proposals WHERE record_id=$1 AND workflow_id=$2',
                   open,
@@ -841,7 +842,7 @@ test(
                   await openPrograms(pool);
                 }
                 const next = await back('Twelfth', '303');
-                await work(async () => (await asks(next)).length === 2);
+                await work(async () => (await asks(next)).length === 1);
                 assert.deepEqual(await about(next), { [other]: 1 });
                 // Nothing of it begins, goes on, or is asked any more.
                 assert.deepEqual(await about(waiting), {
