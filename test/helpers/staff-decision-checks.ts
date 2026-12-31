@@ -807,20 +807,6 @@ export async function checkRetryDecision(
     PERFORM platform.claim_staff_store_mode('pilot');
   END $$`);
   try {
-    await withDecisionAccount(admin, connection, f, (account) =>
-      test.test(
-        'while programs are shut nobody signs that a run goes on with a new version',
-        async () => {
-          await assert.rejects(
-            account.identity.review(
-              { kind: 'retry', targets: [run], company: f.company },
-              account.handle,
-            ),
-            /decision target unavailable/,
-          );
-        },
-      ),
-    );
     await openPrograms(admin);
     await withDecisionAccount(
       admin,
@@ -852,6 +838,23 @@ export async function checkRetryDecision(
       },
     );
     await withDecisionAccount(admin, connection, f, async (account) => {
+      await test.test(
+        'while programs are shut nobody signs that a run goes on with a new version',
+        async () => {
+          await closePrograms(admin);
+          try {
+            await assert.rejects(
+              account.identity.review(
+                { kind: 'retry', targets: [run], company: f.company },
+                account.handle,
+              ),
+              /decision target unavailable/,
+            );
+          } finally {
+            await openPrograms(admin);
+          }
+        },
+      );
       const runtime = new pg.Pool({
         ...connection,
         user: 'north_star_runtime',

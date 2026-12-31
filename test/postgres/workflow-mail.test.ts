@@ -273,12 +273,17 @@ test(
             'PROGRAMS-SIGNED-1: with the real sign-in an email starts nothing until the word is on',
             async () => {
               await comes('Order signed', { words: 'Two crates' });
+              // Instead of the one that stands: nothing else is in its way.
+              const { rows: standing } = await pool.query<{ id: string }>(
+                "SELECT schedule_id AS id FROM platform.schedules WHERE state='active' AND payload #>> '{starts,id}'='orders'",
+              );
+              assert.equal(standing.length, 1);
               await inSignedStore(pool, async () => {
                 await assert.rejects(
                   m.as(
                     ada.principalId,
-                    'SELECT platform.mail_start_put($1,$2,$3,$4,NULL)',
-                    [COMPANY, 'orders', randomUUID(), box],
+                    'SELECT platform.mail_start_put($1,$2,$3,$4,$5)',
+                    [COMPANY, 'orders', randomUUID(), box, standing[0]!.id],
                   ),
                   /schedule\.unavailable/u,
                 );

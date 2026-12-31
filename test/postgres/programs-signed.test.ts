@@ -561,8 +561,12 @@ test(
                     client.release();
                   }
                 };
-                const [stale] = await rows<{ id: string; fence: string }>(
-                  "SELECT run_id AS id, execution_fence AS fence FROM platform.workflow_runs WHERE status='SUSPENDED' AND reason='stale-release-pin' LIMIT 1",
+                const [stale] = await rows<{
+                  id: string;
+                  fence: string;
+                  steps: number;
+                }>(
+                  "SELECT run_id AS id, execution_fence AS fence, (SELECT count(*)::int FROM platform.workflow_journal j WHERE j.run_id=r.run_id AND j.kind IN ('REQUEST','RESULT')) AS steps FROM platform.workflow_runs r WHERE status='SUSPENDED' AND reason='stale-release-pin' LIMIT 1",
                 );
                 assert.ok(stale);
                 const [{ run, digest }] = (await rows<{
@@ -615,10 +619,10 @@ test(
                     ),
                     // The older way to end a run that stands still.
                     ends: await says(
-                      `SELECT platform.workflow_apply_remedy($1,$2,NULL,'cancel',
-                         (SELECT count(*)::int FROM platform.workflow_journal WHERE run_id=$1 AND kind IN ('REQUEST','RESULT'))) AS said`,
+                      "SELECT platform.workflow_apply_remedy($1,$2,NULL,'cancel',$3) AS said",
                       stale.id,
                       stale.fence,
+                      stale.steps,
                     ),
                     begins: await begins(),
                   };
