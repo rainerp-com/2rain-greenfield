@@ -79,7 +79,9 @@ import {
   UNOPENABLE_RECORD,
 } from './record-labels.js';
 import { readPressHistory, type PressTelling } from './press-history.js';
-import { withTrustedRequestRead } from './request-context.js';
+// OPEN-FOUR-1: read inside a press that writes too (a link that moves together
+// with what is booked): then on its connection, never on one of its own.
+import { withRecordRead as withTrustedRequestRead } from './record-writer-transaction.js';
 import { consentDigest } from './signature-receipt.js';
 import {
   standingYesWords,

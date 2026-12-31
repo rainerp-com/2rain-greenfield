@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createServer, type AddressInfo, type Socket } from 'node:net';
+import { fileReaderSettings } from '../../apps/api/src/staff-file-reader.js';
 import {
   SERVICE_DATABASE_SETTINGS,
   SHARED_ACCOUNT_ACCEPTANCE,
@@ -65,7 +66,39 @@ test('each staff service process receives only its own database credentials', ()
   assert.equal(erp.STAFF_ACTIVATION_DATABASE_URL, undefined);
 });
 
+// OPEN-FOUR-1: the owner's yes of 31 December 2026; off until both are set.
+test('the reader of files starts only with both of its settings, and says which is missing', () => {
+  const own = 'postgresql://north_star_file_reader:made-up@db/x';
+  assert.deepEqual(
+    fileReaderSettings({
+      NORTH_STAR_FILE_TEXT: 'on',
+      NORTH_STAR_FILE_TEXT_DATABASE_URL: own,
+    }),
+    { databaseUrl: own },
+  );
+  for (const settings of [
+    {},
+    { NORTH_STAR_FILE_TEXT: 'off', NORTH_STAR_FILE_TEXT_DATABASE_URL: own },
+    { NORTH_STAR_FILE_TEXT_DATABASE_URL: own },
+    { NORTH_STAR_FILE_TEXT: 'on' },
+    { NORTH_STAR_FILE_TEXT: 'yes', NORTH_STAR_FILE_TEXT_DATABASE_URL: own },
+    {
+      NORTH_STAR_FILE_TEXT: 'on',
+      NORTH_STAR_FILE_TEXT_DATABASE_URL: 'postgresql://postgres:made-up@db/x',
+    },
+  ] as NodeJS.ProcessEnv[])
+    assert.throws(
+      () => fileReaderSettings(settings),
+      (error: Error) =>
+        error instanceof StaffServicesRefusal &&
+        /will not start/u.test(error.message) &&
+        !error.message.includes('made-up'),
+      JSON.stringify(Object.keys(settings)),
+    );
+});
+
 test('the deployed composition starts identity and ERP by default, never the worker', () => {
+  assert.ok(!staffServices(undefined).includes('files'));
   assert.deepEqual(staffServices(undefined), ['identity', 'erp']);
   assert.deepEqual(staffServices(' worker '), ['worker']);
   assert.throws(() => staffServices('worker,worker'));
@@ -86,6 +119,8 @@ test('staff services refuses the worker beside an internet-facing service unless
     // HARDEN-1 review (owner ruling 5): the scanner parses uploaded
     // documents and may not share an account with the worker.
     'scanner,worker',
+    // OPEN-FOUR-1: so does the reader of files.
+    'files,worker',
   ])
     assert.throws(
       () => assertSeparateWorkerAccount(staffServices(listed), {}),

@@ -89,6 +89,12 @@ async function started(services: readonly StaffService[]) {
         HOME: '/nonexistent',
         STAFF_SERVICES: services.join(','),
         STAFF_SERVICES_SHARED_ACCOUNT: SHARED_ACCOUNT_ACCEPTANCE,
+        // OPEN-FOUR-1: without both, the reader of files stops the supervisor.
+        ...(services.includes('files') && {
+          NORTH_STAR_FILE_TEXT: 'on',
+          NORTH_STAR_FILE_TEXT_DATABASE_URL:
+            'postgresql://north_star_file_reader@127.0.0.1:1/none',
+        }),
         ...KEYS,
       },
       stdio: ['ignore', 'pipe', 'pipe'],

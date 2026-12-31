@@ -2,6 +2,7 @@
 
 Status: BUILT (final in the lane; one independent reader follows)
 CI tier: pull request
+**Since then:** both buttons open each by its own name (`fitIn`, `bookNewTimes`), by the owner's yes of 31 December 2026; the work plan itself stays closed. See [OPEN-FOUR-1](OPEN-FOUR-1.md).
 
 **Which blocks make this, and can a company build the same without us?** Its two record types with a work plan at a place, a booking set, and two buttons that it adds, words, moves and takes off itself: “Fit in” on the piece of work, “Book the new times” on the trip. Yes, all in Customize, by hand or through the assistant.
 Second half of slice 2 of [ROUTES-3](ROUTES-3.md); its page there holds the design as cured. It stands on [ROUTES-3B-1](ROUTES-3B-1.md), whose note for whoever joins holds here too.

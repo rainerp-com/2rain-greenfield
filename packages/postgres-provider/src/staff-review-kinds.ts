@@ -678,6 +678,10 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   billArrivalAlone a supplier's bill is compared with its arrival, without an order
  * and CALENDAR-SET-1, one act of an engine behind a button (STAFF_ACTS_OPENABLE):
  *   setCalendar    an owner sets the time zone and the start of the day
+ * and ROUTES-3, three more of them (migration `trip_acts_openable`), each by itself:
+ *   fitIn          one piece of work is put into something that goes out already
+ *   bookNewTimes   what goes along is booked for the time that its plan needs
+ *   planDay        the work of one day is put into what goes out on it
  */
 export const STAFF_PARTS_OPENABLE = Object.freeze([
   'finishedGoods',
@@ -712,6 +716,9 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'outsideDoor',
   'outsideBasket',
   'setCalendar',
+  'fitIn',
+  'bookNewTimes',
+  'planDay',
   'eraseRules',
   'moreFiles',
   'usedBeyond',
@@ -1095,10 +1102,14 @@ export const holdsClosedPart = (member: SingleCustomizationPatch): boolean =>
 /**
  * CALENDAR-SET-1: acts of engines that open by a name of their own, while
  * `engineAction` stays a closed part of every other button. The owner's yes of
- * 31 December 2026 is to this one. `staff_act_opened` holds the same list.
+ * 31 December 2026 is to these four, each by itself. `staff_act_opened` holds
+ * the same list.
  */
 export const STAFF_ACTS_OPENABLE: readonly StaffPart[] = Object.freeze([
   'setCalendar',
+  'fitIn',
+  'bookNewTimes',
+  'planDay',
 ]);
 /** A button of such an act, with nothing else in it that is closed. */
 export function isOpenedAct(
