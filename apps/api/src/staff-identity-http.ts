@@ -304,13 +304,17 @@ form.addEventListener('submit',async event=>{
             const note=document.createElement('p');note.setAttribute('data-own-approval','');
             const strong=document.createElement('strong');
             // UPGRADE-REPAIR-1: a design reviewer approves no new version.
-            const way=item.upgrade?'name a second approver':'name a reviewer';
+            // OWNER-WHEN-STUCK-1: one who made changes is there already.
+            const stuck=item.ownApproval.reason==='owner-when-stuck';
+            const way=stuck?'name a second approver who has made no changes':item.upgrade?'name a second approver':'name a reviewer';
             strong.textContent=item.ownApproval.sentence.replace(new RegExp(way+'[.]$'),'');
             const link=document.createElement('a');link.href='/staff';link.textContent=way;
             note.append(strong,link,document.createTextNode('.'));
             // Review L8: naming a reviewer starts with inviting the person.
             const help=document.createElement('p');help.setAttribute('data-own-approval-help','');
             help.textContent=item.upgrade?'Invite the person on Staff first, then choose “Name second approver” here on Decisions. A design reviewer cannot approve a new version.':'Invite the person on Staff first, then name them a reviewer here on Decisions.';
+            for(const maker of item.ownApproval.makers||[]){const line=document.createElement('span');line.setAttribute('data-own-approval-maker','');
+              line.textContent=' '+(maker.name||maker.person)+' can approve new versions too, and made changes that this one carries.';help.append(line);}
             // Ruling 4: everyone who could approve and stopped counting in the last 30 days.
             for(const gone of item.ownApproval.departures||[]){const line=document.createElement('span');line.setAttribute('data-own-approval-departure','');
               line.textContent=' In the last 30 days '+(gone.name||gone.person)+' was '+gone.how+' by '+(gone.byName||gone.by||'an operator')+' at '+gone.at+'.';help.append(line);}
@@ -767,8 +771,12 @@ export function identityHandler(
         error instanceof Error &&
         (error as { code?: unknown }).code === 'P0001' &&
         error.message === 'decision requires a separate approver' &&
-        (error as { detail?: unknown }).detail ===
-          'another approver can now decide'
+        [
+          'another approver can now decide',
+          // OWNER-WHEN-STUCK-1: everybody who can approve made a part of it.
+          'the owner can decide',
+          'nobody can decide',
+        ].includes((error as { detail?: string }).detail ?? '')
       ) {
         res.statusCode = 409;
         // Ruling 3: only people re-enrolling a lost passkey: what to do.
