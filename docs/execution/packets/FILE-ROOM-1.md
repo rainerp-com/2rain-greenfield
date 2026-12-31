@@ -43,6 +43,8 @@ Which blocks make this, and can a company build the same without us? The files f
 | `pg_restore` into a cluster that makes its writes safe | 160 s |
 | Every digest, length and the count compared before and after | the same, 75,002 files |
 | A check of a PDF of 98 MB | 0.4 s |
+| A PDF of 99 MB added over HTTP, and opened | 3.8 s and 1.8 s; 0.3 and 0.4 GB of memory on top |
+| The same over a line of 12 Mbit/s | 84 s in, 65 s out, the same bytes |
 
 **Said plainly:** the number of files is that of a year; their bytes are 15.4 GB, a third of the 50 GB reckoned, for this machine has no room for three times that. By the same speed 50 GB take about 5 minutes to copy and 9 to put back; that is reckoned, not run. The photos were made by a program with the spread of detail of real ones. Again: `scripts/dev/measure-file-room.ts [files] [kilobytes]`.
 
@@ -53,16 +55,16 @@ Which blocks make this, and can a company build the same without us? The files f
 4. **Kinds:** `docs/execution/packets/FILE-TYPES-1.md`. A category that names a new kind or more than 20 MiB needs reader 324 (provisional). New kinds are only downloaded, never shown in the page.
 5. **Clocks.** Each adds a second for each MiB: the request, the check, the way out. The staff server gives only the two ways a file comes in more than its 15 seconds. A file over 20 MiB has one place of its own in each process, so slow lines never stop photos.
 
-## The five musts of the design's read
-1. Customers have their own room for what waits; a refused file gives its bytes back at once. Tested with 130 MiB of staff files waiting.
-2. All clocks named above; tested that a file may be slow and nothing else may. A real 100 MiB file over a slow line was not run.
-3. Small photos and PNG lose their notes too; tested large, small, turned and with something behind the end.
-4. When the bytes of a row go, by emptying or deleting, its small copy goes and the count falls; tested by emptying, which nothing does today. FILE-SEARCH-1 has its own trigger for the text.
-5. A number for the whole server ends every room; without it a company has 2 GiB.
-**Its shoulds:** done are 1 (said above), 2, 3, 4, 5 (PNG stays), 6, 7, 8, 9, 10. Of 3: one large place for each process, not for each company.
+## The three reads
+- **Design (`e97877a200`), five musts:** customers have their own room for what waits, and a refused file gives its bytes back at once; every clock grows with the file; small photos and PNG lose their notes too; when the bytes of a row go, its small copy goes and the count falls (nothing does that today); a number for the whole server ends every room.
+- **Code (`4bdd7f15fd`), one must:** the virus check, see "Not checked". Its shoulds are done: a large file on its way out has a place of its own; `staff file-room` takes its locks as an upload does; no small copy is kept after its file went; what older categories take is said above; nobody who changes a design or a right waits for a scan; of a PNG only what its picture needs is kept.
+- **Difference (`46e66cc25f`), one must, in a test:** the tests of customers' links waited for a transaction the scanner no longer holds; they hold the row themselves now, with one case more. Shoulds 1, 2, 3 and 6 are done. Not 5: no test holds the large place on the way out, nor the order of locks in `staff file-room`. "A running scan holds" in 0128 and 0136 is true only for customers' statements and for local use without the scanner service.
+- **Found on the way, older than this piece:** `request-work-meter.ts` wrote every value of a query out as text to count repeats: 4.5 GB of memory for a file of 99 MB. It takes the digest of bytes now.
 
-## The read of the code at `4bdd7f15fd`: REVISE, one must
-The virus check, as above. All six shoulds are done: a large file on its way out has a place of its own; `staff file-room` takes its locks as an upload does; no small copy is kept after its file went; what older categories take is said above; nobody who changes a design or a right waits for a scan; of a PNG only what its picture needs is kept.
+## What ran, in the sandbox
+- **PostgreSQL, green:** `file-room` 9, `document-attachments`, `document-form-staging`, `customer-link-uploads`, `customer-link-views`, `document-templates`, `outside-pictures`, `outside-preview`, `file-off`, `time-rules-cures`, `search-places`, `migrations`, `application-grants`, `standing-authority`, `trust-substrate`.
+- **Browser:** `files-dropzone-page`, green. **Unit and integration:** the files that name what changed are still running, none red so far. `performance-budget` asks for a machine at rest and was not measured here.
+- **Types, lint, prettier, `regen-shared --check`, schema snapshot, names of all controls:** green before the last two cures; the types are owed once more on the last text. **Controls:** nine of our own and two of X14 whose test changed are being run; which are done is said here when they end.
 
 ## For the join
 - `0447` changes seven texts in place, so it comes after every migration that states one of them whole.
