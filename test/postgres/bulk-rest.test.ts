@@ -269,6 +269,12 @@ test(
         await turn(job.jobId, 'stop');
         return some;
       };
+      /** The application's own worker sweeps too, twice a second, and a sweep
+       * leaves out a job that another one has: that one is waited for here. */
+      const sweep = async (worker: Parameters<typeof bulkJobsDue>[0]) => {
+        await bulkJobsDue(worker, runtime.agentRuns!.scope);
+        await w.pool.query('SELECT FROM platform.bulk_jobs FOR UPDATE');
+      };
       /** What the database keeps never changes; only here it is set back. */
       const setBack = async (sql: string, values: readonly unknown[]) => {
         const client = await w.pool.connect();
@@ -959,7 +965,7 @@ test(
             'north_star_workflow_worker',
             1,
           );
-          const due = () => bulkJobsDue(worker, runtime.agentRuns!.scope);
+          const due = () => sweep(worker);
           const kept = async (jobId: string) =>
             (
               await w.pool.query<{ state: string; why: string; days: number }>(
@@ -1067,7 +1073,7 @@ test(
             'north_star_workflow_worker',
             1,
           );
-          const due = () => bulkJobsDue(worker, runtime.agentRuns!.scope);
+          const due = () => sweep(worker);
           const kept = async (jobId: string) =>
             (
               await w.pool.query<{ days: number; emptied: boolean }>(
