@@ -57,7 +57,7 @@ Even the everyday kinds are opened for a customer by the installer, one by one. 
 - `blocks-proof-shop` 4 (i, j, k), `-morning` 1 (f), `-service` 3 (g, h), `-goods` 3 (a, b), `-hire` 4 (c, d, e), `-clicks` 1 (h, in a browser), each counted with its whole file; `test/unit/blocks-proof-refusals` 14. All pass.
 - Neighbours of the changed test helpers: `proof3-cured`, `proof2-hire-rhythm`, `kept-records` pass. The helpers now send a workflow or company query as a change of its own, and can print papers.
 - Both type projects, lint, prettier, new document names, `regen-shared --check`, expected-red and the language coverage preflight pass. The PostgreSQL type project ran out of memory at 5,120 MB with tests beside it; it passes at 8,192.
-- Architecture files that name what is touched: green but for six tests that are as red on the base: five on test locks (why was not looked into), and "almost every unit file has a time of its own" (28 files of earlier pieces; the new one has its time).
+- Architecture files that name what is touched: green but for six tests that are as red on the base: five on test locks (the one in `repository-hygiene` because the sandbox's stand-in for Docker has no `ps`; the others were not looked into), and "almost every unit file has a time of its own" (28 files of earlier pieces; the new one has its time).
 - Time: no page or press is changed. A file takes 1 to 5 minutes, most of it 20 to 40 s for each change that goes live.
 - The read at befd315103 said REVISE (reviews/BLOCKS-PROOF-1-1.md): both musts and all seven shoulds are cured. Run again after it: `-goods`, `-hire`, `-service`, `-morning` and the unit file.
 
