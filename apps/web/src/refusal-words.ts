@@ -1609,8 +1609,6 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'This company has a time zone and a day of its own, so it cannot be set here.',
   'calendar.dayNotOffered':
     'That day has begun, or is too near or too far. Choose the day again.',
-  'calendar.defaultVersionClosed':
-    'The calendar for all companies stays as it is. Give a company one of its own instead.',
   'calendar.formOther':
     'This form was sent before with something else in it. Open it again.',
   'calendar.overrideBackdated':
