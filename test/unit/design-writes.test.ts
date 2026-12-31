@@ -142,7 +142,7 @@ const STEP_EXEMPT: Exempt = {
   'what is said of a clocked time is kept with the time, never written on a record':
     'fillInTime putBreakBack approveHours takeHoursBack',
   'the engine’s own record of a paper sent, a lot or a code, as a person says it':
-    'markSent takeBackSent dateLot allowExpiredLot addCode makeCode takeOffCode moveCode',
+    'markSent takeBackSent dateLot allowExpiredLot datesForLots expiredLotRule dateLotsFromList takesFromStock addCode makeCode takeOffCode moveCode',
   'what an owner lets the AI do, what a colleague answers it, and what one colleague tells another: kept by the engine, never on a record':
     'addAiLimit liftAiLimit answerAsk send',
   'the time zone and the start of the day are kept by the calendar, never on a record':
@@ -161,6 +161,8 @@ const STEP_EXEMPT: Exempt = {
     'takeActBack undoAppAct',
   'the ID of the row and the reason a person typed: no amount and no day':
     'sayRight',
+  'a note beside the stock, how it was settled, and what a used thing counts on one record; the stock and its cost are not touched':
+    'useBeyond settleBeyond sayWorkCost',
   'the clock says it': 'clockIn clockOut',
   'the engine’s own record of goods on hold, of the clock of a workflow, or of who looks after one':
     'holdStock holdTraced releaseStock setClock holdClock startNow giveWorkflow answerFailed',
@@ -246,6 +248,8 @@ const SECTION_EXEMPT: Exempt = {
   'what a ready-made set asks and which acts it does; the acts write, not it':
     'readySets',
   'how many days back goods may be dated: a limit, and no field': 'stockBack',
+  'of which types an ask that was not to be had is kept: it reads an amount and a link, and writes no field':
+    'askedShort',
   'what a match with the bank may miss: days, an amount and an account':
     'amountMatching',
   'what a rule writes into the fields of what it makes stands in it, field by field, and is read before the yes':
@@ -466,6 +470,7 @@ const WRITTEN_UNNAMED = [
 ];
 const WRITTEN = [
   'billingPlans[].bindings.drafts.wordsFieldId',
+  'documentGenerations[].rules.workedOut[].describeFieldId',
   'documentGenerations[].target(bill).draftNameFieldId',
   'documentGenerations[].target(bill).lines(relation).copy[].to',
   'documentGenerations[].target(bill).lines(relation).share.describeFieldId',
@@ -714,6 +719,23 @@ const EXAMPLE = {
           {
             copy: [takes('collected')],
             words: { toFieldId: into('source_words'), ownFieldId: from('w') },
+          },
+        ],
+      },
+    },
+    {
+      target: {
+        kind: 'bill',
+        documentEntityId: `${X}entity.bill`,
+        lines: { kind: 'time' },
+      },
+      rules: {
+        workedOut: [
+          {
+            name: 'Packing',
+            amount: { kind: 'percent', value: { fieldId: from('percent') } },
+            of: [{ kind: 'time' }],
+            describeFieldId: into('worked_says'),
           },
         ],
       },

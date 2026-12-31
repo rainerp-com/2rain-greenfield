@@ -286,6 +286,7 @@ export function createAsked<View>(host: AskedHost<View>) {
         },
         moved: [],
         digest: row.digest,
+        revision: null,
       };
     },
     /** `digest`: what the person read; a no is given without having read it. */

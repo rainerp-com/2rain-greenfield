@@ -25,7 +25,7 @@ import {
   UNOPENABLE_RECORD,
 } from './record-labels.js';
 
-interface ListQuery {
+export interface ListQuery {
   readonly queryId: string;
   readonly queryType: string;
   readonly lifecycle: string;
@@ -45,11 +45,12 @@ const saysIt = (label: string, searches: readonly string[]): boolean =>
     const typed = normalizeSearchText(search);
     return typed !== '' && normalizeSearchText(label).includes(typed);
   });
-/** The type's own list, where it has several, that shows this field. */
-function listOf(
+/** The list a type is read by, with this field among its columns: its own,
+ * where it has several. */
+export function listOfType(
   view: RequestRuntimeView,
   entityId: string,
-  name: string | undefined,
+  fieldId?: string,
 ): ListQuery | undefined {
   const [, local] = entityId.split(':entity.');
   const lists = (
@@ -62,7 +63,8 @@ function listOf(
       one.lifecycle === 'active' &&
       one.sourceEntityId === entityId &&
       one.readModel === undefined &&
-      one.selections?.some(({ fieldId }) => fieldId === name),
+      (fieldId === undefined ||
+        one.selections?.some((selection) => selection.fieldId === fieldId)),
   );
   return (
     lists.find(({ queryId }) => queryId.endsWith(`:query.${local!}_list`)) ??
@@ -79,7 +81,8 @@ export async function anyRecord(
   company: string,
 ): Promise<boolean | null> {
   const { title, code } = recordLabelFields(view, entityId);
-  const list = listOf(view, entityId, title ?? code);
+  const name = title ?? code;
+  const list = name ? listOfType(view, entityId, name) : undefined;
   if (!list) return null;
   const scope = list.legalEntityScope;
   try {
@@ -133,7 +136,7 @@ export async function recordChoices(
 ): Promise<readonly { readonly id: string; readonly label: string }[]> {
   const fields = recordLabelFields(view, entityId);
   const name = fields.title ?? fields.code;
-  const list = listOf(view, entityId, name);
+  const list = name ? listOfType(view, entityId, name) : undefined;
   const found = new Map<string, string>();
   /** Found by what a partner calls it: these stand first, each with whose. */
   const coded = new Map<string, string>();

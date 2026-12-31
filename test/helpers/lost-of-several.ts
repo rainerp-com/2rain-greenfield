@@ -14,7 +14,13 @@ import { COMPANY } from '../agent/agent-world.js';
 import { LOSS, REPORT, UNDO, VISIT } from './lost-of-several-steps.js';
 import { pressFollowed } from './press-followed.js';
 import { at as wall } from './lost-unit-world.js';
-import { at, field, relation, type ProofWorld } from './proof-world.js';
+import {
+  at,
+  field,
+  relation,
+  type Json,
+  type ProofWorld,
+} from './proof-world.js';
 import {
   INVOICE,
   ORDER,
@@ -36,6 +42,8 @@ export async function lostOfSeveral(
   code = '',
   /** So many pieces of their product are at the depot. */
   stocked = '20',
+  /** In place of the price a day of a unit: the prices of the order itself. */
+  prices?: (order: string) => Promise<void>,
 ) {
   const s = await severalUnits(
     w,
@@ -130,18 +138,22 @@ export async function lostOfSeveral(
     stocks: Readonly<
       Record<number, { item: string; depot: string; out: string }>
     > = {},
+    /** What the order itself says beside its name and currency. */
+    more: Json = {},
   ) => {
     await w.clock(start);
-    const one = await s.order(alder, `Order ${String((named += 1))}`);
+    const one = await s.order(alder, `Order ${String((named += 1))}`, more);
     const lines = [];
     for (const end of ends) lines.push(await one.unit(start, end));
     if (!priced.has(w)) {
       priced.add(w);
-      await w.publish(UNIT, lines[0]!.line, RULE, {
-        day: '90',
-        week: '630',
-        fourWeek: '2520',
-      });
+      if (prices) await prices(one.id);
+      else
+        await w.publish(UNIT, lines[0]!.line, RULE, {
+          day: '90',
+          week: '630',
+          fourWeek: '2520',
+        });
     }
     if (stops !== undefined)
       for (const unit of lines)

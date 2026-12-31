@@ -8,7 +8,10 @@ import {
   type WorkItem,
   type WorkNotPlanned,
   type WorkClockedBy,
+  type WorkDone,
   type WorkPhase,
+  type WorkAround,
+  type WorkStand,
   type WorkPlanLine,
   type WorkPlanNames,
   type WorkPlanPage,
@@ -30,6 +33,12 @@ export interface WorkRow {
   readonly afterId: string | null;
   /** PLAN-DATES-1: what it starts together with. */
   readonly withId?: string | null;
+  /** SHOP-PLAN-3: what a list on it names, what goes into it, and what is done
+   * and whose time still counts; present where the plan has any of these. */
+  readonly waits?: readonly WorkWaitRow[];
+  /** Hours that must pass after it, and within which what follows must start. */
+  readonly passes?: string | null;
+  readonly within?: string | null;
   readonly earliest: string | null;
   readonly fixed: string | null;
   readonly due: string | null;
@@ -60,6 +69,9 @@ export interface WorkRow {
   }[];
   readonly clockedBy?: WorkClockedBy;
   readonly whole?: boolean;
+  /** SHOP-PLAN-3: for each place, the first one first, whether it stands there
+   * afterwards; absent where no place of the plan says so. */
+  readonly stands?: readonly (WorkStandRow | null)[];
   /** Its dates that a person may have the plan write. */
   readonly written?: {
     readonly start?: string | null;
@@ -68,6 +80,43 @@ export interface WorkRow {
     readonly closed?: true;
     readonly begun?: 'yes' | 'below' | 'unseen';
   };
+}
+/** SHOP-PLAN-3: what one place says of work that stands there afterwards. */
+export interface WorkStandRow {
+  /** A number of hours of its own; null: the time that must pass after it. */
+  readonly hours: string | null;
+  /** Null: one. */
+  readonly places: string | null;
+  readonly only: boolean;
+}
+/** Done work that still stands somewhere, one row for each place. */
+export interface StandingRow {
+  readonly recordId: string;
+  readonly resourceId: string | null;
+  readonly of: readonly string[] | null;
+  readonly diary: number;
+  /** Seconds. */
+  readonly until: number;
+  readonly places: number;
+}
+/** How long it stands and on how many places; nothing where neither is said. */
+export function standOf(
+  row: WorkStandRow | null | undefined,
+  passes: string | null | undefined,
+): WorkStand | null {
+  if (!row) return null;
+  const seconds = passingSeconds(row.hours ?? passes ?? null) ?? 0;
+  const places = row.places === null ? 1 : Math.floor(Number(row.places));
+  return seconds > 0 && places > 0 ? { seconds, places } : null;
+}
+export interface WorkWaitRow {
+  readonly id: string;
+  /** The reader may read the list or the link that says so. */
+  readonly told: boolean;
+  /** A quote that says itself that it goes into this work. */
+  readonly quoteInto?: boolean;
+  /** Only for work that is done. */
+  readonly done?: WorkDone;
 }
 export interface WorkResourceRow {
   readonly recordId: string;
@@ -127,6 +176,15 @@ export function hoursToSeconds(hours: string | null): number | null {
   const scale = 10n ** BigInt(part.length);
   const total = BigInt(read[2]! + part) * 3600n;
   return Number((total + scale - 1n) / scale);
+}
+
+/** The longest time that work stands or must pass, in hours: over a hundred
+ * years. A bar code typed there would name no day, and stop the plan of all. */
+export const MOST_PASSING_HOURS = 1_000_000;
+/** Hours that pass by the clock, whether anybody works or not, as seconds. */
+export function passingSeconds(hours: string | null): number | null {
+  const seconds = hoursToSeconds(hours);
+  return seconds && Math.min(seconds, MOST_PASSING_HOURS * 3600);
 }
 
 /** Today in the business's zone. */
@@ -253,6 +311,8 @@ export interface WorkFacts {
   /** SHOP-PLAN-2: a plan here names several places, or work that is not cut. */
   readonly timed?: boolean;
   readonly work: readonly WorkRow[];
+  /** SHOP-PLAN-3: done work that may still stand somewhere. */
+  readonly standing?: readonly StandingRow[];
   /** Awaited records that are done. */
   readonly finished: ReadonlySet<string>;
   /** The resources the reader may read; no other is ever loaded. */
@@ -267,6 +327,8 @@ export interface Diary {
   readonly spans: ReadonlyMap<string, readonly BookedSpan[]>;
   readonly down: ReadonlySet<string>;
 }
+/** Now, in seconds, as today's hours are counted: in whole quarters. */
+const quarterNow = (now: number) => (Math.ceil(now / QUARTER) * QUARTER) / 1000;
 /** Every machine and person this work is done by, or may be. */
 const doneBy = (w: WorkRow): readonly (readonly [string, number])[] => [
   ...[...(w.resourceId ? [w.resourceId] : (w.of ?? []))].map(
@@ -278,6 +340,23 @@ const doneBy = (w: WorkRow): readonly (readonly [string, number])[] => [
     ),
   ),
 ];
+/** ... and every place in which done work may still stand. */
+const standsIn = (facts: WorkFacts) =>
+  (facts.standing ?? []).flatMap((s) =>
+    (s.resourceId ? [s.resourceId] : (s.of ?? [])).map(
+      (id) => [s.recordId, id, s.diary] as const,
+    ),
+  );
+/** Whether this work is there only after its end, not while it is done. */
+const onlyStands = (w: WorkRow, resourceId: string) =>
+  !!w.stands?.some((s, n) => {
+    const place = n ? w.also?.[n - 1] : undefined;
+    return (
+      s?.only === true &&
+      (place?.resourceId === resourceId ||
+        (place?.resourceId === null && !!place.of?.includes(resourceId)))
+    );
+  });
 const neededSeconds = (w: WorkRow) => {
   const seconds = hoursToSeconds(w.needed);
   return seconds === null || seconds <= 0 ? null : seconds;
@@ -315,6 +394,7 @@ export function placeWork(
   >();
   /** Work with a booking still to come, in or outside working hours. */
   const ahead = new Set<string>();
+  const rows = new Map(facts.work.map((w) => [w.recordId, w]));
   const none = {
     left: 0,
     open: 0,
@@ -331,22 +411,61 @@ export function placeWork(
     calendars.set(calendar, known);
     return known;
   };
+  const axis = new CivilCalendar(facts.zone);
+  const midnights = [...horizon, workDayAfter(horizon.at(-1)!, 1)].map((day) =>
+    axis.resolveBoundary(Date.parse(day + 'T00:00:00Z')),
+  );
+  // SHOP-PLAN-3: a place in which work stands is read round the clock.
+  const standing = new Set([
+    ...standsIn(facts).map(([, id]) => id),
+    ...facts.work.flatMap((w) =>
+      (w.stands ?? []).flatMap((s, n) => {
+        const place = n ? w.also?.[n - 1] : w;
+        return s && place
+          ? place.resourceId
+            ? [place.resourceId]
+            : (place.of ?? [])
+          : [];
+      }),
+    ),
+  ]);
+  /** Own bookings of such places, uncut. */
+  const around = new Map<string, WorkAround[]>();
   const resources = facts.resources.map((r) => {
     const own = hoursToSeconds(r.hours);
     const away = off.get(r.recordId) ?? [];
     const spans = diary.spans.get(r.recordId) ?? [];
     const down = diary.down.has(r.recordId);
     for (const s of spans)
-      if (s.work !== null && (s.until ?? Infinity) > facts.now + QUARTER)
-        ahead.add(s.work);
+      if (s.work !== null && (s.until ?? Infinity) > facts.now + QUARTER) {
+        // A place in which it only stands may be booked at any hour.
+        const w = rows.get(s.work);
+        if (!w || !onlyStands(w, r.recordId)) ahead.add(s.work);
+      }
     const atOnce = Math.min(
       1000,
       Math.max(1, Math.floor(Number(r.atOnce ?? 1))),
     );
+    const all = { from: midnights[0]!, until: midnights.at(-1)! };
+    const stands = facts.timed && standing.has(r.recordId);
+    if (stands)
+      for (const s of spans)
+        if (s.work !== null) {
+          const list = around.get(s.work) ?? [];
+          list.push({
+            resourceId: r.recordId,
+            from: Math.floor(s.from / 1000),
+            until: Math.ceil((s.until ?? all.until) / 1000),
+          });
+          around.set(s.work, list);
+        }
     return {
       id: r.recordId,
       atOnce,
       down,
+      ...(stands && {
+        round: down ? [] : dayRoom(all, null, atOnce, spans).free,
+      }),
       days: hoursOf(r.calendar).map((day, at) => {
         if (
           down ||
@@ -368,6 +487,7 @@ export function placeWork(
       }),
     };
   });
+  const standAt = (w: WorkRow, n: number) => standOf(w.stands?.[n], w.passes);
   const items = facts.work.map((w): WorkItem => ({
     id: w.recordId,
     phase: w.phase,
@@ -383,6 +503,14 @@ export function placeWork(
       w.withId == null
         ? null
         : { id: w.withId, finished: facts.finished.has(w.withId) },
+    ...(w.waits && {
+      waits: w.waits.map(({ id, quoteInto, done }) => ({
+        id,
+        finished: done !== undefined,
+        ...(quoteInto && { quoteInto }),
+        ...(done && { done }),
+      })),
+    }),
     earliest: w.earliest,
     fixed: w.fixed,
     due: w.due,
@@ -391,17 +519,25 @@ export function placeWork(
     name: w.label,
     booked: booked.get(w.recordId) ?? [],
     ...(facts.timed && {
+      ...(w.passes != null && { pass: passingSeconds(w.passes) }),
+      ...(w.within != null && { within: hoursToSeconds(w.within) }),
       of: w.of ?? null,
-      also: (w.also ?? []).map((p) => ({
-        resourceId: p.resourceId,
-        of: p.of,
-        needed: hoursToSeconds(p.needed),
-      })),
+      also: (w.also ?? []).map((p, n) => {
+        const stands = standAt(w, n + 1);
+        return {
+          resourceId: p.resourceId,
+          of: p.of,
+          needed: hoursToSeconds(p.needed),
+          ...(w.stands?.[n + 1]?.only && { only: true as const }),
+          ...(stands && { stands }),
+        };
+      }),
+      ...(standAt(w, 0) && { stands: standAt(w, 0)! }),
+      ...(around.has(w.recordId) && { around: around.get(w.recordId)! }),
       ...(w.clockedBy && { clockedBy: w.clockedBy }),
       whole: w.whole === true,
     }),
   }));
-  const axis = new CivilCalendar(facts.zone);
   const twice = new Set(
     resources.flatMap((r) => r.days.flatMap((d) => d.twice.work)),
   );
@@ -411,10 +547,14 @@ export function placeWork(
       today,
       work: items,
       resources,
-      ...(facts.timed && {
-        midnights: [...horizon, workDayAfter(horizon.at(-1)!, 1)].map(
-          (day) => axis.resolveBoundary(Date.parse(day + 'T00:00:00Z')) / 1000,
-        ),
+      now: quarterNow(facts.now),
+      ...(facts.timed && { midnights: midnights.map((at) => at / 1000) }),
+      ...(facts.standing && {
+        standing: facts.standing.map(({ recordId, ...s }) => ({
+          ...s,
+          id: recordId,
+          ...(around.has(recordId) && { around: around.get(recordId)! }),
+        })),
       }),
     }),
     twice,
@@ -466,6 +606,19 @@ export function workPlanPage(
       const key = p.resourceId + ' ' + d.day;
       ownBooked.set(key, (ownBooked.get(key) ?? 0) + d.seconds);
     }
+  // SHOP-PLAN-3: its own booking of a place in which it only stands is its own.
+  for (const [n, { recordId }] of facts.resources.entries())
+    for (const day of days)
+      for (const b of resources[n]!.days[horizon.indexOf(day)]!.booked) {
+        const w = rows.get(b.work);
+        if (!w?.visible || !onlyStands(w, recordId)) continue;
+        const key = recordId + ' ' + day;
+        given.set(key, [
+          ...(given.get(key) ?? []),
+          { recordId: b.work, seconds: b.seconds },
+        ]);
+        ownBooked.set(key, (ownBooked.get(key) ?? 0) + b.seconds);
+      }
   /** Names for those the reader may read; of the rest, only that there are any. */
   const namesOf = (ids: readonly string[]): WorkPlanNames => {
     const may = ids.flatMap((id) => {
@@ -475,9 +628,40 @@ export function workPlanPage(
     });
     return { work: may, other: may.length < ids.length };
   };
+  /** SHOP-PLAN-3: what this work waits for in `waits`, and that it does so. */
+  const toldOf = (w: WorkRow, id: string) =>
+    (rows.has(id) ? rows.get(id)!.visible : names.has(id)) &&
+    (w.afterId === id || !!w.waits?.some((x) => x.id === id && x.told));
   const axis = new CivilCalendar(facts.zone);
   const clock = (second: number) =>
     new Date(axis.wallAt(second * 1000)).toISOString().slice(11, 16);
+  const momentOf = (second: number) => ({
+    day: new Date(axis.wallAt(second * 1000)).toISOString().slice(0, 10),
+    at: clock(second),
+  });
+  /** SHOP-PLAN-3: what stands in a place on a day, after its own end. */
+  const stays = [
+    ...plan.planned.flatMap((p) =>
+      (p.stands?.at ?? []).map((s) => ({ ...s, id: p.id })),
+    ),
+    ...(plan.standing ?? []).flatMap(({ id, resourceId, until }) =>
+      resourceId === null
+        ? []
+        : [{ id, resourceId, from: facts.now / 1000, until }],
+    ),
+  ];
+  const standsOn = (resourceId: string, day: string) => {
+    if (!stays.length) return {};
+    const [low, high] = [day, workDayAfter(day, 1)].map(
+      (one) => axis.resolveBoundary(Date.parse(one + 'T00:00:00Z')) / 1000,
+    );
+    const ids = stays.flatMap((s) =>
+      s.resourceId === resourceId && s.from < high! && s.until > low!
+        ? [s.id]
+        : [],
+    );
+    return ids.length ? { stands: namesOf([...new Set(ids)]) } : {};
+  };
   /** How it begins. A cause that lies with work the reader may not read is only
    * "other work": no kind of cause, no day and no hour. */
   const beginning = (
@@ -494,7 +678,10 @@ export function workPlanPage(
       const w = rows.get(id)!;
       return (
         p.begins!.by !== 'before' ||
-        (w.visible && rows.get(w.afterId!)?.visible === true)
+        (w.visible &&
+          (w.waits
+            ? !!planned.get(id)?.last?.some((one) => toldOf(w, one))
+            : rows.get(w.afterId!)?.visible === true))
       );
     };
     const elsewhere = {
@@ -529,6 +716,27 @@ export function workPlanPage(
       },
     };
   };
+  /** Who stops it. SHOP-PLAN-3: a link this reader may not read is not told by
+   * naming what it leads to. */
+  const stoppers = (
+    id: string,
+    reason: WorkNotPlanned | null,
+    of: readonly string[],
+  ): WorkPlanNames => {
+    const w = rows.get(id)!;
+    const told =
+      reason === 'circle'
+        ? of.some((one) =>
+            rows.get(one)?.waits?.some((x) => !x.told && of.includes(x.id)),
+          )
+          ? [id]
+          : of
+        : w.waits && (reason === 'waitsOutside' || reason === 'waitsUnplanned')
+          ? of.filter((one) => toldOf(w, one))
+          : of;
+    const names = namesOf(told);
+    return { ...names, other: names.other || told.length < of.length };
+  };
   const line = (
     id: string,
     notPlanned: WorkNotPlanned | null,
@@ -540,8 +748,62 @@ export function workPlanPage(
       w.afterId !== null &&
       w.phase !== 'started' &&
       !facts.finished.has(w.afterId);
-    const before = waits ? rows.get(w.afterId!) : undefined;
+    /** SHOP-PLAN-3: with several, that of them which lets it go last. */
+    const held =
+      w.phase === 'started'
+        ? []
+        : [
+            ...new Set([
+              ...(waits ? [w.afterId!] : []),
+              ...(w.waits ?? []).flatMap((x) =>
+                x.done
+                  ? x.done.since + x.done.pass > facts.now / 1000
+                    ? [x.id]
+                    : []
+                  : x.quoteInto && w.phase !== 'quoted'
+                    ? []
+                    : [x.id],
+              ),
+            ]),
+          ];
+    const quotes =
+      w.phase === 'agreed'
+        ? (w.waits ?? []).filter((x) => x.quoteInto && !held.includes(x.id))
+        : [];
+    const beforeId = w.waits
+      ? p?.last?.find((one) => toldOf(w, one))
+      : w.afterId!;
+    const before =
+      held.length && beforeId !== undefined ? rows.get(beforeId) : undefined;
+    const isDone =
+      beforeId !== undefined && held.includes(beforeId)
+        ? w.waits?.find((x) => x.id === beforeId)?.done
+        : undefined;
+    /** Only of work the reader may read, as `after` itself. */
+    const passes = (): Pick<NonNullable<WorkPlanLine['after']>, 'passes'> => {
+      const seconds = isDone?.pass ?? passingSeconds(before?.passes ?? null);
+      if (!seconds || (before && !before.visible)) return {};
+      const its = before && planned.get(before.recordId);
+      if (!isDone && !its) return {};
+      const from = isDone?.since ?? its!.places?.ends ?? quarterNow(facts.now);
+      return {
+        passes: {
+          seconds,
+          until: momentOf(from + seconds),
+          ...(isDone && { done: momentOf(isDone.since) }),
+          ...(its?.remaining === 0 && { unsure: true as const }),
+        },
+      };
+    };
     const hours = neededSeconds(w);
+    const tooLate = p?.tooLate
+      ?.filter((x) => toldOf(w, x.id))
+      .map(({ id: one, within, after }) => ({
+        recordId: one,
+        label: rows.get(one)?.label ?? names.get(one)!,
+        within,
+        after,
+      }));
     return {
       recordId: id,
       label: w.label,
@@ -558,25 +820,49 @@ export function workPlanPage(
       due: w.due,
       spare: p?.spare ?? null,
       marks: [
-        ...(p?.marks ?? []),
+        ...(p?.marks ?? []).filter(
+          (mark) =>
+            mark !== 'bookedTooEarly' ||
+            !p?.tooEarly ||
+            p.tooEarly.some((one) => toldOf(w, one)),
+        ),
         ...(placed.twice.has(id) ? (['bookedTwice'] as const) : []),
         ...(placed.outside.has(id) ? (['bookedOutside'] as const) : []),
       ],
       notPlanned,
-      after: waits
+      after: held.length
         ? {
-            recordId: before?.visible ? before.recordId : null,
-            label: before?.visible ? before.label : null,
+            recordId: isDone
+              ? beforeId!
+              : before?.visible
+                ? before.recordId
+                : null,
+            label: isDone
+              ? names.get(beforeId!)!
+              : before?.visible
+                ? before.label
+                : null,
             end: before?.visible
               ? (planned.get(before.recordId)?.end ?? null)
               : null,
             ...(before?.visible &&
               before.phase === 'quoted' &&
               w.phase === 'agreed' && { quoted: true as const }),
+            ...passes(),
           }
         : null,
+      ...(w.waits && {
+        waits: {
+          count: held.filter((one) => toldOf(w, one)).length,
+          other: held.some((one) => !toldOf(w, one)),
+        },
+      }),
+      ...(tooLate?.length && { tooLate }),
+      ...(quotes.length && {
+        quotes: namesOf(quotes.map((x) => x.id)),
+      }),
       ...(p && beginning(p)),
-      ...(stoppedBy && { stoppedBy: namesOf(stoppedBy) }),
+      ...(stoppedBy && { stoppedBy: stoppers(id, notPlanned, stoppedBy) }),
       ...(p?.places && {
         places: {
           startsAt: clock(p.places.starts),
@@ -591,6 +877,17 @@ export function workPlanPage(
           heldBy: p.places.heldBy,
           missing: p.places.missing,
           short: p.places.short,
+        },
+      }),
+      ...(p?.stands && {
+        stands: {
+          at: p.stands.at.map(({ from, until, ...s }) => ({
+            ...s,
+            from: momentOf(from),
+            until: momentOf(until),
+          })),
+          ...(p.stands.missing && { missing: true as const }),
+          ...(p.stands.waited && { waited: true as const }),
         },
       }),
       ...(w.written && {
@@ -610,6 +907,26 @@ export function workPlanPage(
       }),
     } satisfies WorkPlanLine;
   };
+  /** Done work that this reader may read, in a place that has a name here. */
+  const standing = (plan.standing ?? []).flatMap(
+    ({ id, resourceId, until, unknown }) => {
+      const label = names.get(id);
+      const listed =
+        resourceId === null ||
+        facts.resources.some((r) => r.recordId === resourceId);
+      return label === undefined || !listed
+        ? []
+        : [
+            {
+              recordId: id,
+              label,
+              resourceId,
+              until: momentOf(until),
+              ...(unknown && { unknown }),
+            },
+          ];
+    },
+  );
   return {
     today,
     days,
@@ -645,6 +962,7 @@ export function workPlanPage(
                   total,
                   other: promised + (hidden.get(key) ?? 0),
                   work: given.get(key) ?? [],
+                  ...standsOn(r.recordId, day),
                   ...(who.length || room.twice.other
                     ? {
                         twice: {
@@ -678,6 +996,7 @@ export function workPlanPage(
     unlisted: facts.unlisted,
     outside: facts.outside,
     someBookingsHidden: someHidden,
+    ...(standing.length && { standing }),
   };
 }
 
@@ -751,7 +1070,14 @@ export async function planAroundDiary(
   const placesOf = new Map(
     facts.work.map((w) => [w.recordId, new Set(doneBy(w).map(([id]) => id))]),
   );
-  const busy = new Set(facts.work.flatMap((w) => doneBy(w).map(([id]) => id)));
+  const open = new Set(placesOf.keys());
+  for (const [work, id] of standsIn(facts))
+    placesOf.set(work, (placesOf.get(work) ?? new Set()).add(id));
+  const naming = [
+    ...facts.work.flatMap(doneBy),
+    ...standsIn(facts).map(([, id, diary]) => [id, diary] as const),
+  ];
+  const busy = new Set(naming.map(([id]) => id));
   /** The diary that holds every booking of a resource. */
   const firstDiary = new Map(
     facts.resources.map((r) => [r.recordId, r.diary ?? 0]),
@@ -798,7 +1124,6 @@ export async function planAroundDiary(
       firstShown + frame.days.length,
     );
   }
-  const naming = facts.work.flatMap(doneBy);
   for (const diary of new Set(naming.map(([, one]) => one)))
     if (!primary.has(diary)) {
       const theirs = new Set(
@@ -911,14 +1236,23 @@ export async function planAroundDiary(
   const strangers = [
     ...new Set([
       ...placed.twice,
+      // SHOP-PLAN-3: done work that still stands somewhere.
+      ...(placed.plan.standing ?? []).map((s) => s.id),
       // A partner that is done is no longer among the open work.
       ...placed.plan.planned.flatMap((p) => p.together?.begun ?? []),
       // Nor is one that was given up.
       ...placed.plan.notPlanned.flatMap((n) =>
-        n.reason === 'togetherOutside' ? (n.of ?? []) : [],
+        n.reason === 'togetherOutside' || n.reason === 'waitsOutside'
+          ? (n.of ?? [])
+          : [],
+      ),
+      // SHOP-PLAN-3: nor is a quote that goes into it, where quotes are left out.
+      ...facts.work.flatMap((w) =>
+        (w.waits ?? []).flatMap((x) => (x.quoteInto || x.done ? [x.id] : [])),
       ),
     ]),
-  ].filter((id) => !placesOf.has(id));
+    // Of another kind of work no name is asked for.
+  ].filter((id) => !open.has(id) && !id.includes(' '));
   return workPlanPage(
     facts,
     frame,

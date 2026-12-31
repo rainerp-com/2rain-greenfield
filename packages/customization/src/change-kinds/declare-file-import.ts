@@ -443,6 +443,33 @@ export function fileImportSentences(
   ];
 }
 
+/** BOOKS-START-1: a page as the change that adds it says it, whole. */
+export const pageChange = (entity: string, page: FileImportDesign) => ({
+  kind: 'declareFileImport' as const,
+  entity,
+  take: true as const,
+  ...(page.title && { title: page.title }),
+  ...(page.button && { buttonText: page.button }),
+  ...(page.columns && {
+    columns: page.columns.map(({ column }) => column),
+    labels: page.columns.flatMap(({ column, label }) =>
+      label === undefined ? [] : [{ column, label }],
+    ),
+    months: page.columns.flatMap(({ column, month }) =>
+      month ? [column] : [],
+    ),
+  }),
+  ...(page.totals && { totals: page.totals.map(({ column }) => column) }),
+  ...(page.same && { same: page.same.columns, ifSame: page.same.then }),
+  ...(page.step && {
+    step: page.step.operationId,
+    ...(page.step.kind && { stepKind: page.step.kind }),
+  }),
+  ...(page.lines && { lineType: page.lines.entityId }),
+  ...(page.fixed && { fixed: page.fixed }),
+  ...(page.sides && { sideAmount: page.sides.amount, side: page.sides.side }),
+});
+
 const twoWays = ({ options }: FileImportOffer['columns'][number]) =>
   options?.length === 2;
 const offerOf = (offer: unknown) => offer as FileImportOffer;
@@ -460,6 +487,11 @@ const choices = (
 export const fileImportKind = defineChangeKind({
   kind: 'declareFileImport',
   upgrade: true,
+  takenOff: {
+    // The totals of the file have to agree, or no row comes in twice.
+    holds: ({ mustTotal, same }) =>
+      mustTotal || same?.length ? ['check'] : 'nothing',
+  },
   refusal: {
     code: 'CUSTOMIZE_FILE_IMPORT_INVALID',
     repairable: true,

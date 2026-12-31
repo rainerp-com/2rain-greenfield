@@ -22,6 +22,7 @@ import { ownerBookingsIds } from '../booking-slot.js';
 import { joinItemFlowStates } from './item-flow.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { MAXIMUM_LIFECYCLE_TRANSITIONS, unsupported } from '../patch.js';
+import { stagesComeBack } from '../put-away.js';
 import {
   editorLifecycle,
   isLineEntity,
@@ -795,7 +796,7 @@ function declareLifecycleShape(
     );
     if (problem) return problem;
   }
-  push(authored, 'stateMachines', {
+  const declared: Json = {
     entity: entityRef,
     initialState: stateRef(initial),
     kind: 'stateMachineDefinition',
@@ -827,7 +828,14 @@ function declareLifecycleShape(
       toState: stateRef(slug(transition.to)),
       transitionId: id('transition', `_${transitionSlugs[index]}`),
     })),
-  });
+  };
+  const first = stagesComeBack(authored, declared);
+  if (first !== null)
+    return unsupported(
+      'another first stage than before',
+      `${String(entity.label)} had stages before, and its records still stand at them. A new one starts at “${first}”, as it did then: choose “${first}” as the first stage. You can add others after it.`,
+    );
+  push(authored, 'stateMachines', declared);
   for (const [index, transition] of patch.transitions.entries()) {
     const localAction = transitionSlugs[index]!;
     const permissionId = id('permission', `_action_${localAction}`);

@@ -16,15 +16,19 @@ type Json = Record<string, unknown>;
 export const ITEM = 'northstar.app:entity.item';
 export const oursOnItem = (name: string) => `northstar.app:field.item_${name}`;
 
-/** Our application with these text fields of ours on the item, in this order. */
+/** Our application with these fields of ours on the item, in this order. */
 export function withOurs(
-  names: readonly { readonly label: string; readonly gone?: true }[],
+  names: readonly {
+    readonly label: string;
+    readonly type?: 'text' | 'decimal';
+    readonly gone?: true;
+  }[],
   version: string,
   start: Json = firstPartyAuthored,
 ): Json {
   let design = structuredClone(start);
   const shipped = design.package as Json;
-  for (const { label, gone } of names) {
+  for (const { label, type = 'text', gone } of names) {
     const parsed = parseCustomizationPatch({
       kind: 'addField',
       entity: ITEM,
@@ -41,6 +45,18 @@ export function withOurs(
         `item_${local}`,
       ),
     ) as Json;
+    if (type === 'decimal') {
+      // A number of ours is a plain one, as our price is.
+      const fields = added.fields as Json[];
+      const at = fields.findIndex(
+        ({ fieldId }) => fieldId === oursOnItem(local),
+      );
+      const price = fields.find(
+        ({ fieldId }) => fieldId === oursOnItem('price_cad'),
+      );
+      const { fieldId, orderKey } = fields[at]!;
+      fields[at] = { ...price, fieldId, orderKey, label };
+    }
     if (gone) {
       // Taken away by us: it stands nowhere any more, its column stays.
       const field = (added.fields as Json[]).find(

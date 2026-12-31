@@ -74,6 +74,7 @@ export function clockStartOffers(
 export const clockStartKind = defineChangeKind({
   kind: 'declareClockStart',
   upgrade: true,
+  takenOff: { holds: ['check'] },
   refusal: {
     code: 'CUSTOMIZE_CLOCK_START_INVALID',
     repairable: true,

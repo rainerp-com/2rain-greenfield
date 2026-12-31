@@ -71,6 +71,13 @@ const local = (id: string) => {
 export function designWords(view: RequestRuntimeView, entityId: string) {
   const type = linkChangeTypeOf(view.projections.surface.payload, entityId);
   const surfaces = surfacesOf(view);
+  const columnsOf = (parentRelationId: string): readonly Named[] => {
+    const editor = surfaces.find(
+      ({ documentEditor }) =>
+        documentEditor?.parentRelationId === parentRelationId,
+    )?.documentEditor;
+    return [...(editor?.lineFields ?? []), ...(editor?.lineRelations ?? [])];
+  };
   return {
     /** A stored value as the pages write it: an amount with its cents, a
      * quantity without empty decimals, a choice by its name. */
@@ -100,15 +107,22 @@ export function designWords(view: RequestRuntimeView, entityId: string) {
       local(relationId),
     /** A column of the lines that belong to their record by this relation. */
     column: (parentRelationId: string, id: string): string => {
-      const editor = surfaces.find(
-        ({ documentEditor }) =>
-          documentEditor?.parentRelationId === parentRelationId,
-      )?.documentEditor;
+      const lines = parentRelationId
+        .split('.')
+        .at(-1)!
+        .replace(/parent$/u, '');
       return (
-        [...(editor?.lineFields ?? []), ...(editor?.lineRelations ?? [])].find(
-          ({ fieldId }) => fieldId === id,
-        )?.label ?? (/_line_number$/u.test(id) ? 'Line' : local(id))
+        columnsOf(parentRelationId).find(({ fieldId }) => fieldId === id)
+          ?.label ??
+        (/_line_number$/u.test(id) ? 'Line' : local(id.replace(lines, '')))
       );
+    },
+    /** Whether the record's own page shows that column; null: it draws none. */
+    shows: (parentRelationId: string, id: string): boolean | null => {
+      const columns = columnsOf(parentRelationId);
+      return columns.length
+        ? columns.some(({ fieldId }) => fieldId === id)
+        : null;
     },
   };
 }

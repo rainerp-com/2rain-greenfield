@@ -50,6 +50,7 @@ const THIRD_YARD = '10000000-0000-4000-8000-0000000000ad';
 const FOURTH_YARD = '10000000-0000-4000-8000-0000000000ae';
 const FIFTH_YARD = '10000000-0000-4000-8000-0000000000af';
 const SIXTH_YARD = '10000000-0000-4000-8000-0000000000b0';
+const SEVENTH_YARD = '10000000-0000-4000-8000-0000000000b1';
 const NS = 'northstar.app';
 
 test(
@@ -67,6 +68,7 @@ test(
           [FOURTH_YARD, 'Fourth Yard'],
           [FIFTH_YARD, 'Fifth Yard'],
           [SIXTH_YARD, 'Sixth Yard'],
+          [SEVENTH_YARD, 'Seventh Yard'],
         ] as const) {
           const made = await w.world.invoke('legal_entity_create', {
             recordId,
@@ -426,6 +428,78 @@ test(
             };
             assert.deepEqual(await told(''), [false, 0]);
             assert.deepEqual(await told(OTHER_YARD), [true, 0]);
+          },
+        );
+
+        await t.test(
+          'what the bank held is typed, and the rest is told',
+          async () => {
+            const seventh = s.at(START_THE_BOOKS.setId, SEVENTH_YARD);
+            const rows = {
+              day,
+              place: 'other',
+              currency: 'CAD',
+              ...Object.fromEntries(
+                [
+                  ['1010', 'Bank', 'cash', '5000.00', ''],
+                  ['2510', 'Card', 'other_current_liability', '', '320.00'],
+                  ['3900', 'Opening balances', 'opening_balance', '', ''],
+                ].flatMap((row, at) =>
+                  ['code', 'name', 'kind', 'holds', 'owes'].map(
+                    (id, column) => [
+                      `accounts.${String(at)}.${id}`,
+                      row[column]!,
+                    ],
+                  ),
+                ),
+              ),
+            };
+            const none = await seventh.save(
+              await seventh.open(),
+              rows,
+              'review',
+            );
+            assert.equal(none.status, 422);
+            assert.match(none.text, /no page of this app brings them in/u);
+            await publish(async (service) => {
+              const { outcome } = await service.draftStarter('small-shop', [
+                { step: 'old_books' },
+              ]);
+              return { outcome };
+            });
+            const review = await seventh.save(
+              await seventh.open(),
+              {},
+              'review',
+            );
+            assert.equal(review.status, 200, review.text.slice(0, 2500));
+            assert.match(review.text, /3900 takes the rest, 4680\.00 credit/u);
+            let page = await seventh.yes(review);
+            for (
+              let times = 0;
+              /data-step-go-on/u.test(page.html) && times < 20;
+              times++
+            )
+              page = await seventh.press(page.form('goOn'));
+            assert.match(
+              page.text,
+              /All of it is done/u,
+              page.text.slice(0, 1500),
+            );
+            const sums = await w.asOwner<{ code: string; net: string }>(
+              `SELECT a.account_code AS code,sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)::text AS net
+               FROM platform.ledger_lines l JOIN platform.ledger_accounts a USING (tenant_id,environment_id,company_id,account_id)
+              WHERE l.company_id=$1 GROUP BY 1 ORDER BY 1`,
+              [SEVENTH_YARD],
+            );
+            assert.deepEqual(
+              sums.map(({ code, net }) => [code, Number(net)]),
+              [
+                ['1010', 500000],
+                ['2510', -32000],
+                ['3900', -468000],
+              ],
+            );
           },
         );
       },

@@ -27,6 +27,7 @@ const READERS: Readonly<Record<Way, string>> = {
   atHome: `
     currency_entry_checked currency_exchange_whole currency_month_end_due
     currency_source_month_ends currency_source_papers ledger_close_findings
+    ledger_costs_of
     ledger_file_accounts ledger_file_lines ledger_own_result_lines
     ledger_read_consolidated_trial_balance ledger_read_cost_object_pl ledger_record_pl
     ledger_report_page ledger_result_entries ledger_result_page ledger_source_balances
@@ -40,7 +41,7 @@ const READERS: Readonly<Record<Way, string>> = {
     currency_setup_read intercompany_bill_facts ledger_cash_papers ledger_cash_parts
     ledger_cash_rows ledger_cash_settled ledger_cash_steps ledger_own_money ledger_read_balances
     ledger_read_lines ledger_stock_setup_read ledger_holds ledger_stood ledger_opening_left
-    ledger_set_books_start stock_finish_lines line_cost_read tax_report_page
+    ledger_start_held ledger_start_rests stock_finish_lines line_cost_read tax_report_page
     pay_payout_lines pay_source_payouts
     bank_counts_twice bank_paper_part bank_row_hold bank_rows_open no_bill_yet_read
     tax_return_currencies tax_return_plan tax_return_review tax_rows_of`,

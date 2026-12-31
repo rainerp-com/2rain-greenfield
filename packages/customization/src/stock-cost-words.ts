@@ -1,3 +1,8 @@
+import {
+  pricedArrivals,
+  saysRefused,
+} from '../../canonical-model/src/worked-arrival.js';
+
 type Json = Record<string, unknown>;
 interface Definition {
   readonly entities: readonly Json[];
@@ -31,9 +36,22 @@ export function stockCostChangeSentences(from: Definition, to: Definition) {
       const bill = nameOf(entity);
       return `A person with the right “Add ${bill} costs to stock” can move an amount an issued ${bill} charged to an expense account into the cost of received goods. What is still in stock goes up in value; the part of goods already gone goes to cost of sales. It is dated in the period of the ${bill}, or of the goods if they came later, and never in a closed month. Nothing is added by itself, and it can be undone until stock that took a part of the cost leaves.`;
     });
+  // GOODS-ODD-1: an arrival whose quantity its own lines work out now.
+  const said = new Set(
+    pricedArrivals(from)
+      .filter((one) => saysRefused(from, one))
+      .map(({ entityId }) => entityId),
+  );
+  const refused = pricedArrivals(to)
+    .filter((one) => saysRefused(to, one) && !said.has(one.entityId))
+    .map(({ entityId }) => {
+      const arrival = nameOf(entityId);
+      return `The lines of ${arrival} say how many arrived, how many of them are refused and not paid, how many are refused and borne by the good ones, and the price. Only the good ones come into stock, are counted against the order and can go back to the supplier. What is not paid is neither in stock nor owed. What the good ones bear is owed as well, and they cost it together, to the last cent: 10 at 9.00 with 1 refused and borne by them are 9 at 10.00. The quantity and what one costs are worked out and nobody types them any more; lines saved before keep theirs. A line of which everything is refused is not received.`;
+    });
   // BILL-PRICE-1: said of itself, also when the bill could add costs before.
   return [
     ...added,
+    ...refused,
     ...pricedOf(to)
       .filter((entity) => !priced.has(entity))
       .map((entity) => {

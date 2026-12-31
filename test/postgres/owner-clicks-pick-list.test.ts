@@ -1,7 +1,7 @@
 // postgres-suite: postgres-698 (estimate 300 s)
 /**
  * PICK-LIST-1, clicked in a real browser by the owner of a firm that hires out
- * and repairs: the choice is made once, from Customize; Monday's list has the
+ * and repairs: the choice is made once, on the page of the company; Monday's list has the
  * tool that goes out, the accessories of its hire and the parts of a repair;
  * the page to print; and stock typed in too late is refused in words.
  */
@@ -21,6 +21,8 @@ import {
   pickListUrl,
   PICKS,
   sheetRows,
+  TAKES_BUTTON,
+  toTakeUrl,
 } from '../helpers/daily-stock-world.js';
 import {
   ent,
@@ -29,6 +31,7 @@ import {
   rel,
 } from '../helpers/line-stock-fixture.js';
 import { NS } from '../helpers/line-stock-world.js';
+import { pressInMenu } from '../helpers/own-button-clicks.js';
 import { comesIn, itemsOf } from '../helpers/tracked-documents.js';
 
 const dayField = (type: string, label: string) => ({
@@ -138,54 +141,75 @@ test('PICK-LIST-1 clicks', { timeout: 900_000 }, async (t) => {
         page.setDefaultTimeout(15_000);
         const said = async () =>
           (await page.locator('main').innerText()).replace(/\s+/gu, ' ');
-        const card = (name: string) =>
-          page.locator('[data-pick-source]').filter({
-            has: page.getByRole('heading', { name, exact: true }),
+        const field = (name: string) => page.locator(`[name="ask:${name}"]`);
+        /** The button on the page of the company, for one kind of record. */
+        const kind = async (name: RegExp) => {
+          await page.goto(toTakeUrl(line.app.baseUrl));
+          await pressInMenu(
+            page.locator('main'),
+            'What is to be taken from stock',
+            false,
+          );
+          const names = await field('type').locator('option').allInnerTexts();
+          assert.equal(names.length, 3, names.join());
+          await field('type').selectOption({
+            label: names.find((one) => name.test(one))!,
           });
+          await page
+            .getByRole('button', {
+              name: /^(?:Show what goes with it|Update the choices below)$/u,
+            })
+            .first()
+            .click();
+          await field('on').waitFor();
+          await field('on').selectOption('yes');
+        };
+        const review = () =>
+          page
+            .getByRole('button', { name: 'Review', exact: true })
+            .last()
+            .click();
+        const yes = async () => {
+          await review();
+          await page.locator('[data-step-review] button').click();
+          await page.locator('[data-step-done]').waitFor();
+        };
 
         await t.test(
-          'the owner says once, from Customize, what the list is made of',
+          'the owner says once, on the page of the company, what the list is made of',
           async () => {
-            await page.goto(`${line.app.baseUrl}/?customize`);
-            await page
-              .getByRole('link', { name: 'What is to be taken from stock' })
-              .click();
-            const names = await page
-              .locator('[data-pick-source] h2')
-              .allInnerTexts();
-            assert.equal(names.length, 2, names.join());
-            const repairs = card(names.find((name) => /repair/iu.test(name))!);
-            // Nothing ticked: said in words, nothing chosen.
-            await repairs
-              .getByRole('button', { name: 'Put them on the list' })
-              .click();
-            assert.match(await said(), /Tick at least one stage/u);
-            await repairs.getByLabel('Open', { exact: true }).check();
-            await repairs
-              .getByLabel('By this date')
-              .selectOption({ label: 'Needed by' });
-            await repairs
-              .getByRole('button', { name: 'Put them on the list' })
-              .click();
-            assert.match(await repairs.innerText(), /On the list\./u);
-            const hires = card(names.find((name) => /visit/iu.test(name))!);
-            // Its one link to a place counts already.
+            await page.goto(toTakeUrl(line.app.baseUrl));
             assert.match(
-              await hires
-                .getByLabel(/^Where the booked .* are kept/u)
-                .locator('option:checked')
-                .innerText(),
-              /kept at/iu,
+              await said(),
+              /No kind of record takes goods from the stock of this company yet/u,
             );
-            for (const box of await hires.getByRole('checkbox').all())
-              await box.check();
-            await hires
-              .getByLabel('By this date')
-              .selectOption({ label: 'Goes out on' });
-            await hires
-              .getByRole('button', { name: 'Put them on the list' })
-              .click();
-            assert.match(await hires.innerText(), /On the list\./u);
+            await kind(/repair/iu);
+            // Nothing ticked: said in words, nothing chosen.
+            await review();
+            assert.match(await said(), /Tick at least one stage/u);
+            await page
+              .getByRole('checkbox', { name: 'Open', exact: true })
+              .check();
+            await field('by').selectOption({ label: 'Needed by' });
+            await yes();
+            await kind(/visit/iu);
+            // Its one link to a place counts already.
+            const kept = page.getByRole('checkbox', { name: /kept at/iu });
+            assert.ok(await kept.isChecked());
+            for (const box of await page.getByRole('checkbox').all())
+              if (
+                !/leave them off/u.test(
+                  (await box.getAttribute('aria-label')) ?? '',
+                )
+              )
+                await box.check();
+            await field('by').selectOption({ label: 'Goes out on' });
+            await yes();
+            await page.goto(toTakeUrl(line.app.baseUrl));
+            assert.match(
+              await said(),
+              /Repair.*Open Needed by.*Visit.*Goes out on.*kept at/isu,
+            );
           },
         );
 
@@ -320,6 +344,7 @@ test('PICK-LIST-1 clicks', { timeout: 900_000 }, async (t) => {
         ACCESSORIES,
         lineStockMember({ label: 'Visit', noun: 'accessories' }),
         PICKS,
+        TAKES_BUTTON(),
       ],
     },
   );

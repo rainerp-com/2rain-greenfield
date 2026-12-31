@@ -212,7 +212,63 @@ test('a refused and a waiting platform upgrade stop no change of the company', a
             }),
           ),
         ];
-        const bin = await publish(waiting, text('Bin'));
+        // One whose check breaks after the switch, and is then found good: the
+        // new version is prepared again on it as well.
+        const checked = await waiting.service.draft(
+          text('Bin'),
+          'visualBuilder',
+        );
+        assert.ok(checked.status === 'drafted', JSON.stringify(checked));
+        const bin = checked.patchId;
+        await waiting.service.approve(bin);
+        await pool.query(`
+          ALTER FUNCTION platform.read_tenant_release_artifacts(uuid) RENAME TO read_all_test_artifacts;
+          CREATE FUNCTION platform.read_tenant_release_artifacts(uuid)
+          RETURNS TABLE (artifact_kind text, content_hash text, domain_tag text, media_type text, canonical_bytes bytea)
+          LANGUAGE sql STABLE AS $fn$
+            SELECT artifact.* FROM platform.read_all_test_artifacts($1) AS artifact
+             WHERE artifact.artifact_kind <> 'releaseManifest' OR NOT EXISTS (
+               SELECT FROM platform.active_release_pointers p JOIN platform.tenant_releases r USING (tenant_id, environment_id, release_id)
+                WHERE r.release_id=$1 AND r.content_hash='${checked.releaseRoot}') $fn$`);
+        await assert.rejects(
+          waiting.service.activate(bin),
+          /SWAPPED_VERIFICATION_FAILED/u,
+        );
+        await pool.query(`
+          DROP FUNCTION platform.read_tenant_release_artifacts(uuid);
+          ALTER FUNCTION platform.read_all_test_artifacts(uuid) RENAME TO read_tenant_release_artifacts`);
+        await waiting.service.recover();
+        assert.equal(await ready(), 1);
+        // Where what is live cannot be read, nothing is said of a new version.
+        const altered = async (sql: string, ...values: unknown[]) => {
+          const client = await pool.connect();
+          try {
+            await client.query('BEGIN');
+            await client.query('SET LOCAL session_replication_role = replica');
+            await client.query(sql, [bin, ...values]);
+            await client.query('COMMIT');
+          } finally {
+            client.release();
+          }
+        };
+        const asItWas = (
+          await pool.query<{ payload: Buffer; payload_digest: string }>(
+            'SELECT payload, payload_digest FROM platform.customization_patches WHERE patch_id=$1',
+            [bin],
+          )
+        ).rows[0]!;
+        await altered(
+          `UPDATE platform.customization_patches SET payload=payload||convert_to(' ','UTF8'),
+             payload_digest=encode(sha256(payload||convert_to(' ','UTF8')),'hex') WHERE patch_id=$1`,
+        );
+        const unread = await waiting.service.status();
+        assert.equal(unread.historyUnavailable, true);
+        assert.equal(unread.upgradeStands, undefined);
+        await altered(
+          'UPDATE platform.customization_patches SET payload=$2, payload_digest=$3 WHERE patch_id=$1',
+          asItWas.payload,
+          asItWas.payload_digest,
+        );
         for (const one of [...own, bin])
           assert.equal(await baseOf(one), oldBase);
         const { upgrades } = await waiting.service.status();

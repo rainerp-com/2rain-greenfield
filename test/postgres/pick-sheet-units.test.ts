@@ -1,4 +1,4 @@
-// postgres-suite: postgres-700 (estimate 240 s)
+// postgres-suite: postgres-900 (estimate 420 s)
 /**
  * PICK-LIST-1 on PostgreSQL: a box of twelve. One order is entered in boxes and
  * keeps its line in pieces, another keeps the box on its line; both count in
@@ -24,6 +24,7 @@ import {
   pickListUrl,
   PICKS,
   sheetRows,
+  TAKES_BUTTON,
 } from '../helpers/daily-stock-world.js';
 import {
   applyChain,
@@ -64,15 +65,27 @@ test(
           connection,
           pool,
           'pick-sheet-units',
-          { lineStock: false, before: [PICKS] },
+          {
+            lineStock: false,
+            // One change: each that goes live is checked with thousands of records.
+            before: [
+              {
+                kind: 'changeSet',
+                patches: [
+                  PICKS,
+                  TAKES_BUTTON(),
+                  {
+                    kind: 'addField',
+                    entity: ent('repair_order_lines'),
+                    field: { label: 'Unit', type: 'text' },
+                  },
+                  lineStockMember({ noun: 'parts', unit: true }),
+                ],
+              },
+            ],
+          },
         );
         try {
-          await w.ship({
-            kind: 'addField',
-            entity: ent('repair_order_lines'),
-            field: { label: 'Unit', type: 'text' },
-          });
-          await w.ship(lineStockMember({ noun: 'parts', unit: true }));
           await w.ship(sellingUnitHost());
           // As stock-dimensions-selling-unit: the fixture grants the new
           // permissions of the unit lists before the release is verified.
@@ -201,8 +214,8 @@ test(
             ['repair_order', [`${NS}state.custom_repair_order_open`]],
           ] as const)
             assert.equal(
-              (await choosePicks(w.app.baseUrl, ent(type), { stages })).status,
-              303,
+              (await choosePicks(w.app.baseUrl, ent(type), { stages })).given,
+              true,
               type,
             );
           const html = await (

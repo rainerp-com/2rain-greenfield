@@ -89,6 +89,10 @@ const amounts = (offer: unknown) => (offered(offer).amount ? plain(offer) : []);
 export const startingValueKind = defineChangeKind({
   kind: 'declareStartingValue',
   upgrade: true,
+  takenOff: {
+    holds: ['money'],
+    fills: ({ fieldId }) => [fieldId],
+  },
   refusal: {
     code: 'CUSTOMIZE_STARTING_VALUE_INVALID',
     repairable: true,

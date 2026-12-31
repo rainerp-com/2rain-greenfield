@@ -64,6 +64,7 @@ export function menuCountOffers(
 export const menuCountKind = defineChangeKind({
   kind: 'declareMenuCount',
   upgrade: true,
+  takenOff: { holds: 'nothing' },
   refusal: {
     code: 'CUSTOMIZE_MENU_COUNT_INVALID',
     repairable: true,

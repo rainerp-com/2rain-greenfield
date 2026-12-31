@@ -120,6 +120,176 @@
           "expected": "the approval row did not ask whether the upgrade replays the live design"
         }
       ]
+    },
+    {
+      "name": "answer-of-another-change",
+      "claim": "An answer is used only for the change it was given to: no other change of a company, such as a check or a narrowed permission, goes with it (permissions, release approved that should be refused).",
+      "file": "packages/customization/src/upgrade-asks.ts",
+      "original": "  const ask = asks.find(({ place }) => placeKey(place) === placeKey(answer));\n  if (!ask ||",
+      "replacement": "  const ask = asks.find(({ findings }) => answersFindings(answer, findings));\n  if (!ask ||",
+      "test": {
+        "files": ["test/unit/upgrade-answer-holds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/upgrade-answer-holds.test.ts",
+          "name": "an answer holds for the finding, the change and the dependents that were asked",
+          "expected": "the answer to one change was taken for another one"
+        }
+      ]
+    },
+    {
+      "name": "answer-of-another-finding",
+      "claim": "An answer is used only for the finding it was given to: where a newer version of ours stumbles over something else, it is asked anew (permissions).",
+      "file": "packages/customization/src/upgrade-asks.ts",
+      "original": "  if (!ask || !answersFindings(answer, ask.findings))",
+      "replacement": "  if (!ask)",
+      "test": {
+        "files": ["test/unit/upgrade-answer-holds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/upgrade-answer-holds.test.ts",
+          "name": "an answer holds for the finding, the change and the dependents that were asked",
+          "expected": "an answer was used for another finding than the one it was given to"
+        }
+      ]
+    },
+    {
+      "name": "dependents-listed",
+      "claim": "What goes with a change that is left out was listed to whoever answered: nothing else is left out (permissions, stock, money).",
+      "file": "packages/customization/src/upgrade-asks.ts",
+      "original": "    canonicalize(keys(answer.answer.with)) !==\n    canonicalize(keys(leaveOut.with.map(({ place }) => place)))",
+      "replacement": "    false",
+      "test": {
+        "files": ["test/unit/upgrade-answer-holds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/upgrade-answer-holds.test.ts",
+          "name": "an answer holds for the finding, the change and the dependents that were asked",
+          "expected": "something was left out that nobody was told of"
+        }
+      ]
+    },
+    {
+      "name": "answer-altered-in-its-row",
+      "claim": "The ID of an answered upgrade is made of its bytes: a row whose answers were altered is approved by nobody (release approved that should be refused).",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "      ? upgradeIdOf(bytes) !== row.upgrade_id\n",
+      "replacement": "      ? false\n",
+      "test": {
+        "files": ["test/postgres/upgrade-answers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/upgrade-answers.test.ts",
+          "name": "what stops an upgrade is answered, approved and live, holds in the next one, and one step back shows all again",
+          "expected": "an answer that was altered in its row was approved"
+        }
+      ]
+    },
+    {
+      "name": "answer-without-the-words",
+      "claim": "A check or a narrowed permission is left out only by somebody who read what is lost and who gains (permissions).",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "        !parsed.data.read.includes(leaveOut.said)\n",
+      "replacement": "        false\n",
+      "test": {
+        "files": ["test/postgres/upgrade-answers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/upgrade-answers.test.ts",
+          "name": "what stops an upgrade is answered, approved and live, holds in the next one, and one step back shows all again",
+          "expected": "an answer was taken that is refused with CUSTOMIZE_ANSWER_WORDS"
+        }
+      ]
+    },
+    {
+      "name": "answers-of-another-design",
+      "claim": "The first of three locks between companies: a form that was given for another design is stale before anything in it is read. The other two, which stand without it, are the change it names and the design under the release lock (company separation).",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "    if (active.releaseId !== parsed.data.sourceReleaseId) return stale;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/upgrade-answers-between.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/upgrade-answers-between.test.ts",
+          "name": "answers stand through two people, two starts, a change of the company and a newer version, and hold for no other company",
+          "expected": "a form of another design was read as one of this company"
+        }
+      ]
+    },
+    {
+      "name": "approved-text-names-the-answers",
+      "claim": "What is live was approved with these very answers: the text that a person approved names them by a digest, and a text that names others makes the history unreadable (release approved that should be refused).",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "                ? text?.endsWith(`\\n${answersMark(upgrade.answers)}`)\n",
+      "replacement": "                ? true\n",
+      "test": {
+        "files": ["test/postgres/upgrade-answers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/upgrade-answers.test.ts",
+          "name": "what stops an upgrade is answered, approved and live, holds in the next one, and one step back shows all again",
+          "expected": "answers that nobody approved are taken for the approved ones"
+        }
+      ]
+    },
+    {
+      "name": "answers-closed-in-the-sign-in",
+      "claim": "In the real sign-in no answered upgrade can be written at all, by whichever way, until one migration opens it (permissions).",
+      "file": "db/migrations/0490_upgrade_answers_closed.sql",
+      "original": "    AND EXISTS (SELECT FROM platform.staff_accounts a WHERE (a.tenant_id,a.environment_id)=(NEW.tenant_id,NEW.environment_id))\n",
+      "replacement": "    AND false\n",
+      "test": {
+        "files": ["test/postgres/staff-sole-owner-upgrade.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-sole-owner-upgrade.test.ts",
+          "name": "a sole owner takes a new version that carries the changes of the company, and only while nobody else could approve it",
+          "expected": "an answered upgrade was written in the real sign-in"
+        }
+      ]
+    },
+    {
+      "name": "answered-before-the-sign-in",
+      "claim": "A new version that was answered before the company had staff accounts is not approved in the real sign-in either (permissions).",
+      "file": "db/migrations/0490_upgrade_answers_closed.sql",
+      "original": "  FOR EACH ROW WHEN (NEW.customization_upgrade_id IS NOT NULL)\n",
+      "replacement": "  FOR EACH ROW WHEN (false)\n",
+      "test": {
+        "files": ["test/postgres/staff-sole-owner-upgrade.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-sole-owner-upgrade.test.ts",
+          "name": "a sole owner takes a new version that carries the changes of the company, and only while nobody else could approve it",
+          "expected": "an answered upgrade was approved in the real sign-in"
+        }
+      ]
+    },
+    {
+      "name": "another-part-without-the-words",
+      "claim": "Another part in the place of the one that a check or a narrowed permission was about loses the same as leaving it out: only somebody who read what is lost can answer so (permissions).",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "          withOtherPart(ask.fit, answer.answer.to)) &&\n",
+      "replacement": "          false) &&\n",
+      "test": {
+        "files": ["test/postgres/upgrade-answers-instead.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/upgrade-answers-instead.test.ts",
+          "name": "a rule goes on with another field, and a link leads to another record type",
+          "expected": "a rule was led to another field by somebody who did not read what is lost"
+        }
+      ]
     }
   ]
 }

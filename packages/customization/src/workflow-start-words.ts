@@ -9,6 +9,10 @@ import {
 } from '../../canonical-model/src/schemas.js';
 import { clockView } from '../../canonical-model/src/clock-start.js';
 import {
+  preparedEntry,
+  preparedOffers,
+} from '../../canonical-model/src/prepared-acts.js';
+import {
   TIME_CLOCK_STATE_FACT,
   TIME_CLOCK_VALUES,
 } from '../../canonical-model/src/time-clock.js';
@@ -150,6 +154,14 @@ export function actWords(operationId: string, revision: unknown): string {
     const found = (revision as Row)[key];
     return Array.isArray(found) ? (found as readonly Row[]) : [];
   };
+  const engine = preparedEntry(operationId);
+  if (engine) {
+    const on = (preparedOffers(revision).get(operationId) ?? []).map(
+      ({ offer }) =>
+        `“${String(rows('entities').find((one) => one.entityId === offer.entityId)?.label ?? offer.entityId)}”`,
+    );
+    return `“${engine.button.label}”${on.length ? ` on ${on.join(' or ')}` : ''}`;
+  }
   const target = (value: unknown) =>
     (value as { readonly targetId?: string } | undefined)?.targetId;
   const operation = rows('operations').find(

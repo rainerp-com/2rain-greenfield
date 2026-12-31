@@ -1,0 +1,261 @@
+{
+  "version": 1,
+  "packet": "RECORD-TREE-6",
+  "entries": [
+    {
+      "name": "role-tree-roles-by-the-link-alone",
+      "claim": "Rights 6: with two roles of one link, one passing down, the person is held to both and what one hides stays hidden.",
+      "file": "packages/canonical-model/src/role-reads.ts",
+      "original": "JSON.stringify([plan.relationId ?? null, plan.tree ?? null])",
+      "replacement": "JSON.stringify([plan.relationId ?? null])",
+      "test": {
+        "files": ["test/postgres/role-tree.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-tree.test.ts",
+          "name": "two roles with one link, one passing down: both must hold, and what one hides stays hidden",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "role-tree-links-above-left-out",
+      "claim": "Rights 6: “no link, this tree” of two roles over other links above are two rules.",
+      "file": "packages/canonical-model/src/role-reads.ts",
+      "original": "JSON.stringify([plan.relationId ?? null, plan.tree ?? null])",
+      "replacement": "JSON.stringify([plan.relationId ?? null, plan.tree?.treeId ?? null])",
+      "test": {
+        "files": ["test/postgres/role-tree.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-tree.test.ts",
+          "name": "two roles with one link, one passing down: both must hold, and what one hides stays hidden",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "role-tree-database-by-the-link-alone",
+      "claim": "Rights 7: the database compares two roles by the whole rule, as the program does.",
+      "file": "db/migrations/0495_role_tree.sql",
+      "original": "jsonb_build_array(own->'relationId',own->'tree')",
+      "replacement": "jsonb_build_array(own->'relationId')",
+      "test": {
+        "files": ["test/postgres/role-tree.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-tree.test.ts",
+          "name": "two roles with one link, one passing down: both must hold, and what one hides stays hidden",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "role-tree-list-crosses-companies",
+      "claim": "Rights 9: nothing passes down to a record of another company that stands in one of the same ID.",
+      "file": "packages/postgres-provider/src/record-tree-walk.ts",
+      "original": "within ? ` AND ${companyOf(type)} = w.company` : ''",
+      "replacement": "within ? '' : ''",
+      "test": {
+        "files": ["test/postgres/role-tree.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-tree.test.ts",
+          "name": "two companies may hold a record under one ID: nothing passes from one to the other",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "role-tree-database-crosses-companies",
+      "claim": "Rights 9: the same, asked of the database.",
+      "file": "db/migrations/0495_role_tree.sql",
+      "original": "CASE WHEN one.company IS NULL THEN '' ELSE format(' AND c.%I=w.company',one.company) END)); END LOOP;\n  FOR",
+      "replacement": "''::text)); END LOOP;\n  FOR",
+      "test": {
+        "files": ["test/postgres/role-tree.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-tree.test.ts",
+          "name": "two companies may hold a record under one ID: nothing passes from one to the other",
+          "expected": "walked into the other company"
+        }
+      ]
+    },
+    {
+      "name": "role-tree-one-record-crosses-companies",
+      "claim": "Rights 9: the same, for one record that is opened by its ID.",
+      "file": "packages/postgres-provider/src/record-tree-walk.ts",
+      "original": "type.company === null\n                   ? ''\n                   : ` AND ${companyOf(type)} = w.company`",
+      "replacement": "type.company === null || types.length > 0\n                   ? ''\n                   : ` AND ${companyOf(type)} = w.company`",
+      "test": {
+        "files": ["test/postgres/role-tree.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-tree.test.ts",
+          "name": "two companies may hold a record under one ID: nothing passes from one to the other",
+          "expected": "strictly equal|null"
+        }
+      ]
+    },
+    {
+      "name": "role-tree-no-link-reads-all",
+      "claim": "Rights 6: a choice of a tree alone is never read as “all records”.",
+      "file": "packages/canonical-model/src/role-reads.ts",
+      "original": "    if (!keptToOwn(one)) continue;\n    // A tree",
+      "replacement": "    if (one.ownRelationId === undefined) continue;\n    // A tree",
+      "test": {
+        "files": ["test/unit/role-tree-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-tree-customize.test.ts",
+          "name": "off by default; on, the rule holds the tree and the role’s own links above",
+          "expected": "undefined|null"
+        }
+      ]
+    },
+    {
+      "name": "role-tree-nothing-above-let-through",
+      "claim": "Rights 4: a choice under which nothing would be the role’s own is refused in words.",
+      "file": "packages/canonical-model/src/role-reads.ts",
+      "original": "tree.own.some(({ entityId }) => above.has(entityId))",
+      "replacement": "tree.links.length > 0",
+      "test": {
+        "files": ["test/unit/role-tree-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-tree-customize.test.ts",
+          "name": "it is refused where nothing would be the role’s own, and while something rests on it",
+          "expected": "did not match|null|must be of type"
+        }
+      ]
+    },
+    {
+      "name": "role-tree-hidden-place-left",
+      "claim": "Rights 8: nobody takes a record out of a place they may not open.",
+      "file": "packages/postgres-provider/src/link-change-gateway.ts",
+      "original": "namesOthers(record, ask.relationId) || (passes",
+      "replacement": "(passes",
+      "test": {
+        "files": ["test/postgres/role-tree.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-tree.test.ts",
+          "name": "a move takes all that stands under it along, and the mover reads so first",
+          "expected": "did not match|must be of type"
+        }
+      ]
+    },
+    {
+      "name": "role-tree-open-in-the-database",
+      "claim": "Passing down stays closed in the real sign-in, in the database too.",
+      "file": "db/migrations/0495_role_tree.sql",
+      "original": "('declareRoleReads','$.**.ownUnder')",
+      "replacement": "('declareRoleReads','$.**.ownUnderNothing')",
+      "test": {
+        "files": ["test/postgres/closed-parts-in-sets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "what passes down a tree, alone and in a set",
+          "expected": "ownUnder"
+        }
+      ]
+    },
+    {
+      "name": "role-tree-open-in-the-program",
+      "claim": "The same, in the program.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "declareRoleReads: ['ownUnder'],",
+      "replacement": "declareRoleReads: [],",
+      "test": {
+        "files": ["test/unit/role-tree-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-tree-customize.test.ts",
+          "name": "it waits for a review of its own, beside the kind it is a part of",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "role-tree-place-says-nothing",
+      "claim": "Rights 8: the place of a booked record says before the yes who may lose or get what stands under it.",
+      "file": "packages/postgres-provider/src/link-change-action.ts",
+      "original": "opensSentences(opens, lower(words.own)",
+      "replacement": "opensSentences({ ...opens, opensFor: [] }, lower(words.own)",
+      "test": {
+        "files": ["test/postgres/role-tree-place.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-tree-place.test.ts",
+          "name": "who changes the place of a booked record reads who may open what stands under it",
+          "expected": "Who may open this equipment"
+        }
+      ]
+    },
+    {
+      "name": "role-tree-move-says-nothing",
+      "claim": "Rights 8: so does a link that may change later.",
+      "file": "packages/postgres-provider/src/link-change-action.ts",
+      "original": "opensSentences(seen, own,",
+      "replacement": "opensSentences({ ...seen, opensFor: [] }, own,",
+      "test": {
+        "files": ["test/postgres/role-tree.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-tree.test.ts",
+          "name": "a move takes all that stands under it along, and the mover reads so first",
+          "expected": "Who may open this nook"
+        }
+      ]
+    },
+    {
+      "name": "role-tree-hidden-place-chosen",
+      "claim": "Rights 8: a place they may not open cannot be chosen.",
+      "file": "packages/postgres-provider/src/link-change-gateway.ts",
+      "original": "return said(CHOSE_HIDDEN);",
+      "replacement": "void CHOSE_HIDDEN;",
+      "test": {
+        "files": ["test/postgres/role-tree.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-tree.test.ts",
+          "name": "a move takes all that stands under it along, and the mover reads so first",
+          "expected": "strictly equal|refused"
+        }
+      ]
+    },
+    {
+      "name": "role-tree-waiting-record-told",
+      "claim": "A record that waits to be made in a place of somebody else is told to nobody who will not see it.",
+      "file": "packages/postgres-provider/src/serving-gateways.ts",
+      "original": "      if (!theirs) return false;",
+      "replacement": "      if (!theirs) continue;",
+      "test": {
+        "files": ["test/postgres/role-tree.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-tree.test.ts",
+          "name": "a record that waits to be made is told only to who will see it",
+          "expected": "a trinket for somebody else is told"
+        }
+      ]
+    }
+  ]
+}

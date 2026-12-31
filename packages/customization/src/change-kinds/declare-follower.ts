@@ -194,6 +194,7 @@ const pick =
 export const followerKind = defineChangeKind({
   kind: 'declareFollower',
   upgrade: true,
+  takenOff: { holds: ['check'] },
   refusal: {
     code: 'CUSTOMIZE_FOLLOWER_INVALID',
     repairable: false,

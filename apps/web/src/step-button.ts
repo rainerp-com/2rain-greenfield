@@ -11,6 +11,7 @@ import type {
   StepAskShown,
   StepButtonGateway,
   StepButtonShown,
+  StepOrdinary,
   StepConfirm,
   StepFile,
   StepPart,
@@ -52,7 +53,7 @@ import {
 } from './ready-before-page.js';
 import type { GonePast } from '../../../packages/canonical-model/src/ready-before.js';
 
-export type { StepButtonGateway, StepButtonShown };
+export type { StepButtonGateway, StepButtonShown, StepOrdinary };
 
 export const ASK_SEARCH = 'find:';
 /** Between a question and one of the things ticked for it. */
@@ -507,6 +508,8 @@ export function stepPage(
      * of that record's own page. */
     readonly changes: ChangesInWords;
     readonly beside?: BesideAsked;
+    /** STANDING-YES-1: what the own page of the act says before its press. */
+    readonly ordinary?: readonly string[];
     /** BANK-RULES-1: this person may draft the change an act calls for. */
     readonly drafts?: boolean;
     /** CLOSE-LIST-1: the address of a list a press waits for. */
@@ -780,7 +783,7 @@ export function stepPage(
       );
     case 'review':
       return whole(
-        `${parts(answer.parts)}${acts(answer.act)}${form(
+        `${parts(answer.parts)}${paragraphs(page.ordinary ?? [], 'role="note" data-step-ordinary')}${acts(answer.act)}${form(
           'confirm',
           `${typed}${pastToldHtml(answer.past ?? [])}${hidden('stepDigest', answer.digest)}${answer.proof ? hidden('stepProof', answer.proof) : ''}${key}<button class="primary-action">${h(button.yes)}</button>${answer.givesFile ? `<button class="secondary-action" name="fileFormat" value="xlsx">${h(button.yes)} as Excel</button>` : ''}`,
           ' data-step-review',

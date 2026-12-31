@@ -239,7 +239,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button class="primary-action" type="submit">': 2,
     // SIGNIN-CARE-1: Review the reversal, on a posted journal; it opens the
     // review and saves nothing.
-    '<button class="secondary-action" type="submit">': 2,
+    // BATCH-304: that way says of which row it is, to who hears it alone.
+    '<button class="secondary-action" type="submit"${spoken}>': 1,
+    '<button class="secondary-action" type="submit">': 1,
     // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
     // data-changing command owed an anchor (listed by BATCH-248).
     // MERGE-RECORDS-1: + Search for the record that stays, and the one Merge.
@@ -323,13 +325,10 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // CLOCKS-1 adds two: Clock in on work a person names, and End the day with
     // the clock on a job, once it was asked.
     // BOOKS-REPORT-1: the buttons of the pick list and of the list of lots left
-    // with those pages, and HAND-SCREENS-1: Find on "Where did this number go".
-    '<button type="submit">': 5,
-    // SHOP-STOCK-1: the owner adds the pick list, takes it off, and turns the
-    // dates of one item on or off.
-    // PICK-LIST-1: the owner puts a kind of record on the list, or off it.
-    '<button type="submit" class="primary-action">': 1,
-    '<button type="submit" class="secondary-action">': 2,
+    // with those pages, and HAND-SCREENS-1: Find on "Where did this number go"
+    // and the two saves on the page of the lots. HAND-SCREENS-3: the choice of
+    // a company there, and the two buttons of what takes from stock.
+    '<button type="submit">': 2,
     // TIME-RULES-1: ends a running break in the top bar where the company took
     // breaks off meanwhile.
     '<button type="submit" name="breakOnly" value="yes">': 1,

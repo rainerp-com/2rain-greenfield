@@ -18,20 +18,22 @@ import { booksAuthored, type Json } from './monthly-books-designs.js';
 import { barrelOrders } from './barrel-orders.js';
 
 export function aiLimitButtons(authored: unknown) {
+  // The two it is about, wherever they are offered.
   const offered = allPopupOptions(authored as LayoutDefinition).filter(
-    // Two other acts are an owner's alone: BULK-1's (`bulk-stop-button.ts`) and
-    // CALENDAR-SET-1's (`calendar-set-button`).
     ({ engine }) =>
-      engine?.button.ownerOnly &&
-      !['stopBulkJob', 'setCalendar'].includes(engine.kind),
+      engine && ['addAiLimit', 'liftAiLimit'].includes(engine.kind),
   );
   assert.deepEqual(
-    offered.map(({ surface, engine }) => [surface, engine!.kind]),
+    offered.map(({ surface, engine }) => [
+      surface,
+      engine!.kind,
+      engine!.button.ownerOnly,
+    ]),
     [
-      [COMPANY_PAGE, 'addAiLimit'],
-      [COMPANY_PAGE, 'liftAiLimit'],
+      [COMPANY_PAGE, 'addAiLimit', true],
+      [COMPANY_PAGE, 'liftAiLimit', true],
     ],
-    'they are offered on the page of a company and nowhere else',
+    'an owner is offered them on the page of a company, and nowhere else',
   );
   return offered.map((option) =>
     popupCommand([option], {

@@ -74,6 +74,15 @@ Persist a versioned report bound to scope, upgrade, verified source release/fenc
 
 ### Human approval of a correction
 
+**Built 2026-12-31 as UPGRADE-REPAIR-1, and in these points otherwise than the paragraphs below.** A company answers each conflict itself, on Customize: *leave it out*, or *change it to fit*, for every kind of change and not for five.
+
+- **No replacement kind and no new patch row.** The recorded changes stay as they are and the upgrade's own row carries `answers` beside the whole ordered `patchIds`. An answer names the change, its member and edit, the findings it answers and the root it holds from. The upgrade's ID is made of the row's bytes, and that ID is what a person approves.
+- **What is left out keeps its stored values.** It is put away: retired in the design, on no page, asked of no new record, and shown again by the step back. What depends on it goes with it only where it was listed. A field or a link that is changed to stand on another record type is a new one there, and the old one is put away.
+- **What lets somebody do more, or checks less, is never chosen beforehand** and says what is lost. The live design is compared with the result, not the names of kinds.
+- **An answer is offered again**, filled in, for the same change with the same findings: after a change of the company, and for a still newer version. A person presses it; the service never does. Anything else is asked anew.
+- **The assistant** only fills the form in, as its proposal; nothing is stored of it, so no cost cap across retries is kept.
+- **A saved workflow** is no conflict (below): it rests and says so.
+
 An edit moves **Delivery note** out of **Details**, but the new base has already moved it to **Shipping**. Show the two section IDs and authorized labels. The drafter may propose moving the field from Shipping or relinquishing the override with slice 1b’s reset-to-base edit. Give the AI only authorized terms. Reserve against a finite drafting cost cap per refused upgrade before each call, attribute usage to its tenant, upgrade and requester, and carry the cap across retries. Exhaustion leaves manual drafting available.
 
 Save the correction as an ordinary immutable draft. Use one generic schema-versioned replacement kind for all five customizations, keyed by **(patch ID, edit position, first base root it applies from)**. Capture the replacement's own expected contract against that new base. The refused upgrade ID records provenance only. Reproduction before the correction ignores it. Replay subsequent revisions with applicable replacements and unaffected edits in order. Preserve original attempts, patches and roots. Compile, verify and present the exact diff. Derive correction provenance from parent and replacement edges across retries and retargeting. A person must approve the exact corrected revision, including after another base, revision, evidence or fence change. The last verified release keeps serving. [ADR-0013, decision 5](ADR-0013-semantic-patch-lineage.md)
@@ -152,7 +161,7 @@ At each executable merge fetch main and allocate each new incompatible surface c
 
 1. **Replay every patch kind and report all conflicts.** Close the existing allowlist gap, enforce the fail-closed vocabulary check, pin the v1 code table, collect independent conflicts and dependent edits, attribute witness failures, and pass the same-surface optional-field layout case.
 2. **Correct a refused upgrade.** Draft on the retained serving base, review a metered AI replacement, then verify and approve the exact revision. Show workflow suspension and invalidated-approval counts.
-3. **Ship the five-kinds survival gate.** Exercise the full case matrix under Manual approval, including the no-merge proof, controls, skip and rollback.
+3. **Ship the five-kinds survival gate.** One company with all five through a clean version, a conflicting one, its answers and the step back: `test/postgres/upgrade-five-kinds.test.ts`, in the ordinary run and with no job of its own. Exercise the full case matrix under Manual approval, including the no-merge proof, controls, skip and rollback.
 4. **Stage Manual waves and show company versions.** Prove old bases under the new binary, pause, exclusion, supersession, scoped views and the complete status set. Use the confined operator path under Rollout waves.
 5. **Admit binaries and reconcile legacy stores.** Enforce the deployment and first-tenant checks, exercise conversion and close all three filed cases with the specified fixtures.
 6. **Enable policy approval only on an explicit owner ruling.** Implement the policy rows, operator proofs and separate clean-policy fixture if accepted. Until then, Manual governs every activation.

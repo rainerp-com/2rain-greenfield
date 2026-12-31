@@ -141,11 +141,20 @@ test('no word, form or choice changes for customer B: the form’s offers, the a
     } as never) as never;
   const live = normalized(customerBAuthored());
   const targets = customizationTargets(live);
+  // STANDING-YES-1: what an act is and who may state an answer stand in the same
+  // entries; no form, prompt or text says them, so they are left out here.
+  const unsaidOfActs = (key: string, value: unknown) =>
+    key === 'nature' ||
+    key === 'neverAlone' ||
+    key === 'workflowMayPrepare' ||
+    (key === 'said' && (value === 'states' || value === 'person'))
+      ? undefined
+      : value;
   const digest = (text: string) =>
     createHash('sha256').update(text).digest('hex');
   assert.deepEqual(
     {
-      targets: digest(JSON.stringify(withoutFreshIds(targets))),
+      targets: digest(JSON.stringify(withoutFreshIds(targets), unsaidOfActs)),
       prompt: digest(draftingSystemPrompt(targets)),
       schema: digest(
         JSON.stringify(

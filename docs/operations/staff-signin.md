@@ -55,7 +55,7 @@ Without `reversals` nothing reverses a journal by itself: the books then cannot 
 
 **Opening stock in the books.** What a business already had on the shelf when its books start comes in with a stock count of the type "Opening inventory", at a cost a person states, against opening balances. It is closed until the installer opens it the same way, under the name `openingStock`; until then such a count is an ordinary one.
 
-`STAFF_ERP_CHAT` puts the assistant's panel on the signed-in pages: `off` (the default) leaves it out; `on` needs the same key. It reads as the person who asks, changes nothing before that person presses Yes, and forgets the conversation when they sign out. What people write there **and the records it reads for them** go to the AI provider, so switch it on only for a company that agreed to that in writing.
+`STAFF_ERP_CHAT` puts the assistant's panel on the signed-in pages: `off` (the default) leaves it out; `on` needs the same key. It reads and searches as the person who asks, changes nothing before that person presses Yes, and forgets the conversation when they sign out. What people write there **and the records it reads for them** go to the AI provider, so switch it on only for a company that agreed to that in writing.
 
 **The monthly limit.** Neither setting is enough by itself: until the installer sets a limit for the company, no call is made and the page says so. Run `corepack pnpm --filter @north-star/api staff assistant-limit` with the realm settings, `STAFF_INSTALLER_DATABASE_URL`, `STAFF_ASSISTANT_LIMIT_RULING` (who decided, and when) and, for another figure than 50 US dollars, `STAFF_ASSISTANT_MONTHLY_LIMIT_USD`. `0` closes the assistant again at once. Each call is counted in the database before it is made, at the most it can cost, and corrected to what it did cost. A call whose answer was lost, or that somebody stopped, keeps counting in full. A month is a UTC month. Prices are the list prices this version knows; with a `NORTH_STAR_CUSTOMIZE_MODEL` it has no price for, the ERP refuses to start.
 
@@ -177,6 +177,18 @@ corepack pnpm --filter @north-star/api staff close-kinds --ruling "<why, and whe
 Run it with the realm settings and `STAFF_INSTALLER_DATABASE_URL`, outside the internet-facing account. It refuses without a ruling, refuses a kind it does not know, refuses the kinds the owner keeps closed (posting rules, tax, customer links and their signatures, the rest of access, calculations and automations) and refuses each money, stock, booking or map kind until that kind has had a full review of its own. A kind that is open still refuses a change that holds one of those powers: ending customer links, a tax code, stock that moves, an action that posts. An action added to a record type that has an approval needs an author in the owner seat.
 
 It prints what it opened, the database login that did it, and everything that is open afterwards. **The ruling is typed, not verified:** anybody with the installer's login can type one. Each opening and closing stays on record with its login and time.
+
+**What the owner of this product said yes to, and an installer gives a customer by its word** (each stays closed until it is given):
+
+| Word | What it opens | Whose yes, and when |
+|---|---|---|
+| `setCalendar` | The button "Set the time zone and the start of the day", for an owner of the business alone | the owner, 31 December 2026 |
+| `moreFiles` | Files of Word, Excel, text and CSV; up to 100 MB a file and 2 GiB a company. Only where the server has that room: see `staff file-room` | the owner, 31 December 2026 |
+| `openPapersHome` | Whoever may bring old open papers into a company also sees which currency that company keeps its books in. The page that gives one yes to several lists stays shut | the owner, 31 December 2026 |
+
+```bash
+corepack pnpm --filter @north-star/api staff open-kinds --ruling "owner, 31 December 2026" setCalendar moreFiles openPapersHome
+```
 
 Closing a kind also stops changes of that kind that are waiting for a decision, or approved and not live yet. A go-live that has already passed its check still completes. Storage that was prepared for a waiting change stays reserved, and blocks other storage reviews, until its author withdraws it or it runs out after 23 hours. Opening the kind again lets an approval that has not run out go live without a new signature.
 

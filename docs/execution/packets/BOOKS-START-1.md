@@ -1,10 +1,120 @@
 # BOOKS-START-1: the first day of the books
 
-Status: BUILT (slice 1 of 4 is ACCEPTED at 72b4dcccfc; slice 2 is built without tax rows, on purpose, was read at 1372572d47 and again at 762e7be435, and all musts of both reads are cured; slices 3 and 4 are the design below)
+Status: BUILT, all three slices; the last read is ACCEPT at 237e144c6a
 CI tier: pull request
-Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: money, rights. Merged: BOOKS-PARTS-1 at 15749a4f5b (accepted). What is said of the code was read in it.
+Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: money, rights. Merged: BOOKS-PARTS-1 at 15749a4f5b (accepted), BOOKS-IN-1B at 94fede22f7 and then at 2022dd7b20 (accepted). What is said of the code was read in it.
 
 **A company adds this by** taking "Books for a small shop" in Customize: it is then offered on Today, to who may set up the books, while the company has none; **sees then** what it said yes to and nothing else; **and without it** (or after "Not for me") never sees it again.
+
+## The cures of the fifth read (`reviews/BOOKS-START-1-5.md`), all in 0466 behind `7f7b585996`
+
+| What was wrong | How it holds now | Test | Control |
+|---|---|---|---|
+| **Must 1.** Where the first day stays, ordinary entries that a list of the set brought in counted as the company's own: such a set could never go back | The run asks for itself: what its lists brought in is left out with its opposites, also once it went back; of any other run only what went back. What else is booked on a paper that was carried in is the company's own | `ready-set-lists-entries`: entries alone; entries and balances, in a later run; beside an own invoice of 99.99 only that is named | `bs3-its-own-entries-hold-a-set` |
+| **Must 2.** Whoever had finished any job in the company could ask | Only who may set up the books, or brought a list of that very run in | `ready-set-lists-only`: a person with a finished job of no set is refused | `bs3-rests-told-to-anybody` |
+| Should 1: a list of which all was there already gave a fault | Its job is of the run too, whatever it made | by reading, no case | |
+| Should 2: point 3 of the owner's list | Said anew below | | |
+
+Where the set takes its own first day back, entries of such a list keep that day for good, as the ledger has it. `ledger_start_held` is the text of before the fourth read again. New and inside only: `ready_set_brought`, which tells what the lists of the sets of a company brought in.
+
+## The cures of the fourth read (`reviews/BOOKS-START-1-4.md`), on top of BATCH-301
+
+**Which commit is what.** `c05f752e56` merges `packet/BATCH-301` at exactly `a7c40bb549`; what comes after it is the cures, their tests and what the join needed. Our migration is **0466** here, behind 301's 0465: the stream takes no gap, so 0488 and on is given by `renumber-migrations` at the join. It is one file, and it has to stay behind whatever states `ledger_set_books_start`, `ready_set_step_done` or `opening_bills_read`.
+
+| What was wrong | How it holds now | Test | Control |
+|---|---|---|---|
+| **Must 1.** An own entry held the lists of a set only where the set itself had set the first day. With that day set by hand, 5,000.00 went from under an own invoice of 99.99 | Whenever a list that posts goes back, the books are asked what the company booked itself, before the yes and again before each thing goes. If there is any, nothing goes, and the page names the entry | `ready-set-lists-by-hand` (day by hand, "First day" unticked; before the yes, and between the yes and the first step), `ready-set-lists-only` (a made-up set of lists alone) | `bs3-own-entry-under-a-day-by-hand` |
+| **Must 2.** The owner's list left out that a live read tells one thing more | Point 2 below, and the comment in 0466, say it | no code | |
+| Should 1: a run could be put away over a list that was coming in | Refused, by the page and by the database | `ready-set-lists-only` | `bs3-put-away-over-a-list` |
+| Should 2: what "Yes, leave these as they are" ends | A sentence above that button, where some of it went already | no test | |
+| Should 3: somebody else's list under way | The refusal says that they stop it, or an owner of the business | `ready-set-lists-only` | |
+| Should 4: a begun statement under a set with lists | Tried: nothing goes, and no yes | `ready-set-lists-back` | |
+
+**Seen red first** on the merge without the cure: in `-by-hand` the balances stood as "Done" under the invoice, and before the yes the page answered 200 in place of 422.
+
+**FOR THE OWNER: function 1 below answers one more question, to one more person.** `ledger_start_rests` is also asked where the first day stays. Then it may be asked, beside who may set up the books, by a person who brought a list of that very run of the set in; without the right to set up the books or to read the journal they learn only that something was booked, no number and no day (`bs3-rests-told-to-anybody`, `bs3-entries-told-without-the-right`). It still only reads, and is closed with the page of sets.
+
+**Decided here**
+- **Openings that somebody brought in by hand hold nothing** where the first day stays: they do not rest on what the set brought in. Where the set takes its own first day back they hold that day, as before.
+- **An own entry holds for good**, also one that is older than the lists, or that was turned back since (not one that a set brought in, see above): the same as for the first day. A single list can still go back on its own page, and the refusal says so.
+- With the first day set by hand, "Put back what was taken back" shows that step ticked again and refuses it in words; it is unticked once more. Not changed.
+
+**What 301 changed for this branch.** Its 0454 puts the guard against robots on the four tables of the sets, so ours are gone from 0466; git had joined both without a word, and the second would have stopped every new database. The pin of the assistant's words holds what both sides added. Our suites are 930 to 933.
+
+## The cures of the read of slice 3 (`reviews/BOOKS-START-1-code-3.md`), and the merge of BATCH-299
+
+**Which commit is what.** The end of the cures is `06292362c1`, on this branch alone. The merge of `packet/BATCH-299` at exactly `7d7ed48c22` is the merge commit after it, with what the join itself needed; after it only this record and what the tests of the join found.
+
+**FOR THE OWNER, new beside the four points below**
+1. **`platform.ledger_start_rests`** (login `north_star_runtime`, reads): tells who may set up the books of a company what would keep the first day where it is if given openings went back: why, and at most three journal entries by number and day. No amount, no name. It changes nothing. Closed in the real sign-in with the page of sets.
+2. **`ledger_set_books_start`, LIVE, is said anew once more** with the same answers: its conditions moved into one inside function (`ledger_start_held`), which function 1 asks too, so that the two cannot part.
+3. Inside only, for sets: a guard (`ready_set_list_waits`) lets no new yes in, and no "Put this away", while a list of the yes before is still coming in or going back. (That the robot of a workflow can stand in no column of a set that names a person is in 0454 since BATCH-301, not in this branch.) No new table, right, role or login.
+
+| What was wrong | How it holds now | Test (`ready-set-lists-…`) | Control |
+|---|---|---|---|
+| **Must 1.** Taking back began although it could not end | What has to stay is asked before the yes AND before each thing goes: an own entry, a payment on a paper, a closed month, a statement, stock, another person's list. Then nothing goes and the page says what and why. 5,000.00 and an own invoice of 99.99; papers of 1,200.00 (paid) and 300.00 | `-back`, `-edges` | `bs3-back-over-an-own-entry`, `-asked-only-before-the-yes`, `-back-over-a-paid-paper` |
+| A paper that went in between was lost by "Put back" | A step of its own brings what is missing; the rest stays that of the step before, and both go back with the set | `-back` | `bs3-missing-not-put-back` |
+| **Must 2.** The first day moved between the yes and the balances | "Booked on 30 April 2026" stands in the review and in the mark; at its turn the list stops: "The books start on another day than was agreed" | `-told` | `bs3-another-first-day` |
+| Should 1: old months without their notes | They are worked out before the yes, over the balances of the same yes: notes and differences are read there | `-told` | |
+| Should 2: a last list that came in in part | The page goes on saying so, also loaded again | `-told` | |
+| Should 3: "Change what is left" over a list under way | Refused, by the page and by the database | `-told` | `bs3-a-second-job-over-the-first` |
+| Should 4: missing tests | Put back with lists; a second person who takes back | `-back` | |
+| Should 5: found among the last 100 jobs | Found by its own key | `-told` (101 jobs in between) | |
+
+**Decided here.** An account that is used goes on staying by itself and is named, as in slice 2: it does not hold the rest. A paper that was voided by hand counts as gone when its list goes back; before, the list stuck on it.
+**Limits.** Between the last question and the first entry there are moments, and a list is taken back in pieces: an own entry booked just then stops it at the next step, and what went can be put back. While a list is under way "Take it back" waits too; it can be stopped on its own page. `ledger_start_rests` names an own entry that was turned back as well: the first day stays with it for good, as before.
+
+### The merge of BATCH-299
+0443, 0444 and 0445 (0452 to 0454 since 301) are its text to the letter; our 0412 to 0414 are gone and 0415 became 0446 (0466 since 301). It says `ledger_set_books_start` last and changes two phrases of `opening_bills_read` (the second: it tells the currency the books are kept in, to who may bring old papers in there). `file-import-jobs.ts` has this branch's one reading of a file and 299's `whose`; the cure of `placed-things.ts` stands once, this branch's, beside 299's `known` and `askedSources`.
+
+| What git joined silently wrong | Now | Test, control |
+|---|---|---|
+| Balances in USD, given or typed, were agreed to and refused halfway | Refused before the yes, in 299's words; nothing is done | `ready-set-lists-home`, `bs3-another-currency-agreed-to` |
+| Papers in USD were in no comparison with balances in CAD, and booked at a rate nobody read | **Ruled: refused before the yes** in words that say the way: leave them and the balances out, bring them in on their own page, then the balances | the same |
+| On its own page a list of papers in USD did not show its rate either | The rate of each stands before the yes | the same, last case |
+| Names were looked up without the codes of partners, in a set, and in 299 also in every list whose rows have lines or a step | All find a thing by the code of the partner in the same row, and whose numbers a column holds is in the mark | the same, `bs3-a-partners-code-unknown` |
+| The made-up set of the tests asked the kind of an account as text | A choice, as since BOOKS-EASE-1 | all of `ready-set-lists` |
+
+## Slice 3: old books, typed or as lists, under the one yes
+
+**The reader starts from 9172ed9a81** (the merge of `packet/BOOKS-IN-1B` at 94fede22f7, a commit of its own). Put together by hand there: the act on a row of a list of accounts is called `putAccounts`, because `putAccount` is the button of BOOKS-PARTS-1 (both stand in one catalogue); `0408_ready_sets` is 0414, after 0413; a double import and a double key in a test helper; the lists of doors, words, fields and numbers hold what both sides say. `stepKind` (BOOKS-IN-1) and seven names of slice 2 were missing in `staff-kind-fields.json`, a red test on both branches, and so were the five of slice 3 (`lists`, `typed`, `of`, `sides`, `currency`): each only names or reads, `step` itself stays closed, and `declareReadySet` as a whole stays closed for the assistant and for staff until its own review.
+
+**The accepted BOOKS-IN-1B, 2022dd7b20, is merged as a second commit of its own**, as the note FOR THE LANE said. 0412 and 0413 are its text, unchanged; 0414 and 0415 say none of their functions anew. By hand: in `file-import-jobs.ts` its order of the months (`inOrder`, `wave`, `goTogether`) stands in the one reading of a file that this branch made of two; two of its sentences in `refusal-words.ts`; the numbers of three tests of this branch are 884 to 886, because it took 882 and 883.
+
+**FOR THE OWNER, what needs your yes before the join**
+1. **The ledger's own functions that are LIVE and change with this branch.** Slice 3 changes none that writes. By slice 2, three (its list below: the first day may move, may be taken off, an account may be switched off without a first day; and one new refusal). By BOOKS-IN-1, merged here: `ledger_write_entry` takes entries dated before the books start, for old books by month alone, each with its exact opposite; and the readers and checks in the table of `BOOKS-IN-1.md`. That record is the whole list for them.
+2. **`opening_bills_read`, LIVE** (north_star_runtime, reads; two phrases). The first: the page of old papers failed for a company without books, from about the sixth time it was opened; now it says that the books have not started. The second changes the answer for a company with books: **that page is also told which currency the books are kept in, so whoever may bring old papers in there can learn it.** Nothing else of the answer changes.
+3. **One yes covers lists.** A person reads the rows and sums of each list and gives one yes to all of it; the lists then come in one after the other under that yes, each with the rights and checks of its own page. No new right, role, login or table. New and inside only: `ready_set_list_done`; said anew, inside only: `ready_set_step_done` (whether a step of a set is done).
+4. **A new step "Old books" in "Books for a small shop"**: three ready pages of files (accounts, balances, old months). Who does not take it has none of them. Everything stays closed in the real sign-in.
+
+**What a person does.** "Start the books" asks what each account held or owed the day before, and has a place for each list this app takes: accounts, open papers of every type that has such a page, balances, old months. "Give a list" leads to that list's own page of files; what it asks (columns, currency, a word nobody knows) is asked there. Back in the set all of it is read on one page, and one yes does it.
+
+| Rule | How it holds | Test |
+|---|---|---|
+| A list wins over what was typed | what was typed is only held against it, and each difference is said before the yes | `ready-set-lists-edges` |
+| Without a list, what was typed is the list | what the papers of the same yes put there is added as rows, and the rest stands on "Opening balances" as a row the person sees: 5,000.00 held, 320.00 owed, 1,500.00 and 450.00 of papers give 5,730.00 | `ready-set-lists` |
+| What no list names is said | "1100 Customers holds 1,200.00 CAD here, from open papers, and is not in the list": no yes until it is answered | `-edges` |
+| What was agreed to is what comes in | the list has a mark of all its rows; another one, another sum or a wrong row stops the run, with both figures | `ready-set-lists` |
+| Once | the job of a list begins under the key of its step, in the transaction that lets the step through; two presses at once, and a server that goes away | `-people`, `ready-set-lists` |
+| Back: last step first, and the first that stays stops it | months, balances, papers, then the first day, then accounts; what is behind one that stays is not touched | `-edges`, `-people` |
+| Begun again | accounts that entries stand on stayed; a set passes over one that is there with the same name and kind, and says so | `-people` |
+| Other companies and people | nothing of a list is seen in another company; a second person sees its name and gives it again; who lacks a right of a page is told which | `-people` |
+
+**General, for every set.** A step may be done with lists (`lists`): it names an act, never a page or a type, and takes a list for each page of files whose rows do that act. Five acts say that they may (`onRow.inSet`). A company makes such a set under "New set" like any other. The proof is a made-up set over the pages of another design.
+
+**Decided while building**
+- **Before the yes a list is read and added up, not tried.** The ledger writes one opening entry in a transaction, so papers and balances cannot be tried together. The first day, the accounts and up to 250 rows of a list of accounts are tried; what the lists of papers will put on an account is worked out and held against the balances. The ledger compares all of it again when its turn comes (ruling 1 of the design read).
+- **Behind lists that go back, the first day and the accounts are read again at their turn**, because nothing of them can be tried while the lists stand.
+- A list of accounts goes back after the first day, as the typed ones do.
+
+**Found by the last run, and cured**
+- *A page of accounts that did nothing.* Where BOOKS-PARTS-1 and BOOKS-IN-1 meet: a company without the button "Put account" could publish "Accounts from a file" in Customize and got no page, because the act was closed as one that nobody placed. A page of rows on a list that is there now keeps its act (`placed-things.ts`, test there).
+- *An old stop told again.* While a list came in for longer than one press lasts (8 s), the page showed what had stopped it before and did not go on by itself. Nothing was booked twice or missed. A stop now belongs to its step, and a press that is still at work tells none. Test and control `bs3-an-old-stop-told-again`.
+- *Kept to one's own journals.* The three lists of the beginning of the books (slice 2) are now asked whole, as every other list over the books: whoever may only see their own journals is told nothing there. A test on this branch had been red for it.
+
+**Limits.** Customize offers a page of rows also on a list this company has not placed (the journals, before the step "Books"); once published it is not there until the list is. A file is kept for seven days, for the person who gave it. Only who brought a list in takes it back here, and within 90 days. Old months are held against the balances when their turn comes, not before the yes. With more than 250 rows of accounts, the words of the lists behind them are asked at their turn. Where a company has several accounts that customers' papers could stand on, only the ledger compares them. A shop's own invoice type gets its page of open papers in Customize, by hand.
+
+**Old months** stand last in the run. With the cure of must M1 they come in first to last and go back last to first, and the balances under them stay while one of them stays. A set takes one list of months; a longer one comes in on that page, where the months that stand are read with it.
 
 ## Slice 2, as it is built
 **FOR THE OWNER: three changes are LIVE in the real sign-in from the day of the join, and need your yes before it.** The page of the sets and the change that makes one are closed there. "Set books start" and "Put account" are not: whoever may set up the books uses them there today. Before, all three were refused:
@@ -40,7 +150,7 @@ No new right, role, login or table.
 
 **A late "Go on" after a run was put away** says "It was taken back or put away, and nothing of it is left to do". The database does not tell the page which of the two it was; one sentence that is true for both needs no function said anew.
 
-**Shoulds:** (1) said in 0408: a bank statement begun in the same moment is not seen, nothing is booked by it and it can be discarded; to lock there would say one more live function anew. (2) Revisions go on counting from run to run, so no old page fits a newer run, for "Begin again" and for every other button. (3) "Put this away" on what was begun and of which nothing is done, also after a yes that did nothing; the run before it is there again and can be taken back. (4) A paper that was brought into the books since is not listed any more. (5) *Nothing to change:* `customer_credit` ("Credit of customers") stands in the set already, and its 33 kinds are the 33 of the ledger. The sentence stays too: the database can adopt such a paper, but the program has no act for it (its carry-in only makes new ones), and it could only be done after the books began. (6) Controls for switching on without a first day, a closed month and a statement; not for stock, `once` and the savepoint.
+**Shoulds:** (1) said in 0414: a bank statement begun in the same moment is not seen, nothing is booked by it and it can be discarded; to lock there would say one more live function anew. (2) Revisions go on counting from run to run, so no old page fits a newer run, for "Begin again" and for every other button. (3) "Put this away" on what was begun and of which nothing is done, also after a yes that did nothing; the run before it is there again and can be taken back. (4) A paper that was brought into the books since is not listed any more. (5) *Nothing to change:* `customer_credit` ("Credit of customers") stands in the set already, and its 33 kinds are the 33 of the ledger. The sentence stays too: the database can adopt such a paper, but the program has no act for it (its carry-in only makes new ones), and it could only be done after the books began. (6) Controls for switching on without a first day, a closed month and a statement; not for stock, `once` and the savepoint.
 
 **General, for every set**
 - **Rows from a list** (`from`): a question proposes the rows of an engine's list, by another answer. Changed by hand they stay; another place brings its own.
@@ -63,7 +173,7 @@ No new right, role, login or table.
 - Seven helpers inside the database, which no login may call.
 - Tables: `ready_set_runs`, `ready_set_versions`, `ready_set_stops`, `ready_set_passed`. Rows are only added.
 
-**The migration number.** The order says 0420. Migrations have to follow each other without a gap, and this branch ends at 0407: as 0420 nothing starts here. So the file is `0408_ready_sets.sql` on this branch, and the joiner makes it 0420 with `scripts/renumber-migrations.mjs`. The number also stands in `ready-set-words.ts` and in the controls.
+**The migration number.** The order says 0420. Migrations have to follow each other without a gap, and this branch ends at 0407: as 0420 nothing starts here. So the file is `0414_ready_sets.sql` on this branch, and the joiner makes it 0420 with `scripts/renumber-migrations.mjs`. The number also stands in `ready-set-words.ts` and in the controls.
 
 **A company makes one itself** in Customize, "New set", or by a sentence to the assistant: it picks acts, and the set asks what they need. Its design holds it (`readySets`), and it is changed and taken off there. Nothing of ours is shipped yet: "Start the books" is slice 2.
 | Where | What |
@@ -90,14 +200,40 @@ No new right, role, login or table.
 **Not in slice 1, though the design names it:** the design change as step 1 of the one yes (now a set whose act stands nowhere says which one is missing); posting acts and their lines by account, side and amount (no act that posts may stand in a set yet, and one that may has to give them); rows for "Records from a file"; copying a set of ours; the mark of what the assistant filled in (its tool is slice 4). The rights of today's set are said to the database by the program, as for file imports (0377); each act asks its own right again.
 
 ## Test it yourself
+0. *Slice 3:* take "Old books" in "Books for a small shop" too. In "Start the books" type 5,000.00 as held by the bank, or give your old balances as a list; read what it does, say yes, and take it back.
 1. A company without books: Customize, "Books for a small shop", tick "Books" and "Bank", approve, publish.
 2. Today, "Start". First day, British Columbia, "Save for later": the accounts stand there. Change one, add a credit card.
 3. "Read what it does", untick one, "Yes, do all of this". Then "Take it back": all of it goes. Start again, post one journal, and it stays, with the reason.
 
 ## Next
-The owner's yes to the three live changes, before the join. Slice 3 waits for BOOKS-IN-1 part 2. For the joiner: the list at the end of `reviews/BOOKS-START-1-code-2.md` (`triedInRehearsal` with `takenSavepoint`, the migration number, `CLASSIFIED`, the pins).
+A read of the difference since `7f7b585996`, the cures of the fifth read. The owner's yes to the points of slice 3 and the three live changes of slice 2, before the join. Slice 4, the talk. For the joiner: the list at the end of `reviews/BOOKS-START-1-code-2.md` and section 10 of `reviews/BOOKS-IN-1-code-2.md`.
 
 ## Gates
+**Of the cures of the fifth read.** Green on PostgreSQL on the last code: `ready-set-lists` (all nine files; `-entries` is new, 3 parts), `ready-set-first-day`, `-back`, `-people`, `books-start-clicks`, `open-item-carry-in`, `standing-authority`, `migrations`, `application-grants`, `engine-grants-explicit`. Red for the words they name: `bs3-its-own-entries-hold-a-set` (new), `bs3-rests-told-to-anybody`, `bs3-entries-told-without-the-right`, `bs3-own-entry-under-a-day-by-hand`, `bs3-back-over-an-own-entry`; `validate`: all 9,639 name live text. Both type checks and the lint of what changed are clean, `regen-shared --check` is current, `db/schema.snapshot.json` is made anew, and the four architecture files that name such things are green. Not run again: what the section below lists and these lines do not touch.
+
+**Of the cures of the fourth read, all on the tree with BATCH-301.** Node 22.22.2.
+- **PostgreSQL, green:** `ready-set-*` (14 files; `-lists-by-hand` and `-lists-only` are new, 3 and 4 parts, `-lists-back` has one more), `books-start-clicks`, `ledger-books-by-hand`, `opening-bills`, `open-item-carry-in`, `books-in-back`, `-papers`, `-twice`, `moving-over`, `-order`, `-months`, `file-import`, `-rights`, `bulk-jobs`, `closed-parts-in-sets`, `standing-authority`, `migrations`, `application-grants`, `engine-grants-explicit`. The three files that were red with BATCH-299, `books-parts-older`, `books-ease-written` and `books-ease-jobs`, are green with 301.
+- **Controls, red for the words they name:** the four new ones of the table and the note to the owner, and two whose text or cases moved, `bs3-back-over-an-own-entry` and `bs1-first-day-over-a-carried-paper`. By a script here, not by `expected-red.mjs run`; its `validate` says that all 9,638 name live text.
+- **Both type checks**, lint and format of what differs from a7c40bb549: clean. `db/schema.snapshot.json` made anew; the other picture did not change. `regen-shared --check` current. Each of the 16 checks that `preflight` named was ok; a time limit here cut it off before its last line.
+- **Unit** (the files that name what was touched, 1127 parts), **architecture** (533), **compiler** (243), **contracts** (94), **agent** (116): green, after three cures of lists: two readers of the books named, a shard for the new files, the pin of words. Red for want of a real Docker: `dependency-boundaries` (3), `repository-hygiene` (1). In **integration**, 16 parts of `code-room` cannot read the program Node where it lies on this machine; the same 16 are red on a7c40bb549 here.
+- **Not checked:** the whole PostgreSQL suite and the browser; the other controls again; the sentence of should 2; stock that moved under a set with lists.
+
+**Of the cures and the merge.** All on the merged tree unless it says otherwise; Node 22.22.2. The six files of lists, `moving-over` and `books-start-clicks` ran once more on the last code. `moving-over-clicks` ran out of time beside others and is green alone.
+- **PostgreSQL, green:** `ready-set-*` (12 files; `-lists-back`, `-told` and `-home` are new, 7, 6 and 5 parts), `books-start-clicks`, `moving-over*`, `opening-bills`, `open-item-carry-in*`, `batch-299-old-books`, `file-jobs*` (eight), `books-in-back`, `-entries`, `-papers`, `-twice`, `-told`, `ledger-books-by-hand`, `ledger-journal-core`, `staff-books-start`, `staff-open-kinds`, `books-parts`, `-three`, `-wall`, `books-ease-acts`, `file-import`, `-changed`, `-rights`, `import-rows`, `record-with-lines`, `partner-codes`, `bulk-jobs`, `bulk-rest`, `sales-tax-clicks`, `starter-install`, `application-grants`, `engine-grants-explicit`, `migrations`.
+- **Red for what BATCH-299 brings, and not cured here:** `books-parts-older` (an older company cannot take the new version of "Books") and one case of `books-ease-written` (a bank line in USD in books in CAD), and `books-ease-jobs` (its own buttons do not fit together), all three run on 7d7ed48c22 too; and one case of `standing-authority`, now for three columns of CURRENCY-1 alone (`currency_exchanges`, `_month_ends`, `_setups`: `principal_id`). What it said of the sets is cured. All of it is on the board. And `staff-review-kinds` wanted one word (`apart`, how a sum of a report is told) in a list; it is there now, **for the reader**.
+- **Seen red on e58c827509 with these very tests:** all seven cases of `-back` and all six of `-told`. The own invoice between the yes and the first step shows the harm itself: the 5,000.00 and both papers are gone, and only the 99.99 stands. The last case of `-back` falls there only with those before it; the payment has its own control. `-home` is about the join: its controls bring the old answers back.
+- **Controls, red for the words they name:** the eight new ones, `bs3-back-in-part-is-back`, `bs1-other-than-agreed`, the five of the first day and `ledger-books-start-locked`, which follow the conditions to 0446; and two of the joined batches whose text moved (`b293-whose-numbers-in-a-workbook`, `b299-a-file-page-keeps-its-step`). Each change was put in, its file run, and the cases and words that fell compared with what the control declares, by a script here and not by `expected-red.mjs run`; that one's `validate` says that all 9,329 name live text.
+- **Both type checks, lint and format** of all files that differ from 7d7ed48c22 are clean; `db/schema.snapshot.json` made anew; `regen-shared --check` current.
+- **Unit and architecture:** some 60 files, green. The words pins of `company-rule` were compared as text with 7d7ed48c22: only this packet's words differ, and they are taken again. Red as before, for want of a real Docker: `dependency-boundaries` (4), `repository-hygiene` (1), `tenant-completeness` (1); `preflight` (1) ran out of time beside others, and its check alone is current.
+- **Not checked:** the whole PostgreSQL suite; the other controls of the merged batches; the starters but `starter-install`, on PostgreSQL; `customization-upgrade` to its end (it ran out of time here); a real assistant; how long a list of thousands takes to be asked what stays; a begun bank statement and stock that moved under a set with lists (the first day asks both in one text, `ready-set-first-day`).
+
+**Of slice 3**
+- **PostgreSQL, green after the merge of 2022dd7b20:** `ready-set-*` (nine files, three of them new: 8, 7 and 6 parts), `books-start-clicks` (12), `moving-over*` (seven), `file-jobs*` (eight; `-assistant` was red once beside others and is green alone, as in `BOOKS-IN-1.md`), `file-import*`, `import-rows*`, `record-with-lines*`, `books-in-back`, `-entries`, `-papers`, `-twice`, `-told`, `books-parts*` (five), `bulk-*` (four), `opening-bills`, `open-item-carry-in*`, `ledger-books-by-hand`, `ledger-journal-core`, `staff-books-start`, `staff-open-*`, `starter-*` (eight), `sales-tax-clicks`, `migrations`. Before that merge only: `books-in-chat`, `-clicks`, `-tax`, `-many`, `bulk-stock-days`, `application-grants`, `engine-grants-explicit`.
+- **Both type checks (`--noEmit`) and the lint of the touched files are clean**; the shipped release is unchanged; both pictures of the database and the shared lists are current.
+- **Unit:** some 80 files that name what was touched, green at the end. Red on the way and cured here: missing names in `staff-kind-fields`; one coverage decision; the words pins of `company-rule` (compared as text: only this packet's words differ); `starter-complete-own`, which counts the new step; `source-report-rights`.
+- **Architecture:** all but `test-lock-observability` (it hangs as root, as before). Red: `dependency-boundaries` (3) and `repository-hygiene` (1), which need a real Docker. `general-blocks` lists two new addresses of pages of sets, `LIST_FOR` and `LIST_ANEW` (**a critical file, for the reader**); `record-names` lists the accounts this program proposes; two tests of BOOKS-PARTS-1 moved to a shard of their own, because one was over its time.
+- **Controls, red and restored:** the five of slice 3; of the older ones the four whose code or cases moved (`bs1-other-than-agreed`, `-begun-over-`, `-go-on-over-`, `-put-back-over-issued-papers`); three of BOOKS-IN-1 on the file that was put together by hand.
+- **Not checked:** the whole PostgreSQL suite; the other controls again; a real assistant; how long 250 accounts take to be tried before the yes; `declarations` of the preflight, red in `BOOKS-IN-1.md` for the joiner.
 **Of the last must**
 - **PostgreSQL, green:** `books-start-clicks` (10 parts, 2 new), `ready-set-clicks`, `-first-day`, `-back`, `-changed`, `-people`, `-page-gone`. Types and the lint of the touched files are clean.
 - **Controls, red and restored:** `bs1-put-back-over-issued-papers` (new: the question back to "something stands"), and the two beside it whose code or cases moved, `bs1-begun-over-issued-papers` and `bs1-go-on-over-issued-papers`.

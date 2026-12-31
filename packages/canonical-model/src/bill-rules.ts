@@ -8,6 +8,7 @@
  */
 import { z } from 'zod';
 import { readMinor } from './money-text.js';
+import { workedLinesSchema, type WorkedLine } from './worked-line.js';
 
 export type BillWait =
   /** Something was booked, by the record or a line of it, and none of it is
@@ -66,6 +67,9 @@ export interface BillRules {
   readonly upTo?:
     | readonly { readonly stateId: string; readonly percent: string }[]
     | undefined;
+  /** TIME-PRICE-1: lines worked out from the other lines of the same draft,
+   * whichever button of the record put those there. */
+  readonly workedOut?: readonly WorkedLine[] | undefined;
 }
 
 export const BILL_RULE_PERCENT = /^(?:0|[1-9]\d{0,2})(?:\.\d{1,2})?$/u;
@@ -125,10 +129,11 @@ export function billRulesSchema(id: z.ZodType<string>) {
         .min(1)
         .max(12)
         .optional(),
+      workedOut: workedLinesSchema(id).optional(),
     })
     .refine(
-      ({ marks, difference, deposit, upTo }) =>
-        !!(marks ?? difference ?? deposit ?? upTo),
+      ({ marks, difference, deposit, upTo, workedOut }) =>
+        !!(marks ?? difference ?? deposit ?? upTo ?? workedOut),
       'A rule says something.',
     );
 }

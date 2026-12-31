@@ -191,6 +191,10 @@ test('neither the AI nor company code can reach the limits', () => {
       one.ticked ?? one.onRow ?? one.proposable ?? null,
     ]),
     [
+      // HAND-SCREENS-2 and -3: what an owner says of lots and of the pick list.
+      ['datesForLots', 'engine', null],
+      ['expiredLotRule', 'engine', null],
+      ['takesFromStock', 'engine', null],
       ['addAiLimit', 'engine', null],
       ['liftAiLimit', 'engine', null],
       ['setCalendar', 'engine', null],

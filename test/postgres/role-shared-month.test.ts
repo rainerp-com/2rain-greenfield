@@ -22,6 +22,7 @@ import {
   type Who,
 } from '../helpers/role-shared-world.js';
 import { formWith } from '../helpers/page-form.js';
+import { joinedOnce, thrownAway } from '../helpers/engine-joined.js';
 import { pageText } from '../helpers/visible-text.js';
 
 const DENIED = 'SEMANTIC_OPERATION_POLICY_DENIED';
@@ -263,7 +264,23 @@ test('a role books the due costs and prepares the bank of its own company', asyn
       },
     );
 
+    const undone = (kind: 'recognizeOverTime' | 'reverseRecognized') =>
+      thrownAway(
+        {
+          runtime: w.app,
+          kind,
+          thing: {
+            entityId: `${NS}entity.legal_entity`,
+            recordId: north,
+            company: north,
+          },
+          answers: { company: north },
+        },
+        () => entries(north),
+      );
     await t.test('January’s 120.00 of insurance, on her page', async () => {
+      // STANDING-YES-1: whole in one transaction, and gone with it.
+      await undone('recognizeOverTime');
       const at = { surface: `${NS}surface.legal_entity_detail`, record: north };
       const shown = await w.page(PRIYA, at, {
         operationId: `${NS}operation.${RUN}`,
@@ -283,6 +300,7 @@ test('a role books the due costs and prepares the bank of its own company', asyn
       );
       assert.equal(await balance(north, '6000'), '120.00');
       assert.equal(await balance(north, '1400'), '1320.00');
+      await undone('reverseRecognized');
       // What is left of every bill is for who may end one early.
       const left = (principal: string) =>
         w.trusted(async (client) => {
@@ -690,6 +708,25 @@ test('a role books the due costs and prepares the bank of its own company', asyn
         assert.doesNotMatch(hers, /1440|12 months|2098/u);
         // The owner is asked which cost to end early, as before.
         assert.match(await press(NORA), /1440\.00 left, 12 months/u);
+      },
+    );
+
+    await t.test(
+      'STANDING-YES-1: the months and their way back, each once inside one transaction',
+      async () => {
+        const thing = {
+          entityId: `${NS}entity.legal_entity`,
+          recordId: south,
+          company: south,
+        };
+        const stand = () =>
+          Promise.all(['6000', '1400'].map((code) => balance(south, code)));
+        const before = await stand();
+        for (const kind of ['recognizeOverTime', 'reverseRecognized'] as const)
+          await joinedOnce(w.app, kind, thing, { company: south }, () =>
+            entries(south),
+          );
+        assert.deepEqual(await stand(), before);
       },
     );
   });

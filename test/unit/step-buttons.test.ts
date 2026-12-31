@@ -84,6 +84,7 @@ import { TAX_RETURNS_SOURCE } from '../../packages/canonical-model/src/tax-sourc
 import { startsOfRecord } from '../../apps/web/src/scan-starts.js';
 import {
   STOCK_HOLDS_SOURCE,
+  STOCK_USED_SOURCE,
   STOCK_TRACE_SOURCE,
 } from '../../packages/canonical-model/src/stock-sources.js';
 import { bindTickActions } from '../../packages/canonical-model/src/tick-actions.js';
@@ -134,6 +135,13 @@ import {
   neverPaid,
 } from '../helpers/write-off-designs.js';
 import { finishDesign } from '../helpers/finish-designs.js';
+import { withOrderingFor } from '../helpers/part-for-record-designs.js';
+import { timeBillingAuthored } from '../helpers/time-billing-fixture.js';
+import { askedOfCode } from '../../packages/canonical-model/src/prepared-acts.js';
+import {
+  natureOfAct,
+  proposalProblem,
+} from '../../packages/canonical-model/src/workflow-rests.js';
 
 type Row = Record<string, unknown>;
 const N = 'northstar.app:';
@@ -477,10 +485,10 @@ DESIGNS.push(
 );
 // MADE-COST-1: jobs that gather hours and other costs for what they make.
 DESIGNS.push(madeCostDesign() as Row);
-/** A trade that makes numbered goods, with the two lists a trace and a hold are
- * read on; their buttons are not written, so each has room (LOT-TRACE-1). */
+/** A trade that makes numbered goods, with the lists that a trace, a hold and the
+ * goods used on a record are read on; their buttons are not written, so each has room (LOT-TRACE-1). */
 DESIGNS.push(
-  [STOCK_TRACE_SOURCE, STOCK_HOLDS_SOURCE].reduce<Row>(
+  [STOCK_TRACE_SOURCE, STOCK_HOLDS_SOURCE, STOCK_USED_SOURCE].reduce<Row>(
     (design, sourceId) =>
       applied(
         design,
@@ -861,7 +869,35 @@ test('CODE-FLOW-1: what a workflow may prepare is a closed list, and no answer t
   const all = Object.values(STEP_CATALOG) as StepCatalogEntry[];
   assert.deepEqual(
     all.filter((one) => one.workflowMayPrepare).map(({ kind }) => kind),
-    ['move', 'setField', 'makeRecord'],
+    [
+      // STANDING-YES-1: also what posts, moves stock and sends, for a person’s yes.
+      'move',
+      'setField',
+      'makeSlip',
+      'makeRecord',
+      'billLines',
+      'billTime',
+      'moveGoods',
+      'takeStock',
+      'issueBill',
+      'changeLink',
+      'fillLines',
+      'markSent',
+      'takeBackSent',
+      'emailPaper',
+      'sendReminder',
+      'turnBack',
+      'moveMoney',
+      'writeOff',
+      'costsWait',
+      'costsBack',
+      'becomeEquipment',
+      'backToStock',
+      'postBankLine',
+      'disposeOfAsset',
+      'recognizeOverTime',
+      'reverseRecognized',
+    ],
   );
   for (const one of all) {
     const answers =
@@ -894,9 +930,95 @@ test('CODE-FLOW-1: what a workflow may prepare is a closed list, and no answer t
           !one.workflowMayPrepare,
         one.kind,
       );
-    // Paying, posting and sending wait for a person at the act itself.
-    if (one.onlyByYes) assert.ok(!one.workflowMayPrepare, one.kind);
   }
+});
+
+test('STANDING-YES-1: what no program ever does by itself is a closed list, and each says why', () => {
+  assert.deepEqual(
+    (Object.values(STEP_CATALOG) as StepCatalogEntry[]).flatMap(
+      ({ kind, neverAlone }) => (neverAlone ? [kind] : []),
+    ),
+    ['markSent', 'takeBackSent', 'allowExpiredLot', 'disposeOfAsset'],
+  );
+});
+
+test('STANDING-YES-1: what may be prepared says what it is, is whole, gives no right and compares again under its locks', () => {
+  for (const one of Object.values(STEP_CATALOG) as StepCatalogEntry[]) {
+    const { nature } = one;
+    if (!one.workflowMayPrepare) {
+      assert.equal(nature, undefined, `${one.kind}: nobody asks it yet`);
+      continue;
+    }
+    assert.ok(nature, `${one.kind} says nothing, so it counts as everything`);
+    assert.equal(nature.whole, true, one.kind);
+    assert.notEqual(nature.givesRight, true, one.kind);
+    // What the platform's own words say of it already is said here as well.
+    if (one.posts || ['pays', 'posts'].includes(one.onlyByYes ?? ''))
+      assert.ok(nature.money, one.kind);
+    if (one.also?.includes('movesStock')) assert.ok(nature.stock, one.kind);
+    assert.ok(!one.also?.includes('givesAccess'), one.kind);
+    if (nature.money === true || nature.stock === true)
+      assert.notEqual(nature.amount, 'none', one.kind);
+    if (typeof one.button === 'string') {
+      assert.ok(nature.takenBack, `${one.kind} says how it is taken back`);
+      continue;
+    }
+    const {
+      asks,
+      company,
+      compared,
+      inParts,
+      on,
+      onward,
+      opens,
+      ownerOnly,
+      readsOnly,
+    } = one.button;
+    assert.equal(compared, 'underLocks', one.kind);
+    assert.equal(on, 'record', one.kind);
+    assert.ok(
+      !inParts && !onward && !opens && !ownerOnly && !readsOnly,
+      one.kind,
+    );
+    for (const ask of asks) {
+      // A box that a plan cannot fill in words, or a person cannot fill here.
+      assert.ok(
+        !['lines', 'file', 'secret', 'several'].includes(ask.type),
+        `${one.kind}: ${ask.id}`,
+      );
+      // A reason is the person's own; what a program states is marked so.
+      assert.ok(ask.type !== 'lines' && ask.said, `${one.kind}: ${ask.id}`);
+      if (ask.id === 'reason') assert.equal(ask.said, 'person', one.kind);
+    }
+    // Of these a program may state its own, never the person's nor the company.
+    assert.deepEqual(
+      askedOfCode(one as StepButtonEntry).map(({ id }) => id),
+      asks.flatMap((ask) =>
+        ask.type !== 'lines' && ask.said === 'states' && ask.id !== company?.ask
+          ? [ask.id]
+          : [],
+      ),
+      one.kind,
+    );
+  }
+});
+
+test('STANDING-YES-1: whatever a workflow may propose has a line that says what it is', () => {
+  const seen = new Set<string>();
+  for (const design of [
+    timeBillingAuthored().authored,
+    withOrderingFor(true),
+  ] as const)
+    for (const { operationId } of design.operations as readonly {
+      readonly operationId: string;
+    }[]) {
+      if (proposalProblem(design, operationId) !== null) continue;
+      const nature = natureOfAct(design, operationId);
+      assert.ok(nature?.whole === true, operationId);
+      seen.add(String(nature.takenBack));
+    }
+  // Not an empty look: moves, edits, archives, slips, stock and bills.
+  assert.ok(seen.size > 6, [...seen].join(' '));
 });
 
 for (const entry of entries)

@@ -177,6 +177,7 @@ const NOW = { rule: 'Nothing chosen: a new rule' };
 export const oddRuleKind = defineChangeKind({
   kind: 'declareOddRule',
   upgrade: true,
+  takenOff: { holds: ['check'] },
   refusal: {
     code: 'CUSTOMIZE_ODD_RULE_INVALID',
     repairable: true,

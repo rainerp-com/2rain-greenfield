@@ -36,11 +36,13 @@ import {
   ACCOUNT,
   APPLICATION_TARGET,
   installableOpenItems,
+  NOTE,
   note,
   NS,
   receipt,
   RECEIPT_ACCOUNT,
 } from '../helpers/open-item-fixture.js';
+import { joinedOnce, startsOf } from '../helpers/engine-joined.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -916,6 +918,31 @@ test(
               assert.deepEqual(
                 kept.map(({ outcome }) => outcome),
                 ['FAILED'],
+              );
+            },
+          );
+
+          await t.test(
+            'STANDING-YES-1: a reminder is queued once inside one transaction',
+            async () => {
+              const { id } = await late('Whole', 8, '33');
+              const thing = {
+                entityId: NOTE,
+                recordId: id,
+                company: COMPANY,
+              };
+              await joinedOnce(
+                w.runtime as never,
+                'sendReminder',
+                thing,
+                await startsOf(w.runtime as never, 'sendReminder', thing),
+                async () =>
+                  (
+                    await pool.query<{ n: number }>(
+                      'SELECT count(*)::int AS n FROM platform.document_emails WHERE record_id=$1',
+                      [id],
+                    )
+                  ).rows[0]!.n,
               );
             },
           );

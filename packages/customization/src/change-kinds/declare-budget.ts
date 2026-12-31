@@ -101,6 +101,7 @@ const choices = (fields: readonly BudgetField[]) =>
 export const budgetKind = defineChangeKind({
   kind: 'declareBudget',
   upgrade: true,
+  takenOff: { holds: 'nothing' },
   refusal: {
     code: 'CUSTOMIZE_BUDGET_INVALID',
     repairable: true,

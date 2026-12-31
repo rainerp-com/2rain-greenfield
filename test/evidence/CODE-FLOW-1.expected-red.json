@@ -40,8 +40,8 @@
       "name": "code-flow-approval-not-prepared",
       "claim": "An act that needs an approval cannot be proposed (point 5a): a workflow's own words would stand where an approver has to.",
       "file": "packages/canonical-model/src/workflow-rests.ts",
-      "original": "  if (move?.approval !== undefined || operation.changeApproval !== undefined)",
-      "replacement": "  if (operation.changeApproval === null)",
+      "original": "    move?.approval !== undefined ||\n    operation.changeApproval !== undefined\n",
+      "replacement": "    operation.changeApproval === null\n",
       "test": {
         "files": ["test/integration/workflow-flow.test.ts"]
       },
@@ -242,8 +242,8 @@
       "name": "code-flow-told-by-right",
       "claim": "A proposal is told only to who may do the act (point 5, 7).",
       "file": "packages/postgres-provider/src/workflow-answers.ts",
-      "original": "      (await operations.previewTaskEligibility(\n        own,\n        [row.act],\n        // Of a list that all companies share: by whoever may change it for all.\n        row.app && sharedByAll(view, row.record_type) ? null : row.company_id,\n      )) !== 'eligible' ||\n",
-      "replacement": "",
+      "original": "        : !definitionOf(view, row.act) ||\n          (await operations.previewTaskEligibility(\n            own,\n            [row.act],\n            // Of a list that all companies share: by whoever may change it for all.\n            row.app && sharedByAll(view, row.record_type)\n              ? null\n              : row.company_id,\n          )) !== 'eligible') ||",
+      "replacement": "        : !definitionOf(view, row.act)) ||",
       "test": {
         "files": ["test/postgres/workflow-proposals-told.test.ts"]
       },

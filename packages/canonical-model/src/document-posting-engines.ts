@@ -89,6 +89,10 @@ import {
   declaresRecordCodes,
 } from './record-codes.js';
 import {
+  ASKED_SHORT_OPERATION_READER,
+  declaresAskedShort,
+} from './asked-short.js';
+import {
   declaresRecordCopy,
   RECORD_COPY_OPERATION_READER,
 } from './record-copy.js';
@@ -463,9 +467,11 @@ import {
 } from './shared-names.js';
 import {
   PRESS_TICKS_OPERATION_READER,
+  ROLE_GOODS_ODD_OPERATION_READER,
   ROLE_HOLDS_OPERATION_READER,
   ROLE_LOOKS_OPERATION_READER,
   ROLE_PARTIES_OPERATION_READER,
+  declaresGoodsOddTicks,
   declaresHoldTicks,
   declaresPartiesAdd,
   declaresLookTicks,
@@ -481,7 +487,12 @@ import {
   declaresRoleHolds,
   declaresRoleSends,
 } from './role-choices.js';
-import { papersBesideRoleReads, sendsBesideOwnRecords } from './role-reads.js';
+import {
+  ownPassesDown,
+  papersBesideRoleReads,
+  sendsBesideOwnRecords,
+} from './role-reads.js';
+import { ROLE_TREE_OPERATION_READER } from './role-reads-schema.js';
 import { COST_OBJECT_OPERATION_READER } from './ledger-cost-object.js';
 import {
   declaresGoodsMarks,
@@ -921,6 +932,8 @@ export function postingOperationReaderFloors(
   if (declaresHoldTicks(revision)) declared.push(ROLE_HOLDS_OPERATION_READER);
   // LOOK-ONLY-1: nor the one that reads the bank lists.
   if (declaresLookTicks(revision)) declared.push(ROLE_LOOKS_OPERATION_READER);
+  if (declaresGoodsOddTicks(revision))
+    declared.push(ROLE_GOODS_ODD_OPERATION_READER);
   // ROLE-SEND-1: nor that a role may send them, nor whose record one is of.
   if (declaresRoleSends(revision) || sendsBesideOwnRecords(revision))
     declared.push(ROLE_SENDS_OPERATION_READER);
@@ -996,6 +1009,8 @@ export function postingOperationReaderFloors(
   // RECORD-TREE-1: one below this would let a record stand inside itself.
   if (declaresRecordTrees(revision))
     declared.push(RECORD_TREE_OPERATION_READER);
+  // RECORD-TREE-6: nor whose a record is by what it stands in.
+  if (ownPassesDown(revision)) declared.push(ROLE_TREE_OPERATION_READER);
   // CLOSE-LIST-1: a runtime below this rung would let the press through.
   if (declaresReadyBefore(revision))
     declared.push(READY_BEFORE_OPERATION_READER);
@@ -1015,6 +1030,8 @@ export function postingOperationReaderFloors(
     declared.push(MONTHLY_BOOKS_OPERATION_READER);
   // ACCRUE-1: nor what is expected and not here.
   if (declaresNoBillYet(revision)) declared.push(NO_BILL_YET_OPERATION_READER);
+  // ASKED-SHORT-1: a runtime below this rung would keep nothing and not say so.
+  if (declaresAskedShort(revision)) declared.push(ASKED_SHORT_OPERATION_READER);
   // INTERCO-BILL-1: nor the bills between our own companies.
   if (declaresOwnCompanyBills(revision))
     declared.push(OWN_COMPANY_BILLS_OPERATION_READER);

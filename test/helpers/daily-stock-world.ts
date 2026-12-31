@@ -14,6 +14,10 @@ import {
   toTakeRows,
   toTakeSaid,
 } from '../../packages/postgres-provider/src/to-take-source.js';
+import { buttonStep } from './as-saved.js';
+import { base as businessBase } from './combined-business.js';
+import { engineHttp, placedButton, pressOnPage } from './engine-press.js';
+import { companyPage } from './lot-press.js';
 import { MANAGER, type prepareLineStockWorld } from './line-stock-world.js';
 import {
   pickListReport,
@@ -101,9 +105,12 @@ export const pickListUrl = (
     ...(place && { only0: place }),
     ...(record && { only1: record }),
   });
-/** Where the owner says which records take from stock. */
+/** The page of a company, where an owner says which records take from stock. */
 export const toTakeUrl = (baseUrl: string, company: string = COMPANY) =>
-  `${baseUrl}/?${new URLSearchParams({ pickList: '', company }).toString()}`;
+  baseUrl + companyPage(company);
+/** That button, as a change an owner saves. */
+export const TAKES_BUTTON = () =>
+  buttonStep('legal_entity', 'takesFromStock').draft(businessBase);
 
 /** The report's rows, as cells in words, each with its kind. */
 const cellsOf = (html: string) =>
@@ -243,8 +250,9 @@ export const toldOf = (sheet: PickSheet): string =>
     ),
   ].join(' ');
 
-/** The owner's choice for one record type, as its form on the page sends it. */
-export const choosePicks = (
+/** The owner's choice for one record type, pressed as a person does: filled in,
+ * read, and the yes. */
+export async function choosePicks(
   baseUrl: string,
   type: string,
   choice: { readonly stages: readonly string[]; readonly by?: string } | null,
@@ -252,19 +260,20 @@ export const choosePicks = (
     cookie = MANAGER.headers.cookie,
     company = COMPANY,
   }: { readonly cookie?: string; readonly company?: string } = {},
-) =>
-  fetch(toTakeUrl(baseUrl, company), {
-    method: 'POST',
-    redirect: 'manual',
-    headers: { cookie, origin: baseUrl },
-    body: new URLSearchParams({
-      act: choice ? 'source' : 'sourceOff',
+) {
+  const http = engineHttp(baseUrl, { cookie });
+  const { done } = await pressOnPage(
+    (form) => http.post(companyPage(company), form),
+    placedButton('takesFromStock', 'legal_entity', 'detail'),
+    {
       type,
-      ...(choice && {
-        by: choice.by ?? '',
-        ...Object.fromEntries(
-          choice.stages.map((stage) => [`stage:${stage}`, 'on']),
-        ),
-      }),
-    }),
-  });
+      on: choice ? 'yes' : 'no',
+      ...(choice && { stages: choice.stages.join(','), by: choice.by ?? '' }),
+    },
+  );
+  return {
+    given: / data-step-done/u.test(done.html),
+    said: words(done.html),
+    html: done.html,
+  };
+}

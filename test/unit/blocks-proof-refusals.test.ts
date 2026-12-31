@@ -24,11 +24,9 @@ import {
 } from '../helpers/blocks-proof-refused.js';
 import { NOT_THESE, SERVICE } from '../helpers/blocks-proof-service.js';
 
-test('(a) an item cannot name the item it needs', () => {
-  assert.match(
-    itemNeedsItem(),
-    /A link on Item is optional and points to a record type you built\./u,
-  );
+// RECORD-TREE-3 cured it: a built-in type may link to its own.
+test('(a) an item can name the item it needs', () => {
+  assert.equal(itemNeedsItem(), 'taken');
 });
 test('(a) no rule asks that the line it goes with is on the same order', () => {
   assert.match(

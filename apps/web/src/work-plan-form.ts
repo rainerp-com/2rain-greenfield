@@ -115,6 +115,88 @@ export function workPlanForm(offer: WorkPlanOffer): string {
   const firstSays = ready.flatMap((l) =>
     l.says.map((c) => ({ id: c.id, label: `${l.resourceLabel}: ${c.label}` })),
   );
+  // SHOP-PLAN-3: what most companies do not need stands folded.
+  const several = [
+    offer.lists.length
+      ? select(
+          'afterRowsRelationId',
+          'A list of what it waits for',
+          offer.lists,
+          was?.afterRowsRelationId,
+          'None',
+        )
+      : '',
+    optional('intoRelationId', 'What it goes into', offer.waits),
+    offer.hours.length
+      ? select(
+          'passHoursFieldId',
+          'Hours that must pass after it',
+          offer.hours,
+          was?.passHoursFieldId,
+          'None',
+        ) +
+        select(
+          'passWithinFieldId',
+          'Hours within which what follows must start',
+          offer.hours,
+          was?.passWithinFieldId,
+          'None',
+        )
+      : '',
+    offer.moments.length
+      ? select(
+          'passSinceFieldId',
+          'Once it is done, its hours count from',
+          offer.moments,
+          was?.passSinceFieldId,
+          'The moment it was moved to done',
+        )
+      : '',
+    // Where the work stands afterwards, for the first one and each further one.
+    ...(offer.hours.length
+      ? [
+          { box: '', at: 'the first machine or place', was },
+          ...boxes.map((_, n) => ({
+            box: `also${String(n)}:`,
+            at: `the other one (${String(n + 1)})`,
+            was: was?.also?.[n],
+          })),
+        ].map(
+          ({ box, at, was: one }) =>
+            `<fieldset><legend>${h(`After the work, at ${at}`)}</legend>` +
+            select(
+              box + 'standsHow',
+              'The work is there',
+              [
+                { id: 'also', label: 'With it and after it' },
+                ...(box ? [{ id: 'only', label: 'Only after it' }] : []),
+              ],
+              one?.standsHow,
+              'Only while it is worked on',
+            ) +
+            select(
+              box + 'standsHoursFieldId',
+              'For how many hours after it',
+              offer.hours,
+              one?.standsHoursFieldId,
+              'The hours that must pass after it',
+            ) +
+            (offer.numbers.length
+              ? select(
+                  box + 'standsPlacesFieldId',
+                  'How many places it takes',
+                  offer.numbers,
+                  one?.standsPlacesFieldId,
+                  'One',
+                )
+              : '') +
+            '</fieldset>',
+        )
+      : []),
+  ].join('');
+  const more = several
+    ? `<details><summary>More: waiting and places</summary>${several}</details>`
+    : '';
   return (
     `<form method="post" class="panel">${hidden('action', 'draft')}${hidden('kind', 'addWorkPlan')}${hidden('entity', offer.entityId)}${hidden('source', token(offer))}` +
     `<label>Name <input name="label" required maxlength="240" value="${h(live ? offer.plan.label : offer.label + ' work plan')}"></label>` +
@@ -219,6 +301,7 @@ export function workPlanForm(offer: WorkPlanOffer): string {
         ),
       )
       .join('')}</fieldset>` +
+    more +
     '<button class="primary-action" name="lifecycle" value="active">Draft work plan</button>' +
     (live
       ? '<button name="lifecycle" value="retired">Draft removal</button>'
@@ -226,6 +309,13 @@ export function workPlanForm(offer: WorkPlanOffer): string {
     '</form>'
   );
 }
+
+/** SHOP-PLAN-3: whether, how long and on how many places it stands there. */
+const stands = (said: (key: string) => string | undefined) => ({
+  standsHow: (said('standsHow') ?? '') as '' | 'also' | 'only',
+  standsHoursFieldId: said('standsHoursFieldId') ?? '',
+  standsPlacesFieldId: said('standsPlacesFieldId') ?? '',
+});
 
 /** What the form says, as the drafter's own input (`draftWorkPlan`). */
 export function workPlanSubmission(
@@ -244,6 +334,11 @@ export function workPlanSubmission(
     relationId: form.relationId ?? '',
     neededFieldId: form.neededFieldId ?? '',
     ...Object.fromEntries(WORK_PLAN_OPTIONS.map((k) => [k, form[k] ?? ''])),
+    afterRowsRelationId: form.afterRowsRelationId ?? '',
+    ...stands((key) => form[key]),
+    passHoursFieldId: form.passHoursFieldId ?? '',
+    passWithinFieldId: form.passWithinFieldId ?? '',
+    passSinceFieldId: form.passSinceFieldId ?? '',
     anyOf: form.anyOf ?? '',
     whole: form.whole ?? '',
     clockedBy: (form.clockedBy ?? '') as '' | 'also' | 'all',
@@ -257,6 +352,7 @@ export function workPlanSubmission(
               hoursFieldId: said('hoursFieldId') ?? '',
               anyOf: said('anyOf') ?? '',
               resourceHoursFieldId: said('resourceHoursFieldId') ?? '',
+              ...stands(said),
             },
           ]
         : [];

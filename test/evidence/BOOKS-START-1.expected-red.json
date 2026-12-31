@@ -79,7 +79,7 @@
       "name": "bs1-other-than-agreed",
       "claim": "An act that says something else than before the yes is not done: it stops and shows both.",
       "file": "packages/postgres-provider/src/ready-set-run.ts",
-      "original": "      if (agreed && digest !== agreed.digest)",
+      "original": "      if (agreed?.digest && digest !== agreed.digest)",
       "replacement": "      if (agreed && digest === '')",
       "test": {
         "files": ["test/postgres/ready-set-clicks.test.ts"]
@@ -360,9 +360,9 @@
     {
       "name": "bs1-first-day-over-an-own-entry",
       "claim": "The first day of the books never moves or goes once the company has an entry of its own, also where its entries come to nothing.",
-      "file": "db/migrations/0454_ready_sets.sql",
-      "original": "AND coalesce(o.entry_kind, x.entry_kind) <> 'opening')",
-      "replacement": "AND false)",
+      "file": "db/migrations/0489_ready_set_lists.sql",
+      "original": "AND coalesce(o.entry_kind,x.entry_kind)<>'opening')\n    OR",
+      "replacement": "AND false)\n    OR",
       "test": {
         "files": ["test/postgres/ready-set-first-day.test.ts"]
       },
@@ -377,8 +377,8 @@
     {
       "name": "bs1-first-day-by-the-whole-sum",
       "claim": "Openings that were taken back come to nothing on every single day. The mutant adds up all days together.",
-      "file": "db/migrations/0454_ready_sets.sql",
-      "original": "GROUP BY x.accounting_date, l.account_id",
+      "file": "db/migrations/0489_ready_set_lists.sql",
+      "original": "GROUP BY x.accounting_date,l.account_id",
       "replacement": "GROUP BY l.account_id",
       "test": {
         "files": ["test/postgres/ready-set-first-day.test.ts"]
@@ -433,8 +433,8 @@
     {
       "name": "bs1-first-day-over-a-carried-paper",
       "claim": "The first day stays while a paper that was carried in stands, also when two of them come to nothing together.",
-      "file": "db/migrations/0454_ready_sets.sql",
-      "original": "    OR EXISTS (SELECT FROM platform.open_item_carry_ins i\n      WHERE (i.tenant_id, i.environment_id, i.company_id) = (t, e, company) AND i.released_at IS NULL)\n",
+      "file": "db/migrations/0489_ready_set_lists.sql",
+      "original": "    OR EXISTS (SELECT FROM platform.open_item_carry_ins i\n      WHERE (i.tenant_id,i.environment_id,i.company_id)=(t,e,company) AND i.released_at IS NULL AND i.record_id<>ALL(going))\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/open-item-carry-in.test.ts"]
@@ -511,9 +511,9 @@
     {
       "name": "bs1-first-day-over-a-closed-month",
       "claim": "The first day neither moves nor goes once a month is closed.",
-      "file": "db/migrations/0454_ready_sets.sql",
-      "original": "    IF books.closed_through IS NOT NULL OR EXISTS",
-      "replacement": "    IF EXISTS",
+      "file": "db/migrations/0489_ready_set_lists.sql",
+      "original": "AND c.closed_through IS NOT NULL)\n      OR",
+      "replacement": "AND false)\n      OR",
       "test": {
         "files": ["test/postgres/ready-set-first-day.test.ts"]
       },
@@ -533,8 +533,8 @@
     {
       "name": "bs1-first-day-over-a-statement",
       "claim": "The first day neither moves nor goes once a statement of a bank is begun.",
-      "file": "db/migrations/0454_ready_sets.sql",
-      "original": "AND b.state <> 'discarded') THEN",
+      "file": "db/migrations/0489_ready_set_lists.sql",
+      "original": "AND b.state<>'discarded') THEN",
       "replacement": "AND false) THEN",
       "test": {
         "files": ["test/postgres/ready-set-first-day.test.ts"]
@@ -566,6 +566,447 @@
           "file": "test/postgres/ready-set-people.test.ts",
           "name": "the database lets nothing else through",
           "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bs3-a-list-otherwise-than-agreed",
+      "claim": "A list is brought in only as it was read before the yes. The mutant takes whatever the list comes to when its turn comes, so a rest that nobody read is booked.",
+      "file": "packages/postgres-provider/src/file-import-lists.ts",
+      "original": "if (seen.mark !== agreed.mark)",
+      "replacement": "if (seen.mark === '')",
+      "test": {
+        "files": ["test/postgres/ready-set-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists.test.ts",
+          "name": "a paper since the yes stops a list that was typed",
+          "expected": "6,540\\.00 CAD"
+        },
+        {
+          "file": "test/postgres/ready-set-lists.test.ts",
+          "name": "one yes does all of it",
+          "expected": "6,540\\.00 CAD"
+        },
+        {
+          "file": "test/postgres/ready-set-lists.test.ts",
+          "name": "it goes back last first, and the day with it",
+          "expected": "balances"
+        }
+      ]
+    },
+    {
+      "name": "bs3-typed-over-the-list",
+      "claim": "Where a list is given its amounts count, and what was typed is only held against it. The mutant books what was typed.",
+      "file": "packages/postgres-provider/src/file-import-lists.ts",
+      "original": "    given\n      ? {",
+      "replacement": "    given && !typed\n      ? {",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-edges.test.ts",
+          "name": "the list knows the accounts of the list before it",
+          "expected": "Open with old lists"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-edges.test.ts",
+          "name": "what no list names is a row the person sees",
+          "expected": "200 !== 422"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-edges.test.ts",
+          "name": "a sum that differs is known before the yes",
+          "expected": "200 !== 422"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-edges.test.ts",
+          "name": "a step that fails stops, and is read again",
+          "expected": "takes the rest"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-edges.test.ts",
+          "name": "what is left is changed and agreed to anew",
+          "expected": "no form for edit"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-edges.test.ts",
+          "name": "back: the first that has to stay stops it",
+          "expected": "no form for reviewBack"
+        }
+      ]
+    },
+    {
+      "name": "bs3-back-in-part-is-back",
+      "claim": "A list counts as taken back only when nothing of it is left. The mutant takes the end of the job for that, and goes on to the papers under balances that stayed.",
+      "file": "db/migrations/0489_ready_set_lists.sql",
+      "original": "        AND (step#>>'{list,act}'='true' OR b.done=b.total))",
+      "replacement": "        )",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-edges.test.ts",
+          "name": "back: the first that has to stay stops it",
+          "expected": "Being taken back\\. Step 2 of 5: Customer invoices"
+        }
+      ]
+    },
+    {
+      "name": "bs3-one-yes-two-keys",
+      "claim": "A list is begun once under the key of its step, whoever presses twice. The mutant begins each job under a key of its own.",
+      "file": "packages/postgres-provider/src/file-import-lists.ts",
+      "original": "              [companyId, jobId, request],",
+      "replacement": "              [companyId, jobId, randomUUID()],",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-people.test.ts",
+          "name": "the months wait for the balances in the review",
+          "expected": "tried too often under one yes"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-people.test.ts",
+          "name": "all of it goes back, the months first",
+          "expected": "balances"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-people.test.ts",
+          "name": "taken back, another first day, started again",
+          "expected": "tried too often under one yes"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-people.test.ts",
+          "name": "a second person, with all rights and with one less",
+          "expected": "tried too often under one yes"
+        }
+      ]
+    },
+    {
+      "name": "bs3-an-old-stop-told-again",
+      "claim": "A step that is being done says nothing of what stopped it before, and its page goes on by itself. The mutant tells the old stop while the list is coming in, so the page stands still and looks stopped.",
+      "file": "packages/postgres-provider/src/ready-set-run.ts",
+      "original": "if (came.kind === 'going') return { ...shownOf(found), stop: null };",
+      "replacement": "if (came.kind === 'going') return shownOf(found);",
+      "test": {
+        "files": ["test/postgres/ready-set-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists.test.ts",
+          "name": "one yes does all of it",
+          "expected": "It stopped here"
+        }
+      ]
+    },
+    {
+      "name": "bs3-back-over-an-own-entry",
+      "claim": "A set with lists begins to go back only when the first day can go too. The mutant does not ask, so the balances are reversed under books that are in use.",
+      "file": "packages/postgres-provider/src/company-act-step.ts",
+      "original": "return found ? HOLDS_ALL[act.holdsAll!].says(found) : null;",
+      "replacement": "return found && HOLDS_ALL[act.holdsAll!].says(found) === '' ? '' : null;",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-back.test.ts",
+          "name": "an own invoice between the yes and the first step",
+          "expected": "Being taken back\\. Step 3 of 5: First day"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-back.test.ts",
+          "name": "an own invoice is told before the yes",
+          "expected": "200 !== 422"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-back.test.ts",
+          "name": "a payment on one of two opening bills",
+          "expected": "must contain only immutable JSON values"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-back.test.ts",
+          "name": "a begun statement: nothing goes, and no yes",
+          "expected": "200 !== 422"
+        }
+      ]
+    },
+    {
+      "name": "bs3-asked-only-before-the-yes",
+      "claim": "What has to stay is asked again before the first thing goes. The mutant trusts what was read before the yes.",
+      "file": "packages/postgres-provider/src/ready-set-run.ts",
+      "original": "if (run.state === 'back' && run.standing.some(postsList))",
+      "replacement": "if (run.stop?.key === '' && run.standing.some(postsList))",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-back.test.ts",
+          "name": "an own invoice between the yes and the first step",
+          "expected": "Being taken back\\. Step 3 of 5: First day"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-back.test.ts",
+          "name": "an own invoice is told before the yes",
+          "expected": "200 !== 422"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-back.test.ts",
+          "name": "a payment on one of two opening bills",
+          "expected": "must contain only immutable JSON values"
+        }
+      ]
+    },
+    {
+      "name": "bs3-back-over-a-paid-paper",
+      "claim": "A paper on which a payment stands is named, and its list stays whole. The mutant does not look.",
+      "file": "packages/postgres-provider/src/file-import-jobs.ts",
+      "original": "if (putOnIt && left.length) {",
+      "replacement": "if (putOnIt && !left.length) {",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-back.test.ts",
+          "name": "a payment on one of two opening bills",
+          "expected": "There is no yes to this yet:“First day”"
+        }
+      ]
+    },
+    {
+      "name": "bs3-missing-not-put-back",
+      "claim": "What went of a list comes back when the rest is put back. The mutant takes a list of which something stands for whole.",
+      "file": "packages/postgres-provider/src/ready-set-run.ts",
+      "original": "        !missing ||\n",
+      "replacement": "        missing >= 0 ||\n",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-back.test.ts",
+          "name": "what is missing of a list is put back",
+          "expected": "This is all it does"
+        }
+      ]
+    },
+    {
+      "name": "bs3-another-first-day",
+      "claim": "A list is booked on the day that was agreed to. The mutant books it on whatever day the books start on by then.",
+      "file": "packages/postgres-provider/src/file-import-lists.ts",
+      "original": ") === agreed.on\n",
+      "replacement": ") !== agreed.mark\n",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-told.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-told.test.ts",
+          "name": "the first day moved since the yes",
+          "expected": "The list ends with April 2026\\. It has to go through May 2026"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-told.test.ts",
+          "name": "no new yes while a list is under way",
+          "expected": "The list ends with April 2026\\. It has to go through May 2026"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-told.test.ts",
+          "name": "what stayed out is told for as long",
+          "expected": "The list ends with April 2026\\. It has to go through May 2026"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-told.test.ts",
+          "name": "its way back is found by its own key",
+          "expected": "2026-06-01"
+        }
+      ]
+    },
+    {
+      "name": "bs3-a-second-job-over-the-first",
+      "claim": "No new yes comes over a list that is under way. The mutant lets the database take it.",
+      "file": "db/migrations/0489_ready_set_lists.sql",
+      "original": "THEN RAISE EXCEPTION 'readySet.listUnderWay'; END IF;",
+      "replacement": "THEN RETURN NEW; END IF;",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-told.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-told.test.ts",
+          "name": "no new yes while a list is under way",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bs3-another-currency-agreed-to",
+      "claim": "A set takes no list in another currency than that of the books: balances have no rate, and what papers come to would be booked at a rate nobody read. The mutant agrees to them, and finds out when their turn comes.",
+      "file": "packages/postgres-provider/src/file-import-lists.ts",
+      "original": "if (beside) problems.push(beside);",
+      "replacement": "if (beside === '') problems.push(beside);",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-home.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-home.test.ts",
+          "name": "typed balances in another currency",
+          "expected": "200 !== 422"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-home.test.ts",
+          "name": "a list of balances in another currency",
+          "expected": "200 !== 422"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-home.test.ts",
+          "name": "papers in another currency",
+          "expected": "1100 Customers holds 1,000\\.00 USD here"
+        }
+      ]
+    },
+    {
+      "name": "bs3-a-partners-code-unknown",
+      "claim": "A list of a set finds a thing by what the partner in the same row calls it, as the job that brings it in does. The mutant looks by our own names alone, and refuses the list before its yes.",
+      "file": "packages/postgres-provider/src/file-import-jobs.ts",
+      "original": "                whose?.[at] ?? null,\n              );\n            looked.set(key, asked);",
+      "replacement": "                'ours',\n              );\n            looked.set(key, asked);",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-home.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-home.test.ts",
+          "name": "a thing by the code of the partner",
+          "expected": "Bulb: No Bulb called"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-home.test.ts",
+          "name": "on their own page the rate is read first",
+          "expected": "null value in column \"tenant_id\""
+        }
+      ]
+    },
+    {
+      "name": "bs3-own-entry-under-a-day-by-hand",
+      "claim": "An own entry of the company holds what the lists of a set brought in, also where the first day was set by hand. The mutant asks only where the set did that step itself, so 5,000.00 goes from under an invoice of 99.99.",
+      "file": "packages/postgres-provider/src/ready-set-run.ts",
+      "original": "if (!first || !run || blocked.length) break;",
+      "replacement": "if (!first || !run || blocked.length === 0) break;",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-by-hand.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-by-hand.test.ts",
+          "name": "the invoice between the yes and the first step",
+          "expected": "Balances when the books start \\(Done\\)"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-by-hand.test.ts",
+          "name": "the invoice is told before the yes",
+          "expected": "200 !== 422"
+        }
+      ]
+    },
+    {
+      "name": "bs3-put-away-over-a-list",
+      "claim": "A run is not put away while a list of it is coming in. The mutant lets the database take it, and the rows are booked with nobody to take them back.",
+      "file": "db/migrations/0489_ready_set_lists.sql",
+      "original": "WHEN (NEW.state IN ('agreed','back','away'))",
+      "replacement": "WHEN (NEW.state IN ('agreed','back'))",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-only.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-only.test.ts",
+          "name": "a list under way is not put away",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-only.test.ts",
+          "name": "without an entry of its own it goes back",
+          "expected": "no form for reviewBack"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-only.test.ts",
+          "name": "an own invoice holds all of it",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-only.test.ts",
+          "name": "told in full only to who may read the books",
+          "expected": "Expected values to be strictly equal|Missing expected rejection|ledger\\.unavailable"
+        }
+      ]
+    },
+    {
+      "name": "bs3-rests-told-to-anybody",
+      "claim": "Whether a company has booked something of its own is told only to who may set up its books, or brought a list of that very run in. The mutant answers whoever finished any job there.",
+      "file": "db/migrations/0489_ready_set_lists.sql",
+      "original": "FROM north_star_internal.ready_set_brought(company) b\n      WHERE (b.run_id,b.owner_principal_id)=(run,",
+      "replacement": "FROM platform.bulk_jobs b\n      WHERE (b.company_id,b.owner_principal_id)=(company,",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-only.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-only.test.ts",
+          "name": "told in full only to who may read the books",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bs3-entries-told-without-the-right",
+      "claim": "Who may neither set up the books nor read the journal learns why, and no number and no day. The mutant names the entries.",
+      "file": "db/migrations/0489_ready_set_lists.sql",
+      "original": "RETURN answer||'{\"count\":0,\"entries\":[]}'; END IF;",
+      "replacement": "RETURN answer; END IF;",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-only.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-only.test.ts",
+          "name": "told in full only to who may read the books",
+          "expected": "count: 1"
+        }
+      ]
+    },
+    {
+      "name": "bs3-its-own-entries-hold-a-set",
+      "claim": "What the lists of a run brought in is no reason to keep that run, whatever kind of entry it is. The mutant takes every entry that is no opening for one of the company itself, so such a set can never go back.",
+      "file": "db/migrations/0489_ready_set_lists.sql",
+      "original": "(b.record_id IS NULL OR NOT (b.mine OR y.turned))",
+      "replacement": "(b.record_id IS NULL OR y.of IS NOT NULL)",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-entries.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists-entries.test.ts",
+          "name": "entries alone go back whole",
+          "expected": "422 !== 200"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-entries.test.ts",
+          "name": "entries and balances, in a later run",
+          "expected": "no list balances"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-entries.test.ts",
+          "name": "beside an own invoice only that is named",
+          "expected": "no list balances"
         }
       ]
     }

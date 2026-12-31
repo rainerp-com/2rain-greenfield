@@ -37,6 +37,11 @@ export const costPlanOffers = (
 export const costPlanKind = defineChangeKind({
   kind: 'declareCostPlan',
   upgrade: true,
+  takenOff: {
+    // By line, a line of another job is refused.
+    holds: ({ keeping }) =>
+      keeping === 'byLine' ? ['money', 'check'] : ['money'],
+  },
   refusal: {
     code: 'CUSTOMIZE_COST_PLAN_INVALID',
     repairable: false,

@@ -1,7 +1,7 @@
 import { CanonicalIdSchema } from '@north-star/canonical-model';
 import { z } from 'zod';
 
-import { billingPeriods } from '../../canonical-model/src/billing.js';
+import { lengthPeriods } from '../../canonical-model/src/billing.js';
 import { ownerBookingsIds } from './booking-slot.js';
 
 /**
@@ -99,7 +99,7 @@ export const BindRatePlanSchema = z.strictObject({
           bill: z.enum(['agreedEnd', 'actualEnd']),
           minimumTerm: z
             .strictObject({
-              period: z.enum(billingPeriods),
+              period: z.enum(lengthPeriods),
               count: z.number().int().min(1).max(744),
             })
             .optional(),
@@ -128,6 +128,17 @@ export const BindRatePlanSchema = z.strictObject({
    * fields it is said in are made where missing. `ahead`: each of them may also
    * ask to be billed ahead. Absent: the plan's own schedule for everybody. */
   rhythm: z.strictObject({ ahead: z.literal(true).optional() }).optional(),
+  /** TIME-PRICE-1: what ends the amounts that repeat, for a plan of nothing
+   * else that is billed by the agreed dates: a date of the billed record, whose
+   * day is the last one charged, or that the first or the last thing handed
+   * over for the record or its lines is back. Absent: the agreed end. */
+  serviceEnds: z
+    .discriminatedUnion('kind', [
+      z.strictObject({ kind: z.literal('onDay'), fieldId: id }),
+      z.strictObject({ kind: z.literal('firstBack') }),
+      z.strictObject({ kind: z.literal('allBack') }),
+    ])
+    .optional(),
   /** Component timing, only while the plan version is unbound. */
   timing: z
     .record(

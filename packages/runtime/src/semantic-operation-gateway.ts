@@ -55,7 +55,10 @@ import {
 import { recordWithoutFields } from './item-costs.js';
 import { RULE_WORTH_SEEN } from '../../canonical-model/src/currency-words.js';
 import { readsOfPostingStep } from '../../canonical-model/src/posted-amounts.js';
-import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
+import {
+  ownPlace,
+  type OwnRecordsPlan,
+} from '../../canonical-model/src/role-reads.js';
 import {
   pressOfOperation,
   pressTickAllows,
@@ -4361,8 +4364,11 @@ export class SemanticOperationGateway {
     company: string,
     application?: IssueReviewRequest['application'],
     cashAccount?: string,
-    /** STEPS-2: false inside a confirmed list, whose own yes covers it. */
-    rendered = true,
+    /** STEPS-2: false inside a confirmed list, whose own yes covers it.
+     * STANDING-YES-1: `within` for a yes to the whole act that is given in this
+     * very moment: read as the page reads it, and its grant leaves for no
+     * page, so it is not kept. */
+    rendered: boolean | 'within' = true,
     endsRecord?: string,
     creditAgain?: CreditAgainAnswer,
     cashMoved?: string,
@@ -4405,6 +4411,17 @@ export class SemanticOperationGateway {
     );
     if (!readBackDefinition || !executor?.prepareIssueReview)
       throw new SemanticOperationConfirmationRequiredError(operationId);
+    const granted = (input: ImmutableJsonValue) => {
+      const grant = this.mediation.issueConfirmationGrant(
+        view,
+        operationId,
+        input,
+        reviewedGrant,
+      );
+      return rendered === 'within'
+        ? grant
+        : this.mediation.renderConfirmationGrant(view, grant);
+    };
     // DROP-SHIP-1: `rendered` is false for a half of such a press itself.
     if (
       rendered &&
@@ -4418,15 +4435,7 @@ export class SemanticOperationGateway {
       );
       return {
         review: both,
-        grant: await this.mediation.renderConfirmationGrant(
-          view,
-          this.mediation.issueConfirmationGrant(
-            view,
-            operationId,
-            both.input,
-            reviewedGrant,
-          ),
-        ),
+        grant: await granted(both.input),
       };
     }
     const { dueWords, ...read } = await executor.prepareIssueReview({
@@ -4457,15 +4466,7 @@ export class SemanticOperationGateway {
       : read;
     return {
       review,
-      grant: await this.mediation.renderConfirmationGrant(
-        view,
-        this.mediation.issueConfirmationGrant(
-          view,
-          operationId,
-          review.input,
-          reviewedGrant,
-        ),
-      ),
+      grant: await granted(review.input),
     };
   }
 
@@ -7571,6 +7572,29 @@ export class SemanticOperationGateway {
         });
     for (const company of companies) if (await may(company)) return false;
     return true;
+  }
+
+  /**
+   * RECORD-TREE-6: whether a record put into the one that `relationId` names
+   * would be the person's by this rule: the place is own to them, by the
+   * role's own link on its type, or stands under one that is.
+   */
+  async placeIsOwn(
+    view: IssuedRequestRuntimeView,
+    rule: OwnRecordsPlan,
+    relationId: string,
+    placeId: string,
+  ): Promise<boolean> {
+    assertRequestRuntimeView(view);
+    const place = ownPlace(rule, relationId);
+    return (
+      place !== null &&
+      (await this.executor?.ownsRecords?.({
+        view,
+        context: trustedContextForRequestRuntimeView(view),
+        records: [{ recordId: placeId, plans: [place] }],
+      })) === true
+    );
   }
 
   /** READ-SCOPE-1: a restriction is judged in the record's own company; one

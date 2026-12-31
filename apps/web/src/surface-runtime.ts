@@ -1,5 +1,6 @@
 import { WORKFLOW_PICTURE_STYLES } from './workflow-picture.js';
 import { buttonEntry } from '../../../packages/canonical-model/src/step-catalog.js';
+import type { AskedShortGateway } from '../../../packages/runtime/src/asked-short.js';
 import { loadFieldPicks, pickedValue, picksOfForm } from './field-picks.js';
 import {
   duringPress,
@@ -107,6 +108,8 @@ import {
   type FiguresOfRecord,
   type PriceOfTimeGateway,
   type SourceRowsOfRecord,
+  type LinkChangeGateway,
+  type RecordTreeLevels,
 } from './engine-answers/index.js';
 import {
   LEFT_EMPTY_INPUT,
@@ -141,15 +144,22 @@ import {
   stepParts,
   type StepCameBack,
   type StepButtonGateway,
+  type StepOrdinary,
 } from './step-button.js';
 import { linkTurn, OPENED_BY } from './ask-fields.js';
-import { isSourceForm } from '../../../packages/canonical-model/src/source-forms.js';
+import { readLinkedStart } from './linked-start.js';
+import { pinnedRecordTrees } from '../../../packages/canonical-model/src/record-tree.js';
+import { isLiveForm } from '../../../packages/canonical-model/src/source-forms.js';
 import { tellSide, type LiveSources, type SidePart } from './side-place.js';
 import type { TaxReasons } from '../../../packages/canonical-model/src/tax-answer-words.js';
 import { MOVE_TIMELINE, proposedDates } from './timeline-chart.js';
 import {
   readySetAt,
+  LIST_ANEW,
+  listForOf,
+  listHref as listHrefFor,
   readySetHref,
+  readySetListGiven,
   readySetOffers,
   readySetPage,
   type ReadySetGateway,
@@ -570,6 +580,7 @@ import {
 } from '../../../packages/runtime/src/record-import.js';
 import {
   FileImportUnavailable,
+  type FileImportFile,
   type FileImportPageOffered,
   type FileImportStart,
   type FileImportState,
@@ -729,7 +740,6 @@ import {
   valueInFile,
   renderCompositionPrintDocument,
   renderArrivingLots,
-  renderDailyStockPage,
   renderCompositionChildren,
   taskTransportError,
   DECIMAL_KINDS,
@@ -939,6 +949,7 @@ import type {
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
   type SharedListCoverage,
+  type SharedListTreeScope,
   requireSharedListResult,
   SHARED_LIST_QUERY_VERSION,
 } from '../../../packages/runtime/src/list-behavior/index.js';
@@ -1042,6 +1053,7 @@ import {
 } from '../../../packages/runtime/src/document-gateway.js';
 import { FONT_STYLESHEET_HREF, registerStaticAsset } from './surface-assets.js';
 import {
+  askedAnswer,
   askedArguments,
   askedFields,
   askedName,
@@ -1074,14 +1086,8 @@ import {
 import type { StockTrackingSettings } from './stock-tracking-settings.js';
 import {
   ARRIVAL_DAY,
-  dailyStockPage,
   typedLotDays,
-  leadsToExpiry,
-  LOT_EXPIRY_TITLE,
-  lotExpiryHref,
-  pickChoiceFor,
   type DailyStockGateway,
-  type DailyStockShown,
 } from './daily-stock.js';
 import type {
   GuideDocument,
@@ -2086,12 +2092,18 @@ export interface SurfaceRuntimeGateways {
   readonly recordChanges?: RecordChangesGateway;
   /** RECORD-TREE-4: what stood in a record, where it stood, and when. */
   readonly recordStays?: unknown;
+  /** RECORD-TREE-3: what stands under a record, a level at a time. */
+  readonly recordTrees?: RecordTreeLevels;
+  /** Whether a person may change a link; the change is an act of a button. */
+  readonly linkChanges?: Pick<LinkChangeGateway, 'may'>;
   /** SCAN-1: which record a scanned code belongs to. */
   readonly recordCodes?: Pick<RecordCodesGateway, 'find' | 'codesOf'>;
   /** CLOSE-LIST-1: what a press waits for. */
   readonly readyBefore?: ReadyBeforeGateway;
   /** LOST-UNIT-2: who was faster, and which roles may. */
   readonly pressTold?: PressToldGateway;
+  /** ASKED-SHORT-1: keeps what a review found not to be had. */
+  readonly askedShort?: AskedShortGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges?: RecordMergePageGateway;
   /** BUTTON-ACTS-1: every engine action behind a company's own button. */
@@ -2424,6 +2436,7 @@ export function pageReadsOf(
         fieldIds,
         relationIds,
       ),
+    companies: () => openAccountsCompanies(view, gateways.queryGateway),
     isTotal: (fieldId) => isTotal(view, fieldId),
     typeOfTotal: (fieldId) => typeOfTotal(view, fieldId),
     opens: (of, fieldId) => totalLinks(view, of.entityId, company)(of, fieldId),
@@ -2520,13 +2533,13 @@ async function readKnownParts(
       gateways,
       // What is shown by its form is asked for by the script, at its door.
       parts.map(({ entries: all }) => ({
-        entries: all.filter(({ show }) => !isSourceForm(show)),
+        entries: all.filter(({ show }) => !isLiveForm(show)),
       })),
     ),
   ]);
   const formed = sourcesOf(
     parts.map(({ entries: all }) => ({
-      entries: all.filter(({ show }) => isSourceForm(show)),
+      entries: all.filter(({ show }) => isLiveForm(show)),
     })),
   );
   const served = formed.size ? await gateways.live?.() : undefined;
@@ -4570,6 +4583,13 @@ async function renderSurfaceRuntimeWithDataInContext(
         selection.selected.surfaceId,
         stand !== null,
       );
+      const { treeScope } = declaredList.state;
+      if (treeScope && data.status === 'READY' && data.declaredList) {
+        const under = await keptUnder(view, gateways, treeScope, [
+          legalEntitySelection[0] ?? workspaceContext?.selectedRecordId ?? null,
+        ]);
+        data = { ...data, declaredList: { ...data.declaredList, under } };
+      }
       // FIND-AND-NOTICE-1: the one record that is exactly what was typed opens
       // at once.
       const [only] =
@@ -5751,11 +5771,6 @@ async function renderSurfaceRuntimeWithDataInContext(
               back: link,
               base,
               ...(gateways.customizePage && { page: true as const }),
-              ...(gateways.customizePage && {
-                pickChoice: pickChoiceFor(
-                  (await gateways.dailyStock?.shown(view as never)) ?? null,
-                ),
-              }),
               entityLabel: result.entityLabel,
               ...((proposed || asked?.assisted) && {
                 assisted: true as const,
@@ -9135,12 +9150,15 @@ export async function renderFileImport(
   gateway: RecordFileImportGateway,
   queryGateway: SemanticQueryGateway,
   form: Readonly<Record<string, string>> | null,
+  sets?: ReadySetGateway,
 ): Promise<SurfaceRuntimeResponse> {
   assertRequestRuntimeView(view);
   const missing = () =>
     renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
   const url = new URL(requestUrl, 'http://surface-runtime.local');
   const surfaceId = url.searchParams.get('importFile');
+  // BOOKS-START-1: the list is for a step of a ready-made set.
+  const listFor = listForOf(url);
   const company = url.searchParams.get('importCompany');
   const importPage = url.searchParams.get('importPage') ?? undefined;
   const importJob = url.searchParams.get('importJob') ?? undefined;
@@ -9148,7 +9166,13 @@ export async function renderFileImport(
     !surfaceId ||
     !company ||
     [...url.searchParams.keys()].length !==
-      2 + Number(importPage !== undefined) + Number(importJob !== undefined) ||
+      2 +
+        Number(importPage !== undefined) +
+        Number(importJob !== undefined) +
+        Number(listFor !== null) +
+        Number(url.searchParams.has(LIST_ANEW)) ||
+    (url.searchParams.has(LIST_ANEW) && !listFor) ||
+    (listFor && (importJob !== undefined || !sets)) ||
     (importJob !== undefined && !UUID_PATTERN.test(importJob))
   )
     return missing();
@@ -9168,13 +9192,21 @@ export async function renderFileImport(
   );
   if (!target) return missing();
   const scope = binding.query.legalEntityScope;
+  const asked =
+    listFor && (await sets!.list(view, company, listFor.setId, listFor.key));
+  if (listFor && !asked) return missing();
+  const startHref = fileImportHref(selected, company, importPage);
+  const listHref = surfaceHref(selected, undefined, false, {
+    view,
+    legalEntitySelection: scope ? [company] : [],
+  });
   const base = {
     target,
-    startHref: fileImportHref(selected, company, importPage),
-    backHref: surfaceHref(selected, undefined, false, {
-      view,
-      legalEntitySelection: scope ? [company] : [],
-    }),
+    startHref: listFor
+      ? listHrefFor(startHref, listFor.setId, listFor.key, true)
+      : startHref,
+    backHref: listFor ? readySetHref(listFor.setId, company) : listHref,
+    ...(asked && { forSet: asked.label }),
   };
   const shown = async (page: Partial<FileImportPage>, statusCode = 200) => ({
     statusCode,
@@ -9191,7 +9223,7 @@ export async function renderFileImport(
         binding,
         queryGateway,
         [company],
-        new URL(base.backHref, url),
+        new URL(listHref, url),
       ),
     ),
   });
@@ -9199,7 +9231,12 @@ export async function renderFileImport(
   let { artifact = '' } = form ?? {};
   try {
     // Opening the page asks for the same live rights as reading a file.
-    const opened = await gateway.open(view, target);
+    const found = await gateway.open(view, target);
+    // A set begins what its lists rest on: that it is not there yet closes
+    // nothing here.
+    const { closed: _closed, ...open } = found.start;
+    void _closed;
+    const opened = listFor ? { ...found, start: open } : found;
     const { start } = opened;
     const said = (name: string) =>
       Object.fromEntries(
@@ -9410,6 +9447,92 @@ export async function renderFileImport(
           )
         : shown({ ...opened, state: now });
     };
+    if (listFor && asked) {
+      const told = (one: Omit<FileImportFile, 'bytes'>) => ({
+        start,
+        name: one.name,
+        ...(one.choices && { choices: one.choices }),
+        ...(one.currencies && { currencies: one.currencies }),
+        ...(one.kinds && { kinds: one.kinds }),
+        ...(one.typed && { typed: one.typed }),
+        ...(one.repeats && { repeats: one.repeats }),
+        ...(one.joined && { joined: one.joined }),
+        ...(one.means && { means: one.means }),
+        ...(one.way && { way: one.way }),
+      });
+      type Given = Parameters<ReadySetGateway['giveList']>[3];
+      const asks = (one: Given) =>
+        gateway.match(view, target, { ...one, bytes: new Uint8Array() });
+      /** Takes it as the list of the step, or shows what its page asks. */
+      const give = async (one: Given): Promise<SurfaceRuntimeResponse> => {
+        const now = await readySetListGiven(
+          sets!,
+          view,
+          { setId: listFor.setId, company, revision: asked.revision },
+          listFor.key,
+          one,
+          readySetDrawing(view, listFor.setId, company),
+        );
+        if (!now) return missing();
+        if ('page' in now)
+          return shown({ ...opened, ...told(one), state: now.page }, 422);
+        if ('location' in now)
+          return { html: '', statusCode: 303, location: now.location };
+        return {
+          statusCode: now.status,
+          html: shellDocument(
+            view,
+            surfaces,
+            navigation,
+            selected,
+            `<section class="panel step-page">${now.html}</section>`,
+            null,
+            true,
+            null,
+            now.title,
+          ),
+        };
+      };
+      if (!jobs) return missing();
+      if (!form)
+        return asked.given && !url.searchParams.has(LIST_ANEW)
+          ? shown({
+              ...opened,
+              ...told(asked.given),
+              state: await asks(asked.given),
+            })
+          : shown(opened);
+      if (importAction === 'upload' || importAction === 'paste') {
+        const held = form.tooLarge
+          ? { problem: 'The file is larger than 16 MB. Split it.' }
+          : await jobs.keep(view, company, { bytes, name });
+        if ('problem' in held)
+          return shown(
+            { ...opened, state: { stage: 'file', problem: held.problem } },
+            422,
+          );
+        const one: Given = {
+          name,
+          job: held.job,
+          ...(style && { style }),
+          typed,
+        };
+        const state = await asks(one);
+        const own = start.columns && allFound(state, saidCurrency);
+        return own
+          ? give({ ...one, ...own })
+          : shown({ ...opened, ...told(one), saidCurrency, state });
+      }
+      if (file.job === undefined) return missing();
+      const { bytes: _bytes, job, ...rest } = file;
+      void _bytes;
+      const one: Given = { ...rest, job };
+      return importAction === 'match'
+        ? shown({ ...opened, ...told(one), state: await asks(one) })
+        : importAction === 'check'
+          ? give(one)
+          : missing();
+    }
     if (importJob !== undefined && !form)
       return jobs
         ? job(jobs.look(view, target, importJob, FILE_JOB_MILLISECONDS))
@@ -9487,33 +9610,18 @@ export async function renderFileImport(
           return shown({ ...page, ...opened, state }, 422);
         // The company named the columns, and every one was found under its
         // name: there is nothing left to match, so the rows are checked.
-        if (state.stage === 'match' && start.columns && !state.missing.length) {
-          const own = state.columns.map(({ proposal }) =>
-            proposal.kind === 'field' && proposal.by !== 'place'
-              ? proposal.fieldId
-              : null,
-          );
-          // An amount whose currency nobody said yet is asked, not refused.
-          const { money } = state;
-          if (
-            own.every((id) => id !== null) &&
-            own.every((id) => !money.includes(id) || saidCurrency[id])
-          ) {
-            const more = {
-              choices: own,
-              currencies: own.map((id) => saidCurrency[id] ?? null),
-            };
-            const now = await gateway.check(view, target, {
-              ...file,
-              ...more,
-              ...(state.job !== undefined && {
-                job: state.job,
-                bytes: new Uint8Array(),
-              }),
-            });
-            if (now.stage !== 'match') return checked(now, more);
-            return shown({ ...page, state: now, ...more }, 422);
-          }
+        const more = start.columns && allFound(state, saidCurrency);
+        if (state.stage === 'match' && more) {
+          const now = await gateway.check(view, target, {
+            ...file,
+            ...more,
+            ...(state.job !== undefined && {
+              job: state.job,
+              bytes: new Uint8Array(),
+            }),
+          });
+          if (now.stage !== 'match') return checked(now, more);
+          return shown({ ...page, state: now, ...more }, 422);
         }
         return shown(page);
       }
@@ -9591,6 +9699,29 @@ export async function renderFileImport(
     if (error instanceof FileImportUnavailable) return missing();
     throw error;
   }
+}
+
+/** Where every column goes, if each was found under its own name; null where
+ * something is still to be said: an amount whose currency nobody said yet is
+ * asked, not refused. */
+function allFound(
+  state: FileImportState,
+  currency: Readonly<Record<string, string>>,
+): {
+  readonly choices: readonly string[];
+  readonly currencies: readonly (string | null)[];
+} | null {
+  if (state.stage !== 'match' || state.missing.length) return null;
+  const { money } = state;
+  const choices = state.columns.flatMap(({ proposal }) =>
+    proposal.kind === 'field' && proposal.by !== 'place'
+      ? [proposal.fieldId]
+      : [],
+  );
+  return choices.length === state.columns.length &&
+    choices.every((id) => !money.includes(id) || currency[id])
+    ? { choices, currencies: choices.map((id) => currency[id] ?? null) }
+    : null;
 }
 
 /** Rows that were pasted, or typed on the page, as the file they stand for. */
@@ -11995,54 +12126,23 @@ async function submitSurfaceRuntimeIntentInContext(
     : null;
   // BILL-LINES-STAGE-1: the records a draft bills that are not billed in the
   // stage they are in now, asked before its Issue and when that is refused.
-  const stoppedOfDraft = async (
+  const stoppedOfDraft = (
     company: string | undefined,
     refused = false,
     told = false,
-  ) => {
-    const issued = parsePinnedOperationCatalog(
-      view.projections.operation.payload,
-    ).find((o) => o.operationId === operation.operationId);
-    const item = issued && 'openItem' in issued ? issued.openItem : undefined;
-    if (!isOpenItemIssue(item) || !company || !submission.recordId)
-      return undefined;
-    const invoice = {
-      entityId: item.item.entityId,
-      recordId: submission.recordId,
-    };
-    const drafted = await gateways.unbilledLines
-      ?.sources(view, company, invoice, refused)
-      .catch(() => undefined);
-    if (!drafted?.records.length) return undefined;
-    // Named only when this person may open it.
-    const raised = await gateways
-      .raisedFrom?.(view, company, invoice)
-      .catch(() => undefined);
-    const records = await Promise.all(
-      drafted.records.map(async (source) => ({
-        ...source,
-        name: raised?.records.some(
-          ({ record }) => record?.recordId === source.recordId,
-        )
-          ? await recordDisplayName(
-              view,
-              selection.surfaces,
-              gateways,
-              source.entityId,
-              source.recordId,
-              company,
-            ).then((name) => name ?? 'A record this bills')
-          : null,
-      })),
-    );
-    return stoppedSources(
+  ) =>
+    stoppedDraftWords(
       view,
-      invoice.entityId,
-      { ...drafted, records },
+      gateways,
+      selection.surfaces,
+      {
+        operationId: operation.operationId,
+        recordId: submission.recordId,
+        company,
+      },
       refused,
       told,
     );
-  };
   /**
    * LOST-UNIT-2: somebody did this, or something else, between the page the
    * person had and their press. Null: nothing is known of it.
@@ -12594,23 +12694,32 @@ async function submitSurfaceRuntimeIntentInContext(
       : undefined;
   // LOST-UNIT-1B: an action that asks opens its fields first. One that waits
   // for an approval is asked for with its values by the approval's own page.
-  const asks =
+  const asking =
     operation.transition && !approvalMove
-      ? askedFields(view, operation.inputFields, stepFieldLabels(view))
-      : null;
+      ? parsePinnedOperationCatalog(view.projections.operation.payload).find(
+          ({ operationId }) => operationId === operation.operationId,
+        )
+      : undefined;
+  const asks = asking && askedFields(view, asking);
   const questions = () =>
     asks
       ? moveQuestions(asks, operation, submission, backHere(requestUrl))
       : '';
+  const typed =
+    asks && wasAsked(asks, submission)
+      ? askedArguments(asking, asks, submission)
+      : null;
+  const wrong = typed && 'says' in typed ? typed.says : null;
   if (
     asks &&
     typeof submission.confirmationGrant !== 'string' &&
-    !wasAsked(asks, submission)
+    (!typed || wrong)
   )
     return {
-      statusCode: 200,
-      html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-move-questions><h1>${escapeHtml(operation.label)}</h1>${questions()}</main></body></html>`,
+      statusCode: wrong ? 422 : 200,
+      html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-move-questions><h1>${escapeHtml(operation.label)}</h1>${wrong ? `<p role="alert">${escapeHtml(wrong)}</p>` : ''}${questions()}</main></body></html>`,
     };
+  const given = typed && 'values' in typed ? typed.values : {};
   const approvalCompany = approvalMove
     ? (legalEntitySelectionForSurface(
         binding,
@@ -13643,7 +13752,7 @@ async function submitSurfaceRuntimeIntentInContext(
       let moveArguments:
         | Readonly<Record<string, RuntimeViewContract.ImmutableJsonValue>>
         | undefined;
-      if (asks) moveArguments = askedArguments(asks, submission);
+      if (asks) moveArguments = given;
       else if (operation.inputFields?.length) {
         try {
           const [company] = legalEntitySelectionForSurface(
@@ -13736,10 +13845,8 @@ async function submitSurfaceRuntimeIntentInContext(
     }
   }
   // LOST-UNIT-1B: what an action without steps asked goes with it.
-  if (asks && !linked) {
-    const given = askedArguments(asks, submission);
-    if (Object.keys(given).length) input = { ...input, arguments: given };
-  }
+  if (asks && !linked && Object.keys(given).length)
+    input = { ...input, arguments: given };
   // BOOKS-EASE-1: a value that is picked from a list is saved as that value,
   // however it was typed.
   const ownCompany = companyOfForm(
@@ -15036,6 +15143,10 @@ async function submitStepButton(
     });
   }
   await loadShellMenu(view, gateways);
+  const ordinary =
+    answer.kind === 'review' && answer.ordinary
+      ? await ordinaryWords(view, gateways, selection.surfaces, answer.ordinary)
+      : [];
   // BANK-RULES-1: a change it calls for is asked of who may draft one.
   const drafts =
     answer.kind === 'done' &&
@@ -15043,6 +15154,7 @@ async function submitStepButton(
     ((await gateways.draftsChange?.(view, answer.suggests.change.kind)) ??
       false);
   const { title, html, status } = stepPage(answer, asked, {
+    ordinary,
     drafts,
     url: url.pathname + url.search,
     link: (entityId, recordId, own, archived) =>
@@ -15088,6 +15200,29 @@ async function submitStepButton(
   });
 }
 
+const readySetDrawing = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  setId: string,
+  company: string,
+): Parameters<typeof readySetPage>[4] => ({
+  url: readySetHref(setId, company),
+  parts: (parts) =>
+    stepParts(parts, ({ changes, zone }) =>
+      changeWords(
+        view,
+        {
+          changes,
+          zone,
+          leftOut: false,
+          older: false,
+          workedOut: false,
+          complete: { kind: 'whole' },
+        },
+        displayFieldValue,
+      ).rows.map(({ cells: [, , what, from, to] }) => [what, from, to]),
+    ),
+});
+
 /** BOOKS-START-1: a ready-made set: its form, what it does, and how far it is. */
 async function renderReadySet(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -15105,24 +15240,7 @@ async function renderReadySet(
       view,
       at,
       submission as Readonly<Record<string, string>> | null,
-      {
-        url: readySetHref(at.setId, at.company),
-        parts: (parts) =>
-          stepParts(parts, ({ changes, zone }) =>
-            changeWords(
-              view,
-              {
-                changes,
-                zone,
-                leftOut: false,
-                older: false,
-                workedOut: false,
-                complete: { kind: 'whole' },
-              },
-              displayFieldValue,
-            ).rows.map(({ cells: [, , what, from, to] }) => [what, from, to]),
-          ),
-      },
+      readySetDrawing(view, at.setId, at.company),
     ));
   if (!page)
     return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
@@ -16554,6 +16672,53 @@ async function recordNames(
   }
 }
 
+/** RECORD-TREE-3: what a list is kept to: the record by its name only where
+ * this person may open it. */
+async function keptUnder(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  { treeId, queryId, recordId, relationId }: SharedListTreeScope,
+  [company]: readonly [string | null],
+): Promise<string> {
+  const tree = pinnedRecordTrees(view.projections.surface.payload).find(
+    (one) => one.treeId === treeId,
+  );
+  const entityId = registeredSemanticQueryFromPinnedView(
+    view,
+    queryId,
+  )?.sourceEntityId;
+  const { surfaces } = readCompiledSurfaceManifest(view);
+  const name =
+    (entityId &&
+      (await recordDisplayName(
+        view,
+        surfaces,
+        gateways,
+        entityId,
+        recordId,
+        company ?? '',
+      ).catch(() => null))) ||
+    'a record you may not open';
+  const within = tree ? ` in “${tree.label}”` : '';
+  return relationId === undefined
+    ? `Only what stands under ${name}${within}.`
+    : `Only what names ${name}, or something under it${within}.`;
+}
+
+/** RECORD-TREE-3: what the address fills in, where it may be chosen here. */
+function linkedStartOf(
+  url: URL,
+  relationId: string,
+  options: readonly { readonly recordId: string }[],
+): Pick<SurfaceRelationPicker, 'startsAs' | 'leftEmpty'> {
+  const recordId = readLinkedStart(url, relationId);
+  return recordId === undefined
+    ? {}
+    : options.some((one) => one.recordId === recordId)
+      ? { startsAs: recordId }
+      : { leftEmpty: true };
+}
+
 async function loadRelationPickers(
   view: RuntimeViewContract.RequestRuntimeView,
   selection: SelectedSurface,
@@ -16627,6 +16792,7 @@ async function loadRelationPickers(
           selection.selected.ownStart.relationIds.includes(
             relation.relationId,
           ) && { startsAs: selection.selected.ownStart.recordId }),
+        ...linkedStartOf(currentUrl, relation.relationId, enumeration.options),
       }),
     );
   }
@@ -18529,6 +18695,116 @@ export function heldMoneyWarning(
     : undefined;
 }
 
+/** What a draft bills that is not in a stage its bills are for, on its own page
+ * before the Issue and beside a yes to one that a program prepared. */
+async function stoppedDraftWords(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  {
+    operationId,
+    recordId,
+    company,
+  }: {
+    readonly operationId: string;
+    readonly recordId: string | undefined;
+    readonly company: string | undefined;
+  },
+  refused = false,
+  told = false,
+) {
+  const issued = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((o) => o.operationId === operationId);
+  const item = issued && 'openItem' in issued ? issued.openItem : undefined;
+  if (!isOpenItemIssue(item) || !company || !recordId) return undefined;
+  const invoice = {
+    entityId: item.item.entityId,
+    recordId: recordId,
+  };
+  const drafted = await gateways.unbilledLines
+    ?.sources(view, company, invoice, refused)
+    .catch(() => undefined);
+  if (!drafted?.records.length) return undefined;
+  // Named only when this person may open it.
+  const raised = await gateways
+    .raisedFrom?.(view, company, invoice)
+    .catch(() => undefined);
+  const records = await Promise.all(
+    drafted.records.map(async (source) => ({
+      ...source,
+      name: raised?.records.some(
+        ({ record }) => record?.recordId === source.recordId,
+      )
+        ? await recordDisplayName(
+            view,
+            surfaces,
+            gateways,
+            source.entityId,
+            source.recordId,
+            company,
+          ).then((name) => name ?? 'A record this bills')
+        : null,
+    })),
+  );
+  return stoppedSources(
+    view,
+    invoice.entityId,
+    { ...drafted, records },
+    refused,
+    told,
+  );
+}
+
+/** STANDING-YES-1: what the own page of an act says before its press, for the page
+ * where a person says yes to it: the same words from the same place. */
+export async function ordinaryWords(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  { operationId, entityId, recordId, company, revision }: StepOrdinary,
+): Promise<readonly string[]> {
+  const lots = gateways.dailyStock
+    ? await gateways.dailyStock.arriving(view as never, company, {
+        operationIds: [operationId],
+        recordId,
+        typed: [],
+      })
+    : [];
+  const stopped = await stoppedDraftWords(view, gateways, surfaces, {
+    operationId,
+    recordId,
+    company,
+  });
+  const issued = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((one) => one.operationId === operationId);
+  const paper = issued && 'openItem' in issued ? issued.openItem : undefined;
+  return [
+    ...(await wordsBeforeMove(view, gateways, surfaces, {
+      operationId,
+      pressed: operationId,
+      entityId,
+      recordId,
+      revision,
+      company,
+      heldMoney: undefined,
+      // They stand before the act already, and the yes is bound to them.
+      warned: true,
+    })),
+    ...(stopped ? [stopped] : []),
+    // Its own page issues a credit and uses it in one press; here it is issued.
+    ...(isOpenItemIssue(paper) && paper.item.credits
+      ? [ofDirection(paper.item.direction, CREDIT_APART)]
+      : []),
+    ...lots.map(({ item, lot, expires }) =>
+      expires === null
+        ? `${item}, lot ${lot}, comes in without a last day. It can be entered on the page of the item.`
+        : `${item}, lot ${lot}, is good to ${expires}.`,
+    ),
+  ];
+}
+
 /** What a person has to read before one move of one record, whichever page asks
  * for the yes: the record's own, the board, or a list with ticked rows
  * (TICK-ACT-1). Under this person's own access. */
@@ -18545,6 +18821,8 @@ async function wordsBeforeMove(
     readonly revision: number;
     readonly company: string | undefined;
     readonly heldMoney: CompiledSurfaceDataBinding['heldMoney'];
+    /** STANDING-YES-1: its warnings are on the page already. */
+    readonly warned?: true;
     /** COMPANY-RULES-1: the steps this press does not do. */
     readonly without?: readonly string[];
     /** CURRENCY-1: what the step fills in. */
@@ -18554,16 +18832,17 @@ async function wordsBeforeMove(
   },
 ): Promise<readonly string[]> {
   const { operationId, entityId, recordId, company } = move;
-  const looked = recordId
-    ? await gateways.operationGateway.previewMoveWarnings(
-        view,
-        operationId,
-        recordId,
-        company ?? null,
-        move.without ?? [],
-        move.answers,
-      )
-    : [];
+  const looked =
+    recordId && !move.warned
+      ? await gateways.operationGateway.previewMoveWarnings(
+          view,
+          operationId,
+          recordId,
+          company ?? null,
+          move.without ?? [],
+          move.answers,
+        )
+      : [];
   // JOB-RIGHT-1: a second action into the stage that posts, in an app that
   // has had one since before it was refused.
   const unposted = unpostedMoveSentence(
@@ -20220,6 +20499,8 @@ async function submitUnapply(
   }
 }
 
+const CREDIT_APART =
+  'This does not lower an invoice by itself: use the credit from its page afterwards, or refund it.';
 /** CURRENCY-1: the gain or loss in the currency of the books, after the
  * question; nothing in home money. */
 const useWords = async (
@@ -20273,7 +20554,11 @@ async function creditUse(
     ? '. Before you refund it or use it on another invoice, check the other credit named above: it may have been given for the same thing.'
     : ': refund it or use it on another invoice.';
   const apart = {
-    words: say(`This does not lower an invoice by itself: ${afterwards}`),
+    words: say(
+      otherCredit
+        ? `This does not lower an invoice by itself: ${afterwards}`
+        : CREDIT_APART,
+    ),
   };
   // Never "owes nothing" for an invoice whose balance was not read.
   const unread = {
@@ -25184,60 +25469,6 @@ async function raisedWords(
   );
 }
 
-/** SHOP-STOCK-1: the pick list, or the expiry dates of lots. */
-export async function renderDailyStock(
-  view: RuntimeViewContract.RequestRuntimeView,
-  url: URL,
-  gateways: SurfaceRuntimeGateways,
-  form: Readonly<Record<string, string>> | null,
-): Promise<SurfaceRuntimeResponse> {
-  const denied = () =>
-    renderApplicationDiagnostic(403, { code: 'OPERATION_PERMISSION_DENIED' });
-  await loadShellMenu(view, gateways);
-  const selection = selectSurface(view, '/');
-  if ('statusCode' in selection || !gateways.dailyStock) return denied();
-  const page = await dailyStockPage(
-    view as never,
-    url,
-    {
-      gateway: gateways.dailyStock,
-      zoneOf: async (company) =>
-        (await gateways.pressTold?.zoneOf(view, company)) ?? null,
-      companies: (await openAccountsCompanies(view, gateways.queryGateway)).map(
-        ({ recordId, label }) => ({ id: recordId, name: label }),
-      ),
-      hrefOf: (record, company) =>
-        recordPageHref(view, selection.surfaces, record, company),
-      stageLabel: (stage, entityId) => {
-        const said = stepFieldLabels(view)(stage);
-        // Without words of its own, the type's name is left off.
-        return said === stateLabelFromId(stage)
-          ? stateLabelFromId(stage, entityId)
-          : said;
-      },
-    },
-    form,
-  );
-  if (page.kind === 'absent') return denied();
-  if (page.kind === 'go')
-    return { html: '', statusCode: 303, location: page.to };
-  const body = renderDailyStockPage(page);
-  return {
-    statusCode: page.status,
-    html: shellDocument(
-      view,
-      selection.surfaces,
-      selection.navigation,
-      null,
-      body,
-      null,
-      false,
-      null,
-      page.title,
-    ),
-  };
-}
-
 /**
  * SPEED-1 (fix read 3): a task's Confirm or retry stopped by a policy change
  * after some of its steps may have committed. Nothing of the record is shown
@@ -25385,9 +25616,6 @@ function shellDocument(
   const myResult = loadedShellMenus.get(view)?.myResult
     ? `<a href="${escapeHtml(myResultHref())}">${MY_RESULT_TITLE}</a>`
     : '';
-  // SHOP-STOCK-1: named only where they are open.
-  const daily = loadedShellMenus.get(view)?.dailyStock;
-  const dailyStock = `${daily && leadsToExpiry(daily) ? `<a href="${escapeHtml(lotExpiryHref(null))}">${LOT_EXPIRY_TITLE}</a>` : ''}`;
   const menuTree = withoutUnusedList(
     view,
     sidebarNavigation(navigation, launcher),
@@ -25445,7 +25673,7 @@ function shellDocument(
           ${renderShellSearch(view, surfaces, launcher, workspaceContext)}${renderShellCalls(view, surfaces, workspaceContext)}
           <details class="shell-account"><summary aria-label="Account and diagnostics"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span></summary><div class="shell-account__menu">
           <div class="principal" aria-label="Signed-in principal">Signed in</div>
-          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${myTime ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${salesTax}${taxReport}${myResult}${dailyStock}${loadedShellMenus.get(view)?.erasing ? `<a href="${escapeHtml(erasingHref(ERASING_LIST))}">${ERASING_TITLE}</a>` : ''}
+          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${myTime ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${salesTax}${taxReport}${myResult}${loadedShellMenus.get(view)?.erasing ? `<a href="${escapeHtml(erasingHref(ERASING_LIST))}">${ERASING_TITLE}</a>` : ''}
           <fieldset class="theme-choice" data-theme-choice hidden><legend>Light or dark</legend><button type="button" value="">Standard</button><button type="button" value="light">Light</button><button type="button" value="dark">Dark</button></fieldset>
           <details class="shell-diagnostics"><summary>Diagnostics</summary><dl><dt>Tenant</dt><dd>${escapeHtml(view.tenantId)}</dd><dt>Environment</dt><dd>${escapeHtml(view.environmentId)}</dd><dt>Principal</dt><dd>${escapeHtml(view.principalId)}</dd><dt>Pinned release</dt><dd>${escapeHtml(view.release.releaseId)}</dd><dt>Release root</dt><dd>${escapeHtml(view.release.contentHash)}</dd><dt>Fence</dt><dd>${view.pointer.fence}</dd></dl></details>
           </div></details>
@@ -26216,8 +26444,6 @@ interface ShellMenu {
   readonly unusedList: string | null;
   /** CLOSED-WORDS-1: the lists this person may not open. */
   readonly closedLists: ReadonlySet<string>;
-  /** SHOP-STOCK-1: absent where neither is open. */
-  readonly dailyStock?: DailyStockShown;
   /** SOURCES-MORE-1: a company can make a list over an engine's rows here. */
   readonly listsAreMade: boolean;
   /** PAGES-1: the company's own pages this person finds in the menu. */
@@ -26237,7 +26463,6 @@ export async function loadShellMenu(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: Pick<
     SurfaceRuntimeGateways,
-    | 'dailyStock'
     | 'erasing'
     | 'heldRoles'
     | 'listsAreMade'
@@ -26249,9 +26474,6 @@ export async function loadShellMenu(
 ): Promise<void> {
   // PAGES-1: a piece and a page in a frame have no menu.
   if (loadedShellMenus.has(view) || drawnAs()) return;
-  const dailyStock = await gateways.dailyStock
-    ?.shown(view as never)
-    .catch(() => undefined);
   const manifest = readCompiledSurfaceManifest(view);
   loadedShellMenus.set(view, {
     // A menu that cannot be worked out names nothing new and hides nothing.
@@ -26274,7 +26496,6 @@ export async function loadShellMenu(
       manifest.surfaces,
       menuSurfaces(manifest.navigation?.entries ?? []),
     ).catch(() => new Set<string>()),
-    ...(dailyStock && { dailyStock }),
     listsAreMade: gateways.listsAreMade === true,
     ownPages: await ownPagesInMenu(view, gateways),
     // Asked only where the design has such a rule.
@@ -26906,18 +27127,20 @@ export function linkedMoveArguments(
   return Object.keys(picked).length ? Object.freeze(picked) : undefined;
 }
 
-function askedControl(field: AskedField, value: string): string {
+function askedControl(field: AskedField, submission: AskedSubmission): string {
+  const { ask, choices } = field;
+  const value = askedAnswer(field, submission);
   const name = ` name="${escapeHtml(askedName(field))}"`;
-  const choices =
-    field.kind === 'booleanFieldType'
+  const offered =
+    ask.type === 'yesNo'
       ? [
-          { id: 'true', label: 'Yes' },
-          { id: 'false', label: 'No' },
+          { id: 'yes', label: 'Yes' },
+          { id: 'no', label: 'No' },
         ]
-      : field.options;
-  if (field.kind === 'booleanFieldType' || field.kind === 'enumFieldType')
-    return `<select${name}><option value=""></option>${choices.map(({ id, label }) => `<option value="${escapeHtml(id)}"${id === value ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('')}</select>`;
-  return `<input${name} type="${field.kind === 'dateFieldType' ? 'date' : 'text'}" value="${escapeHtml(value)}" autocomplete="off">`;
+      : choices;
+  if (offered)
+    return `<select${name}><option value=""></option>${offered.map(({ id, label }) => `<option value="${escapeHtml(id)}"${id === value ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('')}</select>`;
+  return `<input${name} type="${ask.type === 'day' ? 'date' : 'text'}" value="${escapeHtml(value)}" autocomplete="off">`;
 }
 
 /** The form alone: under a refusal, or on a page of its own. */
@@ -26943,7 +27166,7 @@ export function moveQuestions(
     )
     .join(
       '',
-    )}<div class="form-fields">${fields.map((field) => `<div class="form-field"><label><span>${escapeHtml(field.label)}</span>${askedControl(field, submission[askedName(field)] ?? '')}</label></div>`).join('')}</div><button class="primary-action" type="submit">Review ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a></form>`;
+    )}<div class="form-fields">${fields.map((field) => `<div class="form-field"><label><span>${escapeHtml(field.ask.label)}</span>${askedControl(field, submission)}</label></div>`).join('')}</div><button class="primary-action" type="submit">Review ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a></form>`;
 }
 
 /** The note a late hand-over or return needs, beside its time. */

@@ -2,6 +2,7 @@ import { canonicalize } from './canonicalize.js';
 import { isItemEntity, itemAmountCurrency } from './item-costs.js';
 import { itemFlowsOf } from './item-flow.js';
 import { roleReadsOf } from './role-reads.js';
+import { keptToOwn } from './role-reads-schema.js';
 import {
   pricedValues,
   startingValueFields,
@@ -4442,7 +4443,7 @@ export function bindLineTotals(
         // Somebody else's order would tell its price here.
         const own = roleReadsOf(v6).find(
           (one) =>
-            one.ownRelationId !== undefined &&
+            keptToOwn(one) &&
             (one.entityId === entityId || one.entityId === holder),
         );
         if (own)

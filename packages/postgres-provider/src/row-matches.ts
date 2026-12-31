@@ -204,6 +204,29 @@ export async function recordsOfKeys(
   return found;
 }
 
+/** Of these records, those on which others put something: an amount of theirs
+ * that is not nothing. */
+export async function idsWithAmount(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entityId: string,
+  ids: readonly string[],
+  fieldId: string,
+): Promise<ReadonlySet<string>> {
+  const entity = storage.entities.find((e) => e.entityId === entityId)!;
+  const id = 'r.' + quoted(entity.recordIdentity.column);
+  const { rows } = await withModuleRuntimeRole(client, () =>
+    client.query<{ id: string }>(
+      `SELECT ${id}::text AS id FROM north_star_module.${quoted(entity.physicalTableName)} r
+        WHERE r.tenant_id = north_star_internal.trusted_tenant_id()
+          AND r.environment_id = north_star_internal.trusted_environment_id()
+          AND ${id} = ANY($1::uuid[]) AND coalesce(${columnOf(storage, entityId, fieldId)}, 0) <> 0`,
+      [ids],
+    ),
+  );
+  return new Set(rows.map((row) => row.id));
+}
+
 /** Which of these IDs a record of the type has already, and whether that one
  * still stands, is archived, or is undone for good. */
 export async function takenIds(

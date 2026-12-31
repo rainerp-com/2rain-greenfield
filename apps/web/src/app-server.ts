@@ -95,11 +95,6 @@ import {
 import { MY_RESULT_PARAMETER } from './my-result.js';
 import { OPEN_ACCOUNTS_PARAMETER } from './open-accounts.js';
 import {
-  LOT_EXPIRY_PARAMETER,
-  PICK_LIST_PARAMETER,
-  pickChoiceFor,
-} from './daily-stock.js';
-import {
   asksInOurFrame,
   awayFromFrame,
   drawAs,
@@ -165,7 +160,6 @@ import { MAXIMUM_LIFECYCLE_STATES } from '../../../packages/canonical-model/src/
 import { PLANNED_STAGE_LABELS } from '../../../packages/customization/src/bill-stage-words.js';
 import {
   renderCustomizeScreen,
-  withPickChoice,
   renderCustomizeUnavailable,
   renderStaffActivationSettings,
   renderStockTrackingSettings,
@@ -184,7 +178,6 @@ import {
   loadStaffNames,
   renderSurfaceRuntime,
   renderTaxReport,
-  renderDailyStock,
   renderErasing,
   renderOutsidePreview,
   renderTaxSettings,
@@ -1159,6 +1152,7 @@ async function handleRequest(
           fileImport,
           gateways.queryGateway,
           sent,
+          gateways.readySets,
         ),
       )
       .catch((error: unknown) =>
@@ -1972,36 +1966,6 @@ async function handleRequest(
       );
       return;
     }
-    // SHOP-STOCK-1: the pick list and the expiry dates of lots.
-    if (
-      gateways?.dailyStock &&
-      (url.searchParams.has(PICK_LIST_PARAMETER) ||
-        url.searchParams.has(LOT_EXPIRY_PARAMETER)) &&
-      !submission?.localDemoActAs
-    ) {
-      if (submission && !sameOriginRequest(request)) {
-        writeHtml(response, { statusCode: 403, html: '' });
-        return;
-      }
-      const daily = () =>
-        entry.run({ headers: request.headers }, (view) =>
-          renderDailyStock(view, url, gateways, submission ?? null),
-        );
-      // PICK-LIST-1: lines, stock and lots of one list are of one moment.
-      const page =
-        readSnapshot && !submission ? await readSnapshot(daily) : await daily();
-      writeHtml(
-        response,
-        withLocalDemoIdentity(
-          page,
-          demoActors,
-          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
-            'buyer',
-          url.pathname + url.search,
-        ),
-      );
-      return;
-    }
     // OUTSIDE-1: a page for people outside, as staff see it before anybody.
     if (
       gateways?.outsideRecords &&
@@ -2318,29 +2282,20 @@ async function handleRequest(
           const service = await customize(view);
           if (gateways) await loadSidePanel(view, gateways);
           return service
-            ? withPickChoice(
-                // Its first page alone, and never after a press.
-                submission || url.searchParams.size > 1
-                  ? null
-                  : pickChoiceFor(
-                      (await gateways?.dailyStock?.shown(view as never)) ??
-                        null,
-                    ),
-                await renderCustomizeScreen(
-                  service,
-                  url.href,
-                  submission,
-                  SURFACE_STYLESHEET.href,
-                  trustedContextForRequestRuntimeView(view),
-                  gateways?.companyQueries &&
-                    queryTrial(view, gateways, gateways.companyQueries),
-                  gateways?.ruleTrial &&
-                    ruleTrial(view, gateways, gateways.ruleTrial),
-                  heldByFormerCopy(view).map((one) => ({
-                    ...one,
-                    label: pageFieldLabels(view)(one.fieldId),
-                  })),
-                ),
+            ? await renderCustomizeScreen(
+                service,
+                url.href,
+                submission,
+                SURFACE_STYLESHEET.href,
+                trustedContextForRequestRuntimeView(view),
+                gateways?.companyQueries &&
+                  queryTrial(view, gateways, gateways.companyQueries),
+                gateways?.ruleTrial &&
+                  ruleTrial(view, gateways, gateways.ruleTrial),
+                heldByFormerCopy(view).map((one) => ({
+                  ...one,
+                  label: pageFieldLabels(view)(one.fieldId),
+                })),
               )
             : renderCustomizeUnavailable(SURFACE_STYLESHEET.href);
         },

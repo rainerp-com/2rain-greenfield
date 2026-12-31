@@ -69,6 +69,7 @@ import {
   withTrustedRequestRead,
   withTrustedRequestTransaction,
 } from './request-context.js';
+import { recordWriterAttempt } from './record-writer-transaction.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { WHOLE_ID } from '../../canonical-model/src/record-id.js';
 const INVALID = 'openItem.sendInput';
@@ -282,8 +283,10 @@ class DocumentPressExecutor implements RegisteredCapabilityOperationExecutor {
       JSON.stringify(this.press.confirmed(request.input)),
       request.channel,
     ] as const;
+    // One of several steps in one transaction: bound to that one alone (0105).
+    const attempt = recordWriterAttempt(this.context.pool, context);
     await this.context.approvalPool.query(
-      'SELECT platform.open_item_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
+      `SELECT platform.open_item_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12${attempt ? ',$13,$14' : ''})`,
       [
         grant,
         this.capabilityId,
@@ -292,6 +295,7 @@ class DocumentPressExecutor implements RegisteredCapabilityOperationExecutor {
         context.principalId,
         human,
         ...confirmed,
+        ...(attempt ? [attempt.mode, attempt.attemptId] : []),
       ],
     );
     const { stands } = this.press;

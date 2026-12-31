@@ -59,6 +59,10 @@ import {
   stockBackIn,
 } from '../../canonical-model/src/far-dates.js';
 import {
+  bindAskedShort,
+  declaresAskedShort,
+} from '../../canonical-model/src/asked-short.js';
+import {
   bindChangeHistories,
   bindLinkChangeTypes,
   declaresChangeHistory,
@@ -237,6 +241,7 @@ import {
   DOCGEN_WORDS_SURFACE_READER,
   DOCGEN_READY_SURFACE_READER,
   DOCGEN_BOUGHT_SURFACE_READER,
+  DOCGEN_WORKED_SURFACE_READER,
   DOCGEN_LISTS_SURFACE_READER,
   DOCGEN_RULES_SURFACE_READER,
   DOCGEN_SHARE_SURFACE_READER,
@@ -556,6 +561,7 @@ import {
   holdsParts,
   holdsPartTotals,
   FORM_PART_SURFACE_READER,
+  TREE_PART_SURFACE_READER,
   holdsFormParts,
   REPLAYED_LAYOUT_READER,
   type SurfaceLayout,
@@ -1726,6 +1732,16 @@ export function lowerBaseProjectionPayloads(
       changeHistories: bindChangeHistories(verificationPackageRevision),
     };
   }
+  // ASKED-SHORT-1: of which types an ask that was not to be had is kept.
+  if (declaresAskedShort(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      askedShort: bindAskedShort(verificationPackageRevision),
+    };
+  }
   // GOING-OUT-1: how far ahead a date lies before a form says so.
   if (declaresFarDates(verificationPackageRevision)) {
     const surface = plans.find(
@@ -2018,6 +2034,10 @@ export function lowerBaseProjectionPayloads(
         // LAST-RULES-1: a cost that is read from the supplier's bill.
         generations.some((g) => g.rules?.difference?.bought !== undefined)
           ? DOCGEN_BOUGHT_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // TIME-PRICE-1: a line worked out from the others.
+        generations.some((g) => g.rules?.workedOut !== undefined)
+          ? DOCGEN_WORKED_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // INVOICE-WORDS-1: a line that says what is billed needs its reader.
         generations.some(declaresLineWords)
@@ -3332,6 +3352,7 @@ function surfaceManifestPayload(
     holdsFormParts(original.surfaces) || formSourcesOnPages(original).length
       ? FORM_PART_SURFACE_READER
       : 0,
+    holdsFormParts(original.surfaces, 'tree') ? TREE_PART_SURFACE_READER : 0,
     asksSameName(original.surfaces) ? LAYOUT_SAME_NAME_SURFACE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER

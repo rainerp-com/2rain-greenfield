@@ -44,7 +44,11 @@ import { JOURNAL_ENGINE } from './journal-engine.js';
 import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
 import { FIXED_ASSET_CAPABILITY_IDS } from './fixed-asset-capabilities.js';
 import { stockDocumentOf } from './stock-document.js';
-import { STOCK_HOLDS_SOURCE, STOCK_TRACE_SOURCE } from './stock-source-ids.js';
+import {
+  STOCK_HOLDS_SOURCE,
+  STOCK_TRACE_SOURCE,
+  STOCK_USED_SOURCE,
+} from './stock-source-ids.js';
 import { preparedPresses } from './rate-plans-of.js';
 import { personLinks } from './role-reads.js';
 import { companyListOf } from './company-lists.js';
@@ -82,6 +86,7 @@ import { CLOCK_SOURCE } from './clock-source.js';
 import { PROGRAM_SOURCES } from './program-source-ids.js';
 import { MAIL_SOURCES } from './mail-source-ids.js';
 import {
+  engineActTypes,
   flowTypes,
   WORKFLOW_FAILED_SOURCE,
   WORKFLOW_OPEN_SOURCE,
@@ -137,9 +142,16 @@ export type StepEngineKind =
   | 'takeBackSent'
   | 'dateLot'
   | 'allowExpiredLot'
+  | 'datesForLots'
+  | 'expiredLotRule'
+  | 'dateLotsFromList'
+  | 'takesFromStock'
   | 'holdStock'
   | 'holdTraced'
   | 'releaseStock'
+  | 'useBeyond'
+  | 'settleBeyond'
+  | 'sayWorkCost'
   | 'moveToCompany'
   | 'takeMoveBack'
   | 'makeBillThere'
@@ -305,6 +317,30 @@ export interface TickedRows {
   readonly opens?: 'paper';
 }
 
+/** `design`: harmless on one record type and not on another, so the design
+ * decides. Whoever has not looked at the design counts it as yes. */
+export type ByNature = boolean | 'design';
+/**
+ * STANDING-YES-1: what an act is, said once, here. An entry that says nothing
+ * counts as money, as stock and as a right, and nobody may prepare it.
+ * `money`, `stock` and `givesRight` mean what they mean of a kind of block in the
+ * contract of a design. How it is undone a button says itself (`undo`).
+ */
+export interface ActNature {
+  readonly money: ByNature;
+  readonly stock: ByNature;
+  /** It lets somebody do or see what they could not before. */
+  readonly givesRight: ByNature;
+  /** All of it, and the mark that it was done, in one transaction; else why not. */
+  readonly whole: true | string;
+  /** Where the figure comes from that a person reads and a limit counts:
+   * `review`, its own review names it; `record`, an amount field of the record it
+   * makes or changes; `quantity`; `receivers`; or `none`, it has none. */
+  readonly amount: 'review' | 'record' | 'quantity' | 'receivers' | 'none';
+  /** How it is taken back, where no button of its own says so. */
+  readonly takenBack?: string;
+}
+
 export interface StepCatalogEntry {
   readonly kind: StepKind;
   /** `engine`: only behind a button of a company's own, never a step. */
@@ -385,6 +421,11 @@ export interface StepCatalogEntry {
    * the mark that it was done, has it.
    */
   readonly workflowMayPrepare?: true;
+  /** STANDING-YES-1: absent, it is not known, and then it cannot be prepared. */
+  readonly nature?: ActNature;
+  /** STANDING-YES-1: why no program ever does it by itself, whatever an owner
+   * signs beforehand. Said here and nowhere else. */
+  readonly neverAlone?: string;
   /**
    * The company's assistant may do it for a person, by its name and by the same
    * engine as a button. The closed list is this mark: each act gets it after a
@@ -427,11 +468,11 @@ export interface StepInSet {
         readonly unlessUsed?: true;
         /** Until when it goes, in words that follow "Taken back by …". */
         readonly until?: string;
-        readonly keeps?: readonly StepEngineKind[];
+        readonly keeps?: readonly StepKind[];
       }
     /** It is not taken back: why, as a sentence. `keeps`, in both: the acts
      * whose work cannot go while this stands. It is tried before them. */
-    | { readonly stays: string; readonly keeps?: readonly StepEngineKind[] };
+    | { readonly stays: string; readonly keeps?: readonly StepKind[] };
 }
 
 const EFFECTS = {
@@ -465,6 +506,10 @@ export interface StepRow {
   readonly label: string;
   /** What a person says of each record; a column of the list for each. */
   readonly asks: readonly StepAsk[];
+  /** BOOKS-START-1: a ready-made set may do it with a list that a person gives,
+   * under the one yes of the set. The list is then taken back as from its own
+   * page (`RowStep.undo`). Absent means never. */
+  readonly inSet?: true;
 }
 
 export type { StepAsk, StepAskLines, StepAskType } from './asked-shape.js';
@@ -520,6 +565,8 @@ export interface DesignIndex {
   /** Another part of the design by its name (`ownCompanyBills`); empty where
    * there is none. */
   readonly part: (name: string) => readonly Row[];
+  /** All of it, for what asks the catalogue again. */
+  readonly design: unknown;
 }
 export interface StepButton {
   /** Raised when what a button was agreed to changes its meaning. */
@@ -640,6 +687,7 @@ export const BUTTON_REFUSALS = {
 } as const;
 const REASON: StepAsk = {
   id: 'reason',
+  said: 'person',
   label: 'Reason',
   type: 'text',
   required: true,
@@ -730,12 +778,15 @@ const NO_BILL_YET_BY =
 /** BULK-1: the source whose rows are the changes to many records that run in a
  * company. */
 export const BULK_JOBS_SOURCE = 'northstar.bulkjobs:source.running';
-/** On the page of a company, for whoever may read that company. */
-const onCompany = ({ part, operationsOf }: DesignIndex): StepOffer[] =>
+/** On the page of a type, for whoever may read a record of it. */
+const byItsRead = (
+  is: (entityId: string) => boolean,
+  { part, operationsOf }: DesignIndex,
+): StepOffer[] =>
   part('entities')
     .filter(({ lifecycle }) => lifecycle !== 'retired')
     .map(({ entityId }) => String(entityId))
-    .filter(isCompanyEntity)
+    .filter(is)
     .flatMap((entityId) => {
       const read = recordGetOf(
         {
@@ -746,6 +797,9 @@ const onCompany = ({ part, operationsOf }: DesignIndex): StepOffer[] =>
       );
       return read ? [{ entityId, operationIds: [String(read.queryId)] }] : [];
     });
+/** On the page of a company, for whoever may read that company. */
+const onCompany = (index: DesignIndex): StepOffer[] =>
+  byItsRead(isCompanyEntity, index);
 const BY_AN_OWNER =
   'an owner of the business does it by hand, on the page of the company';
 const NOT_BY_YOU =
@@ -824,6 +878,7 @@ const documentsWeEmail = ({ part }: DesignIndex): readonly StepOffer[] =>
 const EMAIL_ASKS: readonly StepAsk[] = [
   {
     id: 'address',
+    said: 'states',
     label: 'Email address',
     type: 'text',
     required: true,
@@ -832,6 +887,7 @@ const EMAIL_ASKS: readonly StepAsk[] = [
   },
   {
     id: 'subject',
+    said: 'states',
     label: 'Subject',
     type: 'text',
     required: true,
@@ -840,6 +896,7 @@ const EMAIL_ASKS: readonly StepAsk[] = [
   },
   {
     id: 'words',
+    said: 'states',
     label: 'Words',
     type: 'text',
     required: true,
@@ -1296,6 +1353,32 @@ const HOLD_REFUSALS = {
   said: 'Nothing was held.',
 } as const;
 const HOLD_UNDO = { entry: 'releaseStock' } as const;
+const BEYOND_REASON: StepAsk = { ...REASON, label: 'Why', maximumLength: 300 };
+const BEYOND_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notAllowed:
+    'You may not use more than the list of stock says in this company. Nothing was written down. The owner can tick it on a role: “May use more than the list of stock says there is”.',
+  notOpen:
+    'Using more than the list of stock says is not open here yet. Nothing was written down.',
+  changed:
+    'Something changed since you looked. Nothing was written down and nothing was taken.',
+  waits:
+    'A stock slip of this record waits. Confirm or discard it first. Nothing was written down.',
+  said: 'Nothing was written down and nothing was taken.',
+} as const;
+/** The record types whose lines take stock, each with its own Take. */
+const takesStock = (operation: Row): StepOffer | null => {
+  const host = (operation.lineStock as Row | undefined)?.host as
+    Row | undefined;
+  return host
+    ? {
+        entityId: String(host.entity),
+        operationIds: [String(operation.operationId)],
+      }
+    : null;
+};
+const someTakeStock = ({ bound }: DesignIndex): boolean =>
+  bound('lineStock').length > 0;
 /** Where there is stock at all: its movements say what was ever here. */
 const whereStockIs = ({ part }: DesignIndex): readonly string[] => {
   const types = part('entities').flatMap(({ entityId, lifecycle }) =>
@@ -1310,6 +1393,12 @@ const LOT_REFUSALS = {
   withheld:
     'You may not see the stock movements of this company, so its lots are not shown to you.',
   said: 'Nothing was changed.',
+} as const;
+const LOT_SETUP_COMPARED =
+  'What it is now and what it becomes are compared before the run. Another change at that very moment is an ordinary later one, and a lot that got another day meanwhile refuses the whole list.';
+const LOT_SETUP_REFUSALS = {
+  ...LOT_REFUSALS,
+  notOpen: 'Expiry dates of lots are not open here yet. Nothing was changed.',
 } as const;
 /** BOM-1: the types whose lines are added from a linked record. A fill is an
  * action of its own for each link, under the right of the type's edit. */
@@ -1656,13 +1745,8 @@ const mailAct = (
  * themselves; the right is of what each row names. */
 const answersWorkflows =
   (sourceId: string, of: 'acted' | 'started') =>
-  ({ part }: DesignIndex): readonly StepOffer[] => {
-    const types = flowTypes({
-      workflows: part('workflows'),
-      staffRoles: part('staffRoles'),
-      operations: part('operations'),
-      queries: part('queries'),
-    })[of];
+  ({ design }: DesignIndex): readonly StepOffer[] => {
+    const types = flowTypes(design)[of];
     return types.length
       ? [
           { sourceId, operationIds: [], needs: 'any' },
@@ -1745,6 +1829,7 @@ const NO_ASSETS_HERE =
   'You need the right to set up fixed assets in this company. Nothing was changed.';
 const COST_DAY: StepAsk = {
   id: 'day',
+  said: 'states',
   label: 'Up to and on which day',
   type: 'day',
   required: true,
@@ -2176,6 +2261,36 @@ const ROWS_ENTRIES = {
   }),
 } as const;
 
+/** What an act that a workflow may prepare is: harmless unless it says more. */
+const nature = (
+  amount: ActNature['amount'],
+  more: Partial<ActNature> = {},
+): ActNature => ({
+  money: false,
+  stock: false,
+  givesRight: false,
+  whole: true,
+  amount,
+  ...more,
+});
+const BY_DESIGN = { money: 'design', stock: 'design' } as const;
+
+/** What every record type has without a button of the catalogue. A workflow may
+ * prepare the first two, an app may ask for the third. */
+export const RECORD_ACTS = {
+  archiveRecordEffect: nature('none', {
+    ...BY_DESIGN,
+    takenBack: 'Restore it.',
+  }),
+  restoreRecordEffect: nature('none', {
+    ...BY_DESIGN,
+    takenBack: 'Archive it.',
+  }),
+  createRecordEffect: nature('record', {
+    ...BY_DESIGN,
+    takenBack: 'Archive it.',
+  }),
+} as const satisfies Readonly<Record<string, ActNature>>;
 const PAY_WHO_MAY =
   'Who has the right to ask for a payment online in the company, and may open the paper.';
 const PAY_REFUSALS = {
@@ -2605,6 +2720,11 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       'needsApproval',
       'notAsApproved',
     ],
+    nature: nature('record', {
+      ...BY_DESIGN,
+      givesRight: 'design',
+      takenBack: 'The opposite move.',
+    }),
   },
   // Its button: Edit, for one field and the value the owner chose; never an
   // amount or a quantity (`settableField`).
@@ -2618,9 +2738,18 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       says: 'It writes what you type into each ticked row.',
     },
     workflowMayPrepare: true,
+    nature: nature('record', {
+      ...BY_DESIGN,
+      givesRight: 'design',
+      takenBack: 'The value of before.',
+    }),
   },
   // Its button: Take. The slip is Ready, never taken: a person confirms it.
-  makeSlip: action('makeSlip', ['record', 'draft']),
+  makeSlip: {
+    ...action('makeSlip', ['record', 'draft']),
+    workflowMayPrepare: true,
+    nature: nature('none', { takenBack: 'Discard the slip.' }),
+  },
   // Its button: the one that makes a record from this one.
   makeRecord: {
     ...action('makeRecord', ['record', 'draft']),
@@ -2629,18 +2758,32 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     // for a workflow (`proposalProblem`).
     proposable: true,
     workflowMayPrepare: true,
+    nature: nature('record', {
+      ...BY_DESIGN,
+      takenBack: 'Archive what it made.',
+    }),
   },
   // Its button: Bill lines. The invoice stays a draft unless the list
   // also issues it (`issueBill`).
   billLines: {
     ...action('billLines', ['record', 'draft']),
     takesRevision: true,
+    workflowMayPrepare: true,
+    nature: nature('record', {
+      takenBack:
+        'Archive its lines, then the draft: what it billed is free again.',
+    }),
   },
   // LOST-UNIT-1B. Its button: Generate charges, for every period that is due.
   // Like `billLines` it drafts only.
   billTime: {
     ...action('billTime', ['record', 'draft']),
     takesRevision: true,
+    workflowMayPrepare: true,
+    nature: nature('record', {
+      takenBack:
+        'Archive its lines, then the draft: what it billed is free again.',
+    }),
   },
   // The booking of the record itself ends because the booked one is lost.
   // Before the action itself, which may not leave the record with a booking.
@@ -2687,9 +2830,27 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   },
   // Its button: the one of the document that brings goods in, sends them back
   // or moves them.
-  moveGoods: { ...posting('moveGoods'), also: ['movesStock'] },
+  moveGoods: {
+    ...posting('moveGoods'),
+    also: ['movesStock'],
+    workflowMayPrepare: true,
+    nature: nature('quantity', {
+      money: true,
+      stock: true,
+      takenBack: 'The document that moves them back.',
+    }),
+  },
   // Its button: Confirm on the slip.
-  takeStock: { ...posting('takeStock'), also: ['movesStock'] },
+  takeStock: {
+    ...posting('takeStock'),
+    also: ['movesStock'],
+    workflowMayPrepare: true,
+    nature: nature('quantity', {
+      money: true,
+      stock: true,
+      takenBack: 'Put back.',
+    }),
+  },
   // Its button: Issue on the invoice, with its own separate right.
   issueBill: {
     ...posting('issueBill'),
@@ -2700,6 +2861,13 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       together: ['each'],
       says: 'Each row is issued into the books and gets its number. Nothing is sent.',
     },
+    workflowMayPrepare: true,
+    // The price of a supplier's bill may follow the goods into stock (0348).
+    nature: nature('review', {
+      money: true,
+      stock: 'design',
+      takenBack: 'Void.',
+    }),
   },
   // Its button is a page of rows: a document that was open when the books
   // start comes in with its old number and what is left of it.
@@ -2713,6 +2881,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       'A person says the number and the amount left of each: it comes with a row of a list.',
     onRow: {
       label: 'Bring in as open when the books start',
+      inSet: true,
       asks: [
         {
           id: 'number',
@@ -2744,6 +2913,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       'It comes with the rows of a list. One journal is posted by the button of its own page.',
     onRow: {
       label: 'Post it with its lines',
+      inSet: true,
       asks: [
         {
           id: 'entry',
@@ -2766,6 +2936,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     button: 'It comes with the rows of a list of balances.',
     onRow: {
       label: 'Bring in as the balances when the books start',
+      inSet: true,
       asks: [
         {
           id: 'what',
@@ -2786,7 +2957,11 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     onlyByYes: 'posts',
     notAStep: 'a person reads the whole list and says yes',
     button: 'It comes with the rows of a list of old books by month.',
-    onRow: { label: 'Bring in as old books, month by month', asks: [] },
+    onRow: {
+      label: 'Bring in as old books, month by month',
+      asks: [],
+      inSet: true,
+    },
   },
   // By itself an account is put by the button of the company's page; here one for
   // each row of a list. It makes no record: it acts on the company.
@@ -2799,6 +2974,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       'It comes with the rows of a list. One account is put by the button of the company’s page.',
     onRow: {
       label: 'Add an account for each row',
+      inSet: true,
       asks: [
         {
           id: 'code',
@@ -3230,6 +3406,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     },
   }),
   changeLink: engine('changeLink', ['record', 'value', 'figures'], {
+    workflowMayPrepare: true,
+    nature: nature('none', { ...BY_DESIGN, givesRight: 'design' }),
     notAStep: 'a person reads what follows from it before it changes',
     button: {
       version: 1,
@@ -3239,6 +3417,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       asks: [
         {
           id: 'link',
+          said: 'states',
           label: 'Which link',
           type: 'choice',
           required: true,
@@ -3246,6 +3425,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'to',
+          said: 'states',
           label: 'Which one it should be',
           type: 'record',
           required: false,
@@ -3254,6 +3434,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'empty',
+          said: 'states',
           label: 'Leave it empty',
           type: 'yesNo',
           required: false,
@@ -3261,6 +3442,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'others',
+          said: 'states',
           label: 'Change what is suggested with it too',
           type: 'yesNo',
           required: false,
@@ -3293,6 +3475,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     },
   }),
   fillLines: engine('fillLines', ['record', 'value', 'figures'], {
+    workflowMayPrepare: true,
+    nature: nature('record', BY_DESIGN),
     notAStep: 'a person reads the lines before they are added',
     button: {
       version: 1,
@@ -3302,6 +3486,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       asks: [
         {
           id: 'from',
+          said: 'states',
           label: 'From',
           type: 'choice',
           required: true,
@@ -3469,6 +3654,9 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     },
   }),
   markSent: engine('markSent', ['record', 'value'], {
+    workflowMayPrepare: true,
+    neverAlone: 'only whoever sent it can say that they did',
+    nature: nature('none'),
     notAStep: 'a person says what they did themselves',
     button: {
       version: 1,
@@ -3478,6 +3666,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       asks: [
         {
           id: 'sentOn',
+          said: 'states',
           label: 'Sent on',
           type: 'day',
           required: true,
@@ -3485,6 +3674,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'way',
+          said: 'states',
           label: 'How it was sent',
           type: 'choice',
           required: true,
@@ -3492,6 +3682,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'sentTo',
+          said: 'states',
           label: 'Sent to',
           type: 'text',
           required: true,
@@ -3509,6 +3700,9 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     },
   }),
   takeBackSent: engine('takeBackSent', ['record', 'value'], {
+    workflowMayPrepare: true,
+    neverAlone: 'only a person knows that it was not sent after all',
+    nature: nature('none'),
     notAStep: 'a person says what they know',
     button: {
       version: 1,
@@ -3577,6 +3771,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     },
   }),
   allowExpiredLot: engine('allowExpiredLot', ['record', 'value'], {
+    neverAlone: 'somebody has to look at the goods',
     notAStep: 'a person looks at the goods and says why',
     button: {
       version: 1,
@@ -3609,6 +3804,180 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       again: 'The same form gives one yes, however often it is sent.',
       undo: 'A yes that is not used ends after a day by itself.',
       compared: 'underLocks',
+      keys: 'form',
+    },
+  }),
+  // HAND-SCREENS-1: what the page of the lots asked by hand. The database asks
+  // for the owner's own hand, or the right to bring stock in, at the write.
+  datesForLots: engine('datesForLots', ['record', 'value'], {
+    notAStep: BY_AN_OWNER,
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Expiry dates for its lots',
+      does: 'It says whether the lots of an item have an expiry date in a company. Then the day is asked when a lot comes in, the lot that ends first is offered first, and an expired one does not leave without a yes.',
+      asks: [
+        LOT_COMPANY,
+        {
+          id: 'on',
+          label: 'Its lots have an expiry date',
+          type: 'yesNo',
+          required: false,
+          starts: 'now',
+          after: 'company',
+        },
+      ],
+      ownerOnly: true,
+      offered: {
+        byDesign: (index) => {
+          const items = new Set(
+            itemsInStock(index).map(({ entityId }) => entityId),
+          );
+          return byItsRead((entityId) => items.has(entityId), index);
+        },
+      },
+      company: { ask: 'company' },
+      reads: ['whether its lots have a date now, and after'],
+      refusals: LOT_SETUP_REFUSALS,
+      again: 'A second press finds it so and changes nothing.',
+      undo: { entry: 'datesForLots' },
+      compared: { before: LOT_SETUP_COMPARED },
+      keys: 'form',
+    },
+  }),
+  expiredLotRule: engine('expiredLotRule', ['record', 'value'], {
+    notAStep: BY_AN_OWNER,
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'What happens with an expired lot',
+      does: 'It says for this company whether an expired lot may leave after a yes with a reason, or not at all.',
+      asks: [
+        {
+          id: 'expired',
+          label: 'An expired lot',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      ownerOnly: true,
+      offered: { byDesign: onCompany },
+      reads: ['what counts in this company now, and after'],
+      refusals: LOT_SETUP_REFUSALS,
+      again: 'A second press finds it so and changes nothing.',
+      undo: { entry: 'expiredLotRule' },
+      compared: { before: LOT_SETUP_COMPARED },
+      keys: 'form',
+    },
+  }),
+  dateLotsFromList: engine('dateLotsFromList', ['record', 'value'], {
+    notAStep: 'a person reads the days off a list of their own',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Dates of lots from a list',
+      does: 'It gives lots on hand of this company the last day they are good, from rows copied out of a spreadsheet. A lot that has another day already refuses the whole list.',
+      asks: [
+        {
+          id: 'rows',
+          label: 'One row for each lot: item, lot, day',
+          type: 'text',
+          required: true,
+          starts: 'empty',
+          maximumLength: 60_000,
+        },
+      ],
+      whoMay: 'a person who may bring stock into the company',
+      offered: {
+        byDesign: (index) =>
+          itemsInStock(index).length
+            ? onCompany(index).map(({ entityId }) => ({
+                entityId: entityId!,
+                operationIds: [],
+                needs: 'any' as const,
+              }))
+            : [],
+      },
+      reads: ['every lot of the list, with its day now and after'],
+      refusals: {
+        ...LOT_SETUP_REFUSALS,
+        denied:
+          'You may not do this in this company. Nothing was changed. A lot gets its date from a person who may bring stock in there.',
+      },
+      again: 'A second press finds the days there already and changes nothing.',
+      undo: { entry: 'dateLot' },
+      compared: { before: LOT_SETUP_COMPARED },
+      keys: 'form',
+    },
+  }),
+  takesFromStock: engine('takesFromStock', ['record', 'value'], {
+    notAStep: BY_AN_OWNER,
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'What is to be taken from stock',
+      does: 'It says for this company which kinds of record take goods from stock, in which stages, by which of their dates, and where the units they book are kept. The reports on what is still to be taken from stock read it.',
+      asks: [
+        {
+          id: 'type',
+          label: 'Kind of record',
+          type: 'choice',
+          required: true,
+          starts: 'empty',
+        },
+        {
+          id: 'on',
+          label: 'What it needs is taken from stock',
+          type: 'yesNo',
+          required: false,
+          starts: 'now',
+          after: 'type',
+        },
+        {
+          id: 'stages',
+          label: 'Its open lines are picked in these stages',
+          type: 'several',
+          required: false,
+          starts: 'now',
+          after: 'type',
+        },
+        {
+          id: 'by',
+          label: 'By this date (empty: every open one, on any day)',
+          type: 'choice',
+          required: false,
+          starts: 'now',
+          after: 'type',
+        },
+        {
+          id: 'places',
+          label:
+            'Where the units it books are kept (none: they stand under “No place known”)',
+          type: 'several',
+          required: false,
+          starts: 'now',
+          after: 'type',
+        },
+      ],
+      ownerOnly: true,
+      offered: {
+        byDesign: (index) =>
+          itemsInStock(index).length ? onCompany(index) : [],
+      },
+      reads: ['what counts for that kind of record now, and after'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'Only an owner says what is to be taken from stock. Nothing was changed.',
+        notOpen: 'This is not open here yet. Nothing was changed.',
+      },
+      again: 'A second press finds it so and changes nothing.',
+      undo: { entry: 'takesFromStock' },
+      compared: {
+        before:
+          'What counts now and what will count are compared before the run. Another change at that very moment is an ordinary later one.',
+      },
       keys: 'form',
     },
   }),
@@ -3751,6 +4120,165 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       },
       again: 'A second press finds it released and changes nothing.',
       undo: { entry: 'holdStock' },
+      compared: 'underLocks',
+      keys: 'form',
+    },
+  }),
+  // GOODS-ODD-1: goods the list of stock does not have, and what a used thing
+  // counts on one record.
+  useBeyond: {
+    // The slip it prepares moves stock once a person confirms it.
+    ...engine('useBeyond', ['record', 'value', 'draft'], {
+      notAStep: 'a person says how many were used, and why more than there are',
+      button: {
+        version: 1,
+        on: 'record',
+        label: 'Used more than the list says',
+        does: 'It is for goods that were used although the list of stock does not have them all. What is there goes on an ordinary stock slip, which a person confirms as always. The rest is written down on the record at an estimated cost, with a reason, and stays on a list until somebody settles it. The rest moves no stock and is in no books.',
+        asks: [
+          {
+            id: 'line',
+            label: 'Line',
+            type: 'choice',
+            required: true,
+            starts: 'now',
+          },
+          {
+            id: 'used',
+            label: 'How many of it were used now, all together',
+            type: 'quantity',
+            required: true,
+            starts: 'empty',
+            after: 'line',
+          },
+          {
+            id: 'cost',
+            label: 'What one costs, estimated',
+            type: 'text',
+            required: false,
+            starts: 'now',
+            maximumLength: 20,
+            after: 'line',
+          },
+          BEYOND_REASON,
+        ],
+        offered: { byOperation: takesStock },
+        whoMay:
+          'a person with a role on which the company ticked “May use more than the list of stock says there is”, and who may take stock for the record,',
+        reads: [
+          'how many are there and go on a slip, and how many the list does not have',
+          'what those are estimated to cost',
+        ],
+        refusals: BEYOND_REFUSALS,
+        again: 'The same form writes it down once, however often it is sent.',
+        undo: { entry: 'settleBeyond' },
+        compared: 'underLocks',
+        keys: 'form',
+      },
+    }),
+    also: ['movesStock'],
+  },
+  settleBeyond: {
+    // The slip it prepares moves stock once a person confirms it.
+    ...engine('settleBeyond', ['record', 'value', 'draft'], {
+      notAStep: 'a person says what became of it',
+      button: {
+        version: 1,
+        on: { row: STOCK_USED_SOURCE },
+        label: 'Settle',
+        does: 'It settles goods that were used and that the list of stock did not have. They came in after all, or the list was counted wrong: then they are on the list by now, and an ordinary stock slip takes them for the record; the estimate ends when a person confirms that slip. Or they were not used, and the estimate ends at once.',
+        asks: [
+          {
+            id: 'answer',
+            label: 'What became of it',
+            type: 'choice',
+            required: true,
+            starts: 'empty',
+          },
+          {
+            id: 'quantity',
+            label: 'How many',
+            type: 'quantity',
+            required: true,
+            starts: 'now',
+          },
+          {
+            id: 'number',
+            label: 'Lot or serial number, where the item has one',
+            type: 'text',
+            required: false,
+            starts: 'empty',
+            maximumLength: 160,
+          },
+          BEYOND_REASON,
+        ],
+        offered: {
+          byDesign: (index) =>
+            someTakeStock(index) ? [answers(STOCK_USED_SOURCE)] : [],
+        },
+        whoMay:
+          'a person with a role on which the company ticked “May use more than the list of stock says there is”',
+        reads: [
+          'what was used, on which record, and why',
+          'whether as many are on the list now, and what is taken',
+        ],
+        refusals: {
+          ...BEYOND_REFUSALS,
+          already: 'It is settled already. Nothing was changed.',
+          fromStock:
+            'These goods were taken from stock, so there is nothing to settle.',
+        },
+        again: 'The same form settles it once, however often it is sent.',
+        undo: 'A slip that is not confirmed yet can be discarded, and it stands on the list again. Said “not used” by mistake: write it down once more.',
+        compared: 'underLocks',
+        keys: 'form',
+      },
+    }),
+    also: ['movesStock'],
+  },
+  sayWorkCost: engine('sayWorkCost', ['record', 'value', 'figures'], {
+    notAStep: 'a person says what it counts on this record, and why',
+    button: {
+      version: 1,
+      on: { row: STOCK_USED_SOURCE },
+      label: 'Another cost for this record',
+      does: 'It says what one of the goods that were taken for a record counts there, with a reason. Only that record counts it so. The value of the stock and the books stay as they are, and both figures are shown side by side. Left empty, the cost of the books counts again.',
+      asks: [
+        {
+          id: 'cost',
+          label: 'What one counts here (empty: as in the books)',
+          type: 'text',
+          required: false,
+          starts: 'now',
+          maximumLength: 20,
+        },
+        BEYOND_REASON,
+      ],
+      offered: {
+        byDesign: (index) =>
+          someTakeStock(index) ? [answers(STOCK_USED_SOURCE)] : [],
+      },
+      whoMay:
+        'a person with a role on which the company ticked “May say another cost of used goods, for one record only”, and who may see what goods cost,',
+      reads: [
+        'what it cost in the books, what it counts on the record now, and what it will count',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'You may not say another cost here. Nothing was changed. It takes the right to see what goods cost, and a role on which the owner ticked “May say another cost of used goods, for one record only”.',
+        notOpen:
+          'Another cost for one record is not open here yet. Nothing was changed.',
+        changed: 'Something changed since you looked. Nothing was changed.',
+        notTaken:
+          'This was not taken from stock, so the books have no cost of it. Settle it first.',
+        noOneCost:
+          'The cost of these goods is not known yet, or is in two currencies, so no other one can be said. Nothing was changed.',
+        already: 'It counts so already. Nothing was changed.',
+        said: 'Nothing was changed.',
+      },
+      again: 'The same form says it once, however often it is sent.',
+      undo: { entry: 'sayWorkCost' },
       compared: 'underLocks',
       keys: 'form',
     },
@@ -4865,6 +5393,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       },
     }),
     onlyByYes: 'sends',
+    workflowMayPrepare: true,
+    nature: nature('receivers'),
   },
   sendReminder: {
     ...engine('sendReminder', ['record', 'value'], {
@@ -4919,6 +5449,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       most: 20,
       says: 'The customer of each row gets an email with the PDF of the document. An email that went cannot be taken back.',
     },
+    workflowMayPrepare: true,
+    nature: nature('receivers'),
   },
   // SOURCES-MORE-1: an answer to a request, by the approval engine's own rule.
   // A change of a record is made by the very yes that approves it, so every
@@ -5363,6 +5895,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         asks: [
           {
             id: 'day',
+            said: 'states',
             label: 'On which day',
             type: 'day',
             required: true,
@@ -5412,6 +5945,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       most: 20,
       says: 'The exact opposite of each ticked journal is posted on the day that is named. Each happens once.',
     },
+    workflowMayPrepare: true,
+    nature: nature('review', { money: true }),
   },
   // SAY-ENTRY-1: a journal that stands ready again each month (BOOKS-MONTH-1),
   // where the company added that part to its journals.
@@ -5591,6 +6126,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     },
   }),
   moveMoney: engine('moveMoney', ['record', 'figures'], {
+    workflowMayPrepare: true,
+    nature: nature('review', { money: true }),
     notAStep: 'a person names both accounts, the amount and the day',
     onlyByYes: 'posts',
     button: {
@@ -5601,6 +6138,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       asks: [
         {
           id: 'company',
+          said: 'states',
           label: 'Company',
           type: 'company',
           required: true,
@@ -5608,6 +6146,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'from',
+          said: 'states',
           label: 'From account',
           type: 'choice',
           required: true,
@@ -5616,6 +6155,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'to',
+          said: 'states',
           label: 'To account',
           type: 'choice',
           required: true,
@@ -5624,6 +6164,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'amount',
+          said: 'states',
           label: 'Amount',
           type: 'amount',
           required: true,
@@ -5631,6 +6172,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'currency',
+          said: 'states',
           label: 'Currency',
           type: 'text',
           required: true,
@@ -5639,6 +6181,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'day',
+          said: 'states',
           label: 'Day',
           type: 'day',
           required: true,
@@ -5646,6 +6189,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'words',
+          said: 'states',
           label: 'Words',
           type: 'text',
           required: false,
@@ -5717,6 +6261,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           REASON,
           {
             id: 'day',
+            said: 'states',
             label: 'On which day',
             type: 'day',
             required: true,
@@ -5724,6 +6269,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           },
           {
             id: 'account',
+            said: 'states',
             label: 'Account it goes to',
             type: 'choice',
             required: true,
@@ -5766,6 +6312,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       most: 20,
       says: 'All that is left of each ticked invoice is written off, each with a credit note of its own. No customer is told.',
     },
+    workflowMayPrepare: true,
+    nature: nature('review', { money: true }),
   },
   // AI-BASE-1: what the AI of a company asks first, or never does.
   addAiLimit: engine('addAiLimit', ['record', 'value'], {
@@ -6603,6 +7151,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   }),
   costsWait: {
     ...engine('costsWait', ['record', 'figures'], {
+      workflowMayPrepare: true,
+      nature: nature('review', { money: true }),
       notAStep: 'a person reads the amount and names the day',
       button: {
         version: 1,
@@ -6632,6 +7182,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   },
   costsBack: {
     ...engine('costsBack', ['record', 'figures'], {
+      workflowMayPrepare: true,
+      nature: nature('review', { money: true }),
       notAStep: 'a person reads the amount and names the day',
       button: {
         version: 1,
@@ -6642,6 +7194,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           COST_DAY,
           {
             id: 'much',
+            said: 'states',
             label: 'How much (empty: all that waits)',
             type: 'amount',
             required: false,
@@ -6661,6 +7214,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   },
   // MADE-COST-1: a piece you made or bought to sell stays with you.
   becomeEquipment: engine('becomeEquipment', ['record', 'figures'], {
+    workflowMayPrepare: true,
+    nature: nature('review', { money: true, stock: true }),
     notAStep: 'a person reads the amount and says how long it will be used',
     onlyByYes: 'posts',
     also: ['movesStock'],
@@ -6672,6 +7227,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       asks: [
         {
           id: 'ready',
+          said: 'states',
           label: 'Ready for use on',
           type: 'day',
           required: true,
@@ -6679,6 +7235,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'months',
+          said: 'states',
           label: 'How many months it will be used',
           type: 'quantity',
           required: true,
@@ -6686,6 +7243,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'residual',
+          said: 'states',
           label: 'What it is worth at the end (empty: nothing)',
           type: 'amount',
           required: false,
@@ -6693,6 +7251,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'account',
+          said: 'states',
           label: 'Account of this equipment',
           type: 'choice',
           required: true,
@@ -6712,6 +7271,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     },
   }),
   backToStock: engine('backToStock', ['record', 'figures'], {
+    workflowMayPrepare: true,
+    nature: nature('review', { money: true, stock: true }),
     notAStep: 'a person reads at which amount it comes back',
     onlyByYes: 'posts',
     also: ['movesStock'],
@@ -6892,11 +7453,18 @@ function companyAct({
   posts,
   undo,
   offersFrom,
+  prepared,
+  neverAlone,
   inSet,
 }: BooksAct): StepCatalogEntry {
   return engine(kind, ['record', 'figures'], {
     notAStep: 'a person fills it in and reads what it does to the company',
     ...(posts && { onlyByYes: 'posts' }),
+    ...(neverAlone && { neverAlone }),
+    ...(prepared && {
+      workflowMayPrepare: true,
+      nature: nature('review', { money: true }),
+    }),
     ...(inSet && { inSet }),
     button: {
       version: 1,
@@ -6909,6 +7477,7 @@ function companyAct({
           label: 'Company',
           type: 'company',
           required: true,
+          ...(prepared && { said: 'states' as const }),
           starts: 'now',
         },
         ...asks.map(
@@ -6926,6 +7495,7 @@ function companyAct({
             label: words,
             type,
             required: !optional,
+            ...(prepared && { said: 'states' as const }),
             starts: 'now',
             ...(type === 'text' && { maximumLength: most ?? 200 }),
             ...((type === 'choice' || type === 'several') && { after }),
@@ -7080,7 +7650,14 @@ function engine(
   shows: StepCatalogEntry['shows'],
   more: Pick<
     StepCatalogEntry,
-    'onlyByYes' | 'also' | 'ticked' | 'onRow' | 'inSet'
+    | 'onlyByYes'
+    | 'also'
+    | 'ticked'
+    | 'onRow'
+    | 'inSet'
+    | 'workflowMayPrepare'
+    | 'nature'
+    | 'neverAlone'
   > & {
     readonly notAStep: string;
     readonly button: StepButton | string;
@@ -7238,6 +7815,8 @@ export interface OfferedStep {
  */
 export function buttonOffers(
   definition: unknown,
+  /** Only these entries. */
+  only?: (entry: StepButtonEntry) => boolean,
 ): ReadonlyMap<string, readonly OfferedStep[]> {
   // Each part of the design is taken out of it once, however many entries ask.
   const parts = new Map<string, readonly Row[]>();
@@ -7249,9 +7828,10 @@ export function buttonOffers(
     parts.set(key, part);
     return part;
   };
-  const entries = Object.keys(STEP_CATALOG).flatMap(
-    (kind) => buttonEntry(kind) ?? [],
-  );
+  const entries = Object.keys(STEP_CATALOG).flatMap((kind) => {
+    const entry = buttonEntry(kind);
+    return entry && (!only || only(entry)) ? [entry] : [];
+  });
   const operations = new Map<string, Row[]>();
   const byId = new Map<string, Row>();
   const bindings = new Map<string, Row[]>();
@@ -7305,6 +7885,7 @@ export function buttonOffers(
     operationsWith: (effect) => operations.get(effect) ?? [],
     operation: (operationId) => byId.get(operationId),
     part: rows,
+    design: definition,
   };
   for (const { kind, button } of byDesign)
     for (const offer of button.offered.byDesign!(index)) keep(kind, offer);
@@ -7317,3 +7898,18 @@ export function buttonOffers(
     }
   return offers;
 }
+
+// STANDING-YES-1: which types the prepared acts of a design are about. Only
+// those entries are asked, or the answers to a workflow would ask for themselves.
+engineActTypes((revision, acts) => {
+  const named = ({ kind, workflowMayPrepare }: StepButtonEntry) =>
+    workflowMayPrepare === true && acts.has(catalogueActId(kind));
+  return Object.keys(STEP_CATALOG).some((kind) => {
+    const entry = buttonEntry(kind);
+    return entry !== null && named(entry);
+  })
+    ? [...buttonOffers(revision, named)].flatMap(([on, offers]) =>
+        offers.some(({ offer }) => offer.entityId) ? [on] : [],
+      )
+    : [];
+});

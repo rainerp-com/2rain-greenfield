@@ -1,3 +1,4 @@
+import { figureAdds } from '../../../canonical-model/src/figure-columns.js';
 import type { ProvidedFigure } from '../../../canonical-model/src/engine-sources.js';
 import {
   canonicalize,
@@ -855,8 +856,7 @@ export function authorizeSharedListFields(
     if (figure.known !== 'every') continue;
     everyFigure.add(figure.figureId);
     for (const { columnId } of figure.beside ?? []) everyFigure.add(columnId);
-    if (['money', 'quantity', 'count'].includes(figure.value.kind))
-      added.add(figure.figureId);
+    if (figureAdds(figure)) added.add(figure.figureId);
   }
   const goesBy = (valueId: string, of: ReadonlySet<string> = everyFigure) => {
     if (!of.has(valueId))
