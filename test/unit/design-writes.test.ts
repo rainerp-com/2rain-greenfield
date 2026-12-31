@@ -109,7 +109,7 @@ const STEP_EXEMPT: Exempt = {
   'it writes each field from the same field of another record of that type: who may not read it there may not read it here':
     'copyRecord',
   'it copies how many pieces of what onto a slip, never an amount':
-    'makeSlip moveLine moveToCompany takeMoveBack',
+    'makeSlip moveLine moveToCompany takeMoveBack addStock takeOffStock',
   'the price rule of the design works out what it charges, on a bill':
     'billTime prepareDue',
   'it posts what is written already':

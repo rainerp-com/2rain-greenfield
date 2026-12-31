@@ -305,6 +305,8 @@ export const STEP_ANSWERS: Readonly<Record<StepKind, Answer>> = {
   costsBack: { cannot: BUTTON },
   becomeEquipment: { cannot: BUTTON },
   backToStock: { cannot: BUTTON },
+  addStock: { cannot: BUTTON },
+  takeOffStock: { cannot: BUTTON },
   depositReceipts: { cannot: BUTTON },
   voidDeposit: { cannot: BUTTON },
   putAssetInService: { cannot: BUTTON },

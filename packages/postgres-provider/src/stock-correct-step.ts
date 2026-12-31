@@ -1,0 +1,989 @@
+/**
+ * STOCK-ADD-1: goods are put in or taken off with a number and nothing else.
+ * What has one possible answer is filled in (the one place, the unit, now, the
+ * one company), and that is decided again behind the stock lock. It then makes
+ * the ordinary stock document by its own operations and posts it by its own
+ * Post, all in one transaction: rights, history, cost and guards are theirs.
+ * It knows no page and no record type but those of the stock itself.
+ */
+import type { Pool, PoolClient } from 'pg';
+
+import { STOCK_PART } from '../../canonical-model/src/stock-part-ids.js';
+import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
+import {
+  parsePinnedOperationCatalog,
+  requiresIssueReview,
+  SEMANTIC_OPERATION_REQUEST_VERSION,
+  type RegisteredCapabilityOperationDefinition,
+  type SemanticOperationGateway,
+  type SemanticOperationMediationAuthority,
+  type TaskStepPreview,
+} from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
+import {
+  HELD_FOR_SOMEBODY,
+  InventoryPostingError,
+} from './inventory-posting-error.js';
+import { translateInventoryPostingError } from './inventory-posting-service.js';
+import { itemTrackingMode } from './inventory-write-invariants.js';
+import { uuidV5 } from './linked-step-runner.js';
+import {
+  InventoryPersistenceError,
+  loadInventoryPostingConfiguration,
+} from './migrations.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { recordChoices } from './record-choices.js';
+import {
+  readRecordLabels,
+  UNOPENABLE_RECORD,
+  UNTITLED_RECORD,
+} from './record-labels.js';
+import {
+  withRecordWriterChildRequest,
+  writeTogether,
+} from './record-writer-transaction.js';
+import {
+  fulfillmentColumn,
+  fulfillmentTable,
+  quoteFulfillmentIdentifier as quoted,
+} from './fulfillment.js';
+import {
+  adjustmentKey,
+  stockAdjustmentDocuments,
+  stockAdjustmentPress,
+  type StockAdjustmentDocuments,
+} from './stock-adjustment-press.js';
+import {
+  companyKeepsStockInBooks,
+  previewDifference,
+  productNames,
+  stockHolders,
+} from './stock-difference.js';
+import { withTrustedRequestTransaction } from './request-context.js';
+import { mayReadMovements } from './stock-numbers-read.js';
+import { acquireStockIdentityLocks } from './stock-serializer.js';
+import type {
+  FormReceipts,
+  StepAnswers,
+  StepAsking,
+  StepChoice,
+  StepDone,
+  StepEngine,
+  StepPart,
+  StepReading,
+  StepRefused,
+  StepThing,
+} from './step-engines.js';
+
+type Way = 'add' | 'takeOff';
+const PRESS = 'correct-stock' as const;
+const LOCK_WAIT_MILLISECONDS = 15_000;
+/** What the button itself says, where a company wants no words. */
+const REASON_OF: Readonly<Record<Way, string>> = {
+  add: 'ADDED',
+  takeOff: 'TAKEN_OFF',
+};
+/** Opening stock is an act of its own, with rules and an entry of its own. */
+const NOT_A_CORRECTION = 'OPENING';
+
+/** What stands now, of one company and one product: read for the form, and again
+ * behind the lock by the very same statement. */
+interface Standing {
+  readonly unit: string | null;
+  readonly followed: 'none' | 'batch' | 'unit';
+  /** Whether this company follows lots and serial numbers at all. */
+  readonly numbers: boolean;
+  /** Every place that lives, two at most: more says nothing more. */
+  readonly places: readonly string[];
+  /** Whether the company wants to hear why. */
+  readonly words: boolean;
+}
+/** What is put in or taken off, whole: every value was given or filled in. */
+interface Correction {
+  readonly company: string;
+  readonly item: string;
+  readonly place: string;
+  readonly number: string | null;
+  readonly quantity: string;
+  readonly reason: string | null;
+  readonly happened: string | null;
+  readonly cost: string | null;
+  /** What nobody said, because it had one possible answer. */
+  readonly filled: { readonly company: boolean; readonly place: boolean };
+}
+/** What Post itself tells of the entry it would make; null outside the books. */
+type Figures = Pick<
+  Extract<TaskStepPreview, { kind: 'preview' }>,
+  'summary' | 'columns' | 'rows'
+> | null;
+
+/** Ends a rehearsal: everything it wrote is taken back with it. */
+class Rehearsed extends Error {}
+class Refuses extends Error {
+  constructor(readonly why: StepRefused) {
+    super(why.sentence ?? why.reason);
+  }
+}
+const no = (reason: string, sentence?: string): StepRefused => ({
+  kind: 'refused',
+  reason,
+  ...(sentence && { sentence }),
+});
+
+const NOT_FOLLOWED_HERE =
+  'This product is followed by lot or serial number, and this company does not follow them. The owner turns that on in the settings first. Nothing was changed.';
+/** What Post refuses and a person can put right, by its code. Anything else it
+ * names keeps its code, so that nothing is told as something else. */
+const POST_REFUSES: Readonly<Record<string, string>> = {
+  INVENTORY_STOCK_NEGATIVE: 'There are fewer there than you take off.',
+  [HELD_FOR_SOMEBODY]: 'These goods are held for somebody.',
+  INVENTORY_ITEM_INACTIVE: 'This product is archived. Restore it first.',
+  INVENTORY_ITEM_MERGED:
+    'This product was merged into another one. Use that one.',
+  INVENTORY_LOCATION_INACTIVE: 'This place is archived. Choose another one.',
+  INVENTORY_LEGAL_ENTITY_INACTIVE: 'This company is not active.',
+  INVENTORY_PERIOD_CLOSED:
+    'Stock is closed for today in this company. Reopen the stock period first.',
+  INVENTORY_ADJUSTMENT_APPROVAL_REQUIRED:
+    'This company wants an approval for a correction of this size, which cannot be asked for from here.',
+  INVENTORY_TRACKING_NUMBER_INVALID:
+    'A lot or serial number has 1 to 80 visible characters.',
+  INVENTORY_TRACKING_UNIT_DUPLICATE:
+    'A piece with this number is in stock already.',
+  INVENTORY_TRACKING_SWITCH_OFF: NOT_FOLLOWED_HERE,
+};
+
+export function stockCorrectEngines(options: {
+  readonly pool: Pool;
+  readonly operationGateway: Pick<
+    SemanticOperationGateway,
+    | 'invoke'
+    | 'prepareIssueConfirmation'
+    | 'previewTaskEligibility'
+    | 'previewTaskStep'
+  >;
+  readonly mediation: SemanticOperationMediationAuthority;
+  readonly queryGateway: SemanticQueryGateway;
+  readonly storage: (releaseId: string) => Promise<{
+    readonly target: StorageTargetPayloadV1;
+  }>;
+  readonly actorIssuer: Parameters<
+    typeof stockAdjustmentPress
+  >[0]['actorIssuer'];
+  readonly receipts: FormReceipts;
+}): readonly StepEngine[] {
+  const { pool, operationGateway, mediation, queryGateway } = options;
+  const typeOf = (
+    docs: StockAdjustmentDocuments,
+    kind: 'thing' | 'place' | 'company',
+  ) =>
+    kind === 'company'
+      ? `${docs.ns}:entity.legal_entity`
+      : STOCK_PART[kind].in(docs.ns);
+
+  /** The companies in which this person may make and post such a document. */
+  const companiesOf = async (
+    view: RequestRuntimeView,
+    docs: StockAdjustmentDocuments,
+  ): Promise<readonly StepChoice[]> => {
+    const all = await recordChoices(
+      queryGateway,
+      view,
+      typeOf(docs, 'company'),
+      [],
+      [],
+    );
+    const own: StepChoice[] = [];
+    for (const one of all)
+      if (
+        (await operationGateway.previewTaskEligibility(
+          view as never,
+          [docs.create, docs.createLine, docs.post.operationId],
+          one.id,
+        )) === 'eligible'
+      )
+        own.push(one);
+    return own;
+  };
+
+  const nameOf = async (
+    view: RequestRuntimeView,
+    entityId: string,
+    id: string,
+    company: string,
+  ): Promise<string | null> => {
+    const label = (
+      await readRecordLabels(queryGateway, view, entityId, [id], company, true)
+    ).get(id);
+    return !label || label === UNOPENABLE_RECORD ? null : label;
+  };
+
+  const standing = async (
+    client: PoolClient,
+    view: RequestRuntimeView,
+    storage: StorageTargetPayloadV1,
+    company: string,
+    item: string | null,
+  ): Promise<Standing | null> => {
+    const scope = [view.tenantId, view.environmentId];
+    const [things, places] = (['thing', 'place'] as const).map((kind) =>
+      storage.entities.find(({ entityId }) => STOCK_PART[kind].is(entityId))!,
+    );
+    const tracking = itemTrackingMode(storage);
+    const read = await withModuleRuntimeRole(client, async () => {
+      const { rows: found } = await client.query<{
+        unit: string;
+        mode: string | null;
+      }>(
+        `SELECT ${quoted(fulfillmentColumn(things!, 'item_base_unit'))}::text AS unit,${tracking ? tracking.column : 'NULL'}::text AS mode
+           FROM ${fulfillmentTable(things!)}
+          WHERE tenant_id=$1 AND environment_id=$2 AND ${quoted(things!.recordIdentity.column)}::text=$3`,
+        [...scope, item ?? ''],
+      );
+      const { rows: live } = await client.query<{ id: string }>(
+        `SELECT ${quoted(places!.recordIdentity.column)}::text AS id FROM ${fulfillmentTable(places!)}
+          WHERE tenant_id=$1 AND environment_id=$2 AND ${quoted(places!.archive.archivedAtColumn)} IS NULL
+          ORDER BY 1 LIMIT 2`,
+        scope,
+      );
+      const { rows: here } = await client.query<{ on: boolean }>(
+        'SELECT north_star_internal.stock_tracking_enabled($1::uuid) AS on',
+        [company],
+      );
+      return { found: found[0], live, here: here[0]?.on === true };
+    });
+    try {
+      const { reasonRequirements } = await loadInventoryPostingConfiguration(
+        client,
+        {
+          tenantId: view.tenantId,
+          environmentId: view.environmentId,
+          legalEntityId: company,
+        },
+      );
+      return {
+        unit: read.found?.unit ?? null,
+        followed: tracking?.modeOf(read.found?.mode) ?? 'none',
+        numbers: read.here,
+        places: read.live.map(({ id }) => id),
+        words: reasonRequirements.adjustment === 'codeAndNarrative',
+      };
+    } catch (error) {
+      if (
+        error instanceof InventoryPersistenceError &&
+        error.code === 'INVENTORY_POSTING_CONFIGURATION_UNDECLARED'
+      )
+        return null;
+      throw error;
+    }
+  };
+
+  /**
+   * The one statement of what is asked. An ask that is named here is not drawn,
+   * and stands there in these words (none: it has nothing to say). Every other
+   * one is a must and is marked as one.
+   */
+  const notAsked = (
+    way: Way,
+    at: {
+      readonly company: string | null;
+      readonly item: string | null;
+      readonly place: string | null;
+      readonly costs: boolean;
+      readonly onItem: boolean;
+    },
+    now: Standing | null,
+  ): StepAnswers => ({
+    ...(at.company !== null && { company: at.company }),
+    ...(at.onItem && { item: at.item ?? '' }),
+    ...((!now || now.followed === 'none') && { number: '' }),
+    ...(now?.followed === 'unit' && { quantity: 'One piece' }),
+    ...(at.place !== null && { place: at.place }),
+    ...(!now?.words && { reason: '', happened: '' }),
+    ...((way === 'takeOff' || !at.costs) && { cost: '' }),
+  });
+
+  /** The reasons this design offers on its own stock document. */
+  const reasonsOf = (
+    view: RequestRuntimeView,
+    docs: StockAdjustmentDocuments,
+  ): readonly StepChoice[] => {
+    const fieldId = `${docs.ns}:field.inventory_transaction_reason_code`;
+    const { surfaces = [] } = view.projections.surface.payload as unknown as {
+      readonly surfaces?: readonly {
+        readonly documentEditor?: {
+          readonly headerFields?: readonly {
+            readonly fieldId: string;
+            readonly presentation?: {
+              readonly options?: readonly {
+                readonly value: string;
+                readonly label: string;
+              }[];
+            };
+          }[];
+        };
+      }[];
+    };
+    for (const { documentEditor } of surfaces) {
+      const offered = documentEditor?.headerFields?.find(
+        (one) => one.fieldId === fieldId,
+      )?.presentation?.options;
+      if (offered)
+        return offered.flatMap(({ value, label }) =>
+          value === NOT_A_CORRECTION ? [] : [{ id: value, label }],
+        );
+    }
+    return [];
+  };
+
+  /** What it would book, as Post tells it: before there is a document. */
+  const booksOf = async (
+    view: RequestRuntimeView,
+    docs: StockAdjustmentDocuments,
+    way: Way,
+    one: Pick<
+      Correction,
+      'company' | 'item' | 'place' | 'number' | 'quantity' | 'cost'
+    > & { readonly unit: string },
+  ): Promise<TaskStepPreview | null> => {
+    const context = trustedContextForRequestRuntimeView(view);
+    const line = uuidV5(one.item, `${PRESS}|figures`);
+    const definition = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).find(({ operationId }) => operationId === docs.post.operationId);
+    const at = {
+      pool,
+      queryGateway,
+      currentInstant: () => new Date().toISOString(),
+    } as unknown as Parameters<typeof previewDifference>[0];
+    return previewDifference(
+      at,
+      {
+        view,
+        context,
+        company: one.company,
+        definition: definition as RegisteredCapabilityOperationDefinition,
+        answers: { [line]: one.cost ?? '' },
+      } as Parameters<typeof previewDifference>[1],
+      {
+        company: one.company,
+        effect: 'adjustment',
+        entityId: docs.entity,
+        effectiveAt: at.currentInstant(),
+        reversal: false,
+        opening: false,
+        lines: [
+          {
+            id: line,
+            number: '1',
+            itemId: one.item,
+            locationId: one.place,
+            unitId: one.unit,
+            quantity: `${way === 'takeOff' ? '-' : ''}${one.quantity}`,
+            trackingNumber: one.number,
+          },
+        ],
+      },
+      productNames({ queryGateway }, view, docs.entity),
+      stockHolders(at, view, one.company),
+      translateInventoryPostingError,
+    );
+  };
+  /** The sentence that says what a missing cost has to look like. */
+  const costWords = (asks: readonly { readonly label: string }[]): string =>
+    `Nobody knows yet what one costs. Say ${asks[0]?.label.split(' · ').at(-1) ?? 'what one costs'}.`;
+
+  const figuresOf = (shown: TaskStepPreview | null): Figures =>
+    shown?.kind === 'preview'
+      ? { summary: shown.summary, columns: shown.columns, rows: shown.rows }
+      : null;
+
+  /** How many are there now, where this person may read the movements. */
+  const onHand = async (
+    view: RequestRuntimeView,
+    storage: StorageTargetPayloadV1,
+    { company, item, place, number }: Correction,
+  ): Promise<string | null> => {
+    if (!(await mayReadMovements(queryGateway, view, storage, company)))
+      return null;
+    const moved = storage.entities.find(({ entityId }) =>
+      STOCK_PART.move.is(entityId),
+    )!;
+    const of = (local: string) =>
+      quoted(fulfillmentColumn(moved, `inventory_movement_${local}`));
+    return withTrustedRequestTransaction(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) =>
+        withModuleRuntimeRole(
+          client,
+          async () =>
+            (
+              await client.query<{ n: string }>(
+                `SELECT trim_scale(coalesce(sum(${of('quantity_delta')}),0))::text AS n FROM ${fulfillmentTable(moved)}
+                  WHERE tenant_id=$1 AND environment_id=$2 AND ${quoted(moved.legalEntity!.column)}=$3
+                    AND ${of('item_id')}::text=$4 AND ${of('location_id')}::text=$5${number === null ? '' : ` AND ${of('tracking_number')}=$6`}`,
+                [
+                  view.tenantId,
+                  view.environmentId,
+                  company,
+                  item,
+                  place,
+                  ...(number === null ? [] : [number]),
+                ],
+              )
+            ).rows[0]!.n,
+        ),
+    );
+  };
+
+  const documentOf = (requestKey: string) =>
+    uuidV5(requestKey, `${PRESS}|document`);
+  const lineOf = (requestKey: string) => uuidV5(requestKey, `${PRESS}|line`);
+
+  const refusal = async (error: unknown): Promise<StepRefused> => {
+    if (error instanceof Refuses) return error.why;
+    const posting = translateInventoryPostingError(error);
+    if (uncertainFailure(posting)) throw posting;
+    if (!(posting instanceof InventoryPostingError)) throw error;
+    const { sentence } = posting.details;
+    const known =
+      typeof sentence === 'string' ? sentence : POST_REFUSES[posting.code];
+    return known
+      ? no(
+          'refused',
+          /Nothing was |stock did not change/u.test(known)
+            ? known
+            : `${known} Nothing was changed.`,
+        )
+      : {
+          ...no(
+            'refused',
+            `${posting.message.slice(posting.code.length + 2)}. Nothing was changed.`,
+          ),
+          named: posting.code,
+        };
+  };
+
+  /** All of it in one transaction; `rehearsal`: every check, and nothing kept. */
+  const perform = async (
+    view: RequestRuntimeView,
+    docs: StockAdjustmentDocuments,
+    way: Way,
+    one: Correction,
+    requestKey: string,
+    rehearsal: boolean,
+    sameFigures: (figures: Figures) => boolean,
+  ): Promise<void> => {
+    const context = trustedContextForRequestRuntimeView(view);
+    const { target } = await options.storage(view.release.releaseId);
+    const document = documentOf(requestKey);
+    const press = stockAdjustmentPress(
+      { ...options, refused: () => new Refuses(no('refused')) },
+      view,
+      docs,
+    );
+    await writeTogether(pool, context, async (client) => {
+      await client.query("SELECT set_config('lock_timeout',$1,true)", [
+        `${String(LOCK_WAIT_MILLISECONDS)}ms`,
+      ]);
+      await acquireStockIdentityLocks(client, [
+        {
+          tenantId: context.tenantId,
+          environmentId: context.environmentId,
+          legalEntityId: one.company,
+          itemId: one.item,
+          locationId: one.place,
+        },
+      ]);
+      // The same form pressed twice at once: the first one has done it by now.
+      const { rows: made } = await client.query(
+        `SELECT 1 FROM platform.semantic_operation_receipts
+          WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND action_id=$4 AND idempotency_key=$5::uuid`,
+        [
+          context.tenantId,
+          context.environmentId,
+          context.principalId,
+          docs.create,
+          adjustmentKey(PRESS, document, 'make'),
+        ],
+      );
+      if (made.length) throw new Refuses(no('changed'));
+      // Behind the lock: what was filled in has still one possible answer.
+      const now = await standing(client, view, target, one.company, one.item);
+      if (!now?.unit) throw new Refuses(no('changed'));
+      if (one.filled.place && now.places.join() !== one.place) {
+        const other = now.places.find((id) => id !== one.place);
+        const name =
+          other && now.places.includes(one.place)
+            ? await nameOf(view, typeOf(docs, 'place'), other, one.company)
+            : null;
+        throw new Refuses(
+          no(
+            'changed',
+            other && now.places.includes(one.place)
+              ? `There is a second place now${name ? `: ${name}` : ''}. Say which one you mean. Nothing was changed.`
+              : 'The place is not there any more. Look again. Nothing was changed.',
+          ),
+        );
+      }
+      if (
+        one.filled.company &&
+        (await companiesOf(view, docs)).map(({ id }) => id).join() !==
+          one.company
+      )
+        throw new Refuses(
+          no(
+            'changed',
+            'You may do this in another company now as well. Say which one you mean. Nothing was changed.',
+          ),
+        );
+      if (now.words && !(one.reason && one.happened))
+        throw new Refuses(
+          no(
+            'changed',
+            'This company wants to know now why stock is corrected. Look again and say it. Nothing was changed.',
+          ),
+        );
+      const at = new Date().toISOString();
+      await press.draft({
+        company: one.company,
+        document,
+        at,
+        reason: {
+          code: one.reason ?? REASON_OF[way],
+          narrative: one.happened,
+        },
+        press: PRESS,
+        lines: [
+          {
+            recordId: lineOf(requestKey),
+            line: '1',
+            itemId: one.item,
+            locationId: one.place,
+            unitId: now.unit,
+            quantity: `${way === 'takeOff' ? '-' : ''}${one.quantity}`,
+            number: one.number,
+          },
+        ],
+      });
+      await withRecordWriterChildRequest(view, (child) =>
+        post(child, docs, one, document, lineOf(requestKey), sameFigures),
+      );
+      if (rehearsal) throw new Rehearsed();
+    });
+  };
+
+  /** Today's Post of the saved document, with today's review of it before. */
+  const post = async (
+    view: RequestRuntimeView,
+    docs: StockAdjustmentDocuments,
+    one: Correction,
+    document: string,
+    line: string,
+    sameFigures: (figures: Figures) => boolean,
+  ): Promise<void> => {
+    const { operationId } = docs.post;
+    const pinned = view as Parameters<typeof mediation.issueOrdinaryGrant>[0];
+    const books = await companyKeepsStockInBooks(
+      { pool } as Parameters<typeof companyKeepsStockInBooks>[0],
+      { context: trustedContextForRequestRuntimeView(view) },
+      one.company,
+    );
+    const shown = books
+      ? await operationGateway.previewTaskStep(pinned, operationId, {
+          recordId: document,
+          expectedRevision: 1,
+          company: one.company,
+          answers: { [line]: one.cost ?? '' },
+        })
+      : null;
+    if (shown?.kind === 'refused')
+      throw new Refuses(no('refused', shown.message));
+    if (!sameFigures(figuresOf(shown))) throw new Refuses(no('changed'));
+    const reviewed = requiresIssueReview(pinned, operationId)
+      ? await operationGateway.prepareIssueConfirmation(
+          pinned,
+          operationId,
+          document,
+          one.company,
+          undefined,
+          undefined,
+          'within',
+        )
+      : null;
+    const input = reviewed?.review.input ?? {
+      recordId: document,
+      expectedRevision: 1,
+      ...(shown?.kind === 'preview' && shown.carries),
+    };
+    const done = await operationGateway.invoke(
+      pinned,
+      {
+        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+        operationId,
+        input,
+        idempotencyKey: adjustmentKey(PRESS, document, 'post'),
+        confirmationGrant:
+          reviewed?.grant ??
+          mediation.issueOrdinaryGrant(pinned, operationId, input),
+      },
+      mediation.issueInvocation(pinned, 'UI', one.company),
+    );
+    if (done.outcome !== 'succeeded') throw new Refuses(no('refused'));
+  };
+
+  const engine = (kind: StepEngine['kind'], way: Way): StepEngine => ({
+    kind,
+    async may(view, _thing, { company }) {
+      const docs = stockAdjustmentDocuments(view);
+      if (!docs) return false;
+      const own = await companiesOf(view, docs);
+      return company ? own.some(({ id }) => id === company) : own.length > 0;
+    },
+    async companies(view) {
+      const docs = stockAdjustmentDocuments(view);
+      return docs ? (await companiesOf(view, docs)).map(({ id }) => id) : [];
+    },
+    async did(view, thing, requestKey) {
+      const docs = stockAdjustmentDocuments(view);
+      const document = documentOf(requestKey);
+      return docs &&
+        (await options.receipts(
+          view,
+          [docs.create],
+          adjustmentKey(PRESS, document, 'make'),
+        ))
+        ? {
+            kind: 'done',
+            says: [
+              way === 'add'
+                ? 'The goods were put in.'
+                : 'The goods were taken off.',
+            ],
+            ...(thing.company && {
+              made: [madeAs(docs, document, thing.company)],
+            }),
+          }
+        : null;
+    },
+    read: async (view, thing, answers, { filled, search }) => {
+      const docs = stockAdjustmentDocuments(view);
+      if (!docs) return no('unavailable');
+      const own = await companiesOf(view, docs);
+      if (!own.length) return no('notAllowed');
+      return reading(view, docs, way, thing, own, answers, filled, search);
+    },
+  });
+
+  const madeAs = (
+    docs: StockAdjustmentDocuments,
+    document: string,
+    company: string,
+  ) => ({
+    entityId: docs.entity,
+    recordId: document,
+    label: 'The stock document of it',
+    company,
+  });
+
+  /** The form as it stands, or the review of what was filled in. */
+  const reading = async (
+    view: RequestRuntimeView,
+    docs: StockAdjustmentDocuments,
+    way: Way,
+    thing: StepThing,
+    own: readonly StepChoice[],
+    answers: StepAnswers,
+    filled: boolean,
+    search: StepAnswers,
+  ): Promise<StepRefused | StepAsking | StepReading> => {
+    const { target } = await options.storage(view.release.releaseId);
+    const [thingType, placeType] = [
+      typeOf(docs, 'thing'),
+      typeOf(docs, 'place'),
+    ];
+    const oneCompany = own.length === 1 ? own[0]! : null;
+    const company =
+      answers.company ||
+      oneCompany?.id ||
+      (own.some(({ id }) => id === thing.company) ? thing.company : '') ||
+      null;
+    if (company && !own.some(({ id }) => id === company))
+      return no('notAllowed');
+    const onItem = thing.entityId === thingType && thing.recordId !== null;
+    const item = onItem ? thing.recordId : answers.item || null;
+    const itemName =
+      item && (await nameOf(view, thingType, item, company ?? ''));
+    if (item && itemName === null) return no('notFound');
+    const now =
+      company === null
+        ? null
+        : await withTrustedRequestTransaction(
+            pool,
+            trustedContextForRequestRuntimeView(view),
+            (client) => standing(client, view, target, company, item),
+          );
+    if (company !== null && now === null)
+      return no(
+        'refused',
+        'This company cannot keep stock yet: its stock has to be set up first. Nothing was changed.',
+      );
+    if (item && now && now.unit === null) return no('notFound');
+    if (now && now.followed !== 'none' && !now.numbers)
+      return no('refused', NOT_FOLLOWED_HERE);
+    if (now && !now.places.length)
+      return no(
+        'refused',
+        'There is no place yet where goods can lie. Make one first. Nothing was changed.',
+      );
+    const onePlace = now?.places.length === 1 ? now.places[0]! : null;
+    // Somebody chose it, and it is not there any more: never another instead.
+    if (onePlace && answers.place && answers.place !== onePlace)
+      return no(
+        'changed',
+        'The place you chose is not there any more. Look again. Nothing was changed.',
+      );
+    const place = answers.place || onePlace;
+    const placeRead =
+      place && company ? await nameOf(view, placeType, place, company) : null;
+    // One that was chosen has to be one this person could have been offered.
+    if (answers.place && company && placeRead === null) return no('notFound');
+    const placeName =
+      place && company ? (placeRead ?? 'the only place there is') : null;
+    const quantity =
+      now?.followed === 'unit' ? '1' : (answers.quantity ?? '').trim();
+    const number =
+      now && now.followed !== 'none' ? answers.number?.trim() || null : null;
+    const whole =
+      company && item && place && now?.unit && /^\d+(?:\.\d+)?$/u.test(quantity)
+        ? {
+            company,
+            item,
+            place,
+            number,
+            quantity,
+            reason: answers.reason?.trim() || null,
+            happened: answers.happened?.trim() || null,
+            cost: answers.cost?.trim() || null,
+            filled: {
+              company: oneCompany !== null,
+              place: onePlace !== null,
+            },
+            unit: now.unit,
+          }
+        : null;
+    // Whether anybody knows what one costs hangs on the product, not on how many.
+    const books =
+      company && item && now?.unit && (whole || way === 'add')
+        ? await booksOf(
+            view,
+            docs,
+            way,
+            whole ?? {
+              company,
+              item,
+              place: now.places[0]!,
+              number,
+              quantity: '1',
+              cost: null,
+              unit: now.unit,
+            },
+          )
+        : null;
+    // No cost asked for: it is not open, has no account, or is theirs to say.
+    if (books?.kind === 'refused' && !books.asks)
+      return no('refused', books.message);
+    // It stays drawn while what was typed there is what makes it known.
+    const costs =
+      books?.kind === 'refused' ||
+      (books?.kind === 'preview' && hasFoundCost(books));
+    const closed = notAsked(
+      way,
+      {
+        company: oneCompany ? oneCompany.label : null,
+        item: itemName,
+        place: onePlace ? placeName : null,
+        costs,
+        onItem,
+      },
+      now,
+    );
+    const costMissing = books?.kind === 'refused' && costs;
+    if (!filled || !whole || !now || !placeName || !itemName || costMissing)
+      return {
+        kind: 'ask',
+        parts: [],
+        starts: {
+          ...(company && { company }),
+        },
+        closed,
+        choices: {
+          company: own,
+          ...(!onItem && {
+            item: await recordChoices(
+              queryGateway,
+              view,
+              thingType,
+              search.item?.trim() ? [search.item.trim()] : [],
+              item ? [item] : [],
+            ),
+          }),
+          ...(!onePlace && {
+            place: await recordChoices(
+              queryGateway,
+              view,
+              placeType,
+              search.place?.trim() ? [search.place.trim()] : [],
+              answers.place ? [answers.place] : [],
+            ),
+          }),
+          ...(now?.words && { reason: reasonsOf(view, docs) }),
+        },
+        hints: [
+          ...(now?.unit && now.followed !== 'unit'
+            ? [{ ask: 'quantity', says: `In ${now.unit}.` }]
+            : []),
+          ...(costMissing && books.asks
+            ? [{ ask: 'cost', says: costWords(books.asks) }]
+            : []),
+        ],
+        problem:
+          filled && costMissing
+            ? answers.cost?.trim()
+              ? `“${answers.cost.trim()}” is not what one costs. ${costWords(books.asks ?? [])}`
+              : 'Fill in “What one costs”.'
+            : null,
+        ...(filled && costMissing && { problemAt: 'cost' }),
+      };
+    const figures = figuresOf(books);
+    const requestTry = crypto.randomUUID();
+    // Outside the books nothing is stored elsewhere, so the Post itself says
+    // before the yes whether it would refuse.
+    if (!figures)
+      try {
+        await perform(view, docs, way, whole, requestTry, true, () => true);
+      } catch (error) {
+        if (!(error instanceof Rehearsed)) return refusal(error);
+      }
+    const here = await onHand(view, target, whole);
+    const signed = way === 'add' ? 1 : -1;
+    const parts: StepPart[] = [
+      {
+        kind: 'facts',
+        rows: [
+          {
+            label: 'Product',
+            value: {
+              entityId: thingType,
+              recordId: whole.item,
+              label: itemName,
+            },
+          },
+          ...(number ? [{ label: 'Lot or serial number', value: number }] : []),
+          {
+            label: way === 'add' ? 'Put in' : 'Take off',
+            value: `${quantity} ${whole.unit}`,
+          },
+          { label: 'Place', value: placeName },
+          ...(oneCompany
+            ? []
+            : [
+                {
+                  label: 'Company',
+                  value:
+                    own.find(({ id }) => id === company)?.label ??
+                    UNTITLED_RECORD,
+                },
+              ]),
+        ],
+      },
+      ...(here === null
+        ? []
+        : [
+            {
+              kind: 'changes' as const,
+              rows: [
+                {
+                  label: number ? 'Of this number there' : 'There',
+                  now: `${here} ${whole.unit}`,
+                  becomes: `${sumOf(here, quantity, signed)} ${whole.unit}`,
+                },
+              ],
+            },
+          ]),
+      ...(figures
+        ? [
+            {
+              kind: 'table' as const,
+              title: 'What it books',
+              columns: figures.columns.map((label) => ({ label })),
+              rows: figures.rows,
+            },
+            { kind: 'follows' as const, sentences: [figures.summary] },
+          ]
+        : []),
+    ];
+    const agreed = (of: Figures) => ({ ...whole, way, figures: of });
+    return {
+      kind: 'review',
+      parts,
+      agreed: agreed(figures),
+      locks: null,
+      run: async ({
+        requestKey,
+        stillAgreed,
+      }): Promise<StepDone | StepRefused> => {
+        try {
+          await perform(view, docs, way, whole, requestKey, false, (again) =>
+            stillAgreed(agreed(again)),
+          );
+        } catch (error) {
+          return refusal(error);
+        }
+        return {
+          kind: 'done',
+          says: [
+            way === 'add'
+              ? `${quantity} ${whole.unit} of ${itemName} were put in at ${placeName}.`
+              : `${quantity} ${whole.unit} of ${itemName} were taken off at ${placeName}.`,
+          ],
+          made: [madeAs(docs, documentOf(requestKey), whole.company)],
+        };
+      },
+    };
+  };
+
+  return [engine('addStock', 'add'), engine('takeOffStock', 'takeOff')];
+}
+
+/** Whether what Post would book rests on a cost that somebody stated. */
+const hasFoundCost = (
+  shown: Extract<TaskStepPreview, { kind: 'preview' }>,
+): boolean => JSON.stringify(shown.carries ?? {}).includes('"foundCosts"');
+
+/** Exact: a quantity is a decimal, never a binary fraction. */
+function sumOf(here: string, quantity: string, sign: number): string {
+  const places = Math.max(
+    ...[here, quantity].map((one) => one.split('.')[1]?.length ?? 0),
+  );
+  const scaled = (one: string) => {
+    const [whole, rest = ''] = one.replace('-', '').split('.');
+    const value = BigInt(whole! + rest.padEnd(places, '0'));
+    return one.startsWith('-') ? -value : value;
+  };
+  const sum = scaled(here) + BigInt(sign) * scaled(quantity);
+  const digits = (sum < 0n ? -sum : sum).toString().padStart(places + 1, '0');
+  const text = places
+    ? `${digits.slice(0, -places)}.${digits.slice(-places)}`.replace(
+        /\.?0+$/u,
+        '',
+      )
+    : digits;
+  return `${sum < 0n ? '-' : ''}${text}`;
+}

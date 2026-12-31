@@ -2946,6 +2946,10 @@ test('an act whose engine asks the whole right, and a fourth button in a place, 
  * that is not here has no proof yet. */
 const FORGED = 'a record answer that could not have been offered is refused';
 const FORGED_IN: Readonly<Record<string, string>> = {
+  'addStock.item': 'stock-add',
+  'addStock.place': 'stock-add',
+  'takeOffStock.item': 'stock-add',
+  'takeOffStock.place': 'stock-add',
   'changeLink.to': 'change-link-button',
   'holdStock.item': 'stock-trace-hold',
   'holdStock.place': 'stock-trace-hold',
