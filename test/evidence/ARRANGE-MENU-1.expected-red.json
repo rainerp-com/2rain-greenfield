@@ -8,7 +8,9 @@
       "file": "packages/customization/src/apply/declare-menu.ts",
       "original": "  if (ways.length && ways.every((id) => off.has(id)))",
       "replacement": "  if (ways.length > 99 && ways.every((id) => off.has(id)))",
-      "test": { "files": ["test/unit/declare-menu-customize.test.ts"] },
+      "test": {
+        "files": ["test/unit/declare-menu-customize.test.ts"]
+      },
       "kills": [
         {
           "file": "test/unit/declare-menu-customize.test.ts",
@@ -23,11 +25,18 @@
       "file": "packages/customization/src/apply/declare-menu.ts",
       "original": "  if (menu) authored.ownMenu = menu;",
       "replacement": "  if (menu) for (const one of list(authored, 'surfaces')) if (menu.noLink.includes(String(one.surfaceId))) one.label = 'Hidden';\n  if (menu) authored.ownMenu = menu;",
-      "test": { "files": ["test/unit/declare-menu-customize.test.ts"] },
+      "test": {
+        "files": ["test/unit/declare-menu-customize.test.ts"]
+      },
       "kills": [
         {
           "file": "test/unit/declare-menu-customize.test.ts",
           "name": "the release carries the menu, and an older reader refuses it",
+          "expected": "Hidden"
+        },
+        {
+          "file": "test/unit/declare-menu-customize.test.ts",
+          "name": "a company states its menu on types of its own and on ready ones, and takes it back byte for byte",
           "expected": "Hidden"
         }
       ]
@@ -38,7 +47,9 @@
       "file": "packages/compiler/src/projections.ts",
       "original": "  if (ownMenuOf(verificationPackageRevision)) {",
       "replacement": "  if (verificationPackageRevision) {",
-      "test": { "files": ["test/unit/declare-menu-customize.test.ts"] },
+      "test": {
+        "files": ["test/unit/declare-menu-customize.test.ts"]
+      },
       "kills": [
         {
           "file": "test/unit/declare-menu-customize.test.ts",
