@@ -10,6 +10,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { checkConfig } from '../packages/canonical-model/src/config-check.js';
+import { physicalNameFor } from '../packages/compiler/src/storage.js';
 import { COMPANY } from '../test/agent/agent-world.js';
 import { hireRelease } from '../test/helpers/company-rule-fixture.js';
 import {
@@ -43,6 +44,18 @@ const press = async (
     async (at) => {
       const driver = new ConfigDriver(at, design, checkConfig(design, more));
       const records = new Map<string, string>();
+      const idsOf = async (type: string) =>
+        (
+          await at.pool.query<{ id: string }>(
+            `SELECT record_id::text AS id FROM north_star_module.${physicalNameFor('table', entity(type))}`,
+          )
+        ).rows.map(({ id }) => id);
+      // The release leaves records of its own trial there.
+      const before = new Map<string, readonly string[]>();
+      for (const type of new Set(
+        does.map((one) => ('make' in one ? one.make : one.on)),
+      ))
+        before.set(type, await idsOf(type));
       for (const one of does) {
         const run = one.by
           ? at.people.get(`somebody with the role “${one.by}”`)!
@@ -94,15 +107,12 @@ const press = async (
             // What a button made has no name of ours: it is the only one.
             const recordId =
               records.get(one.of ?? type) ??
-              String(
-                (
-                  await at.pool.query<{ id: string }>(
-                    'SELECT record_id::text AS id FROM platform.records WHERE entity_id = $1',
-                    [entity(type)],
-                  )
-                ).rows.find(({ id }) => ![...records.values()].includes(id))
-                  ?.id,
-              );
+              (await idsOf(type)).find(
+                (id) =>
+                  !before.get(type)!.includes(id) &&
+                  ![...records.values()].includes(id),
+              ) ??
+              '';
             const { revision } = await at.world.read(
               `custom_${type}`,
               recordId,
@@ -152,7 +162,8 @@ const press = async (
                     input,
                     `somebody with the role “${String(one.by)}”`,
                     [at.people.get(`somebody with the role “${yes}”`)!],
-                  )) ?? 'the yes was given, and it is done')
+                  )) ??
+                  `the yes was given; ${await driver.invoke(run, id, input, reviewed)}`)
                 : await driver.invoke(run, id, input, reviewed);
             }
           }
