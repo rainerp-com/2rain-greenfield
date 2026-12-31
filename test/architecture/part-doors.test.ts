@@ -172,7 +172,8 @@ test('the ways in say what is being done, and every writer asks', () => {
   // Who says an act: the gateway, the register of the engines, and the two acts
   // that a run of the AI does without their button.
   assert.deepEqual(having(/\bduringAct\(/u), [
-    `${P}/serving-gateways.ts`,
+    `${P}/match-steps.ts`,
+    `${P}/row-make.ts`,
     `${P}/step-engines.ts`,
     'packages/runtime/src/semantic-operation-gateway.ts',
   ]);

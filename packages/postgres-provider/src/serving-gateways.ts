@@ -1,4 +1,3 @@
-import { duringAct } from '../../runtime/src/part-press.js';
 import {
   engineSourceIndex,
   type EngineSourceIndex,
@@ -1870,19 +1869,8 @@ export function composeServingGateways(
     ledgerFiles,
     stepButtons,
     // BANK-MATCH-1: called by nobody; what may start it waits for the owner.
-    // PARTS-2: the same acts without their buttons, so under the same parts.
-    matchItself: (
-      ...[view, company, ...rest]: Parameters<typeof matching.itself>
-    ) =>
-      duringAct({ acts: ['matchLine'], view, companies: [company] }, () =>
-        matching.itself(view, company, ...rest),
-      ),
-    bookRowsItself: (
-      ...[view, company, ...rest]: Parameters<typeof rowMaking.itself>
-    ) =>
-      duringAct({ acts: ['bookByRules'], view, companies: [company] }, () =>
-        rowMaking.itself(view, company, ...rest),
-      ),
+    matchItself: matching.itself,
+    bookRowsItself: rowMaking.itself,
     figuresOfRecord: figuresRead,
     engineQuestions,
     rowsOfRecord: sourceLists.rowsOfRecord,
