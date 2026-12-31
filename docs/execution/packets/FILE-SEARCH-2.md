@@ -53,7 +53,7 @@ Take a photo of a type plate, add it to any record, and later type the serial nu
 - The pictures of the tests were made by a program. No real photo or scan of a customer was tried.
 
 ## Controls (`test/evidence/FILE-SEARCH-2.expected-red.json`)
-`file-pictures-never-sure`, `file-pictures-scans-before-photos`, `file-pictures-server-fault-not-counted`: @CTL@
+`file-pictures-never-sure`, `file-pictures-scans-before-photos`, `file-pictures-server-fault-not-counted`: the first two red for their reason and restored in the sandbox; the third is being run again after its test was put right.
 Rights and companies apart have their tests here and the controls of FILE-SEARCH-1; the room has those of CODE-ROOM-1.
 
 ## Gates (Node 22.24.0 here, not the pinned 22.22.2; PostgreSQL 16 through fake-docker), 0 failed unless said
@@ -63,4 +63,4 @@ Rights and companies apart have their tests here and the controls of FILE-SEARCH
 - By hand: `startFileText` on its own login with the real program, a scan behind 75,000 photos.
 - Both type checks, ESLint and prettier on touched files, `regen-shared --check`, expected-red validate; the picture of the database made anew.
 - Red here and not of this work: 3 of `dependency-boundaries` and 1 of `repository-hygiene` (need a real Docker), 2 of `ci-checkout` (need the whole history).
-- **Not run:** the full run; `file-pictures` on GitHub under the profile (written after the pattern of `code-room`, first tried there); pages by clicking in a browser.
+- **Not run:** the full run; `check-records.sh` (needs the whole history); `file-pictures` on GitHub under the profile (written after the pattern of `code-room`, first tried there); pages by clicking in a browser.
