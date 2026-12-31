@@ -35,10 +35,7 @@ export const MARKS = {
 } as const;
 
 export const oddDesign = (from: Json = finishDesign()): Json => {
-  const authored = changed(
-    from,
-    readyList(STOCK_USED_SOURCE)(from) as never,
-  );
+  const authored = changed(from, readyList(STOCK_USED_SOURCE)(from) as never);
   placeButtons([JOB, 'useBeyond'])(authored as never);
   return authored;
 };
@@ -184,7 +181,9 @@ export async function oddWorld(
   const used = async (job: string, actor?: DemoActor) => {
     const { rows } = await list('Everything', actor);
     return rows
-      .filter(({ values: v }) => v[C.forRecord]?.endsWith(` ${job}`))
+      .filter(({ values: v }) =>
+        String(v[C.forRecord] ?? '').endsWith(` ${job}`),
+      )
       .map(({ rowId, values: v }) => ({
         rowId,
         said: [

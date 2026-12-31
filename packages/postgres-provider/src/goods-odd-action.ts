@@ -1038,6 +1038,7 @@ export function goodsOddEngines({
       const item = (
         await itemsOf(view, used.entity_id, [used.item_id], company)
       ).get(used.item_id);
+      const booked = used.books;
       const typed = (answers.cost ?? '').trim();
       const money = (amount: string) => `${used.currency!} ${amount}`;
       const problem = !filled
@@ -1132,7 +1133,7 @@ export function goodsOddEngines({
             says: [
               said === null
                 ? `It counts ${money(becomes)} again, as in the books.`
-                : `It counts ${money(becomes)} on this record. The books keep ${money(used.books)}.`,
+                : `It counts ${money(becomes)} on this record. The books keep ${money(booked)}.`,
             ],
           };
         },

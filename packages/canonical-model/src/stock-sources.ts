@@ -1017,7 +1017,21 @@ function usedSource(
               label: 'Another cost was said',
               columns: seen,
               sort: [{ column: C.day, direction: 'descending' }],
-              conditions: is(C.costChanged, 'yes'),
+              conditions: {
+                kind: 'comparison',
+                schemaVersion: 'v6',
+                operator: 'equal',
+                left: {
+                  kind: 'engine',
+                  schemaVersion: 'v6',
+                  valueId: C.costChanged,
+                },
+                right: {
+                  kind: 'literal',
+                  schemaVersion: 'v6',
+                  scalar: { kind: 'boolean', value: true },
+                },
+              },
               totals: [C.booksCost, C.recordCost],
             },
             {

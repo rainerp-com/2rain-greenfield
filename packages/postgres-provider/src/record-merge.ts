@@ -116,6 +116,7 @@ export type MergeGuard =
   | 'ownCompany'
   | 'fixedAsset'
   | 'costWaits'
+  | 'usedOpen'
   | 'held'
   | 'stockRight'
   | 'stockReviewed'
@@ -343,6 +344,7 @@ const GUARDS: Readonly<Record<string, MergeGuard>> = {
   'merge.agreedPrices': 'agreedPrices',
   'merge.fixedAsset': 'fixedAsset',
   'stockFinish.stillWaits': 'costWaits',
+  'goodsOdd.stillOpen': 'usedOpen',
   'merge.held': 'held',
 };
 

@@ -24,6 +24,7 @@ CREATE TABLE platform.goods_beyond (
 );
 CREATE INDEX goods_beyond_record ON platform.goods_beyond(tenant_id,environment_id,company_id,record_id);
 CREATE INDEX goods_beyond_line ON platform.goods_beyond(tenant_id,environment_id,company_id,line_id);
+CREATE INDEX goods_beyond_item ON platform.goods_beyond(tenant_id,environment_id,item_id);
 CREATE TABLE platform.goods_beyond_settled (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL,
   settled_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -237,7 +238,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   UNION ALL
   SELECT 'b:'||n.note_id,'beyond',n.entity_id,n.record_id,n.item_id,n.base_unit_id,l.quantity,n.quantity,
       CASE WHEN l.quantity>0 THEN 'open' ELSE coalesce(d.answer,'notUsed') END,north_star_internal.inventory_business_period(n.tenant_id,n.noted_at),
-      CASE WHEN at.seen THEN n.currency_code END,CASE WHEN at.seen THEN u.minor_unit END,CASE WHEN at.seen AND n.unit_cost IS NOT NULL THEN 0::numeric END,
+      CASE WHEN at.seen THEN n.currency_code END,CASE WHEN at.seen THEN u.minor_unit END,CASE WHEN at.seen AND n.unit_cost IS NOT NULL THEN round(0::numeric,u.minor_unit) END,
       CASE WHEN at.seen THEN round(n.unit_cost*l.quantity,u.minor_unit) END,CASE WHEN at.seen THEN n.unit_cost END,CASE WHEN at.seen THEN 'no' END,
       n.reason,a.display_name::text,at.seen,NULL::uuid
     FROM at JOIN platform.goods_beyond n ON (n.tenant_id,n.environment_id,n.company_id)=(at.t,at.e,c) AND movement IS NULL AND (record IS NULL OR n.record_id=record)
@@ -269,6 +270,127 @@ GRANT EXECUTE ON FUNCTION platform.goods_odd_may(uuid,uuid),platform.goods_beyon
   platform.goods_work_cost_say(uuid,uuid,uuid,text,text,text,uuid),platform.goods_odd_form_did(uuid) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION north_star_internal.goods_beyond_of_lines(uuid,uuid[]),north_star_internal.goods_used_of(uuid,uuid,uuid,uuid),
   north_star_internal.goods_beyond_one(uuid,uuid) TO north_star_module_runtime;
+
+-- A record is not put away while goods used on it stand open: 0406's text and one question more.
+CREATE OR REPLACE FUNCTION north_star_internal.require_record_archivable(entity text,record uuid) RETURNS void
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE names jsonb:=nullif(current_setting('north_star.merging_names',true),'')::jsonb; busy jsonb; BEGIN
+  PERFORM north_star_internal.booking_require_isolation();
+  -- Which of the finished records that name the duplicate, or of their lines, still has a unit out,
+  -- a booking, a running clock, a live customer link, clocked time not billed yet or goods the
+  -- supplier still has to credit: a stage never says that. All in one answer.
+  IF names IS NOT NULL THEN
+    WITH n AS MATERIALIZED (SELECT DISTINCT x.e,x.r,x.t FROM jsonb_to_recordset(names) x(e text,r uuid,t jsonb)), live AS (
+      SELECT f.state,o.entity_id AS e,o.record_id AS r FROM platform.booking_commitments f
+        JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
+        WHERE f.tenant_id=north_star_internal.trusted_tenant_id() AND f.environment_id=north_star_internal.trusted_environment_id()
+          AND f.state IN ('hold','confirmed','inUse')
+      UNION ALL SELECT f.state,d.entity_id,d.record_id FROM platform.booking_commitments f
+        JOIN platform.booking_resources d ON (d.tenant_id,d.environment_id)=(f.tenant_id,f.environment_id)
+          AND d.resource_key IN (f.resource_key,f.assigned_unit_key)
+        WHERE f.tenant_id=north_star_internal.trusted_tenant_id() AND f.environment_id=north_star_internal.trusted_environment_id()
+          AND f.state IN ('hold','confirmed','inUse')
+    ), hits AS (
+      SELECT n.e,n.r,CASE WHEN live.state='inUse' THEN 1 ELSE 2 END AS rank FROM n JOIN live USING (e,r)
+      UNION ALL SELECT n.e,n.r,3 FROM n JOIN platform.time_entry_heads h ON (h.entity_id,h.record_id)=(n.e,n.r)
+        WHERE (h.tenant_id,h.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
+          AND h.ended_at IS NULL
+      -- As contact_open_link_count (0140): a link of an older release no longer opens.
+      UNION ALL SELECT n.e,n.r,4 FROM n JOIN platform.contact_grants g ON (g.entity_id,g.record_id)=(n.e,n.r)
+        JOIN platform.active_release_pointers p USING (tenant_id,environment_id,release_id,fence)
+        JOIN platform.contact_realms m USING (tenant_id,environment_id,restore_generation)
+        JOIN platform.contact_accounts a USING (tenant_id,environment_id,company_id,account_id,generation)
+        WHERE (g.tenant_id,g.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
+          AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp()
+      -- `t`: a button of this release bills the time of the record at its present stage. An ended entry
+      -- stays open until an issued line holds it. Where only approved time is billed, one that ended, was
+      -- corrected or was added after the record's present approval never is; an approval its history
+      -- does not show is unknown, and said as such (8): the button may never bill that time.
+      UNION ALL SELECT n.e,n.r,CASE WHEN n.t ? 'approved' AND entered.since IS NULL THEN 8 ELSE 5 END FROM n
+        LEFT JOIN LATERAL (SELECT min(a.at) FILTER (WHERE a.rev>coalesce(a.before,0)) AS since
+          FROM (SELECT d.recorded_at AS at,d.revision AS rev,
+              max(d.revision) FILTER (WHERE NOT n.t->'approved' ? (c#>>'{newState,value}')) OVER () AS before
+            FROM platform.trust_business_change_documents d CROSS JOIN LATERAL jsonb_array_elements(d.changes) c
+            WHERE (d.tenant_id,d.environment_id,d.record_type,d.record_id)=
+                (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),n.e,n.r::text)
+              AND d.invocation_outcome='SUCCEEDED' AND c->>'fieldId'=n.t->>'field' AND c#>>'{newState,value}' IS NOT NULL) a) entered ON true
+        WHERE n.t IS NOT NULL AND EXISTS (SELECT FROM platform.time_entry_heads h
+          WHERE (h.tenant_id,h.environment_id,h.entity_id,h.record_id)=
+              (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),n.e,n.r)
+            AND extract(epoch FROM h.ended_at-h.started_at)::bigint>0
+            AND (NOT n.t ? 'approved' OR north_star_internal.time_approved(h,entered.since))
+            AND NOT EXISTS (SELECT FROM platform.open_item_supplied_lines s
+              WHERE (s.tenant_id,s.environment_id)=(h.tenant_id,h.environment_id) AND s.issued_at IS NOT NULL AND s.released_at IS NULL
+                AND s.sources @> jsonb_build_array(jsonb_build_object('entityId',n.e,'recordId',n.r::text))
+                AND s.sources#>'{0,entries}' ? h.entry_id::text))
+          -- CLOCK-FIX-1: or something of invoiced time is due again, corrected or its invoice voided.
+          OR n.t IS NOT NULL AND north_star_internal.time_still_due(n.e,n.r,(n.t->>'party')::uuid,n.t->>'currency',entered.since)
+      -- Billed goods that went back: on the return, on the bill, on the arrival, on the part itself.
+      UNION ALL SELECT n.e,n.r,6 FROM platform.stock_return_credits_due d
+        JOIN platform.inventory_movement_facts m USING (tenant_id,environment_id,company_id,movement_id)
+        JOIN platform.inventory_movement_facts o ON (o.tenant_id,o.environment_id,o.company_id,o.movement_id)=
+          (d.tenant_id,d.environment_id,d.company_id,d.receipt_movement_id)
+        JOIN platform.bill_clearing_claims b ON (b.tenant_id,b.environment_id,b.company_id,b.claim_id)=
+          (d.tenant_id,d.environment_id,d.company_id,d.bill_claim_id)
+        JOIN n ON n.r=m.item_id OR (n.e,n.r) IN ((m.source_entity_id,m.source_record_id),(o.source_entity_id,o.source_record_id),(b.entity_id,b.record_id))
+        WHERE (d.tenant_id,d.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
+          AND d.quantity>coalesce((SELECT sum(u.quantity) FROM platform.stock_return_credit_uses u
+            WHERE (u.tenant_id,u.environment_id,u.company_id,u.movement_id)=(d.tenant_id,d.environment_id,d.company_id,d.movement_id)),0)
+      -- BOOKING-EDGES-1: a record that has another one, or that another one has.
+      UNION ALL SELECT n.e,n.r,7 FROM n JOIN north_star_internal.record_holds_among((SELECT array_agg(n.r) FROM n)) h ON (h.entity_id,h.record_id)=(n.e,n.r)
+    ) SELECT jsonb_agg(jsonb_build_object('r',h.r,'why',(ARRAY['out','booked','clock','link','time','credit','held','timeUnapproved'])[h.rank]))
+      INTO busy FROM (SELECT DISTINCT hits.r,hits.rank FROM hits) h;
+    IF busy IS NOT NULL THEN RAISE EXCEPTION 'merge.namedLive' USING DETAIL=busy::text; END IF; END IF;
+  IF EXISTS (SELECT FROM platform.booking_commitments f JOIN platform.booking_resources d USING (tenant_id,environment_id,resource_key)
+    JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
+    WHERE f.tenant_id=north_star_internal.trusted_tenant_id() AND f.environment_id=north_star_internal.trusted_environment_id()
+      AND ((d.entity_id,d.record_id)=(entity,record) OR (o.entity_id,o.record_id)=(entity,record))
+      AND f.state IN ('hold','confirmed','inUse')) THEN RAISE EXCEPTION 'booking.activeAllocation'; END IF;
+  IF EXISTS (SELECT FROM platform.booking_class_members m JOIN platform.booking_resources u ON u.resource_key=m.unit_key
+    WHERE (u.tenant_id,u.environment_id,u.entity_id,u.record_id)=
+      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),entity,record))
+    THEN RAISE EXCEPTION 'booking.classMemberActive'; END IF;
+  -- KIND-COUNT-1: a kind that still has things; they could join no other one.
+  IF EXISTS (SELECT FROM platform.booking_class_members m JOIN platform.booking_resources k ON k.resource_key=m.class_key
+    WHERE (k.tenant_id,k.environment_id,k.entity_id,k.record_id)=
+      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),entity,record)
+      AND north_star_internal.booking_kind_of(m.class_key) IS NOT NULL) THEN RAISE EXCEPTION 'booking.kindHasThings'; END IF;
+  -- MADE-COST-1: what still waits on an account goes back, or into goods, by the page of this very record: whatever puts it away.
+  IF EXISTS (SELECT FROM (SELECT DISTINCT w.company_id FROM platform.cost_waits w WHERE (w.tenant_id,w.environment_id,w.entity_id,w.record_id)=
+      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),entity,record)) w CROSS JOIN LATERAL north_star_internal.cost_waiting(w.company_id,entity,record))
+    THEN RAISE EXCEPTION 'stockFinish.stillWaits'; END IF;
+  -- GOODS-ODD-1: goods used on it, or on a line of it, that nobody settled yet; and an item of which some were.
+  IF EXISTS (SELECT FROM platform.goods_beyond n CROSS JOIN LATERAL north_star_internal.goods_beyond_left(n.company_id,ARRAY[n.note_id]) l
+      WHERE (n.tenant_id,n.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
+        AND record IN (n.record_id,n.line_id,n.item_id) AND l.quantity>0)
+    THEN RAISE EXCEPTION 'goodsOdd.stillOpen'; END IF;
+  IF current_setting('north_star.merging_record',true) IS DISTINCT FROM record::text THEN RETURN; END IF;
+  IF EXISTS (SELECT FROM platform.staff_record_links l WHERE (l.tenant_id,l.environment_id,l.entity_id,l.record_id)=
+      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),entity,record) AND l.unlinked_at IS NULL)
+    THEN RAISE EXCEPTION 'merge.staffLink'; END IF;
+  IF EXISTS (SELECT FROM platform.time_entry_heads h WHERE (h.tenant_id,h.environment_id,h.entity_id,h.record_id)=
+      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),entity,record) AND h.ended_at IS NULL)
+    THEN RAISE EXCEPTION 'merge.runningClock'; END IF;
+  IF EXISTS (SELECT FROM platform.contact_accounts a WHERE (a.tenant_id,a.environment_id,a.contact_type,a.contact_id)=
+      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),entity,record))
+    THEN RAISE EXCEPTION 'merge.contactAccount'; END IF;
+  IF EXISTS (SELECT FROM platform.connection_links c WHERE (c.tenant_id,c.environment_id,c.entity_id,c.record_id)=
+      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),entity,record))
+    THEN RAISE EXCEPTION 'merge.connection'; END IF;
+  IF EXISTS (SELECT FROM platform.billing_list_assignments b WHERE (b.tenant_id,b.environment_id,b.customer_id)=
+      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),record::text))
+    THEN RAISE EXCEPTION 'merge.agreedPrices'; END IF;
+  -- PRICE-KIND-1: prices for this item or group, or for this customer on one of them.
+  IF EXISTS (SELECT FROM platform.billing_rate_tables b WHERE (b.tenant_id,b.environment_id)=
+      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
+      AND b.selector->>'kind' IN ('record','item','group','customerItem','customerGroup','listGroup')
+      AND record::text IN (b.selector->>'recordId',b.selector->>'itemId',b.selector->>'groupId',b.selector->>'customerId'))
+    THEN RAISE EXCEPTION 'merge.agreedPrices'; END IF;
+  IF EXISTS (SELECT FROM platform.fixed_assets f WHERE (f.tenant_id,f.environment_id,f.entity_id,f.record_id)=
+      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),entity,record) AND f.disposed_on IS NULL AND f.withdrawn_at IS NULL)
+    THEN RAISE EXCEPTION 'merge.fixedAsset'; END IF;
+  IF EXISTS (SELECT FROM north_star_internal.record_holds_among(ARRAY[record]) h WHERE (h.entity_id,h.record_id)=(entity,record))
+    THEN RAISE EXCEPTION 'merge.held'; END IF; END $$;
 
 -- The grants of the ticks as they stood, with these two (`roleChoiceGrants` is the twin).
 CREATE OR REPLACE FUNCTION north_star_internal.staff_choice_grants(definition jsonb, role jsonb)
