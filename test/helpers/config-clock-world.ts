@@ -58,6 +58,16 @@ export function clockedOf(at: ConfigWorld, driver: ConfigDriver) {
         { recordId, ...(given ? { arguments: given } : {}) },
         false,
       ),
+    /** Archived, as it stands now. */
+    async putAway(type: string, recordId: string) {
+      const { revision } = await at.world.read(`custom_${type}`, recordId);
+      return driver.invoke(
+        driver.owner(),
+        operation(`${type}_archive`),
+        { recordId, expectedRevision: revision },
+        false,
+      );
+    },
     async move(type: string, does: string, recordId: string) {
       const { revision } = await at.world.read(`custom_${type}`, recordId);
       const said = await driver.invoke(

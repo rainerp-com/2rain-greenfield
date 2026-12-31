@@ -442,3 +442,21 @@ at(
     await on('all there', { ...gone, ...ended, entryRevision: 3 }, null);
   },
 );
+
+at(
+  'put away while its clock runs',
+  () => bookingDesign(shifts()),
+  async ({ make, press, putAway, link, mine, tries }) => {
+    const shift = await make('shift');
+    await link();
+    assert.equal(await press('shift', IN, shift), 'succeeded');
+    const running = await mine(shift);
+    // As the program is today: nothing keeps it, and the clock runs on.
+    assert.equal(await putAway('shift', shift), 'succeeded');
+    const next = await make('shift');
+    const taken = 'timeClock.alreadyClockedIn';
+    await tries('one put away still runs', 'shift', IN, next, undefined, taken);
+    await tries('put away', 'shift', OUT, shift, running, null);
+    await tries('all there', 'shift', IN, next, undefined, null);
+  },
+);
