@@ -3816,7 +3816,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         client,
         {
           storage: this.#storage.target,
-          operations: view.projections.operation.payload,
+          operations: (
+            view.projections.operation.payload as { operations: unknown }
+          ).operations,
           scope: {
             tenantId: context.tenantId,
             environmentId: context.environmentId,

@@ -204,7 +204,9 @@ async function planCredit(
       client,
       {
         storage,
-        operations: view.projections.operation.payload,
+        operations: (
+          view.projections.operation.payload as { operations: unknown }
+        ).operations,
         scope: {
           tenantId: context.tenantId,
           environmentId: context.environmentId,

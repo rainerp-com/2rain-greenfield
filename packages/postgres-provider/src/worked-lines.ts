@@ -29,6 +29,7 @@ import {
 } from '../../canonical-model/src/worked-line.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { billButtonsOf } from '../../runtime/src/bill-stages.js';
+import { agreedTotalOf } from './bill-rules-read.js';
 import { columnOf, entityOf, HERE, type StandsScope } from './billed-stands.js';
 import { clockedTimeOf } from './corrected-time-plan.js';
 import { fulfillmentTable } from './fulfillment.js';
@@ -242,6 +243,9 @@ async function settle(
     const changes: Change[] = [];
     const notes: string[] = [];
     const worked = live.filter((row) => isWorkedKey(row.supply_key));
+    // STAGE-BILLS-1: beside an agreed total nothing else of the record is
+    // billed, so nothing is worked out from it either.
+    const total = rules.length ? await agreedTotalOf(scope, record) : null;
     for (const row of worked)
       if (!rules.some(({ line }) => line.id === madeBy(row).id))
         changes.push({
@@ -255,6 +259,7 @@ async function settle(
       const { line, button } = rule;
       const named = { name: line.name, button, line };
       const typed =
+        !total &&
         line.unless &&
         (
           await client.query(
@@ -339,7 +344,7 @@ async function settle(
       const { value: said } = line.amount;
       const value = 'number' in said ? said.number : await cellOf(said.fieldId);
       const usable = value !== null && /^\d{1,18}(?:\.\d{1,18})?$/u.test(value);
-      if (counted.size && !typed && !usable)
+      if (counted.size && !total && !typed && !usable)
         notes.push(
           WORKED_WORDS.value(
             line.name,
@@ -360,7 +365,7 @@ async function settle(
         code === undefined ||
         'kind' in code ||
         (taxCode !== null && TAX_CODE_PATTERN.test(taxCode));
-      if (counted.size && !typed && !taxed)
+      if (counted.size && !total && !typed && !taxed)
         notes.push(WORKED_WORDS.noTax(line.name));
       if (counted.size && typed) notes.push(WORKED_WORDS.typed(line.name));
       for (const documentId of new Set([
@@ -372,7 +377,7 @@ async function settle(
         );
         const here = standing.filter((row) => row.item_id === documentId);
         const comes =
-          typed || !usable || !taxed || !of.length
+          total || typed || !usable || !taxed || !of.length
             ? 0n
             : (workedCents(line.amount.kind, value, of) ?? 0n);
         if (comes <= 0n) {
