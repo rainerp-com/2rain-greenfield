@@ -22,6 +22,7 @@ import { isRowPaper } from '../../../packages/canonical-model/src/row-papers.js'
 import { isAddressTyped } from './address-field.js';
 import { totalLink, totalLinks } from './surface-composition.js';
 import { showWhenAnswers } from '../../../packages/canonical-model/src/layout.js';
+import { ownMenuOf } from '../../../packages/canonical-model/src/own-menu.js';
 import { moveParameters, type ProposedDates } from './timeline-chart.js';
 import type {
   LinePutBackAsk,
@@ -2429,6 +2430,13 @@ function navigationGroupLabel(
   view: SurfaceComponentContext['view'],
   surfaceId: string,
 ): string | null {
+  // ARRANGE-MENU-1: in a menu the company arranged, its own group; else none.
+  const arranged = ownMenuOf(view.projections.surface.payload);
+  if (arranged)
+    return (
+      arranged.groups.find(({ entries }) => entries.includes(surfaceId))
+        ?.label ?? null
+    );
   let navigation;
   try {
     navigation = readCompiledSurfaceManifest(view).navigation;

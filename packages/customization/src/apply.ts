@@ -142,6 +142,7 @@ import {
 } from './apply/workflow.js';
 import {
   applyDescribed,
+  askedOnce,
   describedBoardSupersession,
   isDescribedBoardRevision,
   isDescribedPatch,
@@ -380,10 +381,15 @@ export function applyCustomizationPatches(
             ? settling.patch
             : patch,
         );
+      const asked =
+        !recorded && index === patches.length - 1 && !origin?.differentBase
+          ? askedOnce(authored, effectivePatch)
+          : null;
       const outcome =
         'refusal' in settling
           ? settling.refusal
-          : applyOne(
+          : (asked ??
+            applyOne(
               authored,
               settling.patch,
               previous,
@@ -391,7 +397,7 @@ export function applyCustomizationPatches(
               decision.check ? { check: decision.check } : undefined,
               decision.identityOnly,
               members.slice(0, memberIndex),
-            );
+            ));
       if (outcome)
         return Object.freeze({
           ...outcome,

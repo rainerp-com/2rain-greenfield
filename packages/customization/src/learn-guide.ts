@@ -19,6 +19,10 @@
 import { createHash } from 'node:crypto';
 
 import {
+  arrangedMenu,
+  ownMenuOf,
+} from '../../canonical-model/src/own-menu.js';
+import {
   SHARED_NAMES_PERMISSION_ID,
   SHARED_NAMES_RESOURCE_ID,
   roleChoiceGrants,
@@ -615,6 +619,17 @@ function placesOf(
     ]),
   );
   const moduleLabel = labels(definition.modules ?? [], 'moduleId');
+  // ARRANGE-MENU-1: where people find it in the menu their company arranged.
+  const menu = ownMenuOf(definition) && arrangedMenu(definition);
+  const stands = (surface: Json): string | undefined => {
+    if (!menu) return undefined;
+    const id = String(surface.surfaceId);
+    return menu.noLink.includes(id)
+      ? 'Not in the menu'
+      : menu.top.includes(id)
+        ? 'Menu'
+        : menu.groups.find(({ entries }) => entries.includes(id))?.label;
+  };
   return definition.surfaces
     .filter(
       (surface) =>
@@ -626,6 +641,7 @@ function placesOf(
     )
     .map((surface) => ({
       moduleLabel:
+        stands(surface) ??
         moduleLabel.get(targetId(surface.module)) ??
         localName(targetId(surface.module)),
       surfaceId: String(surface.surfaceId),

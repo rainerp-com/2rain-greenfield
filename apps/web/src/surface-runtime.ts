@@ -429,6 +429,11 @@ import {
   menuCountsOf,
 } from '../../../packages/canonical-model/src/menu-count.js';
 import {
+  linkedEntries,
+  ownMenuOf,
+  type MenuPlaces,
+} from '../../../packages/canonical-model/src/own-menu.js';
+import {
   type CountOne,
   menuCountMemory,
   menuCountShown,
@@ -23826,7 +23831,10 @@ export async function readMenuCounts(
 ): Promise<MenuCountsShown> {
   const { surfaces, navigation } = readCompiledSurfaceManifest(view);
   const active = surfaces.filter(({ lifecycle }) => lifecycle === 'active');
-  const inMenu = menuSurfaces(navigationEntries(active, navigation));
+  const inMenu = linkedSurfaces(
+    view,
+    menuSurfaces(navigationEntries(active, navigation)),
+  );
   const all = menuCountsOf(view.projections.surface.payload);
   // PAGES-1: a page of the company's own stands in the menu of its roles.
   const ownPages = all.some(({ entry }) => !inMenu.has(entry))
@@ -24185,7 +24193,11 @@ async function ownPagesInMenu(
   const held = await heldRoles
     .read(view as never, rememberedCompany(view) ?? null)
     .catch(() => []);
-  return ownPagesFor(view, held).filter(({ menu }) => menu !== undefined);
+  const arranged = ownMenuOf(view.projections.surface.payload);
+  const linked = arranged && new Set(linkedEntries(arranged));
+  return ownPagesFor(view, held).filter(({ menu, pageId }) =>
+    linked ? linked.has(pageId) : menu !== undefined,
+  );
 }
 
 /** CHAT-BLOCK-1: what this person's role arranged for the panel, told to the
@@ -25619,6 +25631,7 @@ function shellDocument(
   const myResult = loadedShellMenus.get(view)?.myResult
     ? `<a href="${escapeHtml(myResultHref())}">${MY_RESULT_TITLE}</a>`
     : '';
+  const arranged = ownMenuOf(view.projections.surface.payload);
   const menuTree = withoutUnusedList(
     view,
     sidebarNavigation(navigation, launcher),
@@ -25626,7 +25639,7 @@ function shellDocument(
   // MENU-COUNT-1: whether this person's menu has an entry that says how many
   // there are; which one is told by the numbers alone, after the page.
   const inMenu = new Set([
-    ...menuSurfaces(menuTree),
+    ...linkedSurfaces(view, menuSurfaces(menuTree)),
     ...(loadedShellMenus.get(view)?.ownPages ?? []).map(({ pageId }) => pageId),
   ]);
   const counts = menuCountsOf(view.projections.surface.payload).some(
@@ -25634,13 +25647,25 @@ function shellDocument(
       (inMenu.has(entry) || entry === launcher?.surfaceId) &&
       !loadedShellMenus.get(view)?.closedLists.has(surface),
   );
-  const sidebarHtml = renderSidebarNavigation(
-    view,
-    menuTree,
-    surfaces,
-    selected,
-    workspaceContext,
-  );
+  const sidebarHtml = arranged
+    ? renderArrangedMenu(
+        view,
+        arranged,
+        surfaces.filter(
+          ({ surfaceId }) =>
+            surfaceId !== launcher?.surfaceId && inMenu.has(surfaceId),
+        ),
+        surfaces,
+        selected,
+        workspaceContext,
+      )
+    : renderSidebarNavigation(
+        view,
+        menuTree,
+        surfaces,
+        selected,
+        workspaceContext,
+      );
   // UI-POLISH-1: collapsible sidebar groups remember their state per person
   // in this browser, through the pinned client script; without a script
   // every group stays open.
@@ -25770,7 +25795,12 @@ function renderWorkQueues(
       left.orderKey - right.orderKey ||
       (left.tileId < right.tileId ? -1 : left.tileId > right.tileId ? 1 : 0),
   );
+  // ARRANGE-MENU-1: a queue is a link to a list, so it goes with its list's.
+  const without = new Set(
+    ownMenuOf(view.projections.surface.payload)?.noLink ?? [],
+  );
   const items = tiles
+    .filter(({ surface }) => !without.has(surface))
     .map((tile) => {
       const surface = surfaces.find(
         (candidate) => candidate.surfaceId === tile.surface,
@@ -25980,6 +26010,78 @@ function renderSidebarNavigation(
       ? `<details class="navigation-settings"${open ? ' open' : ''}><summary><span class="nav-icon" aria-hidden="true">${declaredIcon('settings') ?? NAVIGATION_ICONS.group}</span><span>Settings</span></summary><ul class="navigation-children">${settings.map(item).join('')}</ul></details>`
       : ''
   }`;
+}
+
+/**
+ * ARRANGE-MENU-1: the menu as the company arranged it, of what this person may
+ * open: `open` holds those lists, and the pages are the ones their roles see.
+ * Every group keeps its name and every entry its own; an empty group is not
+ * there. Nothing is asked for it beside what the menu of the design asks.
+ */
+function renderArrangedMenu(
+  view: RuntimeViewContract.RequestRuntimeView,
+  menu: MenuPlaces,
+  open: readonly CompiledSurfaceDefinition[],
+  surfaces: readonly CompiledSurfaceDefinition[],
+  selected: CompiledSurfaceDefinition | null,
+  workspaceContext: WorkspaceContextBar | null,
+): string {
+  const lists = new Map(open.map((one) => [one.surfaceId, one]));
+  const pages = new Map(
+    (loadedShellMenus.get(view)?.ownPages ?? []).map((one) => [
+      one.pageId,
+      one,
+    ]),
+  );
+  const drawn = (entry: string) => {
+    const list = lists.get(entry);
+    if (list) {
+      const label = navigationLabel(list);
+      return [
+        {
+          html: `<li class="navigation-node navigation-node--surface">${navigationLink(view, list, selected, label, workspaceContext, surfaces)}</li>`,
+          at: navigationEntryIsCurrent(
+            view,
+            { kind: 'navigationSurface', surfaceId: entry },
+            surfaces,
+            selected,
+          )
+            ? label
+            : null,
+        },
+      ];
+    }
+    const page = pages.get(entry);
+    return page
+      ? [
+          {
+            html: ownPageItem(view, page),
+            at: shownOwnPage.get(view) === entry ? page.title : null,
+          },
+        ]
+      : [];
+  };
+  const groups = menu.groups.map(({ label, icon, entries }) => {
+    const items = entries.flatMap(drawn);
+    if (items.length === 0) return '';
+    const at = items.find((one) => one.at !== null)?.at;
+    return `<li class="navigation-node navigation-node--group"><details class="navigation-group"${at ? ' data-current="true"' : ''}><summary><span class="nav-icon" aria-hidden="true">${declaredIcon(icon) ?? NAVIGATION_ICONS.group}</span><span class="nav-text"><span class="nav-group-label">${escapeHtml(label)}</span>${at && at !== label ? `<small>${escapeHtml(at)}</small>` : ''}</span><span class="nav-arrow" aria-hidden="true">›</span></summary><ul class="navigation-children">${items.map(({ html }) => html).join('')}</ul></details></li>`;
+  });
+  return `<ul class="navigation-tree">${menu.top
+    .flatMap(drawn)
+    .map(({ html }) => html)
+    .join('')}${groups.join('')}</ul>`;
+}
+
+/** ARRANGE-MENU-1: of the lists a menu can have, those with a link. */
+function linkedSurfaces(
+  view: RuntimeViewContract.RequestRuntimeView,
+  all: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const without = ownMenuOf(view.projections.surface.payload)?.noLink;
+  return without?.length
+    ? new Set([...all].filter((id) => !without.includes(id)))
+    : all;
 }
 
 /**
@@ -26497,7 +26599,17 @@ export async function loadShellMenu(
       view,
       gateways.queryGateway,
       manifest.surfaces,
-      menuSurfaces(manifest.navigation?.entries ?? []),
+      menuSurfaces(
+        // ARRANGE-MENU-1: a small menu that was arranged asks it as well.
+        ownMenuOf(view.projections.surface.payload)
+          ? navigationEntries(
+              manifest.surfaces.filter(
+                ({ lifecycle }) => lifecycle === 'active',
+              ),
+              manifest.navigation,
+            )
+          : (manifest.navigation?.entries ?? []),
+      ),
     ).catch(() => new Set<string>()),
     listsAreMade: gateways.listsAreMade === true,
     ownPages: await ownPagesInMenu(view, gateways),

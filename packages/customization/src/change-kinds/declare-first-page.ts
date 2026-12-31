@@ -28,6 +28,7 @@ import {
   HOLDS_NOTHING,
   NOT_IN_MENU,
   TOP_OF_MENU,
+  menuGroups,
   menuWord,
 } from '../apply/own-page.js';
 import {
@@ -182,14 +183,9 @@ export function firstPageOffers(
     .sort((a, b) => a.label.localeCompare(b.label));
   const menus = [
     { value: TOP_OF_MENU, label: 'In the menu, above the groups' },
-    ...(
-      (definition.modules ?? []) as readonly {
-        readonly moduleId: string;
-        readonly label: string;
-      }[]
-    ).map((one) => ({
-      value: one.moduleId,
-      label: `In the menu, under “${one.label}”`,
+    ...menuGroups(definition).map(({ value, label }) => ({
+      value,
+      label: `In the menu, under “${label}”`,
     })),
     { value: NOT_IN_MENU, label: 'Not in the menu' },
   ];
@@ -245,7 +241,7 @@ export function firstPageOffers(
           title: one.title,
           roles: one.roles,
           opensFirstFor: one.opensFirstFor ?? [],
-          menu: menuWord(one),
+          menu: menuWord(one, definition),
           texts,
           ...(asks && { asks }),
         },

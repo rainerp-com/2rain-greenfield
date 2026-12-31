@@ -210,6 +210,7 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareTakenLimit',
   'declareFirstPage',
   'declareMenuCount',
+  'declareMenu',
   'declareCompanyLook',
   'declareStepDeadline',
   'limitBookingStates',

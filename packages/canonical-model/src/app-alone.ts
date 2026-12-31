@@ -118,6 +118,7 @@ const SHOWS_ONLY: ReadonlySet<string> = new Set([
   'menuCounts',
   'modules',
   'operations',
+  'ownMenu',
   'ownPages',
   'permissions',
   'queries',

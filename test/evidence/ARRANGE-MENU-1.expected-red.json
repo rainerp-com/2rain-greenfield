@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "ARRANGE-MENU-1",
+  "entries": [
+    {
+      "name": "declare-menu-first-party-refused",
+      "claim": "declareMenu never writes onto a record type the owner did not build.",
+      "file": "packages/customization/src/apply/declare-menu.ts",
+      "original": "    !isTenantId(String(entity.entityId))\n  )",
+      "replacement": "    (!isTenantId(String(entity.entityId)) && false)\n  )",
+      "test": {
+        "files": ["test/unit/declare-menu-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-menu-customize.test.ts",
+          "name": "declareMenu refuses a record type the owner did not build",
+          "expected": "\\+ 'applied'"
+        }
+      ]
+    }
+  ]
+}
