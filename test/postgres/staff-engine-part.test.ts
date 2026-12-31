@@ -1,4 +1,4 @@
-// postgres-suite: postgres-474 (estimate 200 s)
+// postgres-suite: postgres-474 (estimate 65 s)
 /**
  * PART-OPEN-1: a new company in the real sign-in has no act of the books. Its
  * owner puts "Books" on the page of the company by clicking, a second person says
