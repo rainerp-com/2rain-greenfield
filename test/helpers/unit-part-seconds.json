@@ -247,6 +247,7 @@
     "test/unit/facts-of-dates-count.test.ts": 7,
     "test/unit/facts-of-dates-design.test.ts": 8,
     "test/unit/fee-with-time.test.ts": 7,
+    "test/unit/file-text.test.ts": 12,
     "test/unit/field-validation.test.ts": 10,
     "test/unit/file-import-design.test.ts": 18,
     "test/unit/file-import-plan.test.ts": 7,

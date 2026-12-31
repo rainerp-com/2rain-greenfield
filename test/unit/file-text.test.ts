@@ -1,6 +1,7 @@
 // FILE-SEARCH-1: the words of a file, each with its place. Every file here is
 // invented and built at test time.
 import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
 import test from 'node:test';
 import { deflateSync } from 'node:zlib';
 import { createRequire } from 'node:module';
@@ -18,7 +19,7 @@ import { sheetData, xlsx, zip as packed } from '../helpers/xlsx-fixture.js';
 
 // The library that the reader itself uses, as its package has it.
 const { PDFDocument, PDFName, StandardFonts, degrees } = createRequire(
-  new URL('../../packages/postgres-provider/package.json', import.meta.url),
+  resolve('packages/postgres-provider/package.json'),
 )('pdf-lib') as typeof PdfLib;
 type Pdf = Awaited<ReturnType<typeof PDFDocument.create>>;
 

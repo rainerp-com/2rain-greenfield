@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "FILE-SEARCH-1",
+  "entries": [
+    {
+      "name": "file-search-needs-the-right-to-open",
+      "file": "db/migrations/0447_file_texts.sql",
+      "claim": "Whoever sees a record but may not open its files is told of none by its words.",
+      "original": "       WHERE platform.document_fields(s.scope, e.entity, 'download') IS NOT NULL",
+      "replacement": "       WHERE true",
+      "test": {
+        "files": ["test/postgres/file-search.test.ts"],
+        "namePattern": "^a record is found by the words in its files$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-search.test.ts",
+          "name": "who may see the record and not open its files learns nothing",
+          "expected": "without permission.download a file is told"
+        }
+      ]
+    },
+    {
+      "name": "file-search-needs-the-right-to-see-files",
+      "file": "db/migrations/0447_file_texts.sql",
+      "claim": "Whoever may not see the files of a record is told of none by its words.",
+      "original": "     WHERE m.fields IS NOT NULL AND v.generated_source IS NULL",
+      "replacement": "     WHERE v.generated_source IS NULL",
+      "test": {
+        "files": ["test/postgres/file-search.test.ts"],
+        "namePattern": "^a record is found by the words in its files$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-search.test.ts",
+          "name": "who may see the record and not open its files learns nothing",
+          "expected": "without permission.view a file is told"
+        }
+      ]
+    },
+    {
+      "name": "file-search-no-paper-made-here",
+      "file": "db/migrations/0447_file_texts.sql",
+      "claim": "A paper made from records may show what this person may not see, so it is never told by its words.",
+      "original": "m.fields IS NOT NULL AND v.generated_source IS NULL",
+      "replacement": "m.fields IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/file-search.test.ts"],
+        "namePattern": "^a record is found by the words in its files$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-search.test.ts",
+          "name": "a paper made here is not read: it may show what the reader may not see",
+          "expected": "a paper made here is told by its words"
+        }
+      ]
+    },
+    {
+      "name": "file-search-not-when-taken-off",
+      "file": "db/migrations/0447_file_texts.sql",
+      "claim": "A file that was taken off a record is not found on it any more.",
+      "original": "       AND NOT platform.document_link_off(v.tenant_id, v.environment_id, v.link_id)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/file-search.test.ts"],
+        "namePattern": "^a record is found by the words in its files$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-search.test.ts",
+          "name": "a photo is kept as not read, and a file that is taken off is not found",
+          "expected": "a file that was taken off is still found"
+        }
+      ]
+    },
+    {
+      "name": "file-search-words-go-with-the-bytes",
+      "file": "db/migrations/0447_file_texts.sql",
+      "claim": "When the bytes of a file are taken out of its row, its words go at that moment.",
+      "original": "WHEN (NEW.bytes IS DISTINCT FROM OLD.bytes)",
+      "replacement": "WHEN (false)",
+      "test": {
+        "files": ["test/postgres/file-search.test.ts"],
+        "namePattern": "^a record is found by the words in its files$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-search.test.ts",
+          "name": "when the bytes of a file go, its words go",
+          "expected": "the words of an erased file are still here"
+        }
+      ]
+    }
+  ]
+}

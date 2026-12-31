@@ -4,7 +4,7 @@
 -- stands here. What can be read out of a file (page, sheet, line, words) is the reader's.
 --
 -- WHOSE. The words hang on the bytes they were read from, in the same company, and go with
--- them (ON DELETE CASCADE). No login reads or writes these tables. A person asks one function,
+-- them, whether the row of the bytes is deleted or only the bytes are taken out of it. No login reads or writes these tables. A person asks one function,
 -- which tells of a file only what the list of that record's files would, to who may also open
 -- it. Papers made here from records are left out: they may show figures that somebody who
 -- opens the record may not see, and what is on them stands in the records.
@@ -65,6 +65,14 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BE
   RETURN NULL; END $$;
 CREATE TRIGGER document_versions_text_wanted AFTER INSERT ON platform.document_versions
   FOR EACH ROW WHEN (NEW.generated_source IS NULL) EXECUTE FUNCTION north_star_internal.file_text_wanted();
+-- Erasing keeps the row of a file and takes out its bytes (ADR-0078): the words go at that moment.
+CREATE FUNCTION north_star_internal.file_text_goes() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  DELETE FROM platform.file_text_reads x
+    WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (OLD.tenant_id, OLD.environment_id, OLD.owner_scope, OLD.digest);
+  RETURN NULL; END $$;
+CREATE TRIGGER document_blobs_text_goes AFTER UPDATE OF bytes ON platform.document_blobs
+  FOR EACH ROW WHEN (NEW.bytes IS DISTINCT FROM OLD.bytes) EXECUTE FUNCTION north_star_internal.file_text_goes();
 -- The files that are here already.
 INSERT INTO platform.file_text_reads (tenant_id, environment_id, owner_scope, digest, queued_at)
   SELECT tenant_id, environment_id, owner_scope, digest, max(created_at) FROM platform.document_versions
@@ -179,7 +187,7 @@ DECLARE i record; one_word tsquery; wanted tsquery; BEGIN
        AND NOT platform.document_link_off(v.tenant_id, v.environment_id, v.link_id)
      ORDER BY v.created_at DESC, v.link_id LIMIT greatest(1, least(most, 2000)); END $$;
 
-REVOKE ALL ON FUNCTION north_star_internal.file_text_wanted(), north_star_internal.file_reader_only(),
+REVOKE ALL ON FUNCTION north_star_internal.file_text_wanted(), north_star_internal.file_text_goes(), north_star_internal.file_reader_only(),
   platform.file_text_take(integer), platform.file_text_bytes(uuid,integer), platform.file_text_keep(uuid,integer,jsonb),
   platform.file_text_find(uuid,text[],text,text[],integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.file_text_take(integer), platform.file_text_bytes(uuid,integer),

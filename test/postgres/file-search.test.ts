@@ -555,32 +555,40 @@ test(
       );
 
       await t.test('when the bytes of a file go, its words go', async () => {
-        const count = async () =>
-          (
-            await admin.query<{ n: number }>(
-              'SELECT count(*)::int AS n FROM platform.file_texts',
-            )
-          ).rows[0]!.n;
-        assert.ok((await count()) > 0);
-        const client = await admin.connect();
-        try {
-          await client.query('BEGIN');
-          // As a later erasing does it: every link first, then the bytes.
-          await client.query('SET LOCAL session_replication_role = replica');
-          await client.query('DELETE FROM platform.document_versions');
-          await client.query('SET LOCAL session_replication_role = origin');
-          await client.query('DELETE FROM platform.document_blobs');
-          const { rows } = await client.query<{ n: number }>(
-            'SELECT count(*)::int AS n FROM platform.file_texts',
-          );
-          assert.equal(
-            rows[0]!.n,
-            0,
-            'the words of an erased file are still here',
-          );
-        } finally {
-          await client.query('ROLLBACK');
-          client.release();
+        // Both ways: the row goes, or (as an erasing does it) only its bytes.
+        for (const erase of [
+          'DELETE FROM platform.document_blobs',
+          'UPDATE platform.document_blobs SET bytes = NULL',
+        ]) {
+          const client = await admin.connect();
+          try {
+            const left = async () =>
+              (
+                await client.query<{ n: number }>(
+                  'SELECT count(*)::int AS n FROM platform.file_texts',
+                )
+              ).rows[0]!.n;
+            assert.ok((await left()) > 0);
+            await client.query('BEGIN');
+            await client.query('SET LOCAL session_replication_role = replica');
+            if (erase.startsWith('DELETE'))
+              await client.query('DELETE FROM platform.document_versions');
+            await client.query('SET LOCAL session_replication_role = origin');
+            // Nothing erases a file yet; what holds its bytes steps aside.
+            await client.query(
+              `ALTER TABLE platform.document_blobs ALTER bytes DROP NOT NULL, DISABLE TRIGGER USER,
+                 ENABLE TRIGGER document_blobs_text_goes`,
+            );
+            await client.query(erase);
+            assert.equal(
+              await left(),
+              0,
+              'the words of an erased file are still here',
+            );
+          } finally {
+            await client.query('ROLLBACK');
+            client.release();
+          }
         }
       });
     } finally {
