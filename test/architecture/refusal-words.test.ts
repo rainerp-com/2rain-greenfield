@@ -54,6 +54,7 @@ const NOT_A_PRESS: Readonly<Record<string, string>> = {
   'mail-server-reading.ts': 'mail reader',
   'mail-server-transport.ts': 'mail worker',
   'outside-rows-work.ts': 'rows worker',
+  'standing-yes.ts': 'the loop that answers for a signed program',
   'workflow-consumer.ts': 'workflow worker',
   // Pages that word their own refusals beside the field.
   'file-rows.ts': 'the import page, each with its own message',

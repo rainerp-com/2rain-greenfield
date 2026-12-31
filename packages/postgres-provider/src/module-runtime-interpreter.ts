@@ -4782,7 +4782,8 @@ export class PostgresModuleRuntimeInterpreter
               )
             ).rows,
         );
-        if (unchecked) warnings.push(uncheckedWords(unchecked));
+        if (unchecked && !request.nobodyReads)
+          warnings.push(uncheckedWords(unchecked));
         const definition = saysWhoWaits(operations, declared);
         // BILLED-STANDS-1: what is billed, or not billed yet, where the
         // design does not say that this move closes it or takes it back.
@@ -4797,7 +4798,7 @@ export class PostgresModuleRuntimeInterpreter
           move &&
           company &&
           toldOf(view, storage, effect.entity.targetId, move);
-        if (told) {
+        if (told && !request.nobodyReads) {
           const granted = await readable(
             new Map(toldReads(view, storage).map((id) => [id, id])),
           );
