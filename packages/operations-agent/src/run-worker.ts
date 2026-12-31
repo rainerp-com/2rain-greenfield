@@ -534,13 +534,14 @@ class RunHand {
    */
   async discard(): Promise<void> {
     await this.#serial(async () => {
-      const amount = this.#spentBeside + spentIn(this.#queue);
+      // Kept until it is written: what follows can fail, and is tried again.
+      this.#spentBeside += spentIn(this.#queue);
       this.#queue = [];
       this.#now(await this.store.heard(this.held));
-      if (amount > 0)
+      if (this.#spentBeside > 0)
         this.#now(
           await this.store.add(this.held, [
-            { event: { kind: 'spent', amount } },
+            { event: { kind: 'spent', amount: this.#spentBeside } },
           ]),
         );
       this.#spentBeside = 0;

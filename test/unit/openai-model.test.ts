@@ -9,6 +9,10 @@ import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 
 import { limitedModel } from '../../apps/api/src/staff-assistant.js';
+import {
+  meteredNext,
+  SpendMeter,
+} from '../../packages/operations-agent/src/metering.js';
 import { ModelKey } from '../../packages/operations-agent/src/keys.js';
 import { openAiModel } from '../../packages/operations-agent/src/openai-model.js';
 
@@ -205,4 +209,52 @@ test('a Stop while the reservation is written: the service is not asked, and not
   );
   assert.equal(asked, 0);
   assert.deepEqual(settled, [0]);
+});
+
+test('a question that a Stop kept from going out costs the chat nothing; one that went out does', async () => {
+  const prices = { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 };
+  /** The Stop comes when the company's money is reserved, or in the call. */
+  const spentWhenStopped = async (when: 'reserving' | 'before' | 'asked') => {
+    const stop = new AbortController();
+    const meter = new SpendMeter(prices, 100);
+    const limited = limitedModel(
+      {
+        modelId: 'made-up',
+        next: ({ signal }) => {
+          stop.abort();
+          return Promise.reject(signal!.reason as Error);
+        },
+      },
+      prices,
+      100,
+      {
+        reserve: () => {
+          if (when === 'reserving') stop.abort();
+          return Promise.resolve({
+            outcome: 'reserved',
+            settle: () => Promise.resolve(),
+          } as never);
+        },
+      },
+    )({} as never, 'chat' as never);
+    await assert.rejects(
+      meteredNext(
+        {
+          modelId: 'made-up',
+          // As the served chat does: the sign-in is asked about first.
+          next: (request) => {
+            if (when === 'before') stop.abort();
+            return limited.next(request);
+          },
+        },
+        meter,
+        { system: 's', tools: [], conversation: [], signal: stop.signal },
+      ),
+      { name: 'AbortError' },
+    );
+    return meter.usd;
+  };
+  assert.equal(await spentWhenStopped('reserving'), 0);
+  assert.equal(await spentWhenStopped('before'), 0);
+  assert.ok((await spentWhenStopped('asked')) > 0);
 });
