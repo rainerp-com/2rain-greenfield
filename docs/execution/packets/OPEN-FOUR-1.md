@@ -39,7 +39,7 @@ The work plan at a place, sets of bookings with their times and links, the rule 
 |---|---|
 | The three buttons: closed, opened one by one, added by the company, a second person's yes, pressed by the owner; refused to a person without the right, one of another company and a caller with no sign-in | `test/postgres/staff-trip-buttons.test.ts` (new) |
 | The reader as its own process: off, one setting alone, a wrong login; then found; nothing told to who may not open files, may not see the record, or is in another company | `test/postgres/staff-file-reader.test.ts` (new) |
-| The parts, by a signed-in owner | `test/postgres/staff-engine-part.test.ts` (PART-OPEN-1) |
+| The parts, by a signed-in owner; refused to a colleague who may not change the application and to a caller with no sign-in (an application is of all companies of a business, so no company stands apart here) | `test/postgres/staff-engine-part.test.ts` (PART-OPEN-1, widened) |
 | Four names and no more, a seventh part, a new button, both settings | units `staff-review-kinds`, `staff-customize`, `staff-services` |
 
 An app is tried here as a caller with a key and no sign-in, and by the catalogue, where none of the three may be prepared or done by a program. A run through the door for apps was not made: that door is not open.
