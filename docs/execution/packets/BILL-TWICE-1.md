@@ -1,6 +1,6 @@
 # BILL-TWICE-1: one delivery is billed once, also where the stock is outside the books
 
-Status: BUILDING
+Status: CODE FINAL
 CI tier: pull request
 **For the owner.** A supplier's bill can no longer be issued for goods that another bill has already. This now holds in every company; until now only a company with its stock in the books was protected.
 Example: 10 pieces came in at 5.00 and bill OB-1 of 50.00 was issued. Somebody drafts a second bill of the same 10. Before the yes the program says: “nothing of it is left to bill: 10 EA came in; OB-1 for 10 EA has it already. If that bill is wrong, make it void first. If not, take the line off this bill.” Nothing is booked.
@@ -39,8 +39,8 @@ By hand; a button of the arrival; one press that makes order, arrival and bill a
 ## Checked in the lane (4 cores, PostgreSQL 16, Node 22.22.2)
 - Both type checks, eslint and prettier on every changed file, `regen-shared --check`, `check-expected-red.sh` (10,294 entries): clean.
 - PostgreSQL, each file whole on a fresh database: the three new ones (`bill-twice` 12 cases, `-books` 4, `-made-up` 3) and 54 that issue bills of goods, credits, returns or old bills. All green but `bill-first-clicks`, which stops on the company page before any bill ("Set the first day of the books") **and does the same on b058cad449**.
-- Four older files (`bill-price`, `-races`, `bill-first-arrival-alone`, `refused-goods`) expected `stockLineExpense` where a second or too large bill is now refused by name; only that text changed. The first and the last two were red with the old words and are green.
-- 170 unit, compiler, integration, agent and architecture files that name a changed file, the web contracts (94), and `test/architecture` whole (588). Red, and red on b058cad449 too: `link-set-later` 7 (`workflow-answers.ts` is on no list), `ci-checkout` 2 and 3 (shallow clone), `test-lock-observability` 8, 16, 17, 20, and `test-reachability` (shard 976 stands at 510 s of 480). Red here for want of a real Docker or another user, not run on the base: the three container guards and one lock deadline.
+- Four older files (`bill-price`, `-races`, `bill-first-arrival-alone`, `refused-goods`) expected `stockLineExpense` where a second or too large bill is now refused by name; only that text changed. The eight that had run before the last change of the program ran again on it. The first and the last two were red with the old words and are green.
+- 170 unit, compiler, integration, agent and architecture files that name a changed file, the web contracts (94), and `test/architecture` whole (588). `compile-perf-combined` was red on the busy machine and is green alone. Red, and red on b058cad449 too: `link-set-later` 7 (`workflow-answers.ts` is on no list), `ci-checkout` 2 and 3 (shallow clone), `test-lock-observability` 8, 16, 17, 20, and `test-reachability` (shard 976 stands at 510 s of 480). Red here for want of a real Docker or another user, not run on the base: the three container guards and one lock deadline.
 - Nothing in a browser; the notice on the delivery was drawn by the page's own renderer. A person who may not read the other bills was tested on the words only, not on PostgreSQL. No run on GitHub.
 - Eleven small test files moved to other shards to make room; no shard was added.
 
