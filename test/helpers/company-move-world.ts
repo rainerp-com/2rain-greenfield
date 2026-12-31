@@ -274,7 +274,12 @@ export async function companyMoves(
   const goods = (
     from: string,
     to: string,
-    lines: readonly { item: string; quantity: string; number?: string }[],
+    lines: readonly {
+      item: string;
+      quantity: string;
+      number?: string;
+      arrives?: string;
+    }[],
     places: { from?: string; to?: string } = {},
   ): CompanyMoveSubject => ({
     ask: {

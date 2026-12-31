@@ -2,7 +2,7 @@ import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tr
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 
 /** How a company follows an item: not (it is only counted), by batch, by piece. */
-export type Followed = 'none' | 'batch' | 'unit';
+export type Followed = 'none' | 'batch' | 'number';
 export interface FollowedHere {
   readonly from: Followed;
   readonly to: Followed;
