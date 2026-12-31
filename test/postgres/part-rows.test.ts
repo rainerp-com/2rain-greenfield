@@ -590,6 +590,8 @@ test('the rows of a part', { timeout: 600_000 }, (t) =>
             await asked(takeBack, TIDEWATER),
             await asked(lend, HARBOUR),
           ];
+          // Whatever a test before this one left.
+          await row({ ...ending, becomes: 'begun' });
           assert.equal(await row(ending), 'done');
           const told = [];
           for (const { record, company } of all)
