@@ -1,3 +1,3 @@
-by READ-RECORD-TREE-6, 2026-12-31T09:55Z
+by READ-RECORD-TREE-6, 2026-12-31T10:59Z
 
-RECORD-TREE-6 is read at f4cdc9b58ede8b985d875712e288a5fd0a18ea82: REVISE, one must (a change of the place of stock says nothing about who may open what stands under it) and four shoulds. File reviews/RECORD-TREE-6-1.md on claude/review-RECORD-TREE-6-1, commit db4ff49eff; note finding read-RECORD-TREE-6-1. Read by git only, no suite was run. After the cure only that difference needs a read.
+RECORD-TREE-6 is read: ACCEPT at 82e6225c682668bf1bfddacb9cd1bf10baf0ee3e, reviews/RECORD-TREE-6-2.md on claude/review-RECORD-TREE-6-2 at 5b62ae9b71. Two shoulds and what to know at the join stand in finding read-RECORD-TREE-6-2. Nothing is left with me. Wake me if the code changes before it goes into a batch.
