@@ -1283,10 +1283,7 @@ function boxOf(
   const host = parts[at] as Extract<Part, { part: 'type' }>;
   parts[at] = {
     ...host,
-    boxes: [
-      ...host.boxes,
-      box.kind === 'yesNo' ? ({ ...box, must: undefined } as never) : box,
-    ],
+    boxes: [...host.boxes, box],
   };
   return box;
 }
@@ -1864,6 +1861,11 @@ function withPeople(chance: Chance, world: World): World {
 
 /** How much there is in a world: what is taken away makes it less. */
 export const sizeOf = (world: World) => JSON.stringify(world).length;
+/** The same without what may be left out of it. */
+const minus = <T extends object>(from: T, ...keys: readonly string[]): T =>
+  Object.fromEntries(
+    Object.entries(from).filter(([key]) => !keys.includes(key)),
+  ) as T;
 /** Each world with one thing less, the largest things first. What stood on what
  * went goes with it. */
 export function smallerOnes(world: World): readonly World[] {
@@ -1935,15 +1937,7 @@ export function smallerOnes(world: World): readonly World[] {
         made.push(without(at, one as Part));
     if (part.part === 'button') {
       for (const key of ['at', 'marks', 'lines', 'day'] as const)
-        if (part[key])
-          made.push(
-            without(
-              at,
-              Object.fromEntries(
-                Object.entries(part).filter(([other]) => other !== key),
-              ) as unknown as Part,
-            ),
-          );
+        if (part[key]) made.push(without(at, minus(part, key)));
       for (const copy of part.copies)
         made.push(
           without(at, {
@@ -1952,10 +1946,8 @@ export function smallerOnes(world: World): readonly World[] {
           }),
         );
     }
-    if (part.part === 'step' && part.goesOn) {
-      const { goesOn: _, ...rest } = part;
-      made.push(without(at, rest));
-    }
+    if (part.part === 'step' && part.goesOn)
+      made.push(without(at, minus(part, 'goesOn')));
     if (part.part === 'waits') {
       const { asks } = part;
       if ('stages' in asks && asks.stages.length > 1)
@@ -1969,22 +1961,13 @@ export function smallerOnes(world: World): readonly World[] {
               } as Ask,
             }),
           );
-      if ('noneGoes' in asks || 'emptyGoes' in asks) {
-        const {
-          noneGoes: _n,
-          emptyGoes: _e,
-          ...rest
-        } = asks as {
-          noneGoes?: true;
-          emptyGoes?: true;
-        } & Ask;
-        made.push(without(at, { ...part, asks: rest as Ask }));
-      }
+      if ('noneGoes' in asks || 'emptyGoes' in asks)
+        made.push(
+          without(at, { ...part, asks: minus(asks, 'noneGoes', 'emptyGoes') }),
+        );
     }
-    if (part.part === 'yes' && part.aboveOnly) {
-      const { aboveOnly: _, ...rest } = part;
-      made.push(without(at, rest));
-    }
+    if (part.part === 'yes' && part.aboveOnly)
+      made.push(without(at, minus(part, 'aboveOnly')));
     if (part.part === 'yes' && (part.steps ?? 0) > 1)
       made.push(without(at, { ...part, steps: 1 }));
   });

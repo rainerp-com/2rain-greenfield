@@ -381,10 +381,12 @@ export function plainSaid(said: string): string {
   const one = (key: string) =>
     new RegExp(`"${key}":"([^"]+)"`, 'u').exec(said)?.[1];
   const stage = (key: string) => one(key)?.replace(/^.*_/u, '');
-  const outcome = /"outcome":"(?!ready|goes)(\w+)"/u.exec(said)?.[1];
+  const outcome = /"outcome":"(?!(?:move|run|alreadyMoved)")(\w+)"/u.exec(
+    said,
+  )?.[1];
   const code = /"refusal":\{"code":"(\w+)"/u.exec(said)?.[1];
   const step = one('operationId')?.replace(/^.*\.custom_/u, '');
-  return `the review says no: its step ${String(step)} answers ${String(outcome)}${
+  return `the review says no: its step ${String(step)} answers ${outcome ?? 'no, further on'}${
     stage('currentStateId')
       ? ` (it begins at “${String(stage('fromStateId'))}”, the record stands at “${String(stage('currentStateId'))}”)`
       : ''

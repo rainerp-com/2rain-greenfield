@@ -20,6 +20,7 @@
  *   --presses=200      in one world
  *   --known=<file>     small worlds of an earlier run (`….small.json`), tried first
  *   --only=<words>     make small only finds that look like this
+ *   --sure             and only those of walks that came to an end
  *   --most=24 --rounds=4   finds made small at one time, and how often
  *   --only-compare     count, and make nothing small
  */
@@ -152,7 +153,11 @@ const main = async (): Promise<number> => {
       }))
     : [];
   const only = new RegExp(option('only') ?? '', 'u');
-  const wanted = found.filter((one) => only.test(lookOf(one)));
+  const wanted = found.filter(
+    (one) =>
+      only.test(lookOf(one)) &&
+      (one.find.sure || !process.argv.includes('--sure')),
+  );
   const { causes, left } = await causesOf(wanted, check, setting, {
     known,
     most: Number(option('most') ?? 24),

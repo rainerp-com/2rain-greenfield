@@ -630,7 +630,12 @@ export function lookOf({ world, find }: Found): string {
   const code = codeOf(find);
   return [
     head,
-    ...parts.filter((one) => / this act | save |^button|^own yes/u.test(one)),
+    ...parts.filter((one) =>
+      (find.kind === 'alarm'
+        ? / this act /u
+        : / this act | save |^button|^own (?:yes|count)/u
+      ).test(one),
+    ),
     code,
   ].join(' | ');
 }
