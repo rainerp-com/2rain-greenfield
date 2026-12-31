@@ -844,6 +844,8 @@ const PINNED_UNCLASSIFIED = [
   'ledger-no-table-grant', // GRANT (0071)
   'ledger-op-execute', // GRANT (0074)
   'ledger-put-execute', // GRANT (0074)
+  'lh-row-in-the-database', // DO block (it adds a record that has to name it to staff_member_closed_part; nothing later rewrites it)
+  'lh-set-in-the-database', // DO block (the same to staff_part_waits; nothing later rewrites it)
   'outside-customer-closed-list', // GRANT (two functions to the customers' login; no later migration grants it more)
   'outside-door-rights-per-login', // GRANT (outside_note_write to the worker's verifier login only)
   'outside-pictures-no-login-more', // GRANT (the three functions of the small copies to the worker's clean-up login only)

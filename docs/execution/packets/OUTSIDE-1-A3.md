@@ -27,4 +27,25 @@ Branch `packet/OUTSIDE-1-A3` from packet/OUTSIDE-1-A1 at eb97c080cb. Design: `OU
 
 ## For the joiner
 - **A2:** the one function its reader must call is `linkedHasFact` (`postgres-provider/src/linked-has.ts`), as the entry `linkedHas` of `RECORD_FACT_ANSWERS`. There `condition.otherwise === 'refuse'` becomes `holdsStill(asked)`; `NEED_KINDS` gets `linkedHas: {}` (only the company answers it); `rulesAsked` wants `releaseId` in `AskedOf` and gets no `holds` from a page. The type check asks for each of these but the first.
+- **A2, silent if forgotten:** `restsOfWhen` (`step-needs.ts`) reads `known` and `lines` of a condition alone. It has to add the reads of `when.namers` (`linkedHasReads` of each) and their fields and links; else the page tells a person who may not read permits whether there is a valid one, by a line that stands there or not. One test with "has none" and such a reader.
 - **A4, A7:** meet in one line of each shared list. Reader number 310 and migration 0421 are taken by A2, A4 and A6 too: renumber. The migration changes both functions in place, in the form of A6, so nothing has to be written again; `last-function-text.ts` is A6's, to the letter.
+
+## Proof
+- `test/postgres/linked-has.test.ts` (17 cases): the five of the row, each red for its own reason: another customer's, another company's of the same customer, a day before (and the very day, and none), taken back while the action runs, without a link one that names another record. Beside them archived, withdrawn, the record itself, a moment at 22:30 that is the next day by UTC, a warning, has and has none, a reader without the right, both locks of the database, the count for whoever writes it.
+- `linked-has-clicks.test.ts`: both rules said by clicking in Chromium, approved, put live, pressed on three records. `booking-edges-exchange-return.test.ts`, one case more: after an exchange the certificate of the first machine is not enough. `test/unit/linked-has.test.ts` (11): offers, compiled shape, refusals, words, forms, assistant, closed.
+- Controls, all run red and restored: `lh-other-customer`, `lh-other-record`, `lh-other-company`, `lh-a-day-short`, `lh-taken-back`, `lh-left-out-is-held`, `lh-unknown-is-asked`, `lh-told`, `lh-now-the-other-one`, `lh-closed`, `lh-closed-in-a-set`, `lh-row-in-the-database`, `lh-set-in-the-database`. All 9,043 control texts name live text.
+- **Green in the sandbox:** GATES
+- **Time, before and after:** the page of Customize for this company 300 and 334 ms, 504 and 509 KB; a press 39 ms with nothing asked, 45 ms where one of 40 permits is needed, 51 ms where a note is asked only when there is none.
+
+## Limits
+- The search for designs in which two actions wait for each other for good does not know this kind: "send needs an accepted permit" beside "accept a permit needs a sent hire" is not refused in Customize; both presses then say what is missing.
+- A paper is known by its record type, link, stage and date, not by a field of it ("kind is Insurance"): use a type or a link of its own.
+- Not asked: a date held against today, a record whose LINE names it, the machine on a line of this record.
+- The form for "asked only when" has two rows for it; more are said by the assistant.
+- No test has a workflow, the clock or many records press such an action; they go through the same place as a person's press.
+
+## Filed
+- Found on the way, older than this piece: "asked only when" offers a moment ("Back at") in its rows, and a design that uses it there is refused (`CANON_DATE_TIME_CONSUMER_UNSUPPORTED`, `date-time-field.ts`). Refused, never wrong; that is A1's.
+
+## Test it yourself
+In Customize as the demo manager, "Rule on an action", "an action on … needs a record that names it": choose the record, tick a stage, choose both dates, approve, and press the action on a record with a good paper and on one whose paper ends a day too early.
