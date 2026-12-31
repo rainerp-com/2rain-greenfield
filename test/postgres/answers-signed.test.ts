@@ -64,6 +64,7 @@ test('an owner answers a new version, reads the answers and signs them, and what
 
       // Our next version has a field of each name: one of theirs gets another
       // name, the other is left out.
+      await store.shut();
       await store.deploy(next);
       const service = await store.answering(next);
       await service.prepareUpgrade();

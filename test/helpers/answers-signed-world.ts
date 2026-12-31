@@ -200,8 +200,16 @@ export function answeringStore(f: BrowserStaffFixture) {
     /** What the migration that opens the answers takes off, and nothing else. */
     open: () =>
       pool.query(`
-        DROP TRIGGER upgrade_answers_closed ON platform.customization_upgrades;
-        DROP TRIGGER upgrade_answers_closed ON platform.release_approvals`),
+        DROP TRIGGER IF EXISTS upgrade_answers_closed ON platform.customization_upgrades;
+        DROP TRIGGER IF EXISTS upgrade_answers_closed ON platform.release_approvals`),
+    /** Shut as 0490 left it, whatever stands since. */
+    shut: () =>
+      pool.query(`
+        CREATE OR REPLACE TRIGGER upgrade_answers_closed BEFORE INSERT ON platform.customization_upgrades
+          FOR EACH ROW EXECUTE FUNCTION north_star_internal.upgrade_answers_closed();
+        CREATE OR REPLACE TRIGGER upgrade_answers_closed BEFORE INSERT ON platform.release_approvals
+          FOR EACH ROW WHEN (NEW.customization_upgrade_id IS NOT NULL)
+          EXECUTE FUNCTION north_star_internal.upgrade_answers_closed()`),
     async stored(preparation: string) {
       const { rows } = await pool.query<{ text: string }>(
         'SELECT reviewed_diff AS text FROM platform.release_activation_preparations WHERE preparation_id=$1',

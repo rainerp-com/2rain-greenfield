@@ -71,6 +71,7 @@ test('an owner answers a new version on the page, reads why an answer does not f
       const before = await live();
 
       // Shut: the person reads that a version is there, and is asked nothing.
+      await store.shut();
       await store.deploy(next);
       const pass = worker(store, next);
       await pass();

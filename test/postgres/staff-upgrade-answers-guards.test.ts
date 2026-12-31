@@ -168,6 +168,7 @@ test('answers are sent, prepared and approved by nobody who may not, and never o
         return true;
       };
 
+      await store.shut();
       await store.deploy(next);
       const pass = worker(store, next);
       await pass();
