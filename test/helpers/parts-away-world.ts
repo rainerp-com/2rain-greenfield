@@ -3,13 +3,19 @@
  * no line of the program names: a box and an answer, a link, a must with a filler.
  * Invented names only.
  */
+import assert from 'node:assert/strict';
+
 import type { EnginePart } from '../../packages/canonical-model/src/engine-parts.js';
 import type { PartFill } from '../../packages/canonical-model/src/parts-away-schema.js';
 import {
   partAwayOf,
   type PartAway,
 } from '../../packages/canonical-model/src/parts-away.js';
-import { authoredWith, baseAuthored } from './change-history-fixture.js';
+import {
+  applyChain,
+  authoredWith,
+  baseAuthored,
+} from './change-history-fixture.js';
 
 type Json = Record<string, unknown>;
 export const N = 'northstar.app:';
@@ -69,6 +75,33 @@ export const kiteDesign = (more: readonly Json[] = []): Json => {
   design.package = baseAuthored().package;
   return design;
 };
+
+/** With a helper who may do all with a stand and never sees its care. */
+export function helpedDesign(design = kiteDesign()): Json {
+  const applied = applyChain(
+    [
+      {
+        kind: 'saveStaffRole',
+        role: {
+          roleKey: HELPER,
+          label: 'Helper',
+          applicationPermissions: (design.permissions as Json[])
+            .map(({ permissionId }) => String(permissionId))
+            .filter((id) => id.includes('custom_kite_')),
+        },
+      },
+      {
+        kind: 'declareRoleReads',
+        roleKey: HELPER,
+        entity: STAND,
+        hiddenFields: [box('care')],
+      },
+    ],
+    design,
+  );
+  assert.ok(applied.status === 'applied', JSON.stringify(applied));
+  return { ...(applied.authored as Json), package: baseAuthored().package };
+}
 
 export const fixed = (value: PartFill['value']): PartFill => ({
   kind: 'fixed',

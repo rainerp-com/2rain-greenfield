@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "packet": "PARTS-1",
+  "entries": [
+    {
+      "name": "parts1-rights-stay",
+      "claim": "Putting a part away changes no right: what the release says of permissions is that of before.",
+      "file": "packages/compiler/src/compiler.ts",
+      "original": "    const plans = lowered(used, bound).map((plan) =>\n",
+      "replacement": "    const plans = lowered(\n      { ...used, permissions: used.permissions.slice(1) } as typeof used,\n      bound,\n    ).map((plan) =>\n",
+      "test": {
+        "files": ["test/unit/parts-away.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/parts-away.test.ts",
+          "name": "a box goes from everything a company uses, and comes back",
+          "expected": "policy-references"
+        },
+        {
+          "file": "test/unit/parts-away.test.ts",
+          "name": "a link goes from everything a company uses, and comes back",
+          "expected": "policy-references"
+        },
+        {
+          "file": "test/unit/parts-away.test.ts",
+          "name": "an answer goes from everything a company uses, and comes back",
+          "expected": "policy-references"
+        },
+        {
+          "file": "test/unit/parts-away.test.ts",
+          "name": "a must with a filler goes from everything a company uses, and comes back",
+          "expected": "policy-references"
+        }
+      ]
+    },
+    {
+      "name": "parts1-hidden-stays-hidden",
+      "claim": "What a role may not see is never shown to it because a part was put away: not while it is away, and not after.",
+      "file": "packages/canonical-model/src/parts-away.ts",
+      "original": "  return need === undefined ? { row: entry } : { needs: String(need) };\n",
+      "replacement": "  return need === undefined ? GONE : { needs: String(need) };\n",
+      "test": {
+        "files": ["test/unit/parts-away.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/parts-away.test.ts",
+          "name": "what a role may not see is hidden again when the box is back, and never less in between",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "parts1-writer-past-the-wall",
+      "claim": "A box of a record that an engine stores past the wall is not put away: it would hold a unit or a currency that nobody sees.",
+      "file": "packages/canonical-model/src/parts-away.ts",
+      "original": "      const past = written(id, name, type);\n      if (past) return past;\n",
+      "replacement": "      written(id, name, type);\n",
+      "test": {
+        "files": ["test/unit/parts-away-places.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/parts-away-places.test.ts",
+          "name": "what an engine writes past the wall stays until that engine asks",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "parts1-own-records-need-the-link",
+      "claim": "A link that says whose records a role sees is not put away: the role would see everybody's.",
+      "file": "packages/canonical-model/src/parts-away.ts",
+      "original": "  const need = [entry.ownRelationId, entry.ownTreeId].find((id) =>\n",
+      "replacement": "  const need = [entry.ownTreeId].find((id) =>\n",
+      "test": {
+        "files": ["test/unit/parts-away.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/parts-away.test.ts",
+          "name": "whose records a role sees is no part of a box: the link stays, by name",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    }
+  ]
+}

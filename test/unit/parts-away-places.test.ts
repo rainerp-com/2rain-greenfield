@@ -21,6 +21,7 @@ import {
 import {
   ROW_WRITERS,
   writersOf,
+  type RowWriterKey,
 } from '../../packages/canonical-model/src/row-writers.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import { projectionPayload } from '../compiler/helpers.js';
@@ -115,6 +116,7 @@ for (const path of [
   'surfaces[].form.omit[]',
   'surfaces[].composition.fields[].field',
   'surfaces[].composition.children[].columns[].field',
+  'surfaces[].composition.children[].sort[].fieldId',
   'surfaces[].composition.actions[].navigate.record.field',
   'surfaces[].documentEditor.headerFields[].fieldId',
   'surfaces[].documentEditor.lineFields[].fieldId',
@@ -402,10 +404,19 @@ test('a box is of one part, and one of this design', () => {
     problem(without(design, twice, PARTS.care))!,
     /“Care” cannot be put away with “Care”: it is of “Advice” already/u,
   );
-  const unknown = kitePart('Sails', {
-    boxes: () => [{ fieldId: box('sail') }],
-  });
-  assert.match(problem(without(design, unknown))!, /no such box/u);
+  const away = without(design, PARTS.care);
+  assert.match(
+    problem({
+      ...away,
+      partsAway: [
+        {
+          ...away.partsAway[0]!,
+          boxes: [{ fieldId: box('sail'), entityId: STAND }],
+        },
+      ],
+    })!,
+    /no such box/u,
+  );
 });
 
 test('what an engine writes past the wall stays until that engine asks', () => {
@@ -414,11 +425,41 @@ test('what an engine writes past the wall stays until that engine asks', () => {
   });
   assert.match(
     problem(without(design, line))!,
-    /Counting stock also writes such records, and does not leave a box out yet/u,
+    /An engine that posts or holds such records also writes such records, and does not leave a box out yet/u,
   );
   assert.deepEqual(writersOf(design, STAND), []);
   assert.deepEqual(writersOf(design, MAKER), []);
   assert.deepEqual(writersOf(design, `${N}entity.item`), []);
+  // What the program alone writes, and the company.
+  for (const name of [
+    'posted_stock_balance',
+    'inventory_movement',
+    'legal_entity',
+  ])
+    assert.ok(
+      writersOf(design, `${N}entity.${name}`).includes('The program itself'),
+      name,
+    );
+  // An engine nobody ruled on is held to write what it acts on; one that is known
+  // to pass the wall, as the clock does, is not.
+  const acts = (capability: string) => ({
+    ...design,
+    operations: [
+      ...(design.operations as Row[]),
+      {
+        effect: {
+          kind: 'registeredCapabilityEffect',
+          capability: { targetId: capability },
+        },
+        readBack: { targetId: `${N}query.custom_kite_stand_get` },
+      },
+    ],
+  });
+  assert.equal(writersOf(acts('made.up:capability.fly'), STAND).length, 1);
+  assert.equal(
+    writersOf(acts('northstar.time:capability.entries'), STAND).length,
+    0,
+  );
   // An engine that works with a company's own type writes that type.
   const own = {
     ...design,
@@ -432,11 +473,15 @@ test('what an engine writes past the wall stays until that engine asks', () => {
       },
     ],
   };
-  assert.deepEqual(writersOf(own, STAND), ['A draft made by a button']);
-  assert.deepEqual(writersOf(own, MAKER), ['A draft made by a button']);
+  assert.deepEqual(writersOf(own, STAND), [
+    'A button that makes a bill or uses a payment',
+  ]);
+  assert.deepEqual(writersOf(own, MAKER), [
+    'A button that makes a bill or uses a payment',
+  ]);
   assert.match(
     problem(without(own, PARTS.care))!,
-    /A draft made by a button also writes such records/u,
+    /A button that makes a bill or uses a payment also writes such records/u,
   );
 });
 
@@ -459,6 +504,32 @@ const sources = (folder: string) =>
 /** A row of a record type is stored in a table the release names. */
 const STORES =
   /INSERT INTO (?:\$\{(?!PREPARATION_ROW_TABLES)|north_star_module\.|%s AS balance)|(?<!function )\bwriteRows\(\n?\s*client,/gu;
+/** Every such statement, by who makes it. Slice 2 brings those that a person
+ * could be asked for to the wall, one file after the other. */
+const STATEMENTS: Readonly<
+  Record<RowWriterKey, Readonly<Record<string, number>>>
+> = {
+  engineActs: {
+    // The slip beside a document, with its lines.
+    'inventory-posting-service.ts': 2,
+    'line-stock-hold.ts': 1,
+    'settlement-capability-executor.ts': 1,
+    'stock-count-route.ts': 1,
+  },
+  // A slip and a return, each with its lines.
+  madeFromARecord: { 'line-stock-draft.ts': 4 },
+  openAmounts: { 'open-item-capability-executor.ts': 3 },
+  // Movements, balances and sums; the first company, and up to when its stock is
+  // closed.
+  theProgram: {
+    'fulfillment-lifecycle.ts': 1,
+    'fulfillment-projections.ts': 1,
+    'goods-receipt.ts': 1,
+    'inventory-posting-service.ts': 2,
+    'module-storage-materializer.ts': 4,
+    'received-quantity-projection.ts': 1,
+  },
+};
 test('whoever stores a record by an INSERT of its own stands on the closed list', () => {
   const found = new Map(
     sources(PROVIDER).flatMap(([name, text]) => {
@@ -472,9 +543,11 @@ test('whoever stores a record by an INSERT of its own stands on the closed list'
   found.delete('module-runtime-interpreter.ts');
   found.delete('posting-rows.ts');
   const listed = new Map<string, number>();
-  for (const { files } of ROW_WRITERS)
+  for (const [key, files] of Object.entries(STATEMENTS)) {
+    assert.equal(ROW_WRITERS[key as RowWriterKey].asks, false, key);
     for (const [name, count] of Object.entries(files))
       listed.set(name, (listed.get(name) ?? 0) + count);
+  }
   assert.deepEqual([...found].sort(), [...listed].sort());
   // In the database: the outside program's writer, which is asked after the wall,
   // and what laid the first tables of companies.

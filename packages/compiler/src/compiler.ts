@@ -1977,8 +1977,11 @@ function compileApplicationInternal(
   const whole = transition ? [...emittedBase, transition] : emittedBase;
   // PARTS-1: the design was checked whole, and its storage is whole. All the rest
   // is lowered from the design as the company uses it.
-  const awayProblem = partsAwayProblem(packageRevision, (fieldId) =>
-    fieldContractOf(basePlans, fieldId),
+  const inUse = usedOf(packageRevision);
+  const awayProblem = partsAwayProblem(
+    packageRevision,
+    (fieldId) => fieldContractOf(basePlans, fieldId),
+    inUse,
   );
   if (awayProblem)
     return failure(
@@ -1995,7 +1998,7 @@ function compileApplicationInternal(
       ],
       maximumDiagnostics,
     );
-  const used = usedOf(packageRevision).design;
+  const used = inUse.design;
   if (used !== packageRevision) {
     const bound = boundOf(used);
     const refused = refusedOf(bound);

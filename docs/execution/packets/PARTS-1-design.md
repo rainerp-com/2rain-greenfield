@@ -76,7 +76,7 @@ Each write of a record carries `absentInputs`: box (field or link), name, part, 
 - *A choice* goes only while no live record holds it. One that a record holds is a part under way: PARTS-2.
 - *A box that another box copies goes with it or not at all.* The unit of an item and the units of its lines are one part. RUN: see the table, "goods".
 
-**The one wall is not the only way in (must 4).** Engines store rows by their own INSERT. `row-writers.ts` is the closed list: each with its file, how many such statements it has, the types it writes in this design, and whether it asks the wall. A test reads the program for such statements and is red for one that is not on it. **Until a writer asks, the compile refuses to put away a box, link or answer of a type it writes, and says who writes it.**
+**The one wall is not the only way in (must 4).** Engines store rows by their own INSERT. `row-writers.ts` is the closed list: four kinds of writer, the types each writes **in this design**, and whether it asks the wall. No type is named: an engine tells by its acts (what they read back, with the lines), by `openItems` and the slips it makes; what nobody has an act to make is the program's. An engine nobody ruled on is held to write what it acts on. A test holds each file with its number of such statements and is red for one that is not there. **Until a writer asks, the compile refuses to put away a box, link or answer of a type it writes, and says who writes it.**
 
 | Writer | Writes | Slice 2 |
 |---|---|---|

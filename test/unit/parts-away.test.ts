@@ -7,7 +7,11 @@ import test from 'node:test';
 
 import { layoutCommand } from '../../packages/customization/src/index.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
-import { canonicalize } from '../../packages/canonical-model/src/index.js';
+import {
+  canonicalize,
+  normalizeApplicationPackage,
+  parseNormalizedApplicationPackageJson,
+} from '../../packages/canonical-model/src/index.js';
 import {
   baseLayout,
   layoutProblem,
@@ -36,6 +40,7 @@ import {
   back,
   box,
   HELPER,
+  helpedDesign,
   kiteDesign,
   kitePart,
   LINK,
@@ -109,6 +114,10 @@ for (const [name, part, ids] of [
     // Twice is once, and what is left is a whole design by every check.
     assert.equal(J(designInUse(used)), J(used));
     compiled(back(used) as Row);
+    // Whoever reads a stored release takes it as a design.
+    parseNormalizedApplicationPackageJson(
+      canonicalize(designInUse(normalizeApplicationPackage(away as never))),
+    );
     const release = compiled(away);
     // No column and no right goes with it.
     for (const family of ['storage-target', 'policy-references'])
@@ -160,6 +169,49 @@ for (const [name, part, ids] of [
     assert.equal(compiled(back(away)).releaseRoot, whole.releaseRoot);
   });
 
+test('a box that a read finds records by leaves a design that whoever reads it takes', () => {
+  // The read stays by its ID, for the storage names it, and nobody can ask it.
+  const roped = kiteDesign([
+    {
+      kind: 'addLineTable',
+      entity: STAND,
+      label: 'Ropes',
+      fields: [
+        { label: 'Colour', type: 'text' },
+        { label: 'Length', type: 'number' },
+      ],
+    },
+  ]);
+  const away = without(
+    roped,
+    kitePart('Colours', {
+      boxes: () => [{ fieldId: `${N}field.custom_kite_stand_lines_colour` }],
+    }),
+  );
+  assert.deepEqual(stillNamed(away), []);
+  compiled(away);
+  const used = designInUse(
+    normalizeApplicationPackage(away as never),
+  ) as unknown as { queries: Row[] };
+  const read = used.queries.find(({ queryId }) =>
+    String(queryId).endsWith('custom_kite_stand_lines_resolve'),
+  );
+  assert.equal(read?.lifecycle, 'retired');
+  assert.deepEqual(read.resolveMatchKeys, []);
+  parseNormalizedApplicationPackageJson(canonicalize(used));
+});
+
+test('a part that finds a box which is not there is a fault of its engine', () => {
+  assert.throws(
+    () =>
+      without(
+        design,
+        kitePart('Sails', { boxes: () => [{ fieldId: box('sail') }] }),
+      ),
+    /names no box of this design/u,
+  );
+});
+
 test('a link is told by the name people gave it, a box that the design retired is not told', () => {
   const [told] = absentInputs(without(design, PARTS.maker), STAND);
   assert.deepEqual(told, { relationId: LINK, label: 'Maker', part: 'Makers' });
@@ -177,35 +229,12 @@ test('a link is told by the name people gave it, a box that the design retired i
   assert.deepEqual(absentFills(without(design, PARTS.dry), MAKER), []);
 });
 
-/** A helper who may do all with a stand, but for what this says. */
+/** The helper of the shop, kept from what this says. */
 const helped = (entry: Row): Row => {
-  const applied = applyChain(
-    [
-      {
-        kind: 'saveStaffRole',
-        role: {
-          roleKey: HELPER,
-          label: 'Helper',
-          applicationPermissions: (design.permissions as Row[])
-            .map(({ permissionId }) => String(permissionId))
-            .filter((id) => id.includes('custom_kite_stand')),
-        },
-      },
-      {
-        kind: 'declareRoleReads',
-        roleKey: HELPER,
-        entity: STAND,
-        hiddenFields: [box('care')],
-      },
-    ],
-    design,
-  );
-  assert.ok(applied.status === 'applied', J(applied));
-  const authored = applied.authored as Row;
+  const shop = helpedDesign(design);
   return {
-    ...authored,
-    package: baseAuthored().package,
-    roleReads: (authored.roleReads as Row[]).map(
+    ...shop,
+    roleReads: (shop.roleReads as Row[]).map(
       ({ hiddenFieldIds: _hidden, ...rest }) => ({ ...rest, ...entry }),
     ),
   };

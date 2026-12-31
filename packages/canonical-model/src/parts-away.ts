@@ -91,6 +91,7 @@ const GOES: readonly RegExp[] = [
   /^(surfaces\[\]\.composition\.fields\[\])\.field$/u,
   /^(surfaces\[\]\.composition\.children\[\]\.columns\[\])\.field$/u,
   /^(surfaces\[\]\.composition\.children\[\]\.totals\[\])$/u,
+  /^(surfaces\[\]\.composition\.children\[\]\.sort\[\])\.fieldId$/u,
   /^(surfaces\[\]\.composition\.presentation\.header\.(?:subtitle|facts)\[\])$/u,
   /^(surfaces\[\]\.composition\.presentation\.(?:print\.totals|blocks\[\]\.columns)\[\])$/u,
   // The button that opens the record a link names.
@@ -118,6 +119,7 @@ const KEY_GOES: readonly RegExp[] = [
   /^surfaces\[\]\.list\.views\[\]\.totals$/u,
   /^surfaces\[\]\.form\.(?:fields|references|omit)$/u,
   /^surfaces\[\]\.composition\.children\[\]\.totals$/u,
+  /^surfaces\[\]\.documentEditor\.(?:header|line)Relations$/u,
   /^surfaces\[\]\.composition\.presentation\.print\.totals$/u,
   /^surfaces\[\]\.documentEditor\.(?:header|line)(?:Fields|Relations)\[\]\.reference\.detailFieldIds$/u,
   /^surfaces\[\]\.layouts\[\]\.body\.showWhen$/u,
@@ -293,9 +295,12 @@ function walked(design: Row, ids: ReadonlySet<string>) {
         // as the page or the act of a part is, and nobody can ask it.
         if (kept === GONE && path === 'queries') {
           const { resolveMatchKeys, ...rest } = entry as Row;
+          const keys = rows({ resolveMatchKeys }, 'resolveMatchKeys').filter(
+            (one) => !written(one, ids).length,
+          );
           out.push({
             ...(walk(rest, 'queries[]', where) as Row),
-            ...(resolveMatchKeys !== undefined && { resolveMatchKeys }),
+            ...(resolveMatchKeys !== undefined && { resolveMatchKeys: keys }),
             lifecycle: 'retired',
           });
         } else if (kept !== GONE) out.push(kept);
@@ -430,10 +435,15 @@ export const partAwayOf = (
   return {
     partId,
     label,
-    boxes: (boxes?.(design) ?? []).map((box) => ({
-      ...box,
-      entityId: typeOf.get(boxId(box as BoxAway)) ?? '',
-    })),
+    boxes: (boxes?.(design) ?? []).map((box): BoxAway => {
+      const id = 'fieldId' in box ? box.fieldId : box.relationId;
+      const entityId = typeOf.get(id);
+      if (!entityId)
+        throw new Error(
+          `Engine part ${partId} names no box of this design: ${id}`,
+        );
+      return { ...box, entityId };
+    }),
     choices: [...(choices?.(design) ?? [])],
   };
 };
@@ -452,6 +462,8 @@ export function partsAwayProblem(
   design: unknown,
   /** How the compiler describes a box to whoever writes it. */
   contractOf: (fieldId: string) => FieldValueContract | undefined,
+  /** What `usedOf` said, for whoever asked it already. */
+  { still: needs }: UsedDesign<unknown> = usedOf(design),
 ): PartAwayProblem | null {
   const all = partsAwayOf(design);
   if (!all.length) return null;
@@ -569,7 +581,7 @@ export function partsAwayProblem(
         );
     }
   }
-  const still = stillNamed(design)[0];
+  const still = needs[0];
   if (!still) return null;
   const part = all.find(
     ({ boxes, choices }) =>
