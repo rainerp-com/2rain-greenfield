@@ -1,0 +1,33 @@
+# ANSWERS-SIGNED-1 — what a person signs is what the verifier makes again, word for word
+
+Status: BUILT
+CI tier: pull request
+Lane 2026-12-31, `packet/ANSWERS-SIGNED-1` from `packet/BATCH-304` 2654399549. Critical: what an approval is bound to. Which blocks make this? None: this is signing in and the general "read it and say yes" step, the platform the blocks run on. Nothing here names a record type, a page or a trade.
+
+## FOR THE OWNER
+- **In the real sign-in, a yes to a version that was answered is now recorded, and it goes live.** Before, the person read "Confirmed" and nothing happened. The same fault hit a change that brings back what was typed before; that one could happen today, and is cured as well.
+- **Nothing new is open.** Answering a new version stays closed in the real sign-in until you say yes.
+- **A yes that cannot be recorded says so.** The page then reads "Not recorded, and nothing was approved or changed", with the reason and what to do. A yes that nobody took over in five minutes says that too.
+- **New in the database** (migration 0498, provisional number), all for the login that already records approvals, and no other: `platform.staff_reviewed_rows` lets it read the saved change, or the new version with the changes it carries, of one review (it takes the place of `staff_reviewed_change_assisted`, which is gone); `platform.staff_refuse_approval` lets it write "not recorded, and why", never a yes. `north_star_internal.release_shipped_version` is a helper that no login may call. One new column, `release_activation_preparations.reviewed_counted`: what was counted for the words of a review. No table right, login, role, tick or clock.
+
+## BEFORE IT OPENS
+- **The opening migration takes off exactly this:** the two triggers `upgrade_answers_closed`, on `customization_upgrades` and on `release_approvals`. The server asks for those triggers itself, so no code is changed with them.
+- **For the signing nothing else is needed. For the answering there is: in the real sign-in there is no page to answer on.** Its Customize page offers neither the questions nor the press, and the login behind it may not do what an answer needs (the release lock, the names of all roles, what is under way). It needs a road like the one of a review: the person's answers are kept as a request, and the staff worker prepares the version with them. A piece of its own (board: `real-sign-in-has-no-page-to-answer`). Until it is there, the yes to open would open nothing.
+- **One step back is not offered in the real sign-in**, for no version and no change. An operator can do it. Not changed here.
+- What was left out keeps its name: a field that was put away cannot be added again under the same name, and the page says so (UPGRADE-REPAIR-1). It can under another name.
+- A review whose text is refused stays on Decisions until it is withdrawn or runs out. A new version of ours that is refused so is not put up a second time on the same live design. No way there is known: it takes altered rows, or a server that words the comparison otherwise in between.
+- A company's own programs (PROGRAMS-SIGNED-1): their review has one more part, the program's own text. `ReviewedAdditions.workflow` is its place; the worker and the verifier both say `null` today, and both have to fill it in.
+
+## HOW
+- **One function makes the text**: `reviewedText` (`reviewed-text.ts`): the comparison, the answers, customers at 0, a shared record type, what comes back, the assistant's sentence, a program's review. The draft, the review page, the worker, the approval and the verifier all call it. The words are the same as before, byte for byte.
+- **The verifier reads the rows itself** (`reviewed-additions.ts`) and compares; no text it is handed is taken for true. A row whose bytes do not give its digest, or its ID, is refused. The shipped version that the live design stands on is found by the go-lives behind it, as 0490 does.
+- **A new addition** is one more field of `ReviewedAdditions`: it does not compile until worker and verifier fill it in, and `test/architecture/reviewed-text.test.ts` turns red where words are added elsewhere.
+- **Customers with a limit of 0** (ruling 4): the count is kept with the review and the verifier compares with that one, so a customer who changes in between stops nothing. Credit limits stay closed in the real sign-in; tried on the text alone, not through a yes.
+- **Refused for good**: what the verifier itself refuses is written at once as `not-applied`, with one of two reasons. What may pass by itself (a database that is not reachable) is tried again as before. The page asks after 35, 95 and 310 seconds.
+
+## CONTROLS (`test/evidence/ANSWERS-SIGNED-1.expected-red.json`)
+`verifier-without-the-answers` (red as before this piece), `verifier-without-what-returns`, `verifier-trusts-the-text`, `refused-and-nobody-told`. Four controls of CREDIT-LIMIT-2, SIGNIN-KEY-1 and UPGRADE-REPAIR-1 name the same rule where it stands now.
+
+## TEST IT YOURSELF
+`node --import tsx --test test/postgres/answers-signed.test.ts`: an owner in a browser adds two fields, answers a new version of ours (one left out, one under another name), reads it on Decisions, says yes with the passkey, it is live; a later version carries the answers on; what was left out is added again; taken back and added once more.
+`test/postgres/answers-signed-refused.test.ts`: a second approver who made none; one word changed, and other answers in the row, are refused and the page says so; then the true one goes live.

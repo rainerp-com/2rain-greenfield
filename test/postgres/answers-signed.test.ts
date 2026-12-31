@@ -2,7 +2,7 @@
 /**
  * ANSWERS-SIGNED-1: in a store with the real sign-in an owner answers a new
  * version of ours, reads what was answered on the Decisions page, says yes with
- * their passkey, and it goes live. Later what was left out is added again. Answering
+ * their passkey, and it goes live. Later what was left out is added again, under another name. Answering
  * is closed there (0490); the test takes off what the opening migration will.
  */
 import assert from 'node:assert/strict';
@@ -98,18 +98,26 @@ test('an owner answers a new version, reads the answers and signs them, and what
         'the later version does not say what was answered',
       );
 
-      // And so the name is free: they add it again, with what was typed.
-      const again = await store.sent(text('Tray count'), owner, later);
-      const back = await signed(again.preparation, later);
-      assert.ok(
-        back.endsWith(
-          'What was typed before comes back, because this was here and was taken away: “Tray count” on Item.',
-        ),
-        back,
+      // What was left out is put away with what was typed: its name stays taken,
+      // and it is added again under another one.
+      await assert.rejects(
+        store.sent(text('Tray count'), owner, later),
+        /that was put away with what is saved in it\. Choose another name\./u,
+      );
+      const again = text('Trays we had');
+      await signed((await store.sent(again, owner, later)).preparation, later);
+      // An operator takes that back, and they add the very same once more: what
+      // was typed comes back, and that is part of what they sign.
+      await (await store.answering(later)).rollback();
+      const back = await signed(
+        (await store.sent(again, owner, later)).preparation,
+        later,
       );
       assert.ok(
-        again.renderedDiff.endsWith(back.slice(back.lastIndexOf('\n'))),
-        'the author read other words',
+        back.endsWith(
+          'What was typed before comes back, because this was here and was taken away: “Trays we had” on Item.',
+        ),
+        back,
       );
     },
     {

@@ -644,6 +644,7 @@ const suiteDefinitions = [
       'test/unit/return-credit.test.ts',
       'test/unit/returned-unit.test.ts',
       'test/unit/reverse-on-surface.test.ts',
+      'test/unit/reviewed-text.test.ts',
       'test/unit/reworded-kinds-1.test.ts',
       'test/unit/reworded-kinds-2.test.ts',
       'test/unit/reworded-kinds-3.test.ts',

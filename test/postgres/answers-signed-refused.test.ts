@@ -99,7 +99,7 @@ test('a second approver signs what was answered; other words or other answers ar
       };
       const refused = async (what: string) => {
         const { proof } = await readAndConfirm(page, origin, preparation);
-        assert.deepEqual((await store.pass(next)).live, []);
+        assert.deepEqual((await store.pass(next)).live, [], what);
         assert.deepEqual(
           await store.receipt(proof),
           {

@@ -175,7 +175,7 @@
     {
       "name": "answer-altered-in-its-row",
       "claim": "The ID of an answered upgrade is made of its bytes: a row whose answers were altered is approved by nobody (release approved that should be refused).",
-      "file": "packages/postgres-provider/src/customization-service.ts",
+      "file": "packages/postgres-provider/src/upgrade-record.ts",
       "original": "      ? upgradeIdOf(bytes) !== row.upgrade_id\n",
       "replacement": "      ? false\n",
       "test": {
