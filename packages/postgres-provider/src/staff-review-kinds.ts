@@ -273,6 +273,11 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'documentKind=label',
       // PAY-FILE-1: an amount in words.
       'words',
+      // YEAR-SLIPS-1: a layout for the rows of a report, its figures and
+      // fields of the company.
+      'documentKind=reportRow',
+      'kind=row',
+      'kind=company',
     ],
     // SCAN-1: the camera of a phone.
     declareRecordCodes: ['camera'],
@@ -376,7 +381,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // JOB-GAPS-276: prices that come with a ready-made list.
     declareLineFill: ['amounts'],
     // BUDGET-CHARTS-1: a report may open while its chart is not reviewed.
-    addReportRevision: ['kind=chart', 'raised', 'booked', 'sourceId'],
+    // YEAR-SLIPS-1: a report that makes a paper for each of its rows.
+    addReportRevision: ['kind=chart', 'raised', 'booked', 'sourceId', 'papers'],
     addMeasureRevision: ['kind=chart', 'raised', 'booked'],
     // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
     // put right after the fact.
@@ -693,7 +699,11 @@ const onNoForm = (change: unknown): boolean => {
             carries(one, 'kind=unchangedFor'))) ||
         (one.kind === 'saveListView' &&
           (carries(one, 'fileLayout') || carries(one, 'fileOnce'))) ||
-        (one.kind === 'addDocumentTemplateRevision' && carries(one, 'words')) ||
+        (one.kind === 'addDocumentTemplateRevision' &&
+          // YEAR-SLIPS-1: and a layout for the rows of a report.
+          ['words', 'documentKind=reportRow', 'kind=row', 'kind=company'].some(
+            (part) => carries(one, part),
+          )) ||
         // LINK-DAYS-1: a customer link that stays open for days.
         // READ-LINK-90-1: or readable for days.
         (one.kind === 'declareCustomerLink' &&

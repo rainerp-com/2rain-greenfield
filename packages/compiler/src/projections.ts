@@ -13,6 +13,11 @@ import {
   usesTwoSides,
 } from '../../canonical-model/src/source-beside.js';
 import {
+  isRowPaper,
+  makesRowPapers,
+  ROW_PAPER_SURFACE_READER,
+} from '../../canonical-model/src/row-papers.js';
+import {
   makesSourceChoice,
   SOURCE_CHOICE_SURFACE_READER,
   SOURCE_REPORT_SURFACE_READER,
@@ -1101,6 +1106,9 @@ export function lowerBaseProjectionPayloads(
       )
         ? BESIDE_SURFACE_READER
         : 0,
+      surfaces.some((s) => makesRowPapers(s.report?.body))
+        ? ROW_PAPER_SURFACE_READER
+        : 0,
       surfaces.some((s) => 'measure' in s && s.measure)
         ? REPORT_MEASURE_READER
         : 0,
@@ -1309,6 +1317,10 @@ export function lowerBaseProjectionPayloads(
               // PAY-FILE-1: nor an amount in words.
               documents.templates?.revisions.some(printsAmountInWords)
                 ? AMOUNT_WORDS_SURFACE_READER
+                : 0,
+              // YEAR-SLIPS-1: nor a layout for the rows of a report.
+              documents.templates?.revisions.some(isRowPaper)
+                ? ROW_PAPER_SURFACE_READER
                 : 0,
             ) ||
               (documents.templates

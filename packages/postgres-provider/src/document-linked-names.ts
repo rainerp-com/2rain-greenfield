@@ -89,7 +89,7 @@ export interface LinkedNameSource {
 /** Records asked for in one read. */
 const PER_READ = 100;
 const LINKS_PER_READ = 8;
-const EMPTY = '-';
+export const EMPTY = '-';
 
 const batches = <T>(all: readonly T[], size: number): readonly T[][] =>
   Array.from({ length: Math.ceil(all.length / size) }, (_, index) =>
@@ -505,6 +505,52 @@ export const NO_LINKED_CELLS: LinkedCells = Object.assign(() => EMPTY, {
   value: () => null,
 });
 
+/** How a paper writes a value of a field, and a text of its own; `where` names
+ * it when it cannot be printed. */
+export function printedWords(
+  template: DocumentTemplateRevision,
+  wordsOf: PaperWords,
+) {
+  /** Told to somebody who may read this very value. */
+  const printable = (text: string, where: string): string => {
+    const character = unprintableInPdf(text);
+    if (character !== null)
+      throw new DocumentRequestError(
+        422,
+        `${where} holds the character “${character}”, which the printed document cannot show. Nothing was made.`,
+      );
+    if (text.length > 1024)
+      throw new DocumentRequestError(
+        422,
+        `${where} is longer than the 1,024 characters a printed place holds. Nothing was made.`,
+      );
+    return safeDocumentPdfText(text);
+  };
+  const say = (
+    fieldId: string,
+    authority: DocumentFieldAuthority,
+    value: unknown,
+    where: string,
+    words?: AmountWordsLanguage,
+    /** What the record itself names, where its amount holds no currency. */
+    currency?: unknown,
+  ) => {
+    if (value === undefined) throw unavailableBinding();
+    if (value === null || value === '') return EMPTY;
+    return printable(
+      formatField(
+        { values: { [fieldId]: value as string } },
+        { ...authority, fieldId },
+        template,
+        wordsOf,
+        { words, currency },
+      ),
+      where,
+    );
+  };
+  return { say, printable };
+}
+
 export function linkedNamesReader({
   view,
   target,
@@ -534,41 +580,7 @@ export function linkedNamesReader({
   let moment: Promise<AsIssued | null> | undefined;
   const then = () => (moment ??= asIssued());
 
-  /** Told to somebody who may read this very value. */
-  const printable = (text: string, where: string): string => {
-    const character = unprintableInPdf(text);
-    if (character !== null)
-      throw new DocumentRequestError(
-        422,
-        `${where} holds the character “${character}”, which the printed document cannot show. Nothing was made.`,
-      );
-    if (text.length > 1024)
-      throw new DocumentRequestError(
-        422,
-        `${where} is longer than the 1,024 characters a printed place holds. Nothing was made.`,
-      );
-    return safeDocumentPdfText(text);
-  };
-  const say = (
-    fieldId: string,
-    authority: DocumentFieldAuthority,
-    value: unknown,
-    where: string,
-    words?: AmountWordsLanguage,
-  ) => {
-    if (value === undefined) throw unavailableBinding();
-    if (value === null || value === '') return EMPTY;
-    return printable(
-      formatField(
-        { values: { [fieldId]: value as string } },
-        { ...authority, fieldId },
-        template,
-        wordsOf,
-        { words },
-      ),
-      where,
-    );
-  };
+  const { say } = printedWords(template, wordsOf);
 
   /** The places of `columns`, read beside rows of one list or the header. */
   const read = async (

@@ -35,6 +35,40 @@
           "expected": "Owed CAD"
         }
       ]
+    },
+    {
+      "name": "b300-paper-without-a-needed-field",
+      "claim": "A field the layout cannot do without, left empty: no paper of any is made, and it says whose. The mutant prints a dash and keeps the paper.",
+      "file": "packages/postgres-provider/src/row-papers.ts",
+      "original": "block.kind !== 'field' || block.empty !== 'stop'",
+      "replacement": "block.kind !== 'field' || block.empty !== undefined",
+      "test": {
+        "files": ["test/postgres/batch-300-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-300-papers.test.ts",
+          "name": "a needed field that is empty makes no paper; one that is left out leaves no line",
+          "expected": "a paper was shown without a field it cannot do without"
+        }
+      ]
+    },
+    {
+      "name": "b300-papers-of-one-side",
+      "claim": "A report of two sides makes no papers: they would say the first side alone.",
+      "file": "packages/canonical-model/src/source-report.ts",
+      "original": "    if (choices.beside)\n      return",
+      "replacement": "    if (choices.beside && !choices.papers)\n      return",
+      "test": {
+        "files": ["test/unit/row-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/row-papers.test.ts",
+          "name": "which reports make papers, in words",
+          "expected": "papers are made of one side of a report of two"
+        }
+      ]
     }
   ]
 }

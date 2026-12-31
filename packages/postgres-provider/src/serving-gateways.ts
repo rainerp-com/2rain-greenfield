@@ -94,6 +94,7 @@ import { createOutsideRecordsGateway } from './outside-records-read.js';
 import './engine-readers.js';
 import './workflow-source-reads.js';
 import './links-again-read.js';
+import './row-paper-source-read.js';
 import './find-read.js';
 import './notice-read.js';
 import './files-source-read.js';
@@ -120,6 +121,7 @@ import type { ReadyBeforeGateway } from '../../runtime/src/ready-before-press.js
 import { createReadyBeforeGateway, readListsWith } from './ready-before.js';
 import type { RecordCodesGateway } from '../../runtime/src/record-codes.js';
 import { recordCodeEngines } from './record-code-actions.js';
+import { PostgresRowPapers } from './row-papers.js';
 import { openLabelsEngine } from './open-labels.js';
 import {
   countLineEngine,
@@ -1012,6 +1014,13 @@ export function composeServingGateways(
         new LedgerDocumentBrandResolver(queryGateway),
         // Made further down: asked only when a paper is made.
         { codesOf: (...asked) => recordCodes.codesOf(...asked) },
+        new PostgresRowPapers(
+          runtimePool,
+          queryGateway,
+          servingFor,
+          new LedgerDocumentBrandResolver(queryGateway),
+          actorIssuer,
+        ),
       )
     : null;
   const companyCivilDays = (
@@ -1792,6 +1801,16 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     ...args: Parameters<SemanticQueryGateway['sourceReport']>
   ): ReturnType<SemanticQueryGateway['sourceReport']> {
     return (await this.#gateway(args[0])).sourceReport(...args);
+  }
+  override async restsStand(
+    ...args: Parameters<SemanticQueryGateway['restsStand']>
+  ): ReturnType<SemanticQueryGateway['restsStand']> {
+    return (await this.#gateway(args[0])).restsStand(...args);
+  }
+  override async mayOpenReport(
+    ...args: Parameters<SemanticQueryGateway['mayOpenReport']>
+  ): ReturnType<SemanticQueryGateway['mayOpenReport']> {
+    return (await this.#gateway(args[0])).mayOpenReport(...args);
   }
   override async authorizeReportBody(
     ...args: Parameters<SemanticQueryGateway['authorizeReportBody']>

@@ -16,7 +16,12 @@ import {
   TAX_WEAR_SOURCE,
 } from '../../canonical-model/src/tax-sources.js';
 import { wearTableRows } from '../../canonical-model/src/wear-tables.js';
-import { nameColumn, paperJoins, partyJoins } from './books-source-read.js';
+import {
+  nameColumn,
+  paperJoins,
+  partyJoins,
+  type PlacedNames,
+} from './books-source-read.js';
 import {
   registerEngineSourceReader,
   type EngineReadAt,
@@ -109,13 +114,15 @@ registerEngineSourceReader({
     const wanted = (columnId: string) =>
       !at.declared || at.declared.columns.some((c) => c.columnId === columnId);
     const named = (
-      columnId: string,
-      found: () => ReturnType<typeof partyJoins>,
+      columnId: string | readonly string[],
+      found: () => PlacedNames,
     ) =>
-      wanted(columnId)
+      [columnId].flat().some(wanted)
         ? nameColumn(bind, found())
-        : { joins: [], sql: 'NULL::text' };
-    const party = named(BOOKS_COLUMNS.party, () => partyJoins(at));
+        : { joins: [], sql: 'NULL::text', record: 'NULL::text' };
+    const party = named([BOOKS_COLUMNS.party, BOOKS_COLUMNS.partyRecord], () =>
+      partyJoins(at),
+    );
     const paper = named(BOOKS_COLUMNS.paper, () => paperJoins(at, 'from', 'f'));
     const papers = at.declared?.columns.find(
       (c) => c.columnId === BOOKS_COLUMNS.from,
@@ -125,7 +132,7 @@ registerEngineSourceReader({
     return Promise.resolve({
       kind: 'statement',
       text: `SELECT b.*,CASE WHEN b.from_type=ANY(${bind(known)}::text[]) THEN b.from_type WHEN b.from_type IS NOT NULL THEN ${bind(OTHER_RECORD)}::text END AS came_from,
-          ${paper.sql} AS paper,${party.sql} AS party
+          ${paper.sql} AS paper,${party.sql} AS party,${party.record} AS party_record
         FROM north_star_internal.tax_source_rows($1,$2,$3,$4,${bind(at.period.from)}::date,${bind(at.period.to)}::date) b
         ${[...party.joins, ...paper.joins].join(' ')}`,
       values,
@@ -146,6 +153,7 @@ registerEngineSourceReader({
         came_from: BOOKS_COLUMNS.from,
         paper: BOOKS_COLUMNS.paper,
         party: BOOKS_COLUMNS.party,
+        party_record: BOOKS_COLUMNS.partyRecord,
       },
       refusals,
     });

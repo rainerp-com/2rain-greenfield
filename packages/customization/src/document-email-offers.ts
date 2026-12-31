@@ -95,7 +95,12 @@ export function documentEmailOffers(def: Row): DocumentEmailOffer[] {
     .flatMap((entity): DocumentEmailOffer[] => {
       const entityId = String(entity.entityId);
       const templates = inUse
-        .filter((r) => r.entityId === entityId && r.documentKind !== 'label')
+        .filter(
+          (r) =>
+            r.entityId === entityId &&
+            r.documentKind !== 'label' &&
+            r.documentKind !== 'reportRow',
+        )
         .map((r) => ({ value: String(r.templateId), label: String(r.label) }));
       const machine = rows(def, 'stateMachines').find(
         (m) => active(m) && ref(m.entity) === entityId,

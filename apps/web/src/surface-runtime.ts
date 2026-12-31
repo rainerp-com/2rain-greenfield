@@ -615,6 +615,18 @@ import { reportChartOf } from '../../../packages/canonical-model/src/report-char
 import type { ChartPoint } from '../../../packages/runtime/src/report-chart.js';
 import { sourceChoicesOf } from '../../../packages/runtime/src/source-report.js';
 import { sourceReportHtml, sourceReportStatus } from './source-report.js';
+import {
+  makePapersHtml,
+  papersLookHtml,
+  papersPrintHtml,
+  papersRefusedHtml,
+  papersStep,
+  type PapersStep,
+} from './row-papers.js';
+import type {
+  RowPapersAsk,
+  RowPapersGateway,
+} from '../../../packages/runtime/src/row-papers.js';
 import { SOURCE_REPORT_VERSION } from '../../../packages/canonical-model/src/source-report.js';
 import { reportOpensEntity } from '../../../packages/runtime/src/report-authorization.js';
 import {
@@ -4057,6 +4069,34 @@ async function renderSurfaceRuntimeWithDataInContext(
         workspaceContext,
       );
     }
+    const papers =
+      source?.choices.papers && gateways.documents?.rowPapers
+        ? gateways.documents.rowPapers
+        : null;
+    const step = papers && papersStep(url);
+    if (papers && step) {
+      const shown = await papersPage(view, papers, url, step, {
+        queryId: registered.queryId,
+        company: reportCompany,
+        parameters: request.parameters,
+      });
+      return renderSelectedSurface(
+        view,
+        selection,
+        {
+          status: 'READY',
+          records: [],
+          reportLinks: [registered.surfaceId],
+          reportCompany,
+          reportHtml: shown.html,
+        },
+        feedback,
+        [],
+        shown.status,
+        legalEntitySelection,
+        workspaceContext,
+      );
+    }
     const answer = await gateways.queryGateway.invokeGrouped(view, request);
     if (answer.kind === 'unavailable') return unavailable();
     if (answer.kind === 'csv' || answer.kind === 'xlsx')
@@ -4085,7 +4125,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           records: [],
           reportLinks: [registered.surfaceId],
           reportCompany,
-          reportHtml: sourceReportHtml(
+          reportHtml: `${sourceReportHtml(
             registered,
             source,
             url,
@@ -4106,7 +4146,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                 reportCompany,
               ),
             reportChartHtml,
-          ),
+          )}${papers ? makePapersHtml(url) : ''}`,
         },
         feedback,
         [],
@@ -16124,6 +16164,31 @@ async function landingCompanyContext(
 
 /** What people call a company, for the head of a report: its name, where the
  * application says which field that is, else the word its picker shows. */
+/** YEAR-SLIPS-1: the look at the papers of a report, or the files to print. */
+async function papersPage(
+  view: RuntimeViewContract.RequestRuntimeView,
+  papers: RowPapersGateway,
+  url: URL,
+  step: PapersStep,
+  ask: RowPapersAsk,
+): Promise<{ readonly html: string; readonly status: number }> {
+  try {
+    return {
+      status: 200,
+      html:
+        step === 'look'
+          ? papersLookHtml(url, await papers.look(view, ask), ask)
+          : papersPrintHtml(url, await papers.standing(view, ask), ask.company),
+    };
+  } catch (error) {
+    if (!(error instanceof DocumentRequestError)) throw error;
+    return {
+      status: error.status,
+      html: papersRefusedHtml(url, error.message),
+    };
+  }
+}
+
 async function companyCalled(
   view: RuntimeViewContract.RequestRuntimeView,
   queryGateway: SemanticQueryGateway,

@@ -238,6 +238,7 @@ export const reachabilityProducers = [
     'test/unit/approval-steps-form.test.ts',
     'test/unit/formula-rule.test.ts',
     'test/unit/ask-from-list.test.ts',
+    'test/unit/row-paper-share.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-1.test.ts',
@@ -377,6 +378,7 @@ export const reachabilityProducers = [
     'test/unit/statement-file.test.ts',
     'test/unit/amount-words.test.ts',
     'test/unit/tax-boxes.test.ts',
+    'test/unit/row-paper-layout.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -511,6 +513,7 @@ export const reachabilityProducers = [
     'test/unit/file-rows.test.ts',
     'test/unit/placed-things.test.ts',
     'test/unit/bank-matched-customize.test.ts',
+    'test/unit/row-papers.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',

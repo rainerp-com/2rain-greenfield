@@ -24,6 +24,12 @@ import {
 import { bindCondition, type Condition } from './condition.js';
 import { meetingColumns, meetingsOf } from './source-beside.js';
 import { conditionColumns, sourceValues } from './source-condition.js';
+import {
+  paperColumn,
+  rowPaperLayoutProblem,
+  rowPaperLayouts,
+  type RowPaperLayout,
+} from './row-papers.js';
 
 /** A lower runtime does not know the body and could not run the report. */
 export const SOURCE_REPORT_SURFACE_READER = 275;
@@ -51,12 +57,28 @@ export function resolveSourceReport(
   sources: EngineSourceIndex,
   host: ReportBodyV5['source'],
   choices: SourceReportChoices,
+  /** The layouts in use that are for a row of a report. */
+  layouts: readonly RowPaperLayout[] = [],
 ): ReportBodyV5 | string {
   return (
     sourceReportProblem(choices, (id) => sources.of(id)) ??
+    layoutProblem(layouts, sources, choices) ??
     ReportBodyV5Schema.parse(bodyOf(host, choices))
   );
 }
+const layoutProblem = (
+  layouts: readonly RowPaperLayout[],
+  sources: EngineSourceIndex,
+  choices: SourceReportChoices,
+) => {
+  if (!choices.papers) return null;
+  const source = sources.of(choices.sourceId);
+  return rowPaperLayoutProblem(
+    layouts,
+    choices,
+    source && paperColumn(source, choices)?.value.typeIds,
+  );
+};
 /** The body holds the choices and nothing that was read for them. */
 const bodyOf = (
   host: ReportBodyV5['source'],
@@ -96,7 +118,12 @@ export function sourceReportBindingProblem(
   const of = (id: string) => sources.of(id);
   const theirs = theirChoices(body.engine);
   const own = sources.ofCompany(body.engine.sourceId);
-  if (!theirs) return own ? sourceReportProblem(body.engine, of) : null;
+  // The layout is the company's own, whoever the rows come from.
+  if (!theirs)
+    return (
+      (own ? sourceReportProblem(body.engine, of) : null) ??
+      layoutProblem(rowPaperLayouts(definition), sources, body.engine)
+    );
   const other = sources.ofCompany(theirs.sourceId);
   return own && other
     ? sourceReportProblem(body.engine, of)

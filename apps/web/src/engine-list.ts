@@ -202,7 +202,11 @@ export interface EngineWriting {
 const staffPage = (path: string) =>
   /^\/[a-z][a-z0-9-]*(?:#[\w%=&.+*~:-]*)?$/u.test(path);
 
-/** The staff page a cell opens, where its column is one of those. */
+/** An address of this application itself, and nothing else. */
+export const pageHere = (path: string) =>
+  /^\/[a-z][a-z0-9-]*\?[\w%=&.+*~:-]*$/u.test(path);
+
+/** The page a cell opens, where its column is one of those. */
 export const staffPageInCell = (
   columns: readonly EngineColumnDeclaration[],
   columnId: string,
@@ -211,12 +215,9 @@ export const staffPageInCell = (
 ): string | null => {
   const column = columns.find((one) => one.columnId === columnId);
   const path = values[columnId];
-  return column?.value.kind === 'page' &&
-    staffOrigin &&
-    typeof path === 'string' &&
-    staffPage(path)
-    ? staffOrigin + path
-    : null;
+  if (column?.value.kind !== 'page' || typeof path !== 'string') return null;
+  if (column.value.here) return pageHere(path) ? path : null;
+  return staffOrigin && staffPage(path) ? staffOrigin + path : null;
 };
 
 /** One value as it is read, by its declared kind; null when it is empty. */
@@ -228,7 +229,10 @@ export function engineValueText(
   const stored = values[columnId];
   if (typeof stored !== 'string') return null;
   if (value.kind === 'page')
-    return staffOrigin && !file && staffPage(stored) ? value.label : null;
+    return !file &&
+      (value.here ? pageHere(stored) : staffOrigin && staffPage(stored))
+      ? value.label
+      : null;
   if (file) {
     if (value.kind === 'date' || value.kind === 'instant') return stored;
     const of =

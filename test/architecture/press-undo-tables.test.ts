@@ -94,6 +94,8 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
     'the name of a record on a label: it stays on it, also on one that was removed, until a person takes it off',
   record_template_creations:
     'the lines a template brought are lines of the record, which are asked',
+  report_papers:
+    'every word of a paper is kept with it; when its record goes, the next papers say that nothing is reported any more',
   staff_authentication_audit: 'signing in, not a record',
   staff_record_links: 'the sign-in of a worker, a record of the program itself',
   stock_clearing_entitlements: POSTED,

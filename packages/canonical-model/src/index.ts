@@ -416,6 +416,7 @@ export * from './notice-source.js';
 export * from './ready-source.js';
 export * from './time-source.js';
 export * from './paper-source.js';
+export * from './row-paper-source.js';
 export * from './approval-source.js';
 export * from './open-document-source.js';
 export * from './books-start-source.js';

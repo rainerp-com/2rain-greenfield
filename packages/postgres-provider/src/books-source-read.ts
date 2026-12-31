@@ -23,6 +23,7 @@ import {
   type EngineReadAt,
   type EngineRelation,
 } from './engine-source-reads.js';
+import { sqlText } from './engine-typed-rows.js';
 import { quoteFulfillmentIdentifier as q } from './fulfillment.js';
 import { groupOf, type GroupedAccount } from './ledger-groups.js';
 import { recordNameSql } from './record-name-sql.js';
@@ -71,6 +72,7 @@ export function partyJoins(at: EngineReadAt) {
   );
   const joins: string[] = [];
   const cases: string[] = [];
+  const records: string[] = [];
   const values: string[] = [];
   let n = 0;
   for (const [typeId, relationId] of links) {
@@ -97,11 +99,13 @@ export function partyJoins(at: EngineReadAt) {
         AND ${doc}.${q(paper.recordIdentity.column)}=b.from_record${paper.legalEntity ? ` AND ${doc}.${q(paper.legalEntity.column)}=$1::uuid` : ''}`,
       party.on(`${doc}.${q(relation.relationColumn.physicalName)}`, '$1'),
     );
-    cases.push(
-      `WHEN ${own} AND ${doc}.${q(relation.relationColumn.physicalName)} IS NOT NULL THEN ${party.sql}`,
+    const link = `${doc}.${q(relation.relationColumn.physicalName)}`;
+    cases.push(`WHEN ${own} AND ${link} IS NOT NULL THEN ${party.sql}`);
+    records.push(
+      `WHEN ${own} THEN ${sqlText(`${relation.targetEntityId} `)}||${link}::text`,
     );
   }
-  return { joins, cases, values };
+  return { joins, cases, values, records };
 }
 /** CASH-BASIS-1: every type of paper this design settles, with its table. */
 const paperNames = (at: EngineReadAt) =>
@@ -177,11 +181,20 @@ const marksOf = (at: EngineReadAt) =>
     }
   ).ledgerDimensions?.kinds ?? [];
 
-/** The joins of a name and its text, with their values bound where they go. */
+/** The joins of a name, its text and the record that is called so. */
+export type PlacedNames = ReturnType<typeof jobJoins> & {
+  readonly records?: readonly string[];
+};
+/** The joins of a name and its text, with their values bound where they go;
+ * `record`: the record itself, so that two of one name stay two. */
 export function nameColumn(
   bind: (value: unknown) => string,
-  { joins, cases, values }: ReturnType<typeof jobJoins>,
-): { readonly joins: readonly string[]; readonly sql: string } {
+  { joins, cases, values, records = [] }: PlacedNames,
+): {
+  readonly joins: readonly string[];
+  readonly sql: string;
+  readonly record: string;
+} {
   const places = values.map((value) => bind(value));
   const placed = (text: string) =>
     text.replace(/\$OWN(\d+)\$/gu, (_, n: string) => places[Number(n) - 1]!);
@@ -190,6 +203,9 @@ export function nameColumn(
     // Who is told this column may read every type that has one, so a
     // hidden type that is left has none.
     sql: cases.length ? placed(`CASE ${cases.join(' ')} END`) : 'NULL::text',
+    record: records.length
+      ? placed(`CASE ${records.join(' ')} END`)
+      : 'NULL::text',
   };
 }
 
@@ -255,13 +271,13 @@ registerEngineSourceReader({
     if ((sourceId !== BOOKS_LINES_SOURCE && !byPaid) || !at.period)
       throw new Error(`The ledger does not list ${sourceId}`);
     const named = (
-      columnId: string,
-      found: () => ReturnType<typeof jobJoins>,
+      columnId: string | readonly string[],
+      found: () => PlacedNames,
     ) =>
-      wanted(columnId)
+      [columnId].flat().some(wanted)
         ? nameColumn(bind, found())
-        : { joins: [], sql: 'NULL::text' };
-    const party = named(C.party, () => partyJoins(at));
+        : { joins: [], sql: 'NULL::text', record: 'NULL::text' };
+    const party = named([C.party, C.partyRecord], () => partyJoins(at));
     const job =
       sourceId === BOOKS_WHY_PAID_SOURCE
         ? { joins: [], sql: 'NULL::text' }
@@ -314,7 +330,7 @@ registerEngineSourceReader({
       return {
         kind: 'statement',
         text: `SELECT b.*,${lines ? `${groupSql()} AS account_group,${typeOf('b.by_type')} AS settled_by,${paidBy.sql} AS settled_with,${job.sql} AS job,` : ''}
-            ${typeOf('b.from_type')} AS came_from,${paper.sql} AS paper,${party.sql} AS party
+            ${typeOf('b.from_type')} AS came_from,${paper.sql} AS paper,${party.sql} AS party,${party.record} AS party_record
           FROM north_star_internal.${lines ? 'ledger_cash_lines' : 'ledger_cash_steps'}($1,$2,$3,$4,${bind(goods)},${bind(at.period.from)}::date,${bind(at.period.to)}::date) b
           ${[...party.joins, ...(lines ? job.joins : []), ...paper.joins, ...paidBy.joins].join(' ')}`,
         values,
@@ -324,6 +340,7 @@ registerEngineSourceReader({
           came_from: C.from,
           paper: C.paper,
           party: C.party,
+          party_record: C.partyRecord,
           ...(lines
             ? {
                 day: C.day,
@@ -351,7 +368,7 @@ registerEngineSourceReader({
           CASE WHEN b.from_type=ANY(${bind(known)}::text[]) THEN b.from_type WHEN b.from_type IS NOT NULL THEN ${bind(OTHER_RECORD)}::text END AS came_from,
           CASE WHEN b.takes_back='yes' THEN 'nowhere' WHEN b.from_type IS NULL THEN 'nowhere'
             WHEN b.how='manual' AND b.from_type=ANY(${bind(journalTypes(at))}::text[]) THEN 'journal' ELSE 'paper' END AS undone_at,
-          ${party.sql} AS party,${job.sql} AS job${marks
+          ${party.sql} AS party,${party.record} AS party_record,${job.sql} AS job${marks
             .flatMap(({ columns }) =>
               columns.map(([as, , sql]) => `,${sql} AS mark_${as}`),
             )
@@ -370,6 +387,7 @@ registerEngineSourceReader({
         undone_at: C.undoneAt,
         came_from: C.from,
         party: C.party,
+        party_record: C.partyRecord,
         job: C.job,
         ...Object.fromEntries(
           marks.flatMap(({ columns }) =>

@@ -1,0 +1,11 @@
+{
+  "packet": "YEAR-SLIPS-1",
+  "rationale": {
+    "unobserved": "A paper for each row of a report (papers), the amount below which none is made (papers.least) and a layout for the rows of a report with its two blocks are opt-in tenant members saved through Customize; the first-party release declares none. test/unit/row-paper-layout.test.ts refuses each shape that does not fit, test/unit/row-papers.test.ts puts the groups of a report together and leaves out what is small, and test/postgres/row-papers.test.ts, row-papers-kept.test.ts, row-papers-books.test.ts and row-paper-clicks.test.ts save, publish, make, change and open them on record types no code names."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].report.body.engine.papers.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.papers.least.$presence",
+    "authoredLanguage:$.surfaces[].report.body.engine.papers.least.currency.$presence"
+  ]
+}

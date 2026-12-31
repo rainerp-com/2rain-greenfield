@@ -82,6 +82,7 @@ export function sourceReportPatch(
         label: ready?.label ?? '',
         choices: ready?.choices,
         ...(beside && { beside }),
+        layouts: targets.layouts,
       }),
     ),
     ...filled,

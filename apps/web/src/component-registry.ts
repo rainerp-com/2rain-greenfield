@@ -14,6 +14,7 @@ import { askedByButton } from '../../../packages/canonical-model/src/step-catalo
 import { startingEvidence } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
 import { isLabel } from '../../../packages/canonical-model/src/label-paper.js';
+import { isRowPaper } from '../../../packages/canonical-model/src/row-papers.js';
 import { isAddressTyped } from './address-field.js';
 import { totalLink, totalLinks } from './surface-composition.js';
 import { showWhenAnswers } from '../../../packages/canonical-model/src/layout.js';
@@ -7586,6 +7587,8 @@ function renderKnownEntry(
   };
   const plainCell = (cell: PartCell) => {
     if (cell.open) return totalLink(cell.open, escapeHtml(cell.text));
+    if (cell.page)
+      return `<a href="${escapeHtml(cell.page)}" target="_blank" rel="noopener">${escapeHtml(cell.text)}</a>`;
     const page = cell.record && recordPageOf(context, cell.record.entityId);
     return page
       ? `<a href="${escapeHtml(surfaceHref(page, cell.record!.recordId, false, context))}">${escapeHtml(cell.text)}</a>`
@@ -11251,6 +11254,7 @@ export function renderDocumentSection(
       );
       if (
         !template ||
+        isRowPaper(template) ||
         !declaration?.bindings.some(
           ({ entityId, surfaceIds }) =>
             entityId === target.entityId &&

@@ -101,6 +101,7 @@ import { LINKED_NAME_SURFACE_READER } from './linked-names.js';
 import { PAPER_CODE_SURFACE_READER } from './label-paper.js';
 import { PAPER_GAPS_SURFACE_READER } from './document-template-schema.js';
 import { AMOUNT_WORDS_SURFACE_READER } from './amount-words.js';
+import { ROW_PAPER_SURFACE_READER } from './row-papers.js';
 import { STOCK_NUMBERS_SURFACE_READER } from './stock-numbers.js';
 import { DOCUMENT_EMAIL_OPERATION_READER } from './document-email.js';
 import { CHANGE_HISTORY_OPERATION_READER } from './change-history.js';
@@ -661,6 +662,7 @@ export const SURFACE_READER_RUNGS = rungTable({
   PAPER_CODE_SURFACE_READER,
   PAPER_GAPS_SURFACE_READER,
   AMOUNT_WORDS_SURFACE_READER,
+  ROW_PAPER_SURFACE_READER,
   LINK_GROUP_SURFACE_READER,
   LOGICAL_FIELD_READER,
   LONG_LIFECYCLE_READER,

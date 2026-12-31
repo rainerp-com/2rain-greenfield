@@ -98,6 +98,7 @@ const HISTORY: Answers = {
     open_item_line_accounts
     open_item_post_dispositions open_item_send_withdrawals open_item_sends
     open_item_target_sources open_item_void_undos open_item_voids
+    report_papers
     stock_clearing_entitlements
     stock_cost_additions stock_finish_sources stock_finishes
     supplier_credit_claims`),
@@ -291,7 +292,7 @@ const NO_RECORD = [
     release_activation_write_guard release_approvals
     release_approver_eligibility_events release_artifact_blobs
     release_executor_authority_events release_verification_evidence
-    release_verification_results saved_master_filters schedule_actions
+    release_verification_results report_paper_sets saved_master_filters schedule_actions
     schedule_occurrences schedule_revisions schedules
     semantic_operation_receipts signature_challenges
     signature_receipt_seals staff_accounts staff_activation_give_ups

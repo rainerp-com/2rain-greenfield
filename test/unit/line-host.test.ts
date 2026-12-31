@@ -154,6 +154,7 @@ import {
 } from '../../packages/canonical-model/src/role-choices.js';
 import { BESIDE_SURFACE_READER } from '../../packages/canonical-model/src/source-beside.js';
 import { PAPER_CODE_SURFACE_READER } from '../../packages/canonical-model/src/label-paper.js';
+import { ROW_PAPER_SURFACE_READER } from '../../packages/canonical-model/src/row-papers.js';
 import { SOURCE_CHOICE_SURFACE_READER } from '../../packages/canonical-model/src/source-report-body.js';
 import { TAKEN_LIMIT_OPERATION_READER } from '../../packages/canonical-model/src/formula-validation-bindings.js';
 import { PAPER_GAPS_SURFACE_READER } from '../../packages/canonical-model/src/document-template-schema.js';
@@ -629,6 +630,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     SIDE_PAGE_SURFACE_READER,
     // MENU-COUNT-1, in the family of pages.
     MENU_COUNT_SURFACE_READER,
+    // YEAR-SLIPS-1, in the family of pages.
+    ROW_PAPER_SURFACE_READER,
     // BILL-FIRST-1.
     STOCK_BACK_OPERATION_READER,
     LINKED_STEP_GOODS_OPERATION_READER,

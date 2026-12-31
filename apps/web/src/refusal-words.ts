@@ -125,6 +125,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     openItemPost: 'previewChanged recordChanged sourceChanged',
     postingRule: 'recordChanged',
     recognition: 'amountChanged previewChanged',
+    rowPapers: 'madeMeanwhile rightsMoved',
     schedule: 'conflict retryStale',
     standing: 'otherRequest otherStep scheduleChanged',
     stockCost: 'reviewChanged',
@@ -166,6 +167,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     openItemPost: 'sourceUnavailable',
     recordHold: 'unavailable',
     rolePress: 'denied',
+    rowPapers: 'notAllowed',
     schedule: 'unavailable',
     standing: 'notHeld otherCompany unavailable',
     stockAccounting: 'unavailable',
@@ -267,6 +269,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     email: 'answer answerSeconds',
     fixedAsset:
       'belowResidual calendarRefused immutable invalidAmounts invalidLife invalidMode periodOutOfLife totalMismatch',
+    rowPapers: 'isolation sum',
     import: 'kept rehearsalCannotCommit reservationIsolation',
     inbox: 'requiresReadCommitted',
     inventory: 'documentImmutable documentIncomplete returnIsolation',

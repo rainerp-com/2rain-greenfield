@@ -1,6 +1,7 @@
 import type { Condition } from '../../canonical-model/src/condition.js';
 import { ownListOrder } from '../../canonical-model/src/resource-timeline.js';
 import type {
+  EngineRests,
   EngineSourceIndex,
   ProvidedFigure,
 } from '../../canonical-model/src/engine-sources.js';
@@ -3440,6 +3441,31 @@ export class SemanticQueryGateway {
   ): ReturnType<typeof restsAsker> {
     assertRequestRuntimeView(view);
     return restsAsker(this.#asksRests(), view as never, company);
+  }
+
+  /** YEAR-SLIPS-1: whether everything these rights name stands in the design
+   * this view is of. What is gone from it cannot be asked. */
+  restsStand(
+    view: IssuedRequestRuntimeView,
+    rests: EngineRests,
+  ): Promise<boolean> {
+    assertRequestRuntimeView(view);
+    return Promise.resolve(this.reportSources()?.stands(rests) ?? false);
+  }
+  /** YEAR-SLIPS-1: the right to a report itself and to the list it stands
+   * beside, as its page asks both; null: the design has no such report. */
+  async mayOpenReport(
+    view: IssuedRequestRuntimeView,
+    queryId: string,
+    company: string,
+  ): Promise<boolean | null> {
+    assertRequestRuntimeView(view);
+    if (!registeredReportFromPinnedView(view, queryId)) return null;
+    try {
+      return !!(await this.#authorizeReport(view, queryId, company, false));
+    } catch {
+      return false;
+    }
   }
 
   /**

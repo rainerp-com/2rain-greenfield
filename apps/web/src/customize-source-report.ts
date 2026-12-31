@@ -27,6 +27,7 @@ import {
   theirChoices,
   type SourceReportChoices,
 } from '../../../packages/canonical-model/src/source-report.js';
+import type { RowPaperLayout } from '../../../packages/canonical-model/src/row-papers.js';
 import {
   answersThereAre,
   conditionColumns,
@@ -156,6 +157,8 @@ export function sourceReportEditor(
     readonly revisionId?: string;
     /** REPORT-TWO-1: what stands beside it, once that is chosen. */
     readonly beside?: EngineSource;
+    /** YEAR-SLIPS-1: the layouts in use for rows of a report. */
+    readonly layouts?: readonly RowPaperLayout[];
   },
   /** What can stand beside it, by name. */
   offered: readonly EngineSourceName[] = [],
@@ -291,7 +294,49 @@ ${goneWords(source, choices)}${start.beside && choices?.beside?.sourceId === sta
           'This month',
         )}</p>`
       : ''
-  }${tick('csv', 'Allow audited CSV', choices?.csv ?? true)}<button class="primary-action" name="status" value="active">Draft report</button>${start.reportId ? `${COPY_REPORT}<button class="secondary-action" name="status" value="retired">Draft retirement</button>` : ''}</form>`;
+  }${papersPart(source, start.layouts ?? [], choices)}${tick('csv', 'Allow audited CSV', choices?.csv ?? true)}<button class="primary-action" name="status" value="active">Draft report</button>${start.reportId ? `${COPY_REPORT}<button class="secondary-action" name="status" value="retired">Draft retirement</button>` : ''}</form>`;
+}
+
+/** YEAR-SLIPS-1: a paper for each record the first column names. It is offered
+ * where a column names records, and says where a layout is made. */
+function papersPart(
+  source: EngineSource,
+  layouts: readonly RowPaperLayout[],
+  choices: SourceReportChoices | undefined,
+): string {
+  const types = new Set(
+    source.columns.flatMap(({ value }) =>
+      value.kind === 'record' ? value.typeIds : [],
+    ),
+  );
+  if (!types.size) return '';
+  const papers = choices?.papers;
+  const offered = layouts.filter(({ entityId }) => types.has(entityId));
+  return `<fieldset class="panel" data-row-papers><legend>A paper for each row</legend>${select(
+    'papersLayout',
+    'Layout',
+    offered.map((one) => [one.templateId, one.label] as const),
+    papers?.layout ?? '',
+    'No papers',
+  )}${select(
+    'papersFigure',
+    'No paper where',
+    Array.from(
+      { length: FIGURES },
+      (_, i) =>
+        [
+          String(i),
+          choices?.figures[i]?.label ?? `Figure ${String(i + 1)}`,
+        ] as const,
+    ),
+    String(papers?.least?.figure ?? 0),
+  )}${text('papersLeast', 'is below (empty: every row gets one)', papers?.least?.amount ?? '')}${text('papersCurrency', 'in the currency (for money that can be in several)', papers?.least?.currency ?? '')}<small class="form-hint">${h(
+    `The first column then names a record, such as “… the record itself”. Whoever may add files makes the papers with a button on the report.${
+      offered.length
+        ? ''
+        : ' There is no layout yet: under Document templates choose the record type, then “New layout for the rows of a report”.'
+    }`,
+  )}</small></fieldset>`;
 }
 
 type Form = Readonly<Record<string, string>>;
@@ -459,8 +504,29 @@ export function sourceReportChoices(
     ...(form.day && { day: form.day }),
     ...(form.compare && { compare: form.compare }),
     ...(form.opens && { opens: form.opens }),
+    ...(form.papersLayout && {
+      papers: {
+        layout: form.papersLayout,
+        ...(form.papersLeast?.trim() && {
+          least: {
+            figure: Number(form.papersFigure ?? 0),
+            amount: form.papersLeast.trim(),
+            ...(form.papersCurrency?.trim() && {
+              currency: form.papersCurrency.trim().toUpperCase(),
+            }),
+          },
+        }),
+      },
+    }),
     csv: form.csv !== undefined,
   });
+  if (
+    !parsed.success &&
+    parsed.error.issues.some(({ path }) => path[0] === 'papers')
+  )
+    throw new Error(
+      'A paper for each row: write the amount below which none is made as a number, such as 500.00, and its currency by three letters, such as CAD.',
+    );
   if (!parsed.success)
     throw new Error(
       form.rows === 'lines' && !lines.length

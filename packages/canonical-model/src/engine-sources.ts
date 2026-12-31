@@ -89,8 +89,9 @@ export type EngineValue =
     }
   /** The page of the staff sign-in where a person confirms an act on this row:
    * its path, `/page#values`. A reader draws it as a link that says `label`;
-   * opening it does nothing yet, and nothing goes by it. */
-  | { readonly kind: 'page'; readonly label: string };
+   * opening it does nothing yet, and nothing goes by it. With `here` it is an
+   * address of this application itself, `/page?values`, that shows or prints. */
+  | { readonly kind: 'page'; readonly label: string; readonly here?: true };
 
 export interface EngineOption {
   readonly optionId: string;
@@ -205,6 +206,80 @@ const LISTS_OF = {
 export const listsTold = (rests: EngineRests): readonly string[] => [
   ...new Set(Object.values(LISTS_OF).flatMap((of) => of(rests))),
 ];
+
+const standingIds = new WeakMap<
+  object,
+  Readonly<Record<string, ReadonlySet<string>>>
+>();
+/** What stands in a design and is in use, by what it is. */
+function idsStanding(
+  revision: object,
+): Readonly<Record<string, ReadonlySet<string>>> {
+  const known = standingIds.get(revision);
+  if (known) return known;
+  type Row = Readonly<Record<string, unknown>>;
+  const rows = (key: string): readonly Row[] => {
+    const found = (revision as Row)[key];
+    return Array.isArray(found) ? (found as Row[]) : [];
+  };
+  const active = (key: string, id: string) =>
+    rows(key).flatMap((one) =>
+      one.lifecycle === 'retired' ? [] : [String(one[id])],
+    );
+  const fields = new Set(rows('fields').map((one) => String(one.fieldId)));
+  const found = {
+    queries: new Set(active('queries', 'queryId')),
+    relations: new Set(active('relations', 'relationId')),
+    operations: new Set(active('operations', 'operationId')),
+    permissions: new Set(active('permissions', 'permissionId')),
+    fields: new Set([
+      ...active('fields', 'fieldId'),
+      // A stage, or a figure that is worked out, stands where a list reads it.
+      ...active('calculatedDisplayFields', 'fieldId'),
+      ...rows('queries').flatMap((query) =>
+        query.lifecycle === 'retired' || !Array.isArray(query.selections)
+          ? []
+          : (query.selections as readonly Row[]).flatMap(({ field }) => {
+              const id = String((field as Row | undefined)?.targetId);
+              return fields.has(id) ? [] : [id];
+            }),
+      ),
+    ]),
+  };
+  standingIds.set(revision, found);
+  return found;
+}
+/**
+ * YEAR-SLIPS-1: whether everything these rights name still stands in a design.
+ * To ask a right to a field or a link that is gone is no question at all: what
+ * nobody hides counts as allowed. So whoever kept rights asks this first. What
+ * is no part of any design, a permission of the platform, always stands.
+ */
+export function restsStand(revision: unknown, rests: EngineRests): boolean {
+  if (typeof revision !== 'object' || revision === null) return false;
+  const ids = idsStanding(revision);
+  const spaces = new Set(
+    [...ids.queries!, ...ids.permissions!].map((id) => id.split(':')[0]),
+  );
+  const own = (id: string) => spaces.has(id.split(':')[0]);
+  return (
+    listsTold(rests).every((id) => ids.queries!.has(id)) &&
+    [
+      ...rests.fieldIds,
+      ...(rests.nameFieldIds ?? []),
+      ...(rests.names ?? []).flatMap(({ fieldIds }) => fieldIds),
+    ].every((id) => ids.fields!.has(id)) &&
+    (rests.links ?? []).every(({ relationId }) =>
+      ids.relations!.has(relationId),
+    ) &&
+    (rests.operationIds ?? []).every(
+      (id) => !own(id) || ids.operations!.has(id),
+    ) &&
+    (rests.permissionIds ?? []).every(
+      (id) => !own(id) || ids.permissions!.has(id),
+    )
+  );
+}
 
 /** One value beside each record of a type. */
 export interface EngineFigureDeclaration {
@@ -994,6 +1069,10 @@ export class EngineSourceIndex {
         return { ...one, provider: provider.provider };
     }
     return undefined;
+  }
+  /** YEAR-SLIPS-1: whether everything this names still stands in the design. */
+  stands(rests: EngineRests): boolean {
+    return restsStand(this.#revision, rests);
   }
   /** What it offers, by name. */
   toJSON() {
