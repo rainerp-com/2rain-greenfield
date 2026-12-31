@@ -338,8 +338,8 @@
       "name": "sy1-what-a-draft-sets-off",
       "claim": "Everything of which an act makes records is part of what is signed: a workflow that starts by a draft or by a line of it stands on the page of the signature.",
       "file": "db/migrations/0499_standing_yes_stock.sql",
-      "original": "->>'type']) m WHERE m IS NOT NULL $$;",
-      "replacement": "->>'type']) m WHERE false $$;",
+      "original": "->>'type']) m WHERE m IS NOT NULL",
+      "replacement": "->>'type']) m WHERE false",
       "test": {
         "files": ["test/postgres/standing-yes-judge.test.ts"]
       },
