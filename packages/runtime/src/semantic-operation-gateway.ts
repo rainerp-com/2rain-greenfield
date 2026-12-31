@@ -7414,6 +7414,11 @@ export class SemanticOperationGateway {
       // one, and nothing can be asked in it. Whoever put the steps together asked
       // the rights of each before, and words the refusal.
       this.executor?.insideSteps?.() ||
+      // Nor is what a run hears of a yes: with nobody present there is none, for
+      // any record, and that is said before a record is looked at.
+      (standingAuthorityOf(trustedContextForRequestRuntimeView(view)) &&
+        (raised instanceof SemanticOperationConfirmationRequiredError ||
+          raised instanceof SemanticOperationConfirmationStaleError)) ||
       // A fault of the server is no answer about a record.
       stableFailureCode(raised) === 'SEMANTIC_OPERATION_EXECUTION_FAILED' ||
       !this.executor?.recordCompanies

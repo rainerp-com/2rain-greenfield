@@ -269,10 +269,16 @@ test(
             'a phone opens its camera, and the photo fills the form as a file does',
             async () => {
               // A desk has no such button.
-              await expect(page.locator('[data-fill-photo]')).toHaveCount(0);
+              await expect(page.locator('[data-fill-photo]')).toBeHidden();
               const phone = await browser.newContext(devices['Pixel 7']);
               try {
                 await phone.addCookies(await context.cookies());
+                // Chromium for a desk does not know the attribute; a phone does.
+                await phone.addInitScript(() =>
+                  Object.defineProperty(HTMLInputElement.prototype, 'capture', {
+                    value: 'environment',
+                  }),
+                );
                 const own = await phone.newPage();
                 own.setDefaultTimeout(20_000);
                 await start(own);

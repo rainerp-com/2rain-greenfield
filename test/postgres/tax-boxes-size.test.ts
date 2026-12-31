@@ -29,9 +29,10 @@ test('TAX-BOXES-1: many papers', { timeout: 900_000 }, async (t) => {
           [company],
         );
         await w.planted(
-          `INSERT INTO platform.ledger_balances (tenant_id, environment_id, company_id, account_id, currency_code, accounting_month, debit_total, credit_total, recorded_horizon)
+          `INSERT INTO platform.ledger_balances (tenant_id, environment_id, company_id, account_id, currency_code, accounting_month, debit_total, credit_total, recorded_horizon, home_debit_total, home_credit_total)
            SELECT l.tenant_id, l.environment_id, l.company_id, l.account_id, l.currency_code, date_trunc('month', x.accounting_date)::date,
-               coalesce(sum(l.amount) FILTER (WHERE l.side = 'D'), 0), coalesce(sum(l.amount) FILTER (WHERE l.side = 'C'), 0), max(x.recorded_at)
+               coalesce(sum(l.amount) FILTER (WHERE l.side = 'D'), 0), coalesce(sum(l.amount) FILTER (WHERE l.side = 'C'), 0), max(x.recorded_at),
+               coalesce(sum(l.home_amount) FILTER (WHERE l.side = 'D'), 0), coalesce(sum(l.home_amount) FILTER (WHERE l.side = 'C'), 0)
              FROM platform.ledger_lines l JOIN platform.ledger_entries x USING (tenant_id, environment_id, entry_id)
             WHERE l.company_id = $1 GROUP BY 1, 2, 3, 4, 5, 6`,
           [company],

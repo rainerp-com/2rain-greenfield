@@ -19,6 +19,7 @@ import {
   withNoBillYet,
 } from '../helpers/no-bill-yet-world.js';
 import { firstOf } from '../helpers/monthly-books-world.js';
+import { useOtherCurrencies } from '../helpers/other-currency.js';
 import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
 import { withResultMarks } from '../helpers/result-marks-world.js';
 
@@ -117,6 +118,9 @@ test(
           async () => {
             const company = await w.company();
             await bill.six(company);
+            await useOtherCurrencies(w.pool, company, {
+              USD: [[dayIn(-1), '1.35']],
+            });
             await bill.bill(
               company,
               dayIn(-1),

@@ -30,7 +30,7 @@ const READERS: Readonly<Record<Way, string>> = {
     ledger_file_accounts ledger_file_lines ledger_own_result_lines
     ledger_read_consolidated_trial_balance ledger_read_cost_object_pl ledger_record_pl
     ledger_report_page ledger_result_entries ledger_result_page ledger_source_balances
-    ledger_source_lines ledger_statement_page ledger_told_balances 
+    ledger_source_lines ledger_statement_page ledger_told_balances
     ledger_told_lines ledger_write_entry`,
   apart: `
     bank_apply_deposit bank_apply_deposit_void bank_apply_match bank_deposit_candidates
@@ -112,4 +112,26 @@ test('what adds up asks which currency', () => {
     [],
   );
   assert.deepEqual(without('apart', /\bcurrency(?:_code)?\b/u), []);
+});
+
+test('a reading that keeps off nested loops is not compiled anew for every call', () => {
+  // Where a loop cannot be avoided PostgreSQL then prices the statement so high
+  // that it compiles it (JIT): 0.7 s for each call of a sum that takes 0.02 s.
+  const { routines } = JSON.parse(
+    readFileSync('db/schema.snapshot.json', 'utf8'),
+  ) as {
+    routines: readonly {
+      readonly name: string;
+      readonly configuration: readonly string[] | null;
+    }[];
+  };
+  const slow = routines.filter(
+    ({ configuration: set }) =>
+      set?.includes('enable_nestloop=off') && !set.includes('jit=off'),
+  );
+  assert.deepEqual(
+    slow.map(({ name }) => name),
+    [],
+    'say SET jit = off beside SET enable_nestloop = off',
+  );
 });

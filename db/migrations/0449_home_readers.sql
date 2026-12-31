@@ -888,6 +888,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 -- The two sources of the shared lists tell both: the columns of before keep the currency of the
 -- entry, and more say it at home. ledger_source_lines is stated whole over its text of 0417: that
 -- one's `marks` and who may read them, unchanged, then the columns at home.
+-- Without JIT: PostgreSQL compiled the statement anew for every call, 0.7 s each for a dozen accounts
+-- where the sum itself takes 0.02 s.
 DROP FUNCTION north_star_internal.ledger_source_lines(uuid, uuid, bigint, text, date, date);
 DROP FUNCTION north_star_internal.ledger_source_balances(uuid, uuid, bigint, text, date);
 
@@ -897,6 +899,7 @@ CREATE FUNCTION north_star_internal.ledger_source_lines(company uuid, released u
  STABLE SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'pg_temp'
  SET enable_nestloop TO 'off'
+ SET jit TO 'off'
 AS $$
 #variable_conflict use_column
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
@@ -965,6 +968,7 @@ CREATE FUNCTION north_star_internal.ledger_source_balances(company uuid, release
  STABLE SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'pg_temp'
  SET enable_nestloop TO 'off'
+ SET jit TO 'off'
 AS $$
 #variable_conflict use_column
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); fiscal date; BEGIN

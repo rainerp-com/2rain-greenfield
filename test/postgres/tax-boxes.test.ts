@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { today } from '../helpers/monthly-books-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -80,7 +81,8 @@ test('TAX-BOXES-1: boxes and filing', { timeout: 900_000 }, async (t) => {
         );
         await t.test('a void and a credit are minus rows', async () => {
           await w.voided('fee_note', first);
-          const all = await w.boxes(shop.id, '2026-01-01', '2026-12-30');
+          // Through today, for the void is of the day it is made.
+          const all = await w.boxes(shop.id, '2026-01-01', today());
           assert.equal(all['Tax on sales'], '28.00');
           assert.equal(all['Sales without this tax'], '0.00');
           const books = await w.books(shop.id);

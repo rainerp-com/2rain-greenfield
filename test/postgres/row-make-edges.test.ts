@@ -16,6 +16,7 @@ import {
   type Json,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
+import { useOtherCurrencies } from '../helpers/other-currency.js';
 import { rowMakePages, second } from '../helpers/row-make-pages.js';
 import {
   ALWAYS_CAD,
@@ -176,8 +177,17 @@ test('one row at its edges', { timeout: 900_000 }, async (t) => {
       });
 
       await t.test('a line in another currency', async () => {
+        // CURRENCY-1: money in dollars stands on a bank account in dollars.
+        const dollars = randomUUID();
+        await useOtherCurrencies(
+          w.pool,
+          COMPANY,
+          { USD: [[may, '1.35']] },
+          { accounts: { '1020': [dollars, 'USD'] } },
+        );
+        w.accounts.set(`${COMPANY} 1020`, dollars);
         const usd = (amount: number, words: string) =>
-          line(may, amount, words, COMPANY, '1010', { currency: 'USD' });
+          line(may, amount, words, COMPANY, '1020', { currency: 'USD' });
         const rent = await usd(-85_000, 'RENT UNIT 9');
         const open = p.text(
           (await p.http().open(lines, book.actionId, rent)).html,
@@ -197,7 +207,7 @@ test('one row at its edges', { timeout: 900_000 }, async (t) => {
           /Part 1 is 30\.00 CAD, and this row is in USD/u,
           taken.text.slice(-1500),
         );
-        // An entry in dollars of here is none of this line.
+        // An entry in dollars of here is none of this line: its account takes none.
         const wrong = await review(goods, {
           rule: ruleId('always_in_dollars'),
           day: may,
@@ -205,7 +215,7 @@ test('one row at its edges', { timeout: 900_000 }, async (t) => {
         });
         assert.match(
           wrong.text,
-          /does not touch the account of the line in its currency/u,
+          /Account 1020 Bank in USD is in USD and takes no CAD/u,
           wrong.text.slice(-1500),
         );
         assert.deepEqual(await entries(), []);

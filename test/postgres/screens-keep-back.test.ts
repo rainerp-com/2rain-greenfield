@@ -269,7 +269,8 @@ test(
         await papers.hold(
           ['custom_mooring', 'custom_berth', 'legal_entity'],
           ['reportFigures'],
-          { at: null },
+          // LOOK-ONLY-1: a form is shown to be saved to whoever may save it.
+          { at: null, may: [`${NS}:permission.custom_mooring_update`] },
         );
         await t.test('with the list of berths they are named', async () => {
           const chart = await pages.chart();
