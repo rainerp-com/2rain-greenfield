@@ -1,3 +1,0 @@
-by BATCH-306, 2026-12-31T19:39Z
-
-Early check of BATCH-306, please: d722f4ba7e5f1b780bb288c64b0792a359de637b on packet/BATCH-306 (the difference to 305: OWNER-WHEN-STUCK-1, BOOKS-WORDS-1, ANSWERS-SIGNED-1, ADOPT-1 slice 1). It may wait for a free place beside the whole run of 404; that one goes first. The 29 that break most often, and these eleven: words-without-books, credit-invoice-typed, bill-first-clicks, answers-signed, answers-signed-refused, staff-sole-owner-upgrade, staff-second-approver, upgrade-answers-clicks, open-item-carry-in, opening-bills, ledger-recognition. Both type checks are green here; compiler, integration, contracts and agent are running here now.
