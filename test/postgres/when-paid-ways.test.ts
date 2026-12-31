@@ -35,6 +35,15 @@ const ANSWERS: Readonly<Record<string, string>> = {
   'openItem.void': 'paper',
   'openItem.carryIn': 'before',
   'openItem.carryInVoid': 'before',
+  // BOOKS-IN-1: balances and months of old books hold money and everything else
+  // in one entry. What the money was for is not in it: one line that is not
+  // sorted, never income or a cost of that day.
+  'opening.balances': 'not sorted',
+  'opening.balancesBack': 'not sorted',
+  'opening.history': 'not sorted',
+  'opening.historyOut': 'not sorted',
+  'opening.historyBack': 'not sorted',
+  'opening.historyBackOut': 'not sorted',
   'recognition.run': 'left out',
   'recognition.end': 'left out',
   'recognition.reverse': 'left out',
@@ -75,6 +84,16 @@ const ANSWERS: Readonly<Record<string, string>> = {
   'postingRule.reverse': 'by its lines',
   'intercompany.post': 'by its lines',
   'intercompany.reversal': 'by its lines',
+  // CURRENCY-1: money between two own accounts, the money of the books beside a
+  // payment, and entries of home money only, whose own amounts are nothing.
+  'currency.exchange': 'by its lines',
+  'currency.exchangeVoid': 'by its lines',
+  'currency.monthEnd': 'by its lines',
+  'currency.monthEndBack': 'by its lines',
+  'settlement.exchange': 'by its lines',
+  'settlement.exchangeBack': 'by its lines',
+  // TAX-BOXES-1: only accounts of tax and what is owed: no income, no cost.
+  'tax.returnFiled': 'by its lines',
 };
 const KINDS = [
   'manual',
@@ -116,6 +135,8 @@ const ACCOUNTS: Readonly<Record<string, string>> = {
   accumulated_depreciation: 'apart',
   currency_clearing: 'apart',
   customer_credit: 'apart',
+  exchange_gain: 'income',
+  exchange_loss: 'cost',
   fixed_asset: 'apart',
   loan: 'apart',
   other_current_asset: 'apart',

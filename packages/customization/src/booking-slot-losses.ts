@@ -6,6 +6,14 @@ import {
   mergedSteps,
   stepsOfMove,
 } from '../../canonical-model/src/merged-steps.js';
+import {
+  active,
+  bookingOf,
+  byOwnerAndRole,
+  labelOf,
+  rows,
+  type Row,
+} from './booking-slot-reads.js';
 
 /**
  * LOST-UNIT-1B: the one a tracked role has handed over can be lost: its booking
@@ -34,15 +42,6 @@ export const slotLossesDraft = [
   }),
 ] as const;
 
-type Row = Record<string, unknown>;
-const rows = (source: unknown, key: string): Row[] => {
-  const value = (source as Row | null)?.[key];
-  return Array.isArray(value) ? (value as Row[]) : [];
-};
-const active = (row: Row | undefined): row is Row =>
-  row !== undefined && row.lifecycle !== 'retired';
-const bookingOf = (op: Row) => op.booking as Row | undefined;
-
 export function slotLossesIds(slotId: string) {
   const at = (rest: string) =>
     slotId.replace(':slot.', ':operation.') + '_' + rest;
@@ -69,11 +68,6 @@ const returns = (source: unknown) =>
 const lossOf = (source: unknown, slotId: string) =>
   rows(source, 'operations').find(
     (op) => active(op) && op.operationId === slotLossesIds(slotId).operationId,
-  );
-const labelOf = (source: unknown, entityId: string) =>
-  String(
-    rows(source, 'entities').find((e) => e.entityId === entityId)?.label ??
-      entityId,
   );
 const roleLabel = (op: Row) => String(op.label ?? '').replace(/^Return /u, '');
 
@@ -119,9 +113,7 @@ export function slotLossesTargets(source: unknown): SlotLossesTarget[] {
         ...(b.stock !== undefined && { movesStock: true as const }),
       };
     })
-    .sort((a, b) =>
-      `${a.ownerLabel} ${a.role}`.localeCompare(`${b.ownerLabel} ${b.role}`),
-    );
+    .sort(byOwnerAndRole);
 }
 
 /** What the owner turns on, in full: the form and the approver read the same. */

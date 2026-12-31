@@ -35,6 +35,8 @@ import {
   declaresStartingValues,
   CHOICE_MEMORY_OPERATION_READER,
   declaresChoiceMemory,
+  declaresFirstGuess,
+  FIRST_GUESS_OPERATION_READER,
   declaresStartPlaces,
   START_PLACES_OPERATION_READER,
   MARKED_UP_OPERATION_READER,
@@ -57,8 +59,12 @@ import {
 } from './change-history.js';
 import {
   declaresFileImportDesign,
+  declaresFileImportEntries,
   declaresFileImportLines,
+  declaresFileImportMoving,
   FILE_IMPORT_DESIGN_OPERATION_READER,
+  FILE_IMPORT_ENTRIES_OPERATION_READER,
+  FILE_IMPORT_MOVING_OPERATION_READER,
   FILE_IMPORT_LINES_OPERATION_READER,
   FILE_IMPORT_OPERATION_READER,
   declaresFileImport,
@@ -437,9 +443,11 @@ import {
 import {
   PRESS_TICKS_OPERATION_READER,
   ROLE_HOLDS_OPERATION_READER,
+  ROLE_LOOKS_OPERATION_READER,
   ROLE_PARTIES_OPERATION_READER,
   declaresHoldTicks,
   declaresPartiesAdd,
+  declaresLookTicks,
   ROLE_CHOICES_OPERATION_READER,
   ROLE_PAPERS_OPERATION_READER,
   declaresPressTicks,
@@ -624,6 +632,7 @@ export function postingOperationReaderFloors(
   // CHOICE-MEMORY-1: a lower runtime would take the field for its own source.
   if (declaresChoiceMemory(revision))
     declared.push(CHOICE_MEMORY_OPERATION_READER);
+  if (declaresFirstGuess(revision)) declared.push(FIRST_GUESS_OPERATION_READER);
   // JOB-RIGHT-1: a lower runtime would cancel a job with its parts still out,
   // or archive what was agreed.
   if (declaresPartsSettled(revision))
@@ -873,6 +882,8 @@ export function postingOperationReaderFloors(
     declared.push(ROLE_PARTIES_OPERATION_READER);
   // LOT-TRACE-1: nor that a role may hold stock, or let it go.
   if (declaresHoldTicks(revision)) declared.push(ROLE_HOLDS_OPERATION_READER);
+  // LOOK-ONLY-1: nor the one that reads the bank lists.
+  if (declaresLookTicks(revision)) declared.push(ROLE_LOOKS_OPERATION_READER);
   // ROLE-SEND-1: nor that a role may send them, nor whose record one is of.
   if (declaresRoleSends(revision) || sendsBesideOwnRecords(revision))
     declared.push(ROLE_SENDS_OPERATION_READER);
@@ -949,6 +960,10 @@ export function postingOperationReaderFloors(
   // EXCEL-IN-1: nor rows that are lines, or a name that becomes a record.
   if (declaresFileImportLines(revision))
     declared.push(FILE_IMPORT_LINES_OPERATION_READER);
+  if (declaresFileImportEntries(revision))
+    declared.push(FILE_IMPORT_ENTRIES_OPERATION_READER);
+  if (declaresFileImportMoving(revision))
+    declared.push(FILE_IMPORT_MOVING_OPERATION_READER);
   // BUDGET-CHARTS-1: a runtime below this rung shows no budget.
   if (companyBudgetOf(revision)) declared.push(COMPANY_BUDGET_OPERATION_READER);
   // BOOKS-MONTH-1: a runtime below this rung shows none of the pages.

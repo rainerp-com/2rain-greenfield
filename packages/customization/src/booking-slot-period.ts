@@ -2,6 +2,14 @@ import { followsRole } from '../../canonical-model/src/booking-kind.js';
 import { createHash } from 'node:crypto';
 import { canonicalize, CanonicalIdSchema } from '@north-star/canonical-model';
 import { z } from 'zod';
+import {
+  active,
+  byOwnerAndRole,
+  labelOf,
+  rows,
+  target,
+  type Row,
+} from './booking-slot-reads.js';
 
 /**
  * BOOKING-EDGES-1 (N3): the booking a record raises takes its hours from the
@@ -33,21 +41,6 @@ export const slotPeriodDraft = [
     slotId: z.string().max(200),
   }),
 ] as const;
-
-type Row = Record<string, unknown>;
-const rows = (source: unknown, key: string): Row[] => {
-  const value = (source as Row | null)?.[key];
-  return Array.isArray(value) ? (value as Row[]) : [];
-};
-const active = (row: Row | undefined): row is Row =>
-  row !== undefined && row.lifecycle !== 'retired';
-const target = (value: unknown) =>
-  String((value as Row | undefined)?.targetId ?? '');
-const labelOf = (source: unknown, entityId: string) =>
-  String(
-    rows(source, 'entities').find((e) => e.entityId === entityId)?.label ??
-      entityId,
-  );
 
 export function slotPeriodRevision(slotId: string, c: SlotPeriodChoices) {
   return (
@@ -161,9 +154,7 @@ export function slotPeriodTargets(source: unknown): SlotPeriodTarget[] {
           ]
         : [];
     })
-    .sort((a, b) =>
-      `${a.ownerLabel} ${a.role}`.localeCompare(`${b.ownerLabel} ${b.role}`),
-    );
+    .sort(byOwnerAndRole);
 }
 
 /** The sentence the form shows: what the owner turns on, in full. */

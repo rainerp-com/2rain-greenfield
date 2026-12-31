@@ -21,6 +21,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 
 import { canonicalizeAndHash } from '@north-star/canonical-model';
+import { RULE_WORTH_SEEN } from '../../canonical-model/src/currency-words.js';
 import {
   flowSame,
   type FlowBranch,
@@ -77,7 +78,11 @@ import {
 
 type Operations = Pick<
   SemanticOperationGateway,
-  'invoke' | 'previewTaskEligibility' | 'mayTouchRecord' | 'previewMoveWarnings'
+  | 'invoke'
+  | 'previewRuleWorth'
+  | 'previewTaskEligibility'
+  | 'mayTouchRecord'
+  | 'previewMoveWarnings'
 >;
 type Queries = Pick<
   SemanticQueryGateway,
@@ -160,6 +165,8 @@ export type FlowNames = Readonly<
 >;
 /** What the act does, as the person may read it. */
 export interface FlowDoes {
+  /** CURRENCY-1: what a posting rule books at home on it, with the rate; bound by the yes. */
+  readonly worth?: string;
   /** AI-WARNS-1: what the company wants read before this act. */
   readonly warnings?: readonly string[];
   /** The record itself, its links too: what it is now and what it becomes. */
@@ -323,6 +330,10 @@ export interface FlowRunTold {
   readonly record: FlowRecordNamed | null;
   /** For a run by the clock: the moment it was for, and whether it came late. */
   readonly clock: { readonly plannedAt: string; readonly late: boolean } | null;
+  /** MAIL-2: an email began it. Which one is told only where it stands. */
+  readonly byMail: boolean;
+  /** BILL-IN-1: a file that was handed in on its record began it. */
+  readonly byFile: boolean;
   /** A record began it that this person may not open: it is said, not named. */
   readonly kept: boolean;
   /** It is this person's to look after. */
@@ -403,6 +414,15 @@ const namedOf = ({
   record_type === null || record_id === null
     ? null
     : { recordTypeId: record_type, recordId: record_id };
+/** An email or a file: the moment it came, and no lateness as a clock has. */
+const beganByWhatCame = ({
+  planned_at,
+  late,
+}: Pick<RunRow, 'planned_at' | 'late'>) => planned_at !== null && late === null;
+/** A file stands on a record; an email on none. */
+const beganByFile = (
+  row: Pick<RunRow, 'planned_at' | 'late' | 'record_type'>,
+) => beganByWhatCame(row) && row.record_type !== null;
 /** The steps that say more than what kind they are: words, a reason, a time. */
 const SAYS_MORE: ReadonlySet<string> = new Set([
   'propose',
@@ -1083,9 +1103,21 @@ export function createWorkflowAnswers(options: {
       : (row.plan.input.relations as Values);
     if (!definition || (!before && !row.isNew))
       throw new SemanticOperationPolicyDeniedError(row.act, own);
-    const input = before
-      ? inputOf(definition, row, before.revision)
-      : row.plan.input;
+    // CURRENCY-1: read in the transaction that books, so the digest of the yes holds it.
+    const worth =
+      before && definition.effect.kind === 'transitionStateEffect'
+        ? await operations.previewRuleWorth(
+            own,
+            row.act,
+            row.record_id,
+            row.company_id,
+            row.plan.input.arguments as never,
+          )
+        : null;
+    const input = {
+      ...(before ? inputOf(definition, row, before.revision) : row.plan.input),
+      ...(worth !== null && { [RULE_WORTH_SEEN]: worth }),
+    };
     const result = await operations.invoke(
       own,
       {
@@ -1207,7 +1239,12 @@ export function createWorkflowAnswers(options: {
         ),
       )
       .sort((a, b) => (String(a) < String(b) ? -1 : 1));
-    const does: FlowDoes = { changes, makes, names };
+    const does: FlowDoes = {
+      changes,
+      makes,
+      names,
+      ...(worth !== null && { worth }),
+    };
     return {
       does,
       // The digest of what is made is told to nobody: it holds all of it, also
@@ -1218,6 +1255,7 @@ export function createWorkflowAnswers(options: {
         stands,
         drafted?.entityId ?? null,
         drafted?.digest ?? null,
+        ...(worth === null ? [] : [worth]),
       ],
     };
   };
@@ -1650,10 +1688,16 @@ export function createWorkflowAnswers(options: {
         company: row.company_id,
         record: namedOf(row),
         kept: false,
-        clock: row.planned_at && {
-          plannedAt: row.planned_at.toISOString(),
-          late: row.late === true,
-        },
+        // A run by an email names no lateness: it began when it came (0462).
+        clock:
+          row.planned_at && row.late !== null
+            ? {
+                plannedAt: row.planned_at.toISOString(),
+                late: row.late,
+              }
+            : null,
+        byMail: beganByWhatCame(row) && row.record_type === null,
+        byFile: beganByFile(row),
         mine: row.mine === true,
         ownerName: row.owner_name,
         mayGoOn: row.may_go_on === true,
@@ -1669,6 +1713,9 @@ export function createWorkflowAnswers(options: {
       });
       for (const row of rows.slice(0, FLOW_ROWS)) {
         const own = mayStop || row.mine === true;
+        // Whoever may hand in a file reads its record, and is told nothing of
+        // what is made of it: as of a run by an email.
+        if (beganByFile(row) && !own) continue;
         const reads: { call: { id: string } }[] = [];
         /** Of the run, or of what a step of it does on its record. */
         const told = (step?: RunRow['steps'][number]) =>

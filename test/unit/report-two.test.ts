@@ -72,10 +72,13 @@ import {
 
 /** The ready reports as they were stored before a second side was known. */
 const BEFORE: readonly string[] = [
-  'b1a1d4b179c07b171a6fc6a3e7fc54391a23379003aaf228bb721162f06d5c39',
+  // CURRENCY-1: the cash flow counts what lines are worth at home, exchange apart.
+  '520fe3e1c4face33e8a33f268310196973a8d7c718fce5c1652abad083d94975',
   // CASH-BASIS-1's two, as batch 288 has them.
   '786b9ea2577b21eb88c75dfeafdc1e1363f712e8090ef4a9d701053f5cac1f1b',
   '913305b6eeaecab2ef5a730e2dbce936e6628c43bf4a6a4df5451cfcc009e0fb',
+  // TAX-BOXES-1: the tax form.
+  '12c6135217dcb605549c7911784144dcfbfc4ce50ebf83ddf78923c75b186687',
   // TOGETHER-1's four, as batch 296 has them.
   '3b7f39577c0cdd04848cf541f36b892f312b28929053aed04a33e239e917dbc6',
   '4104b2a759aa41ec43a66a7aa847cdded3dfae83f333d6fcd6000c159680b928',

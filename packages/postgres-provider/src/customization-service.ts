@@ -5,18 +5,25 @@ import {
   partsInTasks,
 } from '../../customization/src/acts-that-go.js';
 import { holdReviewClaim, type HeldReviewClaim } from './review-claim.js';
+import { PAPER } from '../../canonical-model/src/mail-source.js';
+import { MAIL_SOURCES } from '../../canonical-model/src/mail-source-ids.js';
+import { standsOnPageOf } from '../../canonical-model/src/record-parts.js';
 import { enginesInUse } from '../../canonical-model/src/engines-in-use.js';
 import {
   type RowRule,
   rowRulesIn,
 } from '../../canonical-model/src/row-rule.js';
 import { rowRuleLabels } from '../../customization/src/row-rule-words.js';
-import type { DraftedRules } from './row-rule-trial.js';
+import type { DraftedRules } from '../../runtime/src/row-rule-trial.js';
 import type { OpenCustomerLinks } from '../../canonical-model/src/documents.js';
 import { readOpenCustomerLinks } from './open-customer-links.js';
 import { OWNER_SEAT_ROLE } from '../../canonical-model/src/time-clock.js';
 import { isCompanyRule } from '../../canonical-model/src/logic-block.js';
-import { CLOCK_DUE_EVENT_TYPE } from '../../canonical-model/src/workflows.js';
+import {
+  FILE_HANDED_IN_EVENT_TYPE,
+  MAIL_RECEIVED_EVENT_TYPE,
+  CLOCK_DUE_EVENT_TYPE,
+} from '../../canonical-model/src/workflows.js';
 import { isNamedAct } from '../../canonical-model/src/tick-actions.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
@@ -225,7 +232,10 @@ import type { MintedUuid } from '@north-star/platform-runtime';
 import { workflowScheduleFieldTargets } from '../../canonical-model/src/workflow-schedule.js';
 import { clockViewTargets } from '../../canonical-model/src/clock-start.js';
 import { workflowConditionFieldTargets } from '../../canonical-model/src/workflow-condition.js';
-import { givesOldStart } from '../../canonical-model/src/workflow-trigger-events.js';
+import {
+  givesOldStart,
+  workflowFileFieldTargets,
+} from '../../canonical-model/src/workflow-trigger-events.js';
 import {
   STRUCTURE_SENTENCES,
   structureBindings,
@@ -3040,6 +3050,7 @@ export class PostgresCustomizationService {
               // The compiler's own conditionOnRecord binder.
               workflowConditionFieldTargets:
                 workflowConditionFieldTargets(definition),
+              workflowFileFieldTargets: workflowFileFieldTargets(definition),
               workflowOldStart: givesOldStart(definition),
               workflowClockViewTargets: clockViewTargets(definition),
             }
@@ -3273,7 +3284,11 @@ export class PostgresCustomizationService {
           labels || new Map(),
           eventType === CLOCK_DUE_EVENT_TYPE
             ? 'Its clock comes due.'
-            : undefined,
+            : eventType === MAIL_RECEIVED_EVENT_TYPE
+              ? 'An email comes.'
+              : eventType === FILE_HANDED_IN_EVENT_TYPE
+                ? 'A file is handed in.'
+                : undefined,
         ),
         body: shownWorkflowBody(bundle),
         trigger:
@@ -3281,17 +3296,21 @@ export class PostgresCustomizationService {
             ? RECEIPT_POSTED_EVENT.label
             : eventType === CLOCK_DUE_EVENT_TYPE
               ? 'Its clock comes due'
-              : recordType && condition
-                ? `Condition turned true (${condition.rearm === 'once' ? 'once' : 'each time'}): ${recordType}`
-                : recordType && fieldId && schedule
-                  ? `${scheduleOffsetText(schedule.offset)} ${fieldId}: ${recordType}`
-                  : recordType && factId && toState
-                    ? `${factId} changed${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
-                    : recordType && toState
-                      ? `Record moved${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
-                      : recordType
-                        ? `Record created: ${recordType}`
-                        : eventType,
+              : eventType === MAIL_RECEIVED_EVENT_TYPE
+                ? 'An email comes'
+                : eventType === FILE_HANDED_IN_EVENT_TYPE
+                  ? `A file is handed in on ${String(fieldId)}: ${String(recordType)}`
+                  : recordType && condition
+                    ? `Condition turned true (${condition.rearm === 'once' ? 'once' : 'each time'}): ${recordType}`
+                    : recordType && fieldId && schedule
+                      ? `${scheduleOffsetText(schedule.offset)} ${fieldId}: ${recordType}`
+                      : recordType && factId && toState
+                        ? `${factId} changed${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
+                        : recordType && toState
+                          ? `Record moved${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
+                          : recordType
+                            ? `Record created: ${recordType}`
+                            : eventType,
       }),
     );
     return [
@@ -5027,6 +5046,18 @@ export class PostgresCustomizationService {
       labels,
       new Set(Object.keys(unattended)),
       await this.#actsOfNobody(context, view, workflow.grants.proposes ?? []),
+      new Set(
+        (workflow.grants.papers ?? []).flatMap(({ recordTypeId }) =>
+          standsOnPageOf(
+            definition,
+            recordTypeId,
+            MAIL_SOURCES.papers,
+            PAPER.doubts,
+          )
+            ? [recordTypeId]
+            : [],
+        ),
+      ),
     );
     return {
       ...review,
@@ -9448,6 +9479,12 @@ function workflowLabels(
     if (label) labels.set(operationId, label);
   for (const { entityId, label } of definition.entities)
     labels.set(entityId, label);
+  // A link is called as the type it points to, where it has no name of its own.
+  for (const { relationId, targetEntity } of definition.relations)
+    labels.set(
+      relationId,
+      `the link to ${labels.get(targetEntity.targetId) ?? targetEntity.targetId}`,
+    );
   const reads = workflows.flatMap(({ grants }) => grants.reads ?? []);
   const catalogue = reads.length ? engineCatalogue(definition) : null;
   for (const id of reads)

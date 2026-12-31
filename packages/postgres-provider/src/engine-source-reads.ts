@@ -326,9 +326,10 @@ export interface EngineSourceReader {
    * Instead of `source`, for an engine that needs a step of its own first: its
    * rows, worked out BEFORE the block opens its snapshot and while nobody holds
    * a connection; the block then joins them. It is asked once for the same
-   * question within one page. Null: this source has no such step.
+   * question within one page. Null: this source has no such step, or the step
+   * only asked something, and `source` reads the rows.
    */
-  prepare?(ask: EnginePrepareAsk): Promise<EngineRelation> | null;
+  prepare?(ask: EnginePrepareAsk): Promise<EngineRelation | null> | null;
   /** How many rows one part has for this person, for a source whose number stands
    * on every page: a count, never the records. Null: the part goes by what is not
    * theirs to see. The block holds it to a short time of its own. */

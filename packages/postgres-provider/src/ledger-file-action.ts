@@ -12,13 +12,13 @@ import {
   type FileCell,
 } from '../../runtime/src/excel-file.js';
 import {
-  ledgerOwnerType,
   mayOpenTrialBalance,
   type LedgerFileAnswer,
   type LedgerFileHead,
   type LedgerFileRow,
   type LedgerFiles,
 } from './ledger-file-read.js';
+import { ledgerOwnerType } from './ledger-owner-type.js';
 import { typeLabel } from './pick-list-read.js';
 import { recordChoices } from './record-choices.js';
 import { UNTITLED_RECORD } from './record-labels.js';
@@ -70,6 +70,8 @@ const JOURNALS: Readonly<Record<string, string>> = {
   repost: 'Posted again',
   reclass: 'Moved to another account',
   opening: 'Opening',
+  oldBooks: 'Old books',
+  oldBooksOut: 'Old books, taken out again',
   manual: 'By hand',
   reversal: 'Reversal',
 };

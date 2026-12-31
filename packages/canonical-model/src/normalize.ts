@@ -494,6 +494,13 @@ function normalizeParsed(
               ...(workflow.grants.reads && {
                 reads: sortedStrings(workflow.grants.reads),
               }),
+              ...(workflow.grants.papers && {
+                papers: workflow.grants.papers
+                  .map((one) => ({ ...one, fills: sortedStrings(one.fills) }))
+                  .sort((left, right) =>
+                    compareCodeUnits(left.recordTypeId, right.recordTypeId),
+                  ),
+              }),
             },
           }))
           .sort((left, right) =>
@@ -742,6 +749,14 @@ function normalizeParsed(
     ...(authored.languageVersion === 'v6' &&
       authored.placedThings && {
         placedThings: [...authored.placedThings].sort(compareCodeUnits),
+      }),
+    // BOOKS-START-1: emitted only when declared, so omission keeps every byte.
+    // Questions, rows and steps stand in the company's own order.
+    ...(authored.languageVersion === 'v6' &&
+      authored.readySets && {
+        readySets: [...authored.readySets].sort((left, right) =>
+          compareCodeUnits(left.setId, right.setId),
+        ),
       }),
     // INTERCO-BILL-1: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&

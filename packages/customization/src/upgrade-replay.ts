@@ -1013,6 +1013,14 @@ function applyRefusal(
       expected: { part: patch.part, show: patch.show },
       observed: outcome.message,
     };
+  // BOOKS-START-1: it names no record type, only itself.
+  if (patch.kind === 'declareReadySet')
+    return {
+      code: 'ID_COLLISION',
+      subject: patch.set?.setId ?? patch.setId ?? patch.kind,
+      expected: patch,
+      observed: outcome.message,
+    };
   // CHANGE-KIND-SCAFFOLD-1: a descriptor kind that names one record type.
   const replayEntity = changeKindDescriptor(patch.kind)?.replayEntity;
   if (replayEntity) {

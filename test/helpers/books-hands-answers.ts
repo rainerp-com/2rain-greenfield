@@ -76,6 +76,22 @@ const RULE = {
 const APP = {
   person: 'The owner says what an app may do, and takes back what it did',
 };
+const LIST = {
+  person: 'It comes with the rows of a list, which a person reads whole',
+};
+const CURRENCY = {
+  person: 'A person says the rate or the currency, and reads what it does',
+};
+const MAILBOX = {
+  person: 'It is about a mailbox, its secrets, or what left the company by it',
+};
+const ONLINE = {
+  person:
+    'It asks a customer for money, or books what came or went back online',
+};
+const TAX = {
+  person: 'A person reads every box of a return, and what is booked',
+};
 const DOOR = { person: 'It lets rows from outside in, by a key they hold' };
 const THEIR_ANSWER = { person: 'It is the answer that a person is asked for' };
 
@@ -176,6 +192,46 @@ export const STEP_ANSWERS: Readonly<Record<StepKind, Answer>> = {
   goTo: ITS_VIEW,
   countLine: ITS_VIEW,
   openCamera: ITS_VIEW,
+  // From lists, currencies, tax, the mail and paying online (299 to 301).
+  postJournal: LIST,
+  openBooks: LIST,
+  oldBooks: LIST,
+  putAccounts: LIST,
+  setUpCurrencies: CURRENCY,
+  sayCurrency: CURRENCY,
+  typeRate: CURRENCY,
+  sayAccountCurrency: CURRENCY,
+  changeMoney: CURRENCY,
+  takeChangedMoneyBack: CURRENCY,
+  workOutOpenAmounts: CURRENCY,
+  fileTaxReturn: TAX,
+  undoTaxReturn: TAX,
+  connectMailbox: MAILBOX,
+  connectOutlook: MAILBOX,
+  signInMailbox: MAILBOX,
+  renewMailbox: MAILBOX,
+  wordMailbox: MAILBOX,
+  testMailbox: MAILBOX,
+  seeSender: MAILBOX,
+  takeOverMailbox: MAILBOX,
+  endMailbox: MAILBOX,
+  readMailbox: MAILBOX,
+  readersOfMailbox: MAILBOX,
+  keepMailbox: MAILBOX,
+  emptyMailbox: MAILBOX,
+  blankMail: MAILBOX,
+  mailWent: MAILBOX,
+  mailDidNotGo: MAILBOX,
+  takeBackMail: MAILBOX,
+  stopAddress: MAILBOX,
+  allowAddress: MAILBOX,
+  payOnline: ONLINE,
+  endPayLink: ONLINE,
+  bookPayment: ONLINE,
+  bookPayments: ONLINE,
+  takeBackPayment: ONLINE,
+  bringPayout: ONLINE,
+  startAtMailbox: CLOCK,
   // Not yet, and whose it is.
   writeOff: { cannot: 'TAX-ENDS-1' },
   carryIn: { cannot: 'BOOKS-IN-1' },

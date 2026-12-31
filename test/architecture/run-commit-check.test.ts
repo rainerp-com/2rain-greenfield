@@ -44,6 +44,10 @@ const COMMITS: Listed = {
     1,
     'The worker login’s own transactions. They set no person, robot or authority; its functions decide.',
   ],
+  [`${PROVIDER}/mail-outbox-work.ts`]: [
+    1,
+    'The mail worker’s own login. It sets no person, robot or authority; its functions decide.',
+  ],
   [`${PROVIDER}/outside-rows-work.ts`]: [
     1,
     'The rows worker’s own login. It sets no person, robot or authority; its functions decide.',
@@ -52,9 +56,9 @@ const COMMITS: Listed = {
     1,
     'The verifier login, when a release is published.',
   ],
-  [`${PROVIDER}/hosted-card-service.ts`]: [
+  [`${PROVIDER}/payment-worker.ts`]: [
     1,
-    'The card worker’s login: a provider’s notice, no request.',
+    'The connection worker’s login: it asks a payment service and writes what it said, no request.',
   ],
   [`${PROVIDER}/document-scan-stage.ts`]: [
     1,
@@ -106,6 +110,10 @@ const ALONE: Listed = {
   [`${PROVIDER}/document-stock-executor.ts`]: [1, NEEDS_A_PERSON],
   [`${PROVIDER}/ledger-capability-executor.ts`]: [1, NEEDS_A_PERSON],
   [`${PROVIDER}/document-send.ts`]: [1, NEEDS_A_PERSON],
+  [`${PROVIDER}/payment-listener.ts`]: [
+    3,
+    'The listener’s own login: a message from outside, no request and no person.',
+  ],
   [`${PROVIDER}/record-import-jobs.ts`]: [
     1,
     'The scanner login, for a file a person uploads.',

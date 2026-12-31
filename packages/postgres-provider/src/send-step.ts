@@ -2,7 +2,7 @@
  * AI-SEND-1: the engine half of the step `send`. Whom a message reaches and by
  * which way it goes is one list (`send-ways.ts`); the half of each way is
  * registered here under its id. Today: in the program, into the list of what is
- * asked of one person of the company (0452). It knows no page, no record type
+ * asked of one person of the company (0471). It knows no page, no record type
  * and no role by name.
  */
 import type { Pool, PoolClient } from 'pg';

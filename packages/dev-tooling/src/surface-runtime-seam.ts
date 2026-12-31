@@ -679,6 +679,9 @@ function scanForBypass(
     'apps/web/src/outside-page.ts',
     // The attributes by which a page answers to the company's look.
     'apps/web/src/look-attributes.ts',
+    // BOOKS-START-1: the one form, proposal and progress of every ready-made
+    // set, a company's own too; imported only by surface-runtime.ts.
+    'apps/web/src/ready-set-screen.ts',
     // TICK-ACT-1: the one review of every action on ticked rows, imported only
     // by surface-runtime.ts; it writes values with the interpreter's own words.
     'apps/web/src/tick-actions.ts',
@@ -755,6 +758,9 @@ function scanForBypass(
     // the yes of SurfaceRuntime and of the composition; imported by those two
     // alone, no form or page of its own.
     'apps/web/src/ready-before-page.ts',
+    // YEAR-SLIPS-1: the look at the papers such a report makes and the links to
+    // their files, for that same page of SurfaceRuntime; the same.
+    'apps/web/src/row-papers.ts',
     // LINES-MOVE-1's form, the same.
     'apps/web/src/customize-line-move-form.ts',
     // OUTSIDE-1-A5: the parts of the button forms for lists and answers.

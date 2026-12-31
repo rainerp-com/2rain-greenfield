@@ -27,6 +27,7 @@ import {
   theirChoices,
   type SourceReportChoices,
 } from '../../../packages/canonical-model/src/source-report.js';
+import type { RowPaperLayout } from '../../../packages/canonical-model/src/row-papers.js';
 import { causeColumns } from '../../../packages/canonical-model/src/source-explain-schema.js';
 import {
   answersThereAre,
@@ -159,6 +160,8 @@ export function sourceReportEditor(
     readonly revisionId?: string;
     /** REPORT-TWO-1: what stands beside it, once that is chosen. */
     readonly beside?: EngineSource;
+    /** YEAR-SLIPS-1: the layouts in use for rows of a report. */
+    readonly layouts?: readonly RowPaperLayout[];
   },
   /** What can stand beside it, by name. */
   offered: readonly EngineSourceName[] = [],
@@ -184,7 +187,7 @@ export function sourceReportEditor(
             one.of.map((id) => lines.find((l) => l.lineId === id)?.label ?? id),
           )
         : '';
-    return `<fieldset><legend>Line ${String(i + 1)}</legend>${hidden(`line${String(i)}.id`, one?.lineId ?? '')}<label>Place <input type="number" name="line${String(i)}.place" value="${one ? String(i + 1) : ''}" min="0" step="any"></label>${text(`line${String(i)}.label`, 'Name', one?.label ?? '')}${conditionInputs(source, `line${String(i)}.when`, when, 1)}${text(`line${String(i)}.adds`, 'Or adds up these lines, by name', adds)} ${tick(`line${String(i)}.turned`, 'Show with the other sign, as income is in a statement', one?.turned ?? false)}</fieldset>`;
+    return `<fieldset><legend>Line ${String(i + 1)}</legend>${hidden(`line${String(i)}.id`, one?.lineId ?? '')}<label>Place <input type="number" name="line${String(i)}.place" value="${one ? String(i + 1) : ''}" min="0" step="any"></label>${text(`line${String(i)}.label`, 'Name', one?.label ?? '')}${conditionInputs(source, `line${String(i)}.when`, when, 1)}${text(`line${String(i)}.adds`, 'Or adds up these lines, by name', adds)} ${tick(`line${String(i)}.turned`, 'Show with the other sign, as income is in a statement', one?.turned ?? false)} ${tick(`line${String(i)}.apart`, 'It counts in the sum, but neither came in nor went out', one?.kind === 'sorted' && one.apart === true)}</fieldset>`;
   };
   return `<form class="panel" method="post" data-source-report-form>${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reads', source.sourceId)}${hidden('reportId', start.reportId ?? '')}${hidden('prior', start.revisionId ?? '')}<p>Reads “${h(source.label)}”: one row is ${h(source.row)}. It stands beside the list “${h(target.label)}”.</p><label>Report name <input name="label" value="${h(start.label)}" required maxlength="240"></label>
 ${goneWords(source, choices)}${start.beside && choices?.beside?.sourceId === start.beside.sourceId ? goneWords(start.beside, theirChoices(choices)) : ''}${asksOf(
@@ -294,11 +297,53 @@ ${goneWords(source, choices)}${start.beside && choices?.beside?.sourceId === sta
           'This month',
         )}</p>`
       : ''
-  }${
+  }${papersPart(source, start.layouts ?? [], choices)}${
     start.beside || source.speaksOf !== 'now' || days.length
       ? explainFields(source, choices, start.beside)
       : ''
   }${tick('csv', 'Allow audited CSV', choices?.csv ?? true)}<button class="primary-action" name="status" value="active">Draft report</button>${start.reportId ? `${COPY_REPORT}<button class="secondary-action" name="status" value="retired">Draft retirement</button>` : ''}</form>`;
+}
+
+/** YEAR-SLIPS-1: a paper for each record the first column names. It is offered
+ * where a column names records, and says where a layout is made. */
+function papersPart(
+  source: EngineSource,
+  layouts: readonly RowPaperLayout[],
+  choices: SourceReportChoices | undefined,
+): string {
+  const types = new Set(
+    source.columns.flatMap(({ value }) =>
+      value.kind === 'record' ? value.typeIds : [],
+    ),
+  );
+  if (!types.size) return '';
+  const papers = choices?.papers;
+  const offered = layouts.filter(({ entityId }) => types.has(entityId));
+  return `<fieldset class="panel" data-row-papers><legend>A paper for each row</legend>${select(
+    'papersLayout',
+    'Layout',
+    offered.map((one) => [one.templateId, one.label] as const),
+    papers?.layout ?? '',
+    'No papers',
+  )}${select(
+    'papersFigure',
+    'No paper where',
+    Array.from(
+      { length: FIGURES },
+      (_, i) =>
+        [
+          String(i),
+          choices?.figures[i]?.label ?? `Figure ${String(i + 1)}`,
+        ] as const,
+    ),
+    String(papers?.least?.figure ?? 0),
+  )}${text('papersLeast', 'is below (empty: every row gets one)', papers?.least?.amount ?? '')}${text('papersCurrency', 'in the currency (for money that can be in several)', papers?.least?.currency ?? '')}<small class="form-hint">${h(
+    `The first column then names a record, such as “… the record itself”. Whoever may add files makes the papers with a button on the report.${
+      offered.length
+        ? ''
+        : ' There is no layout yet: under Document templates choose the record type, then “New layout for the rows of a report”.'
+    }`,
+  )}</small></fieldset>`;
 }
 
 type Form = Readonly<Record<string, string>>;
@@ -370,6 +415,7 @@ export function sourceReportChoices(
     if (!adds.length && !when)
       throw new Error(`“${name}”: say what stands in it.`);
     const turned = form[`line${i}.turned`] !== undefined && { turned: true };
+    const apart = form[`line${i}.apart`] !== undefined && { apart: true };
     return adds.length
       ? {
           kind: 'sum',
@@ -387,7 +433,7 @@ export function sourceReportChoices(
             return found.id;
           }),
         }
-      : { kind: 'sorted', lineId: id, label: name, when, ...turned };
+      : { kind: 'sorted', lineId: id, label: name, when, ...turned, ...apart };
   });
   const by = each(columns('by'), (i) => {
     const id = form[`by${i}.column`];
@@ -479,9 +525,30 @@ export function sourceReportChoices(
     ...(form.day && { day: form.day }),
     ...(form.compare && { compare: form.compare }),
     ...(form.opens && { opens: form.opens }),
+    ...(form.papersLayout && {
+      papers: {
+        layout: form.papersLayout,
+        ...(form.papersLeast?.trim() && {
+          least: {
+            figure: Number(form.papersFigure ?? 0),
+            amount: form.papersLeast.trim(),
+            ...(form.papersCurrency?.trim() && {
+              currency: form.papersCurrency.trim().toUpperCase(),
+            }),
+          },
+        }),
+      },
+    }),
     ...(explain !== undefined && { explain }),
     csv: form.csv !== undefined,
   });
+  if (
+    !parsed.success &&
+    parsed.error.issues.some(({ path }) => path[0] === 'papers')
+  )
+    throw new Error(
+      'A paper for each row: write the amount below which none is made as a number, such as 500.00, and its currency by three letters, such as CAD.',
+    );
   if (!parsed.success)
     throw new Error(
       form.rows === 'lines' && !lines.length

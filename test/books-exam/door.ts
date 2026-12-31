@@ -23,6 +23,7 @@ import {
 import type { Month } from './month.js';
 import { lastEntry, readBooks } from './reading.js';
 import type { Seat } from './seat.js';
+import { accountList, proposing } from './first-day.js';
 
 export const TOOLS = [
   'erp_discover',
@@ -51,10 +52,13 @@ export async function openDoor(
   {
     clock = () => performance.now(),
     log = () => {},
+    firstDay = false,
   }: {
     /** Runs forward only: minutes are counted by it. */
     readonly clock?: () => number;
     readonly log?: (line: Readonly<Record<string, unknown>>) => void;
+    /** FIRST-GUESS-1: without the months before, and with two commands more. */
+    readonly firstDay?: boolean;
   } = {},
 ) {
   const since = await lastEntry(seat);
@@ -80,6 +84,9 @@ export async function openDoor(
   const refused: { about: readonly string[]; why: string }[] = [];
   const answers: Record<string, readonly string[]> = {};
   const started = clock();
+  const guesses = firstDay
+    ? proposing(seat, month, await accountList(seat))
+    : null;
   /** What the assistant is told before its first word: how, what, and when. */
   const guide = async () => {
     const preamble = await agentPreamble(session);
@@ -89,6 +96,7 @@ export async function openDoor(
   const does: Readonly<
     Record<string, (input: Record<string, unknown>) => unknown>
   > = {
+    ...(guesses && { propose: guesses.propose, guessed: guesses.guessed }),
     guide,
     ask: async ({ about, question }) => {
       const names = [...new Set(texts(about).map((name) => name.trim()))];
@@ -161,6 +169,8 @@ export async function openDoor(
       minutes: Math.round((clock() - started) / 6_000) / 10,
       ...(cost && { cost }),
     }),
+    /** FIRST-GUESS-1: the share of right proposals, on the first day only. */
+    share: () => guesses?.share() ?? null,
     async finish(cost?: string): Promise<Result> {
       return mark(
         seat.books,

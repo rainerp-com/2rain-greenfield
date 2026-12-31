@@ -70,8 +70,7 @@ import {
   withTrustedRequestRead,
   withTrustedRequestTransaction,
 } from './request-context.js';
-
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+import { WHOLE_ID } from '../../canonical-model/src/record-id.js';
 const sha256 = /^[0-9a-f]{64}$/u;
 const unavailable = () =>
   new DocumentRequestError(404, 'This customer statement is unavailable.');
@@ -141,7 +140,7 @@ export class PostgresCustomerStatements implements CustomerStatementGateway {
     party: string,
     currency: string | null,
   ) {
-    if (!uuid.test(company) || !uuid.test(party)) throw unavailable();
+    if (!WHOLE_ID.test(company) || !WHOLE_ID.test(party)) throw unavailable();
     return this.#transaction(view, documentDeadline(), async (client) => {
       const result = await client.query<StatementEdition>(
         'SELECT id,edition,predecessor,date::text,currency,issued FROM platform.list_statement_editions($1,$2,$3,$4)',
@@ -200,11 +199,11 @@ export class PostgresCustomerStatements implements CustomerStatementGateway {
     deadline: DocumentDeadline,
   ) {
     if (
-      !uuid.test(selection.companyId) ||
-      !uuid.test(selection.partyId) ||
-      !uuid.test(occurrence) ||
+      !WHOLE_ID.test(selection.companyId) ||
+      !WHOLE_ID.test(selection.partyId) ||
+      !WHOLE_ID.test(occurrence) ||
       !sha256.test(digest) ||
-      (predecessor !== null && !uuid.test(predecessor))
+      (predecessor !== null && !WHOLE_ID.test(predecessor))
     )
       throw unavailable();
     const replay = async (client: PoolClient) => {
@@ -302,7 +301,7 @@ export class PostgresCustomerStatements implements CustomerStatementGateway {
     id: string,
     deadline: DocumentDeadline,
   ) {
-    if (!uuid.test(company) || !uuid.test(id)) throw unavailable();
+    if (!WHOLE_ID.test(company) || !WHOLE_ID.test(id)) throw unavailable();
     const frozen = await this.#transaction(view, deadline, async (client) => {
       const { rows } = await client.query<{ receipt: DocumentMetadata | null }>(
         'SELECT platform.statement_publication_receipt($1,$2) AS receipt',
@@ -449,7 +448,7 @@ export class PostgresCustomerStatements implements CustomerStatementGateway {
     deliver: (metadata: DocumentMetadata, bytes: Buffer) => void,
     deadline: DocumentDeadline,
   ) {
-    if (!uuid.test(company) || !uuid.test(id)) throw unavailable();
+    if (!WHOLE_ID.test(company) || !WHOLE_ID.test(id)) throw unavailable();
     await this.#transaction(view, deadline, async (client) => {
       const { rows } = await client.query<{
         metadata: DocumentMetadata;
@@ -466,7 +465,10 @@ export class PostgresCustomerStatements implements CustomerStatementGateway {
   }
 
   async #prepare(view: RequestRuntimeView, selection: StatementSelection) {
-    if (!uuid.test(selection.companyId) || !uuid.test(selection.partyId))
+    if (
+      !WHOLE_ID.test(selection.companyId) ||
+      !WHOLE_ID.test(selection.partyId)
+    )
       throw unavailable();
     const projection = view.projections.documents;
     const templates =

@@ -20,9 +20,10 @@ import {
 import { pickWords, tickedIn } from '../../canonical-model/src/ask-list.js';
 import { tickTotals } from '../../canonical-model/src/amount-totals.js';
 import { dayText } from '../../canonical-model/src/day-text.js';
-import type {
-  ImmutableJsonValue,
-  RequestRuntimeView,
+import {
+  trustedContextForRequestRuntimeView,
+  type ImmutableJsonValue,
+  type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
@@ -40,11 +41,19 @@ import {
 import {
   bankCompletionTaskInputReview,
   bankDiscardTaskInputReview,
+  bankLinePostTaskInputReview,
   bankMatchTaskInputReview,
   composedTaskInputReview,
 } from './bank-completion-review.js';
 import { bankDepositTaskInputReview } from './bank-deposit-review.js';
 import { booksActAsks, type BooksAsked } from './books-act-asks.js';
+import {
+  pressAtWorth,
+  wordsAtHome,
+  worthAtHome,
+  WorthChanged,
+  type Abroad,
+} from './worth-before-yes.js';
 import { booksRefused } from './books-refused.js';
 import { saysItWaits } from './ready-before.js';
 import {
@@ -54,9 +63,11 @@ import {
 } from '../../runtime/src/ready-before-press.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import { recordLabelFields } from './record-labels.js';
+import { currencyTaskInputReview } from './currency-review.js';
 import { fixedAssetTaskInputReview } from './fixed-asset-review.js';
 import { intercompanyTaskInputReview } from './intercompany-review.js';
 import { recordChoices } from './record-choices.js';
+import { withRecordWrite } from './record-writer-transaction.js';
 import { stockSetupTaskInputReview } from './stock-setup-review.js';
 import type {
   StepAnswers,
@@ -154,6 +165,23 @@ const closeWaitsFor = async (
     ],
   };
 };
+/** How the ledger is asked whether a thing an act made is in use, and what its
+ * answer is in words. */
+const IN_USE: Readonly<
+  Record<
+    NonNullable<BooksAct['makes']>['thing'],
+    {
+      readonly asks: string;
+      readonly says: (name: string, use: string) => string;
+    }
+  >
+> = {
+  account: {
+    asks: 'SELECT platform.ledger_account_used($1::uuid,$2) AS used',
+    says: (name, use) =>
+      `Account ${name} is in use by now: ${use === 'entry' ? 'an entry stands on it' : 'the settings of the books name it'}. Switched off, whatever books on it would be refused.`,
+  },
+};
 /** Long text (a pasted statement) is told by how much it is. */
 const told = (value: string) =>
   value.length <= 400
@@ -180,8 +208,10 @@ export function companyActEngines(options: {
     bankMatchTaskInputReview(pool),
     bankDiscardTaskInputReview(pool),
     bankDepositTaskInputReview(pool),
+    bankLinePostTaskInputReview(pool),
     intercompanyTaskInputReview(pool),
     fixedAssetTaskInputReview(pool),
+    currencyTaskInputReview(pool),
   );
 
   const operationOf = (
@@ -357,6 +387,7 @@ export function companyActEngines(options: {
       ends,
     );
     return {
+      abroad: null,
       input: review.input as Readonly<Record<string, ImmutableJsonValue>>,
       parts: [
         {
@@ -389,6 +420,7 @@ export function companyActEngines(options: {
     const task = asTask(act, operation);
     const shown = new Map<string, string[]>();
     const notices: string[] = [];
+    let books: Abroad | undefined;
     const tables: StepPart[] = [];
     let bound: Readonly<Record<string, string>> = {};
     for (let page = 1, last = 1; page <= last; page += 1) {
@@ -400,6 +432,12 @@ export function companyActEngines(options: {
         return refused('refused', { sentence: seen.message });
       if (!seen) break;
       bound = seen.inputs;
+      if (seen.books)
+        books = {
+          company,
+          ...seen.books,
+          operationId: operation.operationId,
+        };
       for (const [id, words] of Object.entries(seen.shown)) {
         const before = shown.get(id) ?? [];
         // The same words on every page are said once.
@@ -420,11 +458,15 @@ export function companyActEngines(options: {
         inputs = { ...inputs, ...seen.carried };
       }
     }
+    // CURRENCY-1: what it books is worth this at home, before the yes and bound by it.
+    const worth = books ? await worthAtHome(pool, view, books) : null;
+    if (books) notices.push(...wordsAtHome(books.currency, worth));
     const revision = await revisionOf(view, operation, company);
     if (revision === null) return refused('notFound');
     const all: Readonly<Record<string, string>> = { ...inputs, ...bound };
     const nameOf = (id: string) => (shown.get(id) ?? []).join(' ');
     return {
+      abroad: books && worth ? { asked: books, worth } : null,
       input: {
         recordId: company,
         expectedRevision: revision,
@@ -439,7 +481,7 @@ export function companyActEngines(options: {
         {
           kind: 'facts' as const,
           rows: [
-            ...asks.flatMap(({ id, label, type }) =>
+            ...asks.flatMap(({ id, label, type, none }) =>
               all[id]
                 ? [
                     {
@@ -456,8 +498,8 @@ export function companyActEngines(options: {
                             : told(all[id])),
                     },
                   ]
-                : nameOf(id)
-                  ? [{ label, value: nameOf(id) }]
+                : nameOf(id) || none
+                  ? [{ label, value: nameOf(id) || none! }]
                   : [],
             ),
             ...found.flatMap(({ id, label }) =>
@@ -492,7 +534,24 @@ export function companyActEngines(options: {
           ? (await own(view, operation, [])).map(({ id }) => id)
           : [];
       },
-      async read(view, thing, answers, { filled, named = {} }) {
+      ...(act.makes && {
+        usedBy: async (view, thing, answers) => {
+          const { thing: what, by } = act.makes!;
+          const name = answers[by] ?? '';
+          const { rows } = await withRecordWrite(
+            pool,
+            trustedContextForRequestRuntimeView(view),
+            (client) =>
+              client.query<{ used: string | null }>(IN_USE[what].asks, [
+                answers.company ?? thing.company,
+                name,
+              ]),
+          );
+          const used = rows[0]?.used;
+          return used ? IN_USE[what].says(name, used) : null;
+        },
+      }),
+      async read(view, thing, answers, { filled, named = {}, settled }) {
         const operation = operationOf(view, act);
         if (!operation) return refused('unavailable');
         const known = (company: string) =>
@@ -625,7 +684,8 @@ export function companyActEngines(options: {
         // is sent on, and they judge it.
         const all: Record<string, string> = { ...answers };
         for (const [id, { value }] of Object.entries(now?.known ?? {}))
-          all[id] = answers[id] || value;
+          if (!settled || answers[id] === undefined)
+            all[id] = answers[id] || value;
         if (act.alone && answers[act.alone])
           for (const [id, start] of Object.entries(now?.starts ?? {}))
             if (id !== act.alone && all[id] === start) all[id] = '';
@@ -755,7 +815,7 @@ export function companyActEngines(options: {
           if (why) return why;
           throw error;
         }
-        const { input, parts } = found;
+        const { input, parts, abroad } = found;
         const { operationId } = operation;
         const ready = readyBeforePress(view, operationId)
           ? await options.readyBefore.standing(view, {
@@ -784,49 +844,67 @@ export function companyActEngines(options: {
                 ]
               : []),
           ],
-          agreed: { input, picked: words },
+          agreed: {
+            input,
+            picked: words,
+            ...(abroad && { worth: abroad.worth }),
+          },
           // The ledger finds what it locks under its own first lock.
           locks: null,
           run: async ({ requestKey, past = [] }: StepYes) => {
             try {
-              const press =
-                way === 'tick'
-                  ? mediation.issueTickPress(view as Held, company)
-                  : mediation.issueInvocation(view as Held, 'UI', company);
-              // The yes is to what is gone past too, so its grant is given
-              // inside that press.
-              const confirmationGrant = await duringPress(
-                {
-                  view,
-                  operationId,
-                  input: input as never,
-                  past,
-                  byPerson: true,
-                },
-                () =>
-                  Promise.resolve(
-                    mediation.issueConfirmationGrant(
-                      view as Held,
-                      operationId,
-                      input as never,
+              const press = async (own: RequestRuntimeView) => {
+                const pressed =
+                  way === 'tick'
+                    ? mediation.issueTickPress(own as Held, company)
+                    : mediation.issueInvocation(own as Held, 'UI', company);
+                // The yes is to what is gone past too, so its grant is given
+                // inside that press.
+                const confirmationGrant = await duringPress(
+                  {
+                    view: own,
+                    operationId,
+                    input: input as never,
+                    past,
+                    byPerson: true,
+                  },
+                  () =>
+                    Promise.resolve(
+                      mediation.issueConfirmationGrant(
+                        own as Held,
+                        operationId,
+                        input as never,
+                      ),
                     ),
-                  ),
-              );
-              const done = await operationGateway.invoke(
-                view as Held,
-                {
-                  schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-                  operationId,
-                  input: input as never,
-                  idempotencyKey: requestKey,
-                  confirmationGrant,
-                },
-                past.length
-                  ? mediation.goingPast(view as Held, press, past)
-                  : press,
-              );
+                );
+                return operationGateway.invoke(
+                  own as Held,
+                  {
+                    schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                    operationId,
+                    input: input as never,
+                    idempotencyKey: requestKey,
+                    confirmationGrant,
+                  },
+                  past.length
+                    ? mediation.goingPast(own as Held, pressed, past)
+                    : pressed,
+                );
+              };
+              const done = await (abroad
+                ? pressAtWorth(
+                    pool,
+                    view,
+                    requestKey,
+                    abroad.asked,
+                    abroad.worth,
+                    press,
+                  )
+                : press(view));
               if (done.outcome !== 'succeeded') return refused('unavailable');
             } catch (error) {
+              if (error instanceof WorthChanged)
+                return refused('changed', { sentence: error.sentence });
               const why = refusalOf(error);
               if (why)
                 return closeWaitsFor(

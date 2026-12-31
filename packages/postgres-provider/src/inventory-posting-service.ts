@@ -1,5 +1,6 @@
 import { saysItWaits, settlePress } from './ready-before.js';
 import { isRuntimeLogin, worksAsRuntimeLogin } from './runtime-logins.js';
+import { currencySentence } from '../../canonical-model/src/currency-words.js';
 import type { StateWriter } from './record-state-move.js';
 import type { LegacyStockApproval } from './stock-accounting-approval.js';
 import { supplierCreditRefusal } from './supplier-credit-words.js';
@@ -14471,7 +14472,9 @@ export function translateInventoryPostingError(error: unknown): unknown {
                 (stockFinishSentence(named) ??
                 stockTransferSentence(named) ??
                 stockDifferenceSentence(named) ??
-                STOCK_BOOKS_REFUSALS[named])))
+                STOCK_BOOKS_REFUSALS[named] ??
+                // CURRENCY-1: goods priced in another currency than the books.
+                currencySentence(named))))
       : undefined;
   if (booksRefusal)
     return postingError(

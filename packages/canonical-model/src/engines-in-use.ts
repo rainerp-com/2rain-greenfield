@@ -24,6 +24,7 @@ import { formSourcesOnPages } from './first-page.js';
 import { hasCondition } from './list-conditions.js';
 import { isPageEntry, PAGE_FIGURES } from './page-entries.js';
 import { questionsAsked } from './own-page.js';
+import type { ReadySet } from './ready-set-schema.js';
 import type { RecordPart } from './record-parts.js';
 import {
   RECORDS_PROVIDER,
@@ -88,6 +89,7 @@ interface Design {
     readonly queryId: string;
     readonly sourceEntity?: { readonly targetId?: string };
   }[];
+  readonly readySets?: readonly ReadySet[];
   readonly workflows?: readonly {
     readonly grants?: { readonly reads?: readonly string[] };
   }[];
@@ -157,12 +159,14 @@ function pickedRecords(
 
 /** Null for a release none of whose lists or reports uses an engine, a condition
  * or a button over ticked rows, none of whose record pages shows a part, and none of whose
- * workflows reads an engine, and none of whose pages asks a question. */
+ * workflows or ready-made sets reads an engine, and none of whose pages asks a
+ * question. */
 export function enginesInUse(definition: unknown): EnginesInUse | null {
   const {
     surfaces = [],
     queries = [],
     workflows = [],
+    readySets = [],
   } = (definition ?? {}) as Design;
   const lists = surfaces.flatMap(
     ({ surfaceId, lifecycle, dataSource, list }) => {
@@ -222,6 +226,16 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
   const catalogue = engineCatalogue(definition);
   for (const { sourceId, fills } of catalogue.sources.values())
     if (fills?.length) sources.add(sourceId);
+  // BOOKS-START-1: so does a ready-made set, which is offered or held back by a
+  // list, or proposes its rows. One that is a record type is no source and falls
+  // away below.
+  for (const { status, offered, questions } of readySets) {
+    if (status !== 'active') continue;
+    if (offered) sources.add(offered.noneIn);
+    if (offered?.unless) sources.add(offered.unless.in);
+    for (const one of questions)
+      if (one.type === 'rows' && one.from) sources.add(one.from.sourceId);
+  }
   const compared = lists.filter(({ list }) => list.views.some(hasCondition));
   const tickActions = bindTickActions(definition);
   const asked = questionsAsked(definition);

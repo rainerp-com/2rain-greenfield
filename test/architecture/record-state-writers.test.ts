@@ -287,12 +287,28 @@ export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
         'SALES-TAX-T7A re-declares the journal definer (0154): the same Ready-to-Posted move after its guarded header update, plus what a hand line on a tax account is for.',
       holdsNothing: SUPPLIED,
     },
+    'db/migrations/0447_home_currency.sql': {
+      updates: 1,
+      machines: ['bookkeeping_draft_lifecycle'],
+      names: true,
+      reason:
+        'CURRENCY-1 re-declares the journal definer (0317): the same Ready-to-Posted move after its guarded header update; an entry in another currency names what it takes back.',
+      holdsNothing: SUPPLIED,
+    },
+    'db/migrations/0453_moving_over.sql': {
+      updates: 1,
+      machines: ['bookkeeping_draft_lifecycle'],
+      names: true,
+      reason:
+        'BOOKS-IN-1 posts balances and old months of a journal of the kind Opening: the same Ready-to-Posted move as the journal definer (0317), after its guarded header update.',
+      holdsNothing: SUPPLIED,
+    },
     'db/migrations/0302_credit_limit_closed.sql': {
       updates: 1,
       reason:
         'CREDIT-LIMIT-2 turns a 0 into empty in the one limit column of a customer type, one time, when the rule first goes live. It moves no state.',
     },
-    'db/migrations/0450_program_door.sql': {
+    'db/migrations/0469_program_door.sql': {
       updates: 1,
       reason:
         'DOOR-2: the one record of an act that an app does alone, at the revision it read. It writes only fields that the owner signed, refuses a record that is not in its first stage before and after, and so moves no state.',
@@ -478,6 +494,8 @@ test('every SQL UPDATE of a run-time table is classified', () => {
     'db/migrations/0203_customer_decision_stock_moves.sql',
     'db/migrations/0264_record_holds.sql',
     'db/migrations/0317_supplier_tax.sql',
+    'db/migrations/0447_home_currency.sql',
+    'db/migrations/0453_moving_over.sql',
   ]);
   assert.deepEqual(
     found,
@@ -737,6 +755,10 @@ export const POSTING_RULE_WRITER_CENSUS: Readonly<Record<string, string>> =
       'Bookkeeping draft: postingRule.kernelMoved.',
     'db/migrations/0317_supplier_tax.sql':
       'Bookkeeping draft: postingRule.kernelMoved.',
+    'db/migrations/0447_home_currency.sql':
+      'Bookkeeping draft: postingRule.kernelMoved.',
+    'db/migrations/0453_moving_over.sql':
+      'Bookkeeping draft: postingRule.kernelMoved.',
     'db/migrations/0127_customer_link_decisions.sql':
       'Customer decision: postingRule.customerDecision and the compiler sentence.',
     'db/migrations/0203_customer_decision_stock_moves.sql':
@@ -745,7 +767,7 @@ export const POSTING_RULE_WRITER_CENSUS: Readonly<Record<string, string>> =
       'Empties a 0 in the limit field of a customer type; it moves no state, so no posting rule is met.',
     'db/migrations/0264_record_holds.sql':
       'Customer decision: postingRule.customerDecision and the compiler sentence.',
-    'db/migrations/0450_program_door.sql':
+    'db/migrations/0469_program_door.sql':
       'A draft in its first stage, new or changed by an app: it moves no state, and the guard of an edit runs after it as after a person’s.',
   });
 

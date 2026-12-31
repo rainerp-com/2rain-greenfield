@@ -40,8 +40,7 @@ import {
 } from './module-runtime-interpreter.js';
 import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 import { withTrustedRequestTransaction } from './request-context.js';
-
-const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
+import { WHOLE_ID } from '../../canonical-model/src/record-id.js';
 
 interface Money {
   readonly currency: string;
@@ -223,7 +222,8 @@ export function lineCostMoveEngine(options: {
     filled: boolean,
   ): Promise<StepRefused | StepAsking | StepReading> => {
     const action = actionOf(view, ask.entityId);
-    if (!action || (to !== '' && !UUID.test(to))) return refused('unavailable');
+    if (!action || (to !== '' && !WHOLE_ID.test(to)))
+      return refused('unavailable');
     const standing = await withTrustedRequestTransaction(
       options.pool,
       trustedContextForRequestRuntimeView(view),

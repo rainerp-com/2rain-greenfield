@@ -89,12 +89,37 @@ test('a tick opens exactly its own presses', () => {
         'party_role_create',
         'party_update',
       ],
+      closeMonth: ['bookkeeping_books_close'],
       prepareMonth: [
         'bookkeeping_bank_match',
         'bookkeeping_bank_statement',
         'bookkeeping_recognition_run',
       ],
     },
+  );
+});
+
+test('the tick that closes the books goes by what the press does, not by what a design calls it', () => {
+  const of = (capabilityId: string) =>
+    pressTickOf({
+      operationId: 'any.app:operation.shut_up_shop',
+      capabilityId,
+    });
+  assert.equal(
+    of('northstar.ledger:capability.ledger_books_close'),
+    'closeMonth',
+  );
+  assert.equal(of('northstar.ledger:capability.ledger_books_reopen'), null);
+  // The name alone gets no box: not on another act, and not on none.
+  const named = { operationId: op('bookkeeping_books_close') };
+  assert.equal(pressTickOf(named), null, 'the name alone got the box');
+  assert.equal(
+    pressTickOf({
+      ...named,
+      capabilityId: 'northstar.ledger:capability.ledger_books_reopen',
+    }),
+    null,
+    'the name alone got the box',
   );
 });
 
@@ -165,7 +190,7 @@ test('each tick brings one right, and adding needs to see contacts', () => {
     roleChoiceGrants(definition, {
       applicationPermissions: [right('sales_order_read')],
       choices,
-    }).filter(([id]) => /adds_|prepares_/u.test(id));
+    }).filter(([id]) => /adds_|prepares_|closes_/u.test(id));
   assert.deepEqual(grants(['addParties']), []);
   assert.deepEqual(grants(['addParties', 'customers']), [
     [
@@ -177,6 +202,12 @@ test('each tick brings one right, and adding needs to see contacts', () => {
     [
       'northstar.roles:permission.prepares_month',
       'northstar.roles:scope.prepares_month',
+    ],
+  ]);
+  assert.deepEqual(grants(['closeMonth']), [
+    [
+      'northstar.roles:permission.closes_month',
+      'northstar.roles:scope.closes_month',
     ],
   ]);
   // The company's own page: three fields, and no tick that lists companies.
@@ -314,6 +345,7 @@ test('the form names every right that does nothing for a role of one company', (
     'party_archive',
     'party_create',
   ]);
+  assert.ok(!idle(['closeMonth'], rights).includes('bookkeeping_books_close'));
   assert.deepEqual(idle([], ['sales_order_read']), []);
 });
 
@@ -333,6 +365,12 @@ test('each of the two waits for a name of its own where people sign in', () => {
     false,
   );
   assert.equal(waits(['customers'], ['roleChoices']), false);
+  // Nor does a yes to preparing the month let a role close it.
+  assert.equal(
+    waits(['closeMonth'], ['roleChoices', 'roleMonthPrepare']),
+    true,
+  );
+  assert.equal(waits(['closeMonth'], ['roleChoices', 'roleMonthClose']), false);
 });
 
 test('no deployed process says what else a tick may write', () => {

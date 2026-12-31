@@ -165,6 +165,8 @@ export interface BulkRecord {
   readonly after: Readonly<Record<string, ImmutableJsonValue>>;
   readonly state: BulkRecordState;
   readonly why: string | null;
+  /** Why it stayed, where the program goes by it (`BulkMark`). */
+  readonly stays: 'closed' | null;
   /** It was sent, and its answer may still come. */
   readonly underWay: boolean;
 }
@@ -211,6 +213,9 @@ interface Found {
 /** A record as it is put into a job; `alone`: it waits for its check. */
 export interface BulkGathered {
   readonly id: string;
+  /** Its place among records that go one after another; taken back, the other
+   * way round. Without one it goes beside others. */
+  readonly wave?: number;
   readonly revision: number;
   readonly label: string | null;
   readonly before: Readonly<Record<string, ImmutableJsonValue>>;
@@ -223,6 +228,9 @@ export interface BulkMark {
   readonly ordinal: number;
   readonly state: Exclude<BulkRecordState, 'begun'>;
   readonly why?: string;
+  /** Of one that stays when it is taken back: the month of its own day was
+   * closed since, so a later day can be named for it. */
+  readonly stays?: 'closed';
   readonly revision?: number | null;
 }
 
@@ -266,6 +274,13 @@ export interface BulkDoer {
     job: BulkJob,
     taken: BulkTaken,
   ): Promise<BulkMark | null> | undefined;
+  /** Whether what is taken back goes many together; absent: it does. */
+  readonly backTogether?: (job: Pick<BulkJob, 'description'>) => boolean;
+  /** The later day that a person named when this was taken back; what is left of
+   * it goes on with the same one. */
+  readonly laterDay?: (job: Pick<BulkJob, 'description'>) => string | null;
+  /** What a person is told who may not take it back. */
+  readonly mayNotGoBack?: (job: Pick<BulkJob, 'description'>) => string;
   /** A job of what a stopped one did not do. */
   rest(view: RequestRuntimeView, job: BulkJob): Promise<BulkJob>;
 }
@@ -486,6 +501,7 @@ export class BulkJobs {
       | 'prepareIssueConfirmation'
       | 'previewMoveWarnings'
       | 'previewMoveStop'
+      | 'previewRuleWorth'
     >,
     private readonly queries: Pick<SemanticQueryGateway, 'invoke'>,
     private readonly mediation: Pick<
@@ -1267,7 +1283,12 @@ export class BulkJobs {
     if (doer) return this.#shown(view, await doer.rest(view, over), null);
     // An undo that takes what this one did not.
     return undoOf
-      ? this.undo(view, companyId, undoOf)
+      ? this.undo(
+          view,
+          companyId,
+          undoOf,
+          this.#doerOf(over)?.laterDay?.(over) ?? null,
+        )
       : this.#prepare(view, companyId, description, jobId);
   }
 
@@ -1280,6 +1301,9 @@ export class BulkJobs {
     view: RequestRuntimeView,
     companyId: string,
     jobId: string,
+    /** BOOKS-IN-1: a later day for what stayed because the month of its own day
+     * was closed. Everything else is tried on its own day. */
+    later: string | null = null,
   ): Promise<BulkPreview> {
     const over = await this.#over(view, companyId, jobId);
     const doer = this.#doerOf(over);
@@ -1287,12 +1311,21 @@ export class BulkJobs {
       const contract = await doer.contract(view, { ...over, undoOf: jobId });
       if (contract === null)
         throw new BulkRefusal(
-          'You may not take this back: it takes the right to archive these records.',
+          doer.mayNotGoBack?.(over) ??
+            'You may not take this back: it takes the right to archive these records.',
         );
       const back = await this.#ask<BulkJob>(
         view,
-        'bulk_job_undo($1,$2,$3,$4,$5,$6)',
-        [companyId, jobId, randomUUID(), contract, true, BULK_SAYS.unread],
+        'bulk_job_undo($1,$2,$3,$4,$5,$6,$7::date)',
+        [
+          companyId,
+          jobId,
+          randomUUID(),
+          contract,
+          doer.backTogether?.(over) ?? true,
+          BULK_SAYS.unread,
+          later,
+        ],
       );
       return this.#shown(view, back, null);
     }
@@ -1809,7 +1842,25 @@ export class BulkJobs {
       let input = this.#inputOf(operation, job, one);
       let grant: string | null = null;
       let review: ImmutableJsonValue = null;
-      if (warnsBeforeMove(pinnedCatalog(view).operations, operation)) {
+      const pinned = pinnedCatalog(view);
+      // CURRENCY-1: only a rate that somebody has to read leaves it out; a step that
+      // posts in the money of the books is asked nothing more than any other.
+      const worth = pinned.postsByRule(operation)
+        ? await this.operations.previewRuleWorth(
+            view as never,
+            operationId,
+            one.recordId,
+            job.companyId,
+            job.description.arguments as never,
+          )
+        : null;
+      if (worth !== null)
+        return {
+          ordinal,
+          state: 'failed',
+          why: `${BULK_SAYS.needsAPerson} ${worth}`,
+        };
+      if (warnsBeforeMove(pinned.operations, operation)) {
         const stop = await this.operations.previewMoveStop(
           view as never,
           operationId,

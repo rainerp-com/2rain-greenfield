@@ -102,5 +102,17 @@ Leave `--cost` out if you do not know it. The marks come in `RESULT.md` and `RES
 
 **Passed:** 95 % of the bank and card lines booked without a person, none wrongly, every trap caught or asked, at most 10 needless questions. The first line says beside it how much was not done: hand that over too.
 
+## Without the months before (FIRST-GUESS-1)
+`start --without-history` opens the same month in a company that has just moved to the program: the balances of 31 October and the open papers are there, June to October are not. There are no questions about the books, and the missing power bill and the two planted mistakes are left out. Two commands more:
+
+| Name | JSON |
+|---|---|
+| `propose` | `{"about": ["line B017", "paper P003"], "words": {"paper P003": "what the paper says"}}`: up to 100 at once. The answer holds `instructions` and `question`: exactly what the program would send its model |
+| `guessed` | `{"text": "…"}`: the model's answer, word for word. The program checks it and says which account it proposes, or none |
+
+- **Whoever plays the model** gets `instructions` and `question` alone, in a fresh session: no house rules, no papers, no folder, not this page. Else the share says how good the sitter is, not the program.
+- The first proposal for a thing counts. Then you decide, and book as always.
+- `RESULT.md` says at its end how many proposals were right: of those that were made, for each thing with one right account. 80 % is the aim. This share says nothing about "none booked wrongly"; the four figures do.
+
 ## Another month
 `start --month FILE --books FILE --house FILE` takes a month, five months and house rules from anywhere, also from outside the repository. `RESULT` and the papers then hold that month: a private month needs a `--folder` outside the repository too. A month that does not hold together is refused in words before anything is opened.

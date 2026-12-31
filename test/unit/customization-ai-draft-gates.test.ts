@@ -207,6 +207,7 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_OWN_COMPANY_BILLS_INVALID: true,
   // BOOKS-PARTS-1: another listed page, or the other choice, can be right.
   CUSTOMIZE_ENGINE_PART_INVALID: true,
+  CUSTOMIZE_READY_SET_INVALID: true,
   // SMALL-GAPS-271: only a listed link, amount and stages.
   CUSTOMIZE_ORDERED_COST_INVALID: false,
   CUSTOMIZE_MADE_PLAN_INVALID: false,

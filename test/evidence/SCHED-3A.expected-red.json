@@ -64,7 +64,7 @@
     {
       "name": "sched-3a-never-a-person-column",
       "claim": "No column that records a person, a decider or a right takes a robot.",
-      "file": "db/migrations/0450_program_door.sql",
+      "file": "db/migrations/0469_program_door.sql",
       "original": "    IF platform.is_standing_robot(NEW.tenant_id, (written->>named)::uuid) THEN",
       "replacement": "    IF false THEN",
       "test": {
@@ -100,7 +100,7 @@
     {
       "name": "sched-3a-one-person-predicate",
       "claim": "The shared predicate counts a robot as not a person, so it is no approver (amendment 10).",
-      "file": "db/migrations/0450_program_door.sql",
+      "file": "db/migrations/0469_program_door.sql",
       "original": "platform.is_ai_employee(t, e, p) OR platform.is_standing_robot(t, p) OR platform.is_program(t, p)",
       "replacement": "platform.is_ai_employee(t, e, p) OR platform.is_program(t, p)",
       "test": {

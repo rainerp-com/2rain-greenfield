@@ -309,7 +309,7 @@
       "name": "contract-number-only-optional-there",
       "claim": "Only a contract may go without a number.",
       "file": "packages/compiler/src/document-templates.ts",
-      "original": "      revision.identityFieldId === null &&\n      (revision.documentKind === 'contract' || isLabel(revision));",
+      "original": "      revision.identityFieldId === null &&\n      (revision.documentKind === 'contract' ||\n        isLabel(revision) ||\n        isRowPaper(revision));",
       "replacement": "      revision.identityFieldId === null;",
       "test": {
         "files": ["test/unit/contract-draft.test.ts"]

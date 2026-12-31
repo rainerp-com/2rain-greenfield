@@ -26,11 +26,15 @@ import {
   type SemanticQueryDenialRecorder,
 } from '../../runtime/src/semantic-query-gateway.js';
 import {
+  BANK_READ_GRANT,
+  COMPANY_PAGE_GRANT,
+  PRESS_TICK_NAMES,
   SHARED_NAMES_PERMISSION_ID,
   SHARED_NAMES_RESOURCE_ID,
   hasSharedName,
   isCompanyEntity,
   pressTickGrant,
+  pressOfOperation,
   pressTickOf,
   ITEM_COST_POLICY_INPUT_KIND,
   sharedRecordPermissionId,
@@ -91,6 +95,20 @@ export const CURRENT_POLICY_RUNTIME_BINDINGS = Object.freeze([
     action: 'read',
     permissionId: LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID,
     resourceId: 'northstar.runtime:scope.legal-entity',
+    scopeMode: 'resource',
+  }),
+] as const satisfies readonly CurrentPolicyPermissionBinding[]);
+
+/**
+ * LOOK-ONLY-1: rights to read that a box on a role brings, asked beside the acts
+ * of a source. The evaluator knows them; unlike the list above nobody is seated
+ * with them, the owner of an installation included. No operation asks one.
+ */
+const TICKED_READ_BINDINGS = Object.freeze([
+  Object.freeze({
+    action: 'read',
+    permissionId: BANK_READ_GRANT[0],
+    resourceId: BANK_READ_GRANT[1],
     scopeMode: 'resource',
   }),
 ] as const satisfies readonly CurrentPolicyPermissionBinding[]);
@@ -230,8 +248,12 @@ function tickAsked(
   input: ImmutableJsonValue,
   binding: CurrentPolicyPermissionBinding | undefined,
   pressList: SharedPressList | undefined,
+  /** What the press is in this release; its engine is read from it. */
+  operation: RegisteredOperationDefinition | undefined,
 ): {
   readonly tick: PressTick;
+  /** The marks that open it, by permission and resource; any of them. */
+  readonly marks: readonly (readonly [string, string])[];
   /** Null: a page asks in which companies, before it draws a form. */
   readonly companyId: string | null;
 } | null {
@@ -244,8 +266,23 @@ function tickAsked(
     isCompanyEntity(binding.resourceId)
   ) {
     const named = isRecord(input.arguments) ? input.arguments.recordId : null;
+    const { pressTick } = input;
+    const press = PRESS_TICK_NAMES.find((tick) => tick === pressTick);
     return typeof named === 'string' && uuid(named)
-      ? { tick: 'prepareMonth', companyId: named.toLowerCase() }
+      ? {
+          tick: 'prepareMonth',
+          // LOOK-ONLY-1: or by the ticks that close the books on this page, or
+          // open the page alone.
+          // Read back by a press, only by the tick of that press.
+          marks: press
+            ? [pressTickGrant(press)]
+            : [
+                pressTickGrant('prepareMonth'),
+                pressTickGrant('closeMonth'),
+                COMPANY_PAGE_GRANT,
+              ],
+          companyId: named.toLowerCase(),
+        }
       : null;
   }
   if (
@@ -257,6 +294,7 @@ function tickAsked(
   // Named by the press itself, never read out of what was posted.
   const tick = pressTickOf(
     {
+      ...(operation && pressOfOperation(operation)),
       operationId: input.operationId,
       entityId: binding.resourceId,
       verb: binding.action,
@@ -268,10 +306,14 @@ function tickAsked(
     input.kind === 'semanticOperationEligibilityPolicyInput' &&
     input.pressCompanies === true
   )
-    return { tick, companyId: null };
+    return { tick, marks: [pressTickGrant(tick)], companyId: null };
   const named = input.pressCompanyId;
   return tick && typeof named === 'string' && uuid(named)
-    ? { tick, companyId: named.toLowerCase() }
+    ? {
+        tick,
+        marks: [pressTickGrant(tick)],
+        companyId: named.toLowerCase(),
+      }
     : null;
 }
 
@@ -306,7 +348,11 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
     private readonly pressList?: SharedPressList,
   ) {
     const byId = new Map<string, CurrentPolicyPermissionBinding>();
-    for (const binding of [...CURRENT_POLICY_RUNTIME_BINDINGS, ...bindings]) {
+    for (const binding of [
+      ...CURRENT_POLICY_RUNTIME_BINDINGS,
+      ...TICKED_READ_BINDINGS,
+      ...bindings,
+    ]) {
       if (
         !canonicalId(binding.permissionId) ||
         !canonicalId(binding.resourceId) ||
@@ -398,7 +444,9 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
       program: (claim) => ({ ...nobody, program: claim }),
     });
     // The ticks of a person's role (a name, a press) open nothing for a program.
-    const asked = program ? null : tickAsked(input, binding, this.pressList);
+    const asked = program
+      ? null
+      : tickAsked(input, binding, this.pressList, operation);
     const recordMark = binding
       ? recordMarkFor(binding, program !== null)
       : null;
@@ -510,7 +558,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
               binding,
               held.policyVersion,
               recordMark,
-              asked?.tick,
+              asked?.marks,
             ),
           }
         : await client.query<GrantRow>(
@@ -535,7 +583,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
                      AND mark.resource_id = $7
                      AND mark.revoked_at IS NULL) AS shared_names,
                 permission_grant.permission_id = $8 AS record_mark,
-                permission_grant.permission_id = $9 AS press_mark
+                permission_grant.permission_id = ANY($9::text[]) AS press_mark
            FROM policy_version
            LEFT JOIN platform.current_policy_memberships AS membership
              ON membership.tenant_id = $1
@@ -553,7 +601,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
             AND permission_grant.role_id = role.role_id
             AND ((permission_grant.permission_id IN ($4, $8)
                   AND permission_grant.resource_id = $5)
-              OR (permission_grant.permission_id, permission_grant.resource_id) = ($9, $10))
+              OR (permission_grant.permission_id, permission_grant.resource_id) IN (SELECT * FROM unnest($9::text[], $10::text[])))
             AND permission_grant.revoked_at IS NULL`,
             [
               context.tenantId,
@@ -564,7 +612,8 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
               SHARED_NAMES_PERMISSION_ID,
               SHARED_NAMES_RESOURCE_ID,
               recordMark,
-              ...(asked ? pressTickGrant(asked.tick) : [null, null]),
+              (asked?.marks ?? []).map(([id]) => id),
+              (asked?.marks ?? []).map(([, resource]) => resource),
             ],
           );
     const evaluate = async (
@@ -968,7 +1017,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
             binding,
             live.epoch,
             recordMark,
-            asked?.tick,
+            asked?.marks,
           ),
         },
         null,
@@ -1345,7 +1394,7 @@ function snapshotGrantRows(
   binding: CurrentPolicyPermissionBinding,
   snapshotPolicyVersion: string,
   recordMark: string | null,
-  pressTick?: PressTick,
+  marks: readonly (readonly [string, string])[] = [],
 ): {
   grant_role_id: string | null;
   role_key: string | null;
@@ -1355,11 +1404,11 @@ function snapshotGrantRows(
   record_mark?: boolean;
   press_mark?: boolean;
 }[] {
-  const [pressMark, pressResource] = pressTick
-    ? pressTickGrant(pressTick)
-    : [null, null];
   const isPress = (grant: PrincipalGrant) =>
-    grant.permissionId === pressMark && grant.resourceId === pressResource;
+    marks.some(
+      ([id, resource]) =>
+        grant.permissionId === id && grant.resourceId === resource,
+    );
   const marked = new Set(
     grants
       .filter(

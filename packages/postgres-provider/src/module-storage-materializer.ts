@@ -2900,7 +2900,7 @@ const companyColumnOf = (entity: StorageEntityTarget): string | null =>
 /**
  * DOOR-1: what the login that answers a company's programs reads of this table:
  * the company of its live call, where the owner gave that program the type. The
- * database writes the rule (0450), for the tables that stand as for new ones;
+ * database writes the rule (0469), for the tables that stand as for new ones;
  * the check of the stored tables below holds it to these words. As a subquery
  * it is asked once for each statement and not for each row. Never a right to
  * write.
@@ -4872,36 +4872,10 @@ async function verifyCatalogOnClient(
     name: trigger.name,
     tableName: trigger.table_name,
   }));
-  // Verified activation enrolls only declared hosted receipt tables. Enrollment
-  // survives a pointer rollback while those drafts and settlements still exist.
-  const fundedTables = registry.some(
-    (object) =>
-      object.schema_name === 'north_star_internal' &&
-      object.object_name === 'card_guard_registry',
-  )
-    ? (
-        await client.query<{ table_name: string }>(
-          'SELECT north_star_internal.card_guard_tables() AS table_name',
-        )
-      ).rows
-    : [];
-  const expectedFundingGuards = fundedTables.map(({ table_name }) => ({
-    tableName: table_name,
-    name: 'card_funded_receipt',
-    definition: normalizeSqlExpressionRequired(
-      'CREATE TRIGGER card_funded_receipt BEFORE DELETE OR UPDATE ON north_star_module.' +
-        table_name +
-        ' FOR EACH ROW EXECUTE FUNCTION north_star_internal.card_guard_row()',
-    ),
-  }));
-  for (const trigger of triggers.rows) {
-    if (trigger.name === 'card_funded_receipt' && trigger.enabled !== 'O')
-      drift.push('funded receipt guard disabled on ' + trigger.table_name);
-  }
   compareCatalogCollection(
     drift,
     'managed trigger',
-    [...buildExpectedTriggers(expectedTables), ...expectedFundingGuards],
+    buildExpectedTriggers(expectedTables),
     actualTriggers,
     (value) => `${value.tableName}.${value.name}`,
     undefined,

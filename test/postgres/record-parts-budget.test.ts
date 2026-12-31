@@ -4,11 +4,18 @@
  * company makes no more work in the database than the page did before anybody
  * arranged it. What only the page itself offers (its own facts, its lines) is
  * read already and costs nothing; rows of another type are one list more, in
- * the page's own snapshot. Nothing of the design is walked for a part.
+ * the page's own snapshot. Nothing of the design is walked for a part. A list
+ * the platform keeps of everything (what the assistant did, on whatever types
+ * there are) reads by itself: a few questions for each such list, however many
+ * types the company has.
  */
+// First: the designs below read the application as soon as they are loaded.
+import '../helpers/use-books-design.js';
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { PART_STATE_WORDS } from '../../packages/canonical-model/src/record-parts.js';
 import { AI_TRAIL_PROVIDER } from '../../packages/canonical-model/src/ai-trail-source.js';
 import {
   customizationTargets,
@@ -83,7 +90,7 @@ test(
           const before = await loaded();
           assert.ok(sourcesOn(before.html).length >= 2);
 
-          const pageOf = (authored: unknown) =>
+          const pageOf = (authored: typeof design) =>
             customizationTargets(authored as never).layouts!.find(
               ({ body }) => body.surfaceId === PAGE && body.mode === 'detail',
             )! as LayoutTarget;
@@ -104,19 +111,36 @@ test(
             ),
           };
           assert.ok(engines.sources.length >= 5, 'too few to be a proof');
-          // The two lists of what the assistant did and read ask the right to each
-          // record type by itself, in a transaction each: they have a budget of
-          // their own below (BATCH-298, an open finding), and nothing else has.
-          const entries = placed(engines);
-          const ofTrail = entries.filter(({ source }) =>
-            source.startsWith(`${AI_TRAIL_PROVIDER}:`),
-          );
-          assert.equal(ofTrail.length, 2);
+          // What the assistant did and read: a part for every type there is.
+          const keptOfAll = ({ sourceId }: { readonly sourceId: string }) =>
+            sourceId.startsWith(`${AI_TRAIL_PROVIDER}:`);
+          const lists = engines.sources.filter(keptOfAll);
+          assert.ok(lists.length > 0 && lists.length < engines.sources.length);
+          const noMoreThan = (
+            after: Awaited<ReturnType<typeof loaded>>,
+            more: Partial<Record<keyof typeof after.counts, number>> = {},
+          ) => {
+            for (const count of [
+              'transactions',
+              'statements',
+              'authorization',
+              'repeats',
+            ] as const)
+              assert.ok(
+                after.counts[count] <=
+                  before.counts[count] + (more[count] ?? 0),
+                `${count}: ${String(after.counts[count])} with every part placed, ${String(before.counts[count])} before`,
+              );
+          };
+
           const first = layoutCommand(page, {
             action: 'addPart',
             part: {
               label: 'Everything',
-              entries: entries.filter((one) => !ofTrail.includes(one)),
+              entries: placed({
+                ...engines,
+                sources: engines.sources.filter((one) => !keptOfAll(one)),
+              }),
             },
           });
           await w.publish(first);
@@ -126,34 +150,32 @@ test(
             sourcesOn(after.html).includes('page:facts') &&
               sourcesOn(after.html).some((id) => id.startsWith('page:lines/')),
           );
-          for (const count of [
-            'transactions',
-            'statements',
-            'authorization',
-            'repeats',
-          ] as const)
-            assert.ok(
-              after.counts[count] <= before.counts[count],
-              `${count}: ${String(after.counts[count])} with every part placed, ${String(before.counts[count])} before`,
-            );
+          noMoreThan(after);
+
           await w.publish(
             layoutCommand(pageOf(changed(design, first)), {
               action: 'addPart',
-              part: { label: 'The assistant', entries: ofTrail },
+              part: {
+                label: 'Kept of everything',
+                entries: placed({ ...engines, sources: lists }),
+              },
             }),
           );
-          const withTrail = await loaded();
-          const types = (
-            design as { entities: { lifecycle?: string }[] }
-          ).entities.filter(({ lifecycle }) => lifecycle !== 'retired').length;
-          const more =
-            withTrail.counts.transactions - before.counts.transactions;
-          // A few times for each type, never for each record. Nothing was
-          // done to this job yet, so the part is asked and has nothing to show.
-          assert.ok(
-            more > 0 && more <= ofTrail.length * 4 * types,
-            `${String(more)} transactions more for ${String(types)} types`,
-          );
+          const withLists = await loaded();
+          // Nothing was done here yet, so the part has nothing to say and is not
+          // drawn. That it was read is seen by the work; one that was refused or
+          // not read would say so, and prove nothing.
+          assert.ok(withLists.counts.transactions > after.counts.transactions);
+          for (const state of Object.values(PART_STATE_WORDS)) {
+            const said = (html: string) => html.split(state).length - 1;
+            assert.equal(said(withLists.html), said(after.html), state);
+          }
+          noMoreThan(withLists, {
+            transactions: 6 * lists.length,
+            statements: 50 * lists.length,
+            authorization: 6 * lists.length,
+            repeats: 10 * lists.length,
+          });
         } finally {
           await w.close();
         }

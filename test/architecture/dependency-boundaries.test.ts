@@ -306,7 +306,7 @@ test('only what empties a basket, and its snapshot, may delete what a guest of a
     "DELETE FROM platform.outside_guests o WHERE (o.tenant_id, o.environment_id, o.guest_id) IN (SELECT g.tenant_id, g.environment_id, g.guest_id FROM platform.outside_guests g WHERE g.key_digest IS NULL AND g.last_visit <= clock_timestamp() - interval '90 days' LIMIT $1 FOR UPDATE SKIP LOCKED) OR true;",
   ].join('\n');
   const approved = [
-    'db/migrations/0449_outside_guest.sql',
+    'db/migrations/0468_outside_guest.sql',
     'db/schema.snapshot.json',
   ];
   const elsewhere = 'db/migrations/0206_other.sql';

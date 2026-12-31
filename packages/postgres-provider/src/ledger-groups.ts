@@ -27,6 +27,8 @@ const KINDS: Readonly<Record<string, LedgerGroup>> = {
   cost_of_sales: 'costOfSales',
   purchase_price_variance: 'costOfSales',
   stock_differences: 'costOfSales',
+  exchange_gain: 'otherIncome',
+  exchange_loss: 'otherCosts',
   expense: 'operating',
   bank_fees: 'operating',
   fixed_asset: 'fixedAssets',

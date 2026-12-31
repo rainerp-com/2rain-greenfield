@@ -37,6 +37,7 @@ export const TAX_FIGURES = [
   'taxed',
   'untaxed',
   'collected',
+  'owed',
   'claimed',
   'claimedByHand',
   'difference',
@@ -107,6 +108,8 @@ const answered = z.object({
       taxed: minor,
       untaxed: minor,
       collected: minor,
+      /** TAX-BOXES-1: on what was bought, and owed by the company itself. */
+      owed: minor,
       claimed: minor,
       /** A line of the journal that says so (SALES-TAX-T7A); in no other figure. */
       claimedByHand: minor,
@@ -151,6 +154,7 @@ const answered = z.object({
       label: z.string().nullable(),
       account: z.string().nullable(),
       collects: z.boolean(),
+      owed: z.boolean(),
       stored: minor,
       booked: minor,
       type: z.string().nullable(),
@@ -477,6 +481,7 @@ export function createTaxReportGateway({
         taxed: money(row.taxed, row.currency),
         untaxed: money(row.untaxed, row.currency),
         collected: money(row.collected, row.currency),
+        owed: money(row.owed, row.currency),
         claimed: money(row.claimed, row.currency),
         difference: money(row.difference, row.currency),
         unclaimed: money(row.unclaimed, row.currency),

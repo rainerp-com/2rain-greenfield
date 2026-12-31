@@ -813,7 +813,7 @@ export class StaffIdentity {
         outcomes: string[];
         label: string;
       }>(
-        "SELECT kind,outcomes,label FROM platform.staff_decision_kinds WHERE kind<>'standingAuthority' AND kind<>'workflow' AND (kind<>'documentEmail' OR platform.document_email_offered($1,$2)) AND (kind<>'openOutside' OR platform.outside_door_offered($1,$2)) ORDER BY display_order,kind",
+        "SELECT kind,outcomes,label FROM platform.staff_decision_kinds WHERE kind<>'standingAuthority' AND kind<>'workflow' AND NOT retired AND (kind<>'documentEmail' OR platform.document_email_offered($1,$2)) AND (kind<>'openOutside' OR platform.outside_door_offered($1,$2)) ORDER BY display_order,kind",
         [this.realm.tenantId, this.realm.environmentId],
       )
     ).rows;
@@ -872,7 +872,7 @@ export class StaffIdentity {
       const { rows } = await client.query<{ terms: unknown; digest: string }>(
         `SELECT review.* FROM platform.staff_decision_kinds k
          CROSS JOIN LATERAL platform.staff_review_decision($1,$2,$3,$4,k.kind,$6,$7) review
-         WHERE k.kind=$5`,
+         WHERE k.kind=$5 AND NOT k.retired`,
         [
           this.realm.tenantId,
           this.realm.environmentId,

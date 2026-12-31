@@ -2,25 +2,26 @@ import { createHash } from 'node:crypto';
 import { canonicalize, CanonicalIdSchema } from '@north-star/canonical-model';
 import { z } from 'zod';
 
-import {
-  pausesUnseenBy,
-  stopsUndoneBy,
-} from '../../canonical-model/src/billing-pauses.js';
+import { stopsUndoneBy } from '../../canonical-model/src/billing-pauses.js';
 import { RECORD_ACTION_DISPLAY_LIMIT } from './apply/shared.js';
+import {
+  pauseProblem,
+  pauseTasks,
+  SLOT_PAUSE_SENTENCES,
+} from './booking-slot-pause.js';
 import {
   actionsOf,
   active,
   bookingOf,
+  byOwnerAndRole,
   handOvers,
+  heldBy,
   labelOf,
   ownerPage,
-  pauseTasks,
   roleLabel,
-  rows,
-  SLOT_PAUSE_SENTENCES,
   taskOf,
   type Row,
-} from './booking-slot-pause.js';
+} from './booking-slot-reads.js';
 
 /**
  * PAUSE-RENT-1, second slice: the charge stops before the booked one is back.
@@ -68,12 +69,6 @@ export function slotStopRevision(slotId: string, c: SlotStopChoices) {
       .digest('hex')
   );
 }
-const heldBy = (source: unknown, slotId: string) => {
-  const ids = Object.values(slotStopIds(slotId));
-  return rows(source, 'operations').filter((op) =>
-    ids.includes(String(op.operationId)),
-  );
-};
 
 export const SLOT_STOP_SENTENCES = Object.freeze({
   undone: (owner: string, rules: readonly string[]) =>
@@ -86,28 +81,27 @@ export const SLOT_STOP_SENTENCES = Object.freeze({
     `The charge for “${role}” cannot stop before its return today, so there is nothing to remove.`,
 });
 
+/** Why the charge cannot be stopped from the page of a role. */
+export function stopProblem(source: unknown, start: Row): string | null {
+  const problem = pauseProblem(source, start);
+  if (problem) return problem;
+  const entity = String(bookingOf(start)!.ownerEntity);
+  const undone = stopsUndoneBy(source, entity);
+  return undone.length
+    ? SLOT_STOP_SENTENCES.undone(labelOf(source, entity), undone)
+    : null;
+}
 /** Why this role cannot have it, whatever is chosen; or null. */
 function roleProblem(source: unknown, start: Row): string | null {
   const b = bookingOf(start)!;
-  const entity = String(b.ownerEntity);
-  const owner = labelOf(source, entity);
-  const page = ownerPage(source, entity);
-  if (!page) return SLOT_PAUSE_SENTENCES.noPage(owner);
+  const problem = stopProblem(source, start);
+  if (problem) return problem;
+  const owner = String(b.ownerEntity);
   if (
-    !actionsOf(page).some(
-      (a) => a.actionId === taskOf(String(start.operationId)),
-    )
+    !heldBy(source, slotStopIds(String(b.slotId))).some(active) &&
+    actionsOf(ownerPage(source, owner)).length + 2 > RECORD_ACTION_DISPLAY_LIMIT
   )
-    return SLOT_PAUSE_SENTENCES.noBookings(roleLabel(start));
-  const unseen = pausesUnseenBy(source, entity);
-  if (unseen.length) return SLOT_PAUSE_SENTENCES.unseen(owner, unseen);
-  const undone = stopsUndoneBy(source, entity);
-  if (undone.length) return SLOT_STOP_SENTENCES.undone(owner, undone);
-  if (
-    !heldBy(source, String(b.slotId)).some(active) &&
-    actionsOf(page).length + 2 > RECORD_ACTION_DISPLAY_LIMIT
-  )
-    return SLOT_STOP_SENTENCES.pageFull(owner);
+    return SLOT_STOP_SENTENCES.pageFull(labelOf(source, owner));
   return null;
 }
 
@@ -133,15 +127,13 @@ export function slotStopTargets(source: unknown): SlotStopTarget[] {
         role: roleLabel(start),
         ownerLabel: labelOf(source, String(b.ownerEntity)),
         resourceLabel: labelOf(source, String(b.resourceEntity)),
-        ...(heldBy(source, String(b.slotId)).some(active) && {
+        ...(heldBy(source, slotStopIds(String(b.slotId))).some(active) && {
           allowed: true as const,
         }),
         ...(problem && { problem }),
       };
     })
-    .sort((a, b) =>
-      `${a.ownerLabel} ${a.role}`.localeCompare(`${b.ownerLabel} ${b.role}`),
-    );
+    .sort(byOwnerAndRole);
 }
 
 /** What the owner turns on, in full: the form and the approver read the same. */
@@ -220,7 +212,7 @@ export function applySlotStop(
   const b = bookingOf(start)!;
   const owner = String(b.ownerEntity);
   const page = ownerPage(authored, owner);
-  const held = heldBy(authored, slotId);
+  const held = heldBy(authored, slotStopIds(slotId));
   const ids = slotStopIds(slotId);
   if (!choices.chargeStop) {
     if (!held.some(active)) return refuse(SLOT_STOP_SENTENCES.absent(name));
