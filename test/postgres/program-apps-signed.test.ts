@@ -166,6 +166,26 @@ test('the word shuts every door of an app, and the two processes start by it alo
         await assert.rejects(app.sign());
       });
 
+      await t.test(
+        'one of two keys ends: what the other asked waits on',
+        async () => {
+          const { id } = await app.newKey(
+            ofApp(app),
+            new Date(Date.now() + 3_600_000),
+          );
+          await byOwner('SELECT platform.connection_key_end($1,$2,$3)', [
+            company,
+            connection,
+            id,
+          ]);
+          const { rows } = await pool.query<{ status: string }>(
+            'SELECT status FROM platform.workflow_proposals WHERE connection_id=$1',
+            [connection],
+          );
+          assert.deepEqual(rows, [{ status: 'open' }]);
+        },
+      );
+
       await t.test('neither process starts, and says why', async () => {
         await Promise.all([
           refuses('door', door, SHUT),

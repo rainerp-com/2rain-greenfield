@@ -17,3 +17,17 @@ DO $$ DECLARE said text; was constant text := 'SELECT EXISTS (SELECT FROM platfo
   IF length(said) - length(replace(said, was, '')) IS DISTINCT FROM length(was) THEN
     RAISE EXCEPTION 'programs: connection_key_live asks in another way'; END IF;
   EXECUTE replace(said, was, 'SELECT north_star_internal.code_open(''programs'') AND ' || substr(was, 8)); END $$;
+
+-- What an app asked lapses for good when its keys end, never because the word is off meanwhile: the function that
+-- writes that down asks the keys alone.
+CREATE FUNCTION north_star_internal.connection_key_counts(connection uuid, key uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (SELECT FROM platform.connection_keys k JOIN platform.connections c USING (connection_id)
+    WHERE (k.connection_id, k.key_id) = (connection, key) AND c.status = 'active'
+      AND (k.ends_at IS NULL OR k.ends_at > clock_timestamp())) $$;
+REVOKE ALL ON FUNCTION north_star_internal.connection_key_counts(uuid, uuid) FROM PUBLIC;
+DO $$ DECLARE said text; was constant text := 'north_star_internal.connection_key_live('; BEGIN
+  said := pg_catalog.pg_get_functiondef('north_star_internal.program_asks_off(uuid,uuid[])'::regprocedure);
+  IF length(said) - length(replace(said, was, '')) IS DISTINCT FROM length(was) THEN
+    RAISE EXCEPTION 'programs: program_asks_off asks in another way'; END IF;
+  EXECUTE replace(said, was, 'north_star_internal.connection_key_counts('); END $$;

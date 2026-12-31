@@ -14,6 +14,8 @@ ExecStart=/srv/erp/node/bin/node --import tsx apps/api/src/door-main.ts
 EnvironmentFile=/etc/erp/door.env
 Environment=PROGRAM_ANSWER_SOCKET=/run/erp-apps/answer.sock
 Environment=PROGRAM_DOOR_ORIGIN=https://apps.example.test
+# This server alone; for the internet without a server in front: its public address.
+Environment=PROGRAM_DOOR_BIND_ADDRESS=127.0.0.1
 Environment=PROGRAM_DOOR_TLS_KEY_FILE=/etc/erp/door.key
 Environment=PROGRAM_DOOR_TLS_CERT_FILE=/etc/erp/door.crt
 Environment=ICU_TIMEZONE_FILES_DIR=/srv/erp/zone-data/icu

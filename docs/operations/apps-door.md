@@ -6,8 +6,8 @@ alone, and ask a person for the rest. Two services stand behind that address. Wh
 [PROGRAMS-APPS-SIGNED-1](../execution/packets/PROGRAMS-APPS-SIGNED-1.md).
 
 **Setting this up opens nothing.** Where people sign in with a passkey, programs of a company are closed by one word
-in the database (`programs`, migration 0499). While it is off, both services say so in one line and end, and no
-setting changes that. Only a new version of the platform, with the owner's yes, turns it on.
+in the database (`programs`, migration 0499). While it is off, neither starts: each says so in one line and ends, and
+no setting changes that. One that already runs goes on listening, and the database refuses every call. Only a new version of the platform, with the owner's yes, turns it on.
 
 | Service | What it does | Login | Reached by |
 |---|---|---|---|
@@ -17,7 +17,7 @@ setting changes that. Only a new version of the platform, with the owner's yes, 
 ## Set it up (as root, once)
 
 1. Two accounts that nobody signs in with, and one group for the socket. Neither holds another login, key or password
-   file, and no setting accepts one beside it:
+   file; a service that finds one in its settings or its home does not start:
    `groupadd --system erp-apps`, then
    `useradd --system --no-create-home --shell /usr/sbin/nologin -g erp-apps erp-door` and the same for `erp-answer`.
 2. A password for each of the two logins, set by the installer in the database. They come without one.
@@ -26,7 +26,10 @@ setting changes that. Only a new version of the platform, with the owner's yes, 
 4. Copy [the](apps-door/erp-answer.service) [two](apps-door/erp-door.service) unit files to `/etc/systemd/system/` and
    put this server's paths in. Each login stands in a file that its own account alone can read
    (`/etc/erp/answer.env`, `/etc/erp/door.env`: mode 0600).
-5. `systemctl daemon-reload && systemctl enable --now erp-answer erp-door`
+5. Say where the door listens: `PROGRAM_DOOR_BIND_ADDRESS` in its unit file. Without it, on this server alone
+   (`127.0.0.1`), which is right behind a server of yours in front.
+6. **Last, and only after the owner's yes:** `systemctl daemon-reload && systemctl enable --now erp-answer erp-door`.
+   Enabled earlier they try again every five seconds, and are open by themselves the moment the word is on.
 
 They say `PROGRAM_ANSWER_STARTED` and `PROGRAM_DOOR_STARTED`, or one sentence that names what is missing, never what a
 setting holds.
@@ -51,6 +54,13 @@ The door writes at most one line a minute for each: `PROGRAM_DOOR_FAILED {"what"
 `{"what":"answer"}` (`staff answer` does not), `{"what":"proxy"}`. No key, address of an app or call is ever written.
 What was refused, and why, the owner reads in the company's list "Refused calls of apps".
 
+## If the door was taken over
+
+Whoever held it may have every key that apps sent meanwhile, and can call with them from anywhere, also after the door
+is clean again. Stop the door. The owner of each company ends the keys of its apps ("End its keys") and makes new ones
+before it starts again. The same after `staff answer` was taken over; there, count what the lists of those apps hold as
+read, hidden and confidential fields too.
+
 ## Update it, stop it
 
 Stop the door first, then `staff answer`; start them the other way round. At a stop, calls under way may end (up to 70
@@ -59,5 +69,6 @@ done once. **To shut out all apps at once, stop the door.** One app is turned of
 
 ## Limits
 
-20 connections of one address, 200 in all; 30 refused calls a minute of one address; 120 calls a minute of one app, two
+20 connections of one address, 200 in all (**behind a server of yours in front the 20 are not counted here: it has to
+limit them itself**, or one stranger can hold all 200); 30 refused calls a minute of one address; 120 calls a minute of one app, two
 at once; 600 of one company, three at once; four at once of all companies together, and 16 that wait.

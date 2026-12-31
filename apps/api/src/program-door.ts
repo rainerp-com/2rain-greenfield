@@ -53,6 +53,8 @@ export const DOOR_CONNECTIONS = Object.freeze({
     requestTimeout: 15_000,
     maxHeaderSize: 8 * 1024,
     keepAliveTimeout: 5_000,
+    // How often the times above are looked at: Node's own is 30 seconds.
+    connectionsCheckingInterval: 1_000,
   }),
   /** An app has two calls at once: a few apps behind one address fit. */
   bounds: Object.freeze({

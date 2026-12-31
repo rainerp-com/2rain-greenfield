@@ -1,6 +1,11 @@
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
 import type pg from 'pg';
 
-import { isDatabaseSetting } from './database-settings.js';
+import { isDatabaseSetting, LIBPQ_HOME_FILES } from './database-settings.js';
+import { isProviderSetting } from './provider-settings.js';
 
 /**
  * PROGRAMS-APPS-SIGNED-1: what the two processes of the door for apps, `staff
@@ -61,22 +66,34 @@ export function programSetting<S extends ProgramService>(
   return value ? value : refuse(`staff ${service} needs the setting ${name}.`);
 }
 
-/** That no login but its own is within its reach. */
+/** That no login and no key but its own is within its reach: neither in its
+ * settings nor in a file that libpq reads from the account's home by itself. */
 export function assertAlone(
   service: ProgramService,
   environment: NodeJS.ProcessEnv,
+  home: string = environment.HOME ?? homedir(),
+  exists: (path: string) => boolean = existsSync,
 ): void {
   const beside = Object.keys(environment)
     .filter(
       (key) =>
         environment[key] !== undefined &&
-        isDatabaseSetting(key) &&
+        (isDatabaseSetting(key) ||
+          isProviderSetting(key) ||
+          key.endsWith('_KEY_FILE')) &&
         !(PROGRAM_SETTINGS[service] as readonly string[]).includes(key),
     )
     .sort();
   if (beside.length)
     refuse(
       `staff ${service} does not start while its environment holds ${beside.join(', ')}. Run it under an account of its own, with its own settings alone.`,
+    );
+  const files = LIBPQ_HOME_FILES.map((name) => join(home, name)).filter(
+    (path) => exists(path),
+  );
+  if (files.length)
+    refuse(
+      `staff ${service} does not start while the home of its account holds ${files.join(', ')}: a login in it would be within its reach. Take the file away from this account.`,
     );
 }
 

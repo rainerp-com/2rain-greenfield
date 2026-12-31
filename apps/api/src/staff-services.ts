@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isDatabaseSetting } from './database-settings.js';
+import { isDatabaseSetting, LIBPQ_HOME_FILES } from './database-settings.js';
 import { programEnvironment } from './program-process.js';
 import { isProviderSetting } from './provider-settings.js';
 import { SITE_SETTINGS } from './site-settings.js';
@@ -93,7 +93,7 @@ export const SERVICES_ALONE: Partial<Record<StaffService, string>> =
   });
 
 /** HARDEN-1 r2 M2: the files libpq reads from a home without any setting. */
-export const LIBPQ_HOME_FILES = ['.pgpass', '.pg_service.conf'] as const;
+export { LIBPQ_HOME_FILES };
 
 /**
  * HARDEN-1 r2 M1: with no worker in this composition nothing approved goes

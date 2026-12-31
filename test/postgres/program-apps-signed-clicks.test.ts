@@ -112,10 +112,12 @@ const INSTALLED = [
       },
     }),
   },
-  ...[PROGRAM_SOURCES.apps, WORKFLOW_OPEN_SOURCE].map((source) => ({
-    name: `A list over ${source}`,
-    draft: readyList(source) as (authored: unknown) => unknown,
-  })),
+  ...[PROGRAM_SOURCES.apps, PROGRAM_SOURCES.did, WORKFLOW_OPEN_SOURCE].map(
+    (source) => ({
+      name: `A list over ${source}`,
+      draft: readyList(source) as (authored: unknown) => unknown,
+    }),
+  ),
 ] as Parameters<typeof withInstalled>[0];
 
 const ROLE = 'Yard app';
@@ -285,6 +287,15 @@ test('an app of others works in the real sign-in, and one word shuts it', async 
               key: `make-${name}-0001`,
               values: { [field('name')]: name, [field('weight')]: '12.5' },
             });
+          // What it did alone stands on a list, and the owner undoes it there.
+          assert.equal((await make('Rowan')).status, 200);
+          await o.home();
+          await o.sidebar('What apps did');
+          assert.match(await o.text(), /Rowan/u);
+          await o.press('Undo');
+          await o.press('Undo');
+          assert.match(await o.text(), /Done|undone|put away/iu);
+          assert.deepEqual((await call('list', list)).body.records, []);
           const made = await make('Alder');
           assert.equal(made.status, 200, JSON.stringify(made.body));
           assert.deepEqual(await make('Alder'), made);

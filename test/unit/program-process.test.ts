@@ -75,6 +75,17 @@ test('the front refuses what it cannot stand behind, and says which setting', as
     () => assertAlone('answer', { PROGRAM_DOOR_DATABASE_URL: 'x' }),
     /staff answer does not start while its environment holds PROGRAM_DOOR_DATABASE_URL/u,
   );
+  // The key of another service, and what libpq reads without any setting.
+  for (const key of ['ANTHROPIC_API_KEY', 'SITE_TLS_KEY_FILE'])
+    assert.throws(
+      () => assertAlone('door', { [key]: 'hunter3' }),
+      new RegExp(`holds ${key}\\.`, 'u'),
+    );
+  assert.throws(
+    () =>
+      assertAlone('door', {}, '/home/apps', (path) => path.endsWith('.pgpass')),
+    /holds \/home\/apps\/\.pgpass:/u,
+  );
 });
 
 test('only a login that is itself, in a store that people sign in to, with the word on', async () => {
@@ -203,14 +214,17 @@ test('the process on the internet loads what is on this list and nothing else', 
     'apps/api/src/door-main.ts',
     'apps/api/src/program-door.ts',
     'apps/api/src/program-process.ts',
+    'apps/api/src/provider-settings.ts',
     'apps/api/src/site-limits.ts',
     'apps/api/src/site-server.ts',
     'apps/web/src/outside-seek.ts',
     'node:crypto',
+    'node:fs',
     'node:fs/promises',
     'node:http',
     'node:https',
     'node:net',
+    'node:os',
     'node:path',
     'node:url',
     'packages/postgres-provider/src/pool-client-errors.ts',
