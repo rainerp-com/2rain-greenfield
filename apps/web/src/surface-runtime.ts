@@ -95,11 +95,7 @@ import {
   sourcesOf,
   type RecordPartAnswer,
 } from '../../../packages/canonical-model/src/record-parts.js';
-import {
-  noticesLeft,
-  defaultPartsFor,
-} from '../../../packages/canonical-model/src/record-part-defaults.js';
-import { NOTICES_MEMBER } from '../../../packages/canonical-model/src/record-parts.js';
+import { defaultPartsFor } from '../../../packages/canonical-model/src/record-part-defaults.js';
 import {
   answersOfRecord,
   type EngineRecordAt,
@@ -2362,12 +2358,6 @@ async function readKnownParts(
     : [
         ...placed.filter(({ id }) => shows.get(id) === 'yes'),
         ...defaultPartsFor(page),
-        // Of a page arranged while the notices were drawn by hand.
-        ...(surface.layouts?.some(({ body }) =>
-          body.order.includes(NOTICES_MEMBER),
-        )
-          ? noticesLeft(page)
-          : []),
       ];
   const [engines, entries] = await Promise.all([
     answersOfRecord(

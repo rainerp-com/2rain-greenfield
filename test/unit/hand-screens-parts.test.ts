@@ -5,7 +5,7 @@
  * program names it.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { renderKnownPart } from '../../apps/web/src/component-registry.js';
@@ -13,7 +13,9 @@ import { numberMovesAnswer } from '../../apps/web/src/engine-answers/numbers.js'
 import { payRatesAnswer } from '../../apps/web/src/engine-answers/time.js';
 import {
   DEFAULT_RECORD_PARTS,
+  HOW_FOLLOWED_SOURCE,
   KEPT_ON_HOLD_SOURCE,
+  MARKED_PLACE_SOURCE,
   NUMBER_MOVES_SOURCE,
   PAY_RATES_SOURCE,
 } from '../../packages/canonical-model/src/index.js';
@@ -27,6 +29,7 @@ import type { LayoutTarget } from '../../packages/customization/src/index.js';
 import { knownForPages } from '../../packages/customization/src/known-for-page.js';
 import { shownPage } from '../../packages/customization/src/layout-revision.js';
 import { layoutOf } from '../helpers/fill-form-fixture.js';
+import { answersOfRecord } from '../../packages/postgres-provider/src/engine-source-reads.js';
 import type { StockNumberTrace } from '../../packages/postgres-provider/src/stock-number-trace.js';
 
 const HOME = 'company-home';
@@ -137,6 +140,89 @@ test('a company whose movements may not be seen is said, and is never "nothing m
       'No stock ever moved under L-1 for this item.',
     ],
   );
+});
+
+test('one read that fails speaks for its own part alone, and no company is not "none"', async () => {
+  const fails = () => Promise.reject(new Error('gone'));
+  const told = (
+    entityId: string,
+    engines: object,
+    query = '',
+    companies: readonly object[] = [],
+  ) =>
+    answersOfRecord(
+      {
+        view: {},
+        company: HOME,
+        companies: [HOME],
+        working: HOME,
+        placed: new Set(),
+        beside: {},
+        names: {},
+        record: {
+          entityId,
+          recordId: 'one',
+          values: {
+            'reed:field.item_tracking': 'reed:option.item_tracking_batch',
+          },
+        },
+        query: new URLSearchParams(query),
+        engines,
+        page: { companies: () => Promise.resolve(companies) },
+      } as never,
+      new Set([
+        HOW_FOLLOWED_SOURCE,
+        KEPT_ON_HOLD_SOURCE,
+        MARKED_PLACE_SOURCE,
+        NUMBER_MOVES_SOURCE,
+      ]),
+    ).then((all) => all.map(({ source, state }) => [source, state]));
+  const engines = {
+    stockTracking: { itemNote: fails },
+    stockNumbers: { heldFor: fails, trace: fails },
+  };
+  for (const [entityId, source] of [
+    ['reed:entity.custom_kiln_order', KEPT_ON_HOLD_SOURCE],
+    ['reed:entity.item', HOW_FOLLOWED_SOURCE],
+    ['reed:entity.location', MARKED_PLACE_SOURCE],
+  ] as const)
+    assert.deepEqual(await told(entityId, engines), [[source, 'unread']]);
+  assert.deepEqual(
+    await told(
+      'reed:entity.item',
+      {
+        stockTracking: { itemNote: () => Promise.resolve('Followed by lot.') },
+        stockNumbers: { trace: () => Promise.resolve(trace({})) },
+      },
+      `look:${NUMBER_MOVES_SOURCE}=L-1`,
+    ),
+    [
+      [HOW_FOLLOWED_SOURCE, undefined],
+      [NUMBER_MOVES_SOURCE, 'unread'],
+    ],
+  );
+});
+
+test('what a way sends opens a page and never says the yes for a person', () => {
+  const folder = 'apps/web/src/engine-answers/';
+  const sent = readdirSync(folder).flatMap((name) =>
+    [
+      ...readFileSync(folder + name, 'utf8').matchAll(
+        /\bsends: \{([\s\S]*?)\n\s*\},?\n/gu,
+      ),
+    ].flatMap(([, body]) =>
+      [...body!.matchAll(/^\s*(\w+)(?::|,$)/gmu)].map(([, key]) => key!),
+    ),
+  );
+  assert.ok(sent.length > 0);
+  // The review of an operation, or the first page of a Task: each asks for a yes.
+  // A stage, a digest or a grant is what a yes is sent with.
+  assert.deepEqual([...new Set(sent)].sort(), [
+    'compositionAction',
+    'idempotencyKey',
+    'operationId',
+    'recordId',
+  ]);
 });
 
 test('more movements than are listed: what is on hand is not worked out', () => {

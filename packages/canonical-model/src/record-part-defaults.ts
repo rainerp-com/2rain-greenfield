@@ -1,5 +1,6 @@
 import {
   FILES_MEMBER,
+  sourcesOf,
   type ArrangedParts,
   type RecordPartEntry,
 } from './record-parts.js';
@@ -20,6 +21,9 @@ export interface DefaultPart {
   readonly stands: 'top' | 'notices' | 'body' | 'costs' | 'afterTables';
   /** Shown on a page of fields alone too, one without lists and actions. */
   readonly everyPage: boolean;
+  /** It was drawn by hand, as every one of the notices, when companies arranged
+   * their pages already. */
+  readonly wasByHand?: true;
   readonly entries: readonly RecordPartEntry[];
 }
 type Said = readonly [
@@ -395,15 +399,18 @@ export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
       ['who', 'what', 'time', 'by', 'when', 'reason'],
     ],
   ),
-  part('afterTables', 'Pay rates', 'time/pay_rates', 'table', [
-    'person',
-    'for',
-    'starts',
-    'rate',
-    'currency',
-    'added_by',
-    'today',
-  ]),
+  {
+    ...part('afterTables', 'Pay rates', 'time/pay_rates', 'table', [
+      'person',
+      'for',
+      'starts',
+      'rate',
+      'currency',
+      'added_by',
+      'today',
+    ]),
+    wasByHand: true,
+  },
   part(
     'costs, every page',
     'Brought in from a file',
@@ -442,29 +449,26 @@ export const defaultPartId = (one: DefaultPart) => `default/${sourceIn(one)}`;
 export interface PageKind extends ArrangedParts {
   /** The page has lists or actions, not fields alone. */
   readonly composed: boolean;
+  /** Its company arranged it while some of its parts were still drawn by hand:
+   * the layout says so by the member `page/notices`. */
+  readonly arrangedBefore?: boolean;
 }
-/** Of a page arranged while the notices were drawn by hand: those that have no
- * place of their own on it. */
-export function noticesLeft({
-  parts = [],
-  composed,
-}: PageKind): readonly DefaultPart[] {
-  const placed = new Set(
-    parts.flatMap(({ entries }) => entries.map(({ source }) => source)),
-  );
-  return DEFAULT_RECORD_PARTS.filter(
-    (one) =>
-      one.stands === 'notices' &&
-      (composed || one.everyPage) &&
-      !one.entries.some(({ source }) => placed.has(source)),
-  );
-}
-/** The defaults that speak for a page: none once its company arranged it. */
+/** The defaults that speak for a page: none once its company arranged it, but for
+ * what was drawn by hand then and has no place of its own there yet. */
 export function defaultPartsFor(
-  { parts, composed }: PageKind,
+  { parts, composed, arrangedBefore }: PageKind,
   offered?: ReadonlySet<string>,
 ): readonly DefaultPart[] {
-  if (parts) return [];
+  if (parts) {
+    if (!arrangedBefore) return [];
+    const placed = sourcesOf(parts);
+    return DEFAULT_RECORD_PARTS.filter(
+      (one) =>
+        (one.stands === 'notices' || one.wasByHand) &&
+        (composed || one.everyPage) &&
+        !one.entries.some(({ source }) => placed.has(source)),
+    );
+  }
   return DEFAULT_RECORD_PARTS.flatMap((one) => {
     if (!composed && !one.everyPage) return [];
     const entries = one.entries.filter(

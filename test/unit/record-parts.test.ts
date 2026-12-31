@@ -21,7 +21,6 @@ import {
   partShows,
   defaultPartsFor,
   LAYOUT_PARTS_SURFACE_READER,
-  noticesLeft,
   NOTICES_MEMBER,
   layoutDigest,
   registerEngineSourceProvider,
@@ -1028,25 +1027,32 @@ test('a page arranged while the notices were drawn by hand keeps them, each once
   ) as object;
   const { order, parts } = bodyOf(designed([old]));
   assert.ok(order.includes(NOTICES_MEMBER));
-  const sources = (page: Parameters<typeof noticesLeft>[0]) =>
-    noticesLeft(page).flatMap(({ entries }) =>
+  const REVERSAL = 'northstar.journals:source.reversal';
+  const RATES = 'northstar.time:source.pay_rates';
+  const left = (
+    page: Omit<Parameters<typeof defaultPartsFor>[0], 'composed'>,
+  ) =>
+    defaultPartsFor({ ...page, composed: true }).flatMap(({ entries }) =>
       entries.map(({ source }) => source),
     );
-  const all = sources({ parts, composed: true });
-  assert.ok(all.includes('northstar.journals:source.reversal'));
+  const all = left({ parts, arrangedBefore: true });
+  // Pay rates stood after the tables by hand, whatever the layout said.
+  assert.ok(all.includes(REVERSAL) && all.includes(RATES));
   assert.ok(
     all.every((one) => !one.includes('service')),
-    'only the notices',
+    'only what was drawn by hand then',
   );
   // One of them got a place of its own: it is not told twice.
-  const placed = {
-    ...parts![0]!,
-    entries: [{ ...tides(), source: 'northstar.journals:source.reversal' }],
-  };
-  assert.deepEqual(
-    sources({ parts: [placed], composed: true }),
-    all.filter((one) => one !== 'northstar.journals:source.reversal'),
-  );
+  for (const source of [REVERSAL, RATES])
+    assert.deepEqual(
+      left({
+        parts: [{ ...parts![0]!, entries: [{ ...tides(), source }] }],
+        arrangedBefore: true,
+      }),
+      all.filter((one) => one !== source),
+    );
+  // Arranged from now on: what its company took off is off.
+  assert.deepEqual(left({ parts }), []);
   // A page that is arranged from now on has each as a part, and no such member.
   const now = arranged(() => ({
     action: 'addPart',

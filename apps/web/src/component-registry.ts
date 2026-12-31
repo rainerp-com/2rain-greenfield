@@ -40,7 +40,6 @@ import {
 import {
   defaultPartId,
   defaultPartsFor,
-  noticesLeft,
   pageOrder,
   type DefaultPart,
   type PageKind,
@@ -7418,6 +7417,11 @@ export const pageKindOf = (
 ): PageKind => ({
   parts: surface.layouts?.find((one) => one.body.mode === 'detail')?.body.parts,
   composed: surface.composition !== undefined,
+  arrangedBefore:
+    surface.layouts?.some(
+      ({ body }) =>
+        body.mode === 'detail' && body.order.includes(NOTICES_MEMBER),
+    ) ?? false,
 });
 
 /** RECORD-PARTS-1: a way on, where this person's app has the page it opens. */
@@ -7690,9 +7694,7 @@ function renderHandMade(context: SurfaceComponentContext, id: string): string {
   const { data } = context;
   if (data?.status !== 'READY') return '';
   return id === NOTICES_MEMBER
-    ? noticesLeft(pageKindOf(context.surface))
-        .map((one) => renderDefaultPart(context, one))
-        .join('')
+    ? renderDefaultParts(context, 'notices')
     : id === FILES_MEMBER
       ? renderRecordInquirySection(data.inquirySection) +
         (data.documentsSection ?? '')
@@ -7775,6 +7777,8 @@ function renderSections(context: SurfaceComponentContext): string {
           context.surface,
           context.view,
           'body',
+          // Of a page nobody arranged they follow by themselves (`pageOrder`).
+          layout.parts ? renderDefaultParts(context, 'afterTables') : '',
         ));
       const part = layout.parts?.find((one) => one.id === id);
       if (part) return renderPlacedPart(context, part);

@@ -275,6 +275,85 @@ async function lotsOf(
   );
 }
 
+/** How it is followed and where a number went, or what a place or a held record
+ * says of itself. */
+async function notesOf(
+  at: EngineRecordAt,
+  wants: (...sources: string[]) => boolean,
+): Promise<readonly RecordPartAnswer[]> {
+  const { view, record, company, query, page } = at;
+  const { stockTracking, stockNumbers } = composed(at);
+  const thing = STOCK_PART.thing.is(record.entityId);
+  const place = STOCK_PART.place.is(record.entityId);
+  if (!thing && !place)
+    return wants(KEPT_ON_HOLD_SOURCE)
+      ? [
+          await toldOr(KEPT_ON_HOLD_SOURCE, async () => {
+            const held =
+              company &&
+              (await stockNumbers?.heldFor?.(view, company, record.entityId, [
+                record.recordId,
+              ]));
+            const words = held && held.get(record.recordId)?.long;
+            return words ? said(KEPT_ON_HOLD_SOURCE, words) : null;
+          }),
+        ].flatMap((one) => one ?? [])
+      : [];
+  if (
+    thing
+      ? !wants(HOW_FOLLOWED_SOURCE, NUMBER_MOVES_SOURCE)
+      : !wants(MARKED_PLACE_SOURCE)
+  )
+    return [];
+  const source = thing ? HOW_FOLLOWED_SOURCE : MARKED_PLACE_SOURCE;
+  // Said once, for what this record is, and not for each part of the engine.
+  const note = await stockTracking
+    ?.itemNote(view, record)
+    .catch(() => 'unread' as const);
+  if (!note) return [];
+  if (note === 'unread') return [notTold(source, note)];
+  if (place) return [said(MARKED_PLACE_SOURCE, note)];
+  const followed = Object.entries(record.values).flatMap(([field, value]) =>
+    field.endsWith(':field.item_tracking')
+      ? (/:option\.item_tracking_(batch|unit)$/u.exec(String(value))?.[1] ?? [])
+      : [],
+  )[0];
+  const trace = stockNumbers?.trace;
+  const answers = await Promise.all([
+    wants(HOW_FOLLOWED_SOURCE) ? said(HOW_FOLLOWED_SOURCE, note) : null,
+    followed && trace && wants(NUMBER_MOVES_SOURCE)
+      ? toldOr(NUMBER_MOVES_SOURCE, async () => {
+          const asked = (query.get(partLook(NUMBER_MOVES_SOURCE)) ?? '')
+            .trim()
+            .slice(0, 80);
+          const companies = new Map(
+            asked
+              ? (await page.companies()).map(
+                  ({ companyId, label }) => [companyId, label] as const,
+                )
+              : [],
+          );
+          return numberMovesAnswer(
+            asked,
+            // No company at all: they could not be read, which is not "none".
+            asked && !companies.size
+              ? 'unread'
+              : asked
+                ? await trace(view, {
+                    number: asked,
+                    itemId: record.recordId,
+                    companies: [...companies.keys()],
+                  }).catch(() => 'unread' as const)
+                : null,
+            companies,
+            query,
+          );
+        })
+      : null,
+  ]);
+  return answers.flatMap((one) => one ?? []);
+}
+
 const LOT_SOURCES = [LOTS_SOURCE, EXPIRED_ALLOWED_SOURCE, LOT_DAYS_SOURCE];
 
 registerEngineSourceReader({
@@ -286,66 +365,14 @@ registerEngineSourceReader({
     KEPT_ON_HOLD_SOURCE,
     ...LOT_SOURCES,
   ],
-  record: async (at, wants) => {
-    const { view, record, company, query, page } = at;
-    const { stockTracking, stockNumbers } = composed(at);
-    const thing = STOCK_PART.thing.is(record.entityId);
-    const place = STOCK_PART.place.is(record.entityId);
-    const [note, kept] = await Promise.all([
-      (thing && wants(HOW_FOLLOWED_SOURCE, NUMBER_MOVES_SOURCE)) ||
-      (place && wants(MARKED_PLACE_SOURCE))
-        ? stockTracking?.itemNote(view, record)
-        : null,
-      company && !thing && !place && wants(KEPT_ON_HOLD_SOURCE)
-        ? stockNumbers
-            ?.heldFor?.(view, company, record.entityId, [record.recordId])
-            .then((held) => held.get(record.recordId)?.long)
-        : null,
-    ]);
-    if (kept) return [said(KEPT_ON_HOLD_SOURCE, kept)];
-    // A serial number has no date; an item off the shelf still has its history.
-    const lots =
-      thing && wants(...LOT_SOURCES)
-        ? await lotsOf(at).catch(() => [notTold(LOTS_SOURCE, 'unread')])
-        : [];
-    if (!note) return lots;
-    if (place) return [said(MARKED_PLACE_SOURCE, note)];
-    const followed = Object.entries(record.values).flatMap(([field, value]) =>
-      field.endsWith(':field.item_tracking')
-        ? (/:option\.item_tracking_(batch|unit)$/u.exec(String(value))?.[1] ??
-          [])
-        : [],
-    )[0];
-    const trace = stockNumbers?.trace;
-    const answers = await Promise.all([
-      wants(HOW_FOLLOWED_SOURCE) ? said(HOW_FOLLOWED_SOURCE, note) : null,
-      followed && trace && wants(NUMBER_MOVES_SOURCE)
-        ? toldOr(NUMBER_MOVES_SOURCE, async () => {
-            const asked = (query.get(partLook(NUMBER_MOVES_SOURCE)) ?? '')
-              .trim()
-              .slice(0, 80);
-            const companies = new Map(
-              asked
-                ? (await page.companies()).map(
-                    ({ companyId, label }) => [companyId, label] as const,
-                  )
-                : [],
-            );
-            return numberMovesAnswer(
-              asked,
-              asked
-                ? await trace(view, {
-                    number: asked,
-                    itemId: record.recordId,
-                    companies: [...companies.keys()],
-                  }).catch(() => 'unread' as const)
-                : null,
-              companies,
-              query,
-            );
-          })
-        : null,
-    ]);
-    return [...answers.flatMap((one) => one ?? []), ...lots];
-  },
+  record: async (at, wants) =>
+    (
+      await Promise.all([
+        notesOf(at, wants),
+        // A serial number has no date; an item off the shelf still has its history.
+        STOCK_PART.thing.is(at.record.entityId) && wants(...LOT_SOURCES)
+          ? lotsOf(at).catch(() => [notTold(LOTS_SOURCE, 'unread')])
+          : [],
+      ])
+    ).flat(),
 });
