@@ -228,7 +228,7 @@ test('HAND-SCREENS-3 what takes from stock: an owner alone, one place for each u
   });
   // Nor does a colleague find the button.
   assert.equal(
-    await engine(false).may!(view, { recordId: 'c' } as never),
+    await engine(false).may!(view, { recordId: 'c' } as never, null as never),
     false,
   );
   // Before a kind is chosen nothing else is asked.
