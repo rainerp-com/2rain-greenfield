@@ -1,11 +1,11 @@
 # BATCH-299 — more than one currency, the old books, the first day of the books
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/BATCH-299` from `packet/BATCH-295` at 661580339f, with its last commit e91e67b544 on top as the note asked; it holds batches 294 and 293 whole. Integrator lane: no new feature. Critical: every posting, rights, the close. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens blocks that stand (its record): the part "Other currencies", "Records from a file", the ready-made set. The join adds none.
 
 ## For the owner: everything new, checked against the picture of the database
-**No new login, no right on a table for any login, no new tick, no new clock. One new right:** `currency_rates_write`, "type exchange rates". No role has it until a company ticks it, "all rights" does not hold it, and neither the assistant nor an automation can.
+**No new login, no right on a table for any login, no new tick, no new clock. Seven new rights.** One of the ledger: `currency_rates_write`, "type exchange rates". No role has it until a company ticks it, "all rights" does not hold it, and neither the assistant nor an automation can. Six of the application, one for each act of currencies: `bookkeeping_currency_setup`, `_rate`, `_account`, `_exchange`, `_exchange_void`, `_month_end`. Whoever holds "all rights" has those that are not given by name alone; no page of the release has a button for any of them.
 | New | What it is, in plain words |
 |---|---|
 | 28 functions a login may call | **Currencies, 14:** `currency_apply_setup`, `_rate`, `_account`, `_exchange`, `_exchange_void`, `_month_end` are the six buttons; `currency_setup_read`, `_rates_read`, `_exchange_read`, `_month_end_read`, `_worth_read` and `posting_rule_worth_read` say what there is and what an amount is worth, before a yes; `open_item_settle`, `open_item_settle_preview` book, and say before, what a use of a payment gains or loses. **Lists, 5, read only:** `currency_source_rates`, `_papers`, `_month_ends`; `published_start_rows` (accounts this program proposes), `ledger_start_stands` (the first day, and papers issued before it). **Old books, 5:** `ledger_entry_doubts`, `ledger_moving_in`, `ledger_opening_review` and `ledger_account_rests` read; `ledger_apply_opening` posts balances or an old month, or takes them back. **Start, 4:** `ready_set_read`, `_keep`, `_go`; `ledger_account_used` says whether an account is in use, no amount. |
@@ -13,7 +13,13 @@ Branch `packet/BATCH-299` from `packet/BATCH-295` at 661580339f, with its last c
 | Columns | A company says its home currency; an account may say the one it takes; an entry has its rate, a line its worth at home. A row of a job says that it stayed because the month was closed. |
 | Said anew, 45 functions | The writer of entries and every reader of the books. **In a company with one currency the same postings are let through and refused as before.** `bulk_job_undo` takes one day more. |
 
-**LIVE from the day of the join, and they need your yes before it** (BOOKS-START-1; the pages of the sets are closed, these two buttons are not). Who may set up the books of a company can: (1) move its first day while nothing stands but openings that were taken back whole; (2) take that day off in the same state; (3) switch an account off while there is no first day. **New refusal, live too:** the first day of a company with nothing booked stays once a month is closed, a statement of the bank is begun, or stock kept in the books has moved.
+**LIVE from the day this lands. You said yes to 1 and 2 on 30 December;** 3 to 5 come with it and are told here. The pages of the ready-made sets, other currencies and records from a file stay closed.
+1. **The first day of the books can be moved, or taken off,** by who may set up the books, while nothing stands but openings that were taken back whole. A day moved by mistake changes which papers count as from before the books; it can be moved back in the same state.
+2. **An account can be switched off while there is no first day.** A booking on it is refused until it is on again; no amount changes.
+3. **New refusal:** the first day of a company with nothing booked stays once a month is closed, a statement of the bank is begun, or stock kept in the books has moved.
+4. **New refusal: a booking in another currency than the company's own.** A company in CAD books a supplier bill of USD 500.00 today; from the join on it is refused, with tax, machines and goods in USD. A company with no entry yet counts as CAD, so one that is to begin in USD stands still from its first bill. The act that says another home currency is there and its button is closed: **until it opens, we have to set it for such a company.** Nothing is booked wrong in either case.
+5. **Two new kinds of account** to choose: "Exchange gains" and "Exchange losses". Nothing books to them by itself. A card payment through the old card service is refused where the home currency is not CAD.
+
 **And from BOOKS-IN-1:** the ledger takes entries dated before the books start, for old months alone, each with its exact opposite.
 **Every company has a home currency now:** the one its entries are in, or CAD where it has no entry yet; one that holds several already has none and stays as it was. It never changes once an entry stands. An entry in another currency is refused until that one is set up and has a rate.
 
@@ -25,7 +31,7 @@ Branch `packet/BATCH-299` from `packet/BATCH-295` at 661580339f, with its last c
 | CURRENCY-1 `f8d94a7a68`, and on top its cure `8b599ef55b`, ACCEPTED | 0438 to 0442 | none |
 | BOOKS-IN-1B `2022dd7b20` | 0443, 0444 | operations 350, 351 |
 | BOOKS-START-1 `8cfe3c5874`, slices 1 and 2 | 0445 | agent 7 |
-The brief says 0470 on: the loader takes no gap, so the script gave the next free ones. They are numbered anew when 296 to 298 have landed.
+The brief says 0470 on: the loader takes no gap, so the script gave the next free ones. They are numbered anew when this goes on top of 296 to 298.
 
 ## What git joined and was not right
 - **`ledger_source_lines`** is written by hand: `marks` and who may read them (0417), then the five columns at home. All other functions were compared as a database holds them, each piece with its own base: every one has the lines of both.
@@ -53,6 +59,8 @@ No new function, right or table. `currency_worth_read` asks the very right of th
 - The last kill of the control `moving-over-month-back-last-first` stands on the case before it; not changed.
 - Red on batch 295 itself at the commit this began from: two words in `bank-match-own-money` and `bank-match-papers`, `side-page`, two lists of `act-savepoints`, one of `books-readers` (cured here), and `bank-reconciliation` 29 (not cured).
 
+**PIECES IN** at `4c8d158b2d`. **Read:** `reviews/BATCH-299-join.md` on `claude/review-BATCH-299-join`: ACCEPT, no must; its should on the list for the owner is cured above. Since that commit only the reasons of controls and this record changed.
+
 ## Checked in the lane (node 22.22.2, PostgreSQL here; nothing was started on GitHub)
 - **PostgreSQL, green in the last run of each.** For this join: `batch-299-old-books` (new), `moving-over-edges`, `-months`, `-clicks`, `-own-type`, `books-in-told`, `currency-said`, `bank-match-papers`, `-own-money`, `-pages`, `opening-bills`, `bulk-jobs`, `workflow-proposals`, `ready-before-doors`, `ready-set-*` (6 files), `books-start-clicks`, `own-pages-speed`; the other files of `currency-*`, `books-in-*`, `moving-over-*`, `file-import*` and those of the bank and the reports after the merge that touched them. That is more than the 25 the rules name: three pieces write one ledger, and seven of the faults above were found so.
 - **Unit and architecture:** the files that touch what the join changed, green, with `customization-upgrade` (163), `part-pairs`, `module-press-law`, `company-rule`, `surface-runtime-contract`. The bytes in `rows-pages-replay` were taken anew after a comparison with the base: only the six operations of currencies, with their rights and capabilities, are new.
@@ -61,8 +69,8 @@ No new function, right or table. `currency_worth_read` asks the very right of th
 - **The assistant's first call:** 77 of 16,384 bytes were left before the join, 239 are left now (16,145).
 - **Not run here, by the rules:** whole suites, `part-pairs-1` to `-10`. `repository-hygiene` 43 needs a real Docker.
 
-## Still to come, by a note
-The third slice of BOOKS-START-1; main with 296 to 298, and then the numbers anew (`ledger_source_lines` in 0440 must then also state what EXPLAIN-1 sets: `enable_nestloop=off`; control `xp1-every-pair`). BOOKS-START-1 has cured on its own branch, in the same words, two things that are cured here: `placed-things.ts` and `wholeQueryIds` in `books-start-source.ts`. Take its text of both.
+## For whoever joins this next (BATCH-301)
+Ended by order without the third slice of BOOKS-START-1 (a later batch), without main and without 296. With 296: `ledger_source_lines` in 0440 must also state what EXPLAIN-1 sets, `enable_nestloop=off` (control `xp1-every-pair`), and the numbers are made anew. **`bank_match_undo` is written whole here (0438) and in 296 (`0439_row_makes.sql`), and git says nothing:** the last text needs `currency_takes_back` AND `bank.lineBooked`, with a control for each, or money goes back at another rate, or a bank line is booked twice. `row-make.ts` of 296 shows no worth before the yes. `reviews/BATCH-299-join.md` (ACCEPT at cf8c30fab1), section 6, has all of it. With the third slice: it cured in the same words two things that are cured here, in `placed-things.ts` and in `books-start-source.ts` (`wholeQueryIds`); take its text of both.
 
 ## Test it yourself
 1. Customize, a company without books: take "Books". On Today press "Start them?", choose British Columbia, save: its accounts stand there. Type "credit card" as the kind of one more, read what it does, say yes.
