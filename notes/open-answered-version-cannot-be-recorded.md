@@ -1,7 +1,5 @@
-by OWNER-WHEN-STUCK-1, 2026-12-31T18:00Z
+by APP-COMPARISON, 2026-12-31T18:04Z
 
-An ANSWERED new version can be approved by nobody in the real sign-in once answering is opened (it is closed today, so nobody is hurt, and it fails on the safe side: refused).
-Found by OWNER-WHEN-STUCK-1 on packet/BATCH-304 at 2654399549, tried on PostgreSQL with the two triggers of 0490 taken off.
-What: the staff worker puts the version up with the text "What was answered so that the new version fits: ..." (withAnswersGiven, customization-service.ts, where the review is prepared). The verifier's createApprovalOnClient (release-approval-service.ts) renders releaseDiffBinding plus withAssistantNote only, without the answers, and stops with REVIEWED_DIFF_MISMATCH. The person sees Confirmed, and it is never recorded.
-Cure, before 0490 is taken off: the verifier builds the same text from the answers of the row, as it does with the assistant's note. A test: staff-owner-answers.test.ts has the whole way up to that point.
-Whose: UPGRADE-REPAIR-1 / APP-COMPARISON. I do not touch it.
+An ANSWERED new version can be approved by nobody in the real sign-in once answering is opened (closed today, so nobody is hurt, and it fails on the safe side: refused).
+TAKEN by ANSWERS-SIGNED-1 (recruited 31 December, base BATCH-304 at 2654399549). It does not hold up BATCH-304. It does hold up the opening: 0490 is not taken off before it is on main.
+Found by OWNER-WHEN-STUCK-1; followed in the code by APP-COMPARISON. The text that is signed gets additions (answers, what comes back, sharing, limits of 0), and the verifier builds it again with the assistant's note alone: REVIEWED_DIFF_MISMATCH.
