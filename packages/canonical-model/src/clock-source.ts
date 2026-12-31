@@ -26,6 +26,8 @@ export const CLOCK_COLUMN = {
   clockOf: `${P}:column.clock_of`,
   owner: `${P}:column.owner`,
   yours: `${P}:column.yours`,
+  role: `${P}:column.role`,
+  hasRole: `${P}:column.has_role`,
 } as const;
 export const CLOCK_STATE = {
   runs: `${P}:state.runs`,
@@ -37,6 +39,13 @@ export const CLOCK_STATE = {
 export const CLOCK_WENT = {
   well: `${P}:went.well`,
   missed: `${P}:went.missed`,
+} as const;
+/** PROGRAMS-ROLE-1: of a workflow that a record starts, whether the role an owner
+ * gave it lets it do what it was approved for. */
+export const CLOCK_ROLE = {
+  enough: `${P}:role.enough`,
+  waits: `${P}:role.waits`,
+  none: `${P}:role.none`,
 } as const;
 /** Said of the person looking: a view that asks for it says whom it tells. */
 export const CLOCK_YOURS = {
@@ -131,6 +140,12 @@ registerEngineSourceProvider({
             [CLOCK_YOURS.yours, 'Yours'],
             [CLOCK_YOURS.others, 'Somebody else’s'],
           ]),
+          text(CLOCK_COLUMN.role, 'Its role'),
+          choice(CLOCK_COLUMN.hasRole, 'Does it have the role it needs', [
+            [CLOCK_ROLE.enough, 'It has'],
+            [CLOCK_ROLE.waits, 'It waits'],
+            [CLOCK_ROLE.none, 'It needs none'],
+          ]),
         ],
         parts: [
           {
@@ -160,7 +175,18 @@ registerEngineSourceProvider({
                   CLOCK_COLUMN.state,
                   CLOCK_COLUMN.clockOf,
                   CLOCK_COLUMN.owner,
+                  CLOCK_COLUMN.role,
                 ],
+              },
+              {
+                label: 'It waits for a role',
+                columns: [CLOCK_COLUMN.workflow, CLOCK_COLUMN.role],
+                conditions: allOf(
+                  columnIs(CLOCK_COLUMN.yours, CLOCK_YOURS.yours),
+                  columnIs(CLOCK_COLUMN.hasRole, CLOCK_ROLE.waits),
+                ),
+                tells:
+                  'A workflow of yours waits for a role, or for somebody who may approve it.',
               },
               {
                 label: 'It did not start',
@@ -182,6 +208,7 @@ registerEngineSourceProvider({
               { label: 'Start now', does: 'startNow' },
               { label: 'Pause, go on or end', does: 'holdClock' },
               { label: 'Give it to somebody', does: 'giveWorkflow' },
+              { label: 'Give it a role', does: 'giveWorkflowRole' },
             ],
           },
         ],
