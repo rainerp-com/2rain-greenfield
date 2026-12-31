@@ -192,7 +192,7 @@ test(
               });
               await form.locator('select[name="offer"]').selectOption({
                 label:
-                  'Arrivals: its lines say how many arrived, how many are refused and who bears those',
+                  'Arrivals: its lines say how many arrived, how many are refused, and whether those are paid',
               });
               await form.getByRole('button', { name: 'Continue' }).click();
               await page.waitForLoadState('load');
@@ -202,7 +202,7 @@ test(
               await page.waitForLoadState('load', { timeout: 180_000 });
               assert.match(
                 await said(),
-                /10 at 9\.00 with 1 refused are 9 at 10\.00/u,
+                /10 at 9\.00 with 1 refused and borne by them are 9 at 10\.00/u,
               );
               for (const step of ['Approve', 'Activate now']) {
                 await page
@@ -212,7 +212,11 @@ test(
                 await page.waitForLoadState('load', { timeout: 300_000 });
               }
               const shown = await record(ARRIVAL, before);
-              for (const word of ['Arrived in all', 'Refused', 'Price of one'])
+              for (const word of [
+                'Arrived in all',
+                'Refused, not paid',
+                'Price of one',
+              ])
                 assert.ok(shown.includes(word), `${word}: ${shown}`);
               await w.receive(before);
               assert.equal(await w.onHand(lamp), 4);

@@ -9,15 +9,13 @@
       "original": "SELECT north_star_internal.stock_part_open('usedBeyond') AND u.has,u.has,",
       "replacement": "SELECT u.has,u.has,",
       "test": {
-        "files": [
-          "test/postgres/goods-beyond.test.ts"
-        ]
+        "files": ["test/postgres/goods-beyond.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/goods-beyond.test.ts",
           "name": "off for everybody, and closed until it is opened",
-          "expected": "x"
+          "expected": "'notOpen'"
         }
       ]
     },
@@ -28,15 +26,13 @@
       "original": "    AND north_star_internal.ledger_may(c,'northstar.roles:permission.'||mark,'northstar.roles:scope.'||mark)\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/goods-work-cost.test.ts"
-        ]
+        "files": ["test/postgres/goods-work-cost.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/goods-work-cost.test.ts",
           "name": "closed, and in no role",
-          "expected": "x"
+          "expected": "'review'"
         }
       ]
     },
@@ -47,15 +43,18 @@
       "original": "      AND (s.slip_id IS NULL OR EXISTS (SELECT FROM platform.inventory_movement_facts m WHERE (m.tenant_id,m.environment_id,m.company_id,m.source_record_id,m.source_entity_id,m.effect)=\n        (n.tenant_id,n.environment_id,n.company_id,s.slip_id,s.slip_entity_id,'issue')))),0),0)",
       "replacement": "      ),0),0)",
       "test": {
-        "files": [
-          "test/postgres/goods-beyond.test.ts"
-        ]
+        "files": ["test/postgres/goods-beyond.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/goods-beyond.test.ts",
           "name": "received after all: taken at what they cost",
-          "expected": "x"
+          "expected": "0 notUsed 0.00 0.00"
+        },
+        {
+          "file": "test/postgres/goods-beyond.test.ts",
+          "name": "a slip that is discarded settles nothing",
+          "expected": "'already' !== 'waits'"
         }
       ]
     },
@@ -66,15 +65,13 @@
       "original": "      (noted.get(lineId) ?? 0n) +\n",
       "replacement": "      0n +\n",
       "test": {
-        "files": [
-          "test/postgres/goods-beyond.test.ts"
-        ]
+        "files": ["test/postgres/goods-beyond.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/goods-beyond.test.ts",
           "name": "the ordinary Take leaves them out",
-          "expected": "x"
+          "expected": "Missing expected rejection"
         }
       ]
     },
@@ -85,15 +82,13 @@
       "original": "AND l.quantity>0)\n    THEN RAISE EXCEPTION 'goodsOdd.stillOpen'",
       "replacement": "AND false)\n    THEN RAISE EXCEPTION 'goodsOdd.stillOpen'",
       "test": {
-        "files": [
-          "test/postgres/goods-beyond.test.ts"
-        ]
+        "files": ["test/postgres/goods-beyond.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/goods-beyond.test.ts",
           "name": "nothing of it is put away while they stand open",
-          "expected": "x"
+          "expected": "Missing expected rejection"
         }
       ]
     },
@@ -104,9 +99,7 @@
       "original": "ON (m.tenant_id,m.environment_id,m.company_id)=(at.t,at.e,c)\n",
       "replacement": "ON (m.tenant_id,m.environment_id)=(at.t,at.e)\n",
       "test": {
-        "files": [
-          "test/postgres/goods-beyond.test.ts"
-        ]
+        "files": ["test/postgres/goods-beyond.test.ts"]
       },
       "kills": [
         {
@@ -123,15 +116,13 @@
       "original": "CASE WHEN at.seen THEN round(k.books,k.minor_scale) END",
       "replacement": "round(k.books,k.minor_scale)",
       "test": {
-        "files": [
-          "test/postgres/goods-work-cost.test.ts"
-        ]
+        "files": ["test/postgres/goods-work-cost.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/goods-work-cost.test.ts",
           "name": "who may not see costs reads neither figure",
-          "expected": "x"
+          "expected": "\\+ +80,"
         }
       ]
     },
@@ -142,15 +133,13 @@
       "original": "ORDER BY w.number DESC LIMIT 1) IS DISTINCT FROM was::numeric THEN",
       "replacement": "ORDER BY w.number DESC LIMIT 1) IS DISTINCT FROM was::numeric AND false THEN",
       "test": {
-        "files": [
-          "test/postgres/goods-work-cost.test.ts"
-        ]
+        "files": ["test/postgres/goods-work-cost.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/goods-work-cost.test.ts",
           "name": "two people at once: the second reads again",
-          "expected": "x"
+          "expected": "-   'changed'"
         }
       ]
     },
@@ -161,9 +150,7 @@
       "original": "w.unit_cost*(-m.quantity_delta-coalesce(m.back,0))",
       "replacement": "w.unit_cost*(-m.quantity_delta)",
       "test": {
-        "files": [
-          "test/postgres/goods-work-cost.test.ts"
-        ]
+        "files": ["test/postgres/goods-work-cost.test.ts"]
       },
       "kills": [
         {
@@ -180,15 +167,13 @@
       "original": "rounding: 'awayFromZero'",
       "replacement": "rounding: 'towardZero'",
       "test": {
-        "files": [
-          "test/unit/refused-goods.test.ts"
-        ]
+        "files": ["test/unit/refused-goods.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/refused-goods.test.ts",
           "name": "what the good ones cost together is what is paid, to the last cent",
-          "expected": "x"
+          "expected": "at [0-9.]+, [0-9]+ refused|\\+ [0-9]+n"
         }
       ]
     },
@@ -196,23 +181,21 @@
       "name": "goods-odd-supplier-bears",
       "claim": "What the supplier bears is not paid.",
       "file": "packages/customization/src/apply/refused-goods.ts",
-      "original": "        else: term(quantity),\n",
-      "replacement": "        else: term(F.arrived),\n",
+      "original": "            right: sum(term(quantity), term(F.borne)),\n",
+      "replacement": "            right: sum(term(F.arrived)),\n",
       "test": {
-        "files": [
-          "test/unit/refused-goods.test.ts"
-        ]
+        "files": ["test/unit/refused-goods.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/refused-goods.test.ts",
           "name": "10 at 9.00, 1 refused: 9 at 10.00 or 9 at 9.00",
-          "expected": "x"
+          "expected": "9000n"
         },
         {
           "file": "test/unit/refused-goods.test.ts",
           "name": "what the good ones cost together is what is paid, to the last cent",
-          "expected": "x"
+          "expected": "\\+ [0-9]+n"
         }
       ]
     },
@@ -223,15 +206,13 @@
       "original": "      ('declareStockCosts','$.**.refused'),\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/unit/staff-review-kinds.test.ts"
-        ]
+        "files": ["test/unit/staff-review-kinds.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/staff-review-kinds.test.ts",
           "name": "the worker and SQL close the same parts, at any depth and for every one of them",
-          "expected": "x"
+          "expected": "declareStockCosts"
         }
       ]
     },
@@ -242,9 +223,7 @@
       "original": "!Object.hasOwn(at, 'billPrice') && !Object.hasOwn(at, 'refused')",
       "replacement": "!Object.hasOwn(at, 'billPrice')",
       "test": {
-        "files": [
-          "test/unit/staff-review-kinds.test.ts"
-        ]
+        "files": ["test/unit/staff-review-kinds.test.ts"]
       },
       "kills": [
         {

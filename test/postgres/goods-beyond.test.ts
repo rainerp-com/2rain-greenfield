@@ -47,9 +47,9 @@ test(
                 await refusedAs(w.onJob(job), answers),
                 'notAllowed',
               );
-              await w.open(true, 'usedBeyond');
             },
           );
+          await w.open(true, 'usedBeyond');
 
           await t.test('3 from stock, 2 used and not on the list', async () => {
             const before = await w.booked();

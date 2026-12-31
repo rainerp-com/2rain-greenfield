@@ -22,7 +22,6 @@ import { billPriceDesign } from '../helpers/bill-price-design.js';
 import { oddDesign } from '../helpers/goods-odd-world.js';
 import {
   ARRIVALS,
-  BEARER,
   refusedGoodsDesign,
 } from '../helpers/refused-goods-world.js';
 
@@ -57,7 +56,7 @@ test('an arrival at a price is offered it once, and nobody types the two that ar
   );
   assert.match(
     stockCostsKind.builder.offerLabel!(only),
-    /how many arrived, how many are refused and who bears those/u,
+    /how many arrived, how many are refused, and whether those are paid/u,
   );
   assert.deepEqual(offers(said), []);
   assert.match(
@@ -84,7 +83,12 @@ test('a line that counts what arrived under that very name keeps it, and gets th
       String(fieldId).includes(`${host!.lineEntityId.split('.').at(-1)!}_`),
     )
     .map(({ label }) => label);
-  for (const label of ['Arrived', 'Arrived in all', 'Refused', 'Price of one'])
+  for (const label of [
+    'Arrived',
+    'Arrived in all',
+    'Refused, not paid',
+    'Price of one',
+  ])
     assert.ok(labels.includes(label), `${label}: ${JSON.stringify(labels)}`);
 });
 
@@ -95,7 +99,10 @@ test('the approver reads what the choice does', () => {
     to: normal(said) as never,
     storage: [],
   });
-  assert.match(text, /10 at 9\.00 with 1 refused are 9 at 10\.00/u);
+  assert.match(
+    text,
+    /10 at 9\.00 with 1 refused and borne by them are 9 at 10\.00/u,
+  );
   assert.match(text, /nobody types them any more/u);
 });
 
@@ -109,13 +116,15 @@ const worked = (
   arrived: string,
   price: string,
   refused?: string,
-  bearer?: string,
+  borne?: string,
 ) => {
   const { values } = evaluateDerivedChain(chain, {
     [field('arrived')]: arrived,
     [field('price_of_one')]: price,
-    ...(refused !== undefined && { [field('refused')]: refused }),
-    ...(bearer && { [field('refused_goods_are_borne_by')]: bearer }),
+    ...(refused !== undefined && { [field('refused_not_paid')]: refused }),
+    ...(borne !== undefined && {
+      [field('refused_borne_by_the_good_ones')]: borne,
+    }),
   } as never);
   return {
     good: String(values[arrival.quantity]),
@@ -139,10 +148,11 @@ test('10 at 9.00, 1 refused: 9 at 10.00 or 9 at 9.00', () => {
     const { good, cost } = worked(...of);
     return [Number(good), Number(cost), cents(good, cost)];
   };
-  assert.deepEqual(said('10', '9', '1', BEARER.good), [9, 10, 9000n]);
-  assert.deepEqual(said('10', '9', '1', BEARER.supplier), [9, 9, 8100n]);
+  assert.deepEqual(said('10', '9', undefined, '1'), [9, 10, 9000n]);
+  assert.deepEqual(said('10', '9', '1'), [9, 9, 8100n]);
   assert.deepEqual(said('10', '9'), [10, 9, 9000n]);
-  assert.deepEqual(said('10', '9', '0'), [10, 9, 9000n]);
+  assert.deepEqual(said('10', '9', '0', '0'), [10, 9, 9000n]);
+  assert.deepEqual(said('10', '9', '2', '1').slice(0, 1), [7]);
 });
 
 test('what the good ones cost together is what is paid, to the last cent', () => {
@@ -159,29 +169,25 @@ test('what the good ones cost together is what is paid, to the last cent', () =>
     const price = `${String(next(k % 5 ? 90 : 9000))}.${String(next(1000000))
       .padStart(6, '0')
       .slice(0, 2 + next(5))}`;
-    const paid = cents(String(arrived), price);
     const [n, d] = parts(price);
     if (
       (200n * BigInt(arrived) * n) % d === 0n &&
       (100n * BigInt(arrived) * n) % d !== 0n
     )
       halves += 1;
-    const byGood = worked(String(arrived), price, String(refused), BEARER.good);
-    assert.equal(Number(byGood.good), arrived - refused);
-    assert.equal(
-      cents(byGood.good, byGood.cost),
-      paid,
-      `${String(arrived)} at ${price}, ${String(refused)} refused`,
-    );
-    const bySupplier = worked(
+    // Of the refused so many are borne by the good ones, the others not paid.
+    const borne = next(refused + 1);
+    const line = worked(
       String(arrived),
       price,
-      String(refused),
-      BEARER.supplier,
+      String(refused - borne),
+      String(borne),
     );
+    assert.equal(Number(line.good), arrived - refused);
     assert.equal(
-      cents(bySupplier.good, bySupplier.cost),
-      cents(String(arrived - refused), price),
+      cents(line.good, line.cost),
+      cents(String(arrived - refused + borne), price),
+      `${String(arrived)} at ${price}, ${String(refused)} refused, ${String(borne)} borne`,
     );
   }
   assert.ok(halves > 5, 'exactly half a cent was never tried');

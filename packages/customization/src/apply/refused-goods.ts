@@ -1,14 +1,17 @@
 /**
  * GOODS-ODD-1: on the lines of an arrival people say how many came, how many of
- * them are refused, who bears those, and the price. What the stock engine reads
- * from the line, its quantity and what one costs, becomes two formulas of the
- * line. All of it is ordinary design: five fields, three formulas and two rules.
+ * them are refused and not paid, how many refused ones the good ones bear, and
+ * the price. What the stock engine reads from the line, its quantity and what
+ * one costs, becomes two formulas of the line. All of it is ordinary design: four fields, two formulas and two rules.
  *
  * What one good piece costs, where the good ones bear the refused, is rounded UP
  * at 18 places. The arrival rounds quantity x cost to the cent; that product is
  * then never below price x arrived and less than a billionth of a cent above it,
- * so it always rounds to the same cent, also from exactly half a cent. Borne by
- * the supplier, price x good / good is the price itself.
+ * so it always rounds to the same cent, also from exactly half a cent. Where
+ * they bear none, it is the price itself.
+ *
+ * Nothing but the two that were typed until now is worked out: a new field that
+ * is worked out could not come to a business that has arrivals already.
  */
 import {
   pricedArrivals,
@@ -35,24 +38,18 @@ import { addValidation } from './validation.js';
 /** The names of what a person fills in; the approver reads them too. */
 export const REFUSED_GOODS_FIELDS = {
   arrived: 'Arrived',
-  refused: 'Refused',
-  bearer: 'Refused goods are borne by',
+  notPaid: 'Refused, not paid',
+  borne: 'Refused, borne by the good ones',
   price: 'Price of one',
-  paid: 'Paid for',
 } as const;
 /** What each is called where the line has a field of that name already: one that
  * counts what arrived is often called just that. */
 const OTHERWISE: Readonly<Record<keyof typeof REFUSED_GOODS_FIELDS, string>> = {
   arrived: 'Arrived in all',
-  refused: 'Refused of these',
-  bearer: 'Who bears the refused goods',
+  notPaid: 'Refused of these, not paid',
+  borne: 'Refused of these, borne by the good ones',
   price: 'Price of one, as billed',
-  paid: 'Paid for in all',
 };
-export const REFUSED_GOODS_BEARERS = {
-  supplier: 'The supplier',
-  good: 'The good ones',
-} as const;
 export const REFUSED_GOODS_SENTENCES = {
   notOffered:
     'Refused goods are said on the lines of an arrival you built whose goods come in at a price.',
@@ -61,7 +58,7 @@ export const REFUSED_GOODS_SENTENCES = {
     'The lines of {Type} are bought in one unit and kept in another. Refused goods cannot be said on such lines yet.',
   fill: 'Say how many arrived and what one of them costs.',
   bound:
-    'Refused goods are fewer than what arrived, and say who bears them: the supplier, or the good ones. What is refused whole is not received at all.',
+    'Refused goods are fewer than what arrived, those that are not paid and those the good ones bear together. What is refused whole is not received at all.',
 } as const;
 
 /** Company-built arrivals at a price on whose lines this can still be said. */
@@ -77,13 +74,6 @@ export const refusedGoodsHosts = (authored: Readonly<Json>) =>
 const node = { schemaVersion: version } as const;
 const read = (fieldId: string) =>
   ({ ...node, kind: 'field', fieldId, select: 'value' }) as const;
-const compare = (operator: string, left: object, right: object) => ({
-  ...node,
-  kind: 'comparison',
-  operator,
-  left,
-  right,
-});
 
 function words(text: string, arrival: { readonly label: string }) {
   return text.replaceAll('{Type}', arrival.label);
@@ -139,27 +129,17 @@ function declare(
   const at = (name: keyof typeof called) => id('field', slug(called[name]));
   const F = {
     arrived: at('arrived'),
-    refused: at('refused'),
-    bearer: at('bearer'),
+    notPaid: at('notPaid'),
+    borne: at('borne'),
     price: at('price'),
-    paid: at('paid'),
   };
-  const bornByGood = id(
-    'option',
-    `${slug(called.bearer)}_${slug(REFUSED_GOODS_BEARERS.good)}`,
-  );
   // A coarse cost would lose cents of what the good ones bear.
   if (kept < 9) return fail(REFUSED_GOODS_SENTENCES.notOffered);
   for (const field of [
     { label: called.arrived, type: 'decimal', scale: counted },
-    { label: called.refused, type: 'decimal', scale: counted },
-    {
-      label: called.bearer,
-      type: 'choice',
-      options: Object.values(REFUSED_GOODS_BEARERS),
-    },
+    { label: called.notPaid, type: 'decimal', scale: counted },
+    { label: called.borne, type: 'decimal', scale: counted },
     { label: called.price, type: 'decimal', scale: 6 },
-    { label: called.paid, type: 'decimal', scale: counted },
   ]) {
     const refused = addField(
       authored,
@@ -184,43 +164,23 @@ function declare(
     fieldId,
   });
   const nought: DerivedValueTerm = { kind: 'decimalLiteral', value: '0' };
-  const refusedOrNone: DerivedValueTerm = {
-    kind: 'conditional',
-    when: {
-      kind: 'compare',
-      operator: 'greaterThan',
-      left: term(F.refused),
-      right: nought,
-    },
-    then: term(F.refused),
-    else: nought,
-    emptyIs: 'no',
-  };
-  const good: DerivedValueTerm = {
-    kind: 'arithmetic',
-    operator: 'subtract',
-    left: term(F.arrived),
-    right: refusedOrNone,
-  };
+  // A sum passes over what is empty.
+  const sum = (...args: DerivedValueTerm[]): DerivedValueTerm => ({
+    kind: 'call',
+    name: 'total',
+    args,
+  });
   for (const [fieldId, expression] of [
-    [quantity, good],
-    // How many the supplier is paid for.
     [
-      F.paid,
+      quantity,
       {
-        kind: 'conditional',
-        when: {
-          kind: 'compare',
-          operator: 'equal',
-          left: { kind: 'field', fieldId: F.bearer, as: 'choice' },
-          right: { kind: 'textLiteral', value: bornByGood },
-        },
-        then: term(F.arrived),
-        else: term(quantity),
-        emptyIs: 'no',
+        kind: 'arithmetic',
+        operator: 'subtract',
+        left: term(F.arrived),
+        right: sum(term(F.notPaid), term(F.borne), nought),
       },
     ],
-    // What they cost together, on each of the good ones.
+    // What is paid, the good ones and those they bear, on each of the good ones.
     [
       unitCost,
       {
@@ -234,7 +194,7 @@ function declare(
             kind: 'arithmetic',
             operator: 'multiply',
             left: term(F.price),
-            right: term(F.paid),
+            right: sum(term(quantity), term(F.borne)),
           },
           right: term(quantity),
         },
@@ -254,51 +214,64 @@ function declare(
     });
     if (refused) return refused;
   }
-  const zero = {
-    ...node,
-    kind: 'literal',
-    scalar: {
-      kind: 'decimal',
-      precision: 29,
-      scale: counted,
-      currency: null,
-      unit: null,
-      value: '0',
+  // More came than is refused, and neither number is below nothing.
+  const within = {
+    kind: 'test',
+    when: {
+      kind: 'all',
+      terms: [
+        ...[F.notPaid, F.borne].map((fieldId) => ({
+          kind: 'compare',
+          operator: 'greaterThanOrEqual',
+          left: sum(nought, term(fieldId)),
+          right: nought,
+        })),
+        {
+          kind: 'compare',
+          operator: 'lessThan',
+          left: sum(nought, term(F.notPaid), term(F.borne)),
+          right: term(F.arrived),
+        },
+      ],
     },
-  };
+  } as const;
+  const example = (arrived: string, notPaid: string, borne: string) => ({
+    [F.arrived]: arrived,
+    [F.notPaid]: notPaid,
+    [F.borne]: borne,
+  });
   const filled = (fieldId: string) => ({
     ...node,
     kind: 'required',
     operand: read(fieldId),
   });
   const saves = ['create', 'update'].map((act) => id('operation', act));
-  for (const [name, message, anchors, predicate] of [
+  for (const [name, message, anchors, predicate, examples] of [
     [
       'arrived_filled',
       REFUSED_GOODS_SENTENCES.fill,
       [F.arrived, F.price],
       { ...node, kind: 'all', terms: [filled(F.arrived), filled(F.price)] },
+      undefined,
     ],
     [
       'refused_bound',
       REFUSED_GOODS_SENTENCES.bound,
-      [F.refused, F.bearer],
+      [F.notPaid, F.borne],
       {
         ...node,
-        kind: 'any',
-        terms: [
-          { ...node, kind: 'not', term: filled(F.refused) },
-          compare('equal', read(F.refused), zero),
-          {
-            ...node,
-            kind: 'all',
-            terms: [
-              filled(F.bearer),
-              compare('greaterThan', read(F.refused), zero),
-              compare('lessThan', read(F.refused), read(F.arrived)),
-            ],
-          },
-        ],
+        kind: 'comparison',
+        operator: 'equal',
+        left: { ...node, kind: 'worked', expression: within },
+        right: {
+          ...node,
+          kind: 'literal',
+          scalar: { kind: 'boolean', value: true },
+        },
+      },
+      {
+        passes: example('10', '1', '1'),
+        refused: example('10', '5', '5'),
       },
     ],
   ] as const) {
@@ -321,6 +294,7 @@ function declare(
         message,
         fieldAnchors: [...anchors],
         predicate,
+        ...(examples && { examples }),
       },
     } as never);
     if (refused) return refused;

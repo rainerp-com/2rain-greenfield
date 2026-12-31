@@ -12,11 +12,6 @@ import { changed, type Json } from './part-for-record-designs.js';
 import { instantOf, T } from './supplier-credit-world.js';
 
 export const ARRIVALS = `northstar.app:entity.${T.receipt}`;
-const BEARS = `northstar.app:option.${T.receipt}_lines_refused_goods_are_borne_by_the_`;
-export const BEARER = {
-  supplier: `${BEARS}supplier`,
-  good: `${BEARS}good_ones`,
-} as const;
 export const refusedGoodsDesign = (
   from: Json = billPriceDesign(),
   entity: string = ARRIVALS,
@@ -31,8 +26,10 @@ export interface Came {
   readonly item: string;
   readonly arrived: string;
   readonly price: string;
+  /** Refused and not paid. */
   readonly refused?: string;
-  readonly bearer?: keyof typeof BEARER;
+  /** Refused, and borne by the good ones. */
+  readonly borne?: string;
   readonly lot?: string;
 }
 
@@ -63,8 +60,8 @@ async function steps(w: BillPriceWorld) {
         unit: 'EA',
         arrived: one.arrived,
         price_of_one: one.price,
-        ...(one.refused && { refused: one.refused }),
-        ...(one.bearer && { refused_goods_are_borne_by: BEARER[one.bearer] }),
+        ...(one.refused && { refused_not_paid: one.refused }),
+        ...(one.borne && { refused_borne_by_the_good_ones: one.borne }),
         ...(one.lot && { lot_or_serial: one.lot }),
       } as Record<string, ImmutableJsonValue>,
       {
@@ -125,7 +122,7 @@ async function steps(w: BillPriceWorld) {
     const review = await w.confirm(bought.receipt, w.operation.receive);
     return { ...bought, review };
   };
-  /** What a line keeps: good, paid for, and what one costs. */
+  /** What a line keeps: the good ones, and what one costs. */
   const kept = async (line: string) => {
     const table = physicalNameFor('table', `${ARRIVALS}_lines`);
     const column = (name: string) =>
@@ -134,7 +131,7 @@ async function steps(w: BillPriceWorld) {
         `northstar.app:field.${T.receipt}_lines_${name}`,
       );
     const { rows } = await w.pool.query<Record<string, string | null>>(
-      `SELECT trim_scale(${column('received')})::text AS good,trim_scale(${column('paid_for')})::text AS paid,trim_scale(${column('unit_cost')})::text AS cost
+      `SELECT trim_scale(${column('received')})::text AS good,trim_scale(${column('unit_cost')})::text AS cost
          FROM north_star_module.${table} WHERE record_id=$1`,
       [line],
     );

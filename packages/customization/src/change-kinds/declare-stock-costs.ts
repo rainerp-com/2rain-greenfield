@@ -27,9 +27,9 @@ export const StockCostsPatch = z.strictObject({
   /** BILL-PRICE-1: a bill at another price than its goods came in at is issued,
    * and the difference follows the goods. */
   billPrice: z.literal(true).optional(),
-  /** GOODS-ODD-1: `entity` is an arrival. Its lines say how many arrived, how
-   * many of them are refused, and whether the supplier or the good ones bear
-   * those; what comes into stock and its cost follow from that. */
+  /** GOODS-ODD-1: `entity` is an arrival. Its lines say how many arrived,
+   * how many of them are refused and not paid, and how many the good ones bear;
+   * what comes into stock and its cost follow from that. */
   refused: z.literal(true).optional(),
 });
 
@@ -77,7 +77,7 @@ export const stockCostsKind = defineChangeKind({
   drafter: {
     input: StockCostsPatch,
     guidance:
-      'Use declareStockCosts when an owner wants freight, duty or another cost of getting goods in, billed by the supplier of the goods or by anybody else, to become part of what the received items cost. It adds "Add cost to stock" and "Undo cost added to stock" to the page of a listed supplier bill, and one permission for each, given by name only: no role with all permissions receives them; the owner holds them and a role holds them only when it names them. A person then chooses the amount and the received lines on an issued bill, spreads it by value, by quantity or by typed amounts, sees every cent and confirms. It changes nothing by itself, needs a company that keeps stock in the books, and refuses a bill with sales tax. Set billPrice to true, only on an offer that lists it, when a bill may say another price than the goods came in at: issuing it then puts the difference on the goods, what is still in stock changes in value and the part of goods already gone goes to cost of sales; without it such a bill is refused. Only a person who holds the first of the two permissions can issue one. Set refused to true, only on an offer that lists it (an arrival, never a bill), when goods can arrive broken or wrong: its lines then say how many arrived, how many are refused and whether the supplier or the good ones bear those.',
+      'Use declareStockCosts when an owner wants freight, duty or another cost of getting goods in, billed by the supplier of the goods or by anybody else, to become part of what the received items cost. It adds "Add cost to stock" and "Undo cost added to stock" to the page of a listed supplier bill, and one permission for each, given by name only: no role with all permissions receives them; the owner holds them and a role holds them only when it names them. A person then chooses the amount and the received lines on an issued bill, spreads it by value, by quantity or by typed amounts, sees every cent and confirms. It changes nothing by itself, needs a company that keeps stock in the books, and refuses a bill with sales tax. Set billPrice to true, only on an offer that lists it, when a bill may say another price than the goods came in at: issuing it then puts the difference on the goods, what is still in stock changes in value and the part of goods already gone goes to cost of sales; without it such a bill is refused. Only a person who holds the first of the two permissions can issue one. Set refused to true, only on an offer that lists it (an arrival, never a bill), when goods can arrive broken or wrong: its lines then say how many arrived, how many of them are refused and not paid, and how many are refused and borne by the good ones.',
     examples: [
       {
         kind: 'declareStockCosts',
@@ -114,7 +114,7 @@ export const stockCostsKind = defineChangeKind({
     offerLabel: (offer) => {
       const { label, billPrice, refused } = offer as StockCostsOffer;
       if (refused)
-        return `${label}: its lines say how many arrived, how many are refused and who bears those`;
+        return `${label}: its lines say how many arrived, how many are refused, and whether those are paid`;
       return billPrice
         ? `${label}, also at another price than the goods came in at: the difference follows the goods`
         : label;

@@ -19,14 +19,13 @@ test('GOODS-ODD-1: what is refused at arrival', async (t) => {
       assert.deepEqual(
         await changed(async () => {
           lot = await w.received([
-            { item, arrived: '10', price: '9', refused: '1', bearer: 'good' },
+            { item, arrived: '10', price: '9', borne: '1' },
           ]);
         }),
         { accrued_liability: -9000, inventory_asset: 9000 },
       );
       assert.deepEqual(await w.kept(lot.lines[0]!), {
         good: '9',
-        paid: '10',
         cost: '10',
       });
       assert.deepEqual(await told(item), ['9', 'CAD 90.00', 'CAD 10']);
@@ -41,11 +40,10 @@ test('GOODS-ODD-1: what is refused at arrival', async (t) => {
     await t.test('borne by the supplier: 9 at 9.00, 81.00 owed', async () => {
       const item = await w.item('LAMP-2');
       const lot = await w.received([
-        { item, arrived: '10', price: '9', refused: '1', bearer: 'supplier' },
+        { item, arrived: '10', price: '9', refused: '1' },
       ]);
       assert.deepEqual(await w.kept(lot.lines[0]!), {
         good: '9',
-        paid: '9',
         cost: '9',
       });
       assert.deepEqual(await told(item), ['9', 'CAD 81.00', 'CAD 9']);
@@ -58,12 +56,22 @@ test('GOODS-ODD-1: what is refused at arrival', async (t) => {
       assert.equal(await w.agree('borne by the supplier'), '0');
     });
 
+    await t.test('some of both on one line', async () => {
+      // 10 at 9.00: 2 are not paid, 1 is; the 7 good ones cost 72.00.
+      const item = await w.item('LAMP-4');
+      const lot = await w.received([
+        { item, arrived: '10', price: '9', refused: '2', borne: '1' },
+      ]);
+      assert.deepEqual(await w.movements(lot.receipt), [
+        { line: lot.lines[0], quantity: '7', minor: '7200' },
+      ]);
+    });
+
     await t.test('nothing refused: as every arrival', async () => {
       const item = await w.item('LAMP-3');
       const lot = await w.received([{ item, arrived: '10', price: '9' }]);
       assert.deepEqual(await w.kept(lot.lines[0]!), {
         good: '10',
-        paid: '10',
         cost: '9',
       });
       assert.deepEqual(await told(item), ['10', 'CAD 90.00', 'CAD 9']);
@@ -72,7 +80,7 @@ test('GOODS-ODD-1: what is refused at arrival', async (t) => {
     await t.test('thirds and sevenths keep the last cent', async () => {
       const item = await w.item('LAMP-7');
       const lot = await w.received([
-        { item, arrived: '10', price: '9', refused: '3', bearer: 'good' },
+        { item, arrived: '10', price: '9', borne: '3' },
       ]);
       assert.deepEqual(await w.movements(lot.receipt), [
         { line: lot.lines[0], quantity: '7', minor: '9000' },
@@ -88,7 +96,7 @@ test('GOODS-ODD-1: what is refused at arrival', async (t) => {
       // 3 x 3.335 = 10.005: 10.01, also spread over the 2.7 good ones.
       const item = await w.item('LAMP-H');
       const lot = await w.received([
-        { item, arrived: '3', price: '3.335', refused: '0.3', bearer: 'good' },
+        { item, arrived: '3', price: '3.335', borne: '0.3' },
       ]);
       assert.deepEqual(await w.movements(lot.receipt), [
         { line: lot.lines[0], quantity: '2.7', minor: '1001' },
@@ -103,8 +111,7 @@ test('GOODS-ODD-1: what is refused at arrival', async (t) => {
           item,
           arrived: '4',
           price: '9',
-          refused: '1',
-          bearer: 'good',
+          borne: '1',
           lot: 'A',
         },
         {
@@ -112,7 +119,6 @@ test('GOODS-ODD-1: what is refused at arrival', async (t) => {
           arrived: '6',
           price: '9',
           refused: '2',
-          bearer: 'supplier',
           lot: 'B',
         },
       ]);
@@ -131,7 +137,7 @@ test('GOODS-ODD-1: what is refused at arrival', async (t) => {
     await t.test('a good one still goes back to the supplier', async () => {
       const item = await w.item('LAMP-B');
       const lot = await w.received([
-        { item, arrived: '10', price: '9', refused: '3', bearer: 'good' },
+        { item, arrived: '10', price: '9', borne: '3' },
       ]);
       const some = await w.draftReturn(lot, [{ quantity: '2' }]);
       // 2 of 7 of 90.00 are 25.71; the last five take exactly the rest.
@@ -167,11 +173,12 @@ test('GOODS-ODD-1: what is refused at arrival', async (t) => {
           { item, arrived: '10', price: '9', ...one },
           lot.orderLines[0]!,
         );
-      const bound = /fewer than what arrived, and say who bears them/u;
-      await assert.rejects(says({ refused: '1' }), bound);
-      await assert.rejects(says({ refused: '10', bearer: 'good' }), bound);
-      await assert.rejects(says({ refused: '11', bearer: 'good' }), bound);
-      await assert.rejects(says({ refused: '-1', bearer: 'good' }), bound);
+      const bound = /fewer than what arrived/u;
+      await assert.rejects(says({ refused: '10' }), bound);
+      await assert.rejects(says({ borne: '11' }), bound);
+      await assert.rejects(says({ refused: '6', borne: '4' }), bound);
+      await assert.rejects(says({ borne: '-1' }), bound);
+      await assert.rejects(says({ refused: '-1' }), bound);
       await assert.rejects(
         w.create(
           'custom_goods_receipts_lines',

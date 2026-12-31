@@ -8,6 +8,7 @@ import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { setTimeout as pause } from 'node:timers/promises';
 
 import { STOCK_COLUMNS as C } from '../../packages/canonical-model/src/stock-sources.js';
 import { COMPANY } from '../agent/agent-world.js';
@@ -55,17 +56,18 @@ test(
           const press = w.onRow('sayWorkCost', row!.rowId);
           const says = { cost: '60', reason: 'It had a scratch' };
           const manager = await w.principalOf('manager');
-          let costRole = '';
-
           await t.test('closed, and in no role', async () => {
-            assert.equal(await refusedAs(press, says), 'notAllowed');
+            // Only looked at: a press that goes through says so by itself.
+            const looked = async () =>
+              (await w.pressing(press, says)).seen?.kind ?? 'nothing';
+            assert.equal(await looked(), 'refused');
             await w.open(true, 'workCost');
-            assert.equal(await refusedAs(press, says), 'notAllowed');
+            assert.equal(await looked(), 'refused');
             // The other tick is another right.
             await tick(pool, w.scope, manager, COMPANY, 'beyond');
-            assert.equal(await refusedAs(press, says), 'notAllowed');
-            costRole = await tick(pool, w.scope, manager, COMPANY, 'cost');
+            assert.equal(await looked(), 'refused');
           });
+          const costRole = await tick(pool, w.scope, manager, COMPANY, 'cost');
 
           await t.test('80.00 in the books, 60.00 on the repair', async () => {
             assert.equal(row!.said, '1 stock 80.00 80.00');
@@ -132,11 +134,32 @@ test(
           await t.test(
             'two people at once: the second reads again',
             async () => {
-              const { yes } = await w.pressing(press, says);
-              await w.done(press, { cost: '50', reason: 'Said first' });
-              assert.equal(
-                ((await yes()) as { reason?: string }).reason,
-                'changed',
+              const both = [
+                await w.pressing(press, { cost: '50', reason: 'Said first' }),
+                await w.pressing(press, { cost: '50', reason: 'Said too' }),
+              ];
+              // Both read the same and stand at the same door before one goes in.
+              const door = await pool.connect();
+              await door.query(
+                "SELECT pg_advisory_lock(hashtextextended('northstar.goods-work-cost:'||$1||':'||$2||':'||$3,0))",
+                [w.scope[0], w.scope[1], row!.rowId.split(':')[1]],
+              );
+              const answers = Promise.all(both.map((each) => each.yes()));
+              for (let waits = 0; waits < 2; await pause(50))
+                waits = (
+                  await pool.query(
+                    "SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted",
+                  )
+                ).rows.length;
+              await door.query('SELECT pg_advisory_unlock_all()');
+              door.release();
+              assert.deepEqual(
+                (await answers)
+                  .map((each) =>
+                    each?.kind === 'refused' ? each.reason : each?.kind,
+                  )
+                  .sort(),
+                ['changed', 'done'],
               );
               assert.equal((await w.used(job))[0]!.said, '1 stock 80.00 50.00');
               assert.match(

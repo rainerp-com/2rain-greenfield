@@ -46,7 +46,7 @@ export function stockCostChangeSentences(from: Definition, to: Definition) {
     .filter((one) => saysRefused(to, one) && !said.has(one.entityId))
     .map(({ entityId }) => {
       const arrival = nameOf(entityId);
-      return `The lines of ${arrival} say how many arrived, how many of them are refused, who bears those, and the price. Only the good ones come into stock, are counted against the order and can go back to the supplier. Borne by the supplier, the refused are neither in stock nor owed. Borne by the good ones, all that arrived is owed and the good ones cost it together, to the last cent: 10 at 9.00 with 1 refused are 9 at 10.00. The quantity and what one costs are worked out and nobody types them any more; lines saved before keep theirs. A line of which everything is refused is not received.`;
+      return `The lines of ${arrival} say how many arrived, how many of them are refused and not paid, how many are refused and borne by the good ones, and the price. Only the good ones come into stock, are counted against the order and can go back to the supplier. What is not paid is neither in stock nor owed. What the good ones bear is owed as well, and they cost it together, to the last cent: 10 at 9.00 with 1 refused and borne by them are 9 at 10.00. The quantity and what one costs are worked out and nobody types them any more; lines saved before keep theirs. A line of which everything is refused is not received.`;
     });
   // BILL-PRICE-1: said of itself, also when the bill could add costs before.
   return [
