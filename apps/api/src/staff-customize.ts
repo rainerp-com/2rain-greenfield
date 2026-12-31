@@ -360,6 +360,13 @@ function namesHidden(what: unknown, read: HiddenNames): boolean {
 /** ROAD-SIGNED-2: nobody answers for what they may not read. */
 const NOT_YOURS_TO_ANSWER =
   'A new version of the application needs answers from your company, and one of them is about something that you may not open. Somebody who may read all of it answers, such as the owner.';
+export const questionsFor = <T>(
+  questions: T | null,
+  read: HiddenNames,
+): T | { readonly withheld: string } | null =>
+  questions && namesHidden(questions, read)
+    ? { withheld: NOT_YOURS_TO_ANSWER }
+    : questions;
 /** ROAD-SIGNED-1: such a sentence is said without the name. */
 const NOT_YOURS_TO_READ =
   'It also changes something that you may not open. Whoever approves it reads what.';
@@ -647,12 +654,8 @@ export function staffCustomize(
     };
     /** What is asked of a new version; a sentence where it names what this person
      * may not read; null where nothing is asked, or answering is shut. */
-    const asked = async () => {
-      const questions = await drafting.upgradeQuestions(person);
-      return questions && namesHidden(questions, read)
-        ? { withheld: NOT_YOURS_TO_ANSWER }
-        : questions;
-    };
+    const asked = async () =>
+      questionsFor(await drafting.upgradeQuestions(person), read);
     const describe = options.describe;
     const describable = open.byAssistant.filter((kind) =>
       DESCRIBABLE.has(kind),

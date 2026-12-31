@@ -10,9 +10,11 @@ import {
   answerAgainPage,
   answerUpgradePage,
   proposedAnswersPage,
+  signedUpgradePanel,
   submittedAnswers,
   upgradePanel,
   upgradeQuestionsForm,
+  type SignedUpgradeAnswers,
   type UpgradeAnswering,
 } from '../../apps/web/src/customize-upgrade-answers.js';
 import { sent } from '../helpers/bakery.js';
@@ -596,4 +598,73 @@ test('a wrong proposal is told once and then given up; one that cannot be is non
     ),
     null,
   );
+});
+
+test('a signed-in person is asked only while it is open, and reads who answered and how their own answers ended', async () => {
+  type State = Awaited<ReturnType<SignedUpgradeAnswers['state']>>;
+  const asks = { state: 'asks', answers: 4 } as const;
+  const shown = (
+    state: State,
+    about: Awaited<ReturnType<SignedUpgradeAnswers['questions']>> = questions,
+    stands: Parameters<typeof signedUpgradePanel>[1] = asks,
+  ) =>
+    signedUpgradePanel(
+      {
+        state: async () => state,
+        questions: async () => about,
+        withdraw: async () => true,
+      },
+      stands,
+      false,
+      (action) => `<button value="${action}">`,
+    );
+  const mine = {
+    requestId: 'one',
+    status: 'REFUSED',
+    sentence: 'Your answers were not used: it is not so.',
+    open: false,
+    findings: [],
+  };
+  const open = { open: true, asked: null, mine: null };
+  const form = /data-customize-form="answerUpgrade"/u;
+  for (const shut of [null, { ...open, open: false }]) {
+    const html = await shown(shut);
+    assert.doesNotMatch(html, form, 'it is asked while it is shut');
+    assert.match(html, /It cannot be answered on this page yet/u);
+  }
+  assert.match(await shown(open), form);
+  // Nobody is asked beside somebody who answered.
+  const beside = await shown({ ...open, asked: { me: false, name: 'A <b>' } });
+  assert.doesNotMatch(beside, form);
+  assert.match(beside, /A &lt;b&gt; answered what the new version asked/u);
+  const waits = await shown({
+    ...open,
+    asked: { me: true, name: 'Me' },
+    mine: { ...mine, status: 'REQUESTED', sentence: 'Sent.', open: true },
+  });
+  assert.doesNotMatch(waits, form);
+  assert.match(waits, /Sent\..*value="withdrawUpgradeAnswers"/su);
+  // What did not fit stands above the questions, once.
+  assert.equal(
+    (await shown({ ...open, mine })).split('it is not so.').length,
+    2,
+  );
+  const which = await shown({
+    ...open,
+    mine: {
+      ...mine,
+      findings: [
+        { code: 'FIELD_COLLISION', patchId: place(1).patchId, memberIndex: 0 },
+      ],
+    },
+  });
+  assert.match(
+    which,
+    /data-upgrade-problem>With these answers the new version does not fit yet\. Adds the field “Crate &lt;count&gt;”: This name is taken/u,
+  );
+  assert.match(await shown(open, null), /data-upgrade-not-ready/u);
+  const kept = await shown(open, { withheld: 'Not yours to read.' });
+  assert.match(kept, /Not yours to read\./u);
+  assert.doesNotMatch(kept, form);
+  assert.doesNotMatch(await shown(open, questions, { state: 'waits' }), form);
 });
