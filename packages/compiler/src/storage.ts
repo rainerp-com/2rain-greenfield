@@ -1,3 +1,7 @@
+import {
+  type Asked,
+  mustBeGiven,
+} from '../../canonical-model/src/older-may-lack.js';
 import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
 import {
   orderStockLines,
@@ -450,6 +454,10 @@ export interface StorageEntityTarget {
     stateMachineId: string;
   }>;
   entityId: string;
+  /** CHANGE-MUST: what a new record is asked for though its column may be
+   * empty: only where there is such a thing. Whoever writes a record of this
+   * type asks it (`unasked`). */
+  asksNew?: StorageAsked[];
   foldedColumns: StorageFoldedColumnTarget[];
   /** LIST-SEARCH slice 1: one stored, segmented search key per record type. */
   searchKey?: StorageSearchKeyTarget;
@@ -613,6 +621,16 @@ export interface StorageUniqueKeyTarget {
   predicate: string;
 }
 
+export interface StorageAsked {
+  /** The field as its column says it, or the link. */
+  id: string;
+  /** The field itself, where it has several columns. */
+  of?: string;
+  physicalName: string;
+  /** Asked of an older record too, when it is edited. */
+  whenEdited?: true;
+}
+
 export interface StorageRelationTarget {
   archiveBehavior: 'restrict' | 'retainReference';
   foreignKey: {
@@ -754,6 +772,12 @@ export function lowerStorageTargetV1(
   const recordReferenceFieldIds = searchKeys
     ? searchRecordReferenceFieldIds(declaredRevision)
     : new Set<string>();
+  const previousRelations = new Map(
+    (previousStorageTarget?.relations ?? []).map((relation) => [
+      relation.relationId,
+      relation,
+    ]),
+  );
   const previousEntities = new Map(
     (previousStorageTarget?.entities ?? []).map((entity) => [
       entity.entityId,
@@ -1389,6 +1413,35 @@ export function lowerStorageTargetV1(
           predicate: null,
         });
       }
+      const asksNew: StorageAsked[] = [
+        ...(fieldsByEntity.get(entity.entityId) ?? []).flatMap((field) =>
+          asksForMore(field, columns).map((column) => ({
+            ...asked(column.canonicalFieldId, column.physicalName, field),
+            ...(column.canonicalFieldId !== field.fieldId && {
+              of: field.fieldId,
+            }),
+          })),
+        ),
+        ...packageRevision.relations.flatMap((relation) =>
+          relation.sourceEntity.targetId === entity.entityId &&
+          relation.lifecycle === 'active' &&
+          ((relation as Asked).olderMayLack !== undefined ||
+            (relation.required &&
+              previousRelations.get(relation.relationId)?.relationColumn
+                .nullable === true))
+            ? [
+                asked(
+                  relation.relationId,
+                  physicalNameFor(
+                    'column',
+                    `${relation.relationId}/target-record-id`,
+                  ),
+                  relation,
+                ),
+              ]
+            : [],
+        ),
+      ].sort((left, right) => compare(left.id, right.id));
       return {
         archive: {
           archivedAtColumn: 'archived_at',
@@ -1408,6 +1461,7 @@ export function lowerStorageTargetV1(
         checkConstraints,
         columns,
         ...(dateTimeCaptureChecks.length ? { dateTimeCaptureChecks } : {}),
+        ...(asksNew.length ? { asksNew } : {}),
         consumerWriterRoots: {
           readerQueryIds: (queriesByEntity.get(entity.entityId) ?? [])
             .map((query) => query.queryId)
@@ -1640,7 +1694,12 @@ export function lowerStorageTargetV1(
     );
     registerRelation({
       archiveBehavior: relation.archiveBehavior,
-      nullable: !relation.required,
+      // CHANGE-MUST: a link that became a must keeps the column it has, with
+      // the records that had nothing in it.
+      nullable:
+        !relation.required ||
+        previousRelations.get(relation.relationId)?.relationColumn.nullable ===
+          true,
       origin: 'declaredRelation',
       ownership: relation.ownership,
       relationColumn: physicalNameFor(
@@ -3203,10 +3262,11 @@ function isFieldRequirednessRelaxation(
 }
 
 /**
- * CHANGE-1 (TRIAL, not for release): a released field whose column may be empty
- * must be filled from today, or need not be any more, and NOTHING ELSE moved.
- * The column allows an empty value before and after, for the records that have
- * one, so there is no DDL and no debt: the design asks, never the column.
+ * CHANGE-MUST: a released field whose column may be empty must be filled from
+ * today, or need not be any more, and NOTHING ELSE moved. The column allows an
+ * empty value before and after, so there is no DDL and no debt: the design
+ * asks, never the column. That no record lacks a value where the design says
+ * `required` is counted in the switch itself (`musts-swap.ts`).
  */
 function asksOtherwiseOnly(
   previous: StorageColumnTarget,
@@ -3215,6 +3275,7 @@ function asksOtherwiseOnly(
 ): boolean {
   if (!previous.nullable || !candidate.nullable) return false;
   if (candidateField.defaultValue !== undefined) return false;
+  if (!sameButForAsking(previous, candidate)) return false;
   const must = candidateField.presence === 'required';
   return (
     columnShapeFingerprint(
@@ -3226,6 +3287,39 @@ function asksOtherwiseOnly(
       !must,
     ) === previous.shapeFingerprint
   );
+}
+
+/**
+ * CHANGE-MUST: two claims on one column that may be empty, which differ in
+ * nothing but whether a record is asked for a value. **Exported because the
+ * provider imports it**, as the rule below: while such a release is prepared,
+ * and where another company's design still says it otherwise, both roots are
+ * live on one physical column, and neither changes it.
+ */
+export function sameButForAsking(
+  one: StorageColumnTarget,
+  other: StorageColumnTarget,
+): boolean {
+  if (!one.nullable && !other.nullable) return false;
+  if (one.defaultValue !== null || other.defaultValue !== null) return false;
+  if (one.fieldContract?.required === other.fieldContract?.required)
+    return false;
+  const asking = (column: StorageColumnTarget) =>
+    column.fieldContract && {
+      ...column,
+      coexistenceImpact: 'requiresReadFallback',
+      defaultSemantics:
+        column.defaultSemantics === 'none'
+          ? 'nullable'
+          : column.defaultSemantics,
+      fieldContract: { ...column.fieldContract, required: false },
+      nullable: true,
+      requiredAfterTightening: false,
+      shapeFingerprint: '',
+    };
+  const first = asking(one);
+  const second = asking(other);
+  return !!first && !!second && canonicalize(first) === canonicalize(second);
 }
 
 /**
@@ -3764,6 +3858,36 @@ function dateTimeDeclarationsOf(
     (packageRevision as { dateTimeFields?: DateTimeFieldDeclaration[] })
       .dateTimeFields ?? [];
   return new Map(declarations.map((d) => [d.fieldId, d]));
+}
+
+const asked = (
+  id: string,
+  physicalName: string,
+  { olderMayLack }: Asked,
+): StorageAsked => ({
+  id,
+  physicalName,
+  ...(olderMayLack === 'whenEdited' && { whenEdited: true as const }),
+});
+/** CHANGE-MUST: the column of a field that a new record is asked for, where the
+ * column itself allows nothing in it and reads as nothing. */
+function asksForMore(
+  field: Field,
+  columns: readonly StorageColumnTarget[],
+): StorageColumnTarget[] {
+  if (field.lifecycle !== 'active' || !mustBeGiven(field)) return [];
+  const id =
+    field.fieldType.kind === 'addressFieldType'
+      ? addressColumnId(field.fieldId, 'text')
+      : field.fieldId;
+  return columns.filter(
+    (column) =>
+      column.canonicalFieldId === id &&
+      column.nullable &&
+      column.defaultValue === null &&
+      ((field as Asked).olderMayLack !== undefined ||
+        column.defaultSemantics === 'none'),
+  );
 }
 
 /** Storage fields for one field, including a logical dateTime's capture. */
