@@ -265,7 +265,7 @@ test('the assistant drafts what the form does', async () => {
   const byForm = amountRule(JOB, 'Settle', {
     paidField: ASKED,
     held: [HELD],
-  }).draft(base as never, [] as never);
+  }).draft(base as never);
   const parsed = parseCustomizationPatch(byForm);
   assert.ok(parsed.status === 'parsed');
   assert.deepEqual(drafted.patch, parsed.patch);
@@ -274,7 +274,6 @@ test('the assistant drafts what the form does', async () => {
 test('it stays closed in the real sign-in, alone and in a set', () => {
   const change = amountRule(JOB, 'Settle', { paidField: ASKED }).draft(
     base as never,
-    [] as never,
   );
   assert.equal(holdsClosedPart(change as never), true);
   assert.equal(readyFormMember(change as never), false);

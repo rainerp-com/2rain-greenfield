@@ -46,7 +46,6 @@ import { reportChartOf } from '../../../packages/canonical-model/src/report-char
 import { draftBookedTime } from '../../../packages/customization/src/booked-time-draft.js';
 import { draftMadeTotal } from '../../../packages/customization/src/made-totals-draft.js';
 import { billsPaidSubmission, HELD_TICK } from './bills-paid-form.js';
-import { howMuchPaid } from './paid-amount-form.js';
 import { creditLimitSubmission } from './credit-limit-form.js';
 import {
   recordFactForms,
@@ -9068,6 +9067,20 @@ export function ownWorkForms(target: GuardMoveTarget): string[] {
 
 const creditOption = (value: string, label: string) =>
   `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`;
+
+const PAID_SHARE =
+  '<label>How much has to be paid, in percent (leave empty for all of it) <input name="share" inputmode="decimal" maxlength="8"></label>';
+/** OUTSIDE-1-A7: a share of the bills, an amount, or an amount of the record;
+ * `type` is escaped already. */
+const howMuchPaid = (
+  offer: NonNullable<GuardMoveTarget['billsPaid']>,
+  type: string,
+): string =>
+  `${offer.unbilled ? '' : PAID_SHARE}<fieldset><legend>${offer.unbilled ? 'So much has to be paid' : 'Or so much has to be paid, also before there is a bill'}</legend><label>An amount <input name="paidAmount" inputmode="decimal" maxlength="20" placeholder="500.00"></label> <label>Its currency, by three letters <input name="paidCurrency" maxlength="3" placeholder="CAD"></label>${
+    offer.amounts?.length
+      ? `<label>Or the amount this ${type} has in <select name="paidField"><option value="">None</option>${offer.amounts.map((one) => `<option value="${escapeHtml(one.fieldId)}">${escapeHtml(one.label)}</option>`).join('')}</select></label>`
+      : ''
+  }<p class="hint">Only money in the same currency counts. Fill in ${offer.unbilled ? 'one of these' : 'a share, an amount or an amount of the record, never two of them'}.</p></fieldset>`;
 
 /** GOING-OUT-1: the form of the rule that waits for the bills of a record. */
 export function billsPaidForms(target: GuardMoveTarget): string[] {
