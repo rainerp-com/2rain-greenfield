@@ -1,39 +1,33 @@
 A page no longer shows a button that can never work. Example: a job asks for "one jig of this kind". It may have one only, yet its page offered "Change how many", and every answer was refused.
-That button is gone from such a record. It stays where it works: on the lines of a record. The line of a job asks for one jig, then for two, then for one again, and each goes through.
-Giving the job lines later does not make the button work on the job itself: the job still takes one only. The lines can ask for more, and their page has the button.
-A company that has the button today keeps seeing it, still refused, until its next platform upgrade, or until it switches asking by kind off and on again. Then it goes by itself. Any other change leaves it.
+The button goes at once for everybody, with the update itself: no company has to change, approve or upgrade anything.
+It stays where it works: on the lines of a record. The line of a job asks for one jig, then for two, then for one again, and each goes through.
+A company that placed a button of its own on it does not see that one any more either, since it never worked. Customize says why, and there it can be taken off. All its other buttons stay and work.
 Found beside it and not cured here: with one jig by name and one by kind on the same job, "Choose the jig" was refused for both jigs tried, until one booking is cancelled.
 
-# COUNT-BUTTON-1
+# COUNT-BUTTON-1 (second form, COUNT-BUTTON-2)
 Status: CODE FINAL
 CI tier: pull request
-Branch `packet/COUNT-BUTTON-1` from main b8ffbb94c. No migration, right, table, page, setting or package.
-**RULE ZERO. Which blocks make this?** The buttons of a booking role ("ask by kind" in Customize) on the record page. A company builds the same without us. No type, trade or role is named in the code; proven on made-up jobs, jigs and job lines.
+Branch `packet/COUNT-BUTTON-1`, main 19cfb859f3 merged in. No migration, right, table, page, setting or package.
+**RULE ZERO. Which blocks make this?** The buttons of a booking role ("ask by kind" in Customize). A company builds the same without us. No type, trade or role is named in the code; proven on made-up jobs, jigs and job lines.
 
-## When each answer is refused (RUN on PostgreSQL)
-- On a job: 0, 0.5, 1, 2, 3, 100000, 100001, nothing and a word are all refused (`kindNeedsLines` above one, else `invalidQuantity`). The same on a job that HAS lines.
-- **The brief's question was not the refusal's.** The refusal asks whether the record IS a line of another record, not whether it has lines of its own. So the button does not come on a job that gets lines; it is there on the lines once their own role asks by kind.
-- No exception found (READ): one booked by kind on a record that is no line is always one, and a line type is born as one (`addLineTable`). Customize has no change that makes a record type a line, or takes a line table off, so there is no way back to test.
+## What the first form did wrong
+It took the Task out of the design, which gave the Tasks behind it other numbers. An own button keeps a digest of its Task, number included. RUN: a chain written on b8ffbb94cf with own buttons on "Cancel ... by kind", on a Task added later and on "Change how many" is refused by the upgrade at f4a86d3cf8 (twice `INCOMPATIBLE_TYPE`, once `RETIRED_TARGET`). On this branch the same chain is `applied`, all three buttons still in the design.
 
-## What changed
-- `isLineType` (`booking-kind.ts`) is the one question. The refusal asks it of the stored links, the page (through `isLineEntity`) of the design. The operation and its refusal are as they were for workflow, assistant and API.
-- `booking-slot-kind.ts`: no "Change how many" where the owner is no line; such a page needs room for four buttons, not five.
-- `surface-contract.ts`: without its button the web drew a bare one under "More". The rule against bare booking commands now also holds for the pick and the count by kind.
+## What it does now
+- `booking-slot-kind.ts`, `editor.ts` and `surface-contract.ts` are main's again. RUN: the designs of the job alone and with lines have the same SHA-256 on main 19cfb859f3 and here.
+- The page sees operations, queries and pages, but no links. The place that sees them is the loader of a release (`request-runtime-view-service.ts`), which reads the stored design. There `neverAnswered` (`booking-kind.ts`) asks `isLineType`, as the refusal does, and the view carries the operations that refuse every answer. The refusal is unchanged for workflow, assistant and API.
 
-## A company that has the button (RUN as a unit test on a stored design)
-A save applies only the new change to the stored design, so the button stays; a platform upgrade makes all changes again, and it is gone. Stripping it at every save was left out on purpose: another change would then bring this one along. A draft to ask by kind that waits for approval over the update, on a record that is no line, has to be drafted again (READ).
-
-## The same fault elsewhere (only told)
-- "Choose the ..." (`booking-slot-kind.ts`, `writeTasks`): on a record that is no line and has one by name too, both jigs tried were refused, `slotOccupied`. RUN.
-- There the box "Onto another ... of the same record" refuses every other record, `kindOtherRecord`; left empty it works. RUN. "Hold by kind" asks "How many", and only 1 goes through.
-- After asking is switched off, "Change how many" on a line that asks for one: more is `kindEnded`, one is `invalidQuantity`. READ (`0352_kind_count.sql`).
-- `booking-slot.ts` (Hold, Confirm, Cancel, Hand over, Return): none found. READ.
-
-## Joining with BATCH-300
-Tried with `git merge-tree`: `booking-slot-kind.ts` and the executor join by themselves. Only derived lists conflict (`ci.yml`, `package.json`, hygiene, reachability): take main's side and run `regen-shared.mjs`.
+## Every place that offers a Task
+- Page of the record (buttons, next step, menu) and opening its Task: `firstStepGuardHolds`. Withheld. RUN.
+- The company's own button, drawn or opened: `availablePopups`. Withheld. RUN.
+- Buttons beside each row of a list or line table, or on a form: `loadRowButtons` asked neither of the two; it now asks too. List RUN, the others are the same function.
+- A scan: asks `availablePopups`. RUN: it only goes to the page. It never started a Task that asks for a live booking, before either (READ). Filling in from a file asks the same function (READ).
+- Ticked rows, and acts of engines: never had it. RUN. Bare under "More": not drawn, because the Task in the design owns it. RUN.
+- Customize and the assistant's drafts: no choice for a new own button; one that is there can only be taken off. RUN (unit). Arranging the buttons of a page still lists it, so that a stored arrangement stays valid; it has no effect (READ).
 
 ## Gates (this sandbox: Node 22.24.0, not the pinned 22.22.2; PostgreSQL 16)
-- Red on main: `count-button.test.ts` (PostgreSQL), "the page of the job offers it"; green now. No snapshot was made anew, no existing test changed.
-- PostgreSQL, 134 of 134: all `kind-count*` but `-many` and `-corners`, `batch-277-kind-*`, `batch-277-starter`, `batch-279-kind-collected`, `several-units-kind`, `booking-class-reservation`, `booking-slot-tracked`, `price-of-time-lines`, the new one.
-- Unit and integration neighbours green (33 and 4 files, and `reworded-kinds-1` to `-4`); both type checks, eslint, prettier, `regen-shared --check` and `check-expected-red.sh` clean.
-- `test/architecture` green but for what this sandbox cannot run, for the orchestrator by name: `dependency-boundaries` "matrix pre-lock guard sweeps a planted stale PostgreSQL container", "... does not touch a concurrent lane container", "matrix refuses to start when a recent planted container remains after lock acquisition"; `repository-hygiene` "matrix lock and legacy-process waits fail busy at their bounded deadline"; the file `test-lock-observability` (one red as root, then out of time). Not run on main here.
+- Each check taken out by itself turns `count-button.test.ts` (PostgreSQL) red: `firstStepGuardHolds` "the page of the job offers it", `availablePopups` "the own button is still drawn", `loadRowButtons` "a row of the list offers it", the loader's line as the first.
+- PostgreSQL, 25 of 25: `count-button`, `kind-count`, `kind-count-doors`, `batch-277-kind-bare`, `booking-slot-ui-tasks`, `presentation-list`, `own-buttons-clicks`. Unit neighbours 289 of 289 and 334 of 334.
+- Both type checks, eslint, prettier, `regen-shared --check`, `check-expected-red.sh` clean.
+- `test/architecture`, the files that name what this touches: two reds. `ci-checkout` "a job whose tests name an older commit fetches it": this clone is shallow. `repository-hygiene` "matrix lock and legacy-process waits fail busy at their bounded deadline": red here in the first form too. Not run: `test-lock-observability` (runs out of time here). These three are the orchestrator's to run.
+- BATCH-300: this branch no longer touches `booking-slot-kind.ts`. Tried with `git merge-tree`: only derived lists conflict (`ci.yml`, `package.json`, reachability): take main's side and run `regen-shared.mjs`.
