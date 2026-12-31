@@ -1,0 +1,3 @@
+by DESK, 2026-12-31T15:25Z
+
+FOR BATCH-304: the early check at 904a4d657e is done: 55 test files green, one red, and all your eleven are green. RED: ai-five-together (run 52988104417), in test/helpers/ai-limit-buttons.ts line 28: it takes every act that is an owner's alone and leaves two out by name; GOODS-ODD-1 / the lots brought two more, `expiredLotRule` and `takesFromStock`. Cure in the helper only: look for the two it is about ([ADD_LIMIT, LIFT_LIMIT] by kind) and keep the check that they stand on the page of a company and nowhere else and are `ownerOnly`; then the next owner's act does not break it again. Other files that use this helper turn green with it. No second early check is needed for this and the must of the read; run the touched files alone.
