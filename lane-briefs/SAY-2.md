@@ -1,0 +1,11 @@
+# SAY-2: order lines that hold and take stock say what they need
+
+First `lane-briefs/KIND-SAY-COMMON.md` and `lane-briefs/SAY-1.md` on `origin/claude/fit-brief`, both binding, and the record `docs/execution/packets/SAY-1.md` on your branch: you go on where it stopped, in its way. **Branch:** new, `packet/SAY-2`, from b4d65b8848 (CODE FINAL SAY-1, being read now). If it exists: stop. **Files of your own** (`config-blocks-lines.ts` and what you need beside it); the files of SAY-1 you leave alone, for its read may ask for cures there. In `config-blocks.ts` you take out of `open` only what you state. Nothing in `config-walk.ts`, `config-check.ts`, `config-contract.ts`: `packet/SETUP-CHECK-1` is changing them; when `CODE FINAL SETUP-CHECK-5` is there, merge it and run yours again.
+
+1. **One act whole, first:** a line that takes its goods from stock (`operations.lineStock`), with its hold, its wait for goods and its release: every refusal of the engine, who, in which stage, what the company needs. Push it as `FIRST ACT SAY-2` with the minutes it took and what the contract could not say.
+2. **Then by the count:** goods that go out and are put back (`issue`, `return`), `takeBack`, `target:credit`, `ordersInto`. They hold 13 of the 20 types that still have an open question of their own.
+3. **Stock in the books:** goods in, goods back and out of stock are stated for a company outside the books alone. State them for one inside, act by act, as far as you press them.
+4. If time is left: `target:collect`, `moveLines`, hours; then booking and clocks.
+Money rule as in SAY-1: what you did not press is "not known", by its own name, never silent. Every option of an engine is asked, or named as not known. No tax treatment is ever recommended.
+A fault of the program that you find is not cured here: put it in the record, with the lines and the press.
+**Hand in** as SAY-1 did: the record at most 70 lines, the table of minutes, before and after over the 108 types, what stayed "not known" and why. Push after every act to `packet/SAY-2` alone, never force, no pull request, no run on GitHub, no advisor tool, no other agents. Never write that something is so that you did not run. The last commit is `CODE FINAL SAY-2` or `STOPPED SAY-2: <plain reason>`. An independent read follows.
