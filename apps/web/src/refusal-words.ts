@@ -1585,6 +1585,11 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Lot and serial numbers cannot be switched off once they are on.',
 
   // ---- Paying online ---------------------------------------------------------
+  // Where the name of the part is known, the press says it (`part-press.ts`).
+  'part.away':
+    'This belongs to a part of the program that this company does not have.',
+  'part.ending':
+    'This part is ending here: nothing new begins. What is open can still be finished.',
   'part.busy':
     'Somebody is saving something right now, so nothing was changed. Press again in a moment.',
   'part.companiesNotSaid':

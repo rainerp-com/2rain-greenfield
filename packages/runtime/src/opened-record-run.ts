@@ -412,6 +412,8 @@ export const WORDED: ReadonlySet<string> = new Set([
   'MODULE_RECORD_STILL_HAS',
   // JOB-RIGHT-1: it stays as it was agreed.
   'MODULE_RECORD_KEPT',
+  // PARTS-2: the part that the record belongs to is not there, or is ending.
+  'MODULE_PART_AWAY',
   // HIRE-RIGHT-1: a date that is a booking's, and what is booked.
   'MODULE_BOOKED_DATE_KEPT',
   'MODULE_ARCHIVE_BOOKED',

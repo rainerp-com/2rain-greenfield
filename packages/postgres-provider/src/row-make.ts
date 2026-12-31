@@ -7,7 +7,6 @@
  * nothing. A review tries exactly that and undoes it, so what the books would
  * refuse is read before the yes. It names no source, no type and no bank.
  */
-import { duringAct } from '../../runtime/src/part-press.js';
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 
@@ -1661,11 +1660,7 @@ export function rowMakeEngines(options: {
     engines: Object.freeze(
       [book, undo, all.engine].map((one) => Object.freeze(one)),
     ),
-    // PARTS-2: the act of the button without it, so under the same part.
-    itself: (view: RequestRuntimeView, company: string, ...rest) =>
-      duringAct({ acts: ['bookByRules'], view, companies: [company] }, () =>
-        all.itself(view, company, ...rest),
-      ),
+    itself: all.itself,
   });
 }
 

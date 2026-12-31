@@ -12,6 +12,7 @@
  * rule's own word, what the company said of the account, and the limits on its AI with
  * everything counted that the run did. NOTHING CALLS IT, and the database asks again.
  */
+import { duringAct } from '../../runtime/src/part-press.js';
 import type { Pool } from 'pg';
 
 import { canonicalizeAndHash } from '../../canonical-model/src/index.js';
@@ -838,7 +839,14 @@ export function rowsAtOnce(options: RowsAtOnceOptions): {
     }
     return { booked, left: waits, unread };
   };
-  return { engine, itself };
+  return {
+    engine,
+    // PARTS-2: the act of the button without it, so under the same part.
+    itself: (view, company, ...rest) =>
+      duringAct({ acts: ['bookByRules'], view, companies: [company] }, () =>
+        itself(view, company, ...rest),
+      ),
+  };
 }
 
 const LAST_DAY = '9999-12-31';

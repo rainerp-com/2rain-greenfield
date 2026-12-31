@@ -173,7 +173,7 @@ test('the ways in say what is being done, and every writer asks', () => {
   // that a run of the AI does without their button.
   assert.deepEqual(having(/\bduringAct\(/u), [
     `${P}/match-steps.ts`,
-    `${P}/row-make.ts`,
+    `${P}/row-make-all.ts`,
     `${P}/step-engines.ts`,
     'packages/runtime/src/semantic-operation-gateway.ts',
   ]);
