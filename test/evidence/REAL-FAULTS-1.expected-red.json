@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "REAL-FAULTS-1",
+  "entries": [
+    {
+      "name": "rf1-moved-line-is-asked",
+      "claim": "A parts list cannot come to contain itself by a line that goes to it.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      movedTo: lineMove?.to,",
+      "replacement": "      movedTo: undefined,",
+      "test": { "files": ["test/postgres/structure-followed.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/structure-followed.test.ts",
+          "name": "by a line that goes to another list",
+          "expected": "the line stands on"
+        }
+      ]
+    },
+    {
+      "name": "rf1-moved-line-by-its-item",
+      "claim": "Nor by the item that such a line names and a list makes.",
+      "file": "packages/postgres-provider/src/structure-guard.ts",
+      "original": "    const item = itemLinks ? pick(itemLinks.item, row.item) : null;",
+      "replacement": "    const item = itemLinks && !write.movedTo ? pick(itemLinks.item, row.item) : null;",
+      "test": { "files": ["test/postgres/structure-followed.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/structure-followed.test.ts",
+          "name": "by a line that goes to another list",
+          "expected": "by its item"
+        }
+      ]
+    },
+    {
+      "name": "rf1-approved-step-in-dollars",
+      "claim": "An approved step that books in another currency can be pressed.",
+      "file": "packages/postgres-provider/src/move-approval.ts",
+      "original": "                key !== RULE_WORTH_SEEN &&\n",
+      "replacement": "",
+      "test": { "files": ["test/postgres/currency-said.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/currency-said.test.ts",
+          "name": "a step that a second person approved is pressed, and holds for the rate its page showed",
+          "expected": "needs an approval"
+        }
+      ]
+    },
+    {
+      "name": "rf1-fixed-choice-goes-live",
+      "claim": "A choice that is fixed once goes live.",
+      "file": "packages/postgres-provider/src/release-verification-service.ts",
+      "original": "          inputContract?.createOnlyFieldIds?.includes(scenario.subjectId),",
+      "replacement": "          !inputContract && scenario.subjectId === '',",
+      "test": { "files": ["test/postgres/fixed-once-live.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-once-live.test.ts",
+          "name": "every kind of box in one change",
+          "expected": "outside its writable set"
+        }
+      ]
+    },
+    {
+      "name": "rf1-example-leaves-the-fixed-box",
+      "claim": "The example of an edit that a new check is tried with leaves alone what is fixed once.",
+      "file": "packages/compiler/src/formula-validation-plan.ts",
+      "original": "        if (fixed.length)\n",
+      "replacement": "        if (fixed.length < 0)\n",
+      "test": { "files": ["test/unit/fixed-once-examples.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/fixed-once-examples.test.ts",
+          "name": "an example of an edit changes no box that is fixed once",
+          "expected": "an edit changes what is fixed once"
+        }
+      ]
+    },
+    {
+      "name": "rf1-a-lost-right-is-said",
+      "claim": "A right that a change loses is refused while the list of rights names it.",
+      "file": "packages/customization/src/candidate.ts",
+      "original": "      ...(input.historical ? [] : parent.permissions),",
+      "replacement": "",
+      "test": { "files": ["test/unit/lost-right-refused.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/lost-right-refused.test.ts",
+          "name": "a right that a change loses is refused while the list of rights names it",
+          "expected": "a lost right went by unsaid"
+        }
+      ]
+    }
+  ]
+}

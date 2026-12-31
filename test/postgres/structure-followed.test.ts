@@ -193,6 +193,7 @@ test(
             assert.match(
               await refusalOf(move(made, byItem)),
               /Door build cannot contain Lock build: Lock build already contains Door build/u,
+              'by its item',
             );
             const free = await w.list('Shed');
             w.succeeded((await move(free)) as never);
