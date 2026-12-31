@@ -12,8 +12,9 @@ import type { Pool, PoolClient } from 'pg';
 import { canonicalize } from '@north-star/canonical-model';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
-  DOCUMENT_BLOB_MAX_BYTES,
   DOCUMENT_PERMISSIONS,
+  EVERY_FILE,
+  filesTakenHere,
   DOCUMENT_TEMPLATE_MAX_LINES,
   DOCUMENT_TEMPLATE_RENDERER,
   documentAttachPermission,
@@ -1115,6 +1116,32 @@ export class PostgresDocumentGateway implements DocumentGateway {
         return rows[0]?.used ?? null;
       },
       { noTotals: true },
+    );
+  }
+
+  /** FILE-ROOM-1: the installer's word, `staff open-kinds moreFiles`. A page may
+   * say it half a minute late. */
+  async takesMoreFiles(view: RequestRuntimeView): Promise<boolean> {
+    const { tenantId, environmentId } =
+      trustedContextForRequestRuntimeView(view);
+    const key = `${tenantId}|${environmentId}`;
+    const known = this.#moreFiles.get(key);
+    if (known && Date.now() - known.at < 30_000) return known.open;
+    const open = await this.#moreFilesOpen(view);
+    this.#moreFiles.set(key, { open, at: Date.now() });
+    return open;
+  }
+  readonly #moreFiles = new Map<string, { open: boolean; at: number }>();
+  #moreFilesOpen(view: RequestRuntimeView): Promise<boolean> {
+    return withTrustedRequestTransaction(
+      this.pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) =>
+        (
+          await client.query<{ open: boolean }>(
+            'SELECT platform.document_more_files_open() AS open',
+          )
+        ).rows[0]?.open === true,
     );
   }
 
@@ -2385,13 +2412,15 @@ export class PostgresDocumentGateway implements DocumentGateway {
         return record;
       },
     );
-    const maximumBytes = category?.maxBytes ?? DOCUMENT_BLOB_MAX_BYTES;
-    const takes = category?.contentTypes ?? null;
+    const more = await this.#moreFilesOpen(view);
+    const here = filesTakenHere(category ?? EVERY_FILE, more);
+    const maximumBytes = here.maxBytes;
+    const takes = category || !more ? here.contentTypes : null;
     const sent = await receive(mostOnTheWay(maximumBytes, takes));
     deadline.remainingMilliseconds();
     const { bytes, contentType, fileName } = await fileTakenIn(
       { bytes: sent, declared: upload.contentType, fileName: sentName },
-      { most: maximumBytes, takes },
+      { most: maximumBytes, takes, ...(!more && { shut: true }) },
       deadline.signal,
     );
     const digest = documentDigest(bytes);

@@ -15,8 +15,10 @@
 -- 6. file_small_pictures: the small copy of a stored picture that lists show, made at the first look.
 --    keep and show ask what opening the file asks (read_document_version).
 -- 7. file_piece: a part of the bytes, for work in the background. No login may run it.
--- No role, no permission, no right of a person. The application's login may run three functions more:
--- file_room_told, file_small_picture and file_small_picture_keep.
+-- 8. files_more_open: 1's larger rooms and 4 wait for the installer's word `moreFiles` behind a real sign-in; until
+--    then a trigger on both tables holds what they took before, whichever way a file comes.
+-- No role, no permission, no right of a person. The application's login may run four functions more:
+-- document_more_files_open, file_room_told, file_small_picture and file_small_picture_keep.
 CREATE TABLE platform.file_room (
   tenant_id uuid NOT NULL,
   environment_id uuid NOT NULL,
@@ -55,10 +57,43 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT CASE WHEN EXISTS (SELECT FROM north_star_internal.file_room_server) THEN 107374182400 ELSE 2147483648 END
 $$;
 
--- What a company may keep and keeps, and the same of the whole server where its number is said.
+-- Whether more kinds of files than PDF, JPEG and PNG, files over 20 MiB and more than 100 MiB for a company are open
+-- (BATCH-303). Behind a real sign-in they wait for the installer's word `moreFiles` (0277); without one, as in the demo,
+-- there is nobody to wait for.
+CREATE FUNCTION north_star_internal.files_more_open(t uuid, e uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT NOT EXISTS (SELECT FROM platform.staff_relying_parties p WHERE (p.tenant_id, p.environment_id) = (t, e))
+    OR 'moreFiles' = ANY(north_star_internal.staff_open_change_kinds(t, e))
+$$;
+CREATE FUNCTION platform.document_more_files_open() RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT north_star_internal.files_more_open(i.tenant_id, i.environment_id) FROM platform.document_identity() i
+$$;
+-- The wall behind every way in: what the two tables took before this migration, while it is closed.
+CREATE FUNCTION north_star_internal.files_more_wait() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF NOT north_star_internal.files_more_open(NEW.tenant_id, NEW.environment_id) THEN
+    RAISE EXCEPTION 'A file here is a PDF, a JPEG or a PNG of at most 20 MB. Whoever runs this system can open more.'; END IF;
+  RETURN NEW; END $$;
+CREATE TRIGGER document_blobs_more_wait BEFORE INSERT ON platform.document_blobs
+  FOR EACH ROW WHEN (octet_length(NEW.bytes) > 20971520 OR NEW.content_type NOT IN ('application/pdf', 'image/jpeg', 'image/png'))
+  EXECUTE FUNCTION north_star_internal.files_more_wait();
+CREATE TRIGGER document_upload_staging_more_wait BEFORE INSERT ON platform.document_upload_staging
+  FOR EACH ROW WHEN (octet_length(NEW.bytes) > 20971520 OR NEW.content_type NOT IN ('application/pdf', 'image/jpeg', 'image/png'))
+  EXECUTE FUNCTION north_star_internal.files_more_wait();
+-- What a place for files says that it takes, for people with a link.
+CREATE FUNCTION north_star_internal.files_taken_kinds(t uuid, e uuid, kinds jsonb) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN north_star_internal.files_more_open(t, e) THEN kinds ELSE coalesce((SELECT jsonb_agg(k ORDER BY n)
+    FROM jsonb_array_elements_text(kinds) WITH ORDINALITY x(k, n) WHERE k IN ('application/pdf', 'image/jpeg', 'image/png')), '[]') END
+$$;
+
+-- What a company may keep and keeps, and the same of the whole server where its number is said. While `moreFiles` is
+-- closed and nobody gave it a number, the 100 MiB of before.
 CREATE FUNCTION north_star_internal.file_rooms(t uuid, e uuid) RETURNS TABLE (most bigint, kept bigint)
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT coalesce(r.most_bytes, north_star_internal.file_room_usual()), coalesce(r.kept_bytes, 0)
+  SELECT coalesce(r.most_bytes, CASE WHEN north_star_internal.files_more_open(t, e) THEN north_star_internal.file_room_usual() ELSE 104857600 END),
+      coalesce(r.kept_bytes, 0)
     FROM (SELECT) alone LEFT JOIN platform.file_room r ON (r.tenant_id, r.environment_id) = (t, e)
   UNION ALL
   SELECT s.most_bytes, (SELECT coalesce(sum(r.kept_bytes), 0)::bigint FROM platform.file_room r)
@@ -140,6 +175,10 @@ $a$  IF (SELECT coalesce(sum(b.byte_length),0) FROM platform.document_versions v
     RAISE EXCEPTION 'The stored file quota is full.'$a$,
 $b$  IF s.byte_length > north_star_internal.file_room_left(i.tenant_id,i.environment_id) THEN
     RAISE EXCEPTION 'The room for files is full. Whoever runs this system can give your business more.'$b$),
+    ('platform.contact_upload_status(uuid,uuid,bytea,uuid,uuid)',
+     $a$d->'contentTypes',(d->>'maxBytes')::integer$a$,
+     $b$north_star_internal.files_taken_kinds(t,e,d->'contentTypes'),
+      CASE WHEN north_star_internal.files_more_open(t,e) THEN (d->>'maxBytes')::integer ELSE least((d->>'maxBytes')::integer, 20971520) END$b$),
     ('platform.contact_upload_publish(uuid,uuid,bytea,uuid,uuid,uuid,text)',
 $a$  IF (SELECT coalesce(sum(b.byte_length),0) FROM platform.document_versions v
       JOIN platform.document_blobs b USING(tenant_id,environment_id,owner_scope,digest) WHERE (v.tenant_id,v.environment_id)=(t,e))
@@ -199,7 +238,7 @@ $b$  tenant_cap CONSTANT bigint := 419430400;   -- 400 MiB: every stage of every
     EXECUTE replace(said, one.was, one.becomes); END LOOP;
   SELECT string_agg(p.oid::regprocedure::text, ', ') INTO said FROM pg_catalog.pg_proc p
    WHERE p.pronamespace IN ('platform'::regnamespace, 'north_star_internal'::regnamespace)
-     AND p.prosrc ~ '104857600';
+     AND p.prosrc ~ '104857600' AND p.proname <> 'file_rooms';
   IF said IS NOT NULL THEN
     RAISE EXCEPTION 'FILE-ROOM-1: ask north_star_internal.file_room_left instead of the old number in %', said; END IF; END $$;
 
@@ -267,12 +306,14 @@ $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.file_room_usual(), north_star_internal.file_rooms(uuid,uuid),
   north_star_internal.file_bytes_gone(), north_star_internal.file_room_left(uuid,uuid),
+  north_star_internal.files_more_open(uuid,uuid), platform.document_more_files_open(), north_star_internal.files_more_wait(),
+  north_star_internal.files_taken_kinds(uuid,uuid,jsonb),
   north_star_internal.file_room_count(), platform.file_room_told(text,text),
   north_star_internal.file_open(text,text,uuid,uuid,uuid),
   platform.file_small_picture(text,text,uuid,uuid,uuid),
   platform.file_small_picture_keep(text,text,uuid,uuid,uuid,bytea,text),
   north_star_internal.file_piece(uuid,uuid,text,text,integer,integer) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.file_room_told(text,text), platform.file_small_picture(text,text,uuid,uuid,uuid),
+GRANT EXECUTE ON FUNCTION platform.document_more_files_open(), platform.file_room_told(text,text), platform.file_small_picture(text,text,uuid,uuid,uuid),
   platform.file_small_picture_keep(text,text,uuid,uuid,uuid,bytea,text) TO north_star_runtime;
 
 -- Two new tables, and those of 0479: the guard of a company's programs learns them.

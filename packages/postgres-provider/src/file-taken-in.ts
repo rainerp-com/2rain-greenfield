@@ -77,6 +77,11 @@ async function checkedType(
   }
 }
 
+/** FILE-ROOM-1: said where the newer kinds and larger files are closed. */
+export const ONLY_FIRST_FILES =
+  'A file here is a PDF, a JPEG or a PNG of at most 20 MB. Whoever runs this system can open more.';
+const FIRST = ['application/pdf', 'image/jpeg', 'image/png'];
+
 export interface FileTakenIn {
   readonly bytes: Buffer;
   readonly contentType: string;
@@ -96,7 +101,12 @@ export async function fileTakenIn(
     readonly declared: string;
     readonly fileName: string;
   },
-  place: { readonly most: number; readonly takes: readonly string[] | null },
+  place: {
+    readonly most: number;
+    readonly takes: readonly string[] | null;
+    /** The newer kinds and sizes are closed here, and the person is told. */
+    readonly shut?: true;
+  },
   signal?: AbortSignal,
 ): Promise<FileTakenIn> {
   let { bytes, declared, fileName } = file;
@@ -117,12 +127,19 @@ export async function fileTakenIn(
     // A kind the maker cannot read, or a broken one: the check below decides.
   }
   if (bytes.length > place.most)
-    throw new DocumentRequestError(413, 'The file exceeds this upload limit.');
+    throw new DocumentRequestError(
+      413,
+      place.shut && place.most === 20 * 1024 * 1024
+        ? ONLY_FIRST_FILES
+        : 'The file exceeds this upload limit.',
+    );
   const contentType = await checkedType(bytes, declared, fileName, signal);
   if (place.takes && !place.takes.includes(contentType))
     throw new DocumentRequestError(
       415,
-      'This category does not accept that file type.',
+      place.shut && !FIRST.includes(contentType)
+        ? ONLY_FIRST_FILES
+        : 'This category does not accept that file type.',
     );
   return { bytes, contentType, fileName };
 }

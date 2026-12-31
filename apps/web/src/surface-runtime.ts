@@ -5193,6 +5193,16 @@ async function renderSurfaceRuntimeWithDataInContext(
       if (
         data.status === 'READY' &&
         selection.selected.surfaceRole === 'form' &&
+        view.projections.documents &&
+        gateways.documents?.takesMoreFiles
+      )
+        data = {
+          ...data,
+          documentsMore: await gateways.documents.takesMoreFiles(view),
+        };
+      if (
+        data.status === 'READY' &&
+        selection.selected.surfaceRole === 'form' &&
         gateways.documents &&
         data.records[0] &&
         !data.records[0].archived
@@ -5277,6 +5287,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                 companyId: legalEntitySelection[0] ?? null,
               },
               gateways.documents.scannerLabel,
+              (await gateways.documents.takesMoreFiles?.(view)) ?? true,
             ),
         };
       }
@@ -14781,6 +14792,8 @@ async function submitSurfaceRuntimeIntentInContext(
         gateways.documents &&
         !result.readBack.archived && {
           documentsUploads: gateways.documents.scannerLabel !== null,
+          documentsMore:
+            (await gateways.documents.takesMoreFiles?.(view)) ?? true,
         }),
     },
     feedback,

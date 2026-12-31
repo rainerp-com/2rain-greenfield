@@ -1,4 +1,7 @@
-import { DOCUMENT_CONTENT_TYPES } from '../../../packages/canonical-model/src/documents.js';
+import {
+  EVERY_FILE,
+  filesTakenHere,
+} from '../../../packages/canonical-model/src/documents.js';
 import { formPicks, type FieldPicks } from './field-picks.js';
 import {
   boxWords,
@@ -999,6 +1002,8 @@ export type SurfaceDataRenderState =
       readonly documentsSection?: string;
       /** True when the document gateway can accept uploads for this page. */
       readonly documentsUploads?: boolean;
+      /** False while the newer kinds and larger files are closed here. */
+      readonly documentsMore?: boolean;
       /** SCREENS-UPGRADE-1: dates a timeline bar was moved to, not saved. */
       readonly proposedDates?: ProposedDates;
       readonly contactEvents?: readonly ContactRecordEvent[];
@@ -8023,6 +8028,7 @@ function renderFormFilesFields(
     record
       ? { kind: 'record', recordId: record.recordId, uploads }
       : { kind: 'create' },
+    !(context.data?.status === 'READY' && context.data.documentsMore === false),
   );
 }
 
@@ -11221,6 +11227,8 @@ export function renderDocumentSection(
     entityId: string;
   },
   scannerLabel: string | null,
+  /** Whether the newer kinds and larger files are open here. */
+  more = true,
 ): string {
   const projection = view.projections.documents;
   const declaration = projection
@@ -11269,16 +11277,21 @@ export function renderDocumentSection(
     .join('');
   const section = () => {
     const form = scannerLabel
-      ? `<form data-document-upload data-field=""><label>Choose file <input type="file" name="file" accept="${DOCUMENT_CONTENT_TYPES.join(',')},.csv"></label><label data-document-camera hidden>Take photo <input type="file" name="photo" accept="image/jpeg,image/png" capture="environment"></label><button type="submit">Attach</button></form>`
+      ? `<form data-document-upload data-field=""><label>Choose file <input type="file" name="file" accept="${filesTakenHere(EVERY_FILE, more).contentTypes.join(',')}${more ? ',.csv' : ''}"></label><label data-document-camera hidden>Take photo <input type="file" name="photo" accept="image/jpeg,image/png" capture="environment"></label><button type="submit">Attach</button></form>`
       : '';
     return `<div data-document-field=""><h3>Attachments</h3><ul data-document-rows></ul>${form}</div>`;
   };
   // Each files field is its own block, drawn outside the collapsed panel.
-  const blocks = renderFilesFields(view, target, {
-    kind: 'record',
-    recordId: target.recordId,
-    uploads: Boolean(scannerLabel),
-  });
+  const blocks = renderFilesFields(
+    view,
+    target,
+    {
+      kind: 'record',
+      recordId: target.recordId,
+      uploads: Boolean(scannerLabel),
+    },
+    more,
+  );
   const fieldBlocks = blocks
     ? `<section class="panel data-panel files-panel" data-files-section><h2>Images and files</h2>${blocks}</section>`
     : '';

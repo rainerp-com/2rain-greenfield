@@ -384,9 +384,11 @@ export interface PlanForApproval {
 /**
  * BATCH-298: what a host opens or closes of the books as a whole. `answers`:
  * figures of reports and lists; `moneyOnPapers`: a payment put on bills, and
- * taken off again; `moneyAccount`: the bank account a payment goes through.
+ * taken off again; `moneyAccount`: the bank account a payment goes through;
+ * `findAnything`: lists that answer typed words, as the search over everything.
  */
-export type AssistantPart = 'answers' | 'moneyOnPapers' | 'moneyAccount';
+export type AssistantPart =
+  'answers' | 'moneyOnPapers' | 'moneyAccount' | 'findAnything';
 
 /** AI-BASE-1: what the limits of a company are asked about one step. */
 export interface DeedFacts {
@@ -3283,7 +3285,8 @@ export class OperationsAgentSession {
             query?.queryId ?? id,
             this.#options.companyId,
           );
-          if (found) sources.set(id, found);
+          if (found && !(await this.#shut(view, String(found.queryId))))
+            sources.set(id, found);
         }
         const contracts: ImmutableJsonValue[] = await Promise.all(
           ids.map(async (id) => {
@@ -3585,6 +3588,13 @@ export class OperationsAgentSession {
   #open(part: AssistantPart): boolean {
     return this.#options.parts?.[part] !== false;
   }
+  /** FILE-SEARCH-1: the lists that answer typed words, where those are closed. */
+  #typed: ReadonlySet<string> = new Set();
+  async #shut(view: RequestRuntimeView, sourceId: string): Promise<boolean> {
+    if (this.#open('findAnything')) return false;
+    await this.#askable(view);
+    return this.#typed.has(sourceId);
+  }
   async #askable(view: RequestRuntimeView): Promise<AskableSources> {
     const company = this.#options.companyId;
     const key = `${view.principalId}|${company}|${view.entryPolicyVersion}|${view.release.releaseId}`;
@@ -3594,6 +3604,14 @@ export class OperationsAgentSession {
         view as never,
         company,
       )) ?? { open: [], kept: [] };
+      if (!this.#open('findAnything')) {
+        const [shut, open] = [
+          known.open.filter(({ typed }) => typed),
+          known.open.filter(({ typed }) => !typed),
+        ];
+        this.#typed = new Set(shut.map(({ id }) => id));
+        known = { ...known, open };
+      }
       this.#asks.clear();
       this.#asks.set(key, known);
     }
@@ -3620,6 +3638,7 @@ export class OperationsAgentSession {
         queryId,
         company: this.#options.companyId,
         words,
+        ...(!this.#open('findAnything') && { typed: false }),
         offset: 0,
         mark: readMark(cursor),
         most: limit,

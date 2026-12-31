@@ -67,6 +67,8 @@ const ALONE_TITLES: Readonly<Record<string, string>> = {
   stockHold:
     'A company holds lots, numbers and places, so that nothing of them leaves, and ticks who may hold and who may release',
   takeOffFiles: 'A file is taken off a record with a reason, and put back',
+  moreFiles:
+    'People add Word, Excel, text and CSV files, files of up to 100 MB, and a company may keep more than 100 MB of files',
   outsideDoor:
     'An owner may show pages to people outside the company, with a passkey',
   outsideBasket:

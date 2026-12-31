@@ -1,7 +1,7 @@
 # RECORD-TREE-4: where it was, slice 4 of trees of records
 
 Status: BUILT, CODE FINAL (read twice: REVISE at 7c8493430b and at f164910214, one must each; both cured, see below)
-CI tier: pending
+CI tier: pull request
 Branch `packet/RECORD-TREE-4` from `packet/RECORD-TREE-1` b790f19c46 (slice 1; the cure of slice 1 and slice 2 are not in it). Contract: `RECORD-TREE-1.md`. Critical: one migration, rights, company separation.
 
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Two sources of one record in the shared catalogue, placed as a part of a page by the company. Yes: on every type its own trees name. No type, page or trade is named in the code, and no page shows it by itself. Proven on a made-up shore.

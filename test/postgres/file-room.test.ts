@@ -18,6 +18,7 @@ import {
   photosOf,
   refusedWith,
 } from '../helpers/file-off-world.js';
+import { openStockDifferences } from '../helpers/count-books-world.js';
 import { looked, photo, SECRETS } from '../helpers/made-pictures.js';
 
 const MiB = 1024 * 1024;
@@ -103,6 +104,68 @@ test(
       await w.hold(['addFiles', 'openFiles']);
       const large = photo(3000, 1500, { turn: 6 });
       const at = await w.record('Repairs');
+
+      await t.test(
+        'BATCH-303: until the installer opens more, a file is what it was before, and the person is told',
+        async () => {
+          const before = await w.record('Repairs');
+          const SHUT =
+            'A file here is a PDF, a JPEG or a PNG of at most 20 MB. Whoever runs this system can open more.';
+          const words = Buffer.from('Clean the nozzle.\n');
+          await refusedWith(
+            add(before, words, 'note.txt', 'text/plain'),
+            415,
+            SHUT,
+          );
+          // What the design allows is not asked first: the door says why.
+          await refusedWith(
+            add(
+              before,
+              Buffer.concat([
+                Buffer.from('%PDF-1.7\n'),
+                Buffer.alloc(21 * MiB, 32),
+              ]),
+              'manual.pdf',
+              'application/pdf',
+            ),
+            413,
+            SHUT,
+          );
+          assert.equal(
+            await owner.run((view) => documents.takesMoreFiles!(view)),
+            false,
+          );
+          // And behind the door the database holds the same line for every way in.
+          for (const [type, bytes] of [
+            ['text/plain', 10],
+            ['application/pdf', 20_971_521],
+          ] as const) {
+            const put = pool.query(
+              `INSERT INTO platform.document_blobs (tenant_id,environment_id,owner_scope,digest,content_type,bytes)
+                 VALUES ($1,$2,'shared',$3,$4,convert_to(repeat('x',$5),'UTF8'))`,
+              [...scope, 'f'.repeat(64), type, bytes],
+            );
+            await assert.rejects(
+              put,
+              new RegExp(SHUT, 'u'),
+              'BATCH-303 a kind or a size that is closed was stored',
+            );
+          }
+          // 100 MiB a company, as before, and the photos of today still come in.
+          await add(before, photo(400, 300));
+          const { rows } = await pool.query<{ most: string }>(
+            'SELECT most FROM north_star_internal.file_rooms($1,$2)',
+            scope,
+          );
+          assert.equal(Number(rows[0]!.most), 100 * MiB);
+          await openStockDifferences(pool as never, true, 'moreFiles');
+          const open = await pool.query<{ most: string }>(
+            'SELECT most FROM north_star_internal.file_rooms($1,$2)',
+            scope,
+          );
+          assert.equal(Number(open.rows[0]!.most), 2048 * MiB);
+        },
+      );
 
       await t.test(
         'a large photo is stored at most 2000 points long, upright and without its notes; a second try finds the first',

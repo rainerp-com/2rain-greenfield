@@ -640,6 +640,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   pickList       one list by place of what is to be taken next
  * and FILE-OFF-1, no part of a design, asked by its own door (migration 0370_file_off):
  *   takeOffFiles   a file is taken off a record with a reason, and put back
+ * and FILE-ROOM-1, no part of a design, asked at every file (migration `file_room`):
+ *   moreFiles      Word, Excel, text and CSV, files over 20 MB, and more room
  * and DROP-SHIP-1, stock and money (migration 0311):
  *   directDelivery the supplier delivers to the customer: goods in and out at once
  * and OUTSIDE-1, no part of a design, asked by the door itself (migration
@@ -690,6 +692,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'outsideBasket',
   'setCalendar',
   'eraseRules',
+  'moreFiles',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 

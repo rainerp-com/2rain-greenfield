@@ -199,6 +199,9 @@ export interface SourceQuestion {
   readonly most: number;
   /** The most letters of an answer. Rows beyond go to its "others". */
   readonly letters: number;
+  /** FILE-SEARCH-1: `false` where the host keeps the lists that answer typed
+   * words closed. */
+  readonly typed?: false;
 }
 /** As many rows as fit: the others are added up, so nothing is cut off. A row
  * that is too much alone is refused, and the mark goes on behind it. */
@@ -334,6 +337,8 @@ export interface AskableSource {
   readonly what: 'report' | 'source';
   /** One line for the map. */
   readonly words: string;
+  /** FILE-SEARCH-1: it answers typed words; a host can keep those closed. */
+  readonly typed?: true;
 }
 /** What this person may ask of here. What they may not is not named; of the
  * engines' own sources it is said that they are kept, by the name we gave. */
@@ -377,6 +382,7 @@ export async function askable(host: SourceAnswerHost): Promise<{
       id: source.sourceId,
       label: source.label,
       what: 'source',
+      ...(source.answersText && { typed: true as const }),
       words: `${source.row}; ${source.answersText ? 'asked with arguments {"text"}, the words to look for' : source.speaksOf === 'now' ? 'as it is now' : source.speaksOf === 'day' ? 'as it stood at the end of a day' : 'has a period'}`,
     });
   }
@@ -738,8 +744,19 @@ async function answerFound(
       letters,
     );
   const { source, choices: base, label, theirs } = found;
-  if (source.answersText && !base)
+  if (source.answersText && !base) {
+    if (question.typed === false)
+      return {
+        records: [],
+        content: {
+          queryId: source.sourceId,
+          reads: label,
+          outcome: 'refused',
+          reason: `“${label}” is not open to the assistant here. Tell the person to type the words into that list themselves.`,
+        },
+      };
     return answerTyped(host, found, words, { offset, mark, most, letters });
+  }
   let asked: SourceAsked;
   try {
     if (base?.beside && theirs) {

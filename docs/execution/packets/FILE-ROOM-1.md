@@ -23,6 +23,7 @@ Which blocks make this, and can a company build the same without us? The files f
 - No role, no right of a person, no login more. Nothing reaches outside. Nothing is erased.
 - Changed in place, one passage each: `document_publish_stage`, `contact_upload_publish`, `time_picture_possible` (ask the room), `stage_document_upload`, `contact_upload_stage` (what may wait), `record_document_scan` (a refused file gives its bytes back at once), `apply_form_documents` (it is still told as refused).
 - Word, Excel, text and CSV can also come from customers by a link, where a category for customers names them. Customize itself offers customers pictures alone, as before.
+- **Shut behind a real sign-in until the installer says `staff open-kinds moreFiles` (BATCH-303):** the newer kinds, files over 20 MB, and more than 100 MB a company. The demo has it open. `document_more_files_open` tells the pages.
 - Command of the installer: `staff file-room [--gib N] [--server-gib N] --ruling "..."`.
 **Small choices, to change if you like:**
 1. A company has 100 GiB once the installer has said what the whole server may keep, and 2 GiB until then.

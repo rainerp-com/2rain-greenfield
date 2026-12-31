@@ -275,6 +275,40 @@
           "expected": "BATCH-303 the list of the record at the top was not noted"
         }
       ]
+    },
+    {
+      "name": "b303-a-closed-search-says-so",
+      "claim": "The search over everything answers no assistant whose host keeps it closed, as the real sign-in does until the owner's yes.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "        ...(!this.#open('findAnything') && { typed: false }),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/file-search.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-search.test.ts",
+          "name": "BATCH-303: where the host keeps it closed the assistant is told so, in words, and nothing else",
+          "expected": "BATCH-303 a closed search answered"
+        }
+      ]
+    },
+    {
+      "name": "b303-more-files-wait-for-a-word",
+      "claim": "Behind a real sign-in newer kinds of files, files over 20 MB and more than 100 MB for a company wait for the installer's word: whichever way a file comes, the database takes what it took before.",
+      "file": "db/migrations/0484_file_room.sql",
+      "original": "    OR 'moreFiles' = ANY(north_star_internal.staff_open_change_kinds(t, e))\n",
+      "replacement": "    OR true\n",
+      "test": {
+        "files": ["test/postgres/file-room.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-room.test.ts",
+          "name": "BATCH-303: until the installer opens more, a file is what it was before, and the person is told",
+          "expected": "Missing expected"
+        }
+      ]
     }
   ]
 }
