@@ -38,7 +38,7 @@ export function kindsNameTheirMembers(
  * COUNT-BUTTON-1: whether the records of this type are lines of another
  * record. Only a line may ask for more than one of a kind, because the others
  * are picked onto its sister lines. Asked by the refusal, of the stored links,
- * and by the page that offers the button, of the design's.
+ * and by `neverAnswered`, of the design's.
  */
 export const isLineType = (
   relations: readonly unknown[],
@@ -69,3 +69,25 @@ export const followsRole = (
       op.booking.operation === 'chooseUnit' &&
       op.booking.slotId === booking.slotId,
   );
+
+/**
+ * COUNT-BUTTON-2: the operations of a design that refuse every answer:
+ * "change how many" of an asking by kind that follows a role, on a record that
+ * is no line (`booking.kindNeedsLines`). They stay in the design, with their
+ * Tasks and buttons, and are shown to nobody; every other door meets the
+ * refusal.
+ */
+export const neverAnswered = (design: unknown): readonly string[] => {
+  if (!record(design) || !Array.isArray(design.operations)) return [];
+  const relations = Array.isArray(design.relations) ? design.relations : [];
+  return design.operations.flatMap((op: unknown) =>
+    record(op) &&
+    op.lifecycle !== 'retired' &&
+    record(op.booking) &&
+    op.booking.operation === 'changeCount' &&
+    followsRole(design, op.booking) &&
+    !isLineType(relations, op.booking.ownerEntity)
+      ? [String(op.operationId)]
+      : [],
+  );
+};

@@ -1274,6 +1274,9 @@ export function allowedStatesWords(
  * cannot evaluate (a compared value absent from the image included) keeps
  * today's offer, because the executor (for booking,
  * `booking_apply`) is the authority either way.
+ *
+ * COUNT-BUTTON-2: nor is a Task whose first operation refuses every answer on
+ * this type. The release's loader says which: the page sees no links.
  */
 export function firstStepGuardHolds(
   view: RequestRuntimeView,
@@ -1282,6 +1285,8 @@ export function firstStepGuardHolds(
   action: SurfaceComposition['actions'][number],
 ): boolean {
   const step = action.steps[0];
+  if (step && view.neverAnswered?.includes(step.operation.targetId))
+    return false;
   if (
     !step?.bindings.some(
       (binding) =>

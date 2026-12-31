@@ -336,6 +336,10 @@ export interface LoadedRequestRuntimeDefinition {
   /** SMART-LIST-1: what engines declare of its lists today; absent when none
    * uses one. */
   readonly engines?: EnginesInUse;
+  /** COUNT-BUTTON-2: the operations of the release's design that refuse every
+   * answer (`neverAnswered`), so nothing a person sees offers them. Worked out
+   * when the release is loaded; absent when there are none. */
+  readonly neverAnswered?: readonly string[];
   readonly environmentId: string;
   readonly pointer: {
     readonly fence: number;
@@ -501,6 +505,8 @@ export interface RequestRuntimeView {
   readonly formerUnread?: readonly FieldOfType[];
   /** See `LoadedRequestRuntimeDefinition`. */
   readonly engines?: EnginesInUse;
+  /** See `LoadedRequestRuntimeDefinition`. */
+  readonly neverAnswered?: readonly string[];
   readonly entryPolicyVersion: string;
   readonly environmentId: string;
   readonly pointer: {
@@ -1300,6 +1306,9 @@ function constructRequestRuntimeView(
       ? { formerUnread: definition.formerUnread }
       : {}),
     ...(definition.engines ? { engines: definition.engines } : {}),
+    ...(definition.neverAnswered?.length
+      ? { neverAnswered: definition.neverAnswered }
+      : {}),
     entryPolicyVersion: policyEvidence.policyVersion,
     environmentId: context.environmentId,
     pointer: Object.freeze({ ...definition.pointer }),
