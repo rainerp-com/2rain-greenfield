@@ -11,7 +11,7 @@
  */
 import { ACCOUNT_KINDS } from './account-kinds.js';
 import type { ActContract, ActValue, Behavior } from './act-behavior.js';
-import { billGap } from './config-blocks-bills.js';
+import { billGap, isShown } from './config-blocks-bills.js';
 import {
   CALENDAR,
   OWN,
@@ -83,6 +83,11 @@ const PRESSED_LINES: Readonly<Record<string, readonly string[]>> = {
   'payable debit': ['expense', 'fixed_asset'],
   'receivable debit': ['revenue', 'other_income'],
 };
+/** And a credit that takes back lines of another paper, by who owes whom. */
+const PRESSED_CREDITS: Readonly<Record<string, readonly string[]>> = {
+  payable: ['expense'],
+  receivable: ['revenue'],
+};
 /** What a paper books on, and how a line says so where it does. */
 const countersOf = (rule: Json) => {
   const { defaultRoleId, allowedRoleIds, lineRoleFieldId, lineAccountFieldId } =
@@ -95,23 +100,6 @@ const countersOf = (rule: Json) => {
       typeof lineAccountFieldId === 'string' ? lineAccountFieldId : undefined,
   };
 };
-/** Whether a form of its type shows this field. */
-const isShown = (design: unknown, fieldId: string): boolean => {
-  const of = target(fieldOf(design, fieldId)?.entity);
-  const reads = new Set(
-    live(design, 'queries')
-      .filter(({ sourceEntity }) => target(sourceEntity) === of)
-      .map(({ queryId }) => queryId),
-  );
-  return !live(design, 'surfaces').some(
-    ({ form, dataSource }) =>
-      form !== undefined &&
-      reads.has(target(dataSource)) &&
-      ((form as Json).omit as readonly string[] | undefined)?.includes(
-        fieldId,
-      ) === true,
-  );
-};
 const postingOf = (design: unknown, item: Json) =>
   live(design, 'openItemPostings').find(
     (one) => one.openItemEntityId === item.entityId,
@@ -119,8 +107,21 @@ const postingOf = (design: unknown, item: Json) =>
 /** Why this paper's Issue is not stated; null: it is. The parts that stand in a
  * key of their own are `open` below as well, so none can be forgotten here. */
 const gapOf = (design: unknown, item: Json): string | null => {
-  for (const key of ['credits', 'returned', 'dueTerms', 'carryIn', 'heldAs'])
+  for (const key of ['returned', 'dueTerms', 'carryIn', 'heldAs'])
     if (item[key] !== undefined) return key;
+  const credited = creditedBy(design, item);
+  if (item.credits !== undefined) {
+    // One that takes back a paper whose lines say their kind goes back to each.
+    const its = credited && postingOf(design, credited)?.counterRole;
+    if (
+      !its ||
+      gapOf(design, credited) !== null ||
+      ['lineRoleFieldId', 'lineAccountFieldId'].some(
+        (key) => (its as Json)[key] !== undefined,
+      )
+    )
+      return 'credits';
+  }
   if (
     live(design, 'documentTaxes').some(
       (one) =>
@@ -164,9 +165,11 @@ const gapOf = (design: unknown, item: Json): string | null => {
   if (more) return more;
   const { first, all, kind, account } = countersOf(rule);
   const lined = kind !== undefined || account !== undefined;
-  const roles = (lined ? PRESSED_LINES : PRESSED)[
-    `${String(item.direction)} ${String(item.side)}`
-  ];
+  const roles = credited
+    ? PRESSED_CREDITS[String(item.direction)]
+    : (lined ? PRESSED_LINES : PRESSED)[
+        `${String(item.direction)} ${String(item.side)}`
+      ];
   return (kind !== undefined || (all.length === 1 && all[0] === first)) &&
     all.every((id) => roles?.some((one) => `${KIND}${one}` === id))
     ? null
@@ -292,12 +295,13 @@ const itemOf = (design: unknown, relationId: unknown) => {
   );
   return live(design, 'openItems').find(({ entityId }) => entityId === to);
 };
+/** The paper whose lines a credit takes back. */
+const creditedBy = (design: unknown, { credits }: Json) =>
+  itemOf(design, (credits as Json | undefined)?.invoiceRelationId);
 /** The credits that take back lines of this paper. */
 const creditorsOf = (design: unknown, item: Json) =>
   live(design, 'openItems').filter(
-    ({ credits }) =>
-      credits !== undefined &&
-      itemOf(design, (credits as Json).invoiceRelationId) === item,
+    (one) => creditedBy(design, one)?.entityId === item.entityId,
   );
 const usesOf = (design: unknown) =>
   live(design, 'openItemApplications').map((use) => {
@@ -307,8 +311,7 @@ const usesOf = (design: unknown) =>
     const stated =
       from !== undefined &&
       to !== undefined &&
-      [from, to].every((one) => gapOf(design, one) === null) &&
-      !creditorsOf(design, to).length;
+      [from, to].every((one) => gapOf(design, one) === null);
     return { use, from, to, stated };
   });
 
@@ -414,6 +417,13 @@ export function statedPaperAct(
       'it may not take more than is still open of either',
       'Type an amount that both still have.',
     );
+    // `open_item_verify_credits`.
+    if (creditorsOf(design, to!).length)
+      keeps(
+        'openItemPost.creditUseOverInvoice',
+        `all that is credited of the ${paper} may not be more than it billed`,
+        'Use less, or use it on another one.',
+      );
     // `open_item_verify_post`, at the end of the press.
     if (postingOf(design, from!) || postingOf(design, to!))
       keeps(
@@ -454,6 +464,28 @@ function needsOfVoid(
       ...{ block: 'issued paper', says, where, want, cure, refusal },
       otherwise: 'refuse',
     });
+  const keeps = (refusal: string, says: string, cure: string) =>
+    ask(refusal, says, { kind: 'limit', values: [] }, cure);
+  // X:5907, INVOICE_CREDITED.
+  for (const { entityId } of creditorsOf(design, item))
+    keeps(
+      'SEMANTIC_OPERATION_INPUT_INVALID',
+      `no ${labelOf(design, String(entityId))} may take back a line of it`,
+      `Make the ${labelOf(design, String(entityId))} void first.`,
+    );
+  const back = creditedBy(design, item);
+  // X, #creditTakesBack, where a button billed what it credits.
+  if (
+    back &&
+    live(design, 'documentGenerations').some(
+      ({ target: goal }) => (goal as Json).documentEntityId === back.entityId,
+    )
+  )
+    keeps(
+      'openItem.creditVoidBilledAgain',
+      'what it set free may not be billed again since',
+      `Make that ${labelOf(design, String(back.entityId))} void first.`,
+    );
   if (rule) {
     ask(
       'calendar.undeclared',
@@ -461,8 +493,6 @@ function needsOfVoid(
       { kind: 'filled', value: CALENDAR.id },
       'Have the business calendar of the company set up before anybody works there.',
     );
-    const keeps = (refusal: string, says: string, cure: string) =>
-      ask(refusal, says, { kind: 'limit', values: [] }, cure);
     keeps(
       'ledger.closedBooks',
       'the books may not be closed through today',
@@ -495,6 +525,94 @@ function needsOfVoid(
   return found.map((need) => ({ actId, need }));
 }
 
+/** What the Issue of a credit asks of the paper whose lines it takes back:
+ * `open_item_post_base_plan`, one after another. */
+function needsOfCredit(
+  design: unknown,
+  item: Json,
+  back: Json,
+  ask: (
+    refusal: string,
+    says: string,
+    want: Want,
+    cure: string,
+    where?: Where,
+  ) => void,
+): void {
+  const name = labelOf(design, String(back.entityId));
+  const states = back.states as Json;
+  const day = String(item.documentDateFieldId);
+  ask(
+    'openItemPost.creditInvoiceUnavailable',
+    `the ${name} has to be issued, and not void`,
+    {
+      kind: 'stage',
+      stateIds: [states.open, states.partiallySettled, states.settled].map(
+        String,
+      ),
+    },
+    `Issue the ${name} first.`,
+    {
+      at: 'linked',
+      relationId: String((item.credits as Json).invoiceRelationId),
+    },
+  );
+  for (const [refusal, says, cure, ...values] of [
+    [
+      'creditPartyDiffers',
+      `it and the ${name} have to name the same one`,
+      'Choose the one who was billed.',
+    ],
+    [
+      'creditCurrencyDiffers',
+      `it and the ${name} have to be in one currency`,
+      'Choose the currency that was billed.',
+    ],
+    [
+      'creditBeforeInvoice',
+      `“${nameOf(design, day)}” may not be before that of the ${name}`,
+      'Type that day or a later one.',
+      day,
+    ],
+    [
+      'creditLineOfAnotherInvoice',
+      `every line has to take back a line of that ${name}`,
+      'Choose a line of the one it names.',
+    ],
+    [
+      'creditAmountMissing',
+      'every line has to take back more than nothing',
+      'Type an amount above nothing, or take the line off.',
+    ],
+    [
+      'creditOverLine',
+      'no line may take back more than is left of the line it names',
+      'Type a lower amount, or make an earlier credit void.',
+    ],
+    [
+      'creditOverInvoice',
+      `all credits of a ${name} may not take back more than it billed`,
+      'Type a lower amount, or take an earlier credit off it.',
+    ],
+    [
+      'creditInvoiceNotPosted',
+      `once the books have begun, the ${name} has to be in them`,
+      'Credit one that was issued since.',
+    ],
+    [
+      'creditAccountRetired',
+      `the accounts that the ${name} was booked on have to be in use`,
+      'Put the account back in use.',
+    ],
+  ] as const)
+    ask(
+      `openItemPost.${refusal}`,
+      says,
+      { kind: 'limit', values: [...values] },
+      cure,
+    );
+}
+
 const MONEY: Nature = {
   ...{ money: true, stock: false, givesRight: true },
   changed: { by: ['declareOpenItem'], but: 'what is declared already' },
@@ -506,7 +624,8 @@ registerConfigBlock({
   reads: {
     openItems: `entityId direction=payable|receivable side=credit|debit
       currencyFieldId documentDateFieldId amountFieldId lifecycle
-      lines(relationId amountFieldId) issue(operationId) void(operationId)`,
+      lines(relationId amountFieldId) issue(operationId) void(operationId)
+      credits(invoiceRelationId) states(open partiallySettled settled)`,
     openItemPostings: `openItemEntityId lifecycle
       counterRole(defaultRoleId allowedRoleIds lineRoleFieldId
         lineAccountFieldId)`,
@@ -517,7 +636,10 @@ registerConfigBlock({
   },
   quiet: {
     'whose paper it is: a must of its form': {
-      openItems: 'counterpartyRelationId',
+      openItems: 'counterpartyRelationId credits(lineRelationId)',
+    },
+    'how much of a line comes back; only of what was billed from stock': {
+      openItems: 'credits(quantityFieldId)',
     },
     'where it stands and is kept': {
       openItems: 'states(machineId draft void)',
@@ -526,7 +648,6 @@ registerConfigBlock({
     'only read by a person who prints it': { openItems: 'dueDateFieldId' },
   },
   open: {
-    'openItems.credits': 'engine: what a credit of billed lines needs',
     'openItems.returned': 'engine: what a credit for goods sent back needs',
     'openItems.dueTerms':
       'engine: the days to pay, and what if nobody said them',
@@ -546,18 +667,23 @@ registerConfigBlock({
     ),
   },
   states: (design): Statement => ({
-    open: live(design, 'openItems').flatMap((item) =>
-      gapOf(design, item) === 'counterRole'
-        ? [
+    open: live(design, 'openItems').flatMap((item) => {
+      const why = {
+        counterRole:
+          'It is booked against a kind of account that nobody has pressed yet, or one of several.',
+        credits:
+          'It takes back lines of a paper that is not known yet, or whose lines say their kind.',
+      }[gapOf(design, item) ?? ''];
+      return why === undefined
+        ? []
+        : [
             {
-              block: 'issued paper',
+              ...{ block: 'issued paper', why },
               entityId: String(item.entityId),
               subject: `books ${String(item.entityId)}`,
-              why: 'It is booked against a kind of account that nobody has pressed yet, or one of several.',
             },
-          ]
-        : [],
-    ),
+          ];
+    }),
     needs: live(design, 'openItems').flatMap((item) => {
       const { operationId } = item.issue as Json;
       if (gapOf(design, item) !== null) return [];
@@ -623,6 +749,8 @@ registerConfigBlock({
           { kind: 'limit', values: [String(item.amountFieldId)] },
           'Type an amount of nothing or more.',
         );
+      const back = creditedBy(design, item);
+      if (back) needsOfCredit(design, item, back, ask);
       if (rule && typeof day === 'string') {
         // `ledger_business_day`: calendar.undeclared.
         ask(
@@ -754,7 +882,7 @@ registerConfigBlock({
               block: 'used money',
               entityId: String(use.entityId),
               subject: `uses ${String(use.entityId)}`,
-              why: `It is used on a paper whose own Issue is not known yet, or which is credited line by line (${[from, to].map((one) => (one ? labelOf(design, String(one.entityId)) : '')).join(', ')}).`,
+              why: `It is used on a paper whose own Issue is not known yet (${[from, to].map((one) => (one ? labelOf(design, String(one.entityId)) : '')).join(', ')}).`,
             },
           ],
     ),

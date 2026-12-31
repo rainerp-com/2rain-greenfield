@@ -92,6 +92,51 @@ export const wickPapers = (): readonly unknown[] => [
     'Invoice',
   ),
 ];
+/** Credits that take back lines of these papers, and their uses on them. */
+const creditOf = (
+  paper: string,
+  local: string,
+  party: string,
+  prefix: string,
+  direction: 'receivable' | 'payable',
+) => {
+  const label = (one: string) =>
+    (one.charAt(0).toUpperCase() + one.slice(1)).replaceAll('_', ' ');
+  const sells = direction === 'receivable';
+  return [
+    ...openDocument(
+      entity(local),
+      label(local),
+      entity(party),
+      prefix,
+      'credit',
+      direction,
+      kindOfAccount(sells ? 'revenue' : 'expense'),
+      false,
+      {
+        invoice: entity(paper),
+        lines: entity(`${paper}_lines`),
+        from: entity(`${local}_lines`),
+        quantity: sells,
+        eachAccount: !sells,
+      },
+    ),
+    ...applicationDocument(
+      entity(`${local}_uses`),
+      label(`${local}_uses`),
+      entity(local),
+      entity(paper),
+      'Credit',
+      sells ? 'Invoice' : 'Bill',
+    ),
+  ];
+};
+export const oilCredits = () =>
+  creditOf('oil_bills', 'oil_credits', 'oil_seller', 'OC', 'payable');
+export const wickCredits = () =>
+  creditOf('wick_bills', 'wick_credits', 'wick_buyer', 'WC', 'receivable');
+export const jobCredits = () =>
+  creditOf('job_bills', 'job_credits', 'wick_buyer', 'JC', 'receivable');
 /** Each line says its kind, its account, or both. */
 export const LINE_KINDS: Readonly<Record<string, readonly string[]>> = {
   oil_bills: ['expense', 'fixed_asset'],
@@ -337,6 +382,12 @@ export function booksOf({ pool, world }: ConfigWorld) {
   };
 }
 
+const fromOf = (use: string) =>
+  use.endsWith('credits_uses')
+    ? 'credit'
+    : use.startsWith('oil')
+      ? 'payment'
+      : 'receipt';
 const named = (type: string, values: Values): Values =>
   Object.fromEntries(
     Object.entries(values)
@@ -418,11 +469,52 @@ export function papersOf(at: ConfigWorld, driver: ConfigDriver) {
       }
       return recordId;
     },
+    linesOf: async (type: string, paper: string): Promise<readonly string[]> =>
+      (
+        await at.pool.query<{ id: string }>(
+          `SELECT record_id::text AS id FROM north_star_module.${physicalNameFor('table', entity(`${type}_lines`))}
+            WHERE ${physicalNameFor('column', `${relation(`${type}_lines_parent`)}/target-record-id`)} = $1 ORDER BY 1`,
+          [paper],
+        )
+      ).rows.map(({ id }) => id),
+    /** A credit that takes back these lines of a paper, each for an amount. */
+    async credit(
+      type: string,
+      paper: string,
+      rows: readonly (readonly [line: string, amount: string])[],
+      values: Values = {},
+    ): Promise<string> {
+      const oil = type.startsWith('oil');
+      const { recordId, said } = await create(
+        operation(`${type}_create`),
+        named(type, { name: 'A credit', currency: 'CAD', ...values }),
+        {
+          [relation(`${type}_${oil ? 'supplier' : 'customer'}`)]: await party(
+            oil ? 'oil_seller' : 'wick_buyer',
+          ),
+          [relation(`${type}_${oil ? 'bill' : 'invoice'}`)]: paper,
+        },
+      );
+      assert.equal(said, 'succeeded');
+      for (const [n, [line, amount]] of rows.entries()) {
+        const made = await create(
+          operation(`${type}_lines_create`),
+          named(`${type}_lines`, { line_number: String(n + 1), amount }),
+          {
+            [relation(`${type}_lines_parent`)]: recordId,
+            [relation(`${type}_lines_${oil ? 'bill' : 'invoice'}_line`)]: line,
+          },
+        );
+        assert.equal(made.said, 'succeeded');
+      }
+      return recordId;
+    },
     /** Money used on a paper, by the type of the use; and taken off again. */
     async use(type: string, money: string, paper: string, amount: string) {
-      const [from, to] = type.startsWith('oil')
-        ? ['payment', 'bill']
-        : ['receipt', 'invoice'];
+      const [from, to] = [
+        fromOf(type),
+        type.startsWith('oil') ? 'bill' : 'invoice',
+      ];
       return create(
         operation(`${type}_create`),
         { [field(`${type}_amount`)]: amount },
@@ -439,19 +531,22 @@ export function papersOf(at: ConfigWorld, driver: ConfigDriver) {
         {
           recordId: use,
           relations: {
-            [relation(
-              `${type}_${type.startsWith('oil') ? 'payment' : 'receipt'}`,
-            )]: money,
+            [relation(`${type}_${fromOf(type)}`)]: money,
           },
         },
         false,
       ),
-    async press(type: string, does: string, recordId: string): Promise<string> {
+    async press(
+      type: string,
+      does: string,
+      recordId: string,
+      says: Values = {},
+    ): Promise<string> {
       const { revision } = await at.world.read(`custom_${type}`, recordId);
       return driver.invoke(
         driver.owner(),
         operation(`${type}_action_${does}`),
-        { recordId, expectedRevision: revision, arguments: {} },
+        { recordId, expectedRevision: revision, arguments: says },
         false,
       );
     },
@@ -488,8 +583,17 @@ export function papersOf(at: ConfigWorld, driver: ConfigDriver) {
       }
       return { id: made.recordId, lineIds };
     },
-    /** The papers of this type that are there. */
-    async madeBy(type: string): Promise<readonly string[]> {
+    /** The one of this type that a press made. */
+    async madeBy(type: string, press: () => Promise<void>): Promise<string> {
+      const before = await this.all(type);
+      await press();
+      const made = (await this.all(type)).filter(
+        (one) => !before.includes(one),
+      );
+      assert.equal(made.length, 1);
+      return made[0]!;
+    },
+    async all(type: string): Promise<readonly string[]> {
       const { rows } = await at.pool.query<{ id: string }>(
         `SELECT record_id::text AS id FROM north_star_module.${physicalNameFor('table', entity(type))}`,
       );

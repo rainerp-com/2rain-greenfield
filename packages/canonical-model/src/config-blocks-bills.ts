@@ -36,6 +36,26 @@ const nameOf = (design: unknown, id: unknown) =>
 const isMust = (design: unknown, id: unknown) =>
   live(design, 'fields').find(({ fieldId }) => fieldId === id)?.presence ===
   'required';
+/** Whether a form of its type shows this field, or this link. */
+export const isShown = (design: unknown, id: string): boolean => {
+  const of = target(
+    live(design, 'fields').find(({ fieldId }) => fieldId === id)?.entity ??
+      live(design, 'relations').find(({ relationId }) => relationId === id)
+        ?.sourceEntity,
+  );
+  const reads = new Set(
+    live(design, 'queries')
+      .filter(({ sourceEntity }) => target(sourceEntity) === of)
+      .map(({ queryId }) => queryId),
+  );
+  return !live(design, 'surfaces').some(
+    ({ form, dataSource }) =>
+      form !== undefined &&
+      reads.has(target(dataSource)) &&
+      ((form as Json).omit as readonly string[] | undefined)?.includes(id) ===
+        true,
+  );
+};
 const typeOfLines = (design: unknown, relationId: unknown) =>
   target(
     live(design, 'relations').find((one) => one.relationId === relationId)
@@ -227,12 +247,19 @@ export function statedBill(
   for (const { from, to } of copies)
     if (isMust(design, to))
       onLines(from, 'because the line of the paper needs it');
+  // B, “has no words for …, which the invoice line requires”.
   const words = lines.words as Json | undefined;
-  if (words && isMust(design, words.toFieldId))
-    keeps(
-      `every line it bills needs words for ${nameOf(design, words.toFieldId)}`,
-      'Fill in what the line is, or choose something that has a name.',
+  if (words && isMust(design, words.toFieldId)) {
+    const from = [
+      words.ownFieldId,
+      (words.link as Json | undefined)?.relationId,
+    ].filter((one) => typeof one === 'string');
+    // One of them will do, and the first that a form shows is asked for.
+    onLines(
+      from.find((one) => isShown(design, one)) ?? from[0]!,
+      `${from.length > 1 ? 'or what else says what it is, ' : ''}because the line of the paper has to say it`,
     );
+  }
   const given = (...ids: readonly unknown[]) =>
     ids.filter((to) => typeof to === 'string').map((to) => ({ to }));
   /** The engine writes past the rules of the company for these types, and does
@@ -348,20 +375,22 @@ registerConfigBlock({
         draftNameFieldId
         earned:field(fieldId) earned:pressDay
         lines:relation(relationId amountFieldId copy(from to)
-          words(toFieldId) lock=notIssued|notOnInvoice))`,
+          words(toFieldId ownFieldId link(relationId)) lock=notIssued|notOnInvoice))`,
     openItems: `entityId counterpartyRelationId currencyFieldId lifecycle
       lines(relationId amountFieldId) issue(operationId)`,
     operations: `operationId lifecycle
       effect:updateRecordEffect effect:archiveRecordEffect
       effect:transitionStateEffect(transition@ref)`,
+    surfaces: 'dataSource@ref lifecycle=active|retired form(omit)',
+    queries: 'queryId sourceEntity@ref lifecycle=active|retired',
   },
   quiet: {
     'when it has to be written once more before it is issued': {
       documentGenerations: 'target:bill(fenceFieldIds holdStateIds)',
     },
-    'where its words come from; without any the line has none': {
+    'what the thing it chose is called: that has a name': {
       documentGenerations:
-        'target:bill(lines:relation(words(ownFieldId link(*))))',
+        'target:bill(lines:relation(words(link(nameFieldId codeFieldId))))',
     },
   },
   open: Object.fromEntries(

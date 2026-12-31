@@ -380,6 +380,10 @@ function everyKey(): Row {
   paper('sighting', 'credit', {
     ...{ amountFieldId: season, issue: does('sighting_update') },
   });
+  paper('voyage', 'credit', {
+    ...{ amountFieldId: season, issue: does('voyage_update') },
+    credits: { invoiceRelationId: relation('watch_season') },
+  });
   put('operations', {
     ...{ operationId: operation('report_use'), label: 'Use it' },
     effect: {
@@ -402,7 +406,14 @@ function everyKey(): Row {
       ...{ counterpartyRelationId: boat, currency: { fieldId: first } },
       lines: {
         ...{ kind: 'relation', relationId: boat, amountFieldId: name },
-        ...{ copy: [{ from: name, to: name }], words: { toFieldId: season } },
+        ...{
+          copy: [{ from: name, to: name }],
+          words: {
+            toFieldId: season,
+            ownFieldId: name,
+            link: { relationId: boat },
+          },
+        },
         lock: 'notIssued',
       },
       ...{ earned: { kind: 'field', fieldId: name }, draftNameFieldId: season },

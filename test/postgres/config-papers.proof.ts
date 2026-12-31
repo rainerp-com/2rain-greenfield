@@ -21,8 +21,10 @@ import { operation } from '../helpers/config-made-up.js';
 import {
   booksOf,
   eachLineSays,
+  jobCredits,
   kindOfAccount,
   LINE_KINDS,
+  oilCredits,
   oilPapers,
   papersDesign,
   papersOf,
@@ -91,6 +93,16 @@ const IN_WORDS: Readonly<Record<string, string>> = {
   'openItemPost.lineAccountKind': 'is not of the kind',
   'openItemPost.lineAccountRole': 'which this document does not post to',
   'ledger.ambiguousRole': 'has more than one of the kind',
+  'openItemPost.creditInvoiceNotPosted': 'has no entry in the books',
+  'openItemPost.creditInvoiceUnavailable': 'is not an issued',
+  'openItemPost.creditLineOfAnotherInvoice': 'names a line of another',
+  'openItemPost.creditAmountMissing': 'has no amount to take back',
+  'openItemPost.creditBeforeInvoice': 'is dated before the',
+  'openItemPost.creditCurrencyDiffers': 'is in another currency',
+  'openItemPost.creditPartyDiffers': 'belongs to another',
+  'openItemPost.creditOverLine': 'line is left to credit',
+  'openItemPost.creditOverInvoice': 'Credits already take the rest',
+  'openItemPost.creditUseOverInvoice': 'of what it billed is left to credit',
 };
 interface Desk {
   readonly papers: ReturnType<typeof papersOf>;
@@ -459,6 +471,125 @@ const saying =
       'openItemPost.lineAccountRetired',
     );
   };
+/** Credits that take back lines of a paper, their Void, and their use. */
+const credited =
+  (bill: string, credit: string, kinds: readonly string[]) =>
+  async ({ papers, books, ways, ...desk }: Desk) => {
+    const { issue, press } = desk;
+    const day = { document_date: DAY };
+    const early = await issue('before the books', bill, BILL, null);
+    const line = async (paper: string, n = 0) =>
+      (await papers.linesOf(bill, paper))[n]!;
+    const back = async (
+      what: string,
+      paper: string,
+      rows: readonly (readonly [string, string])[],
+      code: string | null,
+      values: Parameters<typeof papers.credit>[3] = day,
+    ) => {
+      const id = await papers.credit(credit, paper, rows, values);
+      await press(what, credit, 'issue', id, code);
+      return id;
+    };
+    const code = (one: string) => `openItemPost.${one}`;
+    await back('before the books', early, [[await line(early), '1']], null);
+    await ways('notBegun');
+    await books.start('2026-01-01');
+    for (const one of kinds) await books.account(one);
+    await ways(BOOKS_BEGUN, ...kinds);
+
+    await back(
+      'a paper from before the books',
+      early,
+      [[await line(early), '1']],
+      code('creditInvoiceNotPosted'),
+    );
+    const paper = await issue('all there', bill, BILL, null);
+    const [one, two] = [await line(paper), await line(paper, 1)];
+    const draft = await papers.paper(bill, BILL);
+    await back(
+      'a paper that is a draft',
+      draft,
+      [[await line(draft), '1']],
+      code('creditInvoiceUnavailable'),
+    );
+    await back('no line', paper, [], 'openItem.noLines');
+    await back(
+      'a line of another paper',
+      paper,
+      [[await line(early), '1']],
+      code('creditLineOfAnotherInvoice'),
+    );
+    await back(
+      'nothing of it',
+      paper,
+      [[one, '0']],
+      code('creditAmountMissing'),
+    );
+    await back(
+      'the day before it',
+      paper,
+      [[one, '1']],
+      code('creditBeforeInvoice'),
+      { document_date: '2026-05-31' },
+    );
+    await back(
+      'another currency',
+      paper,
+      [[one, '1']],
+      code('creditCurrencyDiffers'),
+      { ...day, currency: 'USD' },
+    );
+    await back(
+      'more than the line',
+      paper,
+      [[one, '9']],
+      code('creditOverLine'),
+    );
+    const first = await back('all there', paper, [[one, '1']], null);
+    const uses = `${credit}_uses`;
+    const other = await issue('of the same one', bill, BILL, null);
+    // All that is credited of a paper counts together.
+    const large = await issue(
+      'one of more',
+      bill,
+      { ...BILL, amounts: ['9'] },
+      null,
+    );
+    const much = await back('much', large, [[await line(large), '9']], null);
+    await desk.use(
+      'more than it billed',
+      uses,
+      much,
+      paper,
+      '7',
+      code('creditUseOverInvoice'),
+    );
+    await desk.use('all there', uses, much, other, '7', null);
+    const [rest] = [await line(other), await line(other, 1)];
+    await back(
+      'more than is left',
+      other,
+      [[rest!, '2']],
+      code('creditOverInvoice'),
+    );
+    await press(
+      'one that is credited',
+      bill,
+      'void',
+      paper,
+      'SEMANTIC_OPERATION_INPUT_INVALID|takes back lines of this',
+    );
+    papers.another();
+    await back(
+      'a paper of somebody else',
+      paper,
+      [[two, '1']],
+      code('creditPartyDiffers'),
+    );
+    await press('all there', credit, 'void', first, null);
+    await press('credited no more', bill, 'void', paper, null);
+  };
 /** The lines of a record billed by a button, and what is changed after it. */
 const DONE = { part: 'A wick', amount: '5', done_on: DAY };
 const SAID = 'SEMANTIC_OPERATION_INPUT_INVALID|';
@@ -528,19 +659,18 @@ const billed = async ({ papers, books, ways, met, press }: Desk) => {
     [jobs, 'job_bills'],
     [calls, 'call_bills'],
   ] as const) {
-    const before = await papers.madeBy(paper);
-    const all = await bill(
-      'all there',
-      type,
-      { rows: [type === jobs ? DONE : called] },
-      null,
-    );
+    let done: Awaited<ReturnType<typeof bill>> | undefined;
+    const made = await papers.madeBy(paper, async () => {
+      done = await bill(
+        'all there',
+        type,
+        { rows: [type === jobs ? DONE : called] },
+        null,
+      );
+    });
+    const all = done!;
     await all.again('billed already', `${SAID}Nothing new to bill`);
     const line = all.lineIds[0]!;
-    const made = (await papers.madeBy(paper)).find(
-      (one) => !before.includes(one),
-    );
-    assert.ok(made);
     const update = operation(`${type}_lines_update`);
     const more = () =>
       papers.act(`${type}_lines`, 'update', line, { amount: '7' });
@@ -594,8 +724,56 @@ const billed = async ({ papers, books, ways, met, press }: Desk) => {
     `${SAID}nothing more is billed`,
   );
 };
+/** A credit of all that a button billed sets it free to be billed again. */
+const creditedJobs = async ({ papers, books, ways, met, press }: Desk) => {
+  await books.start('2026-01-01');
+  for (const one of ['revenue', 'receivable']) await books.account(one);
+  await ways(BOOKS_BEGUN, 'revenue', 'receivable');
+  const day = { document_date: DAY };
+  const { id } = await papers.job('wick_jobs', { rows: [DONE] });
+  const bill = () => papers.act('wick_jobs', 'job_bills_generate', id);
+  const first = await papers.madeBy('job_bills', async () => {
+    assert.equal(await bill(), 'succeeded');
+  });
+  assert.equal(
+    await papers.act('job_bills', 'update', first, day),
+    'succeeded',
+  );
+  await press('all there', 'job_bills', 'issue', first, null);
+  const [line] = await papers.linesOf('job_bills', first);
+  const credit = await papers.credit('job_credits', first, [[line!, '5']], day);
+  met(
+    'all of a line',
+    operation('job_credits_action_issue'),
+    await papers.press('job_credits', 'issue', credit, { again: 'bill' }),
+    null,
+  );
+  met(
+    'billed again',
+    operation('wick_jobs_job_bills_generate'),
+    await bill(),
+    null,
+  );
+  await press(
+    'billed again since',
+    'job_credits',
+    'void',
+    credit,
+    'openItem.creditVoidBilledAgain',
+  );
+};
 void describe('papers', { concurrency: 3 }, () => {
   at('Bills of the lines of a record', () => papersDesign(wickJobs()), billed);
+  at(
+    'Credits, what the office buys',
+    () => papersDesign([...oilPapers(), ...oilCredits()]),
+    credited('oil_bills', 'oil_credits', ['expense', 'payable', 'cash']),
+  );
+  at(
+    'Credits, what it sells',
+    () => papersDesign([...wickJobs(true), ...jobCredits()]),
+    creditedJobs,
+  );
   at(
     'Issue, what the office buys',
     () => papersDesign(oilPapers()),

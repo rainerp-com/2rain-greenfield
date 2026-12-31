@@ -420,6 +420,9 @@ export class ConfigDriver {
           operationId,
           String(input.recordId),
           COMPANY,
+          ...([undefined, undefined, true, undefined] as const),
+          // What a person says beside it, where all of a billed line comes back.
+          (input.arguments as { again?: 'bill' } | undefined)?.again,
         );
         given = made.review.input as ImmutableJsonValue;
         grant = made.grant;

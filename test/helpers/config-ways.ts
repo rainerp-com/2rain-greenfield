@@ -22,7 +22,10 @@ export async function pressWay(
   driver: ConfigDriver,
   way: readonly WayStep[],
 ): Promise<string | null> {
+  // Two types may be called the same, such as the lines of two papers.
   const records = new Map<string, string>();
+  const key = (type: string | undefined, name: string) =>
+    `${String(type)} ${name}`;
   const known = async (entityId: string) =>
     (
       await at.pool.query<{ id: string }>(
@@ -40,7 +43,7 @@ export async function pressWay(
     const press = async (): Promise<string> => {
       if (act.makes) {
         const recordId = randomUUID();
-        records.set(record, recordId);
+        records.set(key(entityId, record), recordId);
         for (const { value: id, must } of act.shows)
           if (must && !(id in links) && !(id in values))
             values[id] = driver.value(id)!;
@@ -52,13 +55,16 @@ export async function pressWay(
             ...(driver.shared(entityId) ? {} : { legalEntityId: COMPANY }),
             values,
             relations: Object.fromEntries(
-              Object.entries(links).map(([id, to]) => [id, records.get(to)!]),
+              Object.entries(links).map(([id, to]) => [
+                id,
+                records.get(key(driver.linkTo(id), to))!,
+              ]),
             ),
           },
           false,
         );
       }
-      const recordId = records.get(record)!;
+      const recordId = records.get(key(entityId, record))!;
       const [link] = Object.entries(links);
       if (link)
         return driver.setLink(
@@ -66,7 +72,7 @@ export async function pressWay(
           entityId,
           link[0],
           recordId,
-          records.get(link[1])!,
+          records.get(key(driver.linkTo(link[0]), link[1]))!,
         );
       const input = async (): Promise<Values> => ({
         recordId,
@@ -137,7 +143,7 @@ export async function pressWay(
       );
       for (const [made, name] of Object.entries(step.makes ?? {}))
         for (const id of await known(made))
-          if (!before.get(made)!.includes(id)) records.set(name, id);
+          if (!before.get(made)!.includes(id)) records.set(key(made, name), id);
       return said;
     };
     const said = await press().catch(

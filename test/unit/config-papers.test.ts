@@ -22,6 +22,7 @@ import type { Row } from '../helpers/company-rule-fixture.js';
 import { entity, field, operation } from '../helpers/config-made-up.js';
 import {
   kindOfAccount,
+  oilCredits,
   oilPapers,
   papersDesign,
   wickJobs,
@@ -278,4 +279,53 @@ test('a button that bills lines, a part that was never pressed: it and its paper
       told(design, SOLD, BILL).every(({ answer }) => answer === 'notKnown'),
     );
   }
+});
+
+const credited = papersDesign([...oilPapers(), ...oilCredits()]);
+const CREDIT = operation('oil_credits_action_issue');
+test('a credit of billed lines: with all there, nothing is found', () => {
+  const { types, ways } = checkConfig(credited, ALL);
+  for (const one of ['oil_bills', 'oil_credits', 'oil_credits_lines']) {
+    assert.equal(types.get(entity(one)), 'holds', one);
+    assert.ok(ways.get(entity(one))!.length > 0, one);
+  }
+  // Of its use the walk cannot follow all records; nothing in it is wrong.
+  assert.ok(
+    checkConfig(credited, ALL)
+      .findings.filter(({ entityId }) => String(entityId).includes('custom_'))
+      .every(
+        ({ answer, subject }) =>
+          answer === 'notKnown' &&
+          subject === operation('oil_credits_uses_create'),
+      ),
+  );
+});
+
+test('a credit of billed lines, planted faults: its bill is never issued, no account', () => {
+  const never = changed((one) => {
+    one.permissions = (one.permissions as Row[]).filter(
+      ({ permissionId }) =>
+        !String(permissionId).endsWith('custom_oil_bills_action_issue'),
+    );
+  }, credited);
+  assert.ok(
+    told(never, ALL, CREDIT).some(({ answer }) => answer === 'doesNotHold'),
+  );
+  const [only] = told(credited, begun('payable'), CREDIT);
+  assert.deepEqual(
+    [only?.answer, only?.question, only?.of],
+    ['doesNotHold', 'where', accountFor(kindOfAccount('expense'))],
+  );
+});
+
+test('a credit of a paper whose lines say their kind stays “not known”', () => {
+  const design = changed((one) => {
+    Object.assign((one.openItemPostings as Row[])[0]!.counterRole as Row, {
+      lineRoleFieldId: field('oil_bills_name'),
+    });
+  }, credited);
+  assert.equal(
+    checkConfig(design, ALL).types.get(entity('oil_credits')),
+    'notKnown',
+  );
 });
