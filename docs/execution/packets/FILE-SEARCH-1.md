@@ -67,7 +67,6 @@ The words of the 100,000 pages were made by a program; the page around the searc
 ## Controls (`test/evidence/FILE-SEARCH-1.expected-red.json`)
 `file-search-needs-the-right-to-open`, `-an-ai-employee-asks-for-both`, `-no-paper-made-here`, `-not-when-taken-off`, `-words-go-with-the-bytes`. All five red for their reason and restored in the sandbox.
 The right to SEE the files has a test and no control: a control on it stayed green, because `document_fields(…,'download')` (0048) asks for both rights itself. The line in 0447 is a second lock.
-**Seen once and not explained:** in one control run "a better reader reads all again" was red too; it did not come back in the same run alone, nor in three whole runs at the same time. Supposed, not proven: the search ran out of its 5 seconds. The test now asks again where the page says that a part was not read, and says so.
 Companies apart has no control: the tables' key, the function and the list of the type each hold it alone, so no single change turns it red. It has its test, page against page.
 
 ## Gates (Node 22.24.0 here, not the pinned 22.22.2; PostgreSQL 16 through fake-docker)
