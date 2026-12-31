@@ -407,6 +407,12 @@ test('a bill that gathers: what it asks of itself is stated, and what it finds i
       .acts.get(operation(act))!
       .needs.map((need) => need.says)
       .join('\n');
+  // On an issued one its days cannot be typed any more, and nobody asks for them.
+  const draft = 'northstar.app:state.custom_trip_bills_draft';
+  for (const need of together(design).acts.get(operation(`${button}_generate`))!
+    .needs)
+    if (need.want.kind === 'filled')
+      assert.deepEqual(need.whileIn, [draft], need.says);
   // One that may stay empty stops the press for all of them.
   assert.doesNotMatch(says_(`${button}_generate`), /stops “Gather trips”/u);
   assert.match(

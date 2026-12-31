@@ -738,10 +738,11 @@ function statedCollect(design: unknown, button: Json): StatedMake {
     );
     return beside(needs, [], []);
   }
+  const draft = String((item.states as Json).draft);
   // “only fills a draft invoice”.
   ask(
     `${label} fills a ${labelOf(design, paper)} only while it is a draft`,
-    { kind: 'stage', stateIds: [String((item.states as Json).draft)] },
+    { kind: 'stage', stateIds: [draft] },
     'Make a new one.',
   );
   // “Choose the customer and currency of this invoice first”, “Set the period”.
@@ -846,7 +847,13 @@ function statedCollect(design: unknown, button: Json): StatedMake {
   }
   const lines = (item.lines as Json | undefined)?.relationId;
   return {
-    ...beside(needs, [], []),
+    // On one that is no draft it is refused before anything else is asked.
+    ...beside(
+      needs.map((need) =>
+        need.want.kind === 'stage' ? need : { ...need, whileIn: [draft] },
+      ),
+      ...([[], []] as const),
+    ),
     // What it puts into them hangs on other records.
     alsoMakes: lines ? [{ entityId: from(design, lines) }] : [],
   };
