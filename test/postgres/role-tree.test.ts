@@ -269,8 +269,7 @@ test('acts go with it, and a stranger’s record is as if it were not there', as
           patch: { [`northstar.app:field.${TRINKET}_name`]: 'renamed' },
         })
         .then((one) => {
-          if (one.outcome !== 'succeeded')
-            throw new Error(JSON.stringify(one.error));
+          if (one.outcome !== 'succeeded') throw new Error(JSON.stringify(one));
         }),
     );
   assert.notEqual(await edit(w.ids[TRINKET]['t other']), 'succeeded');
@@ -281,7 +280,7 @@ test('acts go with it, and a stranger’s record is as if it were not there', as
   );
   assert.equal(await edit(mine), 'succeeded');
   const gone = await w.act(ben, TRINKET, 'archive', mine);
-  assert.equal(gone.outcome, 'succeeded', JSON.stringify(gone.error));
+  assert.equal(gone.outcome, 'succeeded', JSON.stringify(gone));
 });
 
 test('two companies may hold a record under one ID: nothing passes from one to the other', async () => {
@@ -402,9 +401,9 @@ test('a move takes all that stands under it along, and the mover reads so first'
   const w = await world();
   await w.holdsOnly(w.ben, { key: WARDEN, may: custom });
   const pages = linkLaterPages({
-    run: (actor, body) => w.run(actor as never, body as never),
+    run: (actor, body) => w.run(actor, body),
     gateway: w.world.runtime.linkChanges,
-  } as never);
+  });
   const ids = w.ids;
   const look = (id: string, at: string, to: string | null) =>
     w.run(w.ben.actor, (view) =>

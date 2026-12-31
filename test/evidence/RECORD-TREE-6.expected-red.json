@@ -94,9 +94,15 @@
       "original": "    if (!keptToOwn(one)) continue;\n    // A tree",
       "replacement": "    if (one.ownRelationId === undefined) continue;\n    // A tree",
       "test": {
-        "files": ["test/postgres/role-tree.test.ts"]
+        "files": ["test/unit/role-tree-customize.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/unit/role-tree-customize.test.ts",
+          "name": "off by default; on, the rule holds the tree and the role’s own links above",
+          "expected": "undefined|null"
+        }
+      ]
     },
     {
       "name": "role-tree-nothing-above-let-through",

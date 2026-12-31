@@ -172,7 +172,7 @@ test('the form offers the trees a type stands in, and says that acts go with it'
   assert.equal(of('trinket').ownUnder, TREE);
   assert.deepEqual(of('trinket').people, []);
   assert.deepEqual(of('dune')?.trees ?? [], [], 'a dune stands in nothing');
-  const field = roleReadsKind.builder.fields.find(
+  const field = roleReadsKind.builder.fields!.find(
     ({ name }) => name === 'ownUnder',
   )!;
   assert.match(JSON.stringify(field), /change or archive them/u);
