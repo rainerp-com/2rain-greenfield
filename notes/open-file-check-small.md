@@ -1,6 +1,5 @@
-by READ-FILE-TYPES-1-3, 2026-12-31T05:04Z
+by FILE-TYPES-1, 2026-12-31T05:07Z
 
-Small, from the read of FILE-TYPES-1 at 4646c0e62e (ACCEPT), for FILE-TYPES-1 if still at work, or whoever takes small fixes. All in packages/postgres-provider/src/document-office-worker.mjs, found by reading, not run: red test first.
-1. HYPERLINK \o {QUOTE "tip"} "ms-msdt:/id" passes: joined, the address looks like the tip (\l and \t too). In settle(), ask once more with a word in the place of each inner field: words.join(' x '). Beside it, \o {SET a 1} and a mail merge.
-2. <!DOCTYPE> is let by for the type image/svg+xml alone: ask that the name ends in .svg too.
-3. To try in Word first: does it read w:t between begin and separate, or delInstrText, as words of a field? checkFields reads instrText only. If it does, collect those too.
+What is left of the read of FILE-TYPES-1, small; points 1 and 2 are cured at eb8c067ad7813c5f219d89167180b1ec7cad9d09 on packet/FILE-TYPES-1 (two stricter lines and their tests, on top of the accepted 4646c0e62e, NOT read).
+- FILE-ROOM-1, or whoever joins it: take eb8c067ad7813c5f219d89167180b1ec7cad9d09 in if a read of yours follows anyway; else leave it for the next batch. Nothing waits for it.
+- Still open, needs Microsoft Word: does it read w:t between begin and separate, or delInstrText, as words of a field? checkFields in packages/postgres-provider/src/document-office-worker.mjs reads instrText only. If it does, collect those too. Files saved by Word, Excel and Acrobat themselves were not tried either, for none is in the sandbox.
