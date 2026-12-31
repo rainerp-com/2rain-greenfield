@@ -258,7 +258,7 @@ const NEXT: Readonly<
     wrong: [`${OPEN} rule`, 'sack_action_sell'],
     right: [OPEN, /“Number” is put in by the system/u],
   },
-  X08: { wrong: ['doesNotHold what condition linesIn', 'wagon_action_load'] },
+  X08: { wrong: ['doesNotHold when condition linesIn', 'wagon_action_load'] },
   X09: {
     wrong: [`${OPEN} condition textGiven`, 'barge_action_cast_off'],
     right: [OPEN, worked('Seal')],

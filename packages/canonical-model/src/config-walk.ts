@@ -140,8 +140,8 @@ export interface WayStep {
   /** What is filled in; `true`: anything of its kind. */
   readonly values: Readonly<Record<string, string | true>>;
   readonly links: Readonly<Record<string, string>>;
-  /** Somebody else says yes first. */
-  readonly yes?: true;
+  /** These say yes first, one after another. */
+  readonly yes?: readonly string[];
   /** What it makes as well, by type. */
   readonly makes?: Readonly<Record<string, string>>;
 }
@@ -725,7 +725,8 @@ export class World {
   }
   #want(slot: Slot, id: string, value: string | true) {
     const all = this.#heard!.get(slot) ?? new Map<string, string | true>();
-    if (!all.has(id)) all.set(id, value);
+    // Nothing asks what it is, only that it is there.
+    if (!all.has(id)) all.set(id, value === 'filled in' || value);
     this.#heard!.set(slot, all);
   }
 
@@ -1468,16 +1469,16 @@ export class World {
     ): Draft => {
       const one: Draft = {
         ...{ act, record, entityId: act.entityId, links },
-        by: ground.who(act)[0] ?? '',
         values: Object.fromEntries(
           values.filter(([id, value]) => value !== 'empty' && shows(act, id)),
         ),
-        ...(act.needs.some(
-          ({ want, whileIn }) =>
-            want.kind === 'yes' && whileIn?.includes(stage) !== false,
-        )
-          ? { yes: true as const }
-          : {}),
+        ...ground.who(
+          act,
+          act.needs.some(
+            ({ want, whileIn }) =>
+              want.kind === 'yes' && whileIn?.includes(stage) !== false,
+          ),
+        ),
       };
       steps.push(one);
       return one;
@@ -1578,16 +1579,18 @@ export class World {
             ? [[id, true] as const]
             : [],
         );
+        // Tied to another one, and not to the one it names already.
+        const link = [...slot.links.values()].find(
+          ({ id }) => act.to === undefined && !act.unasked && shows(act, id),
+        );
+        if (link) plain.delete(ground.link(link.id)!.to);
+        const links = link
+          ? { [link.id]: target(link, this.#now[link.at]!) }
+          : {};
         const stage = this.#stage(slot, before);
-        const one = push(act, own, [...values, ...given], {}, stage);
+        const one = push(act, own, [...values, ...given], links, stage);
         for (const [id, value] of Object.entries(one.values))
           is.get(own)?.now.set(id, value);
-        for (const link of slot.links.values())
-          if (act.to === undefined && !act.unasked && shows(act, link.id))
-            one.links = {
-              ...one.links,
-              [link.id]: target(link, this.#now[link.at]!),
-            };
         for (const made of news)
           if (made.n !== anew)
             one.makes = { ...one.makes, [made.entityId]: begin(made, act) };

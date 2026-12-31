@@ -73,8 +73,35 @@ export async function pressWay(
         ).revision,
       });
       if (step.yes) {
-        const said = await driver.approve(act, await input(), by);
-        return said ?? driver.invoke(who, act.actId, await input(), false);
+        // A second person with the same role, where somebody else has to.
+        const taken = [by];
+        const decide = step.yes.map((one) => {
+          const of = taken.includes(one) ? at.second : at.people;
+          taken.push(one);
+          return of.get(one)!;
+        });
+        // A change that needs a yes is proposed, and made by the last yes.
+        const edits = driver.actOf(act.actId.replace(/^propose /u, ''));
+        const [first] = edits.shows.filter(({ value }) =>
+          driver.isField(value),
+        );
+        const change = edits !== act || (act.to === undefined && first);
+        const patch = change
+          ? { patch: { [first!.value]: driver.value(first!.value)! } }
+          : {};
+        const given = { ...(await input()), ...patch };
+        const said = await driver.approve(
+          { ...act, actId: edits.actId },
+          given,
+          by,
+          decide,
+        );
+        return (
+          said ??
+          (change
+            ? 'succeeded'
+            : driver.invoke(who, act.actId, await input(), false))
+        );
       }
       if (act.to === undefined && act.shows.length) {
         // An edit that has nothing in mind changes the first box there is.

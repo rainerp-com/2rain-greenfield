@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { checkConfig } from '../../packages/canonical-model/src/config-check.js';
+import { hireRelease } from '../helpers/company-rule-fixture.js';
 import { FAULTS } from '../helpers/config-faults.js';
 import { designOf, entity, MADE_UP } from '../helpers/config-made-up.js';
 
@@ -29,6 +30,10 @@ for (const { name, types, patches } of MADE_UP)
 
 for (const { name, expect, people, design } of FAULTS)
   test(`a fault on purpose: ${name}`, () => {
+    if (expect.compiler) {
+      assert.throws(() => hireRelease(design()), expect.compiler);
+      return;
+    }
     const { findings, hints, verdict } = checkConfig(
       design(),
       people ? { people } : {},

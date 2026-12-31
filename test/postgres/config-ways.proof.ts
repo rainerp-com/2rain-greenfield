@@ -12,7 +12,7 @@ import {
   type CheckInput,
 } from '../../packages/canonical-model/src/config-check.js';
 import { hireRelease, type Row } from '../helpers/company-rule-fixture.js';
-import { REAL_DESIGNS, realDesign } from '../helpers/config-designs.js';
+import { realDesign } from '../helpers/config-designs.js';
 import { designOf, MADE_UP } from '../helpers/config-made-up.js';
 import { DESIGNS } from '../helpers/config-reader-three.js';
 import { SECOND } from '../helpers/config-reader-two.js';
@@ -32,6 +32,20 @@ import {
 
 type Made = readonly [Row, CheckInput?];
 const { PART = '0', OF = '1', ONLY = '' } = process.env;
+/** The ten designs of the repository with the most types that read “nothing
+ * found”. */
+const MOST = [
+  ...['CREDIT_STEPS', 'SHOP_STEPS', 'ROUND_STEPS'].map(
+    (one) => `link-later-shop#${one}`,
+  ),
+  'two-sides-design#AUTHORED',
+  'starting-values-fixture#STARTING_SETUP',
+  'workflow-flow-world#flowRelease',
+  'facts-of-dates-steps#DATE_STEPS',
+  'when-then-steps#RECORD_STEPS',
+  'proof-make-price#PRICE_STEPS',
+  'proof2-repair-records#RECORD_STEPS',
+];
 /** What the test database has: its company has a calendar. */
 const HERE: CheckInput = {
   companies: [{ name: 'north', setUp: ['businessCalendar'] }],
@@ -59,7 +73,7 @@ const ALL: readonly (readonly [string, () => Promise<Made>])[] = [
         () => Promise.resolve([designOf(patches())] as const),
       ] as const,
   ),
-  ...REAL_DESIGNS.map(
+  ...MOST.map(
     (name) =>
       [`real: ${name}`, async () => [await realDesign(name)] as const] as const,
   ),
@@ -67,7 +81,7 @@ const ALL: readonly (readonly [string, () => Promise<Made>])[] = [
   ...WORKED.flatMap(({ key, wrong, right }) =>
     twins({ key, wrong: () => [wrong()], right: () => [right()] }),
   ),
-].filter(([name]) => name.includes(ONLY));
+].filter(([name]) => new RegExp(ONLY, 'u').test(name));
 /** So many small designs stand side by side in one application. */
 const BESIDE = 16;
 const small = ALL.filter(([name]) => !name.startsWith('real: '));

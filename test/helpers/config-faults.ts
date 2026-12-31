@@ -35,6 +35,8 @@ export interface Fault {
     readonly block: string;
     readonly subject: string;
     readonly answer?: 'notKnown';
+    /** It never gets as far as the check. */
+    readonly compiler?: RegExp;
     /** Whoever is refused puts it right there and then: told as a hint. */
     readonly hint?: RegExp;
   };
@@ -149,7 +151,11 @@ export const FAULTS: readonly Fault[] = [
   },
   {
     name: 'two records wait for each other',
-    expect: { question: 'order', block: 'waits for each other', subject: '' },
+    // Customize and the compiler refuse it by themselves.
+    expect: {
+      compiler: /waits until the linked Voyage is Under way/u,
+      ...{ question: '', block: '', subject: '' },
+    },
     design: () =>
       changed(
         from('a move that waits', link('permit', 'Voyage', 'voyage')),

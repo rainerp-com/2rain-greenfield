@@ -24,7 +24,7 @@
  */
 import { checkAct, heldBehaviors, type ActValue } from './act-behavior.js';
 import type { StatedAnswer } from './code-ring.js';
-import { alsoOf, waitsFound } from './config-blocks.js';
+import { alsoOf } from './config-blocks.js';
 import {
   casesOfValues,
   conditionsCan,
@@ -778,24 +778,36 @@ class Rights {
               one.roleKeys.includes(approver.roleKey))),
     );
   }
-  /** Whether everybody's step has a person of its own, for some asker. */
+  /** For some asker, a person of its own for everybody's step: who they are. */
   approved(
     want: Extract<Want, { kind: 'yes' }>,
     act: Act,
     asked: readonly Approver[] = want.steps,
-  ): boolean {
+  ): { readonly by: string; readonly yes: readonly string[] } | undefined {
     const askers = this.whoDoes(act) ?? this.who;
     const steps = asked.map((one) =>
       this.mayApprove(one, want.permissionId, act),
     );
-    const settle = (at: number, taken: readonly unknown[]): boolean =>
-      at === steps.length ||
-      steps[at]!.some(
-        (one) =>
-          (one.many || !taken.includes(one)) &&
-          settle(at + 1, want.severalByOne ? taken : [...taken, one]),
-      );
-    return askers.some((asker) => settle(0, want.alone ? [] : [asker]));
+    const settle = (
+      at: number,
+      taken: readonly Worker[],
+    ): readonly string[] | undefined => {
+      if (at === steps.length) return [];
+      for (const one of steps[at]!) {
+        if (!one.many && taken.includes(one)) continue;
+        const rest = settle(
+          at + 1,
+          want.severalByOne ? taken : [...taken, one],
+        );
+        if (rest) return [one.name, ...rest];
+      }
+      return undefined;
+    };
+    for (const asker of askers) {
+      const yes = settle(0, want.alone ? [] : [asker]);
+      if (yes) return { by: asker.name, yes };
+    }
+    return undefined;
   }
 }
 
@@ -1236,6 +1248,7 @@ export class Walk {
       // What hangs on the time it is asked is asked of the walk.
       case 'changed':
       case 'none':
+      case 'line':
         return met('wayOut');
       case 'limit': {
         const by = want.values.find((id) => this.whole.keeps.get(id)?.only);
@@ -1265,25 +1278,13 @@ export class Walk {
         return decided(this.ask(act, act.from?.[0] ?? null, [need as Rule]));
       case 'filled':
         if (where.at !== 'own') return this.#elsewhere(where, want);
-        // A form's own checks are asked with it: `#conditions`.
-        return this.#fits(
-          this.#given(act, want.value),
-          act.makes ? '' : act.entityId,
-          want.value,
-        );
-      case 'line':
-        return this.#hasLine(where, want);
+        return this.#given(act, want.value);
       case 'some':
       case 'stage':
       case 'answer':
         if (where.at !== 'own') return this.#elsewhere(where, want);
         if (want.kind !== 'answer') return met('act');
-        return this.#fits(
-          this.#given(act, want.value, want.values),
-          act.entityId,
-          want.value,
-          want.values,
-        );
+        return this.#given(act, want.value, want.values);
     }
   }
   /** Whether the yes can be given: with some of the steps that can be asked
@@ -1294,7 +1295,7 @@ export class Walk {
     everyWay: boolean,
   ): Said {
     const sets = this.#askedTogether(want, act).map((steps) =>
-      this.rights.approved(want, act, steps),
+      Boolean(this.rights.approved(want, act, steps)),
     );
     const some = sets.some(Boolean);
     return (everyWay ? sets.every(Boolean) : some)
@@ -1333,26 +1334,6 @@ export class Walk {
         );
     }
     return found.length ? found : [want.steps];
-  }
-  /** A linked record needs a line with these answers: can anybody write one? */
-  #hasLine(where: Need['where'], want: Extract<Want, { kind: 'line' }>): Said {
-    if (where.at === 'own' || !this.#relations.has(want.relationId))
-      return no('what', 'The lines it looks at are not there any more.');
-    const lines = { at: 'here', relationId: want.relationId } as const;
-    return whereAsked(
-      want.answers,
-      () => true,
-      (some) =>
-        worstOf(
-          eachOf(some, ({ fieldId, value }) =>
-            this.#elsewhere(lines, {
-              ...{ kind: 'answer', value: fieldId },
-              values: [value],
-            }),
-          ),
-          'act',
-        ),
-    );
   }
   #noApprover(want: Extract<Want, { kind: 'yes' }>, act: Act): string {
     const nobody = want.steps.find(
@@ -1529,40 +1510,6 @@ export class Walk {
   #nobodyMakes(entityId: string): string {
     return `Nothing in the design says who makes a ${this.name(entityId)}, or what is filled in there.`;
   }
-  /** What a person can type has to pass the save of its own record as well:
-   * filled in, or with one of the asked answers. */
-  #fits(
-    given: Said,
-    entityId: string,
-    id: string,
-    values?: readonly string[],
-  ): Said {
-    if (!isTyped(given)) return given;
-    const needs = this.saved(entityId).filter((rule) => readsOwn(rule, id));
-    const maker = (this.whole.of.get(entityId) ?? []).find(
-      ({ makes }) => makes,
-    );
-    if (!needs.length) return given;
-    if (!maker) return notKnown(this.#nobodyMakes(entityId));
-    const domain = this.domain(maker, null, this.#operandLike({}, id));
-    const ways: readonly ValueDomain[] = values
-      ? values.map((value) => ({
-          ...{ empty: false, filled: met('box') },
-          exactly: { status: 'present', scalar: { kind: 'text', value } },
-        }))
-      : [{ ...domain, empty: false }];
-    const answers = ways.map((way) =>
-      decided(this.ask(maker, null, needs, new Map([[id, way]]))),
-    );
-    return (
-      answers.find(({ can }) => can === 'yes') ??
-      answers.find(({ can }) => can === 'open') ??
-      no(
-        'what',
-        `The checks at the save of ${this.name(entityId)} never take ${values ? `${this.names(values, '“')} for ` : ''}“${this.name(id)}”.`,
-      )
-    );
-  }
   #answers(id: string, values: readonly string[]): boolean {
     const options = this.#options(id);
     return !options || values.some((value) => options.includes(value));
@@ -1589,7 +1536,6 @@ export class Walk {
       where.at === 'linked'
         ? target(relation.targetEntity)
         : target(through ? through.targetEntity : relation.sourceEntity);
-    const stands = this.at(entityId);
     const words = this.name(entityId);
     const makers = this.#makers.get(entityId) ?? [];
     if (
@@ -1598,29 +1544,21 @@ export class Walk {
       !(where.at === 'here' && where.none)
     )
       return no('who', `Nobody can ever make a ${words}.`);
-    const comes = (stateIds: readonly string[]) =>
-      this.given(entityId)
-        ? notKnown(this.#nobodyMakes(entityId))
-        : stateIds.some((one) => stands.has(one))
+    // Whether it gets there is asked of the walk; here, that there is such.
+    if (want.kind === 'some' || want.kind === 'stage') {
+      const known = this.whole.stages.get(entityId)?.states ?? [];
+      return want.kind === 'stage' &&
+        !known.some(({ stateId }) => want.stateIds.includes(stateId))
+        ? no('what', `${words} has none of the asked stages any more.`)
+        : makers.length
           ? met('act')
-          : no('when', `No ${words} ever gets to ${this.names(stateIds)}.`);
-    if (want.kind === 'some')
-      return this.given(entityId)
-        ? notKnown(this.#nobodyMakes(entityId))
-        : met('act');
-    if (want.kind === 'stage') {
-      const known = this.whole.stages.get(entityId);
-      if (!known) return notKnown(`${words} has no stages.`);
-      if (!want.stateIds.some((s) => known.states.some((k) => k.stateId === s)))
-        return no('what', `${words} has none of the asked stages any more.`);
-      return comes(want.stateIds);
+          : notKnown(this.#nobodyMakes(entityId));
     }
-    if (want.kind !== 'answer' && want.kind !== 'filled')
-      return notKnown(`What is asked of ${words} there is not followed.`);
-    const values = want.kind === 'answer' ? want.values : undefined;
-    if (values && this.#stageOf(entityId) === want.value) return comes(values);
-    const given = this.#there(entityId, want.value, values);
-    return this.#fits(given, entityId, want.value, values);
+    return want.kind === 'answer'
+      ? this.#there(entityId, want.value, want.values)
+      : want.kind === 'filled'
+        ? this.#there(entityId, want.value)
+        : notKnown(`What is asked of ${words} there is not followed.`);
   }
   /** Where a needed value is typed, if no box there says that it is a must:
    * on the act itself, on its own record, or on the one it looks at. */
@@ -2498,8 +2436,19 @@ export class Walk {
       ask: (...asked: Parameters<Walk['ask']>) => this.ask(...asked),
       /** Whether anybody holds the rights for it. */
       may: (act: Act) => this.can(act),
-      who: (act: Act) =>
-        (this.rights.whoDoes(act) ?? []).map(({ name }) => name),
+      /** Who does it, and who says yes to it, where that is asked. */
+      who: (act: Act, asks: boolean) => {
+        const yes = yesOf(act)?.want;
+        return (
+          (asks && yes?.kind === 'yes'
+            ? // All that may be asked together: some may not be, then.
+              [...this.#askedTogether(yes, act)]
+                .sort((a, b) => b.length - a.length)
+                .map((steps) => this.rights.approved(yes, act, steps))
+                .find((one) => one !== undefined)
+            : undefined) ?? { by: this.rights.whoDoes(act)?.[0]?.name ?? '' }
+        );
+      },
       kept: both(kept),
       name: (id: string) => this.name(id),
       spend: (units: number) => this.spend(units),
@@ -3317,16 +3266,6 @@ function walked(
           `Add an action that leads on from “${label}”, or say that the work ends there.`,
         );
     }
-  }
-  for (const wait of waitsFound(design)) {
-    add({
-      answer: 'doesNotHold',
-      question: 'order',
-      block: 'waits for each other',
-      subject: wait.subject,
-      story: wait.rule,
-      cure: 'Change one of the two.',
-    });
   }
   findings.push(
     ...rounds(

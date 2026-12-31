@@ -26,7 +26,6 @@ import {
   type Where,
 } from './config-contract.js';
 import { ownLineRoles } from './own-lines.js';
-import { mutualWaits, mutualWaitUnchecked } from './record-hold.js';
 import {
   active,
   linkedHereBy,
@@ -2417,41 +2416,6 @@ registerConfigBlock({
     return { needs, keeps, open };
   },
 });
-
-/** That walk compiles every condition, so it cannot be asked of a design with
- * one it does not know; such a one is told as "not known" by itself. */
-const knownConditions = (design: unknown): boolean =>
-  live(design, 'stateMachines').every((machine) =>
-    rows(machine, 'transitions').every((t) =>
-      rows(t, 'conditions').every((c) => String(c.kind) in CONDITION_ASKS),
-    ),
-  );
-/** Records of two types that wait for each other: the walk there is already. */
-registerConfigBlock({
-  block: 'waits for each other',
-  nature: {
-    ...PLAIN,
-    changed: { none: 'It is no block of its own.' },
-    takenOff: { none: 'It is no block of its own.' },
-  },
-  reads: {
-    stateMachines: 'transitions(conditions)',
-  },
-  states: (design): Statement => ({
-    open:
-      knownConditions(design) && mutualWaitUnchecked(design)
-        ? [
-            {
-              block: 'waits for each other',
-              subject: 'stateMachines',
-              why: 'The design has more rules and steps between its record types than are followed.',
-            },
-          ]
-        : [],
-  }),
-});
-export const waitsFound = (design: unknown) =>
-  knownConditions(design) ? mutualWaits(design) : [];
 
 /** Rights and roles are read by the walk itself (WHO). */
 registerConfigBlock({

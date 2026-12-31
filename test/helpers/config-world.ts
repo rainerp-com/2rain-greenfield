@@ -644,7 +644,11 @@ export class ConfigDriver {
       expectedRevision: (await read()).revision,
     });
     if (!this.bare && act.needs.some(({ want }) => want.kind === 'yes')) {
-      const said = await this.approve(act, await input(), words);
+      const { want } = act.needs.find((need) => need.want.kind === 'yes')!;
+      const { permissionId } = want as Extract<Need['want'], { kind: 'yes' }>;
+      const said = await this.approve(act, await input(), words, [
+        this.#mayDecide(permissionId, words),
+      ]);
       return said ?? this.invoke(who, act.actId, await input(), false);
     }
     const later = (this.design.operations as Row[]).find(
@@ -680,25 +684,29 @@ export class ConfigDriver {
       act.to !== undefined && act.also !== undefined,
     );
   }
-  /** Somebody asks, and whoever may gives the yes; what was said, if not that. */
+  /** Somebody asks, and these give the yes; what was said, if not that. */
   async approve(
     act: Act,
     given: Values,
     words: string,
+    decide: readonly Run[],
   ): Promise<string | null> {
     const { recordApprovals } = this.at.runtime;
-    const yes = act.needs.find((need) => need.want.kind === 'yes')!;
-    const { permissionId } = yes.want as Extract<Need['want'], { kind: 'yes' }>;
     const asked = await this.at.people.get(words)!((view) =>
       recordApprovals.submit(view, act.actId, given, COMPANY),
     );
-    const said = await this.#mayDecide(
-      permissionId,
-      words,
-    )((view) =>
-      recordApprovals.decide(view, asked, 'APPROVED', 'I looked at it'),
-    );
-    return said === 'decided' ? null : `decide: ${String(said)}`;
+    // A step that is asked only in some cases may not be asked in this one.
+    let said = 'nobody was asked';
+    for (const one of decide) {
+      said = await one((view) =>
+        recordApprovals.decide(view, asked, 'APPROVED', 'I looked at it'),
+      );
+      if (said !== 'nextStep') break;
+    }
+    return said === 'decided' ? null : `decide: ${said}`;
+  }
+  actOf(actId: string): Act {
+    return this.#acts.get(actId)!.act;
   }
   isField(id: string): boolean {
     return this.#fields.has(id);
