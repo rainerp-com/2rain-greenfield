@@ -178,7 +178,7 @@
     {
       "name": "ba1-closed-in-sql",
       "claim": "In the real sign-in the part waits for its own review.",
-      "file": "db/migrations/0447_goods_odd.sql",
+      "file": "db/migrations/0438_button_lists_closed.sql",
       "original": "@.kind == \"declareOpenItemPosting\").lineAccounts",
       "replacement": "@.kind == \"declareOpenItemPosting\").lineAccounts_",
       "test": {

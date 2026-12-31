@@ -460,7 +460,7 @@ AS $function$
   SELECT coalesce(jsonb_agg(jsonb_build_array(permission,resource) ORDER BY permission COLLATE "C",resource COLLATE "C"),'[]'::jsonb) FROM pairs
 $function$;
 
--- What stays closed in the real sign-in as it stood, with these four.
+-- What stays closed in the real sign-in alone: 0445's text and one part more.
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT EXISTS (SELECT FROM (VALUES
@@ -659,101 +659,21 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
     ) closed(kind,part) WHERE closed.kind=member->>'kind' AND jsonb_path_exists(member,closed.part::jsonpath))
 $$;
 
--- And what waits for a yes of its own, with these three.
-CREATE OR REPLACE FUNCTION north_star_internal.staff_part_waits(t uuid,e uuid,change jsonb) RETURNS boolean
-LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT EXISTS (SELECT FROM (SELECT jsonb_path_exists(change,'$.**.gathers')
-        OR jsonb_path_exists(change,'$.**.ownLine') AS makes) held
-    CROSS JOIN LATERAL (VALUES ('finishedGoods',held.makes),
-      ('goodsBack',NOT held.makes AND jsonb_path_exists(change,'$.**.sendStockBack')),
-      ('approvalStock',jsonb_path_exists(change,'$.patches[*] ? (@.kind == "extendLifecycle").stock')),
-      ('pricedBy',jsonb_path_exists(change,'$.**.pricedBy')),
-      ('fillGaps',jsonb_path_exists(change,'$.**.gaps')),
-      ('approvalAmount',jsonb_path_exists(change,'$.** ? (@.kind == "requireApproval").steps')),
-      -- BILL-CONTROL-1: by its own name, also where approval by amount is open.
-      ('approvalLines',jsonb_path_exists(change,'$.** ? (@.kind == "requireApproval").lines')),
-      -- APPROVAL-STEPS-1: by its own name, also where the older forms are open.
-      ('approvalSteps',jsonb_path_exists(change,'$.** ? (@.kind == "requireApproval").inOrder')),
-      -- BILL-CONTROL-1: money paid to a supplier before the bill, or paid back.
-      ('supplierMoney',jsonb_path_exists(change,'$.**.supplierMoney')),
-      -- BILL-FIRST-1: a supplier's bill compared with its arrival, without an order.
-      ('billArrivalAlone',jsonb_path_exists(change,'$.**.arrivalAccountRelationId')),
-      ('directDelivery',jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareLineStock").direct')),
-      ('roleChoices',jsonb_path_exists(change,'$.role.choices')),
-      -- ROLE-PDF-1: waits for its own yes, also where the other ticks are open.
-      ('rolePapers',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "makePapers")')),
-      -- ONE-SHOP-ROLE-1: the tick, and the link that says whose it is, by their own name.
-      ('ownResult',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "ownResult")')
-        OR jsonb_path_exists(change,'$.** ? (@.kind == "declareResultMark").person')),
-      -- ROLE-SHARED-1: each of the two waits for a yes of its own beside it.
-      ('rolePartiesAdd',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "addParties")')),
-      ('roleMonthPrepare',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "prepareMonth")')),
-      -- ROLE-SEND-1: and so does sending them, also where papers are open.
-      ('roleSends',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "sendPapers")')),
-      -- LOT-TRACE-1: who may hold stock, and who may let it go.
-      ('stockHold',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "holdStock")')),
-      ('stockRelease',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "releaseStock")')),
+-- And what waits for a yes of its own, or inside a set: changed in place, from the text that stands in the database
+-- (0438 with 0444's change); anything else stops here. `onNoForm` in staff-review-kinds.ts holds the same.
+DO $$ DECLARE one record; said text; BEGIN
+  said:=pg_catalog.pg_get_functiondef('north_star_internal.staff_part_waits(uuid,uuid,jsonb)'::regprocedure);
+  FOR one IN SELECT * FROM (VALUES
+    ($a$(@ == "releaseStock")'))) part(name,stands)$a$,
+     $b$(@ == "releaseStock")')),
       -- GOODS-ODD-1: who may use more than the list says, and who may say another cost for one record.
       ('usedBeyond',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "useBeyond")')),
-      ('workCost',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "setWorkCost")'))) part(name,stands)
-    WHERE part.stands AND part.name<>ALL(north_star_internal.staff_open_change_kinds(t,e)))
-    -- Parts of kinds the forms use that no form writes (0277, 0283): one press
-    -- for each linked record, shares, a credit for unused time, time that is not
-    -- charged; BATCH-268: booked hours that change, a hand-over or return put right, a rule that
-    -- prepares its own drafts. No name opens them inside a set. CLOCK-FIX-1: nor a credit for
-    -- corrected time, which only "Correct time" writes. SMALL-GAPS-275: nor the list of what is
-    -- ready to bill. START-UNDO-1: nor a button that undoes a press.
-    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareDocumentGeneration").**
-      ? (exists(@.perLinked) || exists(@.share) || exists(@.mark) || exists(@.moments)
-        || @.kind == "unusedTime" || @.kind == "correctedTime"
-        || @.kind == "ready" || @.kind == "takeBack" || @.kind == "condition"
-        || @.kind == "moveLines" || @.kind == "rules")')
-    -- OUTSIDE-1-A5: nor several lists of lines, chosen lines, copied choices and addresses, nor a tax code.
-    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareDocumentGeneration").**
-      ? (exists(@.moreLines) || exists(@.only) || exists(@.answers) || @.kind == "answers"
-        || exists(@.addresses) || exists(@.taxCode))')
-    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addBookingSlotTasks").**
-      ? (exists(@.downTime) || exists(@.chargeStop) || exists(@.corrections) || exists(@.dates)
-        || exists(@.asks) || exists(@.placeChanges) || exists(@.losses) || exists(@.byKind) || exists(@.moments))')
-    -- OUTSIDE-1-A5: older parts of the same kind of line, closed alone and until now open inside a set. No
-    -- ready form writes one of them.
-    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addBookingSlotTasks").**.late')
-    OR jsonb_path_exists(change,'$.patches[*]
-      ? (@.kind == "bindRatePlan" || @.kind == "addRatePlanVersion").**.taxCode')
-    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addDocumentTemplateRevision").**
-      ? (exists(@.retireCustomerLinks) || exists(@.via) || @.kind == "linkedTable" || @.kind == "worked"
-        || @.kind == "code" || @.documentKind == "label")')
-    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRecordType").**.pricedLines')
-    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareLineStock").**.beforeApproval')
-    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "requireApproval").**
-      ? (exists(@.argumentFields) || exists(@.changes) || exists(@.whileIn))')
-    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.prepared')
-    -- SEVERAL-UNITS-1: a price on a line, billed with its record.
-    OR jsonb_path_exists(change,'$.patches[*]
-      ? (@.kind == "bindRatePlan" || @.kind == "addRatePlanVersion").**.within')
-    -- RHYTHM-CUSTOMER-1: how often is billed as the customer or the record says,
-    -- and a month that ends with a day of its own.
-    OR jsonb_path_exists(change,'$.patches[*]
-      ? (@.kind == "bindRatePlan" || @.kind == "addRatePlanVersion").**.rhythm')
-    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.closingDay')
-    -- FEE-AT-28-1: a fee charged once, billed with the first bill of its time.
-    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.orWith')
-    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareOpenItemPosting").spreadCosts')
-    -- BATCH-272: nor income booked over months.
-    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareOpenItemPosting").recognizeOverTime')
-    -- BILL-ACCOUNT-1: nor lines that say which account they go to.
-    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareOpenItemPosting").lineAccounts')
-    -- BATCH-276: nor a credit line by line of a supplier's bill, or of an invoice whose lines choose their account.
-    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareOpenItem").creditsLines.eachAccount')
-    -- BANK-MATCH-1: nor what is booked with nobody asked, or waits until the bank showed its money.
-    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareMatching").**.byItself')
-    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "guardMove").** ? (@.kind == "bankMatched")')
-    -- PAY-FILE-1: nor an amount in words, who changed a field, or a file in a layout or kept.
-    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addDocumentTemplateRevision").**.words')
-    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "guardMove").** ? (@.kind == "unchangedFor")')
-    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "saveListView").** ? (exists(@.fileLayout) || exists(@.fileOnce))')
-    -- LINK-DAYS-1: a customer link that stays open for days.
-    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareCustomerLink" && (@.maximumLifetimeHours > 24 || exists(@.readableDays)))')
-    -- GOODS-ODD-1: nor refused goods on the lines of an arrival.
+      ('workCost',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "setWorkCost")'))) part(name,stands)$b$),
+    ($a$    -- LINK-DAYS-1: a customer link that stays open for days.$a$,
+     $b$    -- GOODS-ODD-1: nor refused goods on the lines of an arrival.
     OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareStockCosts").refused')
-$$;
+    -- LINK-DAYS-1: a customer link that stays open for days.$b$)) x(was,becomes) LOOP
+    IF length(said)-length(replace(said,one.was,'')) IS DISTINCT FROM length(one.was) THEN
+      RAISE EXCEPTION 'GOODS-ODD-1: staff_part_waits is not the text this change was written for'; END IF;
+    said:=replace(said,one.was,one.becomes); END LOOP;
+  EXECUTE said; END $$;
