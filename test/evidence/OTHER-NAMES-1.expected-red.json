@@ -54,7 +54,7 @@
         {
           "file": "test/postgres/other-names.test.ts",
           "name": "a file that names them",
-          "expected": "did not match the regular expression"
+          "expected": "Rows ready to add 3"
         }
       ]
     },
