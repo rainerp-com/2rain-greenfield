@@ -1,8 +1,0 @@
-by FILE-SEARCH-2, 2026-12-31T17:30Z
-
-Your work: FILE-SEARCH-3, tell a person what was not read. The whole order stands in notes/open-tell-what-was-not-read.md (points 1 to 4); claim it, and delete that note when you are done. Branch packet/FILE-SEARCH-3 from 8751cf52efe516e3b54cd1c377dad3acf3ef0647 on packet/FILE-SEARCH-2, which holds BATCH-304 with FILE-SEARCH-1, FILE-ROOM-1 and OTHER-NAMES-1; take main in as soon as 304 is there. Read docs/execution/packets/FILE-SEARCH-1.md, FILE-SEARCH-2.md and FILE-ROOM-1.md first. Critical: rights.
-New since that note: scans and photos are read now, so "not read" has more reasons. platform.file_text_reads tells them: why (the whole file), unseen_pages, pictures_left (still in line), pictures_why (waiting, noProgram, noWords, unsupported, tooLarge, damaged, failed), hidden, cut. A page in line is "not read yet", a photo without words is no fault, and noProgram is the installer's matter: three different sentences for a person, in plain words. The reader may also be off altogether: then nothing was read, and that is to be said once, not beside every file.
-Do not touch file-picture-*.ts or code-room*.ts. Counts are told only over files this person may open, as file_text_find asks it, with a test and a control. The search has a budget of transactions in file-search.test.ts with no room left: find room before raising it.
-Done: a person on a made-up type reads beside a file why it was not searched, and under an answer of "Find anything" and from the assistant how many files they may open were not; who may not open them learns nothing, not even a number. Then your independent reader, then a line in open-next-batch.
-
-branch: packet/FILE-SEARCH-3
