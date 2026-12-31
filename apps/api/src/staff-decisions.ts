@@ -399,7 +399,7 @@ export async function runApprovedActivations(
             WHERE attempt.tenant_id = $1 AND attempt.environment_id = $2
               AND approval.staff_proof_id IS NOT NULL
               -- SOLE-OWNER-APPROVAL-1: or the sole owner's own design, or a
-              -- new version with it (0462), as the database recorded it when
+              -- new version with it (0481), as the database recorded it when
               -- the approval was stored.
               AND (approval.approving_human_id <> approval.initiating_human_id
                 OR (approval.staff_own_approval IS NOT NULL

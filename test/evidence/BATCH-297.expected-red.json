@@ -56,7 +56,7 @@
     {
       "name": "b297-app-question-has-no-plan",
       "claim": "A question of an app carries no plan, no run and no answer of another kind, so nobody says yes to figures an app handed in; the mutant lets them stand beside it.",
-      "file": "db/migrations/0452_person_tells.sql",
+      "file": "db/migrations/0471_person_tells.sql",
       "original": "      AND num_nonnulls(run_id, cursor, workflow_id, plan, plan_digest, fence, agent_run_id, asked_of, ask_body, answer, told_by) = 0\n",
       "replacement": "",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "b297-run-question-has-no-app",
       "claim": "A question of an AI run is nobody else’s: the mutant lets it carry the act and the connection of an app.",
-      "file": "db/migrations/0452_person_tells.sql",
+      "file": "db/migrations/0471_person_tells.sql",
       "original": "num_nonnulls(connection_id, asked_with, ask_key, taken_back_key, app_input, app_says, app_seen, contract_digest) = 0\n      AND status IN ('open', 'withdrawn'",
       "replacement": "num_nonnulls(app_says) = 0\n      AND status IN ('open', 'withdrawn'",
       "test": {

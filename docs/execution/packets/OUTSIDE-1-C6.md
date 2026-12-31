@@ -5,7 +5,7 @@ CI tier: pull request
 Branch `packet/OUTSIDE-1-C6` from `packet/BATCH-302` at 770d3a6c91 (A2, A4 and batch 296 in it). Design: `OUTSIDE-1-SITE.md` on packet/OUTSIDE-1-SITE, sections 8, 9, 13, 15, 16 (row C6) and 17. Critical: outside access, permissions, money, a migration.
 
 ## FOR THE OWNER, checked against the picture of the database
-- **New logins, tables, functions, rights, settings and clocks: none.** Two functions of the door say something more (migration 0464): `outside_sorted` (what goes out by a door) knows a form, and `outside_decision_terms` (what you read before your passkey) tells each form whole.
+- **New logins, tables, functions, rights, settings and clocks: none.** Two functions of the door say something more (migration 0483): `outside_sorted` (what goes out by a door) knows a form, and `outside_decision_terms` (what you read before your passkey) tells each form whole.
 - **What it does:** a company makes a form for its site: which record it makes, what is filled in, what is chosen from what it shows, what must be there, which action's questions are asked too, how long it is meant to be kept, and the words around it. Staff look at it as a preview.
 - **Nothing can be sent.** No function takes what a form asks, the button is off, and the preview has no address to send to.
 - **What stays closed:** the whole change "Ask outside" in the real sign-in, as "Show outside" and "Outside page" are (`STAFF_KINDS_AFTER_OWN_REVIEW`), in the worker and in the database. It waits for a review of its own.
@@ -51,9 +51,9 @@ Branch `packet/OUTSIDE-1-C6` from `packet/BATCH-302` at 770d3a6c91 (A2, A4 and b
 - How many of a thing may be asked at most is a setting of C7.
 
 ## For the joiner
-- Migration 0464 (0452 until BATCH-303), reader 414 and suite 923 are provisional. The migration changes both functions in place and stops by itself where the text is another one; its anchors stand in the last texts of `packet/OUTSIDE-1-C5` too.
+- Migration 0483 (0471 until BATCH-303), reader 414 and suite 923 are provisional. The migration changes both functions in place and stops by itself where the text is another one; its anchors stand in the last texts of `packet/OUTSIDE-1-C5` too.
 - With 298: `app-alone.ts` is the same file; where 298 changed it later, take 298's.
-- 298 states `outside_decision_terms` whole in its 0448: this migration has to come after it. A part of a form goes out also while its form waits, as `records` does: whoever draws a site asks for the form (C7).
+- 298 states `outside_decision_terms` whole in its 0467: this migration has to come after it. A part of a form goes out also while its form waits, as `records` does: whoever draws a site asks for the form (C7).
 - With C1 to C5: `outside_page_now` tells the site no kind of part it does not name, so a form stays away from a site by itself until C7 and C8 name it (read there, not run). "One basket": the part `basket` and the page `/b/` become one then.
 - `whatPeopleCanSend` stands among the terms only where a form is signed, so every older text of the terms is as it was.
 

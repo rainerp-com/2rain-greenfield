@@ -5,7 +5,7 @@
     {
       "name": "a6-closed-file-goes",
       "claim": "A file that the person who presses may not open never goes along.",
-      "file": "db/migrations/0454_button_files.sql",
+      "file": "db/migrations/0473_button_files.sql",
       "original": "WHEN NOT may_open THEN 'closed'",
       "replacement": "WHEN NOT may_open THEN NULL",
       "test": {
@@ -32,7 +32,7 @@
     {
       "name": "a6-may-not-add-there",
       "claim": "A file never goes to a record where the person who presses may add none by hand.",
-      "file": "db/migrations/0454_button_files.sql",
+      "file": "db/migrations/0473_button_files.sql",
       "original": "platform.document_fields(scope,move.to_entity,'upload',active_release)); END IF;",
       "replacement": "platform.document_fields(scope,move.to_entity,'view',active_release)); END IF;",
       "test": {
@@ -49,7 +49,7 @@
     {
       "name": "a6-taken-off-file-goes",
       "claim": "A file that was taken off never goes along, and the press says so.",
-      "file": "db/migrations/0454_button_files.sql",
+      "file": "db/migrations/0473_button_files.sql",
       "original": "        WHEN file.rests THEN 'off'\n",
       "replacement": "",
       "test": {
@@ -71,7 +71,7 @@
     {
       "name": "a6-taken-off-stops",
       "claim": "A file that was taken off, or that the check refused, never stops the press: nobody can put it right.",
-      "file": "db/migrations/0454_button_files.sql",
+      "file": "db/migrations/0473_button_files.sql",
       "original": "        IF move.stop AND NOT file.rests THEN",
       "replacement": "        IF move.stop THEN",
       "test": {
@@ -108,7 +108,7 @@
     {
       "name": "a6-passed-upload-stops",
       "claim": "An upload that passed and was never put on the record is no file of it, and stops nothing.",
-      "file": "db/migrations/0454_button_files.sql",
+      "file": "db/migrations/0473_button_files.sql",
       "original": "s.scan_clean IS NOT TRUE AND NOT EXISTS",
       "replacement": "NOT EXISTS",
       "test": {
@@ -125,7 +125,7 @@
     {
       "name": "a6-sent-again-stops",
       "claim": "The first try of a file that stands on the record since is over, and stops nothing.",
-      "file": "db/migrations/0454_button_files.sql",
+      "file": "db/migrations/0473_button_files.sql",
       "original": "            AND v.category_id IS NOT DISTINCT FROM s.category_id\n",
       "replacement": "            AND false\n",
       "test": {
@@ -142,7 +142,7 @@
     {
       "name": "a6-undo-over-added-file",
       "claim": "A press is not taken back over a file that somebody added since.",
-      "file": "db/migrations/0454_button_files.sql",
+      "file": "db/migrations/0473_button_files.sql",
       "original": "AND (v.carried_from IS NULL OR EXISTS (SELECT FROM platform.document_link_events x",
       "replacement": "AND (v.carried_from IS NOT NULL AND EXISTS (SELECT FROM platform.document_link_events x",
       "test": {
@@ -159,7 +159,7 @@
     {
       "name": "a6-unchecked-is-silent",
       "claim": "A file that is not checked yet, or did not pass, is never left out in silence.",
-      "file": "db/migrations/0454_button_files.sql",
+      "file": "db/migrations/0473_button_files.sql",
       "original": "s.stage_kind = 'attach' AND s.retired_at IS NULL",
       "replacement": "s.stage_kind = 'none' AND s.retired_at IS NULL",
       "test": {
@@ -194,7 +194,7 @@
     {
       "name": "a6-record-of-another-act",
       "claim": "Files are linked only to a record that this very act makes, in its company: never to one that stands.",
-      "file": "db/migrations/0454_button_files.sql",
+      "file": "db/migrations/0473_button_files.sql",
       "original": "(i.tenant_id,i.environment_id,pg_current_xact_id(),move.to_entity,move.to_record,company,'created')) THEN",
       "replacement": "(i.tenant_id,i.environment_id,o.writer_xid,move.to_entity,move.to_record,company,'created')) THEN",
       "test": {
@@ -211,7 +211,7 @@
     {
       "name": "a6-store-not-counted",
       "claim": "A file that goes along counts against the room of the business as one put there by hand.",
-      "file": "db/migrations/0465_file_room.sql",
+      "file": "db/migrations/0484_file_room.sql",
       "original": "$b$  IF taken > 0 AND taken > north_star_internal.file_room_left",
       "replacement": "$b$  IF taken > 0 AND 0 > north_star_internal.file_room_left",
       "test": {
@@ -270,7 +270,7 @@
     {
       "name": "a6-files-closed",
       "claim": "A signed-in person never sends a button that takes files along for review before that part has its own.",
-      "file": "db/migrations/0454_button_files.sql",
+      "file": "db/migrations/0473_button_files.sql",
       "original": "      ('declareDocumentGeneration','$.**.files'),\n      ('declareDocumentGeneration','$.**.kind ? (@ == \"files\")'),\n",
       "replacement": "",
       "test": {
@@ -287,7 +287,7 @@
     {
       "name": "a6-files-closed-in-sets",
       "claim": "Nor inside a set of kinds that ready forms write, whatever is opened.",
-      "file": "db/migrations/0454_button_files.sql",
+      "file": "db/migrations/0473_button_files.sql",
       "original": "      ? (exists(@.files) || @.kind == \"files\")')",
       "replacement": "      ? (exists(@.noFiles))')",
       "test": {

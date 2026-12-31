@@ -275,5 +275,5 @@ REVOKE ALL ON FUNCTION north_star_internal.file_room_usual(), north_star_interna
 GRANT EXECUTE ON FUNCTION platform.file_room_told(text,text), platform.file_small_picture(text,text,uuid,uuid,uuid),
   platform.file_small_picture_keep(text,text,uuid,uuid,uuid,bytea,text) TO north_star_runtime;
 
--- Two new tables, and those of 0460: the guard of a company's programs learns them.
+-- Two new tables, and those of 0479: the guard of a company's programs learns them.
 SELECT north_star_internal.program_guard_tables();

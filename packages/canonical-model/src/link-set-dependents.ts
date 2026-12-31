@@ -142,7 +142,7 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
   'operations[].booking.links[].relationId': {
     class: 'emit',
     reason:
-      'what a role of a set books is compared with the link when it is held, confirmed or moved; Cancel is always there (migration 0459)',
+      'what a role of a set books is compared with the link when it is held, confirmed or moved; Cancel is always there (migration 0478)',
   },
   'operations[].booking.resourceEligibility.relationId': {
     class: 'never',

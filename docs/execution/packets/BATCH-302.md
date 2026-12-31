@@ -20,18 +20,18 @@ Branch `packet/BATCH-302` from `packet/BATCH-296` at 0ca7d3359b, with 296 whole 
 ## The pieces, each a merge commit of its own, at the commit the brief or a note names
 | Piece | Migration | Reader | Suites |
 |---|---|---|---|
-| OUTSIDE-1-A1 `eb97c080cb` | 0453 | 410 | 910 to 912 |
-| OUTSIDE-1-A6 `1ec7946a46` | 0454 | 411 | 913 |
-| OUTSIDE-1-A3 `0d2cdda18a` | 0455 | 412 | 914, 915 |
-| OUTSIDE-1-A2 `3f84ceba4b` | 0456 | none | 916 to 918 |
-| OUTSIDE-1-A4 `e1db665f0a` | 0457 | 413 | 919 to 922 |
+| OUTSIDE-1-A1 `eb97c080cb` | 0472 | 410 | 910 to 912 |
+| OUTSIDE-1-A6 `1ec7946a46` | 0473 | 411 | 913 |
+| OUTSIDE-1-A3 `0d2cdda18a` | 0474 | 412 | 914, 915 |
+| OUTSIDE-1-A2 `3f84ceba4b` | 0475 | none | 916 to 918 |
+| OUTSIDE-1-A4 `e1db665f0a` | 0476 | 413 | 919 to 922 |
 
-The loader refuses a gap, so the numbers follow 296. **301 holds 0454 to 0458: whoever lands second numbers anew.** Migrations and suites are provisional until then.
+The loader refuses a gap, so the numbers follow 296. **301 holds 0473 to 0477: whoever lands second numbers anew.** Migrations and suites are provisional until then.
 
 ### Functions that two pieces state
-- `staff_member_closed_part`: 0453, 0454, 0455 and 0457 change it in place (0453 stated it whole until BATCH-303). `staff_part_waits`: 0438 with the part of 0444 (296), then in place by 0453, 0454, 0455 and 0457. A4's own file stated the first one whole from an old text and would have opened what 0428 to 0455 closed; it is written anew. Each finds its place by a comment that no control takes out.
+- `staff_member_closed_part`: 0472, 0473, 0474 and 0476 change it in place (0472 stated it whole until BATCH-303). `staff_part_waits`: 0438 with the part of 0444 (296), then in place by 0472, 0473, 0474 and 0476. A4's own file stated the first one whole from an old text and would have opened what 0428 to 0474 closed; it is written anew. Each finds its place by a comment that no control takes out.
 - Nothing is lost: `closed-parts-kept` now compares the text the tests read with the picture of the database, to the letter, and refuses a form of change it cannot read.
-- `transition_guard_signature` (0349, then 0456) and `press_touched` (0454) are stated by one piece each.
+- `transition_guard_signature` (0349, then 0475) and `press_touched` (0473) are stated by one piece each.
 
 ## What git joined and was not right
 - **A warning looked at a record that was not there.** A rule for rows makes a record and then moves it, in one act. The look at the company's warnings went over a connection of its own, where that record is not there yet. So a warning came for records it is not asked of, and by reading one could go by unseen. It looks in the act itself now (`batch-302-some-warned`, the test the read of 296 asks for).
@@ -45,7 +45,7 @@ The loader refuses a gap, so the numbers follow 296. **301 holds 0454 to 0458: w
 - `readByAPerson`: none of the five is a new way to run an action; `ai-warns` says so, and now also who says the words.
 
 ## Must for the merge with 301
-301 starts a workflow when a file is handed in (`file_by_person`, 0457 there). A file that a button takes along is not handed in. Whoever is second adds `AND v.carried_from IS NULL` there, with a test and a control. Git shows no conflict.
+301 starts a workflow when a file is handed in (`file_by_person`, 0476 there). A file that a button takes along is not handed in. Whoever is second adds `AND v.carried_from IS NULL` there, with a test and a control. Git shows no conflict.
 
 ## Checked here
 - Both type projects, the build with its declarations, eslint and prettier on what was touched, `regen-shared --check`, all 9,475 control texts, boundaries, document names, language coverage, the shipped release, the demo, the lineage, the page budget.

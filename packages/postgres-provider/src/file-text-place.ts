@@ -4,7 +4,7 @@
  * "Found in" says the file, the page and the words around the hit.
  *
  * Which files this person may open the database asks (`platform.file_text_find`,
- * 0466), before it counts; whether they may see the record itself, the search
+ * 0485), before it counts; whether they may see the record itself, the search
  * asks of the list of its type. No type is named here.
  */
 import { ruleByActor } from '@north-star/runtime';

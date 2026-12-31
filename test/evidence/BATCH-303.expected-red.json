@@ -22,7 +22,7 @@
     {
       "name": "b303-plan-closed-in-sets",
       "claim": "Permissions: an action that waits for a plan stays closed inside a set of changes too, whatever is opened.",
-      "file": "db/migrations/0458_plan_holds_closed.sql",
+      "file": "db/migrations/0477_plan_holds_closed.sql",
       "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"guardMove\").**.kind ? (@ == \"planHolds\")')\n",
       "replacement": "",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "b303-set-parts-closed-in-sets",
       "claim": "Permissions: a set whose times change, and roles that book what a link names, stay closed inside a set of changes too.",
-      "file": "db/migrations/0459_booking_set_times.sql",
+      "file": "db/migrations/0478_booking_set_times.sql",
       "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"declareBookingSet\").** ? (exists(@.times) || exists(@.links))')\n",
       "replacement": "",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "b303-moved-to-the-hours-that-were-typed",
       "claim": "Bookings: a booking made before the company changed its time zone, and moved after it, gets the hours that were typed and told, in the zone of now.",
-      "file": "db/migrations/0460_calendar_set.sql",
+      "file": "db/migrations/0479_calendar_set.sql",
       "original": "CASE WHEN previous_agreement IS NULL OR entered->>'kind'='date' THEN",
       "replacement": "CASE WHEN true OR previous_agreement IS NULL OR entered->>'kind'='date' THEN",
       "test": {
@@ -124,7 +124,7 @@
     {
       "name": "b303-moved-into-the-night",
       "claim": "Bookings: what is moved after the company changed its time zone keeps to the working hours in the zone of now.",
-      "file": "db/migrations/0460_calendar_set.sql",
+      "file": "db/migrations/0479_calendar_set.sql",
       "original": "$a$CASE WHEN NEW.entered_interval->>'kind'='date' THEN",
       "replacement": "$a$CASE WHEN true OR NEW.entered_interval->>'kind'='date' THEN",
       "test": {
@@ -142,7 +142,7 @@
     {
       "name": "b303-booked-hours-told-in-one-zone",
       "claim": "Bookings: what a thing is booked for is told in the zone of now, also where it was typed in an older one.",
-      "file": "db/migrations/0460_calendar_set.sql",
+      "file": "db/migrations/0479_calendar_set.sql",
       "original": "(SELECT CASE WHEN f.entered_interval->>'kind' = 'date'",
       "replacement": "(SELECT CASE WHEN true OR f.entered_interval->>'kind' = 'date'",
       "test": {
@@ -177,7 +177,7 @@
     {
       "name": "b303-a-job-over-many-is-waited-for",
       "claim": "How long things are kept: a record that a begun job over many records has not come to waits, and does not stand as due.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "AND j.state IN ('running','paused') AND o.state IN ('open','alone','begun')",
       "replacement": "AND j.state IN ('running') AND o.state IN ('begun')",
       "test": {
@@ -194,7 +194,7 @@
     {
       "name": "b303-a-request-taken-back-holds-nothing",
       "claim": "How long things are kept: a request for a yes that was taken back keeps its status and makes no record wait.",
-      "file": "db/migrations/0467_erasing_rules.sql",
+      "file": "db/migrations/0486_erasing_rules.sql",
       "original": "        AND a.withdrawn_at IS NULL\n",
       "replacement": "",
       "test": {

@@ -7485,7 +7485,7 @@ export class PostgresCustomizationService {
     // for its root, whoever staged it).
     // SOLE-OWNER-APPROVAL-1: unless the database recorded it as the sole
     // owner's own approval of their design, or of a new version with their
-    // design in it (0462); self_approved stays true.
+    // design in it (0481); self_approved stays true.
     if (
       found.rows[0]!.self_approved !== false &&
       found.rows[0]!.sole_owner !== true
@@ -7610,7 +7610,7 @@ export class PostgresCustomizationService {
       assertAgentOperationsPlannable(candidate);
       const live = await this.#loadRelease(context, active.releaseId);
       assertActivationLineageKept(live, candidate);
-      // Before its storage is changed: the trigger of 0461 asks the same inside
+      // Before its storage is changed: the trigger of 0480 asks the same inside
       // the pointer write, when only this one approval could still go live.
       await this.#refuseUnderWay(
         context,
@@ -8031,7 +8031,7 @@ export class PostgresCustomizationService {
   }
 
   /** UPGRADE-REPAIR-1: what this release would leave open, and whether it is
-   * refused for it (0461), on the login that every reader of Customize has. */
+   * refused for it (0480), on the login that every reader of Customize has. */
   #underWayBefore(
     context: TrustedRequestContext,
     live: MintedUuid,

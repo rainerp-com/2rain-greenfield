@@ -5,7 +5,7 @@
     {
       "name": "outside-b3-foreign-thing",
       "claim": "The database prices a thing of this company alone, whoever asks it.",
-      "file": "db/migrations/0463_price_of_a_thing.sql",
+      "file": "db/migrations/0482_price_of_a_thing.sql",
       "original": "      THEN RAISE EXCEPTION 'BILLING_PRICED_ITEM_INVALID'; END IF; END LOOP;",
       "replacement": "      THEN CONTINUE; END IF; END LOOP;",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "outside-b3-other-customer",
       "claim": "The prices of one customer never reach the question of another.",
-      "file": "db/migrations/0463_price_of_a_thing.sql",
+      "file": "db/migrations/0482_price_of_a_thing.sql",
       "original": "          OR (p.selector->>'kind' IN ('item','customerItem') AND p.selector->>'itemId'=x.item::text\n            AND coalesce(p.selector->>'customerId',c.customer)=c.customer)",
       "replacement": "          OR (p.selector->>'kind' IN ('item','customerItem') AND p.selector->>'itemId'=x.item::text)",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "outside-b3-group-left-out",
       "claim": "The group of the thing is found and priced by (silent harm: the price for everyone told where its group is billed).",
-      "file": "db/migrations/0463_price_of_a_thing.sql",
+      "file": "db/migrations/0482_price_of_a_thing.sql",
       "original": "      WHEN priced_by ? 'group' THEN",
       "replacement": "      WHEN priced_by ? 'nothing' THEN",
       "test": {
@@ -78,7 +78,7 @@
     {
       "name": "outside-b3-group-of-today",
       "claim": "A linked thing goes by the group it had when the time begins, as its bill does.",
-      "file": "db/migrations/0463_price_of_a_thing.sql",
+      "file": "db/migrations/0482_price_of_a_thing.sql",
       "original": "        CASE WHEN priced_by #>> '{item,source,kind}' <> 'booked' THEN c.start END) END AS item_group) g",
       "replacement": "        NULL) END AS item_group) g",
       "test": {

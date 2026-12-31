@@ -1,6 +1,6 @@
 /**
  * FILE-SEARCH-1: the process that reads the words of files after they are saved,
- * on a login of its own (`north_star_file_reader`, 0466). That login takes the next
+ * on a login of its own (`north_star_file_reader`, 0485). That login takes the next
  * file, reads its bytes and hands in its words, and can do nothing else: no record,
  * no person, no other table. The bytes go to a closed worker (`file-text-read.ts`).
  *

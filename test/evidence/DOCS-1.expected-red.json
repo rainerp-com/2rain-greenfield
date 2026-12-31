@@ -41,7 +41,7 @@
     {
       "name": "documents-stored-quota",
       "claim": "Publication refuses even a duplicate when the stored-byte quota is full.",
-      "file": "db/migrations/0465_file_room.sql",
+      "file": "db/migrations/0484_file_room.sql",
       "original": "$b$  IF s.byte_length > north_star_internal.file_room_left(i.tenant_id,i.environment_id) THEN",
       "replacement": "$b$  IF s.byte_length > 2147483647 THEN",
       "test": {

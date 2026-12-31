@@ -39,7 +39,7 @@
     {
       "name": "b298-file-without-proof",
       "claim": "A file that the assistant brings in, and its way back, are acts with their proof though they are written as a file is. The mutant ties only what is written as the assistant.",
-      "file": "db/migrations/0452_person_tells.sql",
+      "file": "db/migrations/0471_person_tells.sql",
       "original": "coalesce(did,'') NOT IN ('IMPORT','UI')",
       "replacement": "coalesce(did,'') NOT IN ('nothing')",
       "test": {
@@ -265,7 +265,7 @@
     {
       "name": "b298-message-is-no-app",
       "claim": "A message is of a colleague and carries nothing of an app: the rule of all four kinds forbids each the columns of the others. The mutant lets a connection and its input stand on a message.",
-      "file": "db/migrations/0452_person_tells.sql",
+      "file": "db/migrations/0471_person_tells.sql",
       "original": "      AND num_nonnulls(connection_id, asked_with, ask_key, taken_back_key, app_input, app_says, app_seen, contract_digest) = 0\n      AND status IN ('open','answered')",
       "replacement": "      AND status IN ('open','answered')",
       "test": {
@@ -282,7 +282,7 @@
     {
       "name": "b298-app-is-no-colleague",
       "claim": "What an app asks is told in nobody's name: the mutant lets a sender stand on it.",
-      "file": "db/migrations/0452_person_tells.sql",
+      "file": "db/migrations/0471_person_tells.sql",
       "original": "AND num_nonnulls(run_id, cursor, workflow_id, plan, plan_digest, fence, agent_run_id, asked_of, ask_body, answer, told_by) = 0",
       "replacement": "AND num_nonnulls(run_id, cursor, workflow_id, plan, plan_digest, fence, agent_run_id, asked_of, ask_body, answer) = 0",
       "test": {
@@ -350,7 +350,7 @@
     {
       "name": "b298-card-holder-named-by-a-robot",
       "claim": "Who says whose card a bank account is, and so who sees its lines, is a person and never a robot. The mutant leaves the guard off the table.",
-      "file": "db/migrations/0452_person_tells.sql",
+      "file": "db/migrations/0471_person_tells.sql",
       "original": "CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id,back_principal_id ON platform.bank_account_holders\n  FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id','back_principal_id');\n",
       "replacement": "",
       "test": {
@@ -384,7 +384,7 @@
     {
       "name": "b298-alone-stays-closed",
       "claim": "A rule that goes by itself stays closed though the list of closed parts is stated once more after batch 296. The mutant states it from the older text, without that row.",
-      "file": "db/migrations/0451_try_it_closed.sql",
+      "file": "db/migrations/0470_try_it_closed.sql",
       "original": "      ('declareRowRule','$.**.alone'),\n",
       "replacement": "",
       "test": {

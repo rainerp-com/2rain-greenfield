@@ -95,7 +95,7 @@
     {
       "name": "outside-door-signed-for-its-company",
       "claim": "A door is signed only for the company it was written down for.",
-      "file": "db/migrations/0448_outside_more.sql",
+      "file": "db/migrations/0467_outside_more.sql",
       "original": "(x.tenant_id, x.environment_id, x.company_id, x.door_id, x.holder_principal_id, x.state) = (t, e, company, target, p, 'prepared')",
       "replacement": "(x.tenant_id, x.environment_id, x.door_id, x.holder_principal_id, x.state) = (t, e, target, p, 'prepared')",
       "test": {
@@ -275,7 +275,7 @@
     {
       "name": "outside-door-terms-of-the-live-design",
       "claim": "A yes that was given for one design opens nothing under another.",
-      "file": "db/migrations/0448_outside_more.sql",
+      "file": "db/migrations/0467_outside_more.sql",
       "original": "\n    OR NOT EXISTS (SELECT FROM platform.active_release_pointers a WHERE (a.tenant_id, a.environment_id, a.release_id, a.fence)\n      = (t, e, d.release_id, d.fence)) THEN RETURN NULL",
       "replacement": " THEN RETURN NULL",
       "test": {
@@ -329,7 +329,7 @@
     {
       "name": "outside-door-restore-number-of-the-yes",
       "claim": "A yes from before a restored backup opens nothing.",
-      "file": "db/migrations/0448_outside_more.sql",
+      "file": "db/migrations/0467_outside_more.sql",
       "original": "    OR generation IS DISTINCT FROM d.restore_generation OR NOT",
       "replacement": "    OR NOT",
       "test": {
@@ -365,7 +365,7 @@
     {
       "name": "outside-door-word-of-the-yes",
       "claim": "Without the installer’s word a yes opens nothing.",
-      "file": "db/migrations/0448_outside_more.sql",
+      "file": "db/migrations/0467_outside_more.sql",
       "original": "d.door_id IS NULL OR NOT north_star_internal.outside_word(t, e) OR",
       "replacement": "d.door_id IS NULL OR",
       "test": {
@@ -527,7 +527,7 @@
     {
       "name": "outside-door-digests-of-the-yes",
       "claim": "The yes stands over the digest of each item, not over its words alone.",
-      "file": "db/migrations/0448_outside_more.sql",
+      "file": "db/migrations/0467_outside_more.sql",
       "original": "encode(sha256(convert_to(d.signed::text, 'UTF8')), 'hex')",
       "replacement": "''",
       "test": {
@@ -599,7 +599,7 @@
     {
       "name": "outside-door-archived-at-the-yes",
       "claim": "A yes opens nothing for an archived company.",
-      "file": "db/migrations/0448_outside_more.sql",
+      "file": "db/migrations/0467_outside_more.sql",
       "original": " OR NOT north_star_internal.outside_company_live(\n      north_star_internal.outside_company(platform.document_storage(t, e)), t, e, company, true)\n",
       "replacement": "\n",
       "test": {
@@ -689,7 +689,7 @@
     {
       "name": "outside-door-signed-by-who-wrote-it",
       "claim": "Nobody signs what another owner wrote down.",
-      "file": "db/migrations/0448_outside_more.sql",
+      "file": "db/migrations/0467_outside_more.sql",
       "original": "x.door_id, x.holder_principal_id, x.state) = (t, e, company, target, p, 'prepared')",
       "replacement": "x.door_id, x.state) = (t, e, company, target, 'prepared')",
       "test": {

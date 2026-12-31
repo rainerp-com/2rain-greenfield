@@ -306,7 +306,7 @@ test('only what empties a basket, and its snapshot, may delete what a guest of a
     "DELETE FROM platform.outside_guests o WHERE (o.tenant_id, o.environment_id, o.guest_id) IN (SELECT g.tenant_id, g.environment_id, g.guest_id FROM platform.outside_guests g WHERE g.key_digest IS NULL AND g.last_visit <= clock_timestamp() - interval '90 days' LIMIT $1 FOR UPDATE SKIP LOCKED) OR true;",
   ].join('\n');
   const approved = [
-    'db/migrations/0449_outside_guest.sql',
+    'db/migrations/0468_outside_guest.sql',
     'db/schema.snapshot.json',
   ];
   const elsewhere = 'db/migrations/0206_other.sql';
@@ -338,7 +338,7 @@ test('the words of one stored file go when it goes or is read again, and nothing
     'DELETE FROM platform.file_texts x WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (r.tenant_id, r.environment_id, r.owner_scope, r.digest) OR true;',
   ].join('\n');
   const approved = [
-    'db/migrations/0466_file_texts.sql',
+    'db/migrations/0485_file_texts.sql',
     'db/schema.snapshot.json',
   ];
   const elsewhere = 'db/migrations/0206_other.sql';
@@ -368,7 +368,7 @@ test('only the two statements that keep the list of what is due may take a row o
     'DELETE FROM platform.document_versions;',
   ].join('\n');
   const approved = [
-    'db/migrations/0467_erasing_rules.sql',
+    'db/migrations/0486_erasing_rules.sql',
     'db/schema.snapshot.json',
   ];
   const elsewhere = 'db/migrations/0206_other.sql';

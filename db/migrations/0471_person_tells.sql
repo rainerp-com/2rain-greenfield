@@ -12,7 +12,7 @@ ALTER TABLE platform.workflow_proposals
   -- Who sent a message: always the signed-in person, also where their AI wrote it.
   ADD COLUMN told_by uuid,
   DROP CONSTRAINT workflow_proposals_asker_check,
-  -- The one text of all four kinds (0423, 0450 and this): nothing that only another kind has may stand in any of them.
+  -- The one text of all four kinds (0423, 0469 and this): nothing that only another kind has may stand in any of them.
   ADD CONSTRAINT workflow_proposals_asker_check CHECK (CASE asked_by
     WHEN 'workflow' THEN run_id IS NOT NULL AND cursor IS NOT NULL AND workflow_id IS NOT NULL AND act IS NOT NULL
       AND record_type IS NOT NULL AND record_id IS NOT NULL AND plan IS NOT NULL AND plan_digest IS NOT NULL AND fence IS NOT NULL
@@ -256,5 +256,5 @@ DECLARE named text:=nullif(current_setting('north_star.agent_proof',true),''); p
 CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id,back_principal_id ON platform.bank_account_holders
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id','back_principal_id');
 
--- DOOR-1 (0450): a company's own app writes in no table that came since either.
+-- DOOR-1 (0469): a company's own app writes in no table that came since either.
 SELECT north_star_internal.program_guard_tables();

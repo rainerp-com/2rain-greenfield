@@ -263,7 +263,7 @@
     {
       "name": "lh-row-in-the-database",
       "claim": "The database keeps it closed too, alone (permissions).",
-      "file": "db/migrations/0455_linked_has_closed.sql",
+      "file": "db/migrations/0474_linked_has_closed.sql",
       "original": "      ('guardMove','$.**.kind ? (@ == \"linkedHas\")'),\n",
       "replacement": "",
       "test": {
@@ -281,7 +281,7 @@
     {
       "name": "lh-set-in-the-database",
       "claim": "The database keeps it closed too, inside a set (permissions).",
-      "file": "db/migrations/0455_linked_has_closed.sql",
+      "file": "db/migrations/0474_linked_has_closed.sql",
       "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"guardMove\").**.kind ? (@ == \"linkedHas\")')\n",
       "replacement": "",
       "test": {

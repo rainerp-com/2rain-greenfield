@@ -5,7 +5,7 @@
     {
       "name": "c5-another-guests-basket",
       "claim": "A key finds the basket of its own guest and no other.",
-      "file": "db/migrations/0449_outside_guest.sql",
+      "file": "db/migrations/0468_outside_guest.sql",
       "original": "AND o.key_digest = sha256($3) AND o.restore_generation = $2\n",
       "replacement": "AND o.key_digest IS NOT NULL AND o.restore_generation = $2\n",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "c5-another-companys-basket",
       "claim": "A key is good at the site of its own company alone.",
-      "file": "db/migrations/0449_outside_guest.sql",
+      "file": "db/migrations/0468_outside_guest.sql",
       "original": "SELECT o.* INTO g FROM platform.outside_guests o JOIN platform.outside_sites s USING (tenant_id, environment_id, company_id)\n    WHERE s.host = $1 AND o.key_digest = sha256($3)",
       "replacement": "SELECT o.* INTO g FROM platform.outside_guests o JOIN platform.outside_sites s USING (tenant_id, environment_id)\n    WHERE s.host = $1 AND o.key_digest = sha256($3)",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "c5-forgets-at-another-company",
       "claim": "What empties a basket is asked at the site of its own company.",
-      "file": "db/migrations/0449_outside_guest.sql",
+      "file": "db/migrations/0468_outside_guest.sql",
       "original": "SELECT o.* INTO g FROM platform.outside_guests o JOIN platform.outside_sites s USING (tenant_id, environment_id, company_id)\n    WHERE s.host = $1 AND o.key_digest = sha256($2)",
       "replacement": "SELECT o.* INTO g FROM platform.outside_guests o JOIN platform.outside_sites s USING (tenant_id, environment_id)\n    WHERE s.host = $1 AND o.key_digest = sha256($2)",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "c5-basket-of-an-old-restore-number",
       "claim": "A basket of before a backup was put back is ended.",
-      "file": "db/migrations/0449_outside_guest.sql",
+      "file": "db/migrations/0468_outside_guest.sql",
       "original": "AND o.key_digest = sha256($3) AND o.restore_generation = $2\n",
       "replacement": "AND o.key_digest = sha256($3)\n",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "c5-worker-keeps-what-a-backup-brought",
       "claim": "The worker empties what a backup brought back.",
-      "file": "db/migrations/0449_outside_guest.sql",
+      "file": "db/migrations/0468_outside_guest.sql",
       "original": "      OR NOT EXISTS (SELECT FROM platform.contact_realms r WHERE (r.tenant_id, r.environment_id, r.restore_generation) = (o.tenant_id, o.environment_id, o.restore_generation))\n",
       "replacement": "",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "c5-basket-lives-while-the-worker-is-away",
       "claim": "After thirty days a basket is not told, whether or not the worker came by.",
-      "file": "db/migrations/0449_outside_guest.sql",
+      "file": "db/migrations/0468_outside_guest.sql",
       "original": "      AND o.last_visit > clock_timestamp() - make_interval(days => north_star_internal.outside_guest_days())\n",
       "replacement": "",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "c5-worker-empties-nothing",
       "claim": "The worker empties a basket after its days.",
-      "file": "db/migrations/0449_outside_guest.sql",
+      "file": "db/migrations/0468_outside_guest.sql",
       "original": "o.last_visit <= clock_timestamp() - make_interval(days => north_star_internal.outside_guest_days())",
       "replacement": "false",
       "test": {
@@ -131,7 +131,7 @@
     {
       "name": "c5-guest-as-a-principal",
       "claim": "A guest is in no list of people.",
-      "file": "db/migrations/0449_outside_guest.sql",
+      "file": "db/migrations/0468_outside_guest.sql",
       "original": "  INSERT INTO platform.outside_begun (tenant_id, environment_id, guest_id, lines)\n    VALUES (s.",
       "replacement": "  INSERT INTO platform.current_policy_memberships (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id)\n    SELECT s.tenant_id, s.environment_id, gen_random_uuid(), made, r.role_id, s.company_id FROM platform.current_policy_roles r WHERE (r.tenant_id, r.environment_id) = (s.tenant_id, s.environment_id) LIMIT 1;\n  INSERT INTO platform.outside_begun (tenant_id, environment_id, guest_id, lines)\n    VALUES (s.",
       "test": {
@@ -167,7 +167,7 @@
     {
       "name": "c5-hidden-record-is-kept",
       "claim": "Only a record that is shown now is kept.",
-      "file": "db/migrations/0449_outside_guest.sql",
+      "file": "db/migrations/0468_outside_guest.sql",
       "original": "  RETURN jsonb_array_length(north_star_internal.outside_read(d.tenant_id, d.environment_id, d.company_id, place, NULL, $3, false)->'records') = 1;\n",
       "replacement": "  RETURN true;\n",
       "test": {
@@ -185,7 +185,7 @@
     {
       "name": "c5-basket-without-its-word",
       "claim": "Without the installer’s own word nothing is offered or kept.",
-      "file": "db/migrations/0449_outside_guest.sql",
+      "file": "db/migrations/0468_outside_guest.sql",
       "original": "\n      AND coalesce('outsideBasket' = ANY(north_star_internal.staff_open_change_kinds(d.tenant_id, d.environment_id)), false)\n",
       "replacement": "\n",
       "test": {
@@ -203,7 +203,7 @@
     {
       "name": "c5-one-guest-more-than-the-day",
       "claim": "Two who come at once do not both take the last place of the day.",
-      "file": "db/migrations/0449_outside_guest.sql",
+      "file": "db/migrations/0468_outside_guest.sql",
       "original": "WHERE o.host = $1 FOR NO KEY UPDATE;",
       "replacement": "WHERE o.host = $1;",
       "test": {
@@ -221,7 +221,7 @@
     {
       "name": "c5-everybody-may-keep-a-basket",
       "claim": "The functions of a guest are given to that login alone.",
-      "file": "db/migrations/0449_outside_guest.sql",
+      "file": "db/migrations/0468_outside_guest.sql",
       "original": "OR p.pronamespace = 'platform'::regnamespace AND p.proname IN ('guest_begin','guest_keep','guest_kept',",
       "replacement": "OR p.pronamespace = 'platform'::regnamespace AND p.proname IN ('guest_begin','guest_keep',",
       "test": {
@@ -311,7 +311,7 @@
     {
       "name": "c5-second-press-takes-the-first-away",
       "claim": "Of two presses of one guest at once neither takes away what the other kept.",
-      "file": "db/migrations/0449_outside_guest.sql",
+      "file": "db/migrations/0468_outside_guest.sql",
       "original": "make_interval(days => north_star_internal.outside_guest_days())\n    FOR UPDATE OF o;",
       "replacement": "make_interval(days => north_star_internal.outside_guest_days());",
       "test": {

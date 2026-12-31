@@ -148,7 +148,7 @@
     {
       "name": "outside-b1-closed-kind",
       "claim": "A page that asks an engine a question stays closed in the real sign-in, also where its kind is opened.",
-      "file": "db/migrations/0451_try_it_closed.sql",
+      "file": "db/migrations/0470_try_it_closed.sql",
       "original": "      ('declareFirstPage','$.**.asks'),\n",
       "replacement": "",
       "test": {
@@ -166,7 +166,7 @@
     {
       "name": "outside-b1-closed-set",
       "claim": "A set of changes with such a page waits, and no name opens it.",
-      "file": "db/migrations/0451_try_it_closed.sql",
+      "file": "db/migrations/0470_try_it_closed.sql",
       "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"declareFirstPage\").**.asks')\n",
       "replacement": "    OR false\n",
       "test": {

@@ -60,7 +60,7 @@ test('a store with tables from before the upgrade still goes live with a change'
     assert.match(await check(harness), /program_reads/u);
 
     const migration = await readFile(
-      'db/migrations/0450_program_door.sql',
+      'db/migrations/0469_program_door.sql',
       'utf8',
     );
     assert.ok(migration.trimEnd().endsWith(UPGRADE));

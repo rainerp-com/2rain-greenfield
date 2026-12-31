@@ -2571,7 +2571,7 @@ export function actingIssuer(): TrustedActorEnvelopeIssuer {
           };
         },
         // DOOR-1: a program is recorded as itself, for nobody. SQL holds its
-        // row to that, to its company and to its live call (0450).
+        // row to that, to its company and to its live call (0469).
         program: () => ({
           approvingHumanId: null,
           delegation: null,

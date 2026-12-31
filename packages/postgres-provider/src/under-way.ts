@@ -10,7 +10,7 @@ import { withTrustedRequestTransaction } from './request-context.js';
 /**
  * UPGRADE-REPAIR-1: what is under way in a part of the design that nobody could
  * end any more without it, in words: how many, who ends it, and where. It is
- * counted in the database (`under_way_before`, 0461), before a press and once
+ * counted in the database (`under_way_before`, 0480), before a press and once
  * more inside the go-live. It knows nothing of why the part goes.
  */
 export type { CountedSort } from '../../customization/src/parts-that-run.js';

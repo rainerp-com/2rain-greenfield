@@ -5,7 +5,7 @@
     {
       "name": "c1-page-of-the-other-people",
       "claim": "A host gives only the pages for everyone, also while those for customers are open.",
-      "file": "db/migrations/0447_outside_site.sql",
+      "file": "db/migrations/0466_outside_site.sql",
       "original": "(d.audience, d.state) = ('everyone', 'live')",
       "replacement": "d.state = 'live'",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "c1-page-of-another-company",
       "claim": "A host gives the pages of its own company and of no other.",
-      "file": "db/migrations/0447_outside_site.sql",
+      "file": "db/migrations/0466_outside_site.sql",
       "original": "JOIN platform.outside_doors d USING (tenant_id, environment_id, company_id)\n",
       "replacement": "JOIN platform.outside_doors d USING (tenant_id, environment_id)\n",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "c1-old-restore-number",
       "claim": "Whoever does not know the restore number of today is told nothing of a site.",
-      "file": "db/migrations/0448_outside_more.sql",
+      "file": "db/migrations/0467_outside_more.sql",
       "original": "\n    AND EXISTS (SELECT FROM platform.contact_realms r WHERE (r.tenant_id, r.environment_id, r.restore_generation) = (o.tenant_id, o.environment_id, $2))",
       "replacement": "",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "c1-host-below-a-passkey",
       "claim": "A host below the domain of a passkey is the site of nobody.",
-      "file": "db/migrations/0447_outside_site.sql",
+      "file": "db/migrations/0466_outside_site.sql",
       "original": " OR right($1, length(k.rp_id) + 1) = '.' || lower(k.rp_id)",
       "replacement": "",
       "test": {
