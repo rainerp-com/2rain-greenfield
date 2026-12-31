@@ -77,6 +77,7 @@ export const WorkflowVerificationResultSchema = z.discriminatedUnion('status', [
           'propose',
           'withdraw',
           'waitFor',
+          'readPaper',
         ]),
         target: z.string().nullable(),
         line: z.int().positive(),

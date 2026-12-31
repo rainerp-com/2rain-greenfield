@@ -26,13 +26,18 @@
       "original": "CREATE UNIQUE INDEX row_makes_type_once ON",
       "replacement": "CREATE INDEX row_makes_type_once ON",
       "test": {
-        "files": ["test/postgres/row-make-beside.test.ts"]
+        "files": ["test/postgres/row-make-walls.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/row-make-beside.test.ts",
-          "name": "a record that books nothing holds its line and stands beside the booking",
-          "expected": "expected to not match the regular expression /data-step-review/u"
+          "file": "test/postgres/row-make-walls.test.ts",
+          "name": "a row is booked once, and asked for once",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/row-make-walls.test.ts",
+          "name": "another company and a type that is not theirs to read tell nothing",
+          "expected": "deep-equal"
         }
       ]
     },
@@ -129,7 +134,7 @@
     {
       "name": "row-match-not-undone-alone",
       "claim": "Wrong books: the match of a booked line is undone only with its booking; without the check the entry stands and the line is open.",
-      "file": "db/migrations/0439_row_makes.sql",
+      "file": "db/migrations/0447_home_currency.sql",
       "original": "AND m.live AND north_star_internal.bank_line_made(m.line_id, true)) THEN RAISE EXCEPTION 'bank.lineBooked'; END IF;",
       "replacement": "AND m.live AND north_star_internal.bank_line_made(m.line_id, true)) THEN NULL; END IF;",
       "test": {

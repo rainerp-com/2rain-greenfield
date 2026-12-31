@@ -1,4 +1,4 @@
-// postgres-suite: postgres-807 (estimate 200 s)
+// postgres-suite: postgres-905 (estimate 200 s)
 // BULK-1, after its read: a yes counts for what was shown and for nothing else,
 // what a stopped job did not do is done once, what it did comes back whole, and
 // an owner sees what runs. On the real database and the running application,
@@ -24,6 +24,7 @@ import {
   type RequestRuntimeView,
 } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { NO_OTHER_CURRENCIES } from '../helpers/books-design.js';
 import { stopChangeButton, STOP_CHANGE } from '../helpers/bulk-stop-button.js';
 import { engineForm, engineHttp } from '../helpers/engine-press.js';
 import {
@@ -102,6 +103,7 @@ const types: readonly Json[] = [
 const chain = (): readonly Json[] => {
   const authored = booksAuthored(types);
   return [
+    NO_OTHER_CURRENCIES as unknown as Json,
     ...types,
     tickedButton(authored, {
       list: at('surface', `${CRATE}_list`),
@@ -976,6 +978,14 @@ test(
               )
             ).rows[0]!;
           try {
+            // What an earlier case left running, where it failed, is not of this one.
+            const before = new Set(
+              (
+                await w.pool.query<{ id: string }>(
+                  'SELECT job_id::text AS id FROM platform.bulk_jobs',
+                )
+              ).rows.map(({ id }) => id),
+            );
             const buyer = await theirs((view) =>
               Promise.resolve(view.principalId),
             );
@@ -988,7 +998,10 @@ test(
             const some = await advance(job.jobId, 0, theirs);
             const own = await prepare(describe(CRATE, 'update', 'Oat ', tenUp));
             await begin(own.job.jobId);
-            const runs = async () => (await due()).map(({ jobId }) => jobId);
+            const runs = async () =>
+              (await due())
+                .map(({ jobId }) => jobId)
+                .filter((jobId) => !before.has(jobId));
             const running = [job.jobId, own.job.jobId].sort();
             assert.deepEqual((await runs()).sort(), running);
 

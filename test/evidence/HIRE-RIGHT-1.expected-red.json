@@ -244,7 +244,7 @@
     {
       "name": "hire-right-over-keeps-the-dates",
       "claim": "A booking that is over protects the dates while Hand over is offered on it. Uncounted, the end is typed past the next customer and the late hand-over still goes through.",
-      "file": "db/migrations/0459_booking_set_times.sql",
+      "file": "db/migrations/0478_booking_set_times.sql",
       "original": "OR (slots IS NOT NULL AND over AND north_star_internal.booking_may_go_out_late(",
       "replacement": "OR (false AND over AND north_star_internal.booking_may_go_out_late(",
       "test": {

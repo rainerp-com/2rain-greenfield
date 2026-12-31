@@ -70,11 +70,6 @@ test('no other statement writes the table of a record', () => {
 
 /** The same of the functions of the database, which TypeScript does not show. */
 const IN_DATABASE: Readonly<Record<string, readonly [number, string]>> = {
-  'north_star_internal.card_apply_capture': [
-    2,
-    'a card payment: the parts, amounts paid and stages of receipts and invoices, which are the open item engine’s own records',
-  ],
-  'north_star_internal.card_book': [1, ENGINE],
   'north_star_internal.credit_limit_begin': [
     1,
     'a credit limit of 0 becomes empty: `takenLimitProblem` refuses a limit on that number',
@@ -88,8 +83,6 @@ const IN_DATABASE: Readonly<Record<string, readonly [number, string]>> = {
     1,
     'the companion of a stock movement, a row of the stock engine',
   ],
-  'platform.card_prepare': [1, ENGINE],
-  'platform.card_recover': [1, ENGINE],
   'platform.contact_decide': [
     1,
     'a customer answers and the stage moves: `keptByPeople` refuses a limit that counts by it',
@@ -99,6 +92,7 @@ const IN_DATABASE: Readonly<Record<string, readonly [number, string]>> = {
     2,
     'what an app writes by itself: no type and no act that a limit reads is offered to it (`app-alone.ts`)',
   ],
+  'platform.ledger_apply_opening': [1, ENGINE],
 };
 
 test('no other function of the database writes the table of a record', () => {

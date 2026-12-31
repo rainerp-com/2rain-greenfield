@@ -355,6 +355,7 @@ test('it is closed for a signed-in owner until its own review', () => {
     'kind=bankMatched',
     'kind=noOther',
     'kind=unchangedFor',
+    'kind=planHolds',
     'kind=numberGiven',
     'kind=filesGiven',
     // FACTS-OF-DATES-1: a rule about a link.

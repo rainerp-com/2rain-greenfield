@@ -47,7 +47,7 @@ Node 22.24 and PostgreSQL 16 in the sandbox; pins that need Node 22.22.2 were no
 - Types (both halves), ESLint and Prettier on every changed file, `regen-shared --check`, expected-red validate (8,703 entries), language-coverage preflight: clean.
 - Unit: `place-plan-route` 16, `declare-place-plan-customize` 7, `customization-upgrade` 150, `change-kind-descriptors` 280, `customization-ai-draft-gates` 11, `customization-two-stage-draft` 9 (the assistant's first call stays under 16,384 bytes), `staff-review-kinds` 12, `ai-builder-parity` 51, `part-pairs` 116 and `part-pairs-1` 188, `guard-move-customize`, `record-facts`, `role-reads`, `link-start`, `source-lists`, `record-parts` and 12 near files: all pass.
 - `part-pairs-generate`: both new parts with every other part of Customize, in both orders: none is refused. `part-pairs-2` to `10` were not run again; the generator had just compiled the same sets.
-- Architecture: 22 files. Four tests need a real Docker (`docker ps`) and fail here for that alone: `dependency-boundaries` 17, 18, 19 and `repository-hygiene` 10. 
+- Architecture: 22 files. Four tests need a real Docker (`docker ps`) and fail here for that alone: `dependency-boundaries` 17, 18, 19 and `repository-hygiene` 10.
 - PostgreSQL: `place-plan` 12, `step-late` 10, `record-facts-linked` 6, `staff-open-kinds` 1, `guard-move` 7, `source-lists` 12, `migrations` 10: all pass.
 - Schema snapshot: made again on a `C.UTF-8` cluster; one function differs, by the new line.
 - Not run: the full suites, a real browser, a real model call, `part-pairs-2` to `10`.

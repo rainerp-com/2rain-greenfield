@@ -169,7 +169,7 @@ test('what a plan cannot be made of is refused in words', () => {
   const code = 'CUSTOMIZE_PLACE_PLAN_INVALID';
   for (const [more, says] of [
     [
-      { order: n.stop('Name') },
+      { turn: n.stop('Name') },
       /the whole number that gives the order of Drops/u,
     ],
     [{ place: n.stop('Name') }, /Choose an address of it/u],

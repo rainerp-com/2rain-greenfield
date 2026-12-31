@@ -1,4 +1,4 @@
-// postgres-suite: postgres-592 (estimate 70 s)
+// postgres-suite: postgres-611 (estimate 70 s)
 /**
  * OUTSIDE-1-B3, the money: what “Try it” says the time of a chosen thing comes to
  * goes by the closest price; and whose price, whose thing and which company's never shows. Record types are

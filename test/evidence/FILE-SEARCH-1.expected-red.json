@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "file-search-an-ai-employee-asks-for-both",
-      "file": "db/migrations/0466_file_texts.sql",
+      "file": "db/migrations/0485_file_texts.sql",
       "claim": "An AI employee tells of a file only what the person who asks it may open too.",
       "original": "  IF platform.is_ai_employee(i.tenant_id, i.environment_id, i.principal_id) THEN\n    SELECT x.human_id INTO asks",
       "replacement": "  IF false THEN\n    SELECT x.human_id INTO asks",
@@ -22,7 +22,7 @@
     },
     {
       "name": "file-search-no-paper-made-here",
-      "file": "db/migrations/0466_file_texts.sql",
+      "file": "db/migrations/0485_file_texts.sql",
       "claim": "A paper made from records may show what this person may not see, so it is never told by its words.",
       "original": "WHERE v.entity_id = ANY(entities) AND v.generated_source IS NULL",
       "replacement": "WHERE v.entity_id = ANY(entities)",
@@ -40,7 +40,7 @@
     },
     {
       "name": "file-search-not-when-taken-off",
-      "file": "db/migrations/0466_file_texts.sql",
+      "file": "db/migrations/0485_file_texts.sql",
       "claim": "A file that was taken off a record is not found on it any more.",
       "original": "       AND NOT platform.document_link_off(v.tenant_id, v.environment_id, v.link_id)\n",
       "replacement": "",
@@ -58,7 +58,7 @@
     },
     {
       "name": "file-search-words-go-with-the-bytes",
-      "file": "db/migrations/0466_file_texts.sql",
+      "file": "db/migrations/0485_file_texts.sql",
       "claim": "When the bytes of a file are taken out of its row, its words go at that moment.",
       "original": "WHEN (NEW.bytes IS DISTINCT FROM OLD.bytes)",
       "replacement": "WHEN (false)",

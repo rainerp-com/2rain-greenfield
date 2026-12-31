@@ -16,6 +16,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { sayHomeCurrency } from '../helpers/other-currency.js';
 
 type Line = CompaniesTogether['income']['lines'][number];
 /** "code label: a company each | between | together". */
@@ -342,6 +343,7 @@ test('INTERCO-REPORT-1: figures', { timeout: 900_000 }, async (t) => {
               ['1000', 'cash', 'Bank'],
               ['4000', 'revenue', 'Rent'],
             ]);
+            await sayHomeCurrency(pool, delta.id, 'USD');
             await w.entry(
               delta,
               '2026-02-01',

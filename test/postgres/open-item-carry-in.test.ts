@@ -94,6 +94,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
         const party = randomUUID();
         const supplier = randomUUID();
         const second = randomUUID();
+        const third = randomUUID();
         const ok = async (pending: ReturnType<typeof world.invoke>) => {
           const result = await pending.catch((error: unknown) => {
             throw new Error(
@@ -123,22 +124,27 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
               relations: {},
             }),
           );
-        await ok(
-          world.invoke('legal_entity_create', {
-            recordId: second,
-            relations: {},
-            values: {
-              [`${ns}field.legal_entity_name`]: 'Second company',
-              [`${ns}field.legal_entity_code`]: 'OO1B',
-              [`${ns}field.legal_entity_is_default`]: false,
-              [`${ns}field.legal_entity_status`]: `${ns}option.legal_entity_status_active`,
-            },
-          }),
-        );
+        for (const [recordId, name, code] of [
+          [second, 'Second company', 'OO1B'],
+          [third, 'Third company', 'OO1D'],
+        ] as const)
+          await ok(
+            world.invoke('legal_entity_create', {
+              recordId,
+              relations: {},
+              values: {
+                [`${ns}field.legal_entity_name`]: name,
+                [`${ns}field.legal_entity_code`]: code,
+                [`${ns}field.legal_entity_is_default`]: false,
+                [`${ns}field.legal_entity_status`]: `${ns}option.legal_entity_status_active`,
+              },
+            }),
+          );
         const accounts = new Map<string, string>();
         for (const [company, start] of [
           [COMPANY, '2026-01-15'],
           [second, null],
+          [third, '2026-01-15'],
         ] as const) {
           await pool.query(
             'INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES ($1,$2,$3,$4)',
@@ -920,7 +926,54 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
               /openItemCarryIn\.adoptMismatch/u,
               'an adopt carried an amount other than the balance the person confirmed',
             );
+            // BOOKS-START-1: the list of what is in no books, for who may set
+            // up the books of this company.
+            const bookkeeper = randomUUID();
+            const bookkeeping = randomUUID();
+            for (const [sql, values] of [
+              [
+                "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,'start_reader')",
+                [bookkeeping],
+              ],
+              [
+                "INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES ($1,$2,$3,'northstar.ledger:permission.books_configure','northstar.ledger:capability.books')",
+                [bookkeeping],
+              ],
+              [
+                'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)',
+                [bookkeeper, bookkeeping, second],
+              ],
+            ] as const)
+              await pool.query(sql, [...scope, ...values]);
+            const inNoBooks = async () => {
+              const client = await pool.connect();
+              try {
+                await client.query('BEGIN');
+                await client.query(
+                  "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+                  [...scope, bookkeeper],
+                );
+                const { rows } = await client.query<{ record: string }>(
+                  "SELECT record FROM north_star_internal.ledger_start_stands($1) WHERE what='issued'",
+                  [second],
+                );
+                return rows.map(({ record }) => record).sort();
+              } finally {
+                await client.query('ROLLBACK');
+                client.release();
+              }
+            };
+            assert.deepEqual(
+              await inNoBooks(),
+              [invoice, early, taxed].sort(),
+              'a paper issued before the books is not listed',
+            );
             await carry({ mode: 'adopt', recordId: invoice, amount: '60.00' });
+            assert.deepEqual(
+              await inNoBooks(),
+              [early, taxed].sort(),
+              'a paper that was brought in is still listed as in no books',
+            );
             assert.deepEqual(
               (await lines(invoice, 'openItem.carryIn')).map((l) => [
                 l.role,
@@ -1048,6 +1101,54 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
               ).rowCount,
               1,
             );
+          },
+        );
+
+        await t.test(
+          'the first day stays while a paper that was carried in stands, also when two come to nothing together',
+          async () => {
+            const invoice = await carry({ company: third, amount: '100.00' });
+            const credit = await carry({
+              kind: 'receipt',
+              company: third,
+              amount: '100.00',
+            });
+            for (const kind of ['receivable', 'opening_balance'])
+              assert.equal(await balance(third, kind), '0');
+            const to = async (day: string | null) => {
+              const client = await pool.connect();
+              try {
+                await client.query('BEGIN');
+                await client.query(
+                  "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+                  scope,
+                );
+                await client.query(
+                  'SELECT north_star_internal.ledger_set_books_start($1,$2)',
+                  [third, day],
+                );
+                await client.query('COMMIT');
+                return 'moved';
+              } catch (error) {
+                await client.query('ROLLBACK');
+                return String(error);
+              } finally {
+                client.release();
+              }
+            };
+            for (const day of [null, '2026-02-15'])
+              assert.match(
+                await to(day),
+                /ledger\.booksStartLocked/u,
+                'the first day went while a carried paper stands',
+              );
+            await ok(voidOf('fee_note', invoice));
+            assert.match(await to(null), /ledger\.booksStartLocked/u);
+            await ok(voidOf('receipt', credit));
+            assert.equal(await to('2026-02-15'), 'moved');
+            assert.equal(await to(null), 'moved');
+            for (const kind of ['receivable', 'opening_balance'])
+              assert.equal(await balance(third, kind), '0');
           },
         );
 

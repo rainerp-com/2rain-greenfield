@@ -11,7 +11,7 @@ Branch `packet/OUTSIDE-1-B3` from `packet/OUTSIDE-1-B2` at `3e4796b1f8` (accepte
 - **What stays closed:** all of it, by B1's word `asks` of "A page of your own", alone and in a set. Nothing opens for people outside.
 
 ## What carries it, and what is new
-- **Migration 0463, `billing_quote_terms_of`:** the text of `billing_quote_terms_for` (0336), told the thing instead of finding it from a record. Each thing must be a record of the rule's type in this company, by the check a price is published under (`billing_selector_fits`); one that is not, and nothing is told. The group is found, never taken from the caller, by the reader the bill uses (`billing_link_at`).
+- **Migration 0482, `billing_quote_terms_of`:** the text of `billing_quote_terms_for` (0336), told the thing instead of finding it from a record. Each thing must be a record of the rule's type in this company, by the check a price is published under (`billing_selector_fits`); one that is not, and nothing is told. The group is found, never taken from the caller, by the reader the bill uses (`billing_link_at`).
 - **`priced-things.ts`:** which boxes the rules of a type need, one for each link or booking they price by. The question and its reader both ask it, so no box is read as another.
 - **`workedOut` takes a `thing`** (`billing-quote.ts`), for what nobody saved only. The evidence, the choice of the closest price and the calculation are the bill's own, untouched.
 - **Reused:** the door of B1 reads the thing first, as this person and in this company; the page, the form and the words of B1 and B2.
@@ -50,4 +50,4 @@ On a type whose price rule goes by the booked one and its kind: Customize, "A pa
 ## Limits, and for whoever opens or joins it
 - A record with two rules that both price by something cannot issue its bill until TWO-PRICED-RULES-1 (accepted) is in; so that test goes by the draft of the bill.
 - B1's conditions for C7 hold for the thing as for the customer: outside it must come from the shown view.
-- **For the joiner:** migration 0421 (0463 since BATCH-303) takes the next free number; it stands on `billing_selector_fits`, `billing_link_at` (0290) and the checks of 0336. `billing-quote.ts`: `PricedRead` has `unsaved`, `workedOut` has `thing`; `beforeWork` may be waited for. Shards 879 to 881 are provisional. A test that asks on a test clock adds `billing_quote_terms_of` to the lists in `rate-hires.ts` and `proof-world.ts`.
+- **For the joiner:** migration 0421 (0482 since BATCH-303) takes the next free number; it stands on `billing_selector_fits`, `billing_link_at` (0290) and the checks of 0336. `billing-quote.ts`: `PricedRead` has `unsaved`, `workedOut` has `thing`; `beforeWork` may be waited for. Shards 879 to 881 are provisional. A test that asks on a test clock adds `billing_quote_terms_of` to the lists in `rate-hires.ts` and `proof-world.ts`.

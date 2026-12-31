@@ -272,8 +272,50 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     'packages/postgres-provider/src/send-paper.ts',
     'packages/postgres-provider/src/serving-gateways.ts',
   ]);
+  // BOOKS-IN-1: the yes to turning one posted journal back, also where its lines
+  // carry marks. It is given only for the digest of every line and the day that
+  // the person read, which the ledger compares before it posts.
+  assert.deepEqual(callers('issueTurnBackGrant'), [
+    // BOOKS-GAPS-1: the one yes to the opposite of a posted journal, over the
+    // digest of the very lines that were read.
+    'packages/postgres-provider/src/journal-turn-back.ts',
+  ]);
+  // And the same for posting one whose lines carry marks, inside a press whose
+  // own yes covers it: for the digest of its lines, which the ledger compares.
+  assert.deepEqual(callers('issueJournalGrant'), [
+    'packages/postgres-provider/src/journal-post-step.ts',
+    // Part 2: the balances of the day before the books start, and their way
+    // back, for the digest of all that was read and what it was held against.
+    'packages/postgres-provider/src/opening-balances-step.ts',
+    // BATCH-301: and the one entry between two own accounts, by its own act or a match.
+    'packages/postgres-provider/src/own-money-journal.ts',
+  ]);
+  // The review of an engine hands a grant out too, for whoever shows it. Where it
+  // is only looked at, the caller says so and none is made.
+  assert.deepEqual(callers('prepareIssueConfirmation'), [
+    'apps/web/src/surface-runtime.ts',
+    'packages/operations-agent/src/session.ts',
+    'packages/postgres-provider/src/bulk-jobs.ts',
+    // CURRENCY-1: only looked at, here and in a match: what the ledger proposes
+    // for an act of the books, and what a payment made by a match is worth.
+    'packages/postgres-provider/src/company-act-step.ts',
+    'packages/postgres-provider/src/journal-post-step.ts',
+    'packages/postgres-provider/src/open-item-step-engines.ts',
+    // PAY-ONLINE-1: what a match makes, and what came online, by one runner.
+    'packages/postgres-provider/src/paper-payment.ts',
+    'packages/postgres-provider/src/release-verification-service.ts',
+    // BANK-RULES-1: the Post of a journal that a rule made, for the digest of it.
+    'packages/postgres-provider/src/row-make.ts',
+    'packages/postgres-provider/src/serving-gateways.ts',
+    'packages/postgres-provider/src/settle-rows.ts',
+    'packages/postgres-provider/src/tick-run.ts',
+    'packages/postgres-provider/src/write-off-step.ts',
+  ]);
   assert.deepEqual(callers('issueConfirmationGrant'), [
     'apps/web/src/surface-runtime.ts',
+    // BOOKS-IN-1: the company's own Put account for each row of a list, with the
+    // number, name and kind that were read at the one yes to all of them.
+    'packages/postgres-provider/src/account-put-step.ts',
     // BOOKS-PARTS-1: an act of the books by its button: for exactly what the
     // review showed, inside the run of the person's own yes, spent at once.
     'packages/postgres-provider/src/company-act-step.ts',
@@ -284,14 +326,10 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // back, and to how a company gathers it, over what the database worked out
     // and the person read; it is compared again before anything is written.
     'packages/postgres-provider/src/gathered-cost-step.ts',
-    // BOOKS-GAPS-1: the one yes to the opposite of a posted journal, over the
-    // digest of the very lines that were read.
-    'packages/postgres-provider/src/journal-turn-back.ts',
-    // BANK-MATCH-1: the one yes to a match covers the Issue and the use of the
-    // payments it makes, and to its undo what takes them back, over the figures
-    // that were read. By itself (closed, nothing calls it) nobody reads them: it
-    // stands on the owner's list, and the database asks for the run and the rule.
-    'packages/postgres-provider/src/match-steps.ts',
+    // BOOKS-IN-1: the journal's own Post for each entry of a list, at the one
+    // yes to all of them, over the day, currency and sums that were read, for
+    // the lines the list holds; one that comes out otherwise is not made.
+    'packages/postgres-provider/src/journal-post-step.ts',
     // IMPORT-BOOKS-1: the one yes to a list of rows covers the step of each,
     // over everything its engine read, which is compared first.
     'packages/postgres-provider/src/open-item-step-engines.ts',
@@ -299,6 +337,13 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // journal it writes, marks ready and posts, all in one transaction; so does
     // the yes to a match of the two lines that are that money (BANK-MATCH-1).
     'packages/postgres-provider/src/own-money-journal.ts',
+    // The one yes to a match (BANK-MATCH-1) covers the Issue and the use of the
+    // payments it makes, and to its undo what takes them back, over the figures
+    // that were read. By itself (closed, nothing calls it) nobody reads them: it
+    // stands on the owner's list, and the database asks for the run and the rule.
+    // PAY-ONLINE-1: the same runner, one file for both: the one yes to booking what
+    // came online, to taking back what went back, and to bringing a payout to the bank.
+    'packages/postgres-provider/src/paper-payment.ts',
     // ROUTES-3B: the one yes to a place in a trip, or to new times for what it
     // has booked, covers the booking's own act and the order of each stop, over
     // everything that was read, which is compared under the locks first.
@@ -321,6 +366,10 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // lines; it posts nothing. What comes in is bound to the plan that was read,
     // which the ledger works out again under the lock of the account.
     'packages/postgres-provider/src/statement-steps.ts',
+    // TAX-BOXES-1: the one yes to a tax return, filed or taken back, over the
+    // digest of the boxes and rows that were read; the database works them out
+    // again under its lock and compares before anything is written.
+    'packages/postgres-provider/src/tax-return-step.ts',
     'packages/postgres-provider/src/tick-run.ts',
     // WEAR-1: how one asset wears, or what is new on an account: for the months
     // the register worked out and the person read, at their own yes.

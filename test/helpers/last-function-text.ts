@@ -33,8 +33,8 @@ const literal = (found: RegExpMatchArray): string =>
 /**
  * What a migration changes in place of `name`, in either written form:
  * - a row of the schema, the function, what stood there and what stands there
- *   (0419, 0450, 0454), each in dollars or in quotes;
- * - a block for this one function (0444, 0451): `was` and what it is replaced
+ *   (0419, 0469, 0473), each in dollars or in quotes;
+ * - a block for this one function (0444, 0470): `was` and what it is replaced
  *   by, before, after or without `was` itself.
  * A block that opens the function in a form nobody taught this is refused, for
  * its change would be passed over without a word.

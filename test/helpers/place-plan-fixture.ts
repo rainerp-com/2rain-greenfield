@@ -214,7 +214,7 @@ export const placePlan = (trade: PlaceTrade, more: Row = {}) => {
     kind: 'declarePlacePlan',
     entity: n.stopType,
     trip: n.tripLink,
-    order: n.stop('Turn'),
+    turn: n.stop('Turn'),
     place: n.stop('Where'),
     from: n.stop('Opens'),
     until: n.stop('Shuts'),

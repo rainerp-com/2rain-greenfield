@@ -9,7 +9,7 @@ Branch `packet/STANDING-YES-1` from `packet/BATCH-298` at 4e894de20a. Critical: 
 
 ## FOR THE OWNER, in plain words
 **What there is now (slice 1), and it is closed.** A program of a company may prepare almost any ordinary act: issue an invoice, bill hours and lines, take parts out of stock, bring goods in, write off what is never paid, send an email with a paper, book a bank fee. Nothing happens by that. A person reads what the act would do, with its own figures, and does it by their own press, once. What only a person can say, such as a reason, the program cannot fill in.
-- **New in the database:** no table, no right, no login. Two small functions inside: `code_open` (the word that keeps this closed in a store with real sign-in: `preparesMore`) and `workflow_prepares_more` (which acts that word is about). Three older ones changed at one place each (migration 0469, the number is provisional).
+- **New in the database:** no table, no right, no login. Two small functions inside: `code_open` (the word that keeps this closed in a store with real sign-in: `preparesMore`) and `workflow_prepares_more` (which acts that word is about). Three older ones changed at one place each (migration 0489, the number is provisional).
 - **What a taken-over program could do at worst:** put wishes on the list of a person who may do that act. It can state an account, a day or an amount in them; the person reads them as stated by the program and may change them. It does nothing itself.
 - **To know before it opens:** an act that nobody in the company may do waits on the list for ever, and nobody is told. And at the update that brings this, a workflow of today that proposes an act which asks its person something is suspended, and says so, until it is published again.
 - **It opens on your word alone.** One more thing will need your word by itself: for money to go by a standing yes, the books must learn to say "done by a program, for which this owner answers". Today they accept a person only. That page is not written yet.
@@ -30,6 +30,11 @@ Branch `packet/STANDING-YES-1` from `packet/BATCH-298` at 4e894de20a. Critical: 
 - **Controls, both run red and put back:** `sy1-code-states-what-is-a-persons`, `sy1-prepares-more-closed`.
 
 - **Cured again after the second read:** a stated choice that hangs on another answer is told by its name, and a stated text of several lines stays told as stated; the cash account is asked only where the paper's own page asks it; a prepared credit says that it lowers no invoice by itself (`prepared-closed-box`, `prepared-credit-words`, `workflow-prepared-books`).
+
+## Slice 1 lands (`packet/STANDING-YES-1-SLICE-1`)
+Slice 1 alone, as accepted at e1a12327e7, with `packet/BATCH-303` at 87f2587939. Nothing of slice 2 is in it.
+- **The two late cures of batch 298 stay as they are.** Both rules for a button that asks nothing leave the same answers (3b89b6704e, b9e23896dd): slice 1 adds nothing of its own there. What a program stated for a box that is closed for the person goes the same way, left out by the look and by the yes. And the act of an engine is asked by its read-back whether an app's record was looked at (41886c9612): a Return or a slip that a workflow prepared is looked at in the same place.
+- **Nothing hangs on the number of the migration** `0489_prepared_acts.sql`. The file names no other one; only the control `sy1-prepares-more-closed` names the file, by its path.
 
 ## Not in it, and why
 - A move that also does steps, made goods into stock, hand-over and return: a person's press on the record's page until there is one general review.

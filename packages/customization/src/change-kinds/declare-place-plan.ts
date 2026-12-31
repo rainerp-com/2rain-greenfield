@@ -53,7 +53,9 @@ export const PlacePlanPatch = z.strictObject({
   entity: draftId,
   /** The link to what goes out and comes back. */
   trip: draftId,
-  order: draftId.optional(),
+  /** Its turn: the number that gives the order. `order` is an object elsewhere,
+   * and one word for two shapes gets the wrong one sent. */
+  turn: draftId.optional(),
   place: draftId.optional(),
   from: draftId.optional(),
   until: draftId.optional(),
@@ -159,7 +161,7 @@ export function placePlanOffers(definition: Row): PlacePlanOffer[] {
         tripMoments: fields(tripType, moment),
         now: plan
           ? {
-              order: plan.orderFieldId,
+              turn: plan.orderFieldId,
               place: plan.placeFieldId,
               from: plan.fromFieldId ?? '',
               until: plan.untilFieldId ?? '',
@@ -244,7 +246,7 @@ export const placePlanKind = defineChangeKind({
     code: 'CUSTOMIZE_PLACE_PLAN_INVALID',
     repairable: true,
     rules: [
-      `declarePlacePlan names a listed record type with its listed trip link, and needs order (a whole number), place (an address), leaves and start (a date with a time and an address of what goes out) and speed from 1 to ${String(MOST_PLAN_SPEED)} km an hour as text; every field is one listed for that offer. from and until are two different dates with a time. tripCosts is 1 to ${String(MOST_TRIP_COSTS)} minutes; waitCosts and unevenCosts are 0 to 100 with two decimals at most. A record type has one place plan. Stating it again replaces it and keeps what fits; remove: "yes", with entity and trip alone, takes it off with what fits, unless an action waits for it. It is refused when it changes nothing.`,
+      `declarePlacePlan names a listed record type with its listed trip link, and needs turn (a whole number, the order in which it is reached), place (an address), leaves and start (a date with a time and an address of what goes out) and speed from 1 to ${String(MOST_PLAN_SPEED)} km an hour as text; every field is one listed for that offer. from and until are two different dates with a time. tripCosts is 1 to ${String(MOST_TRIP_COSTS)} minutes; waitCosts and unevenCosts are 0 to 100 with two decimals at most. A record type has one place plan. Stating it again replaces it and keeps what fits; remove: "yes", with entity and trip alone, takes it off with what fits, unless an action waits for it. It is refused when it changes nothing.`,
     ],
   },
   replayEntity: (patch) => patch.entity,
@@ -259,7 +261,7 @@ export const placePlanKind = defineChangeKind({
         kind: 'declarePlacePlan',
         entity: 'northstar.app:entity.custom_example',
         trip: 'northstar.app:relation.custom_example_round',
-        order: 'northstar.app:field.custom_example_turn',
+        turn: 'northstar.app:field.custom_example_turn',
         place: 'northstar.app:field.custom_example_where',
         until: 'northstar.app:field.custom_example_ready_by',
         within: 'finish',
@@ -276,7 +278,7 @@ export const placePlanKind = defineChangeKind({
         ? `Work plan at a place: “${label}”`
         : 'Work plan: the work is at a place',
     fields: [
-      field('order', 'The number that gives the order', 'wholeNumbers', {
+      field('turn', 'The number that gives the order', 'wholeNumbers', {
         required: true,
       }),
       field('place', 'Where it is', 'places', { required: true }),

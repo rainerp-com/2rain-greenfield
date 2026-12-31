@@ -7,6 +7,9 @@ import { strandedWords, underWayBefore, type UnderWay } from './under-way.js';
 import { recordUpgradeRefusal } from './upgrade-refusal.js';
 import { actsThatGoSentence } from '../../customization/src/acts-that-go.js';
 import { holdReviewClaim, type HeldReviewClaim } from './review-claim.js';
+import { PAPER } from '../../canonical-model/src/mail-source.js';
+import { MAIL_SOURCES } from '../../canonical-model/src/mail-source-ids.js';
+import { standsOnPageOf } from '../../canonical-model/src/record-parts.js';
 import { enginesInUse } from '../../canonical-model/src/engines-in-use.js';
 import {
   type RowRule,
@@ -18,7 +21,11 @@ import type { OpenCustomerLinks } from '../../canonical-model/src/documents.js';
 import { readOpenCustomerLinks } from './open-customer-links.js';
 import { OWNER_SEAT_ROLE } from '../../canonical-model/src/time-clock.js';
 import { isCompanyRule } from '../../canonical-model/src/logic-block.js';
-import { CLOCK_DUE_EVENT_TYPE } from '../../canonical-model/src/workflows.js';
+import {
+  FILE_HANDED_IN_EVENT_TYPE,
+  MAIL_RECEIVED_EVENT_TYPE,
+  CLOCK_DUE_EVENT_TYPE,
+} from '../../canonical-model/src/workflows.js';
 import { isNamedAct } from '../../canonical-model/src/tick-actions.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
@@ -230,7 +237,10 @@ import type { MintedUuid } from '@north-star/platform-runtime';
 import { workflowScheduleFieldTargets } from '../../canonical-model/src/workflow-schedule.js';
 import { clockViewTargets } from '../../canonical-model/src/clock-start.js';
 import { workflowConditionFieldTargets } from '../../canonical-model/src/workflow-condition.js';
-import { givesOldStart } from '../../canonical-model/src/workflow-trigger-events.js';
+import {
+  givesOldStart,
+  workflowFileFieldTargets,
+} from '../../canonical-model/src/workflow-trigger-events.js';
 import {
   STRUCTURE_SENTENCES,
   structureBindings,
@@ -3257,6 +3267,7 @@ export class PostgresCustomizationService {
               // The compiler's own conditionOnRecord binder.
               workflowConditionFieldTargets:
                 workflowConditionFieldTargets(definition),
+              workflowFileFieldTargets: workflowFileFieldTargets(definition),
               workflowOldStart: givesOldStart(definition),
               workflowClockViewTargets: clockViewTargets(definition),
             }
@@ -3490,7 +3501,11 @@ export class PostgresCustomizationService {
           labels || new Map(),
           eventType === CLOCK_DUE_EVENT_TYPE
             ? 'Its clock comes due.'
-            : undefined,
+            : eventType === MAIL_RECEIVED_EVENT_TYPE
+              ? 'An email comes.'
+              : eventType === FILE_HANDED_IN_EVENT_TYPE
+                ? 'A file is handed in.'
+                : undefined,
         ),
         body: shownWorkflowBody(bundle),
         trigger:
@@ -3498,17 +3513,21 @@ export class PostgresCustomizationService {
             ? RECEIPT_POSTED_EVENT.label
             : eventType === CLOCK_DUE_EVENT_TYPE
               ? 'Its clock comes due'
-              : recordType && condition
-                ? `Condition turned true (${condition.rearm === 'once' ? 'once' : 'each time'}): ${recordType}`
-                : recordType && fieldId && schedule
-                  ? `${scheduleOffsetText(schedule.offset)} ${fieldId}: ${recordType}`
-                  : recordType && factId && toState
-                    ? `${factId} changed${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
-                    : recordType && toState
-                      ? `Record moved${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
-                      : recordType
-                        ? `Record created: ${recordType}`
-                        : eventType,
+              : eventType === MAIL_RECEIVED_EVENT_TYPE
+                ? 'An email comes'
+                : eventType === FILE_HANDED_IN_EVENT_TYPE
+                  ? `A file is handed in on ${String(fieldId)}: ${String(recordType)}`
+                  : recordType && condition
+                    ? `Condition turned true (${condition.rearm === 'once' ? 'once' : 'each time'}): ${recordType}`
+                    : recordType && fieldId && schedule
+                      ? `${scheduleOffsetText(schedule.offset)} ${fieldId}: ${recordType}`
+                      : recordType && factId && toState
+                        ? `${factId} changed${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
+                        : recordType && toState
+                          ? `Record moved${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
+                          : recordType
+                            ? `Record created: ${recordType}`
+                            : eventType,
       }),
     );
     return [
@@ -5239,6 +5258,18 @@ export class PostgresCustomizationService {
       labels,
       new Set(Object.keys(unattended)),
       await this.#actsOfNobody(context, view, workflow.grants.proposes ?? []),
+      new Set(
+        (workflow.grants.papers ?? []).flatMap(({ recordTypeId }) =>
+          standsOnPageOf(
+            definition,
+            recordTypeId,
+            MAIL_SOURCES.papers,
+            PAPER.doubts,
+          )
+            ? [recordTypeId]
+            : [],
+        ),
+      ),
     );
     return {
       ...review,
@@ -7485,7 +7516,7 @@ export class PostgresCustomizationService {
     // for its root, whoever staged it).
     // SOLE-OWNER-APPROVAL-1: unless the database recorded it as the sole
     // owner's own approval of their design, or of a new version with their
-    // design in it (0462); self_approved stays true.
+    // design in it (0481); self_approved stays true.
     if (
       found.rows[0]!.self_approved !== false &&
       found.rows[0]!.sole_owner !== true
@@ -7610,7 +7641,7 @@ export class PostgresCustomizationService {
       assertAgentOperationsPlannable(candidate);
       const live = await this.#loadRelease(context, active.releaseId);
       assertActivationLineageKept(live, candidate);
-      // Before its storage is changed: the trigger of 0461 asks the same inside
+      // Before its storage is changed: the trigger of 0480 asks the same inside
       // the pointer write, when only this one approval could still go live.
       await this.#refuseUnderWay(
         context,
@@ -8031,7 +8062,7 @@ export class PostgresCustomizationService {
   }
 
   /** UPGRADE-REPAIR-1: what this release would leave open, and whether it is
-   * refused for it (0461), on the login that every reader of Customize has. */
+   * refused for it (0480), on the login that every reader of Customize has. */
   #underWayBefore(
     context: TrustedRequestContext,
     live: MintedUuid,
@@ -9880,6 +9911,12 @@ function workflowLabels(
     if (label) labels.set(operationId, label);
   for (const { entityId, label } of definition.entities)
     labels.set(entityId, label);
+  // A link is called as the type it points to, where it has no name of its own.
+  for (const { relationId, targetEntity } of definition.relations)
+    labels.set(
+      relationId,
+      `the link to ${labels.get(targetEntity.targetId) ?? targetEntity.targetId}`,
+    );
   const reads = workflows.flatMap(({ grants }) => grants.reads ?? []);
   const catalogue = reads.length ? engineCatalogue(definition) : null;
   for (const id of reads)

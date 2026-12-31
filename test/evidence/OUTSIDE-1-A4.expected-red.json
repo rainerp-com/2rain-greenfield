@@ -163,7 +163,7 @@
     {
       "name": "wa-closed-sql",
       "claim": "Permissions: the database keeps it closed too.",
-      "file": "db/migrations/0457_words_agreed_closed.sql",
+      "file": "db/migrations/0476_words_agreed_closed.sql",
       "original": "(@ == \"wordsAgreed\")",
       "replacement": "(@ == \"never\")",
       "test": {
@@ -180,7 +180,7 @@
     {
       "name": "wa-closed-in-a-set-sql",
       "claim": "Permissions: the database keeps it closed inside a set too, whatever is opened.",
-      "file": "db/migrations/0457_words_agreed_closed.sql",
+      "file": "db/migrations/0476_words_agreed_closed.sql",
       "original": "(@.kind == \"wordsAgreed\")",
       "replacement": "(@.kind == \"never\")",
       "test": {

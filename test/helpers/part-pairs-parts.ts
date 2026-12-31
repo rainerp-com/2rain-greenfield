@@ -2769,7 +2769,7 @@ part(
       kind: 'declarePlacePlan',
       entity: entity(ORDER),
       trip: relation(`${ORDER}_round`),
-      order: field(`${ORDER}_turn`),
+      turn: field(`${ORDER}_turn`),
       place: field(`${ORDER}_goes_to`),
       leaves: field(`${ROUND}_leaves`),
       start: field(`${ROUND}_starts_at`),
@@ -3272,6 +3272,8 @@ export const NO_PART: Readonly<Record<string, string>> = {
   unNarrowPermission: 'takes role.narrow off',
   removeCompanyRule:
     'takes a company rule off, which no owner puts on: only our own setup does',
+  declareReadySet:
+    'a form of its own that presses the buttons other parts bring; it stops nothing; tried in declare-ready-set-customize.test.ts',
   declareCostLines:
     'needs a type that puts what it makes into stock, which no part here is; it stops nothing; tried in made-cost.test.ts',
   declareDocumentMatch:

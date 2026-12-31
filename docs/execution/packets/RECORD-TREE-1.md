@@ -46,7 +46,7 @@ Branch `packet/RECORD-TREE-1` from `packet/BATCH-296` c110f6b0bc. Critical: righ
 5. From below: fields and hours; then costs. 6. Rights passing down (migration). 7. The assistant and the search.
 
 ## Slice 1 as built
-- **For the owner, everything new in the database:** one migration (0468), one function, `record_tree_fault`: "do the records that are there already fit this tree?" It answers two places, too deep, a loop, or nothing, and names and counts no record. Two logins may call it, those that switch a release (`north_star_runtime`, `north_star_activation_verifier`), as with 0086. No table, login, right, role, tick or clock.
+- **For the owner, everything new in the database:** one migration (0487), one function, `record_tree_fault`: "do the records that are there already fit this tree?" It answers two places, too deep, a loop, or nothing, and names and counts no record. Two logins may call it, those that switch a release (`north_star_runtime`, `north_star_activation_verifier`), as with 0086. No table, login, right, role, tick or clock.
 - **Closed:** the kind `declareRecordTree` stands in `STAFF_KINDS_AFTER_OWN_REVIEW`. A design without a tree keeps its bytes and its reader; with one it asks for reader 419.
 - **Found by its tests:** two who moved two records into each other: one read a raw deadlock message. The key is now taken before any row is held, and that person reads the reason. Two companies can hold records under the same ID: each step names the company.
 - **A place that follows another link and cannot** stays as it was, and the chosen link changes, as LINK-START-1 has it.

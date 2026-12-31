@@ -32,6 +32,7 @@ import {
   withTrustedRequestRead,
 } from './request-context.js';
 import { servingPointersSql } from './verified-release-generation.js';
+import { WHOLE_ID_ANY_CASE } from '../../canonical-model/src/record-id.js';
 
 /**
  * BUILDER-STAFF-ACCESS-READ-1: the stock setup plan
@@ -100,8 +101,6 @@ export interface StockAccessEvaluator {
   readonly requestId: string;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
-
 export async function readPublishedStockAccess(
   deps: {
     readonly pool: Pool;
@@ -118,7 +117,10 @@ export async function readPublishedStockAccess(
   // Throws unless `view` was issued from a trusted request context.
   const context = trustedContextForRequestRuntimeView(view);
   if (!isStaffRequest(context)) return refused('caller.notStaff', '');
-  if (typeof legalEntityId !== 'string' || !UUID.test(legalEntityId))
+  if (
+    typeof legalEntityId !== 'string' ||
+    !WHOLE_ID_ANY_CASE.test(legalEntityId)
+  )
     return refused('company.invalid', '');
   return joinOrOpenReadSnapshot(deps.pool, async () => {
     const source = await withTrustedRequestRead(

@@ -67,6 +67,20 @@ const PARTIES = sourceReportPatch(
     'figure0.label': 'Paid',
   },
 );
+// YEAR-SLIPS-1: the supplier itself, so that two of one name stay two.
+const PARTY_RECORDS = sourceReportPatch(
+  booksAuthored([supplierTypes()]),
+  LIST,
+  LINES,
+  {
+    label: 'Paid, by the supplier itself',
+    'keep0.column': C.kind,
+    'keep0.answers': 'Owed to suppliers',
+    'by0.column': C.partyRecord,
+    'figure0.column': C.debit,
+    'figure0.label': 'Paid',
+  },
+);
 const BALANCE = sourceReportPatch(
   baseAuthored(),
   LIST,
@@ -119,7 +133,16 @@ test(
   async (t) => {
     await withMonthlyBooks(
       'source-books',
-      [supplierTypes(), INCOME, PARTIES, BALANCE, FROM, CASH, SUPPLIER],
+      [
+        supplierTypes(),
+        INCOME,
+        PARTIES,
+        PARTY_RECORDS,
+        BALANCE,
+        FROM,
+        CASH,
+        SUPPLIER,
+      ],
       async (w) => {
         const write = (
           day: string,
@@ -331,7 +354,20 @@ test(
               ['Supplier A (SUPPLIER-A)', '175.00 CAD'],
               ['Total', '175.00 CAD'],
             ]);
+            const records = await read(PARTY_RECORDS);
+            assert.deepEqual(records.rows, (await read(PARTIES)).rows);
+            assert.match(
+              records.html,
+              /<a href="[^"]*party[^"]*">Supplier A/u,
+              'the row does not lead to its supplier',
+            );
             await without(`${NS}:permission.party_read`);
+            const itself = await read(PARTY_RECORDS);
+            assert.deepEqual(itself.rows, [
+              ['Not shown to you', '175.00 CAD'],
+              ['Total', '175.00 CAD'],
+            ]);
+            assert.doesNotMatch(itself.html, /party[^"]*record/u);
             const kept = await read(PARTIES);
             assert.deepEqual(
               kept.rows,

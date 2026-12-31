@@ -9,6 +9,14 @@ import { asSaved } from './as-saved.js';
 type Design = Record<string, unknown>;
 
 export const COMPANY_PAGE = 'northstar.app:surface.legal_entity_detail';
+/** BATCH-301: with every part the page of the company is full. A test that puts
+ * buttons of its own there takes off the one part it is not about. */
+export const NO_OTHER_CURRENCIES = {
+  kind: 'declareEnginePart',
+  part: 'northstar.ledger:part.other_currencies',
+  page: COMPANY_PAGE,
+  show: false,
+} as const;
 export const withAllParts = (design: Design): Design => ({
   ...engineParts().reduce<Design>(
     (now, { partId }) =>

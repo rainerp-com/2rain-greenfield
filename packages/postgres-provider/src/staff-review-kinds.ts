@@ -188,6 +188,8 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   // ACCRUE-1: what is expected and not here.
   'declareNoBillYet',
   'declareOwnCompanyBills',
+  // BOOKS-START-1: it stands here until its own review.
+  'declareReadySet',
   'declareOrderedCost',
   'declareOutsideView',
   'declareOutsidePage',
@@ -270,7 +272,10 @@ export const REVIEWED_PARTS: Readonly<
   'northstar.ledger:part.stock_in_books': { acts: ['setUpStockBooks'] },
 });
 /** Parts that wait for a review of their own. */
-export const PARTS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([]);
+export const PARTS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
+  // CURRENCY-1 came after the review: it books gains and losses.
+  'northstar.ledger:part.other_currencies',
+]);
 /** Whether a part is one that was reviewed, with nothing in it that came since. */
 export function isReviewedPart(partId: string): boolean {
   const known = Object.hasOwn(REVIEWED_PARTS, partId)
@@ -370,6 +375,11 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'documentKind=label',
       // PAY-FILE-1: an amount in words.
       'words',
+      // YEAR-SLIPS-1: a layout for the rows of a report, its figures and
+      // fields of the company.
+      'documentKind=reportRow',
+      'kind=row',
+      'kind=company',
     ],
     // ROUTES-3B: a set whose times change, roles that book what a link names.
     declareBookingSet: ['times', 'links'],
@@ -502,6 +512,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'booked',
       'sourceId',
       'explain',
+      // YEAR-SLIPS-1: and one that makes a paper for each of its rows.
+      'papers',
     ],
     addMeasureRevision: ['kind=chart', 'raised', 'booked'],
     // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
@@ -522,6 +534,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'moments',
     ],
     declareFollower: ['stopOf'],
+    // FIRST-GUESS-1: words of a record go to the AI service at a save.
+    declareStartingValue: ['guess'],
     // SMALL-GAPS-271: a list cut by the records its rows link to.
     // SMART-LIST-1: or by the values it compares.
     // And a list of its own over rows an engine gives, a view that is changed
@@ -613,15 +627,21 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * and ROLE-SHARED-1 and 2, rights (migrations 0378, 0401), beside `roleChoices`:
  *   rolePartiesAdd the tick by which it adds customers and suppliers
  *   roleMonthPrepare the tick by which it books due costs and prepares the bank
+ * and LOOK-ONLY-1 (migration 0408), beside `roleChoices`:
+ *   roleBankRead   the tick by which it reads the bank lists and presses nothing
+ *   roleCompanyPage the tick by which it opens the page of its own company
+ *   roleMonthClose the tick by which it closes the books of its own company
  * and ROLE-SEND-1 (migration 0379), another of them, with its own as well:
  *   roleSends      a role sends customers the papers it can open
- * and DOOR-1 (migration 0450), another of them, with its own as well:
+ * and DOOR-1 (migration 0469), another of them, with its own as well:
  *   roleForApps    a role is for an app that reads lists of the company
  * and SHOP-STOCK-1, no part of a design, asked by its own reads (migration 0306):
  *   lotExpiry      a date on a lot, and a yes with a reason for an expired one
  *   pickList       one list by place of what is to be taken next
  * and FILE-OFF-1, no part of a design, asked by its own door (migration 0370_file_off):
  *   takeOffFiles   a file is taken off a record with a reason, and put back
+ * and FILE-ROOM-1, no part of a design, asked at every file (migration `file_room`):
+ *   moreFiles      Word, Excel, text and CSV, files over 20 MB, and more room
  * and DROP-SHIP-1, stock and money (migration 0311):
  *   directDelivery the supplier delivers to the customer: goods in and out at once
  * and OUTSIDE-1, no part of a design, asked by the door itself (migration
@@ -656,6 +676,9 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'rolePapers',
   'ownResult',
   'roleMonthPrepare',
+  'roleBankRead',
+  'roleCompanyPage',
+  'roleMonthClose',
   'rolePartiesAdd',
   'roleSends',
   'roleForApps',
@@ -669,6 +692,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'outsideBasket',
   'setCalendar',
   'eraseRules',
+  'moreFiles',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 
@@ -680,6 +704,7 @@ type TickPart = StaffPart | 'stockRelease';
 export const ROLE_TICK_PARTS: Readonly<Partial<Record<RoleChoice, TickPart>>> =
   Object.freeze({
     addParties: 'rolePartiesAdd',
+    closeMonth: 'roleMonthClose',
     holdStock: 'stockHold',
     app: 'roleForApps',
     appAlone: 'roleForApps',
@@ -688,8 +713,10 @@ export const ROLE_TICK_PARTS: Readonly<Partial<Record<RoleChoice, TickPart>>> =
     makePapers: 'rolePapers',
     ownResult: 'ownResult',
     prepareMonth: 'roleMonthPrepare',
+    readBank: 'roleBankRead',
     // Open with `stockHold`, and while anything is held (`stock_holds`).
     releaseStock: 'stockRelease',
+    seeCompany: 'roleCompanyPage',
     sendPapers: 'roleSends',
   });
 const tickParts = (change: unknown): readonly TickPart[] => {
@@ -894,7 +921,11 @@ const onNoForm = (change: unknown): boolean => {
             carries(one, 'kind=unchangedFor'))) ||
         (one.kind === 'saveListView' &&
           (carries(one, 'fileLayout') || carries(one, 'fileOnce'))) ||
-        (one.kind === 'addDocumentTemplateRevision' && carries(one, 'words')) ||
+        (one.kind === 'addDocumentTemplateRevision' &&
+          // YEAR-SLIPS-1: and a layout for the rows of a report.
+          ['words', 'documentKind=reportRow', 'kind=row', 'kind=company'].some(
+            (part) => carries(one, part),
+          )) ||
         // LINK-DAYS-1: a customer link that stays open for days.
         // READ-LINK-90-1: or readable for days.
         (one.kind === 'declareCustomerLink' &&

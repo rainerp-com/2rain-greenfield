@@ -12,8 +12,9 @@ import type { Pool, PoolClient } from 'pg';
 import { canonicalize } from '@north-star/canonical-model';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
-  DOCUMENT_BLOB_MAX_BYTES,
   DOCUMENT_PERMISSIONS,
+  EVERY_FILE,
+  filesTakenHere,
   DOCUMENT_TEMPLATE_MAX_LINES,
   DOCUMENT_TEMPLATE_RENDERER,
   documentAttachPermission,
@@ -44,6 +45,10 @@ import {
   type LinkSetDisclosure,
 } from '../../runtime/src/document-gateway.js';
 import { isLabel, MAX_LABELS } from '../../canonical-model/src/label-paper.js';
+import {
+  isRowPaper,
+  ROW_PAPER_ALONE,
+} from '../../canonical-model/src/row-papers.js';
 import {
   codeToPrint,
   type RecordCodesGateway,
@@ -129,6 +134,7 @@ import {
   fieldsHiddenFromRoles,
   roleReadsOfView,
 } from '../../runtime/src/role-reads.js';
+import type { RowPapersGateway } from '../../runtime/src/row-papers.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 import {
   customerDecisionCandidates,
@@ -260,6 +266,8 @@ export class PostgresDocumentGateway implements DocumentGateway {
     private readonly companyBrand: CompanyDocumentBrandResolver,
     /** SCAN-1: the codes of a record, read as the person who asks. */
     private readonly codes: Pick<RecordCodesGateway, 'codesOf'>,
+    /** YEAR-SLIPS-1. */
+    readonly rowPapers: RowPapersGateway,
   ) {
     this.statements = new PostgresCustomerStatements(
       pool,
@@ -1111,6 +1119,32 @@ export class PostgresDocumentGateway implements DocumentGateway {
     );
   }
 
+  /** FILE-ROOM-1: the installer's word, `staff open-kinds moreFiles`. A page may
+   * say it half a minute late. */
+  async takesMoreFiles(view: RequestRuntimeView): Promise<boolean> {
+    const { tenantId, environmentId } =
+      trustedContextForRequestRuntimeView(view);
+    const key = `${tenantId}|${environmentId}`;
+    const known = this.#moreFiles.get(key);
+    if (known && Date.now() - known.at < 30_000) return known.open;
+    const open = await this.#moreFilesOpen(view);
+    this.#moreFiles.set(key, { open, at: Date.now() });
+    return open;
+  }
+  readonly #moreFiles = new Map<string, { open: boolean; at: number }>();
+  #moreFilesOpen(view: RequestRuntimeView): Promise<boolean> {
+    return withTrustedRequestTransaction(
+      this.pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) =>
+        (
+          await client.query<{ open: boolean }>(
+            'SELECT platform.document_more_files_open() AS open',
+          )
+        ).rows[0]?.open === true,
+    );
+  }
+
   /** FILE-OFF-1: the installer's word, `staff open-kinds takeOffFiles`. */
   async takesFilesOff(view: RequestRuntimeView): Promise<boolean> {
     return withTrustedRequestTransaction(
@@ -1595,6 +1629,9 @@ export class PostgresDocumentGateway implements DocumentGateway {
       )
     )
       throw notFound();
+    // YEAR-SLIPS-1: its figures are those of a row; one record has none.
+    if (isRowPaper(template))
+      throw new DocumentRequestError(422, ROW_PAPER_ALONE);
     return template;
   }
 
@@ -2375,13 +2412,15 @@ export class PostgresDocumentGateway implements DocumentGateway {
         return record;
       },
     );
-    const maximumBytes = category?.maxBytes ?? DOCUMENT_BLOB_MAX_BYTES;
-    const takes = category?.contentTypes ?? null;
+    const more = await this.#moreFilesOpen(view);
+    const here = filesTakenHere(category ?? EVERY_FILE, more);
+    const maximumBytes = here.maxBytes;
+    const takes = category || !more ? here.contentTypes : null;
     const sent = await receive(mostOnTheWay(maximumBytes, takes));
     deadline.remainingMilliseconds();
     const { bytes, contentType, fileName } = await fileTakenIn(
       { bytes: sent, declared: upload.contentType, fileName: sentName },
-      { most: maximumBytes, takes },
+      { most: maximumBytes, takes, ...(!more && { shut: true }) },
       deadline.signal,
     );
     const digest = documentDigest(bytes);

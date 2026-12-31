@@ -102,5 +102,6 @@
   "declareRecordTree",
   "declareNewBeside",
   "declareOddRule",
-  "declareEnginePart"
+  "declareEnginePart",
+  "declareReadySet"
 ]

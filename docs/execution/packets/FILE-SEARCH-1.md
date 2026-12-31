@@ -2,7 +2,7 @@
 
 Status: BUILT, closed (scans and photos wait for the owner's yes; full CI rides the batch)
 CI tier: pull request
-Branch `packet/FILE-SEARCH-1` from `c110f6b0bc` (BATCH-296), with `27fede530f` of OTHER-NAMES-1 (the place in the search) merged. Critical: rights, companies apart, a migration (0466; 0447 until BATCH-303).
+Branch `packet/FILE-SEARCH-1` from `c110f6b0bc` (BATCH-296), with `27fede530f` of OTHER-NAMES-1 (the place in the search) merged. Critical: rights, companies apart, a migration (0485; 0466 until BATCH-303).
 
 **The test of RULE ZERO.** Which blocks make this? The list "Find anything", which every company can take in Customize, and the files any record can have. A company builds the same without us. No type, trade or kind of paper is named; the proof runs on made-up types.
 
@@ -17,7 +17,7 @@ Type `E47` in the search box. The answer is the record, and under "Found in": `k
 4. Two tables, `file_text_reads` (one row a file: read or not, and what is missing) and `file_texts` (the words). No login reads or writes them.
 5. An index `document_versions_content` (from the bytes to their records), and two triggers: one more small row when a file is saved; the words go when the bytes go.
 6. A background process, off until the installer sets `NORTH_STAR_FILE_TEXT=on` and `NORTH_STAR_FILE_TEXT_DATABASE_URL`. It is wired to the test sign-in only. **Starting it in the real sign-in is the owner's yes.**
-7. The assistant may ask the search over everything, as the person who talks to it. Before, it could not. **This is not behind the switch:** it starts with the landing, also where no file is read.
+7. The assistant may ask the search over everything, as the person who talks to it. Before, it could not. In the real sign-in it is shut until the owner's yes (`findAnything` in `staff-chat.ts`, BATCH-303).
 
 ## Waiting for the owner
 Reading scans and photos needs a program (Tesseract, free, on our server): board note `owner-read-scans-and-photos`. Until then a scan and a photo are kept as "not read", with the pages. Words that a scanner put under its picture are read already, and marked "less sure". When a reader of pictures is there, `FILE_TEXT_READER` rises and every file is read again by itself.
@@ -25,7 +25,7 @@ Reading scans and photos needs a program (Tesseract, free, on our server): board
 ## How it is made
 - **Reading** (`file-text.mjs`, `document-text-pdf.mjs`): PDF by page; Word by heading, and by page where Word saved its pages; Excel by sheet and row; text and CSV by line. No new library. ZIP, XML and workbooks go through the one parser there is (`file-table.mjs`). It runs in a closed process (`closed-worker.ts`, taken out of the spreadsheet reader, which uses it too).
 - **Finding** (`file-text-find.ts`): `E47`, `e-47` and `E 47` are the same; `E470` and `the 47` are not it. All words must stand on one page; where none has all, the codes among them alone are looked for ("error code E47").
-- **Whose** (0466): the hits first, then the rights, once for each type they are on. The search asks the same functions as the list of a record's files, then reads each record through its type's own list as the person. "More" is never said of a type of which a person sees only their own records.
+- **Whose** (0485): the hits first, then the rights, once for each type they are on. The search asks the same functions as the list of a record's files, then reads each record through its type's own list as the person. "More" is never said of a type of which a person sees only their own records.
 
 ## Measured in the sandbox (4 cores, PostgreSQL 16)
 | What | Result |
@@ -55,7 +55,7 @@ The words of the 100,000 pages were made by a program; the page around the searc
 - Which kinds may be ADDED is FILE-TYPES-1 and FILE-ROOM-1. Word, Excel and text are read as soon as they may be stored.
 
 ## Meets others
-- FILE-ROOM-1: its 0465 and our 0466 each have a trigger on `document_versions`. Its `file_piece` may take the place of the read in `file_text_bytes`. When E1 is joined, the two tables need their answer in its list of what goes.
+- FILE-ROOM-1: its 0484 and our 0485 each have a trigger on `document_versions`. Its `file_piece` may take the place of the read in `file_text_bytes`. When E1 is joined, the two tables need their answer in its list of what goes.
 - `architecture-boundaries.ts` lets exactly two statements delete, both of derived words of one stored content (as the small copies of pictures have it), with a test. **For the reader to judge.**
 - `sources-answer.ts`, `semantic-query-gateway.ts`: a source that answers typed words can be asked by the assistant, for every such source.
 

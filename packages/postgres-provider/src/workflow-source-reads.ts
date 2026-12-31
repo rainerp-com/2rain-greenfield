@@ -47,6 +47,10 @@ type SourceAsk = Pick<
 const TOO_MANY = { kind: 'tooMany' } as const;
 /** In the place of a record's name. */
 const BY_THE_CLOCK = 'By the clock';
+const begunBy = ({ byMail }: FlowRunTold) =>
+  byMail ? 'By an email' : BY_THE_CLOCK;
+/** Of a question or a start that waits, which does not say which of them. */
+const NO_RECORD = 'By the clock, or by an email';
 const typeOf = (record: FlowRecordNamed | null) =>
   record?.recordTypeId ?? WORKFLOW_CLOCK_PART;
 const namedAs = (record: FlowRecordNamed | null) =>
@@ -140,7 +144,7 @@ async function openRows(
         values: {
           [WORKFLOW_COLUMN.record]: one.isNew ? null : namedAs(one.record),
           [WORKFLOW_COLUMN.title]: !one.record
-            ? BY_THE_CLOCK
+            ? NO_RECORD
             : one.isNew
               ? `A new record: ${typeWords(view, one.record.recordTypeId)}`
               : await title(one.record),
@@ -230,7 +234,7 @@ async function runRows(
         [WORKFLOW_COLUMN.record]: namedAs(run.record),
         [WORKFLOW_COLUMN.title]: run.record
           ? await title(run.record)
-          : BY_THE_CLOCK,
+          : begunBy(run),
         [WORKFLOW_COLUMN.workflow]: run.workflowId,
         [WORKFLOW_COLUMN.run]: run.runId,
       };
@@ -323,7 +327,7 @@ async function failedRows(
             ? await title(run.record)
             : run.kept
               ? 'A record that is not shown to you'
-              : BY_THE_CLOCK,
+              : begunBy(run),
           [WORKFLOW_COLUMN.workflow]: run.workflowId,
           [WORKFLOW_COLUMN.since]: run.beganAt,
           [WORKFLOW_COLUMN.what]: [

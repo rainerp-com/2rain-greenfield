@@ -79,7 +79,7 @@ export function compileWorkflowUnattendedOperations(
   },
   grants: WorkflowGrants,
 ) {
-  if (!grants.operations.length) return {};
+  if (!grants.operations.length && !grants.papers?.length) return {};
   const catalog = parsePinnedOperationCatalog(
     pinnedProjection(release, PROJECTION_FAMILY_IDS.operationCatalog),
   );
@@ -97,6 +97,25 @@ export function compileWorkflowUnattendedOperations(
     ),
   );
   const candidates = new Set(grants.operations);
+  // BILL-IN-1: a paper makes a record of its type and of its kinds of lines, by
+  // their own creates. Each is proven here as one the body names is.
+  const byPaper = new Set(
+    (grants.papers ?? []).flatMap(({ recordTypeId }) => [
+      recordTypeId,
+      ...storage.relations.flatMap((one) =>
+        one.ownership === 'parentScopedChild' &&
+        one.targetEntityId === recordTypeId
+          ? [one.sourceEntityId]
+          : [],
+      ),
+    ]),
+  );
+  for (const { operationId, effect } of catalog)
+    if (
+      effect.kind === 'createRecordEffect' &&
+      byPaper.has(effect.entity.targetId)
+    )
+      candidates.add(operationId);
   const entities = new Set(storage.entities.map((entity) => entity.entityId));
   return Object.fromEntries(
     catalog.flatMap((operation) => {

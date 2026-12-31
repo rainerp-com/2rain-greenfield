@@ -132,8 +132,10 @@ export const assistantReads = (
   company: string,
   queryId: string,
   ask: Record<string, string>,
+  parts?: OperationsAgentSessionOptions['parts'],
 ) =>
   new OperationsAgentSession({
+    ...(parts && { parts }),
     immediateEdits: [],
     runtime,
     personHeaders: { cookie: `northstar-demo-actor=${actor}` },

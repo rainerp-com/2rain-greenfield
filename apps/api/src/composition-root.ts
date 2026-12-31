@@ -82,6 +82,7 @@ import {
   narrowAcknowledgementToDeclared,
   readUnboundPermissionAcknowledgementFor,
 } from '../../web/scripts/unbound-permission-acknowledgement.js';
+import type { PaymentServices } from '../../../packages/postgres-provider/src/payment-worker.js';
 import { readCompiledRelease } from '../../web/scripts/compiled-release-files.js';
 
 export interface ComposedApplicationServerOptions {
@@ -99,6 +100,12 @@ export interface ComposedApplicationServerOptions {
   /** TASKS-SURVIVE-2: `'issue'` writes rendered confirmation grants as rows. */
   readonly confirmationGrantRows?: 'accept' | 'issue';
   readonly documentDemoScanner?: true;
+  /** MAIL-1: a test's own app at Microsoft. `main.ts` never passes one, so the
+   * way to Outlook and back is closed. */
+  readonly outlookApp?: {
+    readonly clientId: string;
+    readonly redirect: string;
+  };
   readonly stagedScanner?: StagedDocumentScanner;
   readonly host?: string;
   readonly port?: number;
@@ -136,6 +143,8 @@ export interface ComposedApplicationServerOptions {
    * file reads a PDF or a picture with the same two.
    */
   readonly formFill?: FormFillServices;
+  /** PAY-ONLINE-1: made-up payment services of a test; none ships. */
+  readonly paymentServices?: PaymentServices;
 }
 
 export interface RunningComposedApplication {
@@ -416,8 +425,9 @@ export async function startComposedApplication(
         itemVoids: runtime.itemVoids,
         documentEmails: {
           read: runtime.documentEmails,
-          sender: NO_MAIL_SERVICE,
+          senderOf: runtime.companySender,
         },
+        ...(runtime.cameBack && { cameBack: runtime.cameBack }),
         recordInvoiced: runtime.recordInvoiced,
         recordOrdered: runtime.recordOrdered,
         appUnchecked: runtime.appUnchecked,
@@ -445,6 +455,8 @@ export async function startComposedApplication(
           }),
           // SHOP-PLAN-2: a work plan waits for its own review there.
           workPlanDates: runtime.workPlanDates,
+          // BOOKS-START-1: a set waits for its own review there.
+          readySets: runtime.readySets,
         }),
         whoHas: runtime.whoHas,
         kindShort: runtime.kindShort,
@@ -471,6 +483,7 @@ export async function startComposedApplication(
         heldRoles: runtime.heldRoles as never,
         ownResult: runtime.ownResult as never,
         recordChanges: runtime.recordChanges as never,
+        recordStays: runtime.recordStays as never,
         recordCodes: runtime.recordCodes as never,
         readyBefore: runtime.readyBefore as never,
         listFiles: runtime.listFiles,
@@ -500,7 +513,19 @@ export async function startComposedApplication(
         ...(runtime.documents ? { documents: runtime.documents } : {}),
         live: doors(),
         ...(options.formFill
-          ? { formFill: formFillEndpoint(runtime, options.formFill) }
+          ? {
+              formFill: formFillEndpoint(
+                runtime,
+                options.formFill,
+                // MAIL-2: in the local demo alone.
+                runtime.identityMode === 'LOCAL_DEMO'
+                  ? runtime.mailFiles
+                  : undefined,
+                runtime.identityMode === 'LOCAL_DEMO'
+                  ? runtime.papers
+                  : undefined,
+              ),
+            }
           : {}),
         // LEARN-1 S1: the role guide reads the Customize service's release
         // loader, so it is served where Customize is (local demo).
@@ -626,9 +651,11 @@ export async function openComposedApplicationRuntime(
     | 'rollbackReleaseRoot'
     | 'tenantSlug'
     | 'documentDemoScanner'
+    | 'outlookApp'
     | 'stagedScanner'
     | 'workflowScheduler'
     | 'formFill'
+    | 'paymentServices'
   > & {
     /** Left out it stays unstated: a rule's read of a total fails closed. */
     readonly queryPolicyNarrowing?: 'none';
@@ -670,6 +697,10 @@ export async function openComposedApplicationRuntime(
     },
     databaseUrl: options.databaseUrl,
     ...(options.formFill && { paperServices: options.formFill }),
+    ...(options.outlookApp && { outlookApp: options.outlookApp }),
+    ...(options.paymentServices && {
+      paymentServices: options.paymentServices,
+    }),
     documents: options.stagedScanner
       ? { stagedScanner: options.stagedScanner }
       : options.documentDemoScanner

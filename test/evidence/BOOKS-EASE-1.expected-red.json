@@ -193,8 +193,8 @@
       "name": "be-picked-words",
       "claim": "The yes is to what was picked as it stands on its list. The mutant agrees to its number alone, and another line has that number later.",
       "file": "packages/postgres-provider/src/company-act-step.ts",
-      "original": "agreed: { input, picked: words },",
-      "replacement": "agreed: input,",
+      "original": "            picked: words,\n",
+      "replacement": "",
       "test": {
         "files": ["test/postgres/books-ease-written.test.ts"]
       },
@@ -203,6 +203,11 @@
           "file": "test/postgres/books-ease-written.test.ts",
           "name": "a bank fee is named by its day, words and amount, on the account of the form",
           "expected": "Something changed"
+        },
+        {
+          "file": "test/postgres/books-ease-written.test.ts",
+          "name": "two open statements on one account, each in its own currency",
+          "expected": "Something else"
         }
       ]
     },

@@ -31,6 +31,7 @@ export const TAX_FIGURE_WORDS: Readonly<Record<TaxFigure, string>> = {
   taxed: 'Sales with this tax',
   untaxed: 'Sales without this tax',
   collected: 'Tax on sales',
+  owed: 'Tax the company owes itself on purchases',
   claimed: 'Tax on purchases, to claim back',
   claimedByHand: 'Tax to claim back, entered by hand',
   difference: 'Difference',
@@ -40,15 +41,24 @@ export const TAX_FIGURE_WORDS: Readonly<Record<TaxFigure, string>> = {
   opening: 'Brought over',
   movement: 'All entries of the account',
 };
-export const TAX_COLUMNS = [
+const TAX_COLUMNS = [
   'taxed',
   'untaxed',
   'collected',
+  'owed',
   'claimed',
   'claimedByHand',
   'difference',
   'unclaimed',
 ] as const satisfies readonly TaxFigure[];
+/** The columns of a report. Tax the company owes itself has one only where
+ * there is some: a company without it reads the page it always had. */
+export const taxColumns = (
+  report: Pick<TaxReport, 'taxes'>,
+): readonly (typeof TAX_COLUMNS)[number][] =>
+  report.taxes.some(({ owed }) => !zeroAmount(owed))
+    ? TAX_COLUMNS
+    : TAX_COLUMNS.filter((column) => column !== 'owed');
 export const TAX_ACCOUNT_COLUMNS = [
   'bills',
   'hand',
@@ -77,6 +87,22 @@ export const TAX_COUNTING = {
     'Whether tax to claim back that was entered by hand, without a bill, belongs in the difference. Here it stands beside it.',
   ],
 } as const;
+/** CURRENCY-1: one more question, only where the report holds a second currency. */
+export const countingPoints = (
+  report: Pick<TaxReport, 'sales' | 'taxes'>,
+): readonly string[] => {
+  const held = [
+    ...new Set(
+      [...report.sales, ...report.taxes].map(({ currency }) => currency),
+    ),
+  ].sort();
+  return held.length > 1
+    ? [
+        ...TAX_COUNTING.points,
+        `What sales in another currency are worth on the return. Here ${held.join(' and ')} stand apart, each in its own money, and are never added up.`,
+      ]
+    : TAX_COUNTING.points;
+};
 export const TAX_HAND_NOTE =
   'Entries by hand and tax brought over are not in these figures or in the difference; they stand below, by account. Only tax to claim back that was entered by hand has a column here, beside the difference.';
 export const bareNote = (count: number) =>
@@ -217,7 +243,7 @@ export function brokenSentence(
   row: TaxReport['broken'][number],
   bill: string,
 ): string {
-  const tax = `${taxReportName(row)}, ${row.collects ? 'on sales' : 'on purchases'}`;
+  const tax = `${taxReportName(row)}, ${row.owed ? 'owed by the company itself' : row.collects ? 'on sales' : 'on purchases'}`;
   const account = row.account ? ` on account ${row.account}` : '';
   const { stored, booked, currency } = row;
   switch (row.why) {
@@ -302,7 +328,7 @@ export function taxReportRows(
     [],
     [TAX_COUNTING.title],
     [TAX_COUNTING.lead],
-    ...TAX_COUNTING.points.map((point) => [point]),
+    ...countingPoints(report).map((point) => [point]),
     ['Nothing is filed from here.'],
   ];
   const { unposted } = report;
@@ -353,13 +379,15 @@ export function taxReportRows(
       'Currency',
       'Tax',
       'Place',
-      ...TAX_COLUMNS.map((c) => TAX_FIGURE_WORDS[c]),
+      ...taxColumns(report).map((c) => TAX_FIGURE_WORDS[c]),
     ],
     ...report.taxes.map((row) => [
       row.currency,
       taxReportName(row),
       row.place ?? '',
-      ...TAX_COLUMNS.map((column) => figureCell(row[column], row.currency)),
+      ...taxColumns(report).map((column) =>
+        figureCell(row[column], row.currency),
+      ),
     ]),
     [],
     [TAX_HAND_NOTE],

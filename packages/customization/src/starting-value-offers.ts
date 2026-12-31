@@ -73,6 +73,10 @@ export interface StartingValueOffer {
   readonly memory?: {
     readonly same: readonly StartingValueChoice[];
     readonly stages: readonly StartingValueChoice[];
+    /** FIRST-GUESS-1: the dates that can say when a record was. */
+    readonly days: readonly StartingValueChoice[];
+    /** Whether there is a list to guess from. */
+    readonly guess?: true;
     /** Why it is only suggested on the form then. */
     readonly onlySuggest?: string;
   };
@@ -289,6 +293,11 @@ function memoryOf(def: Row, nameOfLink: (id: string) => string) {
       String((machine.stateField as Row | undefined)?.fieldId),
     ),
   );
+  const dates = new Set(
+    rows(def, 'fields')
+      .filter((f) => (f.fieldType as Row | undefined)?.kind === 'dateFieldType')
+      .map(({ fieldId }) => String(fieldId)),
+  );
   const on = (entityId: string, via: string | null, of: string) =>
     [
       ...rows(def, 'relations')
@@ -328,19 +337,20 @@ function memoryOf(def: Row, nameOfLink: (id: string) => string) {
         ref(r.sourceEntity) === entityId,
     );
     const above = parent && ref(parent.targetEntity);
+    const all = [
+      ...on(entityId, null, ''),
+      ...(parent && above
+        ? on(
+            above,
+            String(parent.relationId),
+            ` of the ${String(rows(def, 'entities').find((e) => e.entityId === above)?.label)}`,
+          )
+        : []),
+    ].filter(({ id }) => id !== fieldId);
+    const told = ({ value, label }: (typeof all)[number]) => ({ value, label });
     return {
-      same: [
-        ...on(entityId, null, ''),
-        ...(parent && above
-          ? on(
-              above,
-              String(parent.relationId),
-              ` of the ${String(rows(def, 'entities').find((e) => e.entityId === above)?.label)}`,
-            )
-          : []),
-      ]
-        .filter(({ id }) => id !== fieldId)
-        .map(({ value, label }) => ({ value, label })),
+      same: all.map(told),
+      days: all.filter(({ id }) => dates.has(id)).map(told),
       stages: rows(def, 'stateMachines')
         .filter(
           (machine) => active(machine) && ref(machine.entity) === entityId,
@@ -564,7 +574,9 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
           markUps: [],
           amount: false,
           ...(closed ? { onlySuggested: closed } : {}),
-          ...(remembered.same.length ? { memory: remembered } : {}),
+          ...(remembered.same.length
+            ? { memory: { ...remembered, guess: true as const } }
+            : {}),
           ...(rule ? { now: startsAs(rule) } : {}),
         },
       ];
@@ -670,6 +682,9 @@ export function startingValueOffers(def: Row): StartingValueOffer[] {
               ? {
                   memory: {
                     ...remembered,
+                    ...(kind.choices || kind.text === 'text'
+                      ? { guess: true as const }
+                      : {}),
                     ...(onlySuggest ? { onlySuggest } : {}),
                   },
                 }
@@ -950,6 +965,16 @@ export function startingValueChangeSentences(from: Row, to: Row): string[] {
         }`,
         `  It goes only by records that the person who asks may open, in the same company. Whoever may not read them gets no proposal and is not told that there would be one. It gives nobody a right and changes no saved record.${old ? ` ${staysHidden(from, old)}` : ''}`,
       );
+      const { day, guess } = rule.remembers;
+      if (day)
+        lines.push(
+          `  A record that was brought in from a file counts with its “${label(to, 'fields', day.fieldId)}”, not with the day it came: an old one never beats what was chosen here since. A proposal or a guess that people here only confirmed does not count as chosen, so an old record can come before it. A date in the future counts as the day it came.`,
+        );
+      if (guess)
+        lines.push(
+          `  Where nothing was chosen before, the form of a new record proposes a guess, says that it is one and why, and saves nothing by itself. A button, a step, an import and the assistant never fill in a guess. What a person saves is remembered as their choice; a field they empty, or tick “leave empty”, stays empty and is not guessed again for the same case. With more than 300 values to choose from there is no guess.`,
+          `  For a guess the words of that record, the names of the records it links to that this person may open, and the list of possible values, as far as that person may read them, are sent to the AI provider of this company. It is counted against the company’s monthly limit for the assistant. Without a provider, an agreement or a limit there are no guesses, and nothing else changes.`,
+        );
       continue;
     }
     if (rule.suggest) {

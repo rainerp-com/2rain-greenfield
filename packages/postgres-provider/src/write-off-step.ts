@@ -365,6 +365,15 @@ export function writeOffEngine(options: {
         false,
       ),
     );
+    // CURRENCY-1: in another currency it takes off what this very invoice still
+    // carries at home. The books check at the end that it was used there, whole.
+    const usedOn = (invoice: string) =>
+      withRecordWrite(pool, inScope(view), (client) =>
+        client.query("SELECT set_config('north_star.credit_used_on',$1,true)", [
+          invoice,
+        ]),
+      );
+    await usedOn(row.recordId);
     const review = await step('issue', async (invoke, child) => {
       const prepared = await operationGateway.prepareIssueConfirmation(
         child as View,
@@ -379,6 +388,7 @@ export function writeOffEngine(options: {
       await invoke(shape.issue, prepared.review.input as never, true);
       return prepared.review;
     });
+    await usedOn('');
     await step('use', (invoke) =>
       invoke(
         shape.apply,

@@ -2,7 +2,7 @@
 
 Status: BUILT, being read
 CI tier: pull request
-Branch `packet/FILE-ROOM-1` from `c110f6b0bc` (BATCH-296), with FILE-TYPES-1 (`4646c0e62e`) and through it FILE-SEARCH-1's `b3661a3fc1` and OTHER-NAMES-1's `27fede530f`. Critical: rights, companies apart, migration `0465` (0447 until BATCH-303). The design was read at `e97877a200`: REVISE, five musts, all cured, see below.
+Branch `packet/FILE-ROOM-1` from `c110f6b0bc` (BATCH-296), with FILE-TYPES-1 (`4646c0e62e`) and through it FILE-SEARCH-1's `b3661a3fc1` and OTHER-NAMES-1's `27fede530f`. Critical: rights, companies apart, migration `0484` (0466 until BATCH-303). The design was read at `e97877a200`: REVISE, five musts, all cured, see below.
 
 ## In one sentence
 Files stay in our own PostgreSQL, in the table that holds them today; nothing is bought, no outside store, no new library. A company keeps a year of return photos in about 50 GB.
@@ -16,13 +16,14 @@ Which blocks make this, and can a company build the same without us? The files f
 - Read beside the field, from 80 % on, that the room fills up.
 **Try it:** under "Files" of any record, or in a new files field, add a phone photo and a manual of 60 MB. A kind of file (category) that stood before keeps the kinds and the 20 MB it was made with. Open the photo: it is 2000 points long. Then `staff file-room` shows what is kept.
 
-## FOR THE OWNER, one list, checked against migration `0465`
+## FOR THE OWNER, one list, checked against migration `0484`
 - Tables `file_room` (what a company may keep and keeps), `file_room_server` (the same for the whole server, one line), `file_small_pictures`. No login may read or write them.
 - The application's login may run three functions more: `file_room_told` (how full, in percent, from 80 on, to who may add files there), `file_small_picture` and `file_small_picture_keep` (the small copy, to who may open the file itself).
 - Nobody may run: `file_room_usual`, `file_rooms`, `file_room_left`, `file_room_count`, `file_bytes_gone`, `file_open`, `file_piece`.
 - No role, no right of a person, no login more. Nothing reaches outside. Nothing is erased.
 - Changed in place, one passage each: `document_publish_stage`, `contact_upload_publish`, `time_picture_possible` (ask the room), `stage_document_upload`, `contact_upload_stage` (what may wait), `record_document_scan` (a refused file gives its bytes back at once), `apply_form_documents` (it is still told as refused).
 - Word, Excel, text and CSV can also come from customers by a link, where a category for customers names them. Customize itself offers customers pictures alone, as before.
+- **Shut behind a real sign-in until the installer says `staff open-kinds moreFiles` (BATCH-303):** the newer kinds, files over 20 MB, and more than 100 MB a company. The demo has it open. `document_more_files_open` tells the pages.
 - Command of the installer: `staff file-room [--gib N] [--server-gib N] --ruling "..."`.
 **Small choices, to change if you like:**
 1. A company has 100 GiB once the installer has said what the whole server may keep, and 2 GiB until then.
@@ -67,9 +68,9 @@ Which blocks make this, and can a company build the same without us? The files f
 - **Types, lint, prettier, `regen-shared --check`, schema snapshot, names of all controls:** green before the last two cures; the types are owed once more on the last text. **Controls:** nine of our own and two of X14 whose test changed are being run; which are done is said here when they end.
 
 ## For the join
-- `0465` changes eight texts in place, so it comes after every migration that states one of them whole.
-- Done in BATCH-303: `carry_record_files` (0454), the eighth, asks `file_room_left` instead of its sums.
-- `program_guard_tables` is a plain call at the end of `0465`. OUTSIDE-1-E1 needs answers for `file_room`, `file_room_server`, `file_small_pictures`.
+- `0484` changes eight texts in place, so it comes after every migration that states one of them whole.
+- Done in BATCH-303: `carry_record_files` (0473), the eighth, asks `file_room_left` instead of its sums.
+- `program_guard_tables` is a plain call at the end of `0484`. OUTSIDE-1-E1 needs answers for `file_room`, `file_room_server`, `file_small_pictures`.
 - `file_room_server` joins the governed list of tables without a tenant, as `workflow_start_limits` did: one line, one number.
 
 ## Not checked

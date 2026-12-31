@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "file-room-small-copy-asks-the-file",
-      "file": "db/migrations/0465_file_room.sql",
+      "file": "db/migrations/0484_file_room.sql",
       "claim": "A small copy is given only to who may open the file itself, by the database alone.",
       "original": "    CROSS JOIN LATERAL platform.read_document_version(scope, entity, record_key, link, version) o",
       "replacement": "    CROSS JOIN LATERAL (SELECT '{\"contentType\":\"image/jpeg\"}'::jsonb AS metadata) o",
@@ -22,7 +22,7 @@
     },
     {
       "name": "file-room-counts-every-file",
-      "file": "db/migrations/0465_file_room.sql",
+      "file": "db/migrations/0484_file_room.sql",
       "claim": "What a company keeps is counted with every file, whichever way it came in.",
       "original": "DO UPDATE SET kept_bytes = r.kept_bytes + excluded.kept_bytes;",
       "replacement": "DO UPDATE SET kept_bytes = r.kept_bytes + excluded.kept_bytes - 1;",
@@ -40,7 +40,7 @@
     },
     {
       "name": "file-room-ends",
-      "file": "db/migrations/0465_file_room.sql",
+      "file": "db/migrations/0484_file_room.sql",
       "claim": "A company that has no room left gets no file in.",
       "original": "$b$  IF s.byte_length > north_star_internal.file_room_left(i.tenant_id,i.environment_id) THEN",
       "replacement": "$b$  IF false THEN",
@@ -63,7 +63,7 @@
     },
     {
       "name": "file-room-of-the-server",
-      "file": "db/migrations/0465_file_room.sql",
+      "file": "db/migrations/0484_file_room.sql",
       "claim": "No company fills the disk for the others: the number of the whole server ends every room.",
       "original": "    FROM north_star_internal.file_room_server s\n$$;",
       "replacement": "    FROM north_star_internal.file_room_server s WHERE false\n$$;",
@@ -81,7 +81,7 @@
     },
     {
       "name": "file-room-told-to-who-adds",
-      "file": "db/migrations/0465_file_room.sql",
+      "file": "db/migrations/0484_file_room.sql",
       "claim": "How full the room is, is told only to who may add files there.",
       "original": "r.most * 4.0 AND platform.document_fields(scope, entity, 'upload') IS NOT NULL",
       "replacement": "r.most * 4.0",
@@ -99,7 +99,7 @@
     },
     {
       "name": "file-room-small-copy-goes-with-the-bytes",
-      "file": "db/migrations/0465_file_room.sql",
+      "file": "db/migrations/0484_file_room.sql",
       "claim": "When the bytes of a file go, what was made of them goes too.",
       "original": "    = (OLD.tenant_id, OLD.environment_id, OLD.owner_scope, OLD.digest);\n  UPDATE",
       "replacement": "    = (OLD.tenant_id, OLD.environment_id, OLD.owner_scope, 'none');\n  UPDATE",
@@ -135,7 +135,7 @@
     },
     {
       "name": "file-room-customers-beside-staff",
-      "file": "db/migrations/0465_file_room.sql",
+      "file": "db/migrations/0484_file_room.sql",
       "claim": "A waiting file of staff never stops what a customer sends by a link.",
       "original": "WHERE (y.tenant_id,y.environment_id,y.upload_id)=(x.tenant_id,x.environment_id,x.upload_id)))\n    +octet_length(payload)>125829120",
       "replacement": "WHERE true))\n    +octet_length(payload)>125829120",

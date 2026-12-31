@@ -115,7 +115,7 @@ export const DOCUMENT_CONTENT_TYPES = [
 ] as const;
 /** An older reader refuses a category that names one of the four newer kinds, or
  * more than the 20 MiB of before. */
-export const FILE_KINDS_SURFACE_READER = 324;
+export const FILE_KINDS_SURFACE_READER = 420;
 const FIRST_KINDS: readonly string[] = DOCUMENT_CONTENT_TYPES.slice(0, 3);
 export const takesNewerFiles = (category: {
   readonly contentTypes: readonly string[];
@@ -123,6 +123,27 @@ export const takesNewerFiles = (category: {
 }): boolean =>
   category.maxBytes > 20 * 1024 * 1024 ||
   category.contentTypes.some((type) => !FIRST_KINDS.includes(type));
+/** What a place takes where the newer kinds and sizes are closed (`moreFiles`):
+ * what every place took before. The database holds the same line. */
+export const filesTakenHere = (
+  place: {
+    readonly contentTypes: readonly string[];
+    readonly maxBytes: number;
+  },
+  more: boolean,
+): { readonly contentTypes: readonly string[]; readonly maxBytes: number } =>
+  more
+    ? place
+    : {
+        contentTypes: place.contentTypes.filter((type) =>
+          FIRST_KINDS.includes(type),
+        ),
+        maxBytes: Math.min(place.maxBytes, 20 * 1024 * 1024),
+      };
+export const EVERY_FILE = Object.freeze({
+  contentTypes: DOCUMENT_CONTENT_TYPES,
+  maxBytes: DOCUMENT_BLOB_MAX_BYTES,
+});
 /** What a photo may have as it arrives; it is stored smaller. */
 export const DOCUMENT_PHOTO_MAX_BYTES = 40 * 1024 * 1024;
 export const DOCUMENT_RESPONSE_MILLISECONDS = 30_000;

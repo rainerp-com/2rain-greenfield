@@ -171,6 +171,8 @@ const KIND_EFFECTS: Readonly<
   declareNoBillYet: NONE,
   declareMonthlyBooks: NONE,
   declareEnginePart: NONE,
+  // BOOKS-START-1: it does nothing until a person who may do each act says yes.
+  declareReadySet: NONE,
   declareOwnCompanyBills: NONE,
   // SMALL-GAPS-271: a figure on a page; nothing is posted.
   declareOrderedCost: NONE,
@@ -298,6 +300,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareNoBillYet: 'Says what is expected',
   declareMonthlyBooks: 'Adds a part to the monthly books',
   declareEnginePart: 'Adds a part to a page, or takes it off',
+  declareReadySet: 'Saves a ready-made set, or takes it off',
   declareOwnCompanyBills: 'Makes bills between your own companies',
   declareOrderedCost: 'Counts what is ordered beside the cost',
   declareMadePlan: 'Plans what open orders still need to be made and bought',

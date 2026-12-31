@@ -7,7 +7,7 @@ nothing. The token is read-only: nothing is committed for you.
 
 | Label | What runs |
 |---|---|
-| `run-controls` | `bash scripts/check-expected-red.sh --run <name>`, one control per job, in two matrices of eight at a time (up to 512 controls), 45 minutes per job. The job `Every selected control ran` is red unless the controls run are exactly the ones selected. **Which controls:** every `test/evidence/*.expected-red.json` entry the pull request adds or changes against its base. **Override:** a line `controls: name1 name2` in the pull request body runs exactly those names. |
+| `run-controls` | `bash scripts/check-expected-red.sh --run <name>`, one control per job, in four matrices of four at a time (up to 1,024 controls), 45 minutes per job. The job `Every selected control ran` is red unless the controls run are exactly the ones selected. **Which controls:** every `test/evidence/*.expected-red.json` entry the pull request adds or changes against its base. **Override:** a line `controls: name1 name2` in the pull request body runs exactly those names. |
 | `regen-snapshot` | `node --import tsx test/helpers/generate-fresh-tenant-full-replay-schema.ts` on a clean checkout of the head. Uploads the artifact `full-replay-schema-snapshot-<head sha>` (kept 7 days) and says whether it differs from the committed file. |
 
 ## Asking for a run
@@ -286,6 +286,7 @@ push first.
 
 `gh workflow run evidence.yml --ref <branch> -f mode=files -f ref=<full sha> -f files="test/postgres/a.test.ts ..."` runs up to
 20 named Node tests or browser specs, one job each, and uploads each full output as `files-output-<full sha>-<path>`.
+With `-f day=2027-01-02T12:00Z` the runner's clock, and the database with it, stands at that moment when each file starts (NEW-YEAR-1).
 
 ## PostgreSQL shard time budget (CI-9)
 

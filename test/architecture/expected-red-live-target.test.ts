@@ -811,7 +811,7 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 3128;
+const CLASSIFIED = 3263;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -822,48 +822,50 @@ const CLASSIFIED = 3128;
  * into functions that stand (WEAR-1).
  */
 const PINNED_UNCLASSIFIED = [
-  'a6-files-closed', // DO block (0454 changes staff_member_closed_part in place; nothing later restates it)
-  'a6-files-closed-in-sets', // DO block (0454, the same for staff_part_waits)
-  'a6-store-not-counted', // DO block (0465, what carry_record_files asks of the room; nothing later restates it)
-  'a6-undo-over-added-file', // DO block (0454 changes press_touched in place; nothing later restates it)
+  'a6-files-closed', // DO block (0473 changes staff_member_closed_part in place; nothing later restates it)
+  'a6-files-closed-in-sets', // DO block (0473, the same for staff_part_waits)
+  'a6-store-not-counted', // DO block (0484, what carry_record_files asks of the room; nothing later restates it)
+  'a6-undo-over-added-file', // DO block (0473 changes press_touched in place; nothing later restates it)
   // ASK-PERSON-1: it changes a body by its text, in a DO; read by hand, and run red.
   'ask-own-person-answers',
-  'aw-row-in-the-database', // DO block (0453, the row it puts into staff_member_closed_part; nothing later restates it)
+  'aw-row-in-the-database', // DO block (0472, the row it puts into staff_member_closed_part; nothing later restates it)
   'aw-set-in-the-database', // DO block (it adds the rule asked only of some to staff_part_waits; nothing later rewrites it)
   // BATCH-294: they change the text a DO puts into staff_part_waits; read by hand, and run red.
-  'b294-by-itself-in-a-set',
-  'b294-words-in-a-set',
-  // TOGETHER-1 (0444): it changes staff_part_waits by its text, in a DO; what 0450 and
-  // 0451 put in after it stands elsewhere in that text. Read by hand.
+  // TOGETHER-1 (0444): it changes staff_part_waits by its text, in a DO; what 0469 and
+  // 0470 put in after it stands elsewhere in that text. Read by hand.
   'b296-closed-part-inside-a-set',
-  'b302-files-row-read-in-place', // DO block (0454, the row of a6-files-closed, read by the tests' own reader)
-  'b303-booked-hours-told-in-one-zone', // DO block (0460 changes booking_move_open in place; nothing later restates it)
-  'b303-moved-into-the-night', // DO block (0460, the same for booking_guard_plan)
-  'b303-moved-to-the-hours-that-were-typed', // DO block (0460, the same for booking_resolve_window)
-  'b303-plan-closed-in-sets', // DO block (0458, the row it puts into staff_part_waits; nothing later restates it)
-  'b303-set-parts-closed-in-sets', // DO block (0459, the row it puts into staff_part_waits; nothing later restates it)
+  'b298-app-closes-a-month', // DO-block exchange (0469 role_press_held; run red, nothing later restates it)
+  'b298-app-gets-the-box', // DO-block exchange (0469 staff_choice_grants; run red, nothing later restates it)
+  'b299-old-months-net-at-once', // DO-block phrase of bank_undone_pairs (0453; read by hand: nothing later says that function anew)
+  'b302-files-row-read-in-place', // DO block (0473, the row of a6-files-closed, read by the tests' own reader)
+  'b303-booked-hours-told-in-one-zone', // DO block (0479 changes booking_move_open in place; nothing later restates it)
+  'b303-moved-into-the-night', // DO block (0479, the same for booking_guard_plan)
+  'b303-moved-to-the-hours-that-were-typed', // DO block (0479, the same for booking_resolve_window)
+  'b303-plan-closed-in-sets', // DO block (0477, the row it puts into staff_part_waits; nothing later restates it)
+  'b303-set-parts-closed-in-sets', // DO block (0478, the row it puts into staff_part_waits; nothing later restates it)
   'bank-explicit-only', // DO-block UPDATE (0201 bank engine grant rows explicit-only; nothing later rewrites them)
   'batch-257-send-recorded-by-a-robot', // DO-block trigger list (0245: the sends' rows)
   'batch-257-tracking-yes-by-a-robot', // DO-block trigger list (0245: the tracking switch's row)
-  'bt-closed-in-sign-in', // DO block (0459, the row it puts into staff_member_closed_part; nothing later restates it)
-  'c5-everybody-may-keep-a-basket', // DO-block dynamic SQL (what is taken from everybody in 0449)
-  'c6-without-a-page', // DO block (0464 changes outside_sorted in place; nothing later restates it)
+  'bt-closed-in-sign-in', // DO block (0478, the row it puts into staff_member_closed_part; nothing later restates it)
+  'c5-everybody-may-keep-a-basket', // DO-block dynamic SQL (what is taken from everybody in 0468)
+  'c6-without-a-page', // DO block (0483 changes outside_sorted in place; nothing later restates it)
   'calendar-backfill-verbatim', // INSERT seed (0073 backfill)
-  'calendar-set-booking-of-its-moment', // DO block (0460 changes the readers of the frozen calendar in place; nothing later restates them)
+  'calendar-set-booking-of-its-moment', // DO block (0479 changes the readers of the frozen calendar in place; nothing later restates them)
   'confirmation-grant-issuer-log-parameters', // ALTER ROLE (0213 issuer log parameters; nothing later resets them)
   'confirmation-grant-runtime-login-issues', // GRANT (0213 confirmation_grant_issue to the approval issuer only)
   'daily-step-worker-only', // GRANT (0255 item functions to the worker login only)
-  'documents-stored-quota', // DO block (0465, the same for document_publish_stage)
-  'door-1b-design-asks-the-call', // DO-block dynamic SQL (0450 adds the question to read_tenant_release_artifacts, 0033; nothing later rewrites it)
-  'door-1b-member-of-nothing', // GRANT (0450: the answering login; the control makes it a member of the pages' login)
-  'door-1b-no-rule-for-everybody', // GRANT (0450; the control adds a row rule for everybody after it)
-  'door-1c-no-report-without-a-line', // GRANT (0450; the control gives the answering login one function more)
-  'erasing-cost-object', // INSERT seed (0467: the answer for the dimension sets of the books; nothing later rewrites the row)
-  'erasing-no-login-more', // DO-block REVOKE (0467: every function of the rules is taken from everybody, then given by name)
+  'documents-stored-quota', // DO block (0484, the same for document_publish_stage)
+  'door-1b-design-asks-the-call', // DO-block dynamic SQL (0469 adds the question to read_tenant_release_artifacts, 0033; nothing later rewrites it)
+  'door-1b-member-of-nothing', // GRANT (0469: the answering login; the control makes it a member of the pages' login)
+  'door-1b-no-rule-for-everybody', // GRANT (0469; the control adds a row rule for everybody after it)
+  'door-1c-no-report-without-a-line', // GRANT (0469; the control gives the answering login one function more)
+  'erasing-cost-object', // INSERT seed (0486: the answer for the dimension sets of the books; nothing later rewrites the row)
+  'erasing-no-login-more', // DO-block REVOKE (0486: every function of the rules is taken from everybody, then given by name)
   'fa-cost-line-company', // unnamed FOREIGN KEY (0191 fixed_assets source entry)
   'fa-wiring-explicit-only', // INSERT seed (0206 capability_engine_grants; no later migration rewrites the row)
-  'file-room-customers-beside-staff', // text a DO puts into contact_upload_stage (0465, nothing later restates it); read by hand, and run red
-  'file-room-ends', // text a DO puts into document_publish_stage (0465, nothing later restates it); read by hand, and run red
+  'file-list-to-its-readers', // DO-block text put into file_readings_read (0464; nothing later replaces that function)
+  'file-room-customers-beside-staff', // text a DO puts into contact_upload_stage (0484, nothing later restates it); read by hand, and run red
+  'file-room-ends', // text a DO puts into document_publish_stage (0484, nothing later restates it); read by hand, and run red
   'g12-company', // unnamed FOREIGN KEY (0083 open_item_post_dispositions)
   'g12-s2-company-account', // unnamed FOREIGN KEY (0090 ledger_account_bindings)
   'history-order-given-by-the-database', // ADD COLUMN identity (0298 stored_order; nothing later alters it)
@@ -879,6 +881,7 @@ const PINNED_UNCLASSIFIED = [
   'lh-row-in-the-database', // DO block (it adds a record that has to name it to staff_member_closed_part; nothing later rewrites it)
   'lh-set-in-the-database', // DO block (the same to staff_part_waits; nothing later rewrites it)
   'mc-wear-before-the-way-back', // DO-block clause (0436 own_equipment_plan; the text that stands, nothing later restates it)
+  'moving-over-machine-not-twice', // DO-block phrase of fixed_asset_entry_stands (0444; read by hand: nothing later says that function anew)
   // Its migration puts one line into the live staff_part_waits, as the door for a
   // company's own apps does before it.
   'outside-b1-closed-set',
@@ -888,7 +891,7 @@ const PINNED_UNCLASSIFIED = [
   'outside-visitor-effective-rights', // GRANT (the schema to the visitor's login; no later migration grants it more)
   'outside-visitor-lock-functions', // DO-block dynamic SQL (each login may run only what it needs)
   'outside-visitor-policy-of-the-reader', // DO-block dynamic SQL (the reader's policy on tables that stand)
-  'rt-closed-in-sign-in', // DO block (0458, the row it puts into staff_member_closed_part; nothing later restates it)
+  'rt-closed-in-sign-in', // DO block (0477, the row it puts into staff_member_closed_part; nothing later restates it)
   'runtime-writes-give-up', // GRANT (0190 give-ups: runtime reads, never writes; no later migration grants on the table)
   'sched-3a-no-booking-yes', // DO-block trigger list (0245: the booking grant table's row)
   'sched4a-runtime-cannot-deliver', // GRANT (0144 deliver_schedule_inbox_entry to the worker only)
@@ -904,7 +907,7 @@ const PINNED_UNCLASSIFIED = [
   'tax-starter-pinned', // INSERT seed (0072)
   'upgrade-inserter-verifier-only', // GRANT (0207 upgrade inserter, pre-check and evidence witness to the verifier only; nothing later grants them)
   'wa-closed-in-a-set-sql', // DO block (it adds the words a person agrees to to staff_part_waits; nothing later rewrites it)
-  'wa-closed-sql', // DO block (0457, the same to staff_member_closed_part; nothing later rewrites it)
+  'wa-closed-sql', // DO block (0476, the same to staff_member_closed_part; nothing later rewrites it)
   'wear-own-equipment-as-read', // DO-block clause (0436 own_equipment_plan; nothing later restates it)
   'wear-plan-needs-the-right', // DO-block clause (0436 fixed_asset_review; nothing later restates it)
   'wear-sold-before-it-is-worn', // DO-block clause (0436 fixed_asset_dispose; nothing later restates it)
@@ -914,7 +917,6 @@ const PINNED_UNCLASSIFIED = [
   'x30-refuse-pending-legacy-amendment', // one-shot DO check (0122)
   'x30-refuse-pending-legacy-approval', // one-shot DO check (0122)
   'x38-edition-across-definitions', // unnamed UNIQUE (0124 customer_statement_captures)
-  'xp1-every-pair', // a setting of a function (0446 ledger_source_lines; nothing later restates it)
 ];
 
 test('every migration-targeted expected-red control mutates the live definition', () => {

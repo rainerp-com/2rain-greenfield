@@ -1,5 +1,6 @@
 import { DOCUMENT_RESPONSE_MILLISECONDS } from '../../canonical-model/src/documents.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
+import type { RowPapersGateway } from './row-papers.js';
 
 export interface DocumentTarget {
   readonly surfaceId: string;
@@ -297,6 +298,8 @@ export interface FileChanges {
 }
 export interface DocumentGateway {
   readonly statements?: CustomerStatementGateway;
+  /** YEAR-SLIPS-1: the papers a report makes for its rows. */
+  readonly rowPapers?: RowPapersGateway;
   signatures?(
     view: RequestRuntimeView,
     target: DocumentTarget,
@@ -416,6 +419,9 @@ export interface DocumentGateway {
   /** FILE-OFF-1: whether files are taken off and put back here at all; asked
    * with the list of files, never by a page. */
   takesFilesOff?(view: RequestRuntimeView): Promise<boolean>;
+  /** FILE-ROOM-1: whether the newer kinds and larger files are open here. For
+   * the words of a page; the door asks again for every file. */
+  takesMoreFiles?(view: RequestRuntimeView): Promise<boolean>;
   /** Null while that is closed. */
   fileChanges?(
     view: RequestRuntimeView,

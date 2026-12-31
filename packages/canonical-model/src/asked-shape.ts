@@ -64,6 +64,11 @@ export interface StepAsk {
    * well. Where nothing is offered, or the engine says that its list is not whole
    * (`StepAsking.partly`), it is written, and the engine judges it. */
   readonly written?: true;
+  /** Of a `choice` that is the same for everybody: what there is. */
+  readonly options?: readonly {
+    readonly id: string;
+    readonly label: string;
+  }[];
 }
 /** A group of asks that repeats: the lines of a transfer. */
 export interface StepAskLines {

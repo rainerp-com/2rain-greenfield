@@ -204,6 +204,8 @@ export const BLOCKS = {
       'addPopupActionRevision',
       // BOOKS-PARTS-1: the buttons of an engine that belong together, in one press.
       'declareEnginePart',
+      // BOOKS-START-1: several acts under one yes, on no record type's page.
+      'declareReadySet',
       'addPresentationRevision',
       'addBoardViewRevision',
       'addCalendarViewRevision',
@@ -296,7 +298,7 @@ const GUARD_KINDS = [
 ] as const;
 const CREATE_ONLY = [
   PG + 'workflow-gateway.ts',
-  "operation.effect.kind !== 'createRecordEffect'",
+  "operation.effect.kind === 'createRecordEffect'",
 ] as const;
 const ONE_FACT = [CM + 'booking.ts', 'registerEngineFactProvider({'] as const;
 const PRINTED = [
@@ -1683,9 +1685,9 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'paper',
       'together',
-      'Invoices print and are paid by card. Limit: card payment only for the declared receipt type.',
-      T + 'hosted-card-collection.test.ts',
-      'hosted card collection settles a declared invoice',
+      'An invoice asks for money online at whatever service is connected. Limit: a person books what came.',
+      T + 'online-payments.test.ts',
+      'a payment is asked for online, heard and confirmed',
     ],
     [
       'auto',
@@ -2485,6 +2487,10 @@ export const CHOICES = {
     conditionOnRecord: ['auto+calc', 'link+auto', 'count+auto'],
     // Once for each record that a saved view finds, or for none at all.
     clock: ['record+auto'],
+    // An email that came: it makes a record, and a file of it is read into one.
+    mail: ['record+auto', 'paper+auto'],
+    // A file that somebody puts on a record, which is read into another one.
+    file: ['record+auto', 'paper+auto'],
   },
   /** Which engines say that something happened (`registerEngineFactProvider`). */
   'engine says': {

@@ -9,6 +9,7 @@ import type { TaxReasons } from '../../../../packages/canonical-model/src/tax-an
 import type { LimitNames } from '../../../../packages/operations-agent/src/limit-words.js';
 import type { AiLimit } from '../../../../packages/operations-agent/src/run-rights.js';
 import type { EngineRecordAt } from '../../../../packages/postgres-provider/src/engine-source-reads.js';
+import type { RecordStaysGateway } from '../../../../packages/postgres-provider/src/record-tree-stays-read.js';
 import type { PriceOfTimeGateway } from './price-of-time.js';
 import type { RecordCodesGateway } from '../../../../packages/runtime/src/record-codes.js';
 import type { RecordFileImportGateway } from '../../../../packages/runtime/src/record-file-import.js';
@@ -88,6 +89,7 @@ interface EngineReads {
   };
   readonly dueAgain: DuePageGateway;
   readonly recordChanges: RecordChangesGateway;
+  readonly recordStays: RecordStaysGateway;
   readonly recordCodes: Pick<RecordCodesGateway, 'codesOf'>;
   readonly fileImport: RecordFileImportGateway;
   readonly linkedFigures: LinkedFiguresGateway;

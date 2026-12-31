@@ -1,6 +1,6 @@
 /**
  * The reading half of `program-source.ts` (DOOR-1). Both reads ask in the
- * database who may be told (0450): anybody else gets no row.
+ * database who may be told (0469): anybody else gets no row.
  */
 import {
   APP,

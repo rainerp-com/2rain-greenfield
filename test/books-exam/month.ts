@@ -194,6 +194,9 @@ export interface Month {
   readonly questions: readonly Question[];
   /** A matter of opinion: no mark hangs on it. */
   readonly doubts: readonly string[];
+  /** FIRST-GUESS-1: traps that need the months before, where those are not
+   * given. */
+  readonly leftOut?: readonly string[];
   /** A matter of opinion the house rules settle: it is marked. */
   readonly settled?: readonly string[];
 }

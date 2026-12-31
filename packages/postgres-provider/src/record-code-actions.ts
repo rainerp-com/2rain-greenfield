@@ -27,13 +27,13 @@ import type {
   StepRefused,
   StepThing,
 } from './step-engines.js';
+import { WHOLE_ID } from '../../canonical-model/src/record-id.js';
 
 const refused = (reason: string, wayOut?: StepRecord): StepRefused => ({
   kind: 'refused',
   reason,
   ...(wayOut && { wayOut }),
 });
-const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 const FOUND_BY =
   'Whoever may open the record finds it by this code. A code gives nobody a right, and a scan changes nothing.';
 
@@ -163,7 +163,7 @@ export function recordCodeEngines({
 
   /** The live code a row stands for. */
   const codeOf = async (view: RequestRuntimeView, thing: StepThing) =>
-    UUID.test(thing.rowId ?? '')
+    WHOLE_ID.test(thing.rowId ?? '')
       ? (
           await codes.codesOf(view, thing.company, recordOf(thing), {
             codeId: thing.rowId!,

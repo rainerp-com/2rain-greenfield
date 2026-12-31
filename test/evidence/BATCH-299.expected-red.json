@@ -1,0 +1,169 @@
+{
+  "version": 1,
+  "packet": "BATCH-299",
+  "entries": [
+    {
+      "name": "b299-matched-on-no-reconciliation",
+      "claim": "Balances stay while a line of the bank on no reconciliation yet is matched with them. The mutant sees only a line that a reconciliation holds.",
+      "file": "db/migrations/0453_moving_over.sql",
+      "original": "    LEFT JOIN platform.bank_reconciliations r ON (r.tenant_id, r.environment_id, r.reconciliation_id) = (h.tenant_id, h.environment_id, h.reconciliation_id)\n",
+      "replacement": "    JOIN platform.bank_reconciliations r ON (r.tenant_id, r.environment_id, r.reconciliation_id) = (h.tenant_id, h.environment_id, h.reconciliation_id)\n",
+      "test": {
+        "files": ["test/postgres/moving-over-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/moving-over-edges.test.ts",
+          "name": "taken back, a row written twice counts once",
+          "expected": "It is matched with the bank. Undo the match first"
+        }
+      ]
+    },
+    {
+      "name": "b299-old-months-net-at-once",
+      "claim": "A month of old books is not offered to a line of a statement that ends before the books start. The mutant lets it net only once its opposite is reached.",
+      "file": "db/migrations/0453_moving_over.sql",
+      "original": "CASE WHEN coalesce(v.reason_code, '''') LIKE ''opening.history%'' THEN ''-infinity''::date ELSE v.accounting_date END FROM at'",
+      "replacement": "v.accounting_date FROM at'",
+      "test": {
+        "files": ["test/postgres/batch-299-old-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-299-old-books.test.ts",
+          "name": "no month of old books is offered to a line of the bank",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "b299-balances-in-another-currency",
+      "claim": "Balances in another currency than that of the books are refused when the list is looked at, in words that name both. The mutant leaves it to the writer.",
+      "file": "db/migrations/0453_moving_over.sql",
+      "original": "  IF books.home_currency <> doc.currency THEN\n",
+      "replacement": "  IF false THEN\n",
+      "test": {
+        "files": ["test/postgres/batch-299-old-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-299-old-books.test.ts",
+          "name": "balances in another currency are refused when they are looked at",
+          "expected": "this kind of entry is in CAD only"
+        }
+      ]
+    },
+    {
+      "name": "b299-old-months-in-another-currency",
+      "claim": "Old months in another currency are refused for their currency, not for want of balances in it, which nobody can bring in.",
+      "file": "packages/postgres-provider/src/old-books-step.ts",
+      "original": "  if (now.home && now.home !== currency)\n",
+      "replacement": "  if (now.home === '')\n",
+      "test": {
+        "files": ["test/postgres/batch-299-old-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-299-old-books.test.ts",
+          "name": "and so are old months, not for want of balances in that currency",
+          "expected": "in USD are not in yet"
+        }
+      ]
+    },
+    {
+      "name": "b299-account-that-matching-names",
+      "claim": "An account that the design books small differences of the bank on is in use, so a set that is taken back leaves it on.",
+      "file": "db/migrations/0454_ready_sets.sql",
+      "original": " AND code IN (m->>'account',m#>>'{difference,account}')) THEN RETURN 'setting'; END IF;",
+      "replacement": " AND false) THEN RETURN 'setting'; END IF;",
+      "test": {
+        "files": ["test/postgres/batch-299-old-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-299-old-books.test.ts",
+          "name": "an account that matching with the bank names is in use",
+          "expected": "the rule names it"
+        }
+      ]
+    },
+    {
+      "name": "b299-account-a-journal-names",
+      "claim": "Taking a list of accounts back leaves on what a repeating journal names, or that journal is refused from its next month on.",
+      "file": "packages/postgres-provider/src/account-put-step.ts",
+      "original": "if (now.rests || (await named(view, thing, code)))",
+      "replacement": "if (now.rests)",
+      "test": {
+        "files": ["test/postgres/batch-299-old-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-299-old-books.test.ts",
+          "name": "an account of a list that a repeating journal names stays on",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "b299-entries-say-their-rate",
+      "claim": "A list of entries in another currency says the rate each is booked at before the yes.",
+      "file": "packages/postgres-provider/src/journal-post-step.ts",
+      "original": "                    rate: true as const,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/books-in-told.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-in-told.test.ts",
+          "name": "a currency without decimals, and one the books do not know",
+          "expected": "What they come to Sum Debit 1,500.00 JPY"
+        }
+      ]
+    },
+    {
+      "name": "b299-a-set-says-new",
+      "claim": "A ready-made set that adds an account never renames one that has the number already: what the set says is final. The mutant fills in the name the books know, so nothing is refused, and the two cases that go on from there fall with it.",
+      "file": "packages/postgres-provider/src/company-act-step.ts",
+      "original": "          if (!settled || answers[id] === undefined)\n            all[id] = answers[id] || value;\n",
+      "replacement": "          all[id] = answers[id] || value;\n",
+      "test": {
+        "files": ["test/postgres/ready-set-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-clicks.test.ts",
+          "name": "a refusal is known before the yes",
+          "expected": "200 !== 422"
+        },
+        {
+          "file": "test/postgres/ready-set-clicks.test.ts",
+          "name": "taken back, but not what somebody changed since",
+          "expected": "no form for reviewBack"
+        },
+        {
+          "file": "test/postgres/ready-set-clicks.test.ts",
+          "name": "begun again, what was switched off is switched on",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "b299-a-file-page-keeps-its-step",
+      "claim": "A page that takes accounts from a file keeps the operation each row uses, also where no button of it stands. The mutant takes it out of the release, and the page with it.",
+      "file": "packages/canonical-model/src/placed-things.ts",
+      "original": "    if (step && !closingTypes.has(String(entityId))) kept.add(step.operationId);\n",
+      "replacement": "    if (step && closingTypes.has(String(entityId))) kept.add('');\n",
+      "test": {
+        "files": ["test/unit/placed-things.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/placed-things.test.ts",
+          "name": "a page that takes accounts from a file keeps what each row does, without a button of it",
+          "expected": "The expression evaluated to a falsy value"
+        }
+      ]
+    }
+  ]
+}

@@ -19,6 +19,7 @@ import {
 import { linkableAction } from './linked-step.js';
 import { mergedSteps, stepsOfMove } from './merged-steps.js';
 import { issueOperations } from './move-approval.js';
+import { paperFillProblem, type PaperFill } from './paper-fill.js';
 import { keptFromRole } from './role-reads.js';
 import { isEngineAct, preparedEntry, preparedOffers } from './prepared-acts.js';
 import {
@@ -238,12 +239,21 @@ export function workflowRestsBecause(
   /** The catalogue of this very design, where it was asked for already. */
   catalogue?: EngineCatalogue,
 ): string | null {
-  const { proposes = [], reads = [] } = grants as {
+  const {
+    proposes = [],
+    reads = [],
+    papers = [],
+  } = grants as {
+    readonly papers?: readonly PaperFill[];
     readonly proposes?: readonly string[];
     readonly reads?: readonly string[];
   };
   for (const act of proposes) {
     const problem = proposalProblem(design, act);
+    if (problem) return problem;
+  }
+  for (const fill of papers) {
+    const problem = paperFillProblem(design, fill);
     if (problem) return problem;
   }
   if (!reads.length) return null;

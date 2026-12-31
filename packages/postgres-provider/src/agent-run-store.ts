@@ -693,7 +693,6 @@ const signed = (
     ...(words ? { words } : {}),
   }));
 
-/** By the worker that holds the run, now. */
 /**
  * STOP-CALL-1: after a Stop only newer words are unread, and those the worker
  * has not read. Refused where it is written and not by the fold: a history that
@@ -709,6 +708,7 @@ const mayRead = (
   )
     throw new RunRefusal('notOpen');
 };
+/** By the worker that holds the run, now. */
 const workerEntries = (
   entries: readonly RunEntry<WorkerRunEvent>[],
   fence: number,

@@ -415,7 +415,7 @@
     {
       "name": "x30-company-pending-change",
       "claim": "Identical record IDs in two companies can each have their own pending amendment.",
-      "file": "db/migrations/0461_under_way_kept.sql",
+      "file": "db/migrations/0480_under_way_kept.sql",
       "original": "(tenant_id,environment_id,record_type,legal_entity_id,record_id) NULLS NOT DISTINCT\n  WHERE approval_kind",
       "replacement": "(tenant_id,environment_id,record_type,record_id)\n  WHERE approval_kind",
       "test": {

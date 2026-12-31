@@ -10,6 +10,7 @@ import type {
 } from './surface-contract.js';
 import { SavedDateTimeSchema } from '@north-star/canonical-model';
 import { renderFormControl } from './component-registry.js';
+export { renderFillButton } from './component-registry.js';
 import {
   DECIMAL_KINDS,
   admitsChoice,
@@ -161,13 +162,18 @@ export function choiceAdmits(
   return admitsChoice(field, submitted, row.record?.values[field.fieldId]);
 }
 
-const errorFor = (id: string, error: string | null) =>
-  error
-    ? {
-        attributes: ` aria-invalid="true" aria-describedby="${h(id)}-error"`,
-        html: `<small class="field-error" id="${h(id)}-error">${h(error)}</small>`,
-      }
-    : { attributes: '', html: '' };
+/** The line that says what was proposed in a field, and why. */
+export const proposalId = (id: string) => `${id}-proposed`;
+const errorFor = (id: string, error: string | null, proposed = false) => ({
+  attributes: `${error ? ' aria-invalid="true"' : ''}${
+    error || proposed
+      ? ` aria-describedby="${h([...(error ? [`${id}-error`] : []), ...(proposed ? [proposalId(id)] : [])].join(' '))}"`
+      : ''
+  }`,
+  html: error
+    ? `<small class="field-error" id="${h(id)}-error">${h(error)}</small>`
+    : '',
+});
 
 interface RenderContext {
   readonly row: EditorRow;
@@ -185,6 +191,8 @@ interface RenderContext {
   readonly focus: string | null;
   /** A save-time problem with this control, shown beside it. */
   readonly error: string | null;
+  /** A line beside it says that its value was proposed, and why. */
+  readonly proposed?: boolean;
   /**
    * A header value priced lines read (the currency): the owned script sends
    * it with each in-place selection, so a change not yet saved is known.
@@ -219,7 +227,7 @@ export function renderValueControl(context: RenderContext): string {
     ? ` aria-label="${h(context.accessibleName)}"`
     : '';
   const focused = context.focus === id && !frozen ? ' autofocus' : '';
-  const error = errorFor(id, context.error);
+  const error = errorFor(id, context.error, context.proposed);
   const shared = ` id="${h(id)}" form="draft-editor-form"${named}${input.required ? ' required' : ''}${frozen ? ' disabled' : ''}${focused}${error.attributes}${context.lineSource ? ' data-line-source' : ''}${context.resolvedInput ? ' data-resolved-input' : ''}`;
   const presentation = field.presentation;
   if (presentation?.kind === 'multiline')
@@ -361,6 +369,7 @@ export function renderReferenceControl(
       : '';
   const describedBy = [
     ...(context.error ? [`${id}-error`] : []),
+    ...(context.proposed ? [proposalId(id)] : []),
     `${id}-status`,
   ];
   // The box shows what it searches for; with a selection and no open search,

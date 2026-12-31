@@ -32,7 +32,7 @@ export const MAX_OWN_PAGE_LISTS = 4;
 /** Each is asked again whenever the page is read. */
 export const MAX_OWN_PAGE_QUESTIONS = 4;
 /** OUTSIDE-1-B1: an older reader would not know a part that asks. */
-export const TRY_IT_SURFACE_READER = 322;
+export const TRY_IT_SURFACE_READER = 326;
 
 const once = (all: readonly unknown[]) => new Set(all).size === all.length;
 const roleKey = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u);

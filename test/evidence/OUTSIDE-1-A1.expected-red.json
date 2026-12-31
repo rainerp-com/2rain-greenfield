@@ -284,7 +284,7 @@
     {
       "name": "aw-row-in-the-database",
       "claim": "The database keeps it closed too, alone (permissions).",
-      "file": "db/migrations/0453_asked_when_closed.sql",
+      "file": "db/migrations/0472_asked_when_closed.sql",
       "original": "      ('guardMove','$.**.askedWhen'),\n",
       "replacement": "",
       "test": {
@@ -302,7 +302,7 @@
     {
       "name": "aw-set-in-the-database",
       "claim": "The database keeps it closed too, inside a set (permissions).",
-      "file": "db/migrations/0453_asked_when_closed.sql",
+      "file": "db/migrations/0472_asked_when_closed.sql",
       "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"guardMove\").**.askedWhen')\n",
       "replacement": "",
       "test": {

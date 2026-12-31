@@ -54,6 +54,8 @@ export interface UnsortedBundle {
 }
 export interface SourceReportRow {
   readonly kind: 'line' | 'sum' | 'own' | 'rest' | 'total' | 'group';
+  /** Of a named line: its ID, by which its rows are asked for. */
+  readonly lineId?: string;
   /** The names of a row; one for a line, one for each column of a group. A sum
    * after some rows has those they share, the rest are empty. */
   readonly keys: readonly (string | null)[];
@@ -527,6 +529,7 @@ function composeStatement({
       )
       .map((line) => ({
         kind: line.kind === 'sum' ? ('sum' as const) : ('line' as const),
+        lineId: line.lineId,
         keys: [line.label],
         ...(choices.explain &&
           line.kind === 'sorted' && {

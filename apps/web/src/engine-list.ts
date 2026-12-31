@@ -202,9 +202,10 @@ export interface EngineWriting {
 const staffPage = (path: string) =>
   /^\/[a-z][a-z0-9-]*(?:#[\w%=&.+*~:-]*)?$/u.test(path);
 
-/** A path of the application itself, which stays on its address. */
-const pageHere = (path: string) =>
-  /^\/\?[a-z]+=[\w%.+~:-]+(?:&[a-z]+=[\w%.+~:-]+)*$/u.test(path);
+/** An address of this application itself, its start page or another, and
+ * nothing else. */
+export const pageHere = (path: string) =>
+  /^\/(?:[a-z][a-z0-9-]*)?\?[\w%=&.+*~:-]*$/u.test(path);
 
 const pageOpened = (
   { here }: { readonly here?: true },

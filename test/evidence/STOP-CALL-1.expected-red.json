@@ -6,7 +6,7 @@
       "name": "sc1-stop-while-reserving",
       "claim": "A Stop that comes while the reservation is written: the AI service is not asked, and the company pays nothing.",
       "file": "apps/api/src/staff-assistant.ts",
-      "original": "      if (request.signal?.aborted) await settle(0);\n      request.signal?.throwIfAborted();\n",
+      "original": "      if (request.signal?.aborted) {\n        await settle(0);\n        throw new NothingWasAsked(request.signal);\n      }\n",
       "replacement": "",
       "test": {
         "files": ["test/unit/openai-model.test.ts"]
@@ -16,6 +16,11 @@
           "file": "test/unit/openai-model.test.ts",
           "name": "a Stop while the reservation is written: the service is not asked, and nothing counts",
           "expected": "the service was asked after a Stop"
+        },
+        {
+          "file": "test/unit/openai-model.test.ts",
+          "name": "a question that a Stop kept from going out costs the chat nothing; one that went out does",
+          "expected": "Expected values to be strictly equal"
         }
       ]
     },

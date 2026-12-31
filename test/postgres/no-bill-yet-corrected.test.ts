@@ -29,6 +29,7 @@ import {
 } from '../helpers/no-bill-yet-works.js';
 import { firstOf } from '../helpers/monthly-books-world.js';
 import { withoutRight } from '../helpers/books-ask-world.js';
+import { useOtherCurrencies } from '../helpers/other-currency.js';
 import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
 import { withResultMarks } from '../helpers/result-marks-world.js';
 
@@ -44,6 +45,7 @@ test(
         const bill = sixBills(w);
         const { open, work, named, paper } = worksWorld(w, x);
         const key = (n: number) => firstOf(n).slice(0, 7);
+        const inDollars = { USD: [[dayIn(-1, '20'), '1.35']] } as const;
         const costs = async (company: string) =>
           (await x.costIn(company, '6000'))[key(-1)] ?? 0;
         /** Twelve hours of last month, drafted and posted. */
@@ -145,6 +147,7 @@ test(
           async () => {
             const company = await open();
             const job = await work(company, dayIn(-1, '12'));
+            await useOtherCurrencies(w.pool, company, inDollars);
             const dollars = await paper(company, dayIn(-1, '20'), '832', job, {
               [note('currency')]: 'USD',
             });
@@ -173,6 +176,7 @@ test(
           async () => {
             const company = await open();
             const job = await work(company, dayIn(-1, '12'));
+            await useOtherCurrencies(w.pool, company, inDollars);
             const five = await paper(
               company,
               dayIn(-1, '20'),

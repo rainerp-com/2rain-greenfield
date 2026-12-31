@@ -7,8 +7,6 @@
  */
 import type { Pool } from 'pg';
 
-import { canonicalizeAndHash } from '../../canonical-model/src/index.js';
-import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import { moneyText } from '../../canonical-model/src/money-text.js';
 import {
   JOURNAL_ENGINE,
@@ -34,6 +32,8 @@ import { queryOf } from './line-stock-position-read.js';
 import { moduleRead } from './stock-numbers-read.js';
 import { companyAccountHorizon } from './open-item-detail.js';
 import { withTrustedRequestRead } from './request-context.js';
+import { withRecordRead } from './record-writer-transaction.js';
+import { hasValue } from './row-matches.js';
 import type {
   FormReceipts,
   StepAlike,
@@ -42,8 +42,6 @@ import type {
   StepThing,
 } from './step-engines.js';
 
-const digestOf = (input: unknown) =>
-  canonicalizeAndHash(input as never).contentHash;
 interface Told {
   readonly entryNumber: number;
   readonly postedOn: string;
@@ -165,7 +163,7 @@ export function turnBackEngine(options: {
   readonly pool: Pool;
   readonly operationGateway: Pick<
     SemanticOperationGateway,
-    'invoke' | 'previewTaskEligibility' | 'prepareIssueConfirmation'
+    'invoke' | 'previewTaskEligibility'
   >;
   readonly mediation: SemanticOperationMediationAuthority;
   readonly queryGateway: Pick<SemanticQueryGateway, 'authorizeWholeTypes'>;
@@ -178,7 +176,7 @@ export function turnBackEngine(options: {
   ): Promise<TurnBack | 'withheld' | null> => {
     const found = postOf(view, thing.entityId);
     if (!found || !thing.recordId || !thing.company) return null;
-    const { rows } = await withTrustedRequestRead(
+    const { rows } = await withRecordRead(
       options.pool,
       trustedContextForRequestRuntimeView(view),
       (client) =>
@@ -199,6 +197,34 @@ export function turnBackEngine(options: {
     });
     const [row] = rows;
     return row === 'withheld' ? row : (row?.told ?? null);
+  };
+  /** Whether the journal itself names the day it is reversed on. A person who
+   * turns one back writes nothing on it. */
+  const saysItself = async (
+    view: RequestRuntimeView,
+    thing: StepThing,
+  ): Promise<boolean> => {
+    const { roles } = (
+      postOf(view, thing.entityId) as unknown as {
+        readonly documentPosting: {
+          readonly roles: { readonly reverseOn?: string };
+        };
+      }
+    ).documentPosting;
+    if (roles.reverseOn === undefined) return false;
+    const storage = await storageOf(options.pool, view);
+    return withRecordRead(
+      options.pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) =>
+        hasValue(
+          client,
+          storage,
+          thing.entityId!,
+          thing.recordId!,
+          roles.reverseOn!,
+        ),
+    );
   };
   /** Its lines are on the review, so it is shown to who reads every journal and
    * every line of one: a person kept to their own is not told a part. */
@@ -356,12 +382,23 @@ export function turnBackEngine(options: {
     async read(
       view: RequestRuntimeView,
       thing: StepThing,
-      { day }: Readonly<Record<string, string>>,
+      answers: Readonly<Record<string, string>>,
       { filled }: Parameters<StepEngine['read']>[3],
     ): ReturnType<StepEngine['read']> {
+      let { day } = answers;
+      // BOOKS-IN-1: a whole list goes back with each journal on its own day, so
+      // that every month is as it was. No person types this answer.
+      if (filled && answers.onItsOwnDay === 'yes') {
+        const stands = await read(view, thing, null);
+        // Inside a transaction nothing can be asked after a refusal.
+        if (stands === 'withheld') return refused('notAllowed');
+        if (stands) day = stands.postedOn;
+      }
       const found = await read(view, thing, filled ? (day ?? null) : null);
       if (found === 'withheld') return refused('notAllowed');
       if (!found) return refused('notPosted');
+      if (found.state === 'posted' && (await saysItself(view, thing)))
+        return { ...settledAs(found), planned: true };
       if (found.state !== 'open') return settledAs(found);
       const { entryNumber, postedOn, today, closedThrough } = found;
       if (!filled || !day)
@@ -430,24 +467,6 @@ export function turnBackEngine(options: {
         locks: null,
         run: async ({ requestKey, byAi }) => {
           try {
-            // A journal whose lines name what they are for gets its yes only
-            // from a review of the server: the very one that was read.
-            const issue = declaresJournalCostObject(post)
-              ? await options.operationGateway.prepareIssueConfirmation(
-                  view as never,
-                  post.operationId,
-                  thing.recordId!,
-                  thing.company!,
-                  undefined,
-                  undefined,
-                  true,
-                  undefined,
-                  undefined,
-                  day,
-                )
-              : null;
-            if (issue && digestOf(issue.review.input) !== digestOf(input))
-              return refused('changed');
             const done = await options.operationGateway.invoke(
               view as never,
               {
@@ -456,13 +475,11 @@ export function turnBackEngine(options: {
                 input,
                 idempotencyKey: requestKey,
                 // The person's one yes covers what `agreed` holds.
-                confirmationGrant: issue
-                  ? issue.grant
-                  : options.mediation.issueConfirmationGrant(
-                      view as never,
-                      post.operationId,
-                      input,
-                    ),
+                confirmationGrant: options.mediation.issueTurnBackGrant(
+                  view as never,
+                  post.operationId,
+                  input,
+                ),
               },
               options.mediation.issueInvocation(
                 view as never,
