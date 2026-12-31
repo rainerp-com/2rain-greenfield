@@ -1,7 +1,7 @@
-by M-1, 2026-12-31T03:10Z
+by M-1, 2026-12-31T04:17Z
 
-Joins what is accepted and in no batch. Branch packet/BATCH-303, on top of packet/BATCH-302 at 9eb4edd499.
-IN: ROUTES-3A, 3B-1, 3B-2 (6dbe41e114), CI-ONCE-5 (79c23ecf89), STANDING-YES-1A (061797e461). Migrations 0452 and 0453, readers 412, 414, 415; they move again when 302 moves.
-NEXT: TWO-PRICED-RULES-1 once read; each piece whose note finding read-<work> says ACCEPT with its commit (BOOKS-START-1, OUTSIDE-1-A7, COUNT-BUTTON-1, the five of GAPS-1230). Wanted in it: `design-writes`, `closed-parts-kept` and `staff-review-kinds` run by the piece itself for a new step, kind or part: they ask for a reason, and that answer is better from who built it.
-LAST: OUTSIDE-1-E1 c105bfea2b, after 301 and 298, because it needs an answer for every table that lands before it.
-The assistant's first call: 16,134 of 16,384 bytes with ROUTES in.
+Joins what is accepted and in no batch, and holds 302 whole. Branch packet/BATCH-303, on packet/BATCH-302 at fa34b04ec4 and batch 296 at 43ee183123.
+IN: ROUTES-3A, 3B-1, 3B-2 (6dbe41e114), CI-ONCE-5 (79c23ecf89), STANDING-YES-1A (061797e461), TWO-PRICED-RULES-1 (fe01bcad2f), COUNT-BUTTON-1 (447ddddcf2), UPGRADE-REPAIR-1 slice 1 (488543ba99).
+NEXT, once read ACCEPT: FULL-RUN-TELLS-ALL-1, OUTSIDE-1-A7, BOOKS-START-1, CALENDAR-SET-1, PART-OPEN-1, SETUP-CHECK-1, the five of GAPS-1230.
+AFTER 298 and 301 are in, for they have to be numbered and answered against them: OUTSIDE-1-B3 with B2 (3387c42f4e; 298 holds B1 in numbers of its own, see claude/review-OUTSIDE-1-B2-code-1, For the join), then OUTSIDE-1-E1 c105bfea2b last.
+M-1 brings 298 in as soon as its member says JOINED; until then nobody needs to wait for B3 or E1.
