@@ -3,13 +3,19 @@
  * a watch, for the statements of the booking engine. No code names these types;
  * every part is a change of Customize.
  */
+import assert from 'node:assert/strict';
+
 import {
+  applyCustomizationPatches,
   bookableResourceTargets,
   bookingOwnerTargets,
   bookingStatesTargets,
   draftBookableResource,
   draftBookingSlot,
   draftBookingStates,
+  draftSlotDates,
+  slotDatesTargets,
+  type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import {
   bookingRuleTargets,
@@ -19,7 +25,6 @@ import {
 } from '../../packages/customization/src/booking-rules.js';
 import { hireBase, type Row } from './company-rule-fixture.js';
 import {
-  designOf,
   entity,
   field,
   id,
@@ -33,12 +38,21 @@ import {
 /** Changes, one after another; one that needs to see the design is a function. */
 export type Change = Row | ((design: Row) => unknown);
 export function bookingDesign(changes: readonly Change[]): Row {
-  let design = hireBase();
-  for (const one of changes)
-    design = designOf(
-      [typeof one === 'function' ? one(design) : one].flat(),
-      design,
+  const base = hireBase();
+  let design = base;
+  // Together with all before them: a booking is added to by its own changes.
+  const all: CustomizationPatch[] = [];
+  for (const one of changes) {
+    const next = typeof one === 'function' ? one(design) : one;
+    all.push(...([next].flat() as CustomizationPatch[]));
+    const applied = applyCustomizationPatches(base, all);
+    assert.equal(
+      applied.status,
+      'applied',
+      `${JSON.stringify(next).slice(0, 300)}: ${JSON.stringify(applied).slice(0, 600)}`,
     );
+    design = (applied as { authored: Row }).authored;
+  }
   return design;
 }
 export const slotOf = (owner: string, role: string) =>
@@ -50,6 +64,8 @@ export const books =
     thing: string,
     role = thing,
     more: Row = { fulfilment: 'tracked', maxBackdateDays: 1 },
+    /** How long one is held that nobody confirms. */
+    holdSeconds?: number,
   ): Change =>
   (design) => {
     const offers = bookableResourceTargets(design as never);
@@ -58,7 +74,10 @@ export const books =
     )?.declared;
     const resource = draftBookableResource(offers, {
       kind: 'declareBookableResource',
-      bookableResource: { action: 'declare', entityId: entity(thing) },
+      bookableResource: {
+        ...{ action: 'declare', entityId: entity(thing) },
+        ...(holdSeconds === undefined ? {} : { holdSeconds }),
+      },
     });
     const slot = draftBookingSlot(
       offers,
@@ -133,14 +152,60 @@ export const lampWatch = (more?: Row): readonly Change[] => [
   type('Lamp'),
   type('Watch'),
   books('watch', 'lamp', 'lamp', more),
+  datesCanChange('watch', 'lamp'),
 ];
+/** The dates of what is booked can be changed on the page. */
+export const datesCanChange =
+  (owner: string, role: string, dates: { start?: string; end?: string } = {}) =>
+  (design: Row) =>
+    draftSlotDates(slotDatesTargets(design), {
+      ...{ action: 'allowDates', slotId: slotOf(owner, role), ...dates },
+    });
+const moment = (owner: string, label: string) => ({
+  ...{
+    kind: 'addDateTimeField',
+    schemaVersion: 'northstar.date-time-field/v1',
+  },
+  target: { kind: 'tenantRecordType', recordTypeId: entity(owner) },
+  fieldId: field(`${owner}_${label.toLowerCase()}`),
+  ...{ label, required: true },
+  zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
+});
+/** A watch whose own two dates change with its lamp; and two people may have
+ * the lamp at once. */
+export const datedWatch = (): readonly Change[] => [
+  type('Lamp', [{ label: 'Places', type: 'number' }]),
+  type('Watch'),
+  moment('watch', 'Starts'),
+  moment('watch', 'Ends'),
+  books('watch', 'lamp'),
+  datesCanChange('watch', 'lamp', {
+    ...{ start: field('watch_starts'), end: field('watch_ends') },
+  }),
+  stops('lamp', [], { capacityFieldId: field('lamp_places') }),
+];
+/** For the check alone: when a button of a page is there is stated by nobody
+ * yet, so a copy without that says what else is not known. */
+export function conditionless(design: Row): Row {
+  const copy = structuredClone(design);
+  for (const { composition } of copy.surfaces as Row[])
+    for (const action of ((composition as Row | undefined)?.actions ??
+      []) as Row[])
+      (action as { conditions: unknown[] }).conditions = [];
+  return copy;
+}
 /** A voyage with stages, that books a beacon only while it is agreed; a beacon
  * of its own harbour, not while it is down, inside its hours, not on its days
  * off. */
 export const beaconVoyage = ({
   harbour = true,
   first = 'Ready',
-}: { harbour?: boolean; first?: string } = {}): readonly Change[] => [
+  release = false,
+}: {
+  harbour?: boolean;
+  first?: string;
+  release?: boolean;
+} = {}): readonly Change[] => [
   type('Beacon', [{ label: 'Harbour', type: 'text', required: harbour }]),
   first === 'Ready'
     ? stages('beacon', ['Ready', 'Down', 'Break'], ['Down', 'Ready', 'Mend'])
@@ -165,7 +230,7 @@ export const beaconVoyage = ({
     ],
   },
   books('voyage', 'beacon'),
-  booksOnlyIn('voyage', 'beacon', ['Agreed']),
+  booksOnlyIn('voyage', 'beacon', ['Agreed'], release ? { release } : {}),
   sameAs('voyage', 'beacon', ['voyage_harbour'], 'beacon_harbour'),
   stops('beacon', ['down'], {
     calendar: { days: [1, 2, 3, 4, 5, 6, 7], from: '08:00', to: '18:00' },

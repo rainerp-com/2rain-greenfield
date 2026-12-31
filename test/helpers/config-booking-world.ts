@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
+import type { WayStep } from '../../packages/canonical-model/src/config-walk.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { entity, field, operation, relation } from './config-made-up.js';
@@ -25,6 +26,9 @@ export const hours = (
 ) => ({
   ...{ kind: 'time', start: hour(days, from), end: hour(until, to) },
 });
+/** How many minutes it is until then, in the zone of the business. */
+export const hoursUntil = (days: number, at = '10:30') =>
+  Math.round((Date.parse(`${hour(days, at)}:00-06:00`) - Date.now()) / 60_000);
 /** From this very moment, as the engine reads its own clock. */
 export const fromNow = (until = 2) => ({ kind: 'now', end: hour(until) });
 
@@ -81,7 +85,8 @@ export function watchesOf(at: ConfigWorld, driver: ConfigDriver) {
       `SELECT f.booking_id::text AS "bookingId", f.revision AS "bookingRevision", f.state
            FROM platform.booking_commitments f JOIN platform.booking_owner_cursors o USING (owner_key)
           WHERE o.record_id = $1 AND f.slot_id = $2
-          ORDER BY (f.state IN ('hold','confirmed','inUse')) DESC, f.revision DESC LIMIT 1`,
+          ORDER BY (f.state IN ('hold','confirmed','inUse')) DESC,
+              (SELECT max(h.recorded_at) FROM platform.booking_history h WHERE h.booking_id = f.booking_id AND h.revision = 1) DESC LIMIT 1`,
       [owner, slotOf(type, role)],
     );
     assert.ok(rows[0], 'nothing is booked');
@@ -104,8 +109,34 @@ export function watchesOf(at: ConfigWorld, driver: ConfigDriver) {
       },
       false,
     );
+  /** What the button of an act on a booking gives by itself. */
+  const pin = async (
+    owner: string,
+    type: string,
+    role: string,
+  ): Promise<Values> => {
+    const { bookingId, bookingRevision } = await booked(owner, type, role);
+    return { bookingId, bookingRevision };
+  };
   return {
-    ...{ make, press, booked },
+    ...{ make, press, booked, pin },
+    async edit(type: string, recordId: string, values: Values) {
+      const said = await driver.invoke(
+        driver.owner(),
+        operation(`${type}_update`),
+        {
+          ...{ recordId, expectedRevision: await revision(type, recordId) },
+          patch: Object.fromEntries(
+            Object.entries(values).map(([key, one]) => [
+              field(`${type}_${key}`),
+              one,
+            ]),
+          ),
+        },
+        false,
+      );
+      assert.equal(said, 'succeeded', type);
+    },
     stage: (type: string, recordId: string) =>
       driver.stage(entity(type), recordId),
     /** Where the booking stands that an act is about, by the name that the
@@ -114,6 +145,55 @@ export function watchesOf(at: ConfigWorld, driver: ConfigDriver) {
       const role = does.split('_')[0]!;
       const { state } = await booked(owner, type, role);
       return `${slotOf(type, role)} ${STANDS[state]!}`;
+    },
+    /** The booking engine reads a clock that is so many minutes on. */
+    later: (minutes: number) =>
+      at.pool.query(
+        `CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz
+           LANGUAGE sql VOLATILE SET search_path = pg_catalog, pg_temp
+           AS $$ SELECT clock_timestamp() + interval '${String(minutes)} minutes' $$`,
+      ),
+    /** Presses a way of the check: a thing is made where one is booked. */
+    async walk(
+      way: readonly WayStep[],
+      things: Readonly<Record<string, string>>,
+    ) {
+      const records = new Map<string, string>();
+      for (const { act, record, entityId } of way) {
+        const type = entityId.split('custom_')[1]!;
+        if (act.makes) {
+          records.set(record, await make(type));
+          continue;
+        }
+        const id = records.get(record)!;
+        const [, role, does] =
+          /^([a-z]+)_(hold|confirm|cancel|change_interval|start|return)$/u.exec(
+            act.actId.split(`custom_${type}_`)[1]!,
+          ) ?? [];
+        const said =
+          role === undefined
+            ? await driver.invoke(
+                driver.owner(),
+                act.actId,
+                {
+                  ...{
+                    recordId: id,
+                    expectedRevision: await revision(type, id),
+                  },
+                  patch: { [field(`${type}_name`)]: 'Another name' },
+                },
+                false,
+              )
+            : await press(type, `${role}_${does!}`, id, {
+                ...(does === 'hold'
+                  ? { resourceId: await make(things[role]!), quantity: '1' }
+                  : await pin(id, type, role)),
+                ...(does === 'hold' ? { interval: fromNow() } : {}),
+                ...(does === 'change_interval' ? { interval: fromNow(4) } : {}),
+              });
+        if (said !== 'succeeded') return `“${act.label}”: ${said}`;
+      }
+      return null;
     },
     /** Nobody ever said where the business is. */
     noZone: () =>

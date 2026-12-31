@@ -16,9 +16,12 @@ import type { Row } from '../helpers/company-rule-fixture.js';
 import {
   beaconVoyage,
   bookingDesign,
+  books,
+  conditionless,
+  datedWatch,
   lampWatch,
 } from '../helpers/config-booking.js';
-import { operation, role } from '../helpers/config-made-up.js';
+import { entity, operation, role, type } from '../helpers/config-made-up.js';
 
 const ALL: CheckInput = {
   companies: [{ name: 'north', setUp: [BUSINESS_ZONE.id] }],
@@ -140,4 +143,115 @@ test('Hold: a thing that begins where it is not booked is “not known”', () =
     all.map(([answer]) => answer),
     ['notKnown'],
   );
+});
+
+const NAMES = ['confirm', 'cancel', 'change_interval', 'start', 'return'];
+test('A booking of a record without stages is followed to its end', () => {
+  const { types, ways } = checkConfig(conditionless(lamp), ALL);
+  assert.equal(types.get(entity('watch')), 'holds');
+  assert.equal(types.get(entity('lamp')), 'holds');
+  const [first] = ways.get(entity('watch'))!;
+  assert.deepEqual(
+    first!.map(({ act }) => act.label),
+    ['New Watch', 'Hold Lamp', 'Confirm Lamp', 'Hand over Lamp', 'Return Lamp'],
+  );
+});
+test('One that nobody hands over ends with its hours, and dates without a button ask nobody', () => {
+  const design = bookingDesign(
+    lampWatch({ fulfilment: 'scheduled' }).slice(0, 3),
+  );
+  const { types, findings } = checkConfig(conditionless(design), ALL);
+  assert.equal(types.get(entity('watch')), 'holds');
+  assert.ok(!findings.some(({ subject }) => /watch/u.test(subject)));
+});
+test('A booking of a record with stages is “not known”, act by act, by its own name', () => {
+  for (const does of NAMES.filter((one) => one !== 'change_interval')) {
+    const [only, ...more] = told(beacon, operation(`voyage_beacon_${does}`));
+    assert.deepEqual([only?.[0], more.length], ['notKnown', 0], does);
+    assert.match(
+      only?.[2] ?? '',
+      /a Beacon has to be .* for it\. Where a booking stands/u,
+    );
+  }
+});
+test('Two things for one record are “not known” too', () => {
+  const design = bookingDesign([
+    ...lampWatch(),
+    type('Whistle'),
+    books('watch', 'whistle'),
+  ]);
+  assert.equal(
+    checkConfig(conditionless(design), ALL).types.get(entity('watch')),
+    'notKnown',
+  );
+});
+test('Confirm, a planted fault: the button does not say which booking', () => {
+  for (const does of [
+    'confirm',
+    'cancel',
+    'start',
+    'return',
+    'change_interval',
+  ]) {
+    const id = operation(`watch_lamp_${does}`);
+    const design = changed((one) => {
+      const button = buttonOf(one, id) as { steps: Row[] };
+      button.steps[0]!.bindings = (button.steps[0]!.bindings as Row[]).filter(
+        ({ path }) => (path as string[])[1] !== 'bookingId',
+      );
+    });
+    const [only, ...more] = told(design, id);
+    assert.deepEqual(
+      [only?.[0], only?.[1], more.length],
+      ['doesNotHold', 'where', 0],
+      does,
+    );
+  }
+});
+test('Confirm, a planted fault: the stage in which it may be done is there no more', () => {
+  const id = operation('voyage_beacon_confirm');
+  const design = changed((one) => {
+    const op = (one.operations as Row[]).find((op) => op.operationId === id)!;
+    Object.assign(op, {
+      precondition: JSON.parse(
+        JSON.stringify(op.precondition).replaceAll('voyage_agreed', 'gone'),
+      ) as Row,
+    });
+  }, beacon);
+  assert.ok(
+    told(design, id).some(
+      ([answer, , story]) =>
+        answer === 'doesNotHold' && /a stage in/u.test(story),
+    ),
+  );
+});
+test('What is still booked keeps the record from being called off, and from its archive', () => {
+  const waits = (design: Row, subject: string) =>
+    checkConfig(design, ALL)
+      .hints.filter((one) => one.subject === subject)
+      .map(({ story }) => story)
+      .join('\n');
+  assert.match(
+    waits(beacon, operation('voyage_action_call_off')),
+    /nothing may still be booked/u,
+  );
+  assert.doesNotMatch(waits(beacon, operation('voyage_action_end')), /booked/u);
+  const strict = bookingDesign(beaconVoyage({ release: true }));
+  assert.match(
+    waits(strict, operation('voyage_action_end')),
+    /nothing may still be booked/u,
+  );
+  for (const one of ['voyage', 'beacon'])
+    assert.match(
+      waits(beacon, operation(`${one}_archive`)),
+      /nothing may be booked for it/u,
+    );
+});
+test('Change dates: that the dates of the record follow is “not known” by its own name', () => {
+  const [only, ...more] = told(
+    bookingDesign(datedWatch()),
+    operation('watch_lamp_change_interval'),
+  );
+  assert.deepEqual([only?.[0], more.length], ['notKnown', 0]);
+  assert.match(only?.[2] ?? '', /the dates of the record are changed with it/u);
 });

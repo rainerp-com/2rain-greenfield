@@ -65,7 +65,10 @@ const bookings = (design: unknown) =>
   });
 
 /** The acts that are stated. */
-const STATED = ['hold'] as const;
+const STATED = [
+  ...(['hold', 'confirm', 'cancel', 'changeInterval'] as const),
+  ...(['start', 'return'] as const),
+] as const;
 type Stated = (typeof STATED)[number];
 const LEFT: Readonly<Record<string, string>> = {
   setCapacity: 'engine: how many there are of what is booked by the amount',
@@ -106,6 +109,14 @@ type Stage = (typeof STAGES)[number];
 const stageId = (slotId: unknown, stage: Stage) => `${String(slotId)} ${stage}`;
 /** One of these acts can always follow, or the work may end there. */
 const ENDS: readonly Stage[] = ['none', 'back', 'off'];
+const SAID: Readonly<Record<Stage, string>> = {
+  none: 'without one booked',
+  held: 'held',
+  confirmed: 'confirmed',
+  out: 'handed over',
+  back: 'back',
+  off: 'cancelled',
+};
 /** The roles of a type that books. */
 const slotsOf = (design: unknown, ownerEntity: unknown) => [
   ...new Set(
@@ -127,6 +138,11 @@ const MOVES: Readonly<
 > = {
   // A: `booking_live_owner_slot`: one at a time in a role.
   hold: { from: ['none', 'back', 'off'], to: 'held' },
+  confirm: { from: ['held'], to: 'confirmed' },
+  cancel: { from: ['held', 'confirmed'], to: 'off' },
+  changeInterval: { from: ['held', 'confirmed', 'out'] },
+  start: { from: ['confirmed'], to: 'out' },
+  return: { from: ['out'], to: 'back' },
 };
 
 /** The buttons of pages that press this act. */
@@ -168,6 +184,10 @@ function boxesOf(design: unknown, operationId: string) {
     }
   return { buttons, shows: [...shows.values()], fills: [...fills.values()] };
 }
+const PINNED = {
+  bookingId: 'the booking it is about',
+  bookingRevision: 'how that booking was read',
+} as const;
 /** What a person gives an act, by the names of its engine. */
 const ARGUMENTS: Readonly<Record<Stated, Readonly<Record<string, string>>>> = {
   hold: {
@@ -175,6 +195,11 @@ const ARGUMENTS: Readonly<Record<Stated, Readonly<Record<string, string>>>> = {
     interval: 'from when until when',
     quantity: 'how many',
   },
+  confirm: { ...PINNED },
+  cancel: { ...PINNED, reason: 'why it is cancelled' },
+  changeInterval: { ...PINNED, interval: 'from when until when' },
+  start: { ...PINNED, reason: 'a note' },
+  return: { ...PINNED, reason: 'a note' },
 };
 
 type Ask = (
@@ -248,7 +273,10 @@ function unblocked({ design, booking, thing, ask, keeps }: At, now: boolean) {
     );
 }
 /** Its hours, its days off, and how many may have it at once (P). */
-function planned({ design, booking, thing, keeps }: At, hours: string) {
+function planned(
+  { design, booking, thing, keeps }: At,
+  ...hours: readonly string[]
+) {
   const plan = bookings(design).find(
     (one) =>
       one.booking.resourceEntity === booking.resourceEntity &&
@@ -261,7 +289,7 @@ function planned({ design, booking, thing, keeps }: At, hours: string) {
       'booking.outsideWorkingCalendar',
       `the hours have to be inside the working hours of the ${thing}`,
       'Type hours inside them.',
-      hours,
+      ...hours,
     );
   const off = plan?.timeOff as Json | undefined;
   if (off) {
@@ -270,7 +298,7 @@ function planned({ design, booking, thing, keeps }: At, hours: string) {
       'booking.resourceTimeOff',
       `the ${thing} may have no ${name} in those hours`,
       `Type other hours, or choose another ${thing}.`,
-      hours,
+      ...hours,
     );
     keeps(
       'booking.invalidResourceTimeOff',
@@ -284,7 +312,7 @@ function planned({ design, booking, thing, keeps }: At, hours: string) {
       ? `no more may have the ${thing} in those hours than ${nameOf(design, plan.capacityFieldId)} says`
       : `nobody else may have the ${thing} in those hours`,
     `Type other hours, or choose another ${thing}.`,
-    hours,
+    ...hours,
   );
 }
 /** What the record and the thing have to say alike (0091). */
@@ -331,6 +359,14 @@ function alike({ design, booking, thing, ask, keeps }: At) {
     );
 }
 
+/** Whether the button changes two dates of the record too (`periodOf`). */
+const followsDates = (design: unknown, operationId: string) =>
+  buttonsOf(design, operationId).some(({ action }) =>
+    rows(action, 'inputs').some(
+      ({ periodOf }) => (periodOf as Json | undefined)?.record !== undefined,
+    ),
+  );
+
 /** “From when until when”, wherever it is typed (W; `booking_boundary`). */
 function typedHours({ operationId, ask, keeps }: At, fixedStart: boolean) {
   const hours = act(operationId, 'interval');
@@ -363,9 +399,45 @@ function typedHours({ operationId, ask, keeps }: At, fixedStart: boolean) {
   return hours;
 }
 
+/** A: an act on a booking names it; its button does that by itself. */
+function pinned({ operationId, ask }: At) {
+  for (const argument of Object.keys(PINNED))
+    ask(
+      argument === 'bookingId'
+        ? 'booking.endpointUnavailable'
+        : 'booking.staleRevision',
+      `the button has to say ${PINNED[argument as keyof typeof PINNED]}`,
+      { kind: 'filled', value: act(operationId, argument) },
+      'Let the button give the booking it stands beside.',
+    );
+}
+/** `booking_effective_instant` (0059): when it really was, where a role lets
+ * whoever does it type an earlier time. Left empty it is now. */
+function earlier({ booking, keeps }: At, note: string) {
+  const days = Number(booking.maxBackdateDays);
+  if (!days) return;
+  keeps(
+    'booking.effectiveTimeOutsideBound',
+    `a time that is typed may not be to come, and not more than ${String(days)} days back`,
+    'Type a later time, or let it stay empty: then it is now.',
+  );
+  keeps(
+    'booking.backdateReasonRequired',
+    'with a time that is typed, the note has to say why',
+    'Write in the note why it is entered later.',
+    note,
+  );
+}
 const BY: Readonly<Record<Stated, (at: At) => void>> = {
   hold: (at) => {
     const { design, operationId, booking, thing, ask, keeps } = at;
+    // The booking keeps it from then on, so no later act asks for it.
+    ask(
+      'booking.endpointUnavailable',
+      'the hours are read in the time zone of the whole business',
+      { kind: 'filled', value: BUSINESS_ZONE.id },
+      'Have the time zone of the business set up before anybody works there.',
+    );
     const which = act(operationId, 'resourceId');
     ask(
       'booking.endpointUnavailable',
@@ -411,6 +483,85 @@ const BY: Readonly<Record<Stated, (at: At) => void>> = {
       `Cancel or return the ${thing} it has first.`,
     );
   },
+  confirm: (at) => {
+    const { booking, thing, keeps } = at;
+    pinned(at);
+    // `booking_expire`: a hold lasts so many seconds, and then it is over.
+    keeps(
+      'booking.closed',
+      `it has to be confirmed within ${String(Math.round(Number(booking.holdSeconds) / 60))} minutes, and before its hours are over`,
+      `Hold the ${thing} once more.`,
+    );
+    unblocked(at, false);
+    alike(at);
+    planned(at);
+  },
+  cancel: pinned,
+  changeInterval: (at) => {
+    const { design, operationId, thing, ask, keeps } = at;
+    pinned(at);
+    const hours = typedHours(at, true);
+    keeps(
+      'booking.closed',
+      `the hours of the ${thing} may not be over`,
+      `Hold the ${thing} once more.`,
+    );
+    keeps(
+      'booking.startHandedOver',
+      `once the ${thing} was handed over its start stays as it was`,
+      'Change the end alone.',
+      hours,
+    );
+    if (followsDates(design, operationId))
+      ask(
+        'booking.datesReviewRequired',
+        'the dates of the record are changed with it, and it is saved like an edit',
+        {
+          kind: 'open',
+          why: 'Whether the record can be saved with the new dates is not followed.',
+        },
+        'Let the dates of the record not follow.',
+      );
+    unblocked(at, false);
+    alike(at);
+    planned(at, hours);
+  },
+  start: (at) => {
+    const { operationId, thing, keeps } = at;
+    pinned(at);
+    // `booking_fulfil` (0356): not a minute before its hours begin, and once
+    // they are over the clock has said that nobody came.
+    keeps(
+      'booking.invalidStart',
+      'it can be handed over only inside its hours, and not before they begin',
+      'Change the hours first, or wait until they begin.',
+    );
+    keeps(
+      'booking.closed',
+      'its hours may not be over',
+      `Cancel nothing, and hold the ${thing} once more.`,
+    );
+    // `booking_check_handover` (0059).
+    keeps(
+      'booking.capacityTaken',
+      `the ${thing} may not still be out with somebody else`,
+      `Take the ${thing} back from there first.`,
+    );
+    earlier(at, act(operationId, 'reason'));
+    unblocked(at, true);
+    alike(at);
+  },
+  return: (at) => {
+    const { booking, operationId, keeps } = at;
+    pinned(at);
+    earlier(at, act(operationId, 'reason'));
+    if (Number(booking.maxBackdateDays))
+      keeps(
+        'booking.inconsistentTimeline',
+        'it may not come back before it was handed over',
+        'Type a time after the hand-over.',
+      );
+  },
 };
 
 /** The inside: the calendar of the business, and what whoever presses it has to
@@ -441,6 +592,18 @@ function insideOf(design: unknown, op: Json, booking: Json): Inside {
   };
 }
 
+/** The stages of the record in which an act on its booking goes; none: in all. */
+function stagesNamed({ precondition }: Json): ReadonlySet<string> {
+  const named = new Set<string>();
+  const visit = (one: unknown) => {
+    if (!one || typeof one !== 'object') return;
+    const { kind, value } = one as Json;
+    if (kind === 'textValue') named.add(String(value));
+    else Object.values(one).forEach(visit);
+  };
+  visit(precondition);
+  return named;
+}
 /** X: `refuseCancelledOwner`; A: `booking_owner_state_allowed` (0141). */
 function stagesOf(design: unknown, op: Json, booking: Json) {
   const machine = machineOf(design, String(booking.ownerEntity));
@@ -450,22 +613,46 @@ function stagesOf(design: unknown, op: Json, booking: Json) {
     const to = target(one.toState);
     into.set(to, (into.get(to) ?? true) && one.meaning === 'cancels');
   }
-  const named = new Set<string>();
-  const visit = (one: unknown) => {
-    if (!one || typeof one !== 'object') return;
-    const { kind, value } = one as Json;
-    if (kind === 'textValue') named.add(String(value));
-    else Object.values(one).forEach(visit);
-  };
-  const { precondition } = op;
-  if (precondition && (precondition as Json).kind !== 'booleanPredicate')
-    visit(precondition);
+  const named = stagesNamed(op);
   return rows(machine, 'states')
     .map(({ stateId }) => String(stateId))
     .filter((one) => (!named.size || named.has(one)) && into.get(one) !== true);
 }
 
-export function statedBookingAct(design: unknown, op: Json) {
+/** Where an act begins and ends: in the stages of the booking, or of the record. */
+function whereOf(design: unknown, op: Json, booking: Json) {
+  const does = booking.operation as Stated;
+  const { from, to } = MOVES[does];
+  const at = (stage: Stage) => stageId(booking.slotId, stage);
+  return {
+    stages: followed(design, booking)
+      ? {
+          from: from.map(at),
+          ...(to ? { to: at(to) } : {}),
+          ...(does === 'cancel' ? { cancels: true as const } : {}),
+        }
+      : undefined,
+    // Cancel, hand-over and return go wherever the record stands.
+    allowed: LIMITED.has(does) ? stagesOf(design, op, booking) : undefined,
+  };
+}
+const LIMITED: ReadonlySet<Stated> = new Set([
+  'hold',
+  'confirm',
+  'changeInterval',
+]);
+
+type StatedBooking =
+  | { readonly block: string; readonly needs: readonly Need[] }
+  | {
+      readonly block: string;
+      readonly act: Pick<Act, 'entityId' | 'label'> & Partial<Act>;
+      readonly sees: readonly string[];
+    };
+export function statedBookingAct(
+  design: unknown,
+  op: Json,
+): StatedBooking | undefined {
   const booking = bindingOf(op);
   if (!booking || gapOf(booking) !== null) return undefined;
   const operationId = String(op.operationId);
@@ -478,18 +665,22 @@ export function statedBookingAct(design: unknown, op: Json) {
       otherwise: 'refuse',
     });
   const thing = labelOf(design, String(booking.resourceEntity));
-  ask(
-    'booking.endpointUnavailable',
-    'the hours are read in the time zone of the whole business',
-    { kind: 'filled', value: BUSINESS_ZONE.id },
-    'Have the time zone of the business set up before anybody works there.',
-  );
   BY[does]({
     ...{ design, operationId, booking, thing, ask },
     keeps: (refusal, says, cure, ...values) =>
       ask(refusal, says, { kind: 'limit', values }, cure),
   });
+  const { stages, allowed } = whereOf(design, op, booking);
+  if (allowed && !allowed.length)
+    ask(
+      'booking.ownerStateNotAllowed',
+      'there has to be a stage in which it may be done',
+      { kind: 'never', why: 'It may be done in none that there is.' },
+      'Choose the stages in which it may be booked once more.',
+    );
   const { buttons, shows, fills } = boxesOf(design, operationId);
+  // No button presses it, so nobody does: it is stated by the block itself.
+  if (!buttons.length && does !== 'hold') return { block: 'booking', needs };
   if (!buttons.length)
     ask(
       'no button',
@@ -500,31 +691,125 @@ export function statedBookingAct(design: unknown, op: Json) {
       },
       'Give the page of the record a button for it.',
     );
-  const { from, to } = MOVES[does];
-  const at = (stage: Stage) => stageId(booking.slotId, stage);
-  const stages = followed(design, booking)
-    ? { from: from.map(at), ...(to ? { to: at(to) } : {}) }
-    : undefined;
-  const allowed = stagesOf(design, op, booking);
+  if (!stages && does !== 'hold')
+    ask(
+      'booking.invalidState',
+      `a ${thing} has to be ${MOVES[does].from.map((one) => SAID[one]).join(' or ')} for it`,
+      {
+        kind: 'open',
+        why: 'Where a booking stands is followed only for a record that has no stages of its own and books one thing.',
+      },
+      'Let the booking state its stages beside those of the record.',
+    );
   return {
     block: 'booking',
     act: {
       ...{ entityId, label: String(op.label ?? operationId) },
-      ...(stages ?? (allowed ? { from: allowed } : {})),
+      ...(stages ?? (allowed?.length ? { from: allowed } : {})),
       ...{ shows, fills, needs, inside: insideOf(design, op, booking) },
-    } satisfies Pick<Act, 'entityId' | 'label'> & Partial<Act>,
+    },
     sees: [String(booking.resourceEntity)],
   };
 }
 
-const SAID: Readonly<Record<Stage, string>> = {
-  none: 'without one booked',
-  held: 'held',
-  confirmed: 'confirmed',
-  out: 'handed over',
-  back: 'back',
-  off: 'cancelled',
-};
+type OnAct = NonNullable<Statement['needs']>[number];
+/** What a booking that still stands keeps from being done: Archive of the
+ * record that booked and of what is booked (`require_record_archivable`), and a
+ * move that calls the record off, or out of the stages in which it may have one
+ * (`requireBookingsReleased`, `record-state-move.ts`). */
+function keptBooked(design: unknown): readonly OnAct[] {
+  const all = bookings(design);
+  const lets = (test: (booking: Json) => boolean) =>
+    all
+      .filter(
+        ({ booking }) =>
+          ['cancel', 'return'].includes(String(booking.operation)) &&
+          test(booking),
+      )
+      .map(({ op }) => String(op.operationId));
+  const free = (
+    says: string,
+    refusal: string,
+    by: readonly string[],
+  ): Need => ({
+    ...{ block: 'booking', where: OWN, otherwise: 'refuse', says, refusal },
+    want: { kind: 'settled', by },
+    cure: 'Give somebody the action that returns or cancels the booking.',
+  });
+  const found: OnAct[] = [];
+  const types = new Set(
+    all.flatMap(({ booking }) =>
+      [booking.ownerEntity, booking.resourceEntity].map(String),
+    ),
+  );
+  for (const { operationId, effect } of live(design, 'operations')) {
+    const { kind, entity } = effect as Json;
+    const of = target(entity);
+    if (kind === 'archiveRecordEffect' && types.has(of))
+      found.push({
+        actId: String(operationId),
+        need: free(
+          'nothing may be booked for it, and nobody may have it booked',
+          'MODULE_ARCHIVE_BOOKED',
+          lets((one) => one.ownerEntity === of || one.resourceEntity === of),
+        ),
+      });
+  }
+  /** Its lines may have booked something too. */
+  const withLines = (entityId: string) => [
+    entityId,
+    ...live(design, 'relations')
+      .filter(
+        (one) =>
+          one.ownership === 'parentScopedChild' &&
+          target(one.targetEntity) === entityId,
+      )
+      .map((one) => target(one.sourceEntity)),
+  ];
+  for (const machine of live(design, 'stateMachines')) {
+    const entityId = target(machine.entity);
+    const near = withLines(entityId).filter((one) =>
+      all.some(({ booking }) => booking.ownerEntity === one),
+    );
+    if (!near.length) continue;
+    for (const move of rows(machine, 'transitions')) {
+      const slots = all
+        .filter(
+          ({ op, booking }) =>
+            booking.operation === 'hold' &&
+            booking.releaseOutsideStates === true &&
+            booking.ownerEntity === entityId &&
+            !stagesNamed(op).has(target(move.toState)),
+        )
+        .map(({ booking }) => booking.slotId);
+      const by = lets((one) =>
+        move.meaning === 'cancels'
+          ? near.includes(String(one.ownerEntity))
+          : slots.includes(one.slotId),
+      );
+      if (move.meaning !== 'cancels' && !slots.length) continue;
+      const need = free(
+        'nothing may still be booked for it',
+        'MODULE_MOVE_BOOKINGS_OPEN',
+        by,
+      );
+      const id = String(move.transitionId);
+      for (const { operationId, effect } of live(design, 'operations')) {
+        const one = effect as Json;
+        if (target(one.transition) === id)
+          found.push({ actId: String(operationId), need });
+        else if (rows(one, 'transitions').some((ref) => target(ref) === id))
+          for (const actId of [
+            String(operationId),
+            `${String(operationId)} ${id}`,
+          ])
+            found.push({ actId, need });
+      }
+    }
+  }
+  return found;
+}
+
 /** The acts stand with those of all engines (`engine act`). */
 registerConfigBlock({
   block: 'booking',
@@ -539,18 +824,25 @@ registerConfigBlock({
     },
   },
   reads: {
-    operations: `booking(operation=${STATED.join('|')} kind=unit
+    operations: `operationId label lifecycle=active|retired precondition@guard
+      effect:archiveRecordEffect(entity@ref) effect:createRecordEffect(entity@ref)
+      effect:transitionStateEffect(transition@ref)
+      effect:registeredCapabilityEffect(transitions@ref)
+      booking(operation=${STATED.join('|')} kind=unit
       bindingVersion=booking.commitment/v1|booking.fulfilment/v1 slotId
+      releaseOutsideStates holdSeconds maxBackdateDays
       resourceEntity ownerEntity ownerReadPermission resourceReadPermission
-      resourceEligibility(source=candidate required workFields fieldId)
+      resourceEligibility(required workFields fieldId)
       resourceBlocks(fieldId values later)
-      resourcePlan(calendar(days from to) capacityFieldId
-        timeOff(entityId relationId fromFieldId toFieldId)))`,
+      resourcePlan(calendar capacityFieldId
+        timeOff(entityId toFieldId)))`,
     stateMachines: `entity@ref initialState@ref lifecycle=active|retired
       stateField(fieldId) states(stateId)
-      transitions(toState@ref meaning=cancels)`,
+      transitions(transitionId toState@ref meaning=cancels)`,
     surfaces: `lifecycle=active|retired composition(actions(
-      inputs(inputId required) steps(operation@ref bindings(path value@given))))`,
+      inputs(inputId required periodOf(record)) steps(operation@ref bindings(path value@given))))`,
+    relations: `sourceEntity@ref targetEntity@ref
+      ownership=parentScopedChild|reference lifecycle=active|retired`,
     entities: 'entityId label lifecycle=active|retired',
     fields: `fieldId label presence=optional|required lifecycle=active|retired
       fieldType(options(optionId lifecycle=active|retired))`,
@@ -560,7 +852,20 @@ registerConfigBlock({
   quiet: {
     'how it is kept': {
       operations: `booking(declarationRevision slotRevision unit=each scale
-        fulfilmentMode=scheduled|tracked holdSeconds maxBackdateDays)`,
+        fulfilmentMode=scheduled|tracked)`,
+    },
+    'it only says which days and hours those are': {
+      operations: `booking(resourcePlan(calendar(days from to)
+        timeOff(relationId fromFieldId)))`,
+    },
+    // `booking_check_eligibility` (0091) refuses for one that is a must alone,
+    // and a list beside the thing never is one (`BookingResourceEligibility`).
+    'it narrows the list that a person chooses from, and refuses nobody': {
+      operations: `booking(resourceEligibility(source=candidate|related
+        relationId queryId))`,
+    },
+    'a right that no act here takes': {
+      operations: 'booking(stewardPermission maxCorrectionAgeDays)',
     },
   },
   open: {
@@ -570,18 +875,8 @@ registerConfigBlock({
         why,
       ]),
     ),
-    ...Object.fromEntries(
-      ['confirm', 'cancel', 'changeInterval', 'start', 'return'].map((key) => [
-        `operations.booking.operation=${key}`,
-        'engine: what it asks for inside',
-      ]),
-    ),
     'operations.booking.kind=pool': 'engine: what is booked by the amount',
     'operations.booking.kind=class': 'engine: one of a kind that is booked',
-    'operations.booking.resourceEligibility.source=related':
-      'engine: what a list beside the thing has to say',
-    'operations.booking.releaseOutsideStates':
-      'engine: a stage in which nothing may be booked any more',
     'operations.booking.overbook': 'engine: more than there is',
     'operations.booking.resourcePlan.overbook': 'engine: more than there is',
     'operations.booking.lateEnd': 'engine: it goes out after its booked end',
@@ -615,7 +910,11 @@ registerConfigBlock({
       const named = used.map((stage) => ({
         stateId: stageId(booking.slotId, stage),
         label: `${thing} ${SAID[stage]}`,
-        ...(ENDS.includes(stage) ? { end: true as const } : {}),
+        // One that nobody hands over is over with its hours.
+        ...(ENDS.includes(stage) ||
+        (stage === 'confirmed' && !used.includes('out'))
+          ? { end: true as const }
+          : {}),
       }));
       stages.set(entityId, {
         ...{ entityId, initial: named[0]!.stateId, states: named },
@@ -623,6 +922,24 @@ registerConfigBlock({
       for (const { stateId, label } of named)
         values.push({ id: stateId, label, entityId, is: 'inAct' });
     }
-    return { values, stages: [...stages.values()] };
+    return {
+      ...{ values, stages: [...stages.values()] },
+      acts: all.flatMap(({ op, booking }): Act[] => {
+        const stated = statedBookingAct(design, op);
+        if (!stated || 'act' in stated) return [];
+        const { stages, allowed } = whereOf(design, op, booking);
+        return [
+          {
+            ...{ actId: String(op.operationId), block: 'booking' },
+            label: String(op.label ?? op.operationId),
+            entityId: String(booking.ownerEntity),
+            by: { kind: 'step', says: 'something that is no button of a page' },
+            ...(stages ?? (allowed?.length ? { from: allowed } : {})),
+            ...{ shows: [], fills: [], needs: stated.needs },
+          },
+        ];
+      }),
+      needs: keptBooked(design),
+    };
   },
 });
