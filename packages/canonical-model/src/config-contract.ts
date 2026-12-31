@@ -344,7 +344,7 @@ export interface Act {
     /** Or it is copied from this value of the own record, or is the day. */
     readonly copies?: string;
     readonly today?: true;
-    /** It acts on what this earlier step of the same act has just made. */
+    /** It acts on what this act, done by an earlier step, has just made. */
     readonly madeBy?: string;
   }[];
   /** It makes records of these types too. */

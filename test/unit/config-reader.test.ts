@@ -21,8 +21,10 @@ import {
 } from '../../packages/canonical-model/src/config-condition.js';
 import {
   dropConfigBlock,
+  met,
   registerConfigBlock,
   type Act,
+  type Person,
 } from '../../packages/canonical-model/src/config-contract.js';
 import type { Row } from '../helpers/company-rule-fixture.js';
 import {
@@ -40,6 +42,7 @@ import {
   operation,
   own,
   relation,
+  role,
   stages,
   type,
   V,
@@ -50,6 +53,12 @@ import { PAIRS } from '../helpers/config-reader.js';
 
 const said = ({ answer, question, block }: Finding) =>
   `${answer} ${question} ${block}`;
+/** No fault any more (SETUP-CHECK-3): in 08 the dig can be archived, which is
+ * said as a hint; in 30 the shift that was called off, and the season ends. */
+const FREED: Readonly<Record<string, RegExp | null>> = {
+  '08': /When Permit is Refused, .*only Archive is left/u,
+  '30': null,
+};
 /** What is told of the wrong one, at which act; the right one holds, but for
  * what the reader found right to tell there too. `refused`: Customize or the
  * compiler takes the wrong one from nobody, so nothing is asked of it. */
@@ -66,7 +75,6 @@ const TOLD: Readonly<
   '05': ['doesNotHold marked rule', 'lift_action_lift'],
   '06': 'refused',
   '07': ['doesNotHold when condition linesIn', 'crate_action_ship'],
-  '08': ['doesNotHold when rule', 'dig_action_begin'],
   '09': ['doesNotHold when rule', 'trial_action_file'],
   '10': ['doesNotHold when stage', 'firing_action_fire'],
   '11': ['doesNotHold marked rule', 'firing_action_fire'],
@@ -89,7 +97,6 @@ const TOLD: Readonly<
   '27': ['doesNotHold who approval', 'drawing_update'],
   '28': ['doesNotHold who record', 'crate_lines_create'],
   '29': ['doesNotHold who stage', 'permit_action_use_up', 'permit'],
-  '30': ['doesNotHold when condition linkedHereIn', 'season_action_end'],
   // Both of the reader's own: 5 to 9 fails as well as under 5.
   '31': ['doesNotHold when rule', 'trial_action_file', 'trial'],
   // Pressed by the reader: it is gone on without the program.
@@ -103,10 +110,21 @@ const TOLD: Readonly<
 test('the designs of the reader: each wrong one is told by its right name, and its right twin holds', async (t) => {
   assert.deepEqual(
     PAIRS.map(({ key }) => key.slice(0, 2)).sort(),
-    Object.keys(TOLD).sort(),
+    [...Object.keys(TOLD), ...Object.keys(FREED)].sort(),
   );
   for (const { key, types, wrong, right } of PAIRS)
     await t.test(key, () => {
+      const freed = FREED[key.slice(0, 2)];
+      if (freed !== undefined) {
+        const { hints, types: said } = checkConfig(...wrong());
+        for (const one of types) assert.equal(said.get(entity(one)), 'holds');
+        assert.equal(
+          hints.some(({ story }) => story.includes('only Archive is left')),
+          freed !== null,
+        );
+        if (freed) assert.ok(hints.some(({ story }) => freed.test(story)));
+        return;
+      }
       const told = TOLD[key.slice(0, 2)]!;
       if (told !== 'refused') {
         const { findings } = checkConfig(...wrong());
@@ -130,9 +148,12 @@ test('the designs of the reader: each wrong one is told by its right name, and i
 });
 
 /** What is told of the acts of these types. */
-const about = (design: Row, ...types: string[]) =>
-  checkConfig(design).findings.filter(({ entityId }) =>
-    types.map(entity).includes(entityId ?? ''),
+const about = (design: Row, who: string | readonly Person[], type = '') =>
+  checkConfig(
+    design,
+    typeof who === 'string' ? {} : { people: who },
+  ).findings.filter(
+    ({ entityId }) => entityId === entity(typeof who === 'string' ? who : type),
   );
 const words = (label: string, required = false) => ({
   ...{ label, type: 'text', required },
@@ -141,7 +162,10 @@ const number = (label: string, required = false) => ({
   ...{ label, type: 'number', required },
 });
 
-const digs = (...more: (readonly [string, string, string])[]) =>
+const digs = (
+  more: readonly (readonly [string, string, string])[] = [],
+  held: readonly unknown[] = [],
+) =>
   designOf([
     type('Permit'),
     stages(
@@ -156,27 +180,50 @@ const digs = (...more: (readonly [string, string, string])[]) =>
       ...{ kind: 'linkedIn', link: relation('dig_permit') },
       states: ['Given'],
     }),
+    ...held,
   ]);
 test('stuck because of another record: a way to call it off cures it, a way that leads round to it again does not', () => {
-  const [found, ...rest] = about(digs(), 'dig');
+  // Where nobody may archive it, nothing is left at all.
+  const does = ['create', 'read', 'update'];
+  const [found] = about(
+    digs(
+      [],
+      [
+        role('digger', 'Digger', [
+          ...['permit', 'dig'].flatMap((of) =>
+            does.map((one) => `${of}_${one}`),
+          ),
+          ...['permit_action_give', 'permit_action_refuse', 'dig_action_begin'],
+        ]),
+      ],
+    ),
+    [{ name: 'Lou', roles: [{ roleKey: 'digger', companies: 'all' }] }],
+    'dig',
+  );
   assert.equal(said(found!), 'doesNotHold when rule');
-  assert.deepEqual(rest, []);
   assert.match(found!.story, /When Permit is Refused, .*stuck for ever/u);
   // Both ways out are named.
   assert.match(
     found!.cure,
     /changed while it is “Planned”, or add a way to call/u,
   );
-  assert.deepEqual(about(digs(['Planned', 'Off', 'Call off']), 'dig'), []);
-  // Called off, and taken up again from the beginning: it was out.
+  /** The hint that Archive alone is left, beside no fault. */
+  const archived = (design: Row) => {
+    assert.deepEqual(about(design, 'dig'), []);
+    return checkConfig(design).hints.filter(({ story }) =>
+      story.includes('only Archive is left'),
+    ).length;
+  };
+  assert.equal(archived(digs()), 1);
+  assert.equal(archived(digs([['Planned', 'Off', 'Call off']])), 0);
+  // Only round to where it was: that is none.
   assert.equal(
-    about(
-      digs(
+    archived(
+      digs([
         ['Planned', 'Waiting', 'Put aside'],
         ['Waiting', 'Planned', 'Take up'],
-      ),
-      'dig',
-    ).length,
+      ]),
+    ),
     1,
   );
 });
@@ -561,6 +608,7 @@ test('a rule of the clocks is not known for the types that have a clock, and for
 });
 
 test('a number that an action gives is not known only where something asks for it', () => {
+  const late = /“Number” is empty until an action gives the number/u;
   const asked = (on: string) => {
     const design = structuredClone(
       designOf([
@@ -575,9 +623,7 @@ test('a number that an action gives is not known only where something asks for i
       ...{ kind: 'documentSequence', sequenceId: 'papers', start: 1 },
       assignOn: { transitionId: id('transition.custom_paper_send') },
     };
-    return about(design, 'paper').some(
-      ({ subject }) => subject === field('paper_number'),
-    );
+    return about(design, 'paper').some(({ story }) => late.test(story));
   };
   assert.equal(asked('paper_number'), true);
   assert.equal(asked('paper_other'), false);
@@ -586,7 +632,7 @@ test('a number that an action gives is not known only where something asks for i
 test('a stated answer with decimals beside a check on it is followed or not known, and never breaks the check', () => {
   const can = (predicate: unknown) =>
     conditionsCan([{ predicate, strict: true }], () => ({
-      ...{ empty: false, filled: true },
+      ...{ empty: false, filled: met('stated') },
       stated: { kind: 'between', least: 0, most: 250, places: 2 },
     })).can;
   // The first two broke: “2.50” was read as a whole number.

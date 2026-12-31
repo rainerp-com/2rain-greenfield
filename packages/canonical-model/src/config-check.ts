@@ -520,6 +520,8 @@ export function together(
           need.otherwise === 'warn'
         )
           return [];
+        // The company has it or not, whoever makes the record.
+        if (values.get(want.value)?.is === 'setUp') return [need];
         const pair = copies.find(({ to }) => to === want.value);
         if (pair)
           // The button asks for its own copies; what else needs them does not.
@@ -1082,6 +1084,12 @@ class Walk {
         ),
       );
     const words = this.name(other.entityId);
+    if (step.madeBy && !this.#madeIn(step.madeBy, other.entityId)?.copies)
+      return alone(
+        notKnown(
+          `“${act.label}” also does “${other.label}” on what an engine has just made; what stands in it then is not stated.`,
+        ),
+      );
     const stands = step.madeBy
       ? (made.get(step.madeBy) ?? new Set([this.first(other.entityId)]))
       : this.#standsFor(act, step.where, other.entityId);
@@ -1138,11 +1146,14 @@ class Walk {
       ? this.#onMade(act, step, other)
       : alone(met('act'));
   }
+  #madeIn(actId: string, entityId: string): Makes | undefined {
+    return this.whole.acts
+      .get(actId)
+      ?.alsoMakes?.find((one) => one.entityId === entityId);
+  }
   /** What a step asks of the record it finds only because this act made it. */
   #onMade(act: Act, step: Step, other: Act): Answered {
-    const made = this.whole.acts
-      .get(step.madeBy!)
-      ?.alsoMakes?.find(({ entityId }) => entityId === other.entityId);
+    const made = this.#madeIn(step.madeBy!, other.entityId);
     const put = new Set([
       ...[...(made?.copies ?? []), ...(made?.gives ?? [])].map(({ to }) => to),
       ...(act.also ?? []).flatMap((one) =>
@@ -1336,9 +1347,7 @@ class Walk {
     if (!needs.length) return { need: null, said: met('notAsked') };
     if (step.madeBy) {
       const maker = this.whole.acts.get(step.madeBy);
-      const made = maker?.alsoMakes?.find(
-        ({ entityId }) => entityId === other.entityId,
-      );
+      const made = this.#madeIn(step.madeBy, other.entityId);
       return maker && made && maker.entityId === act.entityId
         ? this.#fitsMade(maker, stage, made, needs, step)
         : {
@@ -1911,7 +1920,16 @@ class Walk {
             ].some(([back]) => back === stage)),
       );
       if (free) continue;
+      // What links here and is stuck itself keeps this one from it.
       const archive = this.#archive(act.entityId);
+      const kept =
+        where.at === 'here' &&
+        archive?.needs.some(
+          (n) =>
+            n.want.kind === 'none' &&
+            n.where.at === 'here' &&
+            n.where.relationId === where.relationId,
+        );
       return {
         can: 'no',
         told: [
@@ -1920,6 +1938,7 @@ class Walk {
             archive: on.some(
               ([own]) =>
                 archive !== undefined &&
+                !kept &&
                 this.possible.get(archive.actId)?.has(own) === true,
             ),
           },
@@ -2482,7 +2501,7 @@ class Walk {
       return { empty: false, filled: met('stated'), stated: said.stated };
     // What a paper or a customer gives stands in no field of the record; its
     // own block says who gives it, or that nobody has said so yet.
-    if (known === undefined && !kept)
+    if (known === undefined && !kept && !this.whole.values.has(id))
       return {
         empty: true,
         filled: this.#outside(id)

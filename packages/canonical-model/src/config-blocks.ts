@@ -1687,9 +1687,9 @@ registerConfigBlock({
 
 /** A step, on an action or in a rule of the company. */
 const STEP_READS = `operationId operationKind=action|move relationId
-  whenLinkEmpty=stop whenRefused=goOn madeBy setField(fieldId value:today()
+  whenLinkEmpty=stop whenRefused=goOn stepId madeBy setField(fieldId value:today()
   value:fixed(value) value:field(fieldId))`;
-const STEP_QUIET = 'kind=linkedStep stepId time=confirmation';
+const STEP_QUIET = 'kind=linkedStep time=confirmation';
 const stepsOpen = (place: string) =>
   Object.fromEntries(
     Object.entries({
@@ -1786,7 +1786,14 @@ export function alsoOf(
                     : OWN,
                   ...(step.rule ? { ifSaid: step.rule.logicBlockId } : {}),
                   ...(step.setField ? setsOf(step.setField) : {}),
-                  ...(step.madeBy ? { madeBy: step.madeBy } : {}),
+                  ...(step.madeBy
+                    ? {
+                        madeBy: String(
+                          steps.find(({ stepId }) => stepId === step.madeBy)
+                            ?.operationId,
+                        ),
+                      }
+                    : {}),
                   ...(step.whenRefused === 'goOn' || step.rule
                     ? { mayStay: true as const }
                     : {}),

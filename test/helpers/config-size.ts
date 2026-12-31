@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 
 import { checkConfig } from '../../packages/canonical-model/src/config-check.js';
 import { conditionsCan } from '../../packages/canonical-model/src/config-condition.js';
+import { met } from '../../packages/canonical-model/src/config-contract.js';
 import type { Row } from './company-rule-fixture.js';
 
 export function times(design: Row, many: number): Row {
@@ -83,7 +84,7 @@ if (process.argv[1]?.endsWith('config-size.ts')) {
           strict: true,
         },
       ],
-      () => ({ empty: true, filled: true }),
+      () => ({ empty: true, filled: met('box') }),
     );
     console.log(
       `a condition on ${String(values)} values: ${String(answer.cases)} cases, ${answer.can}, ${(performance.now() - from).toFixed(0)} ms`,
