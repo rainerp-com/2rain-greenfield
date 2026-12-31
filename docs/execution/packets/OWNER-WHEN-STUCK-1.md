@@ -12,6 +12,7 @@ Which blocks make this, and can a company build it itself? None: approving a ver
 - The page says: "Everybody who can approve a new version has made changes that this one carries, so you are approving it yourself, as the owner. Nobody who made none of them has checked it. To have somebody else check, name a second approver who has made no changes." It names the others who can approve.
 - Kept for ever with the approval: that it was given this way, who else could approve and had made a change, and who could and left in the last 30 days.
 - Another approver who made a change still may not; they read that the owner can. A company's own design still waits for the second person, whatever that person made.
+- **The worst it could do**: a version is approved by the owner although somebody without a change could have. That is asked at three places, and the last is the database's own row.
 - **New in the database**: three functions that no login may call (`staff_upgrade_maker`, `staff_upgrade_approver_rows`, `staff_owner_decides`). No table, column, right, login, setting or clock.
 
 ## How
@@ -25,7 +26,11 @@ Which blocks make this, and can a company build it itself? None: approving a ver
 `stuck-only-without-another`, `stuck-cannot-tell-waits`, `stuck-row-asks-again`, `stuck-never-a-design`, `stuck-only-the-owner`, `stuck-makers-recorded`. Eleven older ones that quote the two functions name 0498 now; five of them follow a changed text: `author-reviews-own-design`, `role-self-approval-accepted`, `sole-owner-row-recheck`, `sole-owner-recorded-reason`, `sole-owner-no-upgrade`.
 
 ## Gates (this sandbox: PostgreSQL 16, Node 22.22.2)
-GATES
+- PostgreSQL, 0 failed: `staff-owner-when-stuck` (new, with the owner and the other approver in a browser), `staff-owner-answers` (new), `staff-sole-owner-upgrade`, `staff-second-approver`, `staff-upgrade-storage-waits`, `standing-authority` 15, `program-door` 28. `staff-sole-owner-approval` ("sole owner may approve"), `staff-owner-activation` and `staff-published-assignment-part-3` (their named tests) green with the controls below.
+- Controls run red for the reason they name, and restored: the 6 new ones and the 5 with a changed text. The six others that only name another file were checked by text, not run.
+- Unit: `upgrade-stands`, `sole-owner-sentences`, `customize-screen` and nine more that name what is touched. Both type checks, declarations, eslint, prettier, `regen-shared --check`, `check-expected-red.sh`, `check-records.sh`.
+- Architecture, those that name what is touched. Red here and just as red on the base: four cases that need a real Docker, and four of `test-lock-observability`.
+- Not run: the whole suites; the migration on a database with data of a customer (there is none).
 
 ## Decisions, one line each
 - Somebody who only made the release itself, and no change or answer in it, counts as one who can approve, and the owner waits. In the sign-in the worker makes it, so nobody meets this.
