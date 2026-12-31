@@ -947,13 +947,14 @@ function journalPost(design: unknown, op: Json): StatedAct | undefined {
   ] as const)
     keeps(refusal, says, cure, ...values);
   // Its opposite by itself needs a review that names the day, and only a journal
-  // with a job or a shop on its lines has one.
+  // with a job or a shop on its lines has one. Whoever is refused can empty the
+  // box again, so it is told as a hint.
   if (roles.reverseOn !== undefined)
-    ask(
+    keeps(
       'ledger.reverseOnNeedsReview',
-      `${nameOf(design, roles.reverseOn)} has to stay empty`,
-      { kind: 'refused', value: roles.reverseOn },
+      `${nameOf(design, roles.reverseOn)} has to stay empty: a journal without a job on its lines is never reversed by itself`,
       'Leave it empty, and turn the journal back on that day.',
+      roles.reverseOn,
     );
   return {
     block: 'journal',

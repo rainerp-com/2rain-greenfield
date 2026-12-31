@@ -90,6 +90,14 @@ export const pledges = (
     ],
   ),
 ];
+/** The same pledges, whose rule ended. */
+export const ended = (): readonly unknown[] => [
+  ...pledges(),
+  {
+    ...{ kind: 'endPostingRule', schemaVersion: 'v6' },
+    entity: entity('lamp_pledge'),
+  },
+];
 /** Costs with a line for each: to a cost each, their sum out of one account. */
 export const costs = (): readonly unknown[] => [
   type('Lamp costs', HEAD),

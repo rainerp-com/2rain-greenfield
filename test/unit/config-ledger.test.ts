@@ -281,19 +281,18 @@ test('What can refuse an act of the books and was never pressed is told by its n
     assert.match(words, new RegExp(code, 'u'));
 });
 
-test('A journal by hand: its own day to be reversed on is a box that nobody can use, and that is told', () => {
+test('A journal by hand: that it can never name its own day to be reversed on is told as a hint', () => {
   const post = act('draft_post');
-  const [only, ...more] = told(hireBase(), at(bookkeeping([])), post);
-  assert.deepEqual([only?.answer, more.length], ['doesNotHold', 0]);
-  assert.match(only!.story, /“Reverse on”/u);
-  const without = changed((one) => {
-    for (const { documentPosting } of one.operations as Row[])
-      delete ((documentPosting as Row | undefined)?.roles as Row | undefined)
-        ?.reverseOn;
-  }, hireBase());
-  assert.deepEqual(told(without, at(bookkeeping([])), post), []);
+  const { hints } = checkConfig(hireBase(), at(bookkeeping([])));
+  assert.deepEqual(told(hireBase(), at(bookkeeping([])), post), []);
+  assert.ok(
+    hints.some(
+      ({ subject, story }) =>
+        subject === post && /“Reverse on” has to stay empty/u.test(story),
+    ),
+  );
   const [begin] = told(
-    without,
+    hireBase(),
     at({ ...bookkeeping([]), settings: { books: 'notBegun' } }),
     post,
   );
