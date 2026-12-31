@@ -207,6 +207,11 @@
           "file": "test/postgres/online-payment-warned.test.ts",
           "name": "a warning that comes after the reading is read first",
           "expected": "booked past a warning"
+        },
+        {
+          "file": "test/postgres/online-payment-warned.test.ts",
+          "name": "it stands before the yes, and the yes books",
+          "expected": "the form of a payment says no warning"
         }
       ]
     },
