@@ -52,12 +52,12 @@ The count has one second of its own. Where it fails or takes longer, what was fo
 All four red for their reason and restored in the sandbox; the first, third and fourth at `9b43df096a`, the second after its text was put right (at first the mutated migration was refused as a whole, so it had proved nothing).
 
 ## The read: ACCEPT at 9b43df096a (`reviews/FILE-SEARCH-3-1.md`), no musts, four shoulds
-- Done after it: 1 (the count ends early where nothing was ever read), 2 (a failed count does not lose what was found, with a test), 4 (a test: an AI employee whose person sees only their own records). This difference is read again.
+- Done after it: 1 (the count ends early where nothing was ever read), 2 (a failed count does not lose what was found, with a test), 4 (a test: an AI employee whose person sees only their own records). This difference was read again: ACCEPT at `0982146b3b` (`reviews/FILE-SEARCH-3-2.md`), no musts. Its two small shoulds are on the board (`open file-search-3-small`).
 - Not done: 3, "at least" before a number that was cut. That there is more may be of files this person may not open, and then it would be the hint that is not to be given.
 
 ## Gates
 On Node 22.22.2 and PostgreSQL 16 through fake-docker, 0 failed unless said.
-- PostgreSQL, on the last change of the program: `file-search` 22 parts. Before the shoulds: `standing-authority` 15, `program-door` 28, `find-anything` 24, `search-places` 8, `erasing-columns` 1, `file-off` 14, `file-room` 10, `stock-trace-hold` 17, `document-attachments` 26, `role-choices-files` 9, `other-names-rights` 6.
+- PostgreSQL, on the last change of the program: `file-search` 22 parts, `find-anything` 24, `search-places` 8. Before the shoulds: `standing-authority` 15, `program-door` 28, `erasing-columns` 1, `file-off` 14, `file-room` 10, `stock-trace-hold` 17, `document-attachments` 26, `role-choices-files` 9, `other-names-rights` 6.
 - Unit: the 50 files that name what changed (491; two of them needed older commits and were green once those were fetched). `document-http` 8; `surface-data-binding` 180, its recorded pages made anew: only the new script and the name of the style file differ.
 - Browser: `files-dropzone-page` 9, with the Chromium of the machine.
 - Architecture: `repository-hygiene`, `run-commit-check`, `tenant-completeness`, `expected-red-live-target`, `general-blocks`, `one-copy`, `dependency-boundaries`, `file-read-core`, `test-reachability`. Red here and not of this work: 4 parts named `matrix ...`, which need a real Docker.
