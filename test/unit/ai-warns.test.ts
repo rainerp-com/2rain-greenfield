@@ -117,6 +117,8 @@ const READERS: Readonly<
   // BATCH-296: many rows by their rules, and a run of the AI, stop; at the row
   // itself a person reads the words.
   'packages/postgres-provider/row-make.ts': 'stops',
+  // STOCK-REASON-1: its form shows no warning, so it stops at one.
+  'packages/postgres-provider/stock-correct-step.ts': 'stops',
   // A person's yes on what these show; the text or the field is in it.
   'apps/web/surface-runtime.ts': 'shows',
   'packages/postgres-provider/tick-run.ts': 'shows',

@@ -29,6 +29,7 @@ import {
   MAXIMUM_RELATION_TARGETS,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { readByAPerson } from '../../runtime/src/review-warnings.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import {
@@ -715,6 +716,16 @@ export function stockCorrectEngines(options: {
           'within',
         )
       : null;
+    // A warning of the company's own is read by a person (AI-WARNS-1), and this
+    // form does not show one: it stops, already when the review is made.
+    const warned = reviewed && readByAPerson(reviewed.review);
+    if (warned)
+      throw new Refuses(
+        no(
+          'refused',
+          `${warned.join(' ')} Post it on the page of a stock document, where this can be read first. Nothing was changed.`,
+        ),
+      );
     const input = reviewed?.review.input ?? {
       recordId: document,
       expectedRevision: 1,
