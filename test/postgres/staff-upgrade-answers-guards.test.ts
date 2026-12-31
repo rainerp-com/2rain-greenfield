@@ -470,27 +470,6 @@ test('answers are sent, prepared and approved by nobody who may not, and never o
       await second.mayChange(true);
       assert.equal(await decidable(again.preparation!), true);
 
-      // The live version changed in between: it ends, and says so.
-      await store.sent(text('Shelf note'), owner, next).then(
-        () => assert.fail('a change was drafted beside a version with storage'),
-        () => undefined,
-      );
-      assert.ok(
-        await tried(async (client) => {
-          await client.query('SET LOCAL session_replication_role = replica');
-          await client.query(
-            'UPDATE platform.active_release_pointers SET fence=fence+1 WHERE tenant_id=$1',
-            [tenantId],
-          );
-          const { rows } = await client.query<{ terms: unknown; n: number }>(
-            "SELECT north_star_internal.staff_release_terms($1,$2,$3,'customize') AS terms, (SELECT count(*)::int FROM north_star_internal.staff_answers_standing($1,$2)) AS n",
-            [tenantId, environmentId, again.preparation],
-          );
-          return rows[0]!.terms === null && rows[0]!.n === 0;
-        }),
-        'answers to a version before could be approved',
-      );
-
       // What answers ask of whoever gives them, on two designs that lost an
       // approval between them: only the owner's seat may.
       const { rows: designs } = await pool.query<{ release: string }>(
@@ -518,6 +497,28 @@ test('answers are sent, prepared and approved by nobody who may not, and never o
         ],
         ['OWNER_SEAT_REQUIRED', null, null],
         'somebody without the owner seat took an approval away with an answer',
+      );
+
+      // A change of the company goes live in between: the answers end, whoever sent
+      // them reads why, and the new version is asked of the design that is live now.
+      const change = await store.sent(text('Shelf note'), owner, next);
+      await review.approve(change.preparation, owner.principalId);
+      assert.deepEqual((await pass()).live, ['SWAPPED_VERIFIED']);
+      assert.equal(
+        await decidable(again.preparation!),
+        false,
+        'answers to a version before could be approved',
+      );
+      assert.match(
+        (await review.drafting.staffUpgradeAnswers(second.context))!.mine!
+          .sentence,
+        /^Something else went live first/u,
+      );
+      await assert.rejects(
+        send(mine, second.context).then((outcome) => {
+          throw Object.assign(new Error(), outcome);
+        }),
+        code('CUSTOMIZE_DRAFT_STALE'),
       );
     },
     {

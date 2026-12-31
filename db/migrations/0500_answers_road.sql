@@ -149,9 +149,10 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   pair AS (SELECT kept.one AS kept,given.one AS given FROM kept FULL JOIN given
     ON (kept.one->>'patchId',kept.one->>'member',coalesce(kept.one->>'edit',''))
       =(given.one->>'patchId',given.one->>'member',coalesce(given.one->>'edit','')))
-  SELECT count(*)>0 AND coalesce(bool_and(kept - 'answer' = given - 'answer' AND CASE
+  -- An answer that stands on one side only has no other to be compared with: no.
+  SELECT count(*)>0 AND coalesce(bool_and(coalesce(kept - 'answer' = given - 'answer' AND CASE
       WHEN given#>>'{answer,do}'='change' THEN kept#>>'{answer,do}'='change' AND kept#>'{answer,to}' @> (given#>'{answer,to}')
-      ELSE kept->'answer' = given->'answer' END),false) FROM pair
+      ELSE kept->'answer' = given->'answer' END,false)),false) FROM pair
 $$;
 
 -- What stops the worker from preparing answers. Without `u` it is asked before
