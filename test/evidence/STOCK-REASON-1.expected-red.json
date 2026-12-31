@@ -8,7 +8,9 @@
       "file": "db/migrations/0498_stock_reason_switch.sql",
       "original": "  IF NOT platform.stock_tracking_owner() THEN RAISE EXCEPTION 'stockReason.ownerOnly' USING ERRCODE='42501'; END IF;\n",
       "replacement": "",
-      "test": { "files": ["test/postgres/stock-reason.test.ts"] },
+      "test": {
+        "files": ["test/postgres/stock-reason.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/stock-reason.test.ts",
@@ -23,8 +25,15 @@
       "file": "db/migrations/0498_stock_reason_switch.sql",
       "original": "    WHERE (p.tenant_id,p.environment_id)=(t,e) AND p.legal_entity_id=c AND p.adjustment_reason_requirement<>wanted;\n",
       "replacement": "    WHERE (p.tenant_id,p.environment_id)=(t,e) AND p.adjustment_reason_requirement<>wanted;\n",
-      "test": { "files": ["test/postgres/stock-reason.test.ts"] },
+      "test": {
+        "files": ["test/postgres/stock-reason.test.ts"]
+      },
       "kills": [
+        {
+          "file": "test/postgres/stock-reason.test.ts",
+          "name": "a company without its stock row says so",
+          "expected": "STOCK-REASON-1 another company was changed in its place"
+        },
         {
           "file": "test/postgres/stock-reason.test.ts",
           "name": "two companies of one customer differ",
@@ -38,7 +47,9 @@
       "file": "db/migrations/0498_stock_reason_switch.sql",
       "original": "  PERFORM 1 FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=(t,e) FOR UPDATE;\n",
       "replacement": "",
-      "test": { "files": ["test/postgres/stock-reason.test.ts"] },
+      "test": {
+        "files": ["test/postgres/stock-reason.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/stock-reason.test.ts",

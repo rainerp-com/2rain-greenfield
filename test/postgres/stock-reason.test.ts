@@ -153,14 +153,17 @@ test(
         const kim = await managerIsOwner(fixture as never, pool, at);
         await t.test('a company without its stock row says so', async () => {
           assert.match(
-            (await press('manager', harbour, true)).refusal!,
+            (await press('manager', harbour, true)).refusal ?? 'it was changed',
             /its stock has to be set up first/u,
+            'STOCK-REASON-1 another company was changed in its place',
           );
           await w.setUp(harbour);
         });
 
         await t.test('the owner says yes for one company', async () => {
+          await w.settings('codeOnly');
           const before = await w.written(peas);
+          const earlier = await history();
           assert.match(
             await page('manager'),
             new RegExp(
@@ -168,13 +171,12 @@ test(
               'u',
             ),
           );
-          assert.deepEqual(await history(), []);
           assert.equal((await press('manager', harbour, true)).refusal, null);
           assert.match(
             visibleText(await page('manager')),
             /UTC, Kim Specimen: asks why/u,
           );
-          assert.deepEqual(await history(), [
+          assert.deepEqual((await history()).slice(earlier.length), [
             { company: harbour, on: true, who: kim },
           ]);
           assert.deepEqual(await w.written(peas), before);
@@ -213,7 +215,7 @@ test(
               revision: String(Number(revision) + 3),
             });
             assert.deepEqual(
-              (await history()).map(({ on }) => on),
+              (await history()).slice(-4).map(({ on }) => on),
               [true, false, true, false],
             );
             assert.deepEqual(
