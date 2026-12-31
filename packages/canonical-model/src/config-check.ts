@@ -73,6 +73,7 @@ import {
 import {
   MAX_WALK_STATES,
   worldOf,
+  type Answer,
   type Block,
   type Ground,
   type WayStep,
@@ -850,13 +851,21 @@ function rewritten(term: unknown, put: (operand: Json) => Json | undefined) {
   };
   return visit(term);
 }
+/** What was worked out once for a key is known. */
+const remembered = <K, V>(make: (key: K) => V): ((key: K) => V) => {
+  const known = new Map<K, V>();
+  return (key) => {
+    if (!known.has(key)) known.set(key, make(key));
+    return known.get(key)!;
+  };
+};
 const NODE = { schemaVersion: VALIDATION_NODE_VERSION } as const;
 
 /** Whether a need is asked while the record stands there. */
 const askedAt = (need: Need, stage: string | null): boolean =>
   !need.whileIn || (stage !== null && need.whileIn.includes(stage));
 
-class Walk {
+export class Walk {
   /** Acts whose conditions have more cases together than are walked: whatever
    * came of it, it is said to be not known. */
   readonly unsure = new Map<string, Act>();
@@ -2314,207 +2323,186 @@ class Walk {
   }
 
   /** What the small world of a record type has to know of the design. */
-  ground(): Ground {
+  ground() {
     const { whole } = this;
-    const read = new Map<string, Map<unknown, unknown>>();
-    const wanted = new Map<string, Set<string>[]>();
-    for (const act of whole.acts.values())
-      for (const { want } of act.needs) {
-        if (want.kind === 'answer')
-          wanted.set(want.value, [
-            ...(wanted.get(want.value) ?? []),
-            new Set(want.values),
-          ]);
-        if (want.kind === 'line')
-          for (const { fieldId, value } of want.answers)
-            wanted.set(fieldId, [
-              ...(wanted.get(fieldId) ?? []),
-              new Set([value]),
-            ]);
-        if (want.kind !== 'holds') continue;
+    /** Of each value, the checks that read it, over whatever link, and the
+     * lists of answers that are asked of it. */
+    const read = new Map<string, Set<unknown>>();
+    const wanted = new Map<string, (readonly string[])[]>();
+    const add = <T>(map: Map<string, T[]>, key: string, one: T) =>
+      map.set(key, [...(map.get(key) ?? []), one]);
+    for (const { want } of [...whole.acts.values()].flatMap((a) => a.needs)) {
+      if (want.kind === 'answer') add(wanted, want.value, want.values);
+      if (want.kind === 'line')
+        for (const one of want.answers) add(wanted, one.fieldId, [one.value]);
+      if (want.kind === 'holds')
         for (const one of operandsOf(want.predicate)) {
           const id = String(one.fieldId ?? one.relationId ?? '');
-          const known = read.get(id) ?? new Map<unknown, unknown>();
-          read.set(id, known);
-          if (!known.has(want.predicate))
-            known.set(
-              want.predicate,
-              rewritten(want.predicate, (part) =>
-                part.kind === 'path'
-                  ? {
-                      ...NODE,
-                      kind: 'field',
-                      fieldId: part.fieldId,
-                      select: part.select ?? 'value',
-                    }
-                  : undefined,
-              ),
-            );
+          read.set(id, (read.get(id) ?? new Set()).add(want.predicate));
         }
-      }
-    const cases = new Map<
-      string,
-      { all: ResolvedOperand[]; sign: (one: ResolvedOperand) => string }
-    >();
-    const casesOf = (id: string) => {
-      const known = cases.get(id);
-      if (known) return known;
-      const predicates = [...(read.get(id)?.values() ?? [])];
+    }
+    const field = ({ kind, fieldId, select = 'value' }: Json) =>
+      kind === 'path' ? { ...NODE, kind: 'field', fieldId, select } : undefined;
+    /** The cases of a value that something asked tells apart; first: empty. */
+    const cases = remembered((id: string) => {
+      const none: ResolvedOperand = { status: 'absent' };
+      const predicates = [...(read.get(id) ?? [])].map(
+        (one) => rewritten(one, field) as Json,
+      );
       const options = this.#options(id);
-      const field = this.#fields.get(id);
-      const most = (field?.fieldType as Json | undefined)?.maximumLength;
+      const { maximumLength } = (this.#fields.get(id)?.fieldType ?? {}) as Json;
       const found = casesOfValues(predicates, () => ({
         ...{ empty: true, filled: met('box') },
         ...(options ? { answers: options } : {}),
-        ...(typeof most === 'number' ? { longest: most } : {}),
+        ...(typeof maximumLength === 'number'
+          ? { longest: maximumLength }
+          : {}),
       })).get(id);
-      const list: readonly ResolvedOperand[] = found ?? [
-        { status: 'absent' },
-        ...(options ?? ['filled in']).map((value): ResolvedOperand => ({
-          status: 'present',
-          scalar: { kind: 'text', value },
-        })),
-      ];
-      const atoms: Json[] = [];
-      const visit = (term: Json) => {
-        if (term.kind === 'not') visit(term.term as Json);
-        else if (term.kind === 'all' || term.kind === 'any')
-          (term.terms as Json[]).forEach(visit);
-        else if (JSON.stringify(term).includes(`"${id}"`)) atoms.push(term);
-      };
-      predicates.forEach((one) => visit(one as Json));
+      const parts = (term: Json): readonly Json[] =>
+        term.kind === 'not'
+          ? parts(term.term as Json)
+          : Array.isArray(term.terms)
+            ? (term.terms as Json[]).flatMap(parts)
+            : JSON.stringify(term).includes(`"${id}"`)
+              ? [term]
+              : [];
+      const atoms = predicates.flatMap(parts);
       const sign = (one: ResolvedOperand) =>
         one.status === 'absent'
-          ? ''
-          : [
-              ...atoms.map((atom) => {
-                const said = inspectValidation(atom as never, (operand) =>
-                  operandKeyOf(operand as unknown as Json) === id
-                    ? one
-                    : { status: 'absent' },
-                );
-                return said.status === 'evaluated' ? said.value : '?';
-              }),
-              ...(wanted.get(id) ?? []).map((some) =>
-                one.status === 'present' && some.has(String(one.scalar.value))
-                  ? 'in'
-                  : 'out',
+          ? 'empty'
+          : JSON.stringify([
+              atoms.map((atom) =>
+                inspectValidation(atom as never, (operand) =>
+                  operandKeyOf(operand as unknown as Json) === id ? one : none,
+                ),
               ),
-            ].join(' ') || 'filled';
-      const all: ResolvedOperand[] = [{ status: 'absent' }];
-      const signs = new Set(['']);
-      for (const one of list) {
-        const is = sign(one);
-        if (!signs.has(is)) all.push(one);
-        signs.add(is);
-      }
-      const made = { all, sign };
-      cases.set(id, made);
-      return made;
-    };
-    const here = new Map<string, string[]>();
-    for (const [id, one] of this.#relations)
-      here.set(target(one.targetEntity), [
-        ...(here.get(target(one.targetEntity)) ?? []),
-        id,
-      ]);
-    const shut = new Map<string, boolean>();
-    /** The types that can link here and are kept there while a stage lasts. */
-    const kept = new Map<string, readonly string[]>();
-    const keptBy = (entityId: string, stage: string) =>
-      (here.get(entityId) ?? []).filter((id) => {
-        const one = this.#relations.get(id)!;
+              (wanted.get(id) ?? []).map(
+                (some) =>
+                  one.status === 'present' &&
+                  some.includes(String(one.scalar.value)),
+              ),
+            ]);
+      const texts = (options ?? ['filled in']).map(
+        (value): ResolvedOperand => ({
+          ...{ status: 'present', scalar: { kind: 'text', value } },
+        }),
+      );
+      const all = [none, ...(found ?? texts)].map(
+        (one) => [sign(one), one] as const,
+      );
+      // The first of those that nothing tells apart stands for them.
+      return { by: new Map([...all].reverse()), sign, all };
+    });
+    const casesOf = remembered((id: string) => {
+      const { by, all } = cases(id);
+      return [...new Set(all.map(([sign]) => sign))].map((one) => by.get(one)!);
+    });
+    /** The links over which something may stand there that keeps such a record
+     * from its archive in this stage. */
+    const kept = (entityId: string, stage: string) =>
+      [...this.#relations].flatMap(([id, one]) => {
         const child = target(one.sourceEntity);
-        if (
-          one.archiveBehavior !== 'restrict' ||
-          !(this.#makers.get(child) ?? []).some((maker) => this.can(maker))
-        )
-          return false;
         const archive = (whole.of.get(child) ?? []).find(
           (act) => act.unasked && !act.after,
         );
-        return !archive || !allows(archive.needs, 'linked', id, stage);
+        return target(one.targetEntity) === entityId &&
+          one.archiveBehavior === 'restrict' &&
+          (this.#makers.get(child) ?? []).some((maker) => this.can(maker)) &&
+          !(archive && allows(archive.needs, 'linked', id, stage))
+          ? [id]
+          : [];
       });
+    const both = <T>(make: (entityId: string, stage: string) => T) => {
+      const known = remembered((key: string) => {
+        const [one = '', two = ''] = key.split(' ');
+        return make(one, two);
+      });
+      return (one: string, two: string) => known(`${one} ${two}`);
+    };
+    const shut = remembered((act: Act) =>
+      remembered((stage: string | null) => this.stoppedAt(act, stage)),
+    );
     return {
-      acts: whole.acts,
-      of: whole.of,
-      link: (id) => {
+      ...{ acts: whole.acts, of: whole.of },
+      link: remembered((id: string) => {
         const one = this.#relations.get(id);
         return (
           one && {
             ...{ from: target(one.sourceEntity), to: target(one.targetEntity) },
-            ...{
-              must: one.required === true,
-              keeps: one.archiveBehavior === 'restrict',
-            },
-            parent: one.ownership === 'parentScopedChild',
+            must: one.required === true,
           }
         );
-      },
-      here: (entityId) => here.get(entityId) ?? [],
-      stages: (entityId) =>
+      }),
+      maker: remembered((entityId: string) =>
+        whole.of.get(entityId)?.find(({ makes }) => makes),
+      ),
+      stages: (entityId: string): readonly string[] =>
         whole.stages.get(entityId)?.states.map(({ stateId }) => stateId) ?? [
           ONLY,
         ],
-      first: (entityId) => this.first(entityId),
-      ends: (entityId, stage) =>
+      first: (entityId: string) => this.first(entityId),
+      ends: (entityId: string, stage: string) =>
         whole.stages
           .get(entityId)
-          ?.states.some(
-            ({ stateId, end }) => stateId === stage && end === true,
-          ) ?? false,
-      stageOf: (entityId) => this.#stageOf(entityId),
-      value: (id) => {
-        const kept = whole.keeps.get(id);
-        if (kept?.only)
+          ?.states.some(({ stateId, end }) => stateId === stage && end) ===
+        true,
+      stageOf: (entityId: string) => this.#stageOf(entityId),
+      /** Who fills in a value: people, or the system, and what is known then. */
+      value: remembered((id: string) => {
+        const by = whole.keeps.get(id);
+        const must = this.#isMust(id);
+        if (by?.only)
           return {
-            is: 'worked',
-            says: (values) => {
+            is: 'worked' as const,
+            says: (values?: readonly string[]): Answer => {
               const said = this.#worked(id, values);
-              return said.can === 'yes'
-                ? { is: 'yes' }
-                : { is: 'perhaps', why: said.can === 'open' ? said.why : '' };
+              return said.can === 'open'
+                ? { is: 'perhaps', why: said.why }
+                : { is: 'yes' };
             },
           };
-        if (this.#relations.has(id))
-          return { is: 'link', must: this.#isMust(id) };
-        if (this.#fields.has(id))
-          return {
-            is: 'typed',
-            must: this.#isMust(id),
-            soft: kept !== undefined,
-          };
-        return { is: 'other' };
+        if (this.#relations.has(id)) return { is: 'link' as const };
+        return this.#fields.has(id)
+          ? { is: 'typed' as const, must, soft: by !== undefined }
+          : { is: 'other' as const };
+      }),
+      cases: casesOf,
+      caseOf: (id: string, value: ResolvedOperand) => {
+        const { by, sign } = cases(id);
+        const at = casesOf(id).indexOf(by.get(sign(value)) ?? value);
+        return Math.max(value.status === 'absent' ? 0 : 1, at);
       },
-      cases: (id) => casesOf(id).all,
-      caseOf: (id, value) => {
-        const { all, sign } = casesOf(id);
-        return Math.max(
-          value.status === 'absent' ? 0 : 1,
-          all.findIndex((one) => sign(one) === sign(value)),
-        );
-      },
-      shut: (act, stage) => {
-        const key = `${act.actId} ${stage ?? ''}`;
-        let said = shut.get(key);
-        if (said === undefined)
-          shut.set(key, (said = this.stoppedAt(act, stage).can === 'no'));
-        return said;
-      },
-      rules: (act) => this.conditionsOf(act),
-      saved: (entityId) => this.saved(entityId),
-      operands: (rule) => reads(rule),
-      ask: (act, stage, rules, given) => this.ask(act, stage, rules, given),
-      may: (act) => this.can(act),
-      who: (act) => (this.rights.whoDoes(act) ?? []).map(({ name }) => name),
-      kept: (entityId, stage) => {
-        const key = `${entityId} ${stage}`;
-        const known = kept.get(key) ?? keptBy(entityId, stage);
-        kept.set(key, known);
-        return known;
-      },
-      name: (id) => this.name(id),
-      spend: (units) => this.spend(units),
+      /** Nobody can ever do it there, whatever stands where. */
+      shut: (act: Act, stage: string | null) => shut(act)(stage).can === 'no',
+      rules: remembered((act: Act) => this.conditionsOf(act)),
+      /** With the checks at the save of the record that read the same values. */
+      tied: remembered((act: Act): readonly Rule[] => {
+        const all = [...this.conditionsOf(act)];
+        const reads = (one: Rule) =>
+          operandsOf(one.want.predicate)
+            .filter(({ kind }) => kind !== 'path')
+            .map(operandKeyOf);
+        const left = act.makes || !all.length ? [] : this.saved(act.entityId);
+        for (const one of all)
+          all.push(
+            ...left.filter(
+              (rule) =>
+                !all.includes(rule) &&
+                reads(rule).some((id) => reads(one).includes(id)),
+            ),
+          );
+        return all;
+      }),
+      saved: (entityId: string) => this.saved(entityId),
+      operands: remembered(reads),
+      ask: (...asked: Parameters<Walk['ask']>) => this.ask(...asked),
+      /** Whether anybody holds the rights for it. */
+      may: (act: Act) => this.can(act),
+      who: (act: Act) =>
+        (this.rights.whoDoes(act) ?? []).map(({ name }) => name),
+      kept: both(kept),
+      name: (id: string) => this.name(id),
+      spend: (units: number) => this.spend(units),
     };
   }
 }
@@ -3506,7 +3494,7 @@ function inTime({
             ...{ answer: 'notKnown', question: 'open', block: act.block },
             subject: act.actId,
             of: 'what stands before it',
-            story: `“${act.label}”: ${own.whyNot(all[0]!.at) || (all[0]!.why ?? '')}`,
+            story: `“${act.label}”: ${own.whyNot(all[0]!.at) || (all[0]!.edge.why ?? '')}`,
             cure: 'Let what is not followed state itself.',
           });
         continue;
