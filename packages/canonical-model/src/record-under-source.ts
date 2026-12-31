@@ -94,9 +94,12 @@ function between(
 
 /** The list by which the records of a type are read: the company's own, or that
  * of a type which all companies share. */
-function listOf(def: unknown, entityId: string): string | undefined {
+function listOf(
+  def: unknown,
+  entityId: string,
+): { readonly id: string; readonly shared: boolean } | undefined {
   const own = companyListOf(def, entityId, true);
-  if (own !== undefined) return own;
+  if (own !== undefined) return { id: own, shared: false };
   const lists = rows(def, 'queries').filter(
     (query) =>
       active(query) &&
@@ -108,7 +111,7 @@ function listOf(def: unknown, entityId: string): string | undefined {
   );
   const named = entityId.replace(':entity.', ':query.') + '_list';
   const found = lists.find(({ queryId }) => queryId === named) ?? lists[0];
-  return found && String(found.queryId);
+  return found && { id: String(found.queryId), shared: true };
 }
 
 /** The number fields of a type that a sum can be made of. An amount whose
@@ -196,7 +199,7 @@ function figuresOf(revision: unknown): EngineFigureDeclaration[] {
       return read === undefined ? [] : [[String(entityId), read] as const];
     }),
   );
-  const lists = new Map<string, string | undefined>();
+  const lists = new Map<string, ReturnType<typeof listOf>>();
   const list = (entityId: string) => {
     if (!lists.has(entityId)) lists.set(entityId, listOf(revision, entityId));
     return lists.get(entityId);
@@ -222,9 +225,9 @@ function figuresOf(revision: unknown): EngineFigureDeclaration[] {
         const types = [
           ...new Set([top, ...part.links.map(({ from }) => from)]),
         ].sort();
-        const queryIds = types.flatMap((one) => list(one) ?? []);
+        const read = types.flatMap((one) => list(one) ?? []);
         // A type nobody can list is no right that could be asked.
-        if (queryIds.length < types.length) return [];
+        if (read.length < types.length) return [];
         const figureId = underFigureId(tree.treeId, top, what);
         const { note } = underBeside(figureId);
         // No longer ID than the catalogue takes; it is then not offered.
@@ -252,18 +255,24 @@ function figuresOf(revision: unknown): EngineFigureDeclaration[] {
             ],
             note: { columnId: note },
             rests: {
-              queryIds,
+              queryIds: read.map(({ id }) => id),
               // A person sees the rows of their own list alone; of what is added
               // up they have to see every record.
               wholeQueryIds: types.flatMap((one) =>
-                one === top && !under.has(top) ? [] : list(one)!,
+                one === top && !under.has(top) ? [] : list(one)!.id,
+              ),
+              // Of a type every company shares, the right to the list itself: a
+              // tick, a name or a right in one company would tell what stands
+              // where.
+              sharedQueryIds: read.flatMap(({ id, shared }) =>
+                shared ? [id] : [],
               ),
               fieldIds: more.rests.fieldIds ?? [],
               ...(more.rests.readQueryIds && {
                 readQueryIds: more.rests.readQueryIds,
               }),
               links: part.links.map(({ relationId, from }) => ({
-                queryId: list(from)!,
+                queryId: list(from)!.id,
                 relationId,
               })),
             },
