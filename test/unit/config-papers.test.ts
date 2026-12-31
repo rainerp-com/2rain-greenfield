@@ -103,6 +103,17 @@ test('Issue: what nobody said of the company is “not known”, with where it i
     assert.match(words, one);
 });
 
+test('Issue: a company that told what it set up, and not whether its books have begun, is “not known” and no fault', () => {
+  // Before they begin no account is asked for, and it goes (pressed).
+  const [company] = begun().companies!;
+  const { [BOOKS_SETTING]: books, ...settings } = company!.settings!;
+  assert.ok(books);
+  const findings = told(plain, { companies: [{ ...company!, settings }] });
+  assert.ok(findings.length > 0);
+  for (const { answer, story } of findings)
+    assert.equal(answer, 'notKnown', story);
+});
+
 test('Issue, a planted fault: no account for a kind it books on', () => {
   const [only, ...more] = told(plain, begun('payable'));
   assert.deepEqual(

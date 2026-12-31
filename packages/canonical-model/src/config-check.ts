@@ -383,11 +383,17 @@ function insideOf(
     );
   if (ways.length > MAX_WAYS_INSIDE)
     return stop('It has more ways inside than are followed.');
-  const told = new Set<string>();
+  /** Settings of which nobody has told the answer, and with which answers of
+   * them each need is asked. */
+  const untold = left.filter(({ setting }) => setting !== undefined);
+  const told = new Map<string, { one: Need; under: Set<string> }>();
+  const under = new Set<string>();
+  let now = '';
   const tell = (...one: Parameters<typeof need>) => {
     const key = JSON.stringify([one[0], one[2]?.refusal]);
-    if (!told.has(key)) needs.push(need(...one));
-    told.add(key);
+    const known = told.get(key) ?? { one: need(...one), under: new Set() };
+    told.set(key, known);
+    known.under.add(now);
   };
   const named = (value: string) => {
     const known = contract.values[value];
@@ -406,6 +412,8 @@ function insideOf(
       ),
     );
   for (const way of ways.filter(possible)) {
+    now = untold.map(({ id }) => way[id]).join(' ');
+    under.add(now);
     const held = heldBehaviors(contract, way);
     const sure = new Set(
       held.fills.filter(({ said }) => !said.mayFail).map(({ value }) => value),
@@ -445,6 +453,10 @@ function insideOf(
           },
         );
   }
+  // What each answer of an untold setting asks is asked for sure.
+  const which = untold.map(({ label }) => `“${label}”`).join(' and ');
+  for (const { one, under: some } of told.values())
+    needs.push(some.size === under.size ? one : { ...one, untold: which });
   return { needs, values };
 }
 
@@ -1001,6 +1013,9 @@ const remembered = <K, V>(make: (key: K) => V): ((key: K) => V) => {
 };
 const NODE = { schemaVersion: VALIDATION_NODE_VERSION } as const;
 
+/** What only some answers of a setting ask, while nobody has told it. */
+const whereUntold = (settings: string, why: string) =>
+  `${why} It is asked only with some answers to ${settings}, and nobody has told that.`;
 /** Whether a need is asked while the record stands there. */
 const askedAt = (need: Need, stage: string | null): boolean =>
   !need.whileIn || (stage !== null && need.whileIn.includes(stage));
@@ -1397,6 +1412,12 @@ export class Walk {
 
   /** Whether this one need can be met, for an act in a stage. */
   meets(act: Act, need: Need, everyWay: boolean): Said {
+    const said = this.#meets(act, need, everyWay);
+    return said.can === 'no' && need.untold !== undefined
+      ? notKnown(whereUntold(need.untold, said.why))
+      : said;
+  }
+  #meets(act: Act, need: Need, everyWay: boolean): Said {
     const { want, where } = need;
     switch (want.kind) {
       case 'open':
@@ -3432,9 +3453,20 @@ function walked(
       const { want, block, says, cure } = need;
       const value = valueOf(want);
       const boxes = stands ? silent(act, need) : [];
+      if (need.untold !== undefined && boxes.length && !onTheSpot(need)) {
+        open(
+          need,
+          whereUntold(
+            need.untold,
+            `The box for “${real.name(value)}” may stay empty.`,
+          ),
+        );
+        continue;
+      }
       // An engine's refusal of a box that stands there and may be used.
       if (
         stands &&
+        need.untold === undefined &&
         want.kind === 'refused' &&
         [act, ...(whole.of.get(act.entityId) ?? [])].some((one) =>
           showsIn(one, value),

@@ -765,6 +765,12 @@ export class World {
   }
   /** Whether one need holds as things stand. */
   #holds(slot: Slot, act: Act, need: Need): Answer {
+    const said = this.#met(slot, act, need);
+    return said.is === 'no' && need.untold !== undefined
+      ? perhaps(`${need.says}, with some answers to ${need.untold}.`)
+      : said;
+  }
+  #met(slot: Slot, act: Act, need: Need): Answer {
     const { ground } = this;
     const { want, where, same } = need;
     if (same) return this.#agrees(slot, same);

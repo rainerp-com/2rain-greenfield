@@ -317,6 +317,9 @@ export interface Need {
   readonly whileIn?: readonly string[];
   /** Asked only when a program says so: it may, and it may not. */
   readonly sometimes?: true;
+  /** Asked only with some answers of these settings of the company, which nobody
+   * has told: what it lacks is “not known” then, and no fault. */
+  readonly untold?: string;
   /** The code of the refusal, where it comes from inside an engine. */
   readonly refusal?: string;
   /** It holds that the own link names the very record that `theirs` of the one

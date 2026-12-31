@@ -784,6 +784,25 @@ test('an engine’s act behind an action: every answer, setting, right and set-u
         [...new Set(ask(stormChecks(true, { answers: [{ chosen }] })))],
         ['notKnown', 'notKnown open'],
       );
+    // CHECK-JOIN-1: what only one answer of an untold setting needs is open, and
+    // no fault; what every answer needs is asked for sure.
+    const silent = { companies: [{ name: 'shop', setUp: ['days'] }] };
+    const { why, ...noReason } = binds;
+    assert.ok(why);
+    assert.deepEqual(
+      [...new Set(ask(stormChecks(true, { binds: noReason }), silent))],
+      ['notKnown', 'notKnown open'],
+    );
+    assert.deepEqual(
+      ask(stormChecks(true, { binds: noReason }), { companies: [shop] }),
+      ['doesNotHold', 'doesNotHold what'],
+    );
+    const { much, ...noAmount } = binds;
+    assert.ok(much);
+    assert.equal(
+      ask(stormChecks(true, { binds: noAmount }), silent)[0],
+      'doesNotHold',
+    );
     // B4: the calendar stands on another page.
     assert.deepEqual(
       ask(stormChecks(true, {}), { companies: [{ ...shop, setUp: [] }] }),
