@@ -115,7 +115,9 @@ DECLARE item jsonb; granted jsonb; upgrade uuid; BEGIN
               WHERE NOT north_star_internal.staff_upgrade_made_by(t,e,upgrade,other.principal_id))
             THEN 'nobody here may approve this new version. It carries the changes of your company, and everybody who can approve made one of them. '
               ||'Name another second approver, who made none.'
-            ELSE coalesce(north_star_internal.staff_recovery_sentence(t,e,p,target),'') END; END IF; END IF;
+            ELSE coalesce(CASE WHEN upgrade IS NULL THEN north_star_internal.staff_recovery_sentence(t,e,p,target)
+              ELSE replace(north_star_internal.staff_recovery_sentence(t,e,p,target),
+                'you cannot approve your own change','you cannot approve this new version yourself') END,'') END; END IF; END IF;
     RAISE EXCEPTION 'decision requires a separate approver'; END IF;
   RETURN item; END $$;
 

@@ -141,7 +141,7 @@ test('a field of the company goes before a new version that nobody approved, and
       assert.deepEqual(await stands(), { state: 'waits' });
       assert.match(
         upgradeNotice(await stands()),
-        /finds it under Decisions\.<\/p>/u,
+        /finds it under Decisions\. .*who made none of them\.<\/p>/u,
       );
 
       // The company's own field goes first, and then the new version, which was

@@ -182,8 +182,9 @@ it had made a change of its own. It widens the exception above and adds no secon
   only one who can. The page therefore speaks of a second approver, not of a reviewer.
 - **Where everybody who can approve made a change that is live**, nobody may approve the
   next version, as before this amendment: whoever made part of it does not approve it, and
-  the exception is for somebody who is alone. The page says so, and that another second
-  approver, who made none, has to be named. Who should decide there is an open question
+  the exception is for somebody who is alone. Then nobody finds it under Decisions. The
+  notice on Customize says so to everybody: that whoever made a change cannot approve it,
+  and that another second approver, who made none, has to be named. Who should decide there is an open question
   for the owner.
 - **Where every live change is by people who left**, the owner made no part of the version
   and approves it in the ordinary way: no sentence, and no own approval in the record.

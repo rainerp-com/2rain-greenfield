@@ -72,7 +72,7 @@ const reasons={'decision target unavailable':'the person can no longer be named 
   'decision authority refused':'you no longer have the authority to make this decision',
   'decision requires a separate approver':'nobody may decide about themself',
   // SOLE-OWNER-APPROVAL-1: a second approver appeared after the press.
-  'decision waits for another approver':'someone else can now approve changes, so this change waits for them to approve it',
+  'decision waits for another approver':'someone else can approve changes now, so you cannot approve this alone any more',
   'release approver eligibility event must change current eligibility':'it would not change what this person may approve'};
 // An unmapped reason is never shown raw (review F8).
 // SIGNIN-YES-1: the same refusals, said about a step of a workflow.

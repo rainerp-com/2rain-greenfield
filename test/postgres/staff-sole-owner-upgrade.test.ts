@@ -1,4 +1,4 @@
-// postgres-suite: postgres-913 (estimate 240 s)
+// postgres-suite: postgres-913 (estimate 200 s)
 /**
  * UPGRADE-REPAIR-1 (owner, 30 December 2026: "Yes, allow it"): somebody who runs
  * a company alone takes a new version of ours that carries the company's own
