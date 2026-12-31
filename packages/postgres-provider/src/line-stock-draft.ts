@@ -89,7 +89,12 @@ import {
 } from './record-creation-occurrences.js';
 import { writeOwnMove } from './record-holds.js';
 import { assertRecordStateMove } from './record-state-move.js';
-import { itemTrackingMode } from './inventory-write-invariants.js';
+import {
+  BATCH_NOT_KNOWN,
+  itemFollowed,
+  linesMoved,
+  recordedBefore,
+} from './item-followed.js';
 import {
   freeOnShelves,
   heldForLines,
@@ -407,7 +412,6 @@ export async function readTakePosition(
     if (!found) return malformed();
     return quote(found.physicalName);
   };
-  const tracking = itemTrackingMode(input.target);
   const lineLocation =
     binding.host.location.on === 'line'
       ? `l.${storage.relation(line, binding.host.location.relation)}::text`
@@ -431,7 +435,6 @@ export async function readTakePosition(
     unit: string | null;
     base_unit: string | null;
     sku: string | null;
-    tracking: string | null;
   }>(
     `SELECT l.${storage.id(line)}::text AS id,
             l.${storage.column(line, names.lineNumber)}::text AS number,
@@ -445,8 +448,7 @@ export async function readTakePosition(
             ${lineLocation} AS location,
             ${unit} AS unit,
             i.${itemColumn(names.itemBaseUnit)}::text AS base_unit,
-            i.${itemColumn(names.itemLabel)}::text AS sku,
-            ${tracking ? `i.${tracking.column}::text` : 'NULL::text'} AS tracking
+            i.${itemColumn(names.itemLabel)}::text AS sku
        FROM ${storage.table(line)} l
        LEFT JOIN north_star_module.${quote(item.physicalTableName)} i
          ON i.${quote(item.recordIdentity.column)} = l.${storage.relation(line, binding.host.item)}
@@ -508,7 +510,7 @@ export async function readTakePosition(
     quantity: row.quantity,
   }));
   const position = lineStockPosition(hostLines, slipLines);
-  return { lines, position, tracking };
+  return { lines, position };
 }
 
 /** What is there for these lines, free or held for them, is less than they
@@ -738,7 +740,13 @@ async function draftTake(
   }
 
   // 4. The lines and what Taken slips hold (§4.3).
-  const { lines, position, tracking } = await readTakePosition(client, input);
+  const { lines, position } = await readTakePosition(client, input);
+  const followed = await itemFollowed(
+    client,
+    input.target,
+    company,
+    lines.rows.map((row) => row.item),
+  );
   // SETS-1: goods of a line whose parts stand for it are out twice over.
   for (const { lineId, out } of position.lines) {
     const row = lines.rows.find(({ id }) => id === lineId)!;
@@ -801,7 +809,7 @@ async function draftTake(
         return refuse(
           `Line ${row.number}: the supplier delivers this line to the customer, so nothing of it is taken from the shelf. Take “Supplier delivers it” off the line first if it comes from the shelf after all.`,
         );
-      const mode = tracking?.modeOf(row.tracking) ?? 'none';
+      const { mode } = followed(row.item);
       const bounds = {
         owed: owedOf(p),
         limit: binding.host.limitPerSlip ? row.limit_per_slip : null,
@@ -841,10 +849,10 @@ async function draftTake(
       notes.push(usedAlready(row));
       return [];
     }
-    const followed = (tracking?.modeOf(row.tracking) ?? 'none') !== 'none';
+    const numbered = followed(row.item).mode !== 'none';
     // LOST-UNIT-2: a line an action added is about one that has its number.
-    const own = followed ? actionLineNumber(row.id) : undefined;
-    if (followed && own === undefined)
+    const own = numbered ? actionLineNumber(row.id) : undefined;
+    if (numbered && own === undefined)
       return refuse(
         `Line ${row.number}: ${row.sku ?? 'its item'} is followed by lot or serial number. Choose which numbers to take.`,
       );
@@ -1112,6 +1120,8 @@ function resolveDraft(
 }
 
 interface ReturnedLine {
+  /** PARTS-2: the number it comes in under, where it left under another answer. */
+  readonly comesAs?: string;
   readonly id: string;
   readonly number: string;
   readonly unit: string;
@@ -1149,11 +1159,6 @@ async function returnedLines(
   const slip = storage.entity(machines.slip.entityId);
   const line = storage.entity(slipLineEntityId);
   const own = storage.entity(machines.back.lines!.entityId);
-  const tracking = itemTrackingMode(input.target);
-  const item = input.target.entities.find(
-    (e) => e.entityId === `${binding.host.entity.split(':')[0]}:entity.item`,
-  );
-  if (!item) return malformed();
   const { rows } = await client.query<{
     id: string;
     number: string;
@@ -1162,11 +1167,11 @@ async function returnedLines(
     returned: boolean;
     returned_quantity: string | null;
     tracking_number: string | null;
-    tracking: string | null;
+    item: string;
   }>(
     `SELECT sl.${storage.id(line)}::text AS id,
             ${issue.roles.trackingNumber ? `sl.${storage.column(line, issue.roles.trackingNumber)}::text` : 'NULL::text'} AS tracking_number,
-            ${tracking ? `(SELECT i.${tracking.column}::text FROM north_star_module.${quote(item.physicalTableName)} i WHERE i.tenant_id = sl.tenant_id AND i.environment_id = sl.environment_id AND i.${quote(item.recordIdentity.column)} = sl.${storage.relation(line, issue.roles.item!)})` : 'NULL::text'} AS tracking,
+            sl.${storage.relation(line, issue.roles.item!)}::text AS item,
             sl.${storage.column(line, `${slipLineEntityId.replace(':entity.', ':field.')}_line_number`)}::text AS number,
             sl.${storage.column(line, issue.roles.unit!)}::text AS unit,
             trim_scale(sl.${storage.column(line, issue.roles.quantity!)})::text AS quantity,
@@ -1201,17 +1206,61 @@ async function returnedLines(
   }));
   if (lines.every((l) => l.out === '0'))
     return refuse('This slip has already been put back.');
+  const followed = await itemFollowed(
+    client,
+    input.target,
+    company,
+    lines.map((row) => row.item),
+  );
+  const changed = lines.filter((row) => followed(row.item).since !== null);
+  const moved = changed.length
+    ? await linesMoved(
+        client,
+        company,
+        changed.map((row) => row.id),
+      )
+    : new Map<string, string>();
+  /** The company began or ended to follow it since it left. */
+  const across = (row: (typeof lines)[number]) =>
+    recordedBefore(moved.get(row.id) ?? '', followed(row.item).since);
+  const comesAs = (row: (typeof lines)[number], given: string | null) => {
+    const { mode } = followed(row.item);
+    if (mode === 'none')
+      return given === null
+        ? {}
+        : refuse(
+            `Line ${row.number}: its item is not followed by number any more, so it comes back without one. Leave the number empty.`,
+          );
+    if (given !== null) return { comesAs: given };
+    return refuse(
+      mode === 'unit'
+        ? `Line ${row.number} went out before its item was followed by serial number. Give the number of the piece that comes back.`
+        : `Line ${row.number} went out before its item was followed by batch. Give the batch it comes in as, or “${BATCH_NOT_KNOWN}”.`,
+    );
+  };
   const back = lines.flatMap((row) => {
     const { id, number, unit, out } = row;
     if (!chosen)
-      return out === '0' ? [] : [{ id, number, unit, quantity: out }];
+      return out === '0'
+        ? []
+        : [
+            {
+              id,
+              number,
+              unit,
+              quantity: out,
+              ...(across(row) && comesAs(row, null)),
+            },
+          ];
     // LOT-SERIAL-2: a slip's line has one number, so one part of it comes back.
     const [part, second] = chosen.get(id) ?? [];
     if (second)
       return refuse(`Line ${number} is named twice. Give it one quantity.`);
     if (part === undefined || /^0+(?:\.0+)?$/u.test(part.quantity)) return [];
     const typed = part.quantity;
+    const other = across(row);
     if (
+      !other &&
       part.trackingNumber !== null &&
       (row.tracking_number === null ||
         canonicalStockTrackingNumber(part.trackingNumber) !==
@@ -1228,15 +1277,17 @@ async function returnedLines(
     });
     if ('problem' in checked)
       return refuse(`Line ${number}: ${checked.problem}`);
+    const named = other ? comesAs(row, part.trackingNumber) : {};
+    const serial = other ? part.trackingNumber : row.tracking_number;
     if (
-      row.tracking_number !== null &&
-      tracking?.modeOf(row.tracking) === 'unit' &&
+      serial !== null &&
+      followed(row.item).mode === 'unit' &&
       checked.quantity !== '1'
     )
       return refuse(
-        `Line ${number}: serial ${row.tracking_number} is one piece. Enter 1 to put it back, or leave it empty.`,
+        `Line ${number}: serial ${serial} is one piece. Enter 1 to put it back, or leave it empty.`,
       );
-    return [{ id, number, unit, quantity: checked.quantity }];
+    return [{ id, number, unit, quantity: checked.quantity, ...named }];
   });
   return back.length
     ? back
@@ -1402,6 +1453,11 @@ async function draftPutBack(
           ...(place !== undefined ? [place] : []),
         ],
       );
+      if (part.comesAs !== undefined)
+        await client.query(
+          'SELECT north_star_internal.stock_back_number_set($1,$2,$3,$4)',
+          [company, slipId, part.id, part.comesAs],
+        );
     }
     await recordCreations(client, line, company, made);
   }

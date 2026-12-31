@@ -306,7 +306,7 @@ type Setup = Pick<
   ReturnType<typeof lotExpiryScreens>,
   | 'companies'
   | 'mayDate'
-  | 'modeOf'
+  | 'followedIn'
   | 'of'
   | 'page'
   | 'parts'
@@ -367,7 +367,11 @@ export function lotSetupEngines(options: {
           ? (await lots.parts(view, company.id)).items.has(itemId)
           : false;
         // Said before anything is asked: with days on it already it may go off.
-        if (company && !now && (await lots.modeOf(view, itemId)) !== 'batch')
+        if (
+          company &&
+          !now &&
+          (await lots.followedIn(view, company.id, itemId)) !== 'batch'
+        )
           return { kind: 'refused', reason: 'said', sentence: ONLY_BY_LOT };
         const unsaid = answers.on !== 'yes' && answers.on !== 'no';
         if (!filled || !company || unsaid)

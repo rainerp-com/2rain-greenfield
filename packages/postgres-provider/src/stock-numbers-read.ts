@@ -40,7 +40,11 @@ import {
   standingHolds,
   standingHoldsOnPage,
 } from './held-stock.js';
-import { itemTrackingStorage } from './inventory-write-invariants.js';
+import {
+  itemFollowed,
+  numbersKnown,
+  type FollowedMode,
+} from './item-followed.js';
 import {
   frozenLineStockBindings,
   LineStockStorage,
@@ -323,7 +327,7 @@ function onePageNumbers(
           [where.company, where.lineIds],
         ),
       );
-      const modes = await read.modes(view, [
+      const modes = await read.modes(view, where.company, [
         ...new Set(rows.flatMap((row) => (row.item ? [row.item] : []))),
       ]);
       for (const row of rows) {
@@ -366,27 +370,22 @@ function onePageNumbers(
         ),
       );
     },
-    async modes(view: RequestRuntimeView, itemIds: readonly string[]) {
+    /** How the company follows each of these; no company, no answer. */
+    async modes(
+      view: RequestRuntimeView,
+      company: string | null,
+      itemIds: readonly string[],
+    ): Promise<ReadonlyMap<string, FollowedMode>> {
       bookings.expect(itemIds);
-      const modes = new Map<string, 'none' | 'batch' | 'unit'>();
-      const [tracking] = itemTrackingStorage(await storageOf(pool, view));
-      if (!tracking || !itemIds.length) return modes;
-      const { item, fieldId, modeOf } = tracking;
-      const column = item.columns.find(
-        (candidate) => candidate.canonicalFieldId === fieldId,
-      )!.physicalName;
-      const { rows } = await moduleRead(pool, view, (client) =>
-        client.query<{ id: string; mode: string | null }>(
-          `SELECT ${q(item.recordIdentity.column)}::text AS id, ${q(column)} AS mode
-             FROM ${fulfillmentTable(item)}
-            WHERE tenant_id = north_star_internal.trusted_tenant_id()
-              AND environment_id = north_star_internal.trusted_environment_id()
-              AND ${q(item.recordIdentity.column)} = ANY($1::uuid[])`,
-          [itemIds],
-        ),
+      const storage = await storageOf(pool, view);
+      if (company === null || !itemIds.length || !numbersKnown(storage))
+        return new Map();
+      const followed = await moduleRead(pool, view, (client) =>
+        itemFollowed(client, storage, company, itemIds),
       );
-      for (const row of rows) modes.set(row.id, modeOf(row.mode));
-      return modes;
+      return new Map(
+        itemIds.map((item) => [item.toLowerCase(), followed(item).mode]),
+      );
     },
     async onHand(
       view: RequestRuntimeView,

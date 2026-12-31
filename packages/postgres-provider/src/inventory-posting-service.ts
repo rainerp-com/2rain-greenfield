@@ -58,6 +58,12 @@ import {
 } from './document-stock-custody.js';
 import type { UnitTransferHost } from './unit-stock-transfer.js';
 import { refuseHeldStock, type HeldHere } from './held-stock.js';
+import {
+  itemFollowed,
+  recordedBefore,
+  type FollowedMode,
+  type FollowedOf,
+} from './item-followed.js';
 import { expiredLotRefusal, takeExpiredLots } from './stock-lot-expiry.js';
 import { bookedStockRefusal } from './booked-stock-refusal.js';
 import { currentPolicyVersionOf } from './current-policy.js';
@@ -964,9 +970,6 @@ interface MovementEffectReservationBinding {
  * number and v2 stamp, and the stock document line's number.
  */
 interface TrackingBinding {
-  readonly itemTrackingBatch: string;
-  readonly itemTrackingColumn: string;
-  readonly itemTrackingUnit: string;
   readonly movementStockVersionV2: string;
   readonly movementTrackingColumn: string;
   readonly transactionLineTrackingColumn: string;
@@ -2722,6 +2725,16 @@ export class PostgresInventoryPostingService {
           posting,
         );
       }
+      const sameNumberBack: SameNumberBack = (itemId, original, line) =>
+        assertSameNumberBack(
+          client,
+          this.registration.storageTarget,
+          this.#binding,
+          parsed.legalEntityId,
+          itemId,
+          original,
+          line,
+        );
       if (isReceiptPosting(posting)) {
         await assertReceiptBounds(
           client,
@@ -2736,6 +2749,7 @@ export class PostgresInventoryPostingService {
           this.#binding.receipt!,
           context,
           posting.command,
+          sameNumberBack,
         );
       }
       if (posting.postingRole === 'shipment') {
@@ -2752,6 +2766,7 @@ export class PostgresInventoryPostingService {
           this.#binding.fulfillment!,
           context,
           posting.command,
+          sameNumberBack,
         );
       }
       if (isStockCountPosting(posting)) {
@@ -2760,6 +2775,7 @@ export class PostgresInventoryPostingService {
           this.#binding,
           context,
           posting,
+          sameNumberBack,
         );
         // COUNT-ORDER-1: read under the same stock locks, so of two counts of
         // one stock posted at once the second one sees the first.
@@ -5399,9 +5415,6 @@ function trackingBinding(
       'storage target declares the tracking number on only some of item, movement and stock line',
     );
   return Object.freeze({
-    itemTrackingBatch: requiredEnumOption(itemTracking, 'batch'),
-    itemTrackingColumn: itemTracking.name,
-    itemTrackingUnit: requiredEnumOption(itemTracking, 'unit'),
     movementStockVersionV2: requiredEnumOption(movementStockVersion, 'v2'),
     movementTrackingColumn: movementTracking.name,
     transactionLineTrackingColumn: lineTracking.name,
@@ -6145,16 +6158,38 @@ function countedStockKey(line: { readonly itemId: string }): string {
  * earlier one -- a correction, a reversal, goods sent back or put back --
  * carries that movement's own number, so a number that never left cannot
  * return and a lot is never exchanged for another on the way.
+ *
+ * PARTS-2: but for goods that left before the company began or ended to follow
+ * the item. Across a beginning they come back under the number they are given,
+ * across an end under none. The caller holds the stock keys of the item, which
+ * whoever begins or ends takes first.
  */
-function assertSameNumberBack(
-  binding: PostingStorageBinding,
+type SameNumberBack = (
+  itemId: string,
   original: Readonly<Record<string, unknown>>,
   line: object,
-): void {
+) => Promise<void>;
+async function assertSameNumberBack(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  binding: PostingStorageBinding,
+  company: string,
+  itemId: string,
+  original: Readonly<Record<string, unknown>>,
+  line: object,
+): Promise<void> {
   const column = binding.tracking?.movementTrackingColumn;
   const went = column ? (original[column] ?? null) : null;
   const back = trackingNumberOf(line);
   if (went === back) return;
+  const now = (await itemFollowed(client, target, company, [itemId]))(itemId);
+  const recorded = original[binding.moves.recordedAt];
+  if (
+    recorded instanceof Date &&
+    recordedBefore(recorded.toISOString(), now.since) &&
+    (now.mode === 'none') === (back === null)
+  )
+    return;
   throw postingError(
     'INVENTORY_TRACKING_NUMBER_NOT_THE_SAME',
     went === null
@@ -6448,7 +6483,7 @@ async function assertPostingMasters(
   carried: ReadonlyMap<string, string>,
   /** Goods put back: the same press lands them once their review is read again. */
   lands: boolean,
-): Promise<ReadonlyMap<string, StockTrackingModeRead>> {
+): Promise<ReadonlyMap<string, FollowedMode>> {
   const itemIds = [
     ...new Set(movements.map((movement) => movement.itemId)),
   ].toSorted();
@@ -6456,12 +6491,10 @@ async function assertPostingMasters(
     archived: boolean;
     baseUnit: string;
     itemId: string;
-    tracking: string | null;
   }>(
     `SELECT ${quoted(binding.item.recordIdColumn)}::text AS "itemId",
             ${quoted(binding.itemBaseUnitColumn)}::text AS "baseUnit",
-            ${quoted(binding.item.archiveColumn)} IS NOT NULL AS archived,
-            ${binding.tracking ? quoted(binding.tracking.itemTrackingColumn) + '::text' : 'NULL::text'} AS "tracking"
+            ${quoted(binding.item.archiveColumn)} IS NOT NULL AS archived
        FROM ${table(binding, binding.item)}
       WHERE tenant_id = $1 AND environment_id = $2
         AND ${quoted(binding.item.recordIdColumn)} = ANY($3::uuid[])
@@ -6498,17 +6531,35 @@ async function assertPostingMasters(
       )
       .map((item) => [item.itemId.toLowerCase(), item.baseUnit]),
   );
-  // LOT-SERIAL-1: the item's tracking mode, read in the same locked row.
-  const trackingModes = new Map<string, StockTrackingModeRead>(
-    items.rows.map((item) => [
-      item.itemId.toLowerCase(),
-      item.tracking === binding.tracking?.itemTrackingBatch
-        ? 'batch'
-        : item.tracking === binding.tracking?.itemTrackingUnit
-          ? 'unit'
-          : 'none',
-    ]),
+  // PARTS-2: how THIS company follows each item on the day of the posting, read
+  // behind the lock of the item's row: whoever begins or ends takes it as well.
+  const { businessPeriod, recordedAt } = movements[0]!;
+  const followed = await itemFollowed(
+    client,
+    storage,
+    legalEntityId,
+    items.rows.map((item) => item.itemId),
+    businessPeriod,
   );
+  const trackingModes = new Map<string, FollowedMode>();
+  for (const { itemId } of items.rows) {
+    const { mode, firstDay, since } = followed(itemId);
+    // What lay there on that day was restated: nothing slips in before it.
+    if (firstDay !== null && businessPeriod < firstDay)
+      throw postingError(
+        'INVENTORY_FOLLOWED_LATER',
+        `item ${itemId} is followed in another way since ${firstDay}, so nothing is posted for ${businessPeriod}`,
+        { itemId, effectivePeriod: businessPeriod, firstDay, mode },
+      );
+    // A posting that took its moment before that row and waited for its lock.
+    if (recordedBefore(recordedAt, since))
+      throw postingError(
+        'INVENTORY_RECORDED_AT_REGRESSION',
+        `this posting records ${recordedAt}, and item ${itemId} is followed in another way since ${since!}`,
+        { itemId },
+      );
+    trackingModes.set(itemId.toLowerCase(), mode);
+  }
   const legal = await client.query<{ status: string }>(
     `SELECT ${quoted(binding.legalEntityStatusColumn)} AS status
        FROM ${table(binding, binding.legalEntity)}
@@ -6572,6 +6623,8 @@ async function assertPostingMasters(
       binding,
       binding.tracking,
       context,
+      legalEntityId,
+      followed,
       trackingModes,
     );
     // LOT-SERIAL-1 (ruling d): THE DOOR. No movement carrying a tracking
@@ -6600,6 +6653,9 @@ async function assertPostingMasters(
  * past it: an untracked item with a numbered movement anywhere, or a tracked
  * item with an unnumbered one, posts nothing. Read under the item row locks.
  *
+ * PARTS-2: of this company alone, and recorded since the newest beginning or
+ * end there: what moved before it moved under the answer of before.
+ *
  * ONE earlier movement answers for all of them (LOT-SERIAL-2): every posting
  * of the item passes here first, so its history is all numbered or all not.
  * The lookup stops at the first row of the movement's own item index and never
@@ -6611,7 +6667,9 @@ async function enforceTrackingHistory(
   binding: PostingStorageBinding,
   tracking: TrackingBinding,
   context: TrustedRequestContext,
-  modes: ReadonlyMap<string, StockTrackingModeRead>,
+  company: string,
+  followed: FollowedOf,
+  modes: ReadonlyMap<string, FollowedMode>,
 ): Promise<void> {
   const itemIds = [...modes.keys()].toSorted();
   if (itemIds.length === 0) return;
@@ -6627,10 +6685,18 @@ async function enforceTrackingHistory(
             (SELECT movement.${number} IS NOT NULL
                FROM ${table(binding, binding.movement)} AS movement
               WHERE movement.tenant_id = $1 AND movement.environment_id = $2
+                AND movement.${quoted(binding.movement.legalEntityColumn!)} = $5
                 AND movement.${item} = ids.item_id
+                AND (ids.since IS NULL OR movement.${quoted(binding.moves.recordedAt)} > ids.since)
               LIMIT 1) AS numbered
-       FROM unnest($3::uuid[]) AS ids(item_id)`,
-    [context.tenantId, context.environmentId, itemIds],
+       FROM unnest($3::uuid[], $4::timestamptz[]) AS ids(item_id, since)`,
+    [
+      context.tenantId,
+      context.environmentId,
+      itemIds,
+      itemIds.map((itemId) => followed(itemId).since),
+      company,
+    ],
   );
   for (const row of history.rows) {
     const mode = modes.get(row.itemId)!;
@@ -6645,8 +6711,6 @@ async function enforceTrackingHistory(
   }
 }
 
-type StockTrackingModeRead = 'none' | 'batch' | 'unit';
-
 /**
  * LOT-SERIAL-1 (ADR-0016 v2). The kernel's own refusals of the tracking
  * member, against the item's mode read under its row lock: an untracked item
@@ -6655,7 +6719,7 @@ type StockTrackingModeRead = 'none' | 'batch' | 'unit';
  */
 function enforceTrackingNumber(
   movement: PlannedMovement,
-  mode: StockTrackingModeRead,
+  mode: FollowedMode,
 ): void {
   if (mode === 'none') {
     if (movement.trackingNumber !== null)
@@ -6727,7 +6791,7 @@ async function enforceTrackedUnits(
   context: TrustedRequestContext,
   legalEntityId: string,
   movements: readonly PlannedMovement[],
-  modes: ReadonlyMap<string, StockTrackingModeRead>,
+  modes: ReadonlyMap<string, FollowedMode>,
 ): Promise<void> {
   if (!binding.tracking) return;
   const tracked = movements.filter(
@@ -7768,6 +7832,7 @@ async function assertReceiptCompensation(
   binding: ReceiptBinding,
   context: TrustedRequestContext,
   command: DerivedGoodsReceiptCommand,
+  sameNumberBack: SameNumberBack,
 ): Promise<void> {
   if (command.kind === 'initial') return;
   const source = await receiptRow(
@@ -7881,7 +7946,7 @@ async function assertReceiptCompensation(
         'RECEIPT_CORRECTION_INVALID',
         'Correction must preserve order-line, item, location and unit attribution',
       );
-    assertSameNumberBack(storage, original, line);
+    await sameNumberBack(line.itemId, original, line);
     // SUPPLIER-RETURN-1: the goods leave at the cost the receipt line froze,
     // never at a cost the return states for itself.
     if (
@@ -8505,6 +8570,7 @@ async function assertShipmentCompensation(
   binding: FulfillmentBinding,
   context: TrustedRequestContext,
   command: DerivedShipmentCommand,
+  sameNumberBack: SameNumberBack,
 ): Promise<void> {
   if (command.kind === 'initial') return;
   const originalHeader = await fulfillmentRowForEntity(
@@ -8636,7 +8702,7 @@ async function assertShipmentCompensation(
         'FULFILLMENT_SHIPMENT_INVALID',
         'Correction must preserve original order-line, reservation, item, location and unit attribution',
       );
-    assertSameNumberBack(storage, original, line);
+    await sameNumberBack(line.itemId, original, line);
     const available = remaining.get(String(original.record_id))!;
     const attempted = fulfillmentQuantity(line.quantityDelta);
     if (
@@ -11302,6 +11368,7 @@ async function assertStockCountCompensationAvailable(
   binding: PostingStorageBinding,
   context: TrustedRequestContext,
   posting: Extract<ParsedPosting, { postingRole: 'correction' | 'count' }>,
+  sameNumberBack: SameNumberBack,
 ): Promise<void> {
   const { command } = posting;
   if (command.kind === 'initial') return;
@@ -11366,7 +11433,7 @@ async function assertStockCountCompensationAvailable(
               ${quoted(binding.moves.place)}::text AS "locationId",
               ${quoted(binding.moves.quantity)}::text AS "quantityDelta",
               ${quoted(binding.moves.unit)} AS "unitId"
-              ${binding.tracking ? `, movement.${quoted(binding.tracking.movementTrackingColumn)}` : ''}
+              ${binding.tracking ? `, movement.${quoted(binding.tracking.movementTrackingColumn)}, movement.${quoted(binding.moves.recordedAt)}` : ''}
          FROM ${table(binding, binding.movement)} AS movement
          JOIN ${table(binding, binding.stockCountLine)} AS count_line
            ON count_line.tenant_id = movement.tenant_id
@@ -11401,7 +11468,7 @@ async function assertStockCountCompensationAvailable(
         { stockCountLineId: line.stockCountLineId },
       );
     }
-    assertSameNumberBack(binding, priorLine!, line);
+    await sameNumberBack(line.itemId, priorLine!, line);
   }
 }
 

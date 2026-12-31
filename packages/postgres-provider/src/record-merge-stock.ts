@@ -14,6 +14,7 @@ import {
   zero,
   type Fraction,
 } from './inventory-valuation.js';
+import { followedAnywhere } from './item-followed.js';
 import { uuidV5 } from './linked-step-runner.js';
 import {
   costedActions,
@@ -22,7 +23,6 @@ import {
   mergePairs,
   proposedAt,
   stockInBooks,
-  trackedItems,
   type MergeCostDependencies,
   type MergeStockLine,
 } from './record-merge-carry.js';
@@ -301,7 +301,10 @@ export async function readMergeStock(
   // Nor by lot or serial number, with nothing on hand either: goods put back
   // later could not say which number they are.
   if (
-    (await trackedItems(client, entity, [pair.duplicateId, pair.keepId])).length
+    await followedAnywhere(client, release.storage, [
+      pair.duplicateId,
+      pair.keepId,
+    ])
   )
     return refused('stockNumbered');
   const { rows: held } = await client.query<{

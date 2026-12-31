@@ -43,7 +43,7 @@ import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import type { LineHoldsBefore } from '../../runtime/src/semantic-operation-gateway.js';
 import { partWrites, setWithoutParts } from './set-parts.js';
 import { bookedStockRefusal } from './booked-stock-refusal.js';
-import { itemTrackingMode } from './inventory-write-invariants.js';
+import { itemFollowed } from './item-followed.js';
 import {
   lineStockBindings,
   lineStockWaitingAt,
@@ -366,7 +366,6 @@ export async function readLinesOf(
       throw new Error(`line-stock hold storage is missing ${fieldId}`);
     return quote(found.physicalName);
   };
-  const tracking = itemTrackingMode(target);
   const lineLocation =
     binding.host.location.on === 'line'
       ? `l.${storage.relation(line, binding.host.location.relation)}::text`
@@ -390,7 +389,6 @@ export async function readLinesOf(
     unit: string | null;
     base_unit: string | null;
     sku: string | null;
-    tracking: string | null;
   }>(
     `SELECT l.${storage.id(line)}::text AS id,
             l.${storage.column(line, `${binding.host.lineEntity.replace(':entity.', ':field.')}_line_number`)}::text AS number,
@@ -405,8 +403,7 @@ export async function readLinesOf(
             ${lineLocation} AS location,
             ${unit} AS unit,
             i.${itemColumn(names.baseUnit)}::text AS base_unit,
-            i.${itemColumn(names.label)}::text AS sku,
-            ${tracking ? `i.${tracking.column}::text` : 'NULL::text'} AS tracking
+            i.${itemColumn(names.label)}::text AS sku
        FROM ${storage.table(line)} l
        JOIN ${storage.table(host)} h
          ON h.${storage.id(host)} = l.${storage.relation(line, binding.host.lines)}
@@ -420,6 +417,12 @@ export async function readLinesOf(
         ${lines ? '' : `AND l.${storage.archived(line)} IS NULL`}
       ORDER BY 2`,
     ['lineIds' in of ? of.lineIds : of.hostIds, company, names.stocked],
+  );
+  const followed = await itemFollowed(
+    client,
+    target,
+    company,
+    rows.rows.map((r) => r.item),
   );
   return rows.rows.map((r) => ({
     id: r.id,
@@ -436,7 +439,7 @@ export async function readLinesOf(
     unit: r.unit,
     baseUnit: r.base_unit,
     sku: r.sku,
-    followed: tracking !== null && tracking.modeOf(r.tracking) !== 'none',
+    followed: followed(r.item).mode !== 'none',
   }));
 }
 

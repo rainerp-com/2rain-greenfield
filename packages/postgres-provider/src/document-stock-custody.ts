@@ -6,6 +6,7 @@ import { escapeIdentifier, type PoolClient } from 'pg';
 import type { StockTransferBinding } from '../../canonical-model/src/document-posting-schema.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import { unavailable } from './document-stock.js';
+import { itemFollowed } from './item-followed.js';
 
 /**
  * UNIT-STOCK-1 (ruling K1, slice 1): a bookable unit that is also stock. The
@@ -36,8 +37,8 @@ export interface CustodyBinding {
   readonly baseUnit: string;
   readonly location: { readonly entity: Entity; readonly column: string };
   readonly outLocation: { readonly entity: Entity; readonly column: string };
-  /** LOT-SERIAL-2: the item's Tracking, and the unit's own number. */
-  readonly itemTracking: string | null;
+  readonly storage: StorageTargetPayloadV1;
+  /** LOT-SERIAL-2: the unit's own number. */
   readonly number: string | null;
   readonly movementNumber: string | null;
   readonly movement: Entity;
@@ -160,10 +161,7 @@ export function custodyBinding(
       )?.physicalName ?? unavailable(),
     location: link(block.roles.location),
     outLocation: link(block.roles.outLocation),
-    itemTracking:
-      item.entity.columns.find((c) =>
-        c.canonicalFieldId?.endsWith(':field.item_tracking'),
-      )?.physicalName ?? null,
+    storage,
     number:
       block.roles.trackingNumber === undefined
         ? null
@@ -299,14 +297,12 @@ async function currentUnit(
     item_empty: boolean;
     location_empty: boolean;
     out_empty: boolean;
-    tracking: string | null;
     number: string | null;
   }>(
     `SELECT u.revision::text, i.record_id::text AS item, i.${q(b.baseUnit)} AS unit,
             p.record_id::text AS location, o.record_id::text AS out,
             u.${q(b.item.column)} IS NULL AS item_empty, u.${q(b.location.column)} IS NULL AS location_empty,
             u.${q(b.outLocation.column)} IS NULL AS out_empty,
-            ${b.itemTracking ? `i.${q(b.itemTracking)}` : 'NULL::text'} AS tracking,
             ${b.number ? `u.${q(b.number)}` : 'NULL::text'} AS number
        FROM ${table(b.header)} u
        ${target('i', b.item)}
@@ -338,8 +334,9 @@ async function currentUnit(
   // LOT-SERIAL-2: the item is followed by number, so its unit leaves under its
   // own number. Never "not tracked" without a word, never typed a second time.
   const followed =
-    row.tracking?.endsWith(':option.item_tracking_batch') === true ||
-    row.tracking?.endsWith(':option.item_tracking_unit') === true;
+    (await itemFollowed(client, b.storage, subject.company, [row.item]))(
+      row.item,
+    ).mode !== 'none';
   if (followed && !b.number)
     throw new CustodyBookingRefused('booking.stockNumberNotLinked');
   if (followed && !row.number?.trim())

@@ -36,6 +36,7 @@ import {
   type StorageTargetPayloadV1,
 } from '../../compiler/src/index.js';
 import { heldOffFree, refuseHeldStock } from './held-stock.js';
+import { itemFollowed } from './item-followed.js';
 import { lineStockHoldLetGo } from './line-stock-hold.js';
 import { recordTransitions } from './record-creation-occurrences.js';
 import { passOn } from './waiting-stock.js';
@@ -385,6 +386,9 @@ async function reserve(
     client,
     binding,
     request,
+    context.projection(PROJECTION_FAMILY_IDS.storageTarget)
+      .payload as StorageTargetPayloadV1,
+    prepared.legalEntityId,
     itemId,
     locationId,
     unitId,
@@ -978,19 +982,16 @@ async function assertItemLocation(
   client: PoolClient,
   binding: FulfillmentBinding,
   request: RegisteredCapabilityOperationExecutionRequest,
+  storage: StorageTargetPayloadV1,
+  company: string,
   itemId: string,
   locationId: string,
   unitId: string,
   reservation: FulfillmentRow,
   quantity: bigint,
 ): Promise<string | null> {
-  // LOT-SERIAL-1: the item's tracking mode, when the release declares one.
-  const tracking = binding.item.columns.find((entry) =>
-    entry.canonicalFieldId.endsWith(':field.item_tracking'),
-  );
-  const item = await client.query<{ unit: string; tracking: string | null }>(
-    `SELECT ${q(fulfillmentColumn(binding.item, 'item_base_unit'))}::text AS unit,
-            ${tracking ? q(tracking.physicalName) + '::text' : 'NULL::text'} AS tracking
+  const item = await client.query<{ unit: string }>(
+    `SELECT ${q(fulfillmentColumn(binding.item, 'item_base_unit'))}::text AS unit
        FROM ${fulfillmentTable(binding.item)}
       WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
         AND archived_at IS NULL FOR NO KEY UPDATE`,
@@ -1004,10 +1005,10 @@ async function assertItemLocation(
   // LOT-SERIAL-2: an order's hold on a followed item names the lot or serial
   // it keeps, and its shipment ships that one. One that names none is refused
   // here, where it can still be chosen, and not at the dock.
-  const mode = item.rows[0]!.tracking;
-  const unit = mode?.endsWith(':option.item_tracking_unit') === true;
-  const followed =
-    unit || mode?.endsWith(':option.item_tracking_batch') === true;
+  const followedNow = await itemFollowed(client, storage, company, [itemId]);
+  const { mode } = followedNow(itemId);
+  const unit = mode === 'unit';
+  const followed = mode !== 'none';
   const held = heldNumberOf(binding, reservation);
   if (followed && held === null)
     throw fulfillmentError(

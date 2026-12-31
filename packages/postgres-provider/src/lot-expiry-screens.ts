@@ -392,8 +392,11 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
         items: new Set(rows.flatMap(({ item }) => (item ? [item] : []))),
       };
     },
-    modeOf: async (view: RequestRuntimeView, itemId: string) =>
-      (await numbers.modes(view, [itemId])).get(itemId),
+    followedIn: async (
+      view: RequestRuntimeView,
+      company: string,
+      itemId: string,
+    ) => (await numbers.modes(view, company, [itemId])).get(itemId),
     async setPart(
       view: RequestRuntimeView,
       change: {
@@ -406,8 +409,9 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
       if (
         change.itemId &&
         change.on &&
-        (await numbers.modes(view, [change.itemId])).get(change.itemId) !==
-          'batch'
+        (await numbers.modes(view, change.company, [change.itemId])).get(
+          change.itemId,
+        ) !== 'batch'
       )
         return ONLY_BY_LOT;
       return write(view, 'SELECT platform.stock_part_set($1,$2,$3,$4)', [
@@ -819,8 +823,9 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
               id: asked.itemId,
               label: itemNames.get(asked.itemId)!,
               mode:
-                (await numbers.modes(view, [asked.itemId])).get(asked.itemId) ??
-                'none',
+                (await numbers.modes(view, company, [asked.itemId])).get(
+                  asked.itemId,
+                ) ?? 'none',
               unit: await unitOf(view, `${ns}:entity.item`, asked.itemId),
               on: items.has(asked.itemId),
               dates: dates.map((d) => ({ ...d, at: d.at.toISOString() })),

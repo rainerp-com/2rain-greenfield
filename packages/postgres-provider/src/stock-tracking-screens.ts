@@ -115,7 +115,7 @@ export function stockTrackingScreens(pool: Pool): StockTrackingScreens {
           (await client.query<{ used: boolean }>(usedSql, [record.recordId]))
             .rows[0]?.used === true,
       );
-      const mode = tracking.modeOf(record.values[tracking.fieldId]);
+      const mode = tracking.means(record.values[tracking.fieldId]);
       if (!used)
         return mode === 'none' ? ITEM_TRACKING_NOTES.chooseFirst : null;
       return mode === 'none'

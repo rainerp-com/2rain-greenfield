@@ -39,9 +39,10 @@ export interface StockNumbersGateway {
   readonly trace?: unknown;
   /** The same answers for one page or one press, reading bookings once. */
   readonly forPage?: () => StockNumbersGateway;
-  /** How each item is followed; an item the reader may not see is left out. */
+  /** How this company follows each item; no company, no answer. */
   readonly modes: (
     view: never,
+    company: string | null,
     itemIds: readonly string[],
   ) => Promise<ReadonlyMap<string, StockNumberMode>>;
   /** What is on hand at one place, number by number, under the reader's rights. */

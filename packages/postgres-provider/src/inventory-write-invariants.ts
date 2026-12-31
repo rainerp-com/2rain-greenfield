@@ -1,6 +1,7 @@
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import { STOCK_TRACKING_SETTING } from '../../canonical-model/src/stock-tracking.js';
+import { trackingBox, type FollowedMode } from './item-followed.js';
 import type {
   HistoryDependentWriteInvariant,
   ModuleWriteInvariantProvider,
@@ -68,33 +69,15 @@ const STOCK_LINE_ENTITY =
 
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
-/** The mode a stored or sent Tracking value means; empty is "Not tracked". */
-type TrackingMode = 'none' | 'batch' | 'unit';
-
 export interface ItemTrackingStorage {
   readonly item: StorageTargetPayloadV1['entities'][number];
   readonly fieldId: string;
-  readonly modeOf: (value: unknown) => TrackingMode;
+  readonly means: (value: unknown) => FollowedMode;
   /**
    * Whether anything that fixes the item's mode names it: `SELECT ... AS used`
    * over $1, the item's record id. Each part stops at its first row.
    */
   readonly usedSql: string | null;
-}
-
-/** The item's Tracking column, quoted, and what its values mean; or null. */
-export function itemTrackingMode(storage: StorageTargetPayloadV1) {
-  const [tracking] = itemTrackingStorage(storage);
-  return tracking
-    ? {
-        column: quoted(
-          tracking.item.columns.find(
-            (candidate) => candidate.canonicalFieldId === tracking.fieldId,
-          )!.physicalName,
-        ),
-        modeOf: tracking.modeOf,
-      }
-    : null;
 }
 
 /** LOT-SERIAL-2: one reading of "has stock history", for the guard and the page. */
@@ -104,19 +87,17 @@ export function itemTrackingStorage(
   const movement = storage.entities.find((entity) =>
     entity.entityId.endsWith(MOVEMENT_ENTITY_SUFFIX),
   );
-  return storage.entities
-    .filter((entity) => entity.entityId.endsWith(ITEM_ENTITY_SUFFIX))
-    .flatMap((item): ItemTrackingStorage[] => {
+  const box = trackingBox(storage);
+  // A release from before the tracking member has nothing to guard.
+  return (box ? [box] : []).map(
+    ({ item, fieldId, means }): ItemTrackingStorage => {
       const namespace = item.entityId.slice(0, -ITEM_ENTITY_SUFFIX.length);
-      const fieldId = `${namespace}:field.item_tracking`;
       const column = (
         entity: (typeof storage.entities)[number],
         field: string,
       ) =>
         entity.columns.find((candidate) => candidate.canonicalFieldId === field)
           ?.physicalName;
-      // A release from before the tracking member has nothing to guard.
-      if (!column(item, fieldId)) return [];
       const movementItem =
         movement &&
         column(movement, `${namespace}:field.inventory_movement_item_id`);
@@ -179,21 +160,16 @@ export function itemTrackingStorage(
           : []),
         ...referrers,
       ];
-      const modes = new Map<unknown, TrackingMode>([
-        [`${namespace}:option.item_tracking_batch`, 'batch'],
-        [`${namespace}:option.item_tracking_unit`, 'unit'],
-      ]);
-      return [
-        {
-          item,
-          fieldId,
-          modeOf: (value) => modes.get(value) ?? 'none',
-          usedSql: history.length
-            ? `SELECT ${history.map((query) => `EXISTS (${query})`).join(' OR ')} AS used`
-            : null,
-        },
-      ];
-    });
+      return {
+        item,
+        fieldId,
+        means,
+        usedSql: history.length
+          ? `SELECT ${history.map((query) => `EXISTS (${query})`).join(' OR ')} AS used`
+          : null,
+      };
+    },
+  );
 }
 
 /**
@@ -226,13 +202,13 @@ export const ITEM_TRACKING_FIXED_INVARIANT = Object.freeze({
   bindHistory(storage: StorageTargetPayloadV1) {
     return Object.freeze(
       itemTrackingStorage(storage).map(
-        ({ item, fieldId, modeOf, usedSql }): HistoryDependentWriteInvariant =>
+        ({ item, fieldId, means, usedSql }): HistoryDependentWriteInvariant =>
           Object.freeze({
             entityId: item.entityId,
             fieldId,
-            meaning: modeOf,
+            meaning: means,
             async check(client, write) {
-              if (modeOf(write.value) !== 'none') {
+              if (means(write.value) !== 'none') {
                 const open = await client.query<{ enabled: boolean }>(
                   'SELECT north_star_internal.stock_tracking_enabled_anywhere() AS enabled',
                 );
