@@ -74,6 +74,8 @@ const namedValue = (design: unknown, roleId: string): Value => {
 
 interface Rule {
   readonly rule: Json;
+  /** It ended: it books nothing more, and what it booked stays held. */
+  readonly ended: boolean;
   readonly entityId: string;
   /** Where a record stands that has been booked. */
   readonly posted: string;
@@ -107,7 +109,7 @@ const rulesOf = (design: unknown): readonly Rule[] =>
     const move = (id: unknown) =>
       rows(machine, 'transitions').find((one) => one.transitionId === id);
     const post = move(rule.postStepId);
-    if (rule.retired === true || !machine || !post) return [];
+    if (!machine || !post) return [];
     const legs = rows(rule, 'legs');
     const fields = (line: boolean) => [
       ...new Set(
@@ -122,7 +124,7 @@ const rulesOf = (design: unknown): readonly Rule[] =>
     ];
     return [
       {
-        ...{ rule, entityId, machine, post },
+        ...{ rule, entityId, machine, post, ended: rule.retired === true },
         posted: target(post.toState),
         reverse: move(rule.reverseStepId),
         ...{ own: fields(false), lines: fields(true) },
@@ -228,7 +230,7 @@ export function statedLedgerAct(
   const found = rulesOf(design).find(
     ({ post }) => String(post.transitionId) === id,
   );
-  return found && gapOf(design, found) === null
+  return found && !found.ended && gapOf(design, found) === null
     ? {
         inside: {
           contract: {
@@ -466,7 +468,25 @@ function needsOfReverse({ roles }: Rule, ask: Ask): void {
 
 /** What it books stays as it is until the action that takes it back: P,
  * `requirePostingRuleUnlocked`, and `refuseFrozenValueWrite` before it. */
-function needsWhileBooked(design: unknown, one: Rule, needs: Asked[]): void {
+function needsWhileBooked(design: unknown, one: Rule, all: Asked[]): void {
+  const needs: Asked[] = [];
+  heldBy(design, one, needs);
+  // Of an ended rule only what it booked before is held, record by record
+  // (`posting_rule_holds`): one that came later goes where it likes.
+  all.push(
+    ...needs.map(({ actId, need }) => ({
+      actId,
+      need: one.ended
+        ? {
+            ...need,
+            says: `where the rule booked it before it ended: ${need.says}`,
+            want: { kind: 'limit' as const, values: [] },
+          }
+        : need,
+    })),
+  );
+}
+function heldBy(design: unknown, one: Rule, needs: Asked[]): void {
   const { rule, entityId, posted, machine, post, reverse, parent } = one;
   const whileIn = [posted];
   const back = reverse
@@ -555,7 +575,7 @@ registerConfigBlock({
     takenOff: { by: ['endPostingRule'], but: 'what it has booked already' },
   },
   reads: {
-    postingRules: `sourceTypeId lineRelationId postStepId reverseStepId
+    postingRules: `retired sourceTypeId lineRelationId postStepId reverseStepId
       dateFieldId currencyFieldId
       legs(scope=header|line roleId dimensionRelationId amount(kind=balance|field|lineSum fieldId))`,
     stateMachines: `entity@ref lifecycle=active|retired states(stateId)
@@ -584,10 +604,6 @@ registerConfigBlock({
       postingRules: 'legs(side=credit|debit)',
     },
   },
-  open: {
-    'postingRules.retired':
-      'engine: a rule that ended still holds what it booked',
-  },
   states: (design): Statement => {
     const needs: Asked[] = [];
     const values = new Map<string, Value>();
@@ -608,6 +624,21 @@ registerConfigBlock({
           ...{ block: 'posting rule', entityId, why },
           subject: `rule ${entityId}`,
         });
+        continue;
+      }
+      if (one.ended) {
+        // step reads the day of the company before it sees that it ended.
+        asking(needs, movesOf(design, post.transitionId))(
+          'calendar.undeclared',
+          'it is compared with the day it is, by the business calendar of the company',
+          { kind: 'filled', value: CALENDAR.id },
+          'Have the business calendar of the company set up before anybody works there.',
+        );
+        if (reverse)
+          needsOfReverse(
+            one,
+            asking(needs, movesOf(design, reverse.transitionId)),
+          );
         continue;
       }
       for (const id of roles)

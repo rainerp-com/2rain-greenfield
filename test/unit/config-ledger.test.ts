@@ -159,10 +159,28 @@ test('A planted fault: another action leads out of the stage where it is booked'
   assert.match(only!.story, /only “Give it back” leads on from there/u);
 });
 
+test('A rule that ended asks for no account, and what it booked before is told as a hint', () => {
+  const design = ledgerDesign(pledges([['Kept', 'Lost', 'Write it off']]), [
+    {
+      kind: 'endPostingRule',
+      schemaVersion: 'v6',
+      entity: entity('lamp_pledge'),
+    },
+  ]);
+  const { types, hints } = checkConfig(design, {
+    companies: [{ name: 'north', setUp: [CALENDAR.id] }],
+  });
+  assert.equal(types.get(entity('lamp_pledge')), 'holds');
+  assert.ok(
+    hints.some(({ story }) =>
+      /before it ended: .*Write it off|before it ended/u.test(story),
+    ),
+  );
+});
+
 test('What was never pressed stays “not known”, by its own name', () => {
   const rule = (one: Row) => (one.postingRules as Row[])[0]!;
   for (const [work, subject] of [
-    [(one: Row) => (rule(one).retired = true), 'postingRules.retired'],
     [
       (one: Row) => ((rule(one).legs as Row[])[1]!.dimensionRelationId = 'any'),
       `rule ${entity('lamp_pledge')}`,

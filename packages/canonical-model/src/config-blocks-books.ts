@@ -243,6 +243,59 @@ const ACTS: Readonly<Record<string, Stated>> = {
       ],
     ],
   },
+  // `stock-setup-review.ts` refuses first, then ledger_apply_stock_setup.
+  ledger_stock_setup: {
+    begun: 'stockAccounting.unavailable',
+    accounts: [
+      ['stockSetup.reviewRefused', 'inventory_asset'],
+      ['stockSetup.reviewRefused', 'accrued_liability'],
+    ],
+    empty: {
+      operationId: 'stockSetup.reviewRefused',
+      inventoryAccount: 'stockSetup.reviewRefused',
+      clearingAccount: 'stockSetup.reviewRefused',
+      permanent: 'stockSetup.permanenceNotConfirmed',
+    },
+    unpressed:
+      'stock that moved before, or was booked by hand and taken back (stockAccounting.liveEntry, stockAccounting.incomplete), an assistant that presses it (stockSetup.personOnly), and all that a stock action which is enabled with it asks',
+    lines: [
+      [
+        'stockSetup.openingNotOpen',
+        'without a stock action, whoever runs the program has to have opened the count of what is there',
+        'Choose a stock action, or ask whoever runs the program.',
+      ],
+      [
+        'stockSetup.reviewRefused',
+        'the action has to be one that is offered, and both accounts of the kind that is asked for, with nothing booked on them',
+        'Choose among those that are offered.',
+      ],
+      [
+        'stockSetup.notConfirmed',
+        'whoever presses it reads first which accounts they are',
+        'Open the page and press it there.',
+      ],
+      [
+        'stockSetup.accountChanged',
+        'an account may not have changed since it was read',
+        'Read it again.',
+      ],
+      [
+        'stockSetup.notNeeded',
+        'an account for the cost of sales is taken only where an action uses it',
+        'Leave it empty.',
+      ],
+      [
+        'stockSetup.alreadySetUp',
+        'something has to be new',
+        'It is done already.',
+      ],
+      [
+        'stockSetup.alreadyChosen',
+        'accounts that were chosen once stay',
+        'Go on with those.',
+      ],
+    ],
+  },
   bank_deposit: {
     accounts: [['bank.accountUnknown', 'cash']],
     unpressed:

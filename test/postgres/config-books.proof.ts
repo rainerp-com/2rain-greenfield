@@ -14,7 +14,12 @@ import { PostgresCurrentPolicyGateway } from '../../packages/postgres-provider/s
 import { repeatingJournals } from '../../packages/postgres-provider/src/repeating-journals.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { hireBase } from '../helpers/company-rule-fixture.js';
-import { guarded, ledgerDesign, repeating } from '../helpers/config-ledger.js';
+import {
+  costs,
+  guarded,
+  ledgerDesign,
+  repeating,
+} from '../helpers/config-ledger.js';
 import { id } from '../helpers/config-made-up.js';
 import {
   atTheLedger,
@@ -1472,3 +1477,94 @@ atTheLedger('A journal that repeats', repeating, async (desk) => {
   await make('no calendar', rent, '2026-06-01', 'calendar.undeclared');
   await pool.end();
 });
+
+atTheLedger(
+  'Stock in the books',
+  () => ledgerDesign(costs()),
+  async (desk) => {
+    const { act, books } = desk;
+    const token = async (code: string, name?: string) => {
+      const [found] = await books.trusted([
+        'SELECT account_id::text AS id, label FROM platform.ledger_accounts WHERE account_code = $1',
+        [code],
+      ]);
+      return JSON.stringify({
+        accountId: String(found?.id ?? randomUUID()),
+        ...{ code, name: name ?? String(found?.label) },
+      });
+    };
+    await books.trusted([
+      'SELECT north_star_internal.ledger_provision_company($1)',
+      [COMPANY],
+    ]);
+    await accounts(desk, {
+      ...{ '1300': 'inventory_asset', '1301': 'inventory_asset' },
+      ...{ '2100': 'accrued_liability', '6000': 'expense', '1000': 'cash' },
+      '5000': 'cost_of_sales',
+    });
+    const CHOSEN = {
+      operationId: 'accountsOnly',
+      inventoryAccount: await token('1300'),
+      clearingAccount: await token('2100'),
+      ...{ costOfSalesAccount: '', permanent: 'yes' },
+    };
+    const tried = (
+      what: string,
+      code: string | null,
+      more: Record<string, string> = {},
+    ) => act(what, 'stock_setup', { ...CHOSEN, ...more }, code);
+    const review = (why: string) => `stockSetup.reviewRefused|${why}`;
+    await tried('nobody opened it', 'stockSetup.openingNotOpen');
+    // Whoever runs the program opens the count of opening stock.
+    await books.trusted(
+      ['SET LOCAL session_replication_role = replica', []],
+      [
+        `INSERT INTO north_star_internal.staff_change_admissions(tenant_id,environment_id,change_kind,opened,ruling)
+     VALUES (:scope,'openingStock',true,'a proof of the check')`,
+        [],
+      ],
+    );
+    await tried('no books yet', 'stockAccounting.unavailable');
+    await books.start('2026-01-01');
+    await tried('no action', review('notPublished'), { operationId: '' });
+    await tried('no account of goods', review('missingSelection'), {
+      inventoryAccount: '',
+    });
+    await tried('no account in between', review('missingSelection'), {
+      clearingAccount: '',
+    });
+    await tried('nobody said yes', 'stockSetup.permanenceNotConfirmed', {
+      permanent: 'no',
+    });
+    await tried('an account nobody read', 'stockSetup.notConfirmed', {
+      inventoryAccount: '1300',
+    });
+    await tried('an account of another name', 'stockSetup.accountChanged', {
+      inventoryAccount: await token('1300', 'Other'),
+    });
+    await tried('an account of another kind', review('notCandidate'), {
+      inventoryAccount: await token('6000'),
+    });
+    await tried('a cost of sales nobody uses', 'stockSetup.notNeeded', {
+      costOfSalesAccount: await token('5000'),
+    });
+    await tried('an action nobody has', review('notPublished'), {
+      operationId: 'northstar.app:operation.nothing',
+    });
+    const booked = await journal(desk, [
+      ['1301', 'debit', '5'],
+      ['1000', 'credit', '5'],
+    ]);
+    assert.equal(await post(desk, booked), 'succeeded');
+    await tried(
+      'something stands on that account',
+      review('blockedCandidate'),
+      { inventoryAccount: await token('1301') },
+    );
+    await tried('all there', null);
+    await tried('chosen already', 'stockSetup.alreadySetUp');
+    await tried('another account', 'stockSetup.alreadyChosen', {
+      inventoryAccount: await token('1301'),
+    });
+  },
+);

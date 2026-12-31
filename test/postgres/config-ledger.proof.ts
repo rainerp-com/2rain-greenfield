@@ -545,3 +545,60 @@ atTheLedger(
     await desk.ways(bookkeeping(['expense', 'prepaid_expense']), 2);
   },
 );
+
+/** What a rule booked before it ended is held until it is taken back; what comes
+ * after books nothing. */
+atTheLedger(
+  'A rule that ended',
+  () => ledgerDesign(pledges([['Kept', 'Lost', 'Write it off']])),
+  async (desk) => {
+    const { books, does, note } = desk;
+    await books.start('2026-01-01');
+    for (const kind of ['other_current_liability', 'other_income'])
+      await books.named(kind);
+    const [first, second] = [await pledge(desk), await pledge(desk)];
+    await does('all there', 'lamp_pledge', 'keep_it', first, null);
+    await desk.at.publish({
+      ...{ kind: 'endPostingRule', schemaVersion: 'v6' },
+      entity: entity('lamp_pledge'),
+    });
+    await does('its amount', 'lamp_pledge', 'update', first, SAID.posted, {
+      kept: '41',
+    });
+    await does('put away', 'lamp_pledge', 'archive', first, SAID.posted);
+    await does(
+      'another way on',
+      'lamp_pledge',
+      'write_it_off',
+      first,
+      SAID.left,
+    );
+    await does('taken back', 'lamp_pledge', 'give_it_back', first, null);
+    await does('it books nothing more', 'lamp_pledge', 'keep_it', second, null);
+    note(
+      `entries: ${String(await books.entries(first))} ${String(await books.entries(second))}`,
+    );
+    assert.equal(await books.entries(second), 0);
+    await does('its amount', 'lamp_pledge', 'update', second, null, {
+      kept: '41',
+    });
+    await does('any way on', 'lamp_pledge', 'write_it_off', second, null);
+    const last = await pledge(desk);
+    await does('all there', 'lamp_pledge', 'keep_it', last, null);
+    await books.noCalendar();
+    await does(
+      'no calendar',
+      'lamp_pledge',
+      'keep_it',
+      await pledge(desk),
+      'calendar.undeclared',
+    );
+    await does(
+      'no calendar',
+      'lamp_pledge',
+      'give_it_back',
+      last,
+      'calendar.undeclared',
+    );
+  },
+);
