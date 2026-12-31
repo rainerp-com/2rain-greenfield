@@ -81,6 +81,7 @@ test(
               response!.headers.get('server-timing'),
             );
             assert.ok(counts);
+            console.log('COUNTS', JSON.stringify(counts), response!.headers.get('server-timing'));
             return { html, counts };
           };
           const sourcesOn = (html: string) =>
