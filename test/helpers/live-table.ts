@@ -309,9 +309,7 @@ export function rowOf(
   let changed: Row['changed'] | undefined;
   let takenOff: Row['takenOff'] | undefined;
   let again: Row['again'] | undefined;
-  const says: string[] = [];
   const twice = send(sent);
-  if ('says' in twice) says.push(twice.says);
   if (wrote.length)
     for (const next of pinned
       ? [pinned.changed, pinned.takenOff].flatMap((one) =>
@@ -320,10 +318,7 @@ export function rowOf(
       : [...nextOf(sent), ...byItsId(sent, own), ...elsewhere(sent)]) {
       if (changed && takenOff) break;
       const made = send(next);
-      if ('says' in made) {
-        if (!says.includes(made.says)) says.push(made.says);
-        continue;
-      }
+      if ('says' in made) continue;
       if (same(made.normal, live.normal)) continue;
       // Another kind takes it off only where nothing at all is left of it.
       if (
@@ -374,7 +369,12 @@ export function rowOf(
         ['money', 'stock'].includes(held),
       ),
   );
-  const none = { says: says[0] ?? 'No change of this kind says it.' };
+  const none = {
+    says:
+      'says' in twice
+        ? twice.says
+        : 'Sent once more it is taken, and nothing of it is another.',
+  };
   return {
     kind,
     changed: changed ?? none,

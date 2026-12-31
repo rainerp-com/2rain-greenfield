@@ -114,7 +114,7 @@ A cure is then a filled-in `declareLiveChange`, shown with its words of section 
 - Closed until the owner opens it, kind by kind: all of it in the real sign-in. Money, stock and signatures open last, each after its own read. The assistant may fill one in; a person presses.
 
 ## 12. The order of building
-Hours are of a building lane like this one, gates included, estimated from this trial (about two hours for the first three; one run of the four database tests takes 4 to 7 minutes). Each slice: a test on a made-up type, pressed at the gateway, and a combination that hurts.
+Hours are of a building lane like this one, gates included, estimated from this trial (it took this lane an hour and a half; each database test runs 4 to 7 minutes). Each slice: a test on a made-up type, pressed at the gateway, and a combination that hurts.
 | | What | Files | Tests | Hours | Areas |
 |---|---|---|---|---|---|
 | 1 | The general change, for all kinds that hold no money and no stock; the table | `live-edits`, `live-change`, `put-away`, `customization-service` | `live-table` in `reworded-kinds-*`, `live-change` (unit, PostgreSQL) | 4 | permissions |

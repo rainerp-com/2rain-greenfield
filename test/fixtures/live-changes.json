@@ -234,10 +234,10 @@
  "addMapPlacement": {
   "kind": "addMapPlacement",
   "changed": {
-   "says": "Every account has nothing of its own to take off."
+   "says": "Sent once more it is taken, and nothing of it is another."
   },
   "takenOff": {
-   "says": "Every account has nothing of its own to take off."
+   "says": "Sent once more it is taken, and nothing of it is another."
   },
   "again": {
    "says": "It is there: nothing took it off."
@@ -532,10 +532,10 @@
  "arrangeLayout": {
   "kind": "arrangeLayout",
   "changed": {
-   "says": "Choose added fields to show up front on one form."
+   "says": "Sent once more it is taken, and nothing of it is another."
   },
   "takenOff": {
-   "says": "Choose added fields to show up front on one form."
+   "says": "Sent once more it is taken, and nothing of it is another."
   },
   "again": {
    "says": "It is there: nothing took it off."
@@ -1237,7 +1237,7 @@
    }
   },
   "takenOff": {
-   "says": "A flow named “Repair orders” already counts on the stock lists. Choose another name."
+   "says": "Sent once more it is taken, and nothing of it is another."
   },
   "again": {
    "says": "It is there: nothing took it off."
@@ -1590,7 +1590,7 @@
  "declareNoBillYet": {
   "kind": "declareNoBillYet",
   "changed": {
-   "says": "A date, a link or an amount goes with a record type."
+   "says": "Sent once more it is taken, and nothing of it is another."
   },
   "takenOff": {
    "by": "declareNoBillYet with remove: \"yes\"",
@@ -2291,7 +2291,7 @@
    }
   },
   "takenOff": {
-   "says": "Choose what “Hourly price” starts as."
+   "says": "Sent once more it is taken, and nothing of it is another."
   },
   "again": {
    "says": "It is there: nothing took it off."
@@ -2351,7 +2351,7 @@
    }
   },
   "takenOff": {
-   "says": "Every account has nothing of its own to take off."
+   "says": "Sent once more it is taken, and nothing of it is another."
   },
   "again": {
    "says": "It is there: nothing took it off."
@@ -2430,10 +2430,10 @@
  "guardMove": {
   "kind": "guardMove",
   "changed": {
-   "says": "\"Assembly\" has no action \"Start two\". Its actions are: Start."
+   "says": "Sent once more it is taken, and nothing of it is another."
   },
   "takenOff": {
-   "says": "\"Assembly\" has no action \"Start two\". Its actions are: Start."
+   "says": "Sent once more it is taken, and nothing of it is another."
   },
   "again": {
    "says": "It is there: nothing took it off."
@@ -2622,7 +2622,7 @@
    }
   },
   "takenOff": {
-   "says": "The books can be looked at once the design has an income statement, a journal, and a paper with a day that names its customer or supplier."
+   "says": "Sent once more it is taken, and nothing of it is another."
   },
   "again": {
    "says": "It is there: nothing took it off."
@@ -2672,10 +2672,10 @@
  "setTimeClockRules": {
   "kind": "setTimeClockRules",
   "changed": {
-   "says": "This change was drafted against older time rules; draft it again."
+   "says": "Sent once more it is taken, and nothing of it is another."
   },
   "takenOff": {
-   "says": "This change was drafted against older time rules; draft it again."
+   "says": "Sent once more it is taken, and nothing of it is another."
   },
   "again": {
    "says": "It is there: nothing took it off."
