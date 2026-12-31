@@ -523,8 +523,8 @@ const van = (locked: readonly string[]) =>
     step('move', 'Set off', 'move_van', 'van_action_drive_off'),
     step('move', 'Finish', 'move_van', 'van_action_bring_back'),
   ]);
-/** (After the first run `Level` became a text and `Gift` in T23 a yes/no: a
- * choice that is fixed once cannot go live, its release does not verify.)
+/** (After the first run `Level` became a text and `Gift` in T23 one
+ * too: a choice or a yes/no that is fixed once cannot go live, its release does not verify.)
  * Sports club: a renewal writes a level that is fixed when a member joins. */
 const renewal = (fixedOnce: boolean) =>
   designOf([
@@ -653,18 +653,14 @@ const lift = (stands: string) =>
 /** Gift shop: a gift costs nothing, and what is sent has a price. */
 const gifts = (under: number) =>
   designOf([
-    type('Voucher', [f('yesNo', 'Gift', true), f('number', 'Price', true)]),
+    type('Voucher', [f('text', 'Gift', true), f('number', 'Price', true)]),
     once('voucher', 'voucher_gift'),
     asked(
       check('voucher', 'gift', {
         ...V,
         kind: 'any',
         terms: [
-          compare(
-            own('voucher_gift'),
-            'equal',
-            fixed({ kind: 'boolean', value: false }),
-          ),
+          compare(own('voucher_gift'), 'notEqual', text('yes')),
           compare(own('voucher_price'), 'lessThan', whole(under)),
         ],
       }),
@@ -676,6 +672,189 @@ const gifts = (under: number) =>
       compare(own('voucher_price'), 'greaterThan', whole(0)),
       ['action_send'],
     ),
+  ]);
+
+/** Part 2, against `notAsked` in `waitsForEver`: the line a buyer needs can be
+ * written only while the buyer is New. */
+const paperOfBuyer = (locks: boolean) =>
+  designOf([
+    type('Buyer'),
+    lines('buyer', 'Papers', [
+      f('text', 'Paper', true),
+      choice('State', ['Valid', 'Old'], true),
+    ]),
+    ...(locks ? [stages('buyer', ['New', 'Known', 'Accept'])] : []),
+    type('Order'),
+    link('order', 'Buyer', 'buyer', true),
+    stages('order', ['Written', 'Sent', 'Send']),
+    waits('order', 'Send', {
+      kind: 'linkedActive',
+      link: relation('order_buyer'),
+      line: {
+        lines: relation('buyer_lines_parent'),
+        answers: [{ field: field('buyer_lines_state'), answer: 'Valid' }],
+      },
+    }),
+  ]);
+/** Part 2, against `notAsked` after `#leadsBack`: Pause hands the permit back,
+ * and the only way out of Paused wants it Given. */
+const permitBack = (again: boolean) =>
+  designOf([
+    type('Permit'),
+    stages(
+      'permit',
+      ['Asked', 'Given', 'Give'],
+      ['Given', 'Handed back', 'Hand back'],
+      ...(again ? [['Handed back', 'Given', 'Give again'] as const] : []),
+    ),
+    type('Site'),
+    link('site', 'Permit', 'permit', true),
+    stages(
+      'site',
+      ['Planned', 'Working', 'Start'],
+      ['Working', 'Paused', 'Pause'],
+      ['Paused', 'Working', 'Go on'],
+      ['Working', 'Done', 'Finish'],
+    ),
+    step('site', 'Pause', 'site_permit', 'permit_action_hand_back'),
+    waits('site', 'Go on', {
+      kind: 'linkedIn',
+      link: relation('site_permit'),
+      states: ['Given'],
+    }),
+  ]);
+/** Part 2, the class of T04: two actions of one record, each with a step on the
+ * same linked one, and the second begins where the first has not left it. */
+const wash = (from: string) =>
+  designOf([
+    type('Car'),
+    stages(
+      'car',
+      ['Dirty', 'Washed', 'Wash'],
+      ['Washed', 'Dry', 'Dry'],
+      [from, 'Waxed', 'Wax'],
+    ),
+    type('Visit'),
+    link('visit', 'Car', 'car', true),
+    stages(
+      'visit',
+      ['Booked', 'Begun', 'Begin'],
+      ['Begun', 'Dried', 'Dry'],
+      ['Dried', 'Ready', 'Finish'],
+    ),
+    step('visit', 'Begin', 'visit_car', 'car_action_wash'),
+    step('visit', 'Dry', 'visit_car', 'car_action_dry'),
+    step('visit', 'Finish', 'visit_car', 'car_action_wax'),
+  ]);
+
+/** Part 3, ordinary ones that work. A hairdresser. */
+const salon = () =>
+  designOf([
+    type('Hairdresser'),
+    type('Appointment', [f('date', 'Day', true)]),
+    link('appointment', 'Hairdresser', 'hairdresser', true),
+    stages(
+      'appointment',
+      ['Asked', 'Fixed', 'Fix'],
+      ['Fixed', 'Done', 'Finish'],
+      ['Asked', 'Off', 'Call off'],
+      ['Fixed', 'Off', 'Cancel'],
+    ),
+    waits('appointment', 'Fix', {
+      kind: 'noOther',
+      same: [field('appointment_day'), relation('appointment_hairdresser')],
+      states: ['Fixed'],
+    }),
+  ]);
+/** A printer: an offer with a yes, and an order from it. */
+const offers = (): Made => [
+  designOf([
+    type('Offer', [f('number', 'Copies', true)]),
+    stages('offer', ['Draft', 'Sent', 'Send'], ['Sent', 'Taken', 'Accept']),
+    type('Order', [f('number', 'Copies', true)]),
+    link('order', 'Offer', 'offer'),
+    stages('order', ['New', 'Printed', 'Print']),
+    {
+      ...button('offer', 'Make the order', 'order', 'offer', [
+        ['name', 'name'],
+        ['copies', 'copies'],
+      ]),
+      gate: { states: [state('offer', 'taken')] },
+    },
+    role('clerk', 'Clerk', [
+      ...rights('offer', 'order'),
+      'offer_action_send',
+      'offer_action_accept',
+      'order_action_print',
+    ]),
+    role('keeper', 'Keeper', ['offer_read']),
+    { kind: 'requireApproval', entity: entity('offer'), action: 'Send' },
+    role('keeper', 'Keeper', ['offer_read', 'offer_approve_send']),
+  ]),
+  { people: [who('Lou', 'clerk'), who('Kim', 'keeper')] },
+];
+/** A help desk: Close asks for the answer, and the box can be filled in. */
+const helpDesk = () =>
+  designOf([
+    type('Question', [f('text', 'Answer')]),
+    stages(
+      'question',
+      ['Open', 'Closed', 'Close'],
+      ['Closed', 'Open', 'Reopen'],
+    ),
+    waits('question', 'Close', {
+      kind: 'textGiven',
+      field: field('question_answer'),
+    }),
+  ]);
+/** A tailor: only what is made to measure needs its size. */
+const tailor = () =>
+  designOf([
+    type('Garment', [
+      choice('Kind', ['Ready made', 'To measure'], true),
+      f('text', 'Size'),
+    ]),
+    stages('garment', ['New', 'Sewn', 'Sew'], ['Sewn', 'Gone', 'Hand over']),
+    waits('garment', 'Sew', {
+      kind: 'whenThen',
+      when: {
+        kind: 'choice',
+        field: field('garment_kind'),
+        options: [option('garment_kind', 'to_measure')],
+      },
+      then: { kind: 'field', field: field('garment_size'), is: 'filled' },
+    }),
+  ]);
+/** A cleaner: each room of a round has to be clean. */
+const rooms = () =>
+  designOf([
+    type('Round'),
+    lines('round', 'Rooms', [
+      f('text', 'Room', true),
+      choice('State', ['Clean', 'Dirty'], true),
+    ]),
+    stages('round', ['Open', 'Done', 'Finish']),
+    waits('round', 'Finish', {
+      kind: 'linesIn',
+      lines: relation('round_lines_parent'),
+      field: field('round_lines_state'),
+      answers: ['Clean'],
+    }),
+  ]);
+/** A school: a course ends when nobody is in it any more. */
+const course = () =>
+  designOf([
+    type('Course'),
+    stages('course', ['Open', 'Over', 'End']),
+    type('Pupil'),
+    link('pupil', 'Course', 'course', true),
+    stages('pupil', ['Here', 'Passed', 'Pass'], ['Here', 'Left', 'Leave']),
+    waits('course', 'End', {
+      kind: 'linkedHereIn',
+      link: relation('pupil_course'),
+      states: ['Passed', 'Left'],
+      whenNone: 'allow',
+    }),
   ]);
 
 export const DESIGNS: readonly Design[] = [
@@ -1033,7 +1212,7 @@ export const DESIGNS: readonly Design[] = [
       {
         make: 'voucher',
         values: {
-          gift: true,
+          gift: 'yes',
           price: which === 'wrong' ? '0' : '20',
         },
       },
@@ -1041,9 +1220,146 @@ export const DESIGNS: readonly Design[] = [
       ...(which === 'wrong'
         ? [
             { edit: { price: '5' }, on: 'voucher' },
-            { edit: { gift: false }, on: 'voucher' },
+            { edit: { gift: 'no' }, on: 'voucher' },
           ]
         : []),
+    ],
+  },
+  // Part 2: written after the source was read, against reasons in doubt, and
+  // before the check was run on them.
+  {
+    key: 'P01 the buyer needs a line that nobody can add any more',
+    meets: 'an order to a known buyer without a valid paper is never sent',
+    types: ['buyer', 'order'],
+    wrong: () => [paperOfBuyer(true)],
+    right: () => [paperOfBuyer(false)],
+    press: (which) => [
+      { make: 'buyer' },
+      ...(which === 'wrong' ? [{ press: 'accept', on: 'buyer' }] : []),
+      { make: 'order', links: { buyer: 'buyer' } },
+      { press: 'send', on: 'order' },
+      {
+        make: 'buyer_lines',
+        links: { parent: 'buyer' },
+        values: { paper: 'A', state: option('buyer_lines_state', 'valid') },
+      },
+      { press: 'send', on: 'order' },
+    ],
+  },
+  {
+    key: 'P02 Pause hands the permit back, and Go on wants it',
+    meets: 'no site that was paused ever goes on',
+    types: ['permit', 'site'],
+    wrong: () => [permitBack(false)],
+    right: () => [permitBack(true)],
+    press: (which) => [
+      { make: 'permit' },
+      { press: 'give', on: 'permit' },
+      { make: 'site', links: { permit: 'permit' } },
+      { press: 'start', on: 'site' },
+      { press: 'pause', on: 'site' },
+      ...(which === 'right' ? [{ press: 'give_again', on: 'permit' }] : []),
+      { press: 'go_on', on: 'site' },
+    ],
+  },
+  {
+    key: 'P03 Finish waxes a car that is dry, and Wax begins at Washed',
+    meets: 'no visit is ever finished',
+    types: ['car', 'visit'],
+    wrong: () => [wash('Washed')],
+    right: () => [wash('Dry')],
+    press: () => [
+      { make: 'car' },
+      { make: 'visit', links: { car: 'car' } },
+      { press: 'begin', on: 'visit' },
+      { press: 'dry', on: 'visit' },
+      { press: 'finish', on: 'visit' },
+    ],
+  },
+  // Part 3: they work, and none may be told as a fault.
+  {
+    key: 'R01 a hairdresser, one appointment a day',
+    meets: '',
+    types: ['hairdresser', 'appointment'],
+    right: () => [salon()],
+    press: () => [
+      { make: 'hairdresser' },
+      {
+        make: 'appointment',
+        links: { hairdresser: 'hairdresser' },
+        values: { day: '2027-01-04' },
+      },
+      { press: 'fix', on: 'appointment' },
+      { press: 'finish', on: 'appointment' },
+    ],
+  },
+  {
+    key: 'R02 an offer with a yes, and its order',
+    meets: '',
+    types: ['offer', 'order'],
+    right: offers,
+    // The yes itself is not pressed here.
+    press: () => [
+      { by: 'Clerk', make: 'offer', values: { copies: '5' } },
+      { by: 'Clerk', make: 'order', values: { copies: '5' } },
+      { by: 'Clerk', press: 'print', on: 'order' },
+    ],
+  },
+  {
+    key: 'R03 a question is closed with its answer',
+    meets: '',
+    types: ['question'],
+    right: () => [helpDesk()],
+    press: () => [
+      { make: 'question' },
+      { edit: { answer: 'Yes' }, on: 'question' },
+      { press: 'close', on: 'question' },
+    ],
+  },
+  {
+    key: 'R04 a size only for what is made to measure',
+    meets: '',
+    types: ['garment'],
+    right: () => [tailor()],
+    press: () => [
+      {
+        make: 'garment',
+        values: { kind: option('garment_kind', 'to_measure') },
+      },
+      { edit: { size: '52' }, on: 'garment' },
+      { press: 'sew', on: 'garment' },
+      { press: 'hand_over', on: 'garment' },
+    ],
+  },
+  {
+    key: 'R05 each room is clean',
+    meets: '',
+    types: ['round', 'round_lines'],
+    right: () => [rooms()],
+    press: () => [
+      { make: 'round' },
+      {
+        make: 'round_lines',
+        links: { parent: 'round' },
+        values: { room: 'Hall', state: option('round_lines_state', 'dirty') },
+      },
+      {
+        edit: { state: option('round_lines_state', 'clean') },
+        on: 'round_lines',
+      },
+      { press: 'finish', on: 'round' },
+    ],
+  },
+  {
+    key: 'R06 a course ends when all have passed or left',
+    meets: '',
+    types: ['course', 'pupil'],
+    right: () => [course()],
+    press: () => [
+      { make: 'course' },
+      { make: 'pupil', links: { course: 'course' } },
+      { press: 'leave', on: 'pupil' },
+      { press: 'end', on: 'course' },
     ],
   },
 ];
