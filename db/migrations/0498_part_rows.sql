@@ -182,6 +182,14 @@ DECLARE before text:=current_setting('lock_timeout'); BEGIN
   EXCEPTION WHEN lock_not_available THEN RAISE EXCEPTION 'part.busy'; END;
   PERFORM set_config('lock_timeout',before,true); END $$;
 
+-- WHO ASKS. The logins of the application, for the customer of their trusted request. The
+-- login that answers an outside program (0469) only while a call of it is live, and then
+-- for the company of that call alone (`only_in`); without one it is told nothing at all.
+CREATE FUNCTION north_star_internal.part_scope() RETURNS TABLE(t uuid,e uuid,only_in uuid)
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),NULL::uuid WHERE session_user<>'north_star_program'
+  UNION ALL SELECT s.tenant_id,s.environment_id,s.company_id FROM north_star_internal.program_scope() s WHERE session_user='north_star_program'
+$$;
 -- What a part consists of now: the newest word of each.
 CREATE FUNCTION north_star_internal.part_things_now(t uuid,e uuid) RETURNS SETOF platform.part_things
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
@@ -194,8 +202,8 @@ CREATE FUNCTION platform.parts_of(things text[])
 RETURNS TABLE(thing text,sort text,part text,label text,width text,finishes boolean,box jsonb)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   SELECT v.id,v.sort,n.part,n.label,n.width,v.sort='act' AND v.id=ANY(n.finishes),v.box
-    FROM north_star_internal.part_things_now(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) n
-    CROSS JOIN LATERAL (SELECT 'act',a,NULL::jsonb FROM unnest(n.acts) a UNION ALL SELECT 'read',r,NULL FROM unnest(n.reads) r
+    FROM north_star_internal.part_scope() a CROSS JOIN LATERAL north_star_internal.part_things_now(a.t,a.e) n
+    CROSS JOIN LATERAL (SELECT 'act',o,NULL::jsonb FROM unnest(n.acts) o UNION ALL SELECT 'read',r,NULL FROM unnest(n.reads) r
       UNION ALL SELECT 'page',g,NULL FROM unnest(n.pages) g UNION ALL SELECT 'stop',s,NULL FROM unnest(n.stops) s
       UNION ALL SELECT 'box',coalesce(b->>'fieldId',b->>'relationId'),b FROM jsonb_array_elements(n.boxes) b) v(sort,id,box)
     WHERE n.width<>'design' AND v.id=ANY(things) ORDER BY v.id,n.part
@@ -204,13 +212,15 @@ $$;
 -- THE ONE QUESTION. One row for each company and part that is asked. `there` for a
 -- part of the whole customer; `away` for one that nobody knows. `seen` is the number
 -- of the newest change of that company and part: a press that was read before compares it.
--- `chosen`: away, and it waits for its first act.
+-- `chosen`: away, and it waits for its first act. A company that this login may not ask
+-- about is not in the answer, and a gap in the answer is never "there" (part-rows.ts).
 CREATE FUNCTION platform.part_state(companies uuid[],parts text[],thing uuid)
 RETURNS TABLE(company uuid,part text,state text,seen bigint,chosen boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   SELECT c.id,p.id,CASE WHEN w.width='design' OR n.state='begun' THEN 'there' WHEN n.state='ending' THEN 'ending' ELSE 'away' END,
       coalesce(n.change_no,0),coalesce(w.width<>'design' AND n.state='chosen',false)
-    FROM (SELECT DISTINCT x AS id FROM unnest(companies) x) c CROSS JOIN (SELECT DISTINCT x AS id FROM unnest(parts) x) p
+    FROM north_star_internal.part_scope() a JOIN (SELECT DISTINCT x AS id FROM unnest(companies) x) c ON c.id=coalesce(a.only_in,c.id)
+    CROSS JOIN (SELECT DISTINCT x AS id FROM unnest(parts) x) p
     LEFT JOIN LATERAL (SELECT x.width FROM platform.part_things x WHERE (x.tenant_id,x.environment_id,x.part)=
         (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),p.id) ORDER BY x.change_no DESC LIMIT 1) w ON true
     LEFT JOIN LATERAL (SELECT r.state,r.change_no FROM platform.part_rows r WHERE (r.tenant_id,r.environment_id,r.company_id,r.part)=
@@ -229,7 +239,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   SELECT i.id,CASE WHEN n.change_no IS NOT NULL THEN CASE WHEN d.state='begun' THEN d.answer ELSE 'none' END END,n.from_day,n.changed_at,
       EXISTS (SELECT FROM platform.part_carried r WHERE (r.tenant_id,r.environment_id,r.question)=
         (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),asked))
-    FROM (SELECT DISTINCT x AS id FROM unnest(things) x) i
+    FROM north_star_internal.part_scope() a JOIN (SELECT DISTINCT x AS id FROM unnest(things) x) i ON c=coalesce(a.only_in,c)
     LEFT JOIN LATERAL (SELECT r.change_no,r.from_day,r.changed_at FROM platform.part_rows r WHERE (r.tenant_id,r.environment_id,r.company_id,r.question,r.thing_id)=
         (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,asked,i.id) ORDER BY r.change_no DESC LIMIT 1) n ON true
     LEFT JOIN LATERAL (SELECT r.state,r.answer FROM platform.part_rows r WHERE (r.tenant_id,r.environment_id,r.company_id,r.question,r.thing_id)=
@@ -449,7 +459,7 @@ $$;
 
 DO $access$ DECLARE routine text; BEGIN
   FOREACH routine IN ARRAY ARRAY['north_star_internal.part_row_kept()','north_star_internal.stock_part_id(text)','north_star_internal.part_owner()',
-      'platform.part_alone()','north_star_internal.part_things_now(uuid,uuid)','platform.parts_of(text[])','platform.part_state(uuid[],text[],uuid)',
+      'platform.part_alone()','north_star_internal.part_scope()','north_star_internal.part_things_now(uuid,uuid)','platform.parts_of(text[])','platform.part_state(uuid[],text[],uuid)',
       'north_star_internal.thing_answers(uuid,text,uuid[],date)','north_star_internal.item_followed(uuid,uuid[],date)',
       'north_star_internal.part_table(uuid,uuid,text)','north_star_internal.part_written_here(xid)',
       'platform.part_row_add(uuid,text,text,uuid,text,date,timestamptz)','north_star_internal.part_thing_made(text,uuid,text,text)',
