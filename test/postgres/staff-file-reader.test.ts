@@ -347,6 +347,11 @@ test(
             [FILE_READER_LOGIN],
           );
           assert.deepEqual(login.rows[0]!.may, [
+            // FILE-SEARCH-2: and the same for the pages that gave no words.
+            'file_pictures_back',
+            'file_pictures_keep',
+            'file_pictures_no_program',
+            'file_pictures_take',
             'file_text_back',
             'file_text_bytes',
             'file_text_keep',
@@ -357,6 +362,12 @@ test(
           await add(record, 'second sheet.pdf', sheet('Valve QV-1204'));
           await readBy(2);
           assert.match(await find(who.visit, 'QV-1204'), /second sheet\.pdf/u);
+          // FILE-SEARCH-2: this service has no limits around it, so no picture is
+          // read; it says why, once, and goes on with the words of files.
+          assert.equal(
+            reader.output().split('FILE_PICTURES not read').length,
+            2,
+          );
           // The database is away for a while: it says so, stays, and goes on.
           await f.pool.query(`ALTER ROLE ${FILE_READER_LOGIN} NOLOGIN`);
           await f.pool.query(
