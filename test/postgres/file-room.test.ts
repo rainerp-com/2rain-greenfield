@@ -158,6 +158,13 @@ test(
             scope,
           );
           assert.equal(Number(rows[0]!.most), 100 * MiB);
+          // The installer's own command says that number, and warns by it.
+          const told = await fileRoom(
+            pool as never,
+            { tenantId, environmentId },
+            {},
+          );
+          assert.equal(told.most, 100 * MiB);
           await openStockDifferences(pool as never, true, 'moreFiles');
           const open = await pool.query<{ most: string }>(
             'SELECT most FROM north_star_internal.file_rooms($1,$2)',

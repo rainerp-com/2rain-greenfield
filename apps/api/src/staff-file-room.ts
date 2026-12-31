@@ -112,11 +112,11 @@ export async function fileRoom(
       scope,
     );
     const { rows } = await client.query<Record<string, string | null>>(
-      `SELECT coalesce(r.most_bytes,north_star_internal.file_room_usual()) AS most, r.kept_bytes AS kept,
+      `SELECT coalesce(r.most_bytes,north_star_internal.file_room_usual(r.tenant_id,r.environment_id)) AS most, r.kept_bytes AS kept,
          (SELECT most_bytes FROM north_star_internal.file_room_server) AS server_most,
          a.promised, a.kept AS server_kept
        FROM platform.file_room r CROSS JOIN (SELECT sum(x.kept_bytes) AS kept,
-           sum(coalesce(x.most_bytes,north_star_internal.file_room_usual())) AS promised FROM platform.file_room x) a
+           sum(coalesce(x.most_bytes,north_star_internal.file_room_usual(x.tenant_id,x.environment_id))) AS promised FROM platform.file_room x) a
        WHERE (r.tenant_id,r.environment_id)=($1,$2)`,
       scope,
     );
