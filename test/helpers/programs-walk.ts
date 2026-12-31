@@ -94,8 +94,9 @@ export async function openAll(pool: Pool, scope: readonly string[]) {
     ['staff_kind_never_opened(text)', `'saveWorkflow',`, ''],
     [
       'staff_act_opened(text[],jsonb)',
-      `ARRAY['setCalendar']`,
-      `ARRAY['setCalendar',${PROGRAM_ACTS.map((act) => `'${act}'`).join(',')}]`,
+      // Beside those that open by their name already.
+      `ARRAY['setCalendar',`,
+      `ARRAY['setCalendar',${PROGRAM_ACTS.map((act) => `'${act}'`).join(',')},`,
     ],
     ...['arrangeParts', 'placePart'].map(
       (kind) =>
