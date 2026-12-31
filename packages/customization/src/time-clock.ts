@@ -14,6 +14,12 @@ import {
   canonicalize,
 } from '@north-star/canonical-model';
 import { z } from 'zod';
+import {
+  compiledRateAsks,
+  rateAskFields,
+  rateAskKey,
+  rateAsksOf,
+} from '../../canonical-model/src/rate-asks.js';
 import { recordComposition } from './apply/editor.js';
 import {
   clockedLines,
@@ -659,6 +665,41 @@ interface TimeDesign {
   readonly documentGenerations?: readonly object[] | undefined;
 }
 
+/**
+ * COST-RATE-1: what an owner reads before something a rate may name goes away.
+ * Rates are never told here, for who approves may have no right to them: only
+ * what they are for, and what then becomes of the hours.
+ */
+export function rateAskLossSentences(from: unknown, to: unknown): string[] {
+  const types = (from as { entities?: readonly Row[] }).entities ?? [];
+  return types.flatMap(({ entityId: id, label: type }) => {
+    const entityId = String(id);
+    const was = rateAsksOf(from, entityId);
+    if (!was?.length) return [];
+    const now = new Set((rateAsksOf(to, entityId) ?? []).map(rateAskKey));
+    const there = new Set(rateAskFields(to, entityId).map(rateAskKey));
+    const asks = compiledRateAsks(from, { entityId, by: [...was] }).by;
+    const named = (rows: typeof asks) =>
+      rows.map(({ label }) => `“${label!}”`).join(' and ');
+    const lost = asks.filter((one) => !there.has(rateAskKey(one)));
+    const kept = asks.filter(
+      (one) => there.has(rateAskKey(one)) && !now.has(rateAskKey(one)),
+    );
+    return [
+      ...(lost.length
+        ? [
+            `Pay rates of ${String(type)} may name ${named(lost)}, which goes away. A rate that names it then fits no hour: hours that are not in the books yet go to the next closest rate, or are named as without one where there is none. Hours in the books stay as they are.`,
+          ]
+        : []),
+      ...(kept.length
+        ? [
+            `No new pay rate of ${String(type)} can name ${named(kept)}. Rates that name it stay and go on counting; a closer one takes the place of one of them.`,
+          ]
+        : []),
+    ];
+  });
+}
+
 /** The change summary's time lines: new blocks, then changed rules. */
 export function timeClockChangeSentences(
   from: TimeDesign & { timeClockRules?: unknown },
@@ -707,5 +748,6 @@ export function timeClockChangeSentences(
       canonicalize(from.timeClockRules ?? null)
   )
     out.push(timeClockRulesSentence(rules.data));
+  out.push(...rateAskLossSentences(from, to));
   return out;
 }

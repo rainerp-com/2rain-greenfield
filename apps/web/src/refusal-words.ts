@@ -11,6 +11,10 @@
  * picture and from the services' source: a new one without a sentence turns it
  * red. No value of a refusal is ever shown, but the last closed day.
  */
+import {
+  buttonNamed,
+  whereButton,
+} from '../../../packages/canonical-model/src/button-words.js';
 import { lineAccountSentence } from '../../../packages/canonical-model/src/said-account.js';
 import { costSpreadSentence } from '../../../packages/canonical-model/src/recognition.js';
 import {
@@ -88,11 +92,14 @@ const KIND_WORDS: Readonly<
  * stand whole, under the name of who answers them. */
 const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
   changed: {
+    agent: 'sequence',
     analysis: 'imageMismatch',
-    bank: 'reconciliationChanged reviewChanged',
+    bank: 'linesChanged reconciliationChanged reviewChanged rowsChanged',
+    outside: 'changed',
     billClaim:
       'debitAccountChanged debitChanged draftChanged issueBindingChanged issueIdentityChanged linesChanged originChanged reviewCountChanged reviewLineChanged',
     billing: 'coverageChanged',
+    bulk: 'ending gone restTaken state undone',
     companyMove: 'changed',
     ownEquipment: 'changed',
     intercompany: 'billDiffers changed',
@@ -126,12 +133,15 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
       'ALREADY_STAGED CLAIM_STALE CLEARING_CHANGED CURRENCY_CHANGED DOCUMENT_TOLERANCE_STALE FRESH_READ_REQUIRED GIVE_NUMBERS_NOT_AS_GIVEN IDENTITY_CHANGED INVENTORY_POSTING_IDEMPOTENCY_CONFLICT INVENTORY_POSTING_RELEASE_MISMATCH INVENTORY_TRANSACTION_STATE_CONFLICT MATCH_COMPARISON_STALE MATCH_CREDIT_CHANGED MATCH_DRAFT_STALE MATCH_RELEASE_STALE MATCH_REVISION_INVALID MODULE_AGGREGATE_GENERATION_CHANGED MODULE_CHANGE_APPROVAL_NOT_DECIDABLE MODULE_LINK_SET_CHANGED MODULE_LINK_SET_MOVED MODULE_MOVE_APPROVAL_RELEASE_CHANGED MODULE_MUTATION_PRECONDITION_FAILED MODULE_READ_SCOPE_POLICY_CHANGED MODULE_REVISION_CONFLICT MODULE_WRITE_RELEASE_MOVED PAYABLE_CHANGED PLAN_STALE PROGRESS_SOURCE_CHANGED PROGRESS_STALE_RELEASE RECEIPT_ISSUE_CLAIM_DRAFT RECEIPT_ISSUE_CLAIM_RELEASE RECEIPT_ISSUE_CREDIT_CHANGED RECEIPT_ISSUE_LINES_CHANGED RECEIPT_ISSUE_REVIEW_STALE RECEIPT_ISSUE_SPLITS_CHANGED SEMANTIC_OPERATION_IDEMPOTENCY_CONFLICT STAGE_CHANGED STAFF_REVIEW_STALE STAFF_UPGRADE_STALE WORKFLOW_PERSON_BUSY WORKFLOW_POLICY_CHANGED WORKFLOW_RUN_NOT_RUNNABLE WORKFLOW_STALE_FENCE',
   },
   right: {
+    agent: 'notYours unavailable',
     ownEquipment: 'unavailable',
     address: 'configureDenied',
     analysis: 'denied',
     assistant: 'reviewUnavailable',
-    bank: 'depositUnavailable entryUnavailable receiptUnavailable reconciliationUnavailable statementLineUnavailable',
+    bank: 'depositUnavailable entryUnavailable importUnavailable receiptUnavailable reconciliationUnavailable rowUnavailable statementLineUnavailable',
+    outside: 'denied',
     billClaim: 'entitlementUnavailable voidUnavailable',
+    bulk: 'unavailable',
     calendar: 'readUnavailable',
     card: 'recordUnavailable unavailable',
     communication: 'unavailable',
@@ -176,6 +186,8 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
   },
   unknown: { step: 'notKnown' },
   input: {
+    outside: 'input',
+    agent: 'invalid',
     booking:
       'incompleteSlotSet invalidAvailabilityWindow invalidGroup invalidGroupOwner invalidInterval invalidResourceBlock invalidResourceWindow invalidUsagePage invalidUsageWindow',
     billClaim: 'lineInvalid',
@@ -217,7 +229,9 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
       'BILLING_SOURCE_FIELDS_REQUIRED INVENTORY_LEGAL_ENTITY_PROVISIONING_UNDECLARED INVENTORY_TENANT_CALENDAR_UNDECLARED LIST_EXPORT_UNSUPPORTED LOGIC_BLOCK_COMPILE_REFUSED LOGIC_BLOCK_NONDETERMINISTIC LOGIC_BLOCK_OUTPUT_INVALID LOGIC_BLOCK_OUTPUT_TOO_LARGE MATCH_DEFINITION_UNAVAILABLE MATCH_PAYABLE_BINDING_REQUIRED MATCH_RULE_INVALID MODULE_CHANGE_APPROVAL_WRITER_INVALID MODULE_CHANGE_APPROVAL_WRITER_UNAVAILABLE MODULE_ENTITY_UNSUPPORTED MODULE_FIELD_UNSUPPORTED MODULE_LOGIC_BLOCK_REFUSED MODULE_LOGIC_VALUE_INVALID MODULE_OPERATION_PRECONDITION_UNSUPPORTED MODULE_PERIOD_LOCK_DIRECTION_INVALID MODULE_RELATION_UNSUPPORTED MODULE_SEARCH_CAPABILITY_UNAVAILABLE MODULE_SEMANTIC_CONTRACT_UNSUPPORTED PROGRESS_OPERATION_UNBOUND UNIT_ENTRY_CONTRACT_MISMATCH UNSUPPORTED_RUNTIME_CAPABILITY',
   },
   check: {
+    agent: 'clock isolation kept',
     ai_employee: 'historyImmutable',
+    bulk: 'kept',
     companyMove: 'half tried',
     ownEquipment: 'half tried',
     intercompany: 'immutable unbound',
@@ -226,6 +240,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
       'badSettlement badSwitch hostConfiguration missingCounter requiresReadCommitted',
     assistant: 'settlementRefused spendingIsolation spendingKept',
     bank: 'appendOnly postedLinesBound',
+    outside: 'contract failed requiresReadCommitted ticketOver',
     billClaim:
       'claimInvalid clearingMismatch differenceMismatch entitlementInconsistent freshIssueRequired freshReadRequired reversalMismatch voidIncomplete',
     billing: 'chargeImmutable issuedChargesUnmatched',
@@ -265,7 +280,6 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     openItemCarryIn: 'figuresInvalid immutable modeInvalid sourceKeyInvalid',
     openItemPost:
       'applicationAlreadyExists applicationMissing legMissing missingDisposition targetApplicationMissing targetBalanceMismatch targetLegMissing targetSourceImmutable unbalanced unboundGrant unboundNumber',
-    outside: 'failed requiresReadCommitted',
     postingRule: 'unbalanced',
     pressUndo: 'unbound',
     recognition:
@@ -280,6 +294,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
       'giveUpImmutable giveUpNotStaffAttempt giveUpSwapped settingInvalid settingsImmutable untrustedContext waitImmutable waitNotStaffAttempt',
     standing: 'attribution onlyLists',
     stockAccounting: 'incomplete',
+    readyBefore: 'boundaryUnnamed kept noPress noSuchCheck notPassable unasked',
     supplierCredit: 'postingRequired',
     stockHold: 'requiresReadCommitted',
     tax: 'allocationMismatch appendOnly assessmentInvalid requiresReadCommitted',
@@ -311,23 +326,20 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Too much is still open in that time to show it all. Settle some of it first, or close an earlier month.',
   'ledger.closeDepreciationUnfinished':
     'The depreciation of a month in that time was started and is not finished. Review that month again under fixed assets and confirm it, then close.',
-  'ledger.closeRecognitionDue':
-    'A cost or revenue that is booked month by month is still due in that time. Book the due months on the company page first, then close.',
+  'ledger.closeRecognitionDue': `A cost or revenue that is booked month by month is still due in that time. Book the due months with ${buttonNamed('recognizeOverTime')} first, then close. ${whereButton('recognizeOverTime')}`,
   'ledger.reopenNotBack':
     'The books can only be reopened to a day before the one they are closed through. Choose an earlier day.',
   'ledger.closePriorChanged':
-    'The day in “Books closed through now” is missing or is not the one the books are closed through. Look at the company page, write what stands there, then do it again.',
+    'The day in “Books closed through now” is missing or is not the one the books are closed through. Look at what stands there now, write it, then do it again.',
   'ledger.priorChanged':
     'What was written as it stands now is missing, or is not how it stands. Look at it again and write what stands there, then do it again.',
   'ledger.reopenReasonRequired': 'Say why the books are reopened.',
-  'ledger.booksNotStarted':
-    'The books of this company have not started yet. Set the day they start on the company page first.',
+  'ledger.booksNotStarted': `The books of this company have not started yet. Set that day with ${buttonNamed('setBooksStart')} first. ${whereButton('setBooksStart')}`,
   'ledger.beforeBooksStart':
     'That day is before the books of this company start. Choose a later one.',
   'ledger.booksStartLocked':
     'The books of this company already hold an entry, so the day they start can no longer change.',
-  'ledger.chartBeforeBooksStart':
-    'This company needs its accounts and its calendar before the books can start. Set them up on the company page first.',
+  'ledger.chartBeforeBooksStart': `This company needs its accounts and its calendar before the books can start. Set them up with ${buttonNamed('setUpChart')} first. ${whereButton('setUpChart')}`,
   'ledger.openingDateRefused':
     'Opening amounts are booked on the day before the books start. Use that day.',
   'ledger.openingNotYet':
@@ -468,6 +480,16 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'This company has no account for a part of this posting. Ask your bookkeeper to add it.',
 
   // ---- Invoices, bills, payments and credits --------------------------------
+  'listFile.again':
+    'Other files of this view are being made at this moment. Nothing was made. Try again.',
+  'listFile.changed':
+    'A record was changed while the file was being made. Nothing was made. Press it again.',
+  'listFile.kept':
+    'A file that was made stays on the list as it is. It can only be taken back, once.',
+  'listFile.reason': 'Say in a few words why the file is taken back.',
+  'listFile.records': 'A file holds between 1 and 5,000 records.',
+  'listFile.right':
+    'Only somebody who may post or change these records can make a file of them, or take one back.',
   'openItem.approvalRequired':
     'This needs your confirmation. Open the review again and confirm it.',
   'openItem.approvalExpired':
@@ -514,6 +536,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'openItem.lineTaxCodeMissing':
     'A line has no tax code. Choose one on the line first.',
   'openItem.noLines': 'The document has no lines. Add one first.',
+  'openItem.waits':
+    'A rule of your company stops this now. Open the document: it says why.',
   'openItem.notApplied':
     'This payment is not applied to that document, so there is nothing to take off.',
   'openItem.notDraft':
@@ -659,8 +683,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   // ---- Costs and revenue over months ----------------------------------------
   'recognition.alreadyRecognized': 'That month is booked already.',
   'recognition.alreadyReversed': 'This was taken back already.',
-  'recognition.costsBooked':
-    'Months of the cost of this bill are in the books. Take them back first on the company page, the latest first, then void the bill.',
+  'recognition.costsBooked': `Months of the cost of this bill are in the books. Take them back first with ${buttonNamed('reverseRecognized')}, the latest first, then void the bill. ${whereButton('reverseRecognized')}`,
   'recognition.creditCurrency': `The credit note has another currency than its invoice. ${CREDIT}`,
   'recognition.creditExceedsInvoice': `Together the credits would be more than the invoice. ${CREDIT}`,
   'recognition.creditInvoiceNotIssued': `That invoice is not issued yet. Choose an issued one. ${CREDIT}`,
@@ -726,6 +749,55 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'A line of the credit note goes to another account than the months of its invoice. Choose the account of the months on that line.',
   'recognition.creditAccounts':
     'The lines of this invoice go to more than one account, so a credit note that names it cannot say whose income it takes back. Make the credit note without naming the invoice, or void the invoice and issue it again.',
+  // BANK-LINES-1: lines and what brought them.
+  'bank.accountHasNoLines':
+    'An account can have statement lines if it is something the company has or owes, and no list of customers, suppliers or own companies keeps it. Choose another one.',
+  'bank.accountTakesNoLines':
+    'This account takes no statement lines. Say first that it does.',
+  'bank.balancesRequired':
+    'Lines that were read from a paper need both balances. Write them down.',
+  'bank.importCameAgain':
+    'A later statement brought lines that this one had changed or withdrawn, so they would stand twice. Take that one back first.',
+  'bank.importOfReconciliation':
+    'These lines were typed for a reconciliation. Discard that one, and they go with it.',
+  'bank.importReplacedSince':
+    'A later statement changed lines of this one. Take that one back first.',
+  'bank.importTakenBack': 'This statement was taken back already.',
+  'bank.importOfConnection':
+    'A connection brought these lines, and would bring them again. End it first.',
+  'bank.importConnectionFirst':
+    'A connection changed lines of this one, or brought them again. End that connection first, then take back what it brought, and then this.',
+  'bank.rowAnswer':
+    'This is no answer for this row. Read it again, and answer once more.',
+  'bank.dayClosed':
+    'The days of this line are closed: they lie in a finished reconciliation, or in closed books.',
+  'outside.ended': 'This connection was ended.',
+  'outside.accountThereTaken':
+    'This account already fills another account. End that connection first.',
+  'outside.accountHereTaken':
+    'Another connection fills this account in that currency. End that one first.',
+  'outside.tooFarBack': 'The first day lies more than ten years back.',
+  'outside.accountTakesNone':
+    'This account takes no lines. Say first that it does.',
+  'outside.askedJustNow':
+    'It was asked in the last ten minutes. Try again in a little while.',
+  'outside.keyNeeded':
+    'The service does not take the key any more. Give a new one first.',
+  'outside.noKeyLeft': 'No old key is left to be taken away.',
+  'bank.lateLineRefused':
+    'One of the ticked lines is not one that came late. Read the list again.',
+  'bank.lateLines':
+    'Lines of finished days came in later. Start from the lines, and tick which of them this statement shows.',
+  'bank.lineBound':
+    'A line that would change stands in a reconciliation, or is matched. Discard that one, or undo the match, first.',
+  'bank.linesBound':
+    'Lines of this statement stand in a reconciliation, or are matched. Discard that one, or undo the matches, first.',
+  'bank.linesUnsure':
+    'Some lines may be here already, and nobody can tell. Say which they are.',
+  'bank.noLines': 'This file has no lines of a statement. Choose another one.',
+  'bank.nothingNew': 'Every line of this file is here already.',
+  'bank.notYourImport':
+    'Somebody else brought this statement in. Your role takes back only its own.',
   'bank.accountRetired': `One of the accounts of this deposit is switched off. ${BOOKKEEPER} to switch it on.`,
   'bank.accountUnknown':
     'There is no account with that code in this company. Check the code.',
@@ -733,6 +805,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'An amount cannot be read, or has more decimals than its currency. Write it like 1200.50.',
   'bank.amountMismatch':
     'The entries and the line of the statement are not the same amount. Choose entries that add up to it.',
+  'bank.asksAPerson':
+    'Your company wants a person to say yes to this. Open the line and match it yourself.',
   'bank.currencyMismatch':
     'The entry is in another currency than this bank account. Choose another one.',
   'bank.depositBeforeReceipt':
@@ -741,10 +815,37 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'bank.depositReconciled':
     'This deposit is matched with a bank statement. Reopen that month of the bank first.',
   'bank.depositVoided': 'This deposit was made void already.',
+  'bank.differenceWithoutMatch':
+    'A difference is booked only together with its match. Nothing was booked. Look at the line again.',
   'bank.differenceNotZero':
     'The bank and the books still differ. Match the remaining lines, or book what is missing, until the difference is 0.00.',
   'bank.entryAfterPeriod':
     'That entry is later than the statement. Match it with a later one.',
+  'bank.entryLeft':
+    'Less than that is left of one of the entries. Look at what is left and choose again.',
+  'bank.entryMatched': 'It is matched with the bank. Undo the match first.',
+  'bank.entryFinished':
+    'It is matched with a bank statement that is finished. Take it back on a later day than that statement ends, or reopen the statement first.',
+  'bank.entryFinishedReopen':
+    'It is matched with a bank statement that is finished, and it can only be taken back on its own day. Reopen the statement first.',
+  'bank.lineMatched':
+    'This line of the bank is matched, so it stays. Undo the match first.',
+  'bank.lineTaken': 'Somebody matched this line just now. Look again.',
+  'bank.lineUnavailable':
+    'That line of the bank is not there any more. Look again.',
+  'bank.matchNotWhole':
+    'A match has to account for the whole line. Choose what is still missing and match it again.',
+  'bank.matchUnavailable': 'That match is not there. Look again.',
+  'bank.matchUndone': 'That match was undone already.',
+  'bank.partCrosses':
+    'A line is matched only with entries of its own company, account and currency. Choose another entry.',
+  'bank.partsDoNotAddUp':
+    'What was chosen does not add up to the line, and the difference is more than your company allows.',
+  'bank.differenceOneLine':
+    'Only one line of a match can have a difference. Match the others by themselves.',
+  'bank.differenceNeedsRight': `A difference is written into the books. ${BOOKKEEPER} to match this line.`,
+  'bank.differenceAccount':
+    'The account your company named for differences is not in use, or is no account for income or costs. Say another one in Customize.',
   'bank.entryAlreadyMatched':
     'That entry is matched already. Choose another one.',
   'bank.entryReversed':
@@ -844,6 +945,27 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'This asset is depreciated for that month or a later one. Take those months back first.',
   'fixedAsset.methodUnsupported':
     'This way of depreciation is not offered. Choose equal months.',
+  'fixedAsset.halfBooked':
+    'Whether the first financial year counts half is said before its first month is booked. Take the booked months back first, the latest first.',
+  'fixedAsset.halfLife':
+    'Half in the first financial year needs a life of 12 months or more. Use a longer life, or a way without it.',
+  'fixedAsset.halfYear':
+    'Its first financial year counts half and is not over in the books. Change it once that year is booked, or take its months back first.',
+  'fixedAsset.rateNeeded':
+    'This way of wear needs a rate. Type the percent a year, for example 30.',
+  'fixedAsset.rateOutside':
+    'The rate is a percent a year above 0 and up to 100, with at most four decimals.',
+  'fixedAsset.rateUnasked':
+    'This way of wear has no rate. Leave the percent empty.',
+  'fixedAsset.wayUnknown': 'Choose from the list how it wears.',
+  'fixedAsset.wearBooked':
+    'A month is booked by the last change. Take the booked months back first, or choose a way again for the months to come.',
+  'fixedAsset.wearNoChange':
+    'Nothing was changed on this asset, so nothing can be taken back.',
+  'fixedAsset.wearOf':
+    'Choose an account, or type the number of one asset: one of the two.',
+  'fixedAsset.wearSame':
+    'It wears that way already. There is nothing to change.',
   'fixedAsset.notInService': 'This asset was not in service yet in that month.',
   'fixedAsset.notPosted':
     'That month is not booked for this asset, so there is nothing to take back.',
@@ -1470,6 +1592,12 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Too many analyses are waiting. Try again in a few minutes.',
   'analysis.stopped':
     'Analyses are switched off at the moment. Ask whoever looks after the application.',
+  'agent.limitOther':
+    'This form was used for another limit already. Open the page again and add the limit once more.',
+  'agent.limitsByOwner':
+    'Only an owner of the business can add or lift a limit on the AI. An AI never can.',
+  'agent.stopFirst':
+    'This chat is still at work. Stop it first, then erase what was said in it.',
   'assistant.sessionRequired':
     'Sign in again, then ask the assistant once more.',
   'import.alreadyCommitted':
@@ -1873,6 +2001,10 @@ export function refusalWords(error: unknown): RefusalWords | null {
     // DEMAND-1: why an engine gives no list, whole and in its own words.
     if (carried === 'SOURCE_LIST_REFUSED' && typeof why === 'string')
       return { code: carried, sentence: why, certain: true };
+    // LOGIC-MUST-1: what a company's calculation gave and its field cannot
+    // take. The sentence holds labels and limits of the design, never a value.
+    if (carried === 'MODULE_LOGIC_VALUE_INVALID' && at.message)
+      return { code: carried, sentence: at.message, certain: true };
     const codes = [
       CODE.exec(at.message)?.[1],
       typeof carried === 'string' ? carried : undefined,

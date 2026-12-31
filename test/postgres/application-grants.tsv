@@ -94,6 +94,8 @@ north_star_runtime	platform.active_release_pointers	SELECT	*	Resolve or advance 
 north_star_runtime	platform.active_release_pointers	UPDATE	*	Resolve or advance the active release for the scoped environment.
 north_star_runtime	platform.app_package_revisions	INSERT	*	Persist and reload the package revision used to build a release.
 north_star_runtime	platform.app_package_revisions	SELECT	*	Persist and reload the package revision used to build a release.
+north_star_runtime	platform.choice_memory_forgotten	INSERT	*	Note that a choice is not to be proposed any more, by the person who says so.
+north_star_runtime	platform.choice_memory_forgotten	SELECT	*	Leave a forgotten choice out of what is proposed.
 north_star_runtime	platform.current_policy_epochs	SELECT	*	Resolve current permission grants and their revocation epoch.
 north_star_runtime	platform.current_policy_memberships	SELECT	*	Resolve current permission grants and their revocation epoch.
 north_star_runtime	platform.current_policy_permission_grants	SELECT	*	Resolve current permission grants and their revocation epoch.

@@ -1,3 +1,4 @@
+import { booksAct } from '../../packages/canonical-model/src/books-acts.js';
 import { RECORD_INQUIRY_QUERY_READER } from '../../packages/canonical-model/src/read-model-dependencies.js';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -140,7 +141,7 @@ function releasedArtifacts() {
 // Slice 1a-ii: the person's form for books start is a Task on the company's
 // record page, and only a Task that binds `arguments` admits them into the
 // operation's compiled contract (the gateway refuses any other key).
-test('the released books-start Task binds the operation arguments its contract admits', () => {
+test('an act of the books asks for the arguments its released operation admits', () => {
   const chunks = releasedArtifacts().map(
     (artifact) =>
       [
@@ -158,6 +159,7 @@ test('the released books-start Task binds the operation arguments its contract a
         (chunk.operations ?? []) as {
           operationId: string;
           confirmation: string;
+          lifecycle: string;
           inputContract: { closedArgumentKeys: string[] };
         }[],
     )
@@ -169,40 +171,13 @@ test('the released books-start Task binds the operation arguments its contract a
     'expectedRevision',
     'recordId',
   ]);
-  const page = chunks
-    .filter(([tag]) => tag.endsWith('projection-family.surface-manifest'))
-    .flatMap(
-      ([, chunk]) =>
-        (chunk.surfaces ?? []) as {
-          surfaceId: string;
-          composition?: {
-            actions: {
-              steps: {
-                operation: { targetId: string };
-                bindings: { path: string[] }[];
-              }[];
-            }[];
-          };
-        }[],
-    )
-    .find(
-      (surface) =>
-        surface.surfaceId === 'northstar.app:surface.legal_entity_detail',
-    );
-  const step = page?.composition?.actions
-    .flatMap((action) => action.steps)
-    .find((candidate) => candidate.operation.targetId === operation);
-  assert.ok(step, 'the company page offers no books-start Task');
-  assert.deepEqual(
-    step.bindings.map((binding) => binding.path.join('.')).sort(),
-    [
-      'arguments.date',
-      'arguments.expectedPrior',
-      'expectedRevision',
-      'recordId',
-    ],
-  );
-  // Putting an account: the same contract, its six arguments bound by its Task.
+  /** What an act asks answers what its operation takes, and nothing else. */
+  const asks = (kind: string) => {
+    const { asks: all, says = {} } = booksAct(kind)!;
+    return [...all.map(({ id }) => id), ...Object.keys(says)].sort();
+  };
+  assert.deepEqual(asks('setBooksStart'), ['date', 'expectedPrior']);
+  // Putting an account: the same contract.
   const accountPut = 'northstar.app:operation.bookkeeping_account_put';
   const putDeclared = chunks
     .filter(([tag]) => tag.endsWith('projection-family.operation-catalog'))
@@ -211,6 +186,7 @@ test('the released books-start Task binds the operation arguments its contract a
         (chunk.operations ?? []) as {
           operationId: string;
           confirmation: string;
+          lifecycle: string;
           inputContract: { closedArgumentKeys: string[] };
         }[],
     )
@@ -225,42 +201,18 @@ test('the released books-start Task binds the operation arguments its contract a
     'expectedRevision',
     'recordId',
   ]);
-  const putStep = page?.composition?.actions
-    .flatMap((action) => action.steps)
-    .find((candidate) => candidate.operation.targetId === accountPut);
-  assert.ok(putStep, 'the company page offers no account-put Task');
-  assert.deepEqual(
-    putStep.bindings.map((binding) => binding.path.join('.')).sort(),
-    [
-      'arguments.active',
-      'arguments.code',
-      'arguments.expectedActive',
-      'arguments.expectedLabel',
-      'arguments.kind',
-      'arguments.label',
-      'expectedRevision',
-      'recordId',
-    ],
-  );
-  // Setting up a chart: its three arguments bound by its Task.
-  const chartStep = page?.composition?.actions
-    .flatMap((action) => action.steps)
-    .find(
-      (candidate) =>
-        candidate.operation.targetId ===
-        'northstar.app:operation.bookkeeping_chart_setup',
-    );
-  assert.ok(chartStep, 'the company page offers no chart-setup Task');
-  assert.deepEqual(
-    chartStep.bindings.map((binding) => binding.path.join('.')).sort(),
-    [
-      'arguments.jurisdiction',
-      'arguments.starter',
-      'arguments.version',
-      'expectedRevision',
-      'recordId',
-    ],
-  );
+  assert.deepEqual(asks('putAccount'), [
+    'active',
+    'code',
+    'expectedActive',
+    'expectedLabel',
+    'kind',
+    'label',
+  ]);
+  assert.deepEqual(asks('setUpChart'), ['jurisdiction', 'starter', 'version']);
+  // A company adds them to a page: as shipped no page has one.
+  for (const one of [declared, putDeclared])
+    assert.equal(one.lifecycle, 'retired');
 });
 
 test('the released company get offers both company-scoped journal inquiries on the mandatory reader', () => {

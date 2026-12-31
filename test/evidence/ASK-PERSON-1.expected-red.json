@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "packet": "ASK-PERSON-1",
+  "entries": [
+    {
+      "name": "ask-note-never-a-yes",
+      "claim": "What the worker notes from the list is an answer and never a yes to a plan.",
+      "file": "db/migrations/0423_person_asks.sql",
+      "original": "  IF said->>'answer' IS DISTINCT FROM 'answered' OR said->>'plan' IS NOT NULL THEN RETURN false; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/person-ask.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/person-ask.test.ts",
+          "name": "the worker can never make a yes of it",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "ask-never-under-a-yes",
+      "claim": "No question is put under the wait for a yes.",
+      "file": "db/migrations/0423_person_asks.sql",
+      "original": "AND v.data#>>'{for,kind}'='person' AND v.data#>>'{for,taskId}'=ask::text AND v.data->'until'",
+      "replacement": "AND v.data->'until'",
+      "test": {
+        "files": ["test/postgres/person-ask.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/person-ask.test.ts",
+          "name": "the worker can never make a yes of it",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "ask-own-person-answers",
+      "claim": "The person a run works for never answers what somebody else was asked.",
+      "file": "db/migrations/0423_person_asks.sql",
+      "original": "=(tn,en,run,one#>>'{data,waitId}')) THEN NOT person\n          AND",
+      "replacement": "=(tn,en,run,one#>>'{data,waitId}')) THEN person OR",
+      "test": {
+        "files": ["test/postgres/person-ask.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/person-ask.test.ts",
+          "name": "nobody else can answer it",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "ask-only-the-asked",
+      "claim": "Only the person asked can answer.",
+      "file": "db/migrations/0423_person_asks.sql",
+      "original": " OR who IS DISTINCT FROM q.asked_of THEN RETURN 'refused'",
+      "replacement": " THEN RETURN 'refused'",
+      "test": {
+        "files": ["test/postgres/person-ask.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/person-ask.test.ts",
+          "name": "nobody else can answer it",
+          "expected": "asker_check"
+        }
+      ]
+    },
+    {
+      "name": "ask-right-gone-meanwhile",
+      "claim": "Whoever does not work there any more when the answer is written gives none.",
+      "file": "db/migrations/0423_person_asks.sql",
+      "original": "  IF NOT north_star_internal.person_askable(tn,en,q.company_id,who) THEN RETURN 'refused'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/person-ask.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/person-ask.test.ts",
+          "name": "the question that was read is the one that is answered",
+          "expected": "'now' !== 'refused'"
+        }
+      ]
+    },
+    {
+      "name": "ask-hidden-amount",
+      "claim": "An amount copied from what the person asked may not see does not reach them.",
+      "file": "packages/operations-agent/src/run-asks.ts",
+      "original": "      if (refused.length > 0)\n",
+      "replacement": "      if (refused.length > 1_000)\n",
+      "test": {
+        "files": ["test/postgres/person-ask.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/person-ask.test.ts",
+          "name": "nobody learns from a question what they may not see",
+          "expected": "it never came"
+        }
+      ]
+    },
+    {
+      "name": "ask-answer-in-time-counts",
+      "claim": "An answer given in time is never told as no reply.",
+      "file": "packages/operations-agent/src/run-state.ts",
+      "original": "      if (wait.until !== null && givenAt >= wait.until) refuse('badWait');\n",
+      "replacement": "      if (wait.until !== null && event.at >= wait.until) refuse('badWait');\n",
+      "test": {
+        "files": ["test/unit/agent-run-state.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/agent-run-state.test.ts",
+          "name": "ASK-PERSON-1: somebody else is asked: it may rest, and their answer wakes it",
+          "expected": "badWait"
+        }
+      ]
+    }
+  ]
+}

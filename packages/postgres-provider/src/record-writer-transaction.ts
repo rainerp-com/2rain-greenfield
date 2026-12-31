@@ -44,7 +44,38 @@ interface HeldWriter {
   readonly attempt?: RecordWriterAttempt;
   active: boolean;
   pending?: Promise<unknown>;
+  /** BULK-1: the rights of the person as this record found them. */
+  readonly rights?: RecordRights;
 }
+
+/**
+ * BULK-1: one read of a person's rights for one record of a piece, instead of
+ * one for each of its ten or so decisions. The version of the policy is asked
+ * again before every record, and only where nothing changed since the record
+ * before are its rights taken over: every change of a role, a membership or a
+ * grant raises that version. So a right that is taken away counts from the next
+ * record on. It ends with the record; nothing outside the piece reaches it.
+ */
+export class RecordRights {
+  #taken: Promise<{ readonly epoch: string }> | undefined;
+
+  constructor(
+    private readonly piece: { last?: { readonly epoch: string } | undefined },
+  ) {}
+
+  read<T extends { readonly epoch: string }>(
+    version: () => Promise<string>,
+    all: () => Promise<T>,
+  ): Promise<T> {
+    this.#taken ??= (async () => {
+      const { last } = this.piece;
+      if (last && (await version()) === last.epoch) return last;
+      return (this.piece.last = await all());
+    })();
+    return this.#taken as Promise<T>;
+  }
+}
+const rightsOfPiece = new WeakMap<HeldWriter, { last?: { epoch: string } }>();
 
 /** The marker of the outer transaction a grant can be bound to (0105). */
 export interface RecordWriterAttempt {
@@ -296,6 +327,8 @@ async function enterChildRequest(
 export async function withRecordWriterChildRequest<T>(
   view: RequestRuntimeView,
   run: (child: RequestRuntimeView) => Promise<T>,
+  /** BULK-1: `once`: the rights are read once for this row (`RecordRights`). */
+  rights: 'each' | 'once' = 'each',
 ): Promise<T> {
   const parent = held.getStore();
   if (
@@ -304,6 +337,8 @@ export async function withRecordWriterChildRequest<T>(
     parent.context !== trustedContextForRequestRuntimeView(view)
   )
     throw new Error('A row needs its own active host request');
+  if (rights === 'once' && !rightsOfPiece.has(parent))
+    rightsOfPiece.set(parent, {});
   const work = async () => {
     const viewForRow = await issueRecordWriterChildView(view, recordWriterHost);
     const child: HeldWriter = {
@@ -312,6 +347,9 @@ export async function withRecordWriterChildRequest<T>(
       ...(parent.attempt && { attempt: parent.attempt }),
       active: true,
       context: trustedContextForRequestRuntimeView(viewForRow),
+      ...(rights === 'once' && {
+        rights: new RecordRights(rightsOfPiece.get(parent)!),
+      }),
     };
     const client = parent.client;
     const back = await takenSavepoint(client, 'record_writer_request');
@@ -473,6 +511,17 @@ export function heldRights<T>(
 ): (() => Promise<T>) | null {
   const rights = recordWriterAttempt(pool, context)?.rights;
   return rights ? () => (rights.read ??= read()) as Promise<T> : null;
+}
+
+/** BULK-1: the rights this very record shares among its decisions, if any. */
+export function recordWriterRights(
+  pool: Pool,
+  context: TrustedRequestContext,
+): RecordRights | undefined {
+  const writer = held.getStore();
+  return writer?.active && writer.pool === pool && writer.context === context
+    ? writer.rights
+    : undefined;
 }
 
 /** The attempt a confirmed step runs in, when it is one of several in one

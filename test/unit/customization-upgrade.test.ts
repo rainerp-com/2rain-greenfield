@@ -301,6 +301,12 @@ declaration(
   'entityId',
   countsForAssemblies.entity,
 ).lifecycle = 'retired';
+const BANK_PART = {
+  kind: 'declareEnginePart',
+  part: 'northstar.ledger:part.bank',
+  page: id('surface.legal_entity_detail'),
+  show: true,
+};
 interface ReplayCase {
   source?: Base;
   prefix?: unknown[];
@@ -1041,6 +1047,14 @@ const guardSource = applied(base, [
 const retiredFabrication = structuredClone(guardSource);
 declaration(retiredFabrication, 'entities', 'entityId', fabrication).lifecycle =
   'retired';
+// CLOSE-LIST-1: the type whose step waits, retired.
+const retiredAssembly = structuredClone(guardSource);
+declaration(
+  retiredAssembly,
+  'entities',
+  'entityId',
+  id('entity.custom_assembly'),
+).lifecycle = 'retired';
 // X5-DOCGEN: the Raise member replays over its two types; a retired source
 // is named.
 const docgenBase = applied(base, [docgenTypes()]);
@@ -2400,6 +2414,33 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: id('surface.custom_repair_order_list'),
+  },
+  // BOOKS-PARTS-1: on a base whose page has the part already. Only a change
+  // that was never drafted meets this: a stored one says what it writes.
+  declareEnginePart: {
+    conflict: applied(base, [BANK_PART]),
+    change: BANK_PART,
+    code: 'ID_COLLISION',
+    subject: BANK_PART.page,
+  },
+  // CLOSE-LIST-1: the step that waits identifies it; here its type retired.
+  declareReadyBefore: {
+    source: guardSource,
+    conflict: retiredAssembly,
+    change: {
+      kind: 'declareReadyBefore',
+      step: id('operation.custom_assembly_action_start'),
+      list: id('surface.custom_assembly_list'),
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('operation.custom_assembly_action_start'),
+  },
+  // BANK-MATCH-1: what the new base says already is refused, as in Customize.
+  declareMatching: {
+    conflict: { ...base, amountMatching: [{ account: null, after: 3 }] },
+    change: { kind: 'declareMatching', days: '3' },
+    code: 'RETIRED_TARGET',
+    subject: 'declareMatching',
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

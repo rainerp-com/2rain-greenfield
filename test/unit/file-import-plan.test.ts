@@ -459,3 +459,28 @@ test('the reason column of a file given back is no column of the file', async ()
   });
   assert.deepEqual([read.headers, read.rows], [['Code'], [['D-1']]]);
 });
+
+test('EXCEL-IN-1: words come in unquoted, also when the reason column was deleted first', async () => {
+  for (const [head, last] of [
+    ['Code,Name', ''],
+    ['Code,Name,Why it was not saved', ',"Code: x"'],
+  ] as const) {
+    const read = await boundedFileRead({
+      bytes: Buffer.from(
+        `${head}\n'+1 555 0101,'@home${last}\nO'Brien,''=A1${last}\n`,
+      ),
+      limits: {},
+      fields: DEPOT,
+    });
+    assert.deepEqual(
+      [read.headers, read.rows],
+      [
+        ['Code', 'Name'],
+        [
+          ['+1 555 0101', '@home'],
+          ["O'Brien", "'=A1"],
+        ],
+      ],
+    );
+  }
+});

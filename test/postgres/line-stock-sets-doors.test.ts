@@ -1,4 +1,4 @@
-// postgres-suite: postgres-861 (estimate 240 s)
+// postgres-suite: postgres-890 (estimate 240 s)
 /**
  * SETS-1 on PostgreSQL: a line that stands for a set by every door that writes
  * one: a button that makes the order, "Fill lines" and the assistant; several

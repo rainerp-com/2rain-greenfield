@@ -36,6 +36,7 @@ import {
   STOCK_LIST,
 } from '../helpers/source-report-designs.js';
 import { itemPage, lotButtons } from '../helpers/lot-press.js';
+import { pressInMenu } from '../helpers/own-button-clicks.js';
 import { switchStockTracking } from '../helpers/stock-tracking-owner.js';
 import { comesIn, itemsOf, refused } from '../helpers/tracked-documents.js';
 
@@ -102,13 +103,10 @@ test('SHOP-STOCK-1 clicks', { timeout: 900_000 }, async (t) => {
           (await page.locator('main').innerText()).replace(/\s+/gu, ' ');
         const press = (name: string | RegExp) =>
           page.getByRole('button', { name }).first().click();
-        /** A button on the page of the item: its two menus are opened first. */
+        /** A button on the page of the item, in the menu it stands in. */
         const onItem = async (name: string) => {
           await page.goto(`${w.app.baseUrl}${itemPage(flour)}`);
-          await page.locator('main').evaluate((main) => {
-            for (const one of main.querySelectorAll('details')) one.open = true;
-          });
-          await page.locator('main').getByRole('button', { name }).click();
+          await pressInMenu(page.locator('main'), name, false);
         };
         const yes = async (reads = /What happens/u) => {
           await press('Review');

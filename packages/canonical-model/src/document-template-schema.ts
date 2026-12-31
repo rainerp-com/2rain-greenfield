@@ -5,6 +5,7 @@ import {
   CUSTOMER_LINK_READ_DAYS,
 } from './documents.js';
 import { LABEL_SIZE_IDS } from './label-paper.js';
+import { AMOUNT_WORDS_LANGUAGES } from './amount-words.js';
 
 const id = z
   .string()
@@ -38,6 +39,8 @@ const place = field.extend({
 const headerField = place.extend({
   kind: z.literal('field'),
   empty: z.enum(['leaveOut', 'stop']).optional(),
+  // PAY-FILE-1: an amount in words, in this language.
+  words: z.enum(AMOUNT_WORDS_LANGUAGES).optional(),
 });
 const column = place.extend({ empty: z.literal('stop').optional() });
 // PAPERS-GAPS-1: what the lines are sorted by: a field of the line, or of a

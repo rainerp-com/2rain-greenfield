@@ -6,7 +6,7 @@ import type { ComposedApplicationRuntime } from '../../../packages/postgres-prov
 import { withTrustedRequestRead } from '../../../packages/postgres-provider/src/request-context.js';
 import { AuthenticationRequiredError } from '../../../packages/runtime/src/request-context.js';
 import { trustedContextForRequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
-import type { AssistantMount } from '../../web/src/assistant-panel.js';
+import type { LiveDoor } from '../../web/src/side-place.js';
 import {
   createAssistantEndpoint,
   type AssistantEndpoint,
@@ -40,7 +40,7 @@ export function staffChat(
   >,
   assistant: Pick<StaffAssistant, 'chatModel' | 'prices'>,
 ): {
-  readonly mount: AssistantMount;
+  readonly mount: LiveDoor;
   readonly signedOut: AssistantEndpoint['signedOut'];
   close(): void;
 } {
@@ -132,8 +132,10 @@ export function staffChat(
   checking.unref();
   return {
     mount: {
+      name: endpoint.name,
+      sideOnly: true as const,
+      forms: endpoint.forms,
       handle: endpoint.handle,
-      presses: endpoint.presses,
       notice: NOTICE,
       /** The panel is drawn only where the chat is open, for whom it is. */
       offered: async (cookie: string | undefined) =>

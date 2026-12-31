@@ -1,3 +1,7 @@
+import {
+  buttonNamed,
+  whereButton,
+} from '../../canonical-model/src/button-words.js';
 import { companyMomentWords } from '../../runtime/src/company-time.js';
 import { nothingSaysCosts } from '../../runtime/src/item-costs.js';
 import { companyAccountHorizon } from './open-item-detail.js';
@@ -82,10 +86,8 @@ const SENTENCES: Readonly<Record<string, string>> = {
     'This company keeps its stock in the books. Posting counts and stock adjustments into the books is not open here yet. Nothing was changed. The owner can ask whoever set this system up to open it.',
   'stockDifference.unread':
     'Nobody has read yet what this would book, so nothing was posted and stock did not change. Open the document and press Post there: it shows the figures first.',
-  'stockDifference.noAccount':
-    'This company keeps its stock in the books and has no account for stock differences yet, so nothing was posted and stock did not change. On the company page, use Put account to add one of the kind stock_differences, for example 5200 Stock differences.',
-  'stockDifference.manyAccounts':
-    'This company has more than one active account for stock differences, so nothing was posted and stock did not change. On the company page, use Put account to switch off all but one.',
+  'stockDifference.noAccount': `This company keeps its stock in the books and has no account for stock differences yet, so nothing was posted and stock did not change. Use ${buttonNamed('putAccount')} to add one of the kind stock_differences, for example 5200 Stock differences. ${whereButton('putAccount')}`,
+  'stockDifference.manyAccounts': `This company has more than one active account for stock differences, so nothing was posted and stock did not change. Use ${buttonNamed('putAccount')} to switch off all but one. ${whereButton('putAccount')}`,
   'stockDifference.costNeeded':
     'Something was found that has no known cost, so nothing was posted and stock did not change. Open Post again and enter what one costs.',
   'stockDifference.costInvalid':
@@ -104,10 +106,8 @@ const SENTENCES: Readonly<Record<string, string>> = {
     'Stock that was found on this count has left since, so the count cannot be reversed. Nothing was changed. Count these products again instead.',
   'stockOpening.notOpen':
     'Bringing opening stock into the books is not open here yet. Nothing was changed. The owner can ask whoever set this system up to open it.',
-  'stockOpening.noAccount':
-    'This company has no account for opening balances yet, so nothing was posted and stock did not change. On the company page, use Put account to add one of the kind opening_balance, for example 3900 Opening balance equity.',
-  'stockOpening.manyAccounts':
-    'This company has more than one active account for opening balances, so nothing was posted and stock did not change. On the company page, use Put account to switch off all but one.',
+  'stockOpening.noAccount': `This company has no account for opening balances yet, so nothing was posted and stock did not change. Use ${buttonNamed('putAccount')} to add one of the kind opening_balance, for example 3900 Opening balance equity. ${whereButton('putAccount')}`,
+  'stockOpening.manyAccounts': `This company has more than one active account for opening balances, so nothing was posted and stock did not change. Use ${buttonNamed('putAccount')} to switch off all but one. ${whereButton('putAccount')}`,
   'stockOpening.costNeeded':
     'Opening stock needs what one costs for every line. Nothing was posted and stock did not change. Open Post again and enter it.',
   'stockOpening.onlyAdds':

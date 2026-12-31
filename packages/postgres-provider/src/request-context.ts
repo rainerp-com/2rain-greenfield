@@ -43,6 +43,11 @@ export class ReadSnapshotScopeError extends Error {
   override readonly name = 'ReadSnapshotScopeError';
 }
 
+/** Runs work that outlives the request that began it: it holds none of that
+ * request's snapshot, lent connection or open transaction. */
+export const outsideAnyRequest: <T>(work: () => T) => T =
+  AsyncLocalStorage.snapshot();
+
 export async function withTrustedRequestTransaction<T>(
   pool: Pool,
   context: TrustedRequestContext,
@@ -488,6 +493,31 @@ export function readsOnLent(
     lent.context === context &&
     connectionOf(lent.client) === connectionOf(client)
   );
+}
+/** CLOSE-LIST-1: whether reads on `pool` for `context` are on such a client. */
+export function readsAreLent(
+  pool: Pool,
+  context: TrustedRequestContext,
+): boolean {
+  const lent = lentConnections.getStore();
+  return !!lent?.open && lent.pool === pool && lent.context === context;
+}
+/** What a snapshot's handle says, of the open transaction as it is now. It
+ * remembers nothing: the next read may see more. */
+export async function heldNow(
+  client: PoolClient,
+  { tenantId, environmentId }: TrustedRequestContext,
+): Promise<ReadSnapshotHandle> {
+  const { rows } = await client.query<{ live_policy_version: string }>(
+    LIVE_POLICY_VERSION_SQL,
+    [tenantId, environmentId],
+  );
+  return Object.freeze({
+    policyVersion: rows[0]!.live_policy_version,
+    openingRead: () => undefined,
+    memo: <T>(_key: string, load: () => Promise<T>) => load(),
+    memoAtEpoch: <T>(_key: string, load: () => Promise<T>) => load(),
+  });
 }
 interface LentConnection {
   readonly pool: Pool;

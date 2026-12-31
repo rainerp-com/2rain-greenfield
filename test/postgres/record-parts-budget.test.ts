@@ -86,9 +86,10 @@ test(
             ({ body }) => body.surfaceId === PAGE && body.mode === 'detail',
           )! as LayoutTarget;
           const placed = (sources: LayoutTarget['known']) =>
-            sources!.sources.map(({ sourceId, columns }) => ({
+            sources!.sources.map(({ sourceId, columns, form, formOnly }) => ({
               source: sourceId,
-              show: 'table' as const,
+              // What is no table, as the talk with the AI (PAGES-1), in its own form.
+              show: formOnly === true ? form! : ('table' as const),
               columns: columns
                 .slice(0, 16)
                 .map(({ columnId }) => ({ columnId })),

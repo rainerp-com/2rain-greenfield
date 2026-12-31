@@ -6,6 +6,7 @@
  * made, never with what stands there or how many. An issued bill is given the
  * words of the day it was issued, from the change documents.
  */
+import type { AmountWordsLanguage } from '../../canonical-model/src/amount-words.js';
 import type { Pool } from 'pg';
 
 import type { DocumentTemplateRevision } from '../../canonical-model/src/document-template-schema.js';
@@ -553,6 +554,7 @@ export function linkedNamesReader({
     authority: DocumentFieldAuthority,
     value: unknown,
     where: string,
+    words?: AmountWordsLanguage,
   ) => {
     if (value === undefined) throw unavailableBinding();
     if (value === null || value === '') return EMPTY;
@@ -562,6 +564,7 @@ export function linkedNamesReader({
         { ...authority, fieldId },
         template,
         wordsOf,
+        { words },
       ),
       where,
     );
@@ -788,6 +791,8 @@ export function linkedNamesReader({
               authority,
               value(id, column.fieldId),
               `${name(column).name}${header ? '' : `, line ${String(index + 1)},`}`,
+              // PAY-FILE-1: only a block of the header can ask for words.
+              (column as { readonly words?: AmountWordsLanguage }).words,
             ),
           );
         }

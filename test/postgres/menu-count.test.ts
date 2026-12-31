@@ -264,15 +264,21 @@ test('the numbers of a menu need one connection at a time', async () => {
 test('a press that is held open costs a menu of twelve none of its numbers, nor does a talk with the assistant', async () => {
   const world = await firstPageWorld('menu-count-full', fullMenuRelease());
   await world.holdsOnly(world.ben, { key: OFFICE, may });
+  const talk = new AbortController();
   const full = await startComposedApplication({
     databaseUrl: world.world.databaseUrl,
     port: 0,
     tenantSlug: world.world.tenantSlug,
     compiledApplication: fullMenuRelease(),
-    // It thinks for as long as the test runs.
-    assistantModel: () => new Promise(() => undefined),
+    // It thinks for as long as the test runs. A run that goes on without its
+    // page (batch 293) is waited for at the close, so it ends with the talk.
+    assistantModel: () =>
+      new Promise((_, ends) => {
+        talk.signal.addEventListener('abort', () => {
+          ends(new Error('the test is over'));
+        });
+      }),
   });
-  const talk = new AbortController();
   /** All numbers of the menu, asked anew, and how long they took. */
   const menu = async () => {
     await press(full.baseUrl);

@@ -19,11 +19,11 @@ const HANGS_ON_A_RECORD = `address_geocodes bill_clearing_claims booking_owner_c
   open_item_post_dispositions open_item_send_withdrawals open_item_sends open_item_target_sources open_item_void_undos
   open_item_voids outside_accesses own_equipment_moves record_codes record_creation_occurrences record_holds record_move_approvals signature_obligations
   stock_clearing_entitlements stock_cost_additions stock_expired_taken stock_finishes supplier_credit_claims
-  time_entry_heads time_entry_revisions work_log_entries work_log_records`;
+  ready_before_answers time_entry_heads time_entry_revisions work_log_entries work_log_records`;
 /** Files and the small copies of them, work in progress and the running of the
  * platform: no company's use. */
-const NO_COMPANYS_USE = `capability_engine_grants communication_record confirmation_grants current_policy_permission_grants
-  document_upload_staging document_versions file_import_changes file_import_records file_import_returns outside_pictures personal_inbox staff_authentication_audit
+const NO_COMPANYS_USE = `bulk_job_records capability_engine_grants communication_record confirmation_grants current_policy_permission_grants
+  document_upload_staging document_versions file_import_changes file_import_records file_import_returns list_file_rows outside_feeds outside_pictures outside_takers personal_inbox staff_authentication_audit
   task_journal_dismissals task_journals workflow_condition_gaps workflow_condition_states workflow_date_registrations
   workflow_instances workflow_record_waits`;
 /** Somebody who took part is linked to the record by the message's own link. */

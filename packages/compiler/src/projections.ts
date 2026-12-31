@@ -1,3 +1,8 @@
+import { askedOperations } from '../../canonical-model/src/books-acts.js';
+import {
+  PLACED_THINGS_AGENT_READER,
+  placedThingsOf,
+} from '../../canonical-model/src/placed-things.js';
 import {
   BESIDE_SURFACE_READER,
   usesTwoSides,
@@ -50,6 +55,10 @@ import {
   declaresRecordCopy,
 } from '../../canonical-model/src/record-copy.js';
 import {
+  bindReadyBefore,
+  declaresReadyBefore,
+} from '../../canonical-model/src/ready-before.js';
+import {
   pricedValues,
   startingEvidence,
   startingValues,
@@ -73,6 +82,7 @@ import {
 import {
   FIRST_PAGE_SURFACE_READER,
   declaresFirstPages,
+  formSourcesOnPages,
   firstPageRoles,
   firstPagesOf,
 } from '../../canonical-model/src/first-page.js';
@@ -87,6 +97,8 @@ import {
 } from '../../canonical-model/src/outside-view.js';
 import {
   OWN_PAGE_SURFACE_READER,
+  SIDE_PAGE_SURFACE_READER,
+  declaresSidePages,
   declaresOwnPages,
   ownPagesOf,
 } from '../../canonical-model/src/own-page.js';
@@ -111,8 +123,17 @@ import {
   declaresStepDeadlines,
 } from '../../canonical-model/src/step-deadline.js';
 import {
+  FILE_LAYOUT_SURFACE_READER,
+  surfacesLayFiles,
+} from '../../canonical-model/src/file-layout.js';
+import {
+  AMOUNT_WORDS_SURFACE_READER,
+  printsAmountInWords,
+} from '../../canonical-model/src/amount-words.js';
+import {
   compiledMoveConditions,
   doneByOwnStep,
+  issueConditionsOf,
   type MoveConditionDefinition,
 } from '../../canonical-model/src/move-condition.js';
 import {
@@ -474,6 +495,8 @@ import {
   asksSameName,
   holdsParts,
   holdsPartTotals,
+  FORM_PART_SURFACE_READER,
+  holdsFormParts,
   REPLAYED_LAYOUT_READER,
   type SurfaceLayout,
   hasBookingOperations,
@@ -810,6 +833,9 @@ export function lowerBaseProjectionPayloads(
     agentCapability.minimumVersion,
     confirmationRequiredFor.length > 0 ? 2 : 1,
     reversibility ? REVERSIBILITY_AGENT_READER : 1,
+    placedThingsOf(verificationPackageRevision)
+      ? PLACED_THINGS_AGENT_READER
+      : 1,
     hasSavedListLayouts(verificationPackageRevision) ? 3 : 1,
     hasMetrics(verificationPackageRevision) ? 4 : 1,
   );
@@ -1272,6 +1298,10 @@ export function lowerBaseProjectionPayloads(
               documents.templates?.revisions.some(usesPaperGaps)
                 ? PAPER_GAPS_SURFACE_READER
                 : 0,
+              // PAY-FILE-1: nor an amount in words.
+              documents.templates?.revisions.some(printsAmountInWords)
+                ? AMOUNT_WORDS_SURFACE_READER
+                : 0,
             ) ||
               (documents.templates
                 ? DOCUMENT_TEMPLATES_SURFACE_FLOOR
@@ -1658,6 +1688,16 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       partnerCodes: bindPartnerCodes(verificationPackageRevision),
+    };
+  }
+  // CLOSE-LIST-1: the presses that wait until lists are empty.
+  if (declaresReadyBefore(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      readyBefore: bindReadyBefore(verificationPackageRevision),
     };
   }
   // BOOKS-MONTH-1: which parts a company added; the operation catalog's floor
@@ -2343,8 +2383,11 @@ function operationCatalogPayload(
         : [],
     ),
   );
-  const argumentOperations = new Set(
-    original.surfaces
+  const argumentOperations = new Set([
+    // BOOKS-PARTS-1: an act of the catalogue asks for them itself; no Task of a
+    // page says so in a design that places its acts.
+    ...(placedThingsOf(original) ? askedOperations(original) : []),
+    ...original.surfaces
       .filter((surface) => surface.lifecycle === 'active')
       .flatMap((surface) => {
         const composition = (
@@ -2362,7 +2405,7 @@ function operationCatalogPayload(
             )
           : [];
       }),
-  );
+  ]);
   const fieldsByEntity = groupBy(
     packageRevision.fields.filter((field) => field.lifecycle === 'active'),
     (field) => field.entity.targetId,
@@ -2382,6 +2425,7 @@ function operationCatalogPayload(
   // LINE-ROWS-1 (G6): a line transition names the header states it moves in.
   const lineGuards = lineTransitionGuards(packageRevision);
   const approvals = compiledApprovalBindings(packageRevision);
+  const issueConditions = issueConditionsOf(packageRevision, original);
   // LINKED-STEP S1: a move's step travels in its compiled effect, and the
   // move's contract admits the one generated `linkedSteps` input key.
   const linkedSteps = compiledLinkedSteps(mergedSteps(packageRevision)).moves;
@@ -2514,6 +2558,10 @@ function operationCatalogPayload(
         // OPEN-ITEM-1: the compiled binding an issue or apply executes by.
         ...(openItems.operations.has(operation.operationId)
           ? { openItem: openItems.operations.get(operation.operationId) }
+          : {}),
+        // PAY-FILE-1: what is looked at before it issues its document.
+        ...(issueConditions.has(operation.operationId)
+          ? { issueConditions: issueConditions.get(operation.operationId) }
           : {}),
         // Declared command words (presentation only); absent, the reader derives
         // a label from the id, so every existing catalog byte is unchanged.
@@ -3035,6 +3083,8 @@ function surfaceManifestPayload(
       : 0,
     // BILL-CONTROL-1: likewise a view that is a file.
     surfacesWriteFiles(original.surfaces) ? LIST_FILE_SURFACE_READER : 0,
+    // PAY-FILE-1: an older reader would write it as a CSV, or twice.
+    surfacesLayFiles(original.surfaces) ? FILE_LAYOUT_SURFACE_READER : 0,
     surfacesListSources(original.surfaces) ||
       surfacesShowFigures(original.surfaces)
       ? SOURCE_LIST_SURFACE_READER
@@ -3058,6 +3108,7 @@ function surfaceManifestPayload(
     declaresOutsideViews(original) || declaresOutsidePages(original)
       ? OUTSIDE_VIEW_SURFACE_READER
       : 0,
+    declaresSidePages(original) ? SIDE_PAGE_SURFACE_READER : 0,
     declaresCompanyLook(original) ? COMPANY_LOOK_SURFACE_READER : 0,
     declaresNewBeside(original) ? NEW_BESIDE_SURFACE_READER : 0,
     // MENU-COUNT-1: an older reader would show no number.
@@ -3078,6 +3129,10 @@ function surfaceManifestPayload(
       ),
     )
       ? LAYOUT_TOTALS_SURFACE_READER
+      : 0,
+    // CHAT-BLOCK-1: an older reader refuses the way such a part shows its rows.
+    holdsFormParts(original.surfaces) || formSourcesOnPages(original).length
+      ? FORM_PART_SURFACE_READER
       : 0,
     asksSameName(original.surfaces) ? LAYOUT_SAME_NAME_SURFACE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'board')

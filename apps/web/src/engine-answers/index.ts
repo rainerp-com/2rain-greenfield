@@ -3,8 +3,10 @@
  * it knows of one record under its provider (`engine-source-reads.ts`). This is
  * the one place that lists them; the page that draws a part knows none.
  */
+import './ai-limits.js';
 import './billing.js';
 import './bookings.js';
+import './bulk-jobs.js';
 import './codes.js';
 import './costing.js';
 import './custody.js';
@@ -14,6 +16,7 @@ import './journals.js';
 import './papers.js';
 import './presses.js';
 import './price-of-time.js';
+import './readiness.js';
 import './stock.js';
 import './supply.js';
 import './time.js';

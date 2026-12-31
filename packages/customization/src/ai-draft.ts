@@ -1,5 +1,9 @@
 import { formulaFields } from './formula-fields.js';
 import { formulaText, parseFormula } from './formula-text.js';
+import {
+  enginePartLines,
+  laterWords,
+} from './change-kinds/declare-engine-part.js';
 import { showWhenAnswers } from '../../canonical-model/src/layout.js';
 import type { PopupOption } from '../../canonical-model/src/popup-actions.js';
 import { workPlanChoices } from './work-plan-revision.js';
@@ -157,6 +161,7 @@ import type { CustomizationPatch, UnsupportedCustomization } from './patch.js';
 import { popupCommand, popupOptionId } from './popup-revision.js';
 import { tickedOptionId } from './ticked-button.js';
 import { presentationMember } from './presentation-revision.js';
+import { offeredForms, type ServesForm } from './offered-forms.js';
 import { customizationTargets, type CustomizationTargets } from './targets.js';
 import {
   fieldComparisonValidationDraft,
@@ -355,14 +360,33 @@ const buttonInputs = (option: PopupOption) =>
     binding: f.id,
     label: f.label,
     sources: f.automatic ? ['entry', 'constant', 'record'] : ['entry'],
+    ...(option.engine && f.type === 'text' && { pick: true }),
   }));
 
+/** BOOKS-EASE-1: what a text question of an act can be picked from. */
+function pickListLines(options: readonly PopupOption[]): string[] {
+  const names = options.find(({ engine, lists }) => engine && lists)?.lists
+    ?.names;
+  return names?.length
+    ? [
+        `Lists an input with pick can be picked from, by name: ${JSON.stringify(names.map(({ label }) => label))}`,
+      ]
+    : [];
+}
+
 export function draftingSystemPrompt(targets: CustomizationTargets): string {
+  const parts = targets.enginePartOffers ?? [];
   return [
     "You turn a business person's request for a change to their ERP into exactly one typed change.",
     `Answer ONLY by calling the ${DRAFT_CUSTOMIZATION_TOOL} tool, exactly once. Never answer in text.`,
     'The kinds and their exact keys are in the tool description. Use only the IDs listed below, or the predictable ID of a record type created earlier in the same change set.',
     '',
+    ...(parts.length
+      ? [
+          'Ready parts (declareEnginePart; part and page exactly as listed, show true to add, false to take off):',
+          ...enginePartLines(parts),
+        ]
+      : []),
     ...(targets.customerCreditRefunds?.length
       ? [
           'Customer credits that can be refunded in cash (changeSet selection customerCreditRefund; credit is the credit ID):',
@@ -1369,6 +1393,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                 })),
               }),
             ),
+          ...pickListLines(targets.popupActions),
         ]
       : []),
     ...(targets.tickedButtons?.length
@@ -1631,6 +1656,9 @@ export interface DraftingOptions<T> {
    * created by the members before it (a board or map on a new record type).
    */
   readonly definition?: Readonly<Record<string, unknown>>;
+  /** CHAT-BLOCK-1: what a page of this server shows by its form, also after an
+   * earlier member; absent, nothing. */
+  readonly servesForm?: ServesForm | undefined;
   /** Rules generated from the workflow compiler, stated with the SDK. */
   readonly workflowRules?: readonly string[];
   /**
@@ -2313,6 +2341,8 @@ function draftContext(
       ...(sourceReports &&
         selected.has('addReportRevision') && { sourceReports }),
       ...(selected.has('addPresentationRevision') ? {} : { presentation: [] }),
+      // BOOKS-PARTS-1: every part on every page; only its own kind needs it.
+      ...(selected.has('declareEnginePart') ? {} : { enginePartOffers: [] }),
       // CODE-READ-1: long, and only a query needs it.
       ...(selected.has('saveLogicBlock')
         ? {}
@@ -2434,7 +2464,7 @@ async function draftWithKinds<T>(
       : '');
   const context: DraftContext = {
     targetsAfter: options.definition
-      ? targetsAfter(options.definition)
+      ? targetsAfter(options.definition, options.servesForm)
       : undefined,
     definitionAfter: options.definition
       ? definitionAfter(options.definition)
@@ -2880,7 +2910,10 @@ function definitionAfter(definition: Readonly<Record<string, unknown>>) {
   };
 }
 
-function targetsAfter(definition: Readonly<Record<string, unknown>>) {
+function targetsAfter(
+  definition: Readonly<Record<string, unknown>>,
+  serves: ServesForm | undefined,
+) {
   return (prior: readonly unknown[]): CustomizationTargets | null => {
     const patches: CustomizationPatch[] = [];
     for (const member of prior) {
@@ -2890,10 +2923,14 @@ function targetsAfter(definition: Readonly<Record<string, unknown>>) {
     }
     const applied = applyCustomizationPatches(definition, patches);
     return applied.status === 'applied'
-      ? customizationTargets(
-          applied.authored as unknown as Parameters<
-            typeof customizationTargets
-          >[0],
+      ? offeredForms(
+          customizationTargets(
+            applied.authored as unknown as Parameters<
+              typeof customizationTargets
+            >[0],
+          ),
+          applied.authored,
+          serves,
         )
       : null;
   };
@@ -3522,6 +3559,8 @@ function assumedWords(input: unknown): readonly string[] {
   const patches = (input as { patches?: unknown } | null)?.patches;
   const members: unknown[] =
     kindOf(input) === 'changeSet' && Array.isArray(patches) ? patches : [input];
+  const later = members.flatMap(laterWords);
+  if (later.length) return later;
   return members.some((member) => {
     const req = member as Record<string, unknown> | null;
     return (

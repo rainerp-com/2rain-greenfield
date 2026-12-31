@@ -205,6 +205,8 @@ export function plainRefusalSentence(error: unknown): string | null {
       'openItem.lineTaxCodeMissing',
       // MONEY-ASKS-1: a deposit above what its record is worth.
       'openItem.holdAboveWorth',
+      // PAY-FILE-1: a rule on Issue, with what it found.
+      'openItem.waits',
       // SALES-TAX-T4A: those the company's tax rules have no answer for.
       'openItem.lineTaxAnswer',
     ].includes(error.message) &&

@@ -4,6 +4,7 @@ import { MOST_DAYS_BACK } from '../../canonical-model/src/engine-sources.js';
 import { BroughtButtonSchema } from '../../canonical-model/src/popup-actions.js';
 import { OpenedRecordDefinition } from '../../canonical-model/src/opened-record-schema.js';
 import { LIST_FILE_DATES } from '../../canonical-model/src/list-file.js';
+import { FileLayoutSchema } from '../../canonical-model/src/file-layout.js';
 import {
   canonicalId,
   label,
@@ -62,6 +63,9 @@ import { RecordCopyPatch } from './change-kinds/declare-record-copy.js';
 import { TakenLimitPatch } from './change-kinds/declare-taken-limit.js';
 import { NewBesidePatch } from './change-kinds/declare-new-beside.js';
 import { MenuCountPatch } from './change-kinds/declare-menu-count.js';
+import { EnginePartPatch } from './change-kinds/declare-engine-part.js';
+import { ReadyBeforePatch } from './change-kinds/declare-ready-before.js';
+import { MatchingPatch } from './change-kinds/declare-matching.js';
 import { FarDatesPatch } from './change-kinds/declare-far-dates.js';
 import { CompanyLookPatch } from './change-kinds/declare-company-look.js';
 import { OwnCompanyBillsPatch } from './change-kinds/declare-own-company-bills.js';
@@ -805,6 +809,10 @@ const saveListView = z.strictObject({
   tells: z.string().trim().min(1).max(NOTICE_WORDS).optional(),
   // BILL-CONTROL-1: this view is a file for another program: how it writes a day.
   fileDates: z.enum(LIST_FILE_DATES).optional(),
+  // PAY-FILE-1: how the rows of that file are written, where not as a CSV, and
+  // that each record stands in one file at a time. Both only beside `fileDates`.
+  fileLayout: FileLayoutSchema.optional(),
+  fileOnce: z.literal(true).optional(),
   written: EngineWrittenSchema.optional(),
 });
 
@@ -1144,10 +1152,13 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   ResultMarkPatch,
   ExpectedNeedPatch,
   MenuCountPatch,
+  MatchingPatch,
   FarDatesPatch,
   RecordCopyPatch,
   TakenLimitPatch,
   NewBesidePatch,
+  EnginePartPatch,
+  ReadyBeforePatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,

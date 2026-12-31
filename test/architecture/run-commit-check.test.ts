@@ -44,6 +44,10 @@ const COMMITS: Listed = {
     1,
     'The worker login’s own transactions. They set no person, robot or authority; its functions decide.',
   ],
+  [`${PROVIDER}/outside-rows-work.ts`]: [
+    1,
+    'The rows worker’s own login. It sets no person, robot or authority; its functions decide.',
+  ],
   [`${PROVIDER}/workflow-admission.ts`]: [
     1,
     'The verifier login, when a release is published.',

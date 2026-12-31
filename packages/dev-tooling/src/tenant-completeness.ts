@@ -53,13 +53,18 @@ const tenantIndependentV1TableAuthorities: ReadonlyMap<
   ['platform.ledger_core_roles', 'shared-immutable-catalog'],
   ['platform.ledger_currencies', 'shared-immutable-catalog'],
   ['platform.release_activation_write_guard', 'kernel-integrity-witness'],
+  // WEAR-1: the ways an asset can wear, written by migrations only.
+  ['platform.wear_ways', 'shared-immutable-catalog'],
   // X14-SIGN-4A1 [O4]: deployment-global receipt key history and its operator log.
   ['platform.receipt_key_events', 'kernel-integrity-witness'],
   ['platform.receipt_signing_keys', 'kernel-integrity-witness'],
   ['platform.release_artifact_blobs', 'shared-immutable-content'],
+  ['platform.outside_services', 'shared-immutable-catalog'],
+  ['platform.outside_takers', 'shared-immutable-catalog'],
   ['platform.staff_decision_kinds', 'shared-immutable-catalog'],
   // OWNER-SEAT-1: the migration-defined engine grants each capability needs.
   ['platform.capability_engine_grants', 'shared-immutable-catalog'],
+  ['platform.ready_before_boundaries', 'shared-immutable-catalog'],
   ['platform.tax_jurisdictions', 'shared-immutable-catalog'],
   ['platform.tax_starter_codes', 'shared-immutable-catalog'],
   ['platform.tax_starter_components', 'shared-immutable-catalog'],

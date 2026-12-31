@@ -26,13 +26,15 @@ export interface OwnButton {
   readonly label: string;
   /** The question a scan on this page answers. */
   readonly scanned?: string;
+  /** A scan of its record starts it on any page. */
+  readonly scannedAnywhere?: true;
   readonly everyPage?: true;
 }
 
 /** The change that puts one button on a page of this design. */
 export function buttonOn(
   authored: unknown,
-  { page, act, label, scanned, everyPage }: OwnButton,
+  { page, act, label, scanned, scannedAnywhere, everyPage }: OwnButton,
 ): CustomizationPatch {
   const options = allPopupOptions(
     normalizeApplicationPackage(
@@ -48,6 +50,7 @@ export function buttonOn(
     label,
     ...(everyPage && { everyPage }),
     inputs: option.fields.map(({ id }) => ({ binding: id, source: 'entry' })),
+    ...(scannedAnywhere && { scan: { on: 'record', at: ['anyPage', 'link'] } }),
     ...(scanned && {
       scan: {
         on: 'page',

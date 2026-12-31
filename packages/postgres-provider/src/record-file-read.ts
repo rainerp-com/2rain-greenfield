@@ -17,6 +17,8 @@ import {
   spread,
   type Across,
 } from '../../runtime/src/import-profile/pasted-table.js';
+import { REASON_COLUMN } from '../../runtime/src/import-profile/sheet-table.js';
+import { givenBackCell } from '../../runtime/src/report-csv-cell.js';
 import type { TableProfile } from '../../runtime/src/import-profile/profile.js';
 import {
   readImportCsv,
@@ -24,21 +26,19 @@ import {
   type CsvLimits,
 } from './record-import-csv.js';
 
-/** The column this page writes beside the rows it gave back. It is never a
- * field and never part of what makes a row the same row, so rows that were
- * corrected in that file and in the first one are the same rows. */
-export const REASON_COLUMN = 'Why it was not saved';
-function withoutReasons<
+/** The rows as they were before a file of them was given back. The column that
+ * says why each was not saved is never a field and never part of what makes a
+ * row the same row, so rows that were corrected in that file and in the first
+ * one are the same rows. Words that were quoted there against a spreadsheet
+ * are as they were, also when somebody deleted that column first. */
+export { REASON_COLUMN };
+function asWritten<
   T extends { readonly headers: string[]; readonly rows: string[][] },
 >(csv: T): T {
-  const at = csv.headers.indexOf(REASON_COLUMN);
-  if (at < 0 || csv.headers.length === 1) return csv;
-  const without = (cells: string[]) => cells.filter((_, i) => i !== at);
-  return {
-    ...csv,
-    headers: without(csv.headers),
-    rows: csv.rows.map(without),
-  };
+  const at = csv.headers.length > 1 ? csv.headers.indexOf(REASON_COLUMN) : -1;
+  const before = (cells: string[]) =>
+    cells.filter((_, i) => i !== at).map(givenBackCell);
+  return { ...csv, headers: before(csv.headers), rows: csv.rows.map(before) };
 }
 
 /** What one read of a file may take, its worker's start included. */
@@ -103,7 +103,7 @@ export async function readRecordFile({
   filled,
 }: FileReadRequest): Promise<Answer> {
   try {
-    const file = withoutReasons(await readImportCsv([bytes], limits));
+    const file = asWritten(await readImportCsv([bytes], limits));
     const wide = across ? spread(file.headers, file.rows, across) : null;
     const { sha256 } = file;
     const { headers, rows } = wide ?? file;

@@ -62,7 +62,7 @@ export const linkLaterKind = defineChangeKind({
   drafter: {
     input: LinkLaterDraft,
     guidance:
-      'Use declareLinkLater when people must be able to change a link of a saved record, or fill in one that is empty. For example "the order was put on the wrong customer", "a unit gets its home shop later", "another salesperson takes over the job". Name every link that is meant in one change. A person does it on the page of the record, sees before it what changes with it (fields, prices of lines, totals), and says yes; it is refused by itself once something stands on it, such as a bill, a delivery, a booking or a signature. A required link goes to another record and is never left empty. Without stages it holds wherever the record can be edited. It adds no permission: whoever may edit the record may do it, except the roles in notFor. You cannot change a link yourself; tell the person where to press.',
+      'Use declareLinkLater when people must change or fill in a link of a saved record. For example "the order was put on the wrong customer", "a unit gets its home shop later", "another salesperson takes over the job". Name every link that is meant in one change. A person does it on the page of the record, sees before it what changes with it (fields, prices of lines, totals), and says yes; it is refused by itself once something stands on it, such as a bill, a delivery, a booking or a signature. A required link goes to another record and is never left empty. Without stages it holds wherever the record can be edited. It adds no permission: whoever may edit the record may do it, except the roles in notFor. You cannot change a link yourself; tell the person where to press.',
     examples: [
       {
         kind: 'declareLinkLater',

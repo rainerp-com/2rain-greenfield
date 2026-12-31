@@ -1,3 +1,17 @@
+import { formPicks, type FieldPicks } from './field-picks.js';
+import {
+  boxWords,
+  MENU_MOST,
+  MOST_SENT,
+  pickWords,
+  type Pickable,
+} from '../../../packages/canonical-model/src/ask-list.js';
+import {
+  buttonNamed,
+  whereButton,
+} from '../../../packages/canonical-model/src/button-words.js';
+import { askedByButton } from '../../../packages/canonical-model/src/step-catalog.js';
+import { startingEvidence } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
 import { isLabel } from '../../../packages/canonical-model/src/label-paper.js';
 import { isAddressTyped } from './address-field.js';
@@ -11,6 +25,8 @@ import type {
 import { writesFile } from '../../../packages/canonical-model/src/list-file.js';
 import { stepButton, type StepButtonShown } from './step-button.js';
 import { conditionRows } from './customize-condition.js';
+import { isSourceForm } from '../../../packages/canonical-model/src/source-forms.js';
+import { renderLivePart } from './live-parts.js';
 import {
   FILES_MEMBER,
   NOTICES_MEMBER,
@@ -39,10 +55,11 @@ import {
   LEAVE_EMPTY,
   mayLeaveEmpty,
   startsAsNote,
-  suggestedFrom,
+  PROPOSAL_SEEN,
   SUGGESTION_SEEN,
 } from './starting-value-words.js';
 import { ruleNote } from './rule-notes.js';
+import { bulkButtons, bulkStandings, type BulkJob } from './bulk-pages.js';
 import { tickButtons, type tickBox } from './tick-actions.js';
 import type { CompiledTickAction } from '../../../packages/canonical-model/src/tick-actions.js';
 import {
@@ -813,6 +830,8 @@ export type SurfaceDataRenderState =
       /** IMPORT-FILE-1: this List's record type can be filled from a file, by
        * each of the pages its company made. */
       readonly fileImports?: readonly FileImportLink[];
+      /** PAY-FILE-1: files made of a view that keeps them, and the press. */
+      readonly keptFiles?: { readonly made: string; readonly press: string };
       readonly fieldPreview?: {
         /** SIGNIN-PAGE-1: the whole Customize page is served here. */
         readonly page?: true;
@@ -962,6 +981,14 @@ export type SurfaceDataRenderState =
         readonly rows: ReadonlyMap<string, ReturnType<typeof tickBox>>;
         /** Several companies are shown: a yes is for one of them. */
         readonly chooseCompany?: true;
+        /** BULK-1: the buttons that may also be pressed for all that match, how
+         * many do, and this person's jobs over this list. */
+        readonly bulk?: {
+          readonly actions: readonly CompiledTickAction[];
+          readonly matching: number;
+          readonly jobs: readonly BulkJob[];
+          readonly labelOf: (fieldId: string) => string;
+        };
       };
       /** BOOKS-MONTH-1: the pages of the parts beside this one. */
       readonly books?: readonly {
@@ -1001,6 +1028,8 @@ export type SurfaceDataRenderState =
   | {
       readonly status: 'EMPTY';
       readonly fileImports?: readonly FileImportLink[];
+      /** PAY-FILE-1: files made of a view that keeps them, and the press. */
+      readonly keptFiles?: { readonly made: string; readonly press: string };
       /** BOOKS-REPORT-1: a report over an engine's source stands beside a list
        * that has no records. */
       readonly reportLinks?: readonly string[];
@@ -1040,8 +1069,10 @@ interface SurfaceValidationRefusal {
     readonly proposedRelations?: Readonly<Record<string, unknown>>;
     /** LINK-START-1: what was ticked "leave empty". */
     readonly leftEmpty?: readonly string[];
-    /** LINK-START-1: links chosen for the person, each with where it is from. */
+    /** LINK-START-1: what was chosen for the person, each with its sentence. */
     readonly suggested?: Readonly<Record<string, string>>;
+    /** CHOICE-MEMORY-1: what was proposed as chosen before, by field. */
+    readonly remembered?: Readonly<Record<string, unknown>>;
     /** ROLE-SHARED-2: a record that is called the same, to be read first. */
     readonly sameName?: SameNameAsked;
     /** ROLE-SHARED-2: the company that was chosen for it. */
@@ -1717,7 +1748,10 @@ function renderListTitle(context: SurfaceComponentContext): string {
   return slotPanel(
     context,
     `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${importLinks}${fileLink}${create ? `<a class="primary-action" href="${escapeHtml(create.href)}">New</a>` : ''}</div></header>` +
-      collectionSwitcher(context),
+      collectionSwitcher(context) +
+      (context.data && 'keptFiles' in context.data
+        ? (context.data.keptFiles?.made ?? '')
+        : ''),
     'surface-title-slot',
   );
 }
@@ -1914,6 +1948,9 @@ function renderDataGrid(context: SurfaceComponentContext): string {
             : 'exportMaximumResultCount' in binding.query
               ? (binding.query.exportMaximumResultCount ?? null)
               : null,
+          ...(context.data?.status === 'READY' && context.data.keptFiles
+            ? { makeFile: context.data.keptFiles.press }
+            : {}),
           createLink: source ? null : listCreateLink(context),
           list: totalled.list,
           ...(context.surface.presentation
@@ -2130,7 +2167,7 @@ function renderBulkActions(context: SurfaceComponentContext): string {
   if (ticks)
     return slotPanel(
       context,
-      `<form method="post" class="bulk-bar" id="${escapeHtml(formId)}" data-bulk-selection-form><div>${tickButtons(ticks.actions)}${onlyTicked}</div><button class="secondary-action bulk-ready" type="reset">Clear selection</button></form>`,
+      `<form method="post" class="bulk-bar" id="${escapeHtml(formId)}" data-bulk-selection-form><div>${tickButtons(ticks.actions)}${onlyTicked}${ticks.bulk ? bulkButtons(ticks.bulk.actions, ticks.bulk.matching) : ''}</div><button class="secondary-action bulk-ready" type="reset">Clear selection</button></form>${ticks.bulk ? bulkStandings(ticks.bulk.jobs, ticks.bulk.labelOf) : ''}`,
       'bulk-actions-slot',
     );
   return slotPanel(
@@ -2494,7 +2531,9 @@ function recordCommands(
         record.values[command.stateGuard.stateFieldId] === undefined ||
         record.values[command.stateGuard.stateFieldId] ===
           command.stateGuard.fromStateId) &&
-      !taskOwnsCommand(context, command),
+      !taskOwnsCommand(context, command) &&
+      // BOOKS-PARTS-1: it needs answers, which only its own button asks.
+      !(command.capabilityId && askedByButton(command.capabilityId)),
   );
 }
 
@@ -3921,7 +3960,7 @@ function recordAdditionTerms(
       `<p>They cost what the record cost: the parts taken from stock for it, less what was put back, and the supplier bills whose lines name it. Nothing else counts yet, so hours of your own staff are not in it. If your own people make it, turn on <strong>What goes into the cost</strong> next: then hours and overhead can be in it. When only some are finished, they take their share and the rest stays for the others; on the draft a person can say for how many the cost so far was.</p>` +
       '<p>Confirming debits inventory and credits the cost of sales and expense accounts the cost stands on. No new account is used, and no bill is made.</p>' +
       `<p><strong>${made}</strong> gets the button <strong>Take out of stock again</strong>. It makes a draft <strong>${undone}</strong> that is the exact mirror. It is refused once stock of that item left.</p>` +
-      `<p>Whoever confirms either needs two rights: to put goods into stock on <strong>${made}</strong>, and to add a cost of a supplier bill to stock. With stock accounting, an administrator must enable both actions once on the company page. Without it they are refused.</p>` +
+      `<p>Whoever confirms either needs two rights: to put goods into stock on <strong>${made}</strong>, and to add a cost of a supplier bill to stock. With stock accounting, an administrator must enable both actions once with ${buttonNamed('setUpStockBooks')}. Without it they are refused. ${whereButton('setUpStockBooks')}</p>` +
       (finishedGoods.makes
         ? ''
         : `<p>${type} gains an optional link, Makes, and an optional number, How many. Records that exist already have neither until somebody fills them in.</p>`)
@@ -3934,7 +3973,7 @@ function recordAdditionTerms(
       `<p>${type} gets the button <strong>Send goods back</strong>. It makes a draft <strong>${out}</strong> with every received line; keep the lines and quantities that go back. Marking it ready opens those quantities on the order again. Confirming it takes the goods out of stock at the cost they were received at.</p>` +
       `<p>Goods the supplier has not billed: the bill to come covers only what stays. Goods the supplier has billed wait as <strong>Returned, credit expected</strong> until the supplier’s credit is entered: use New credit note, against The goods sent back.</p>` +
       `<p><strong>${out}</strong> gets the button <strong>Take goods in again</strong>. It makes a draft <strong>${back}</strong> for goods of a billed return that come in again before they are credited. Goods that were not billed come in as a new ${type}.</p>` +
-      '<p>With stock accounting, an administrator must enable both actions once on the company page. Closed books refuse them.</p>' +
+      `<p>With stock accounting, an administrator must enable both actions once with ${buttonNamed('setUpStockBooks')}. ${whereButton('setUpStockBooks')} Closed books refuse them.</p>` +
       '<p>The rights to confirm <strong>Send goods back</strong> and <strong>Take goods in again</strong> are given by name only. The owner holds them. A role that holds every permission does not get them until you give them to it by name. The rights to see and draft these records reach roles that hold every permission.</p>' +
       `<p>Nothing already stored on a record of ${type} changes when this goes live. The button works on goods received before too.</p>`
     );
@@ -4366,7 +4405,7 @@ function starterPanel(token: string, starter: StarterScreen): string {
       .join('') +
     '</ol>' +
     (!next
-      ? '<p>Every step is live. Set up the books on the company page before you post.</p>'
+      ? `<p>Every step is live. Set up the books before you post, first with ${buttonNamed('setUpChart')}. ${whereButton('setUpChart')}</p>`
       : waits
         ? '<p><a href="">Check progress</a></p>'
         : `<h3>Next step: ${escapeHtml(next.names.name)}</h3>${starterStepForm(token, next, next.names)}`) +
@@ -6285,7 +6324,7 @@ function renderCommandBar(context: SurfaceComponentContext): string {
     : '';
   if (progressiveActions) {
     const secondary: string[] = [];
-    const overflow = [popups, create, customize];
+    const overflow = [create, customize];
     for (const command of commands) {
       if (
         next &&
@@ -6314,6 +6353,8 @@ function renderCommandBar(context: SurfaceComponentContext): string {
       (look?.front ?? '') +
       edit +
       secondary.join('') +
+      // What the company put on this page itself is one press away.
+      popups +
       (more
         ? `<details class="${otherActions ? 'composition-record-actions' : 'action-overflow'}"><summary aria-label="More record actions"><span aria-hidden="true">…</span> More</summary><div class="action-overflow__menu">${more}</div></details>`
         : '');
@@ -6684,6 +6725,19 @@ export function firstPagePart(
           },
         )}</div>`,
       ];
+    case 'known':
+      return [
+        'panel',
+        `<section class="panel" ${mark(part.key)} aria-label="${escapeHtml(part.label)}"><h2>${escapeHtml(part.label)}</h2>${renderLivePart(
+          {
+            ...part.live,
+            source: part.source,
+            title: part.label,
+            page: `?company=${part.company}`,
+          },
+          `live-${part.key}`.replaceAll(/[^a-z0-9-]/giu, '-'),
+        )}</section>`,
+      ];
     case 'report':
       // SCREENS-UPGRADE-1: a report with a chart is drawn; one without is a link.
       if (part.chart?.parts.length)
@@ -6888,17 +6942,19 @@ function taxAccounts(page: TaxMain): string {
         ]
           .map(escapeHtml)
           .join('<br>'),
-        taxLink(
-          page,
-          'account',
-          now ? 'Choose another account' : 'Choose the account',
-          { tax: tax.componentId, use },
-          name,
-        ),
+        page.choosesAccount
+          ? taxLink(
+              page,
+              'account',
+              now ? 'Choose another account' : 'Choose the account',
+              { tax: tax.componentId, use },
+              name,
+            )
+          : '',
       ];
     }),
   );
-  return `<section class="panel" data-tax-accounts><h2>Accounts of ${escapeHtml(page.company.label)}</h2><p>Each tax has an account for what you collect, and one for what you claim back if you claim any. Choosing one is the same as “Put account”, with the same right.</p>${rows.length ? taxTable(['Tax', 'Account', 'Change'], rows) : '<p>No tax yet. A tax appears here once it is in a tax code.</p>'}</section>`;
+  return `<section class="panel" data-tax-accounts><h2>Accounts of ${escapeHtml(page.company.label)}</h2><p>Each tax has an account for what you collect, and one for what you claim back if you claim any. ${page.choosesAccount ? 'Choosing one is the same as “Add or change an account (put account)”, with the same right.' : escapeHtml(TAX_WORDS.noAccount)}</p>${rows.length ? taxTable(['Tax', 'Account', 'Change'], rows) : '<p>No tax yet. A tax appears here once it is in a tax code.</p>'}</section>`;
 }
 
 /** SALES-TAX-T4A: which code a line gets, by its kind and its place. */
@@ -7652,9 +7708,23 @@ export function renderKnownPart(
   const answers =
     context.data?.status === 'READY' ? (context.data.known ?? []) : [];
   const html = entries
-    .map((entry) => {
-      const answer = answers.find((one) => one.source === entry.source);
+    .map((entry, at) => {
+      const formed = isSourceForm(entry.show);
+      const answer = answers.find(
+        (one) => one.source === entry.source && !one.live === !formed,
+      );
       if (!answer) return '';
+      if (answer.live)
+        return answer.live.form.kind === entry.show
+          ? `${entry.heading ? `<h3>${escapeHtml(entry.heading)}</h3>` : ''}${renderLivePart(
+              {
+                ...answer.live,
+                source: entry.source,
+                title: entry.heading ?? title,
+              },
+              `live-${partId}-${String(at)}`.replaceAll(/[^a-z0-9-]/giu, '-'),
+            )}`
+          : '';
       // What the company placed says that something is not shown; a default
       // says that it could not be read, for nobody can tell that from none.
       const quiet =
@@ -8095,6 +8165,23 @@ const findsByCode = (
     ? `<input type="text" data-finds-code data-scan-input autocomplete="off" enterkeyhint="search" maxlength="120" placeholder="Or type a code and press Enter" aria-label="${escapeHtml(`Find ${label.toLowerCase()} by a code`)}">`
     : '';
 
+/** The person has seen what is suggested, so that it is not asked again; and
+ * what was proposed, also when the form comes back for another reason. */
+const seenMarks = (context: SurfaceComponentContext, id: string): string => {
+  const shown =
+    context.feedback && 'validation' in context.feedback
+      ? context.feedback.validation
+      : undefined;
+  const mark = (name: string, value: string) =>
+    `<input type="hidden" name="${name}${escapeHtml(id)}" value="${escapeHtml(value)}">`;
+  const proposed = shown?.remembered?.[id];
+  return `${shown?.suggested?.[id] === undefined ? '' : mark(SUGGESTION_SEEN, 'yes')}${
+    proposed === undefined || proposed === null
+      ? ''
+      : mark(PROPOSAL_SEEN, String(proposed as string | number | boolean))
+  }`;
+};
+
 function renderRelationPicker(
   context: SurfaceComponentContext,
   picker: SurfaceRelationPicker,
@@ -8135,11 +8222,8 @@ function renderRelationPicker(
   const startNote =
     suggested === undefined
       ? startsAsNote(context.view, picker.relationId)
-      : suggestedFrom(suggested);
-  const seen =
-    suggested === undefined
-      ? ''
-      : `<input type="hidden" name="${SUGGESTION_SEEN}${escapeHtml(picker.relationId)}" value="yes">`;
+      : suggested;
+  const seen = seenMarks(context, picker.relationId);
   const starts = startNote
     ? `<p class="form-field__hint" data-starts-as>${escapeHtml(startNote)}</p>${
         context.surface.tickPress
@@ -8892,7 +8976,7 @@ function declaredStatusRoles(surface: CompiledSurfaceDefinition): string {
  * ADR-0036 §2 authorises exactly four client behaviours and a scripted combobox
  * is none of them, so the choice was between a native control and nothing.
  */
-const ENUM_SELECT_MAXIMUM_OPTIONS = 5;
+const ENUM_SELECT_MAXIMUM_OPTIONS = MENU_MOST;
 
 /**
  * The compiled surface says what a field IS; this decides what it looks like.
@@ -9099,10 +9183,16 @@ function renderFormFields(
       : [],
   );
   const look = formLook(context, record);
+  // What only the server writes is asked on no form, also once the rule that
+  // wrote it was taken off.
+  const written = new Set(
+    (context.view.formerStarts ?? []).flatMap(startingEvidence),
+  );
   const first = formFieldIds(surface)
     .filter(
       (fieldId) =>
-        operation.inputFields === null || inputFieldsById.has(fieldId),
+        !written.has(fieldId) &&
+        (operation.inputFields === null || inputFieldsById.has(fieldId)),
     )
     .map((fieldId, index) => {
       const declared = presentation.get(fieldId);
@@ -9131,9 +9221,11 @@ function renderFormFields(
       // line the control points at. The hint's text is the field definition's
       // `help`, which the canonical model does not carry yet (owed).
       const domId = `form-field-${String(index)}`;
+      const proposed = record ? undefined : validation?.suggested?.[fieldId];
       const hint =
         [
-          fieldHint(declared) ??
+          proposed ??
+            fieldHint(declared) ??
             (fieldId === numberField ? unitNumberNote(label) : undefined) ??
             startsAsNote(context.view, fieldId),
           ruleNote(context.view, fieldId),
@@ -9200,6 +9292,7 @@ function renderFormFields(
               // held one, or whose value cannot be shown, still saves.
               attributes: `${invalid.has(fieldId) ? ' aria-invalid="true"' : ''}${(!record || meaning === 'emptyText') && nativeRequiredAdmissible(field, inputField) ? ' required' : ''}`,
               ...(describedBy ? { describedBy } : {}),
+              picks: formPicks(context.view, fieldId),
             });
       const emptyIntent = renderEmptyIntentControl(
         inputField,
@@ -9243,7 +9336,7 @@ function renderFormFields(
         off === undefined
           ? ''
           : `<p class="form-field__hint" data-field-off>Greyed out: ${escapeHtml(off)}</p>`;
-      const html = `<div class="form-field" id="${domId}"${look?.fieldMarks(fieldId) ?? ''}${waiting}${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}${tone ? partTonePill(tone) : ''}</span>${controlHtml}</label>${choices?.status === 'ready' && off === undefined ? besideSelect(besideOffer(context.view, choices.takes, fieldId), `value:${fieldId}`, {}) : ''}${offHtml}${hintHtml}${record || surface.tickPress ? '' : leaveEmptyBox(context.view, fieldId, label, { checked: wasLeftEmpty(context, fieldId) })}${errorHtml}${unavailableValue}${off === undefined || meaning !== 'choose' ? emptyIntent : renderEmptyIntentControl(inputField, fieldId, label, 'nothing')}</div>`;
+      const html = `<div class="form-field" id="${domId}"${look?.fieldMarks(fieldId) ?? ''}${waiting}${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}${tone ? partTonePill(tone) : ''}</span>${controlHtml}</label>${choices?.status === 'ready' && off === undefined ? besideSelect(besideOffer(context.view, choices.takes, fieldId), `value:${fieldId}`, {}) : ''}${offHtml}${hintHtml}${record || surface.tickPress ? '' : leaveEmptyBox(context.view, fieldId, label, { checked: wasLeftEmpty(context, fieldId) })}${record ? '' : seenMarks(context, fieldId)}${errorHtml}${unavailableValue}${off === undefined || meaning !== 'choose' ? emptyIntent : renderEmptyIntentControl(inputField, fieldId, label, 'nothing')}</div>`;
       if (layout) {
         bound.set(fieldId, html);
         return '';
@@ -9439,6 +9532,32 @@ export interface RenderedFormControl {
   readonly storedValueUnavailable: boolean;
 }
 
+/** The box: a menu of a few, else letters with the browser's own list. A stored
+ * value that is on no list is shown as it is. */
+function pickControl(
+  choices: readonly Pickable[],
+  value: unknown,
+  control: { readonly name: string; readonly attributes: string },
+): string {
+  const { name, attributes } = control;
+  const current = typeof value === 'string' ? value : '';
+  const now = choices.find(({ id }) => id === current);
+  if (choices.length <= MENU_MOST && (now || !current))
+    return `<select${attributes} name="${name}" autocomplete="off"><option value=""></option>${choices
+      .map(
+        (one) =>
+          `<option value="${escapeHtml(one.id)}"${one.id === current ? ' selected' : ''}>${escapeHtml(pickWords(one))}</option>`,
+      )
+      .join('')}</select>`;
+  const list = `picks-${name.replace(/[^\w-]/gu, '-')}`;
+  const carried = choices.length <= MOST_SENT;
+  return `<input type="text"${attributes} name="${name}"${carried ? ` list="${list}"` : ''} value="${escapeHtml(now ? boxWords(now, choices) : current)}" autocomplete="off" placeholder="Letters of its number or name">${
+    carried
+      ? `<datalist id="${list}">${choices.map((one) => `<option value="${escapeHtml(boxWords(one, choices))}">${escapeHtml(pickWords(one))}</option>`).join('')}</datalist>`
+      : ''
+  }`;
+}
+
 /**
  * The typed control for one field. `control.name` and `control.attributes` let a
  * caller with its own submission naming -- the draft document editor -- reuse
@@ -9465,6 +9584,8 @@ export function renderFormControl(
     readonly currencyHeader?: {
       readonly values: Readonly<Record<string, unknown>>;
     };
+    /** BOOKS-EASE-1: the rows a text is picked from. */
+    readonly picks?: FieldPicks[string] | undefined;
   } = {},
 ): RenderedFormControl {
   const name =
@@ -9555,6 +9676,11 @@ export function renderFormControl(
         // kind, not the scale, and a guessed step REJECTS values the field admits.
         return `<input type="number" inputmode="decimal" step="any"${kind} name="${name}" value="${current}" autocomplete="off">`;
       case 'textFieldType':
+        if (control.picks)
+          return pickControl(control.picks, renderedValue, {
+            name,
+            attributes: kind,
+          });
         return `<input type="text"${kind} name="${name}" value="${current}" autocomplete="off">`;
     }
   })();
@@ -10049,6 +10175,8 @@ export interface DeclaredListRenderInput {
   /** The company's buttons beside a row, named with the row they act on. */
   readonly beside?: ReadonlyMap<string, (described: string) => string>;
   readonly exportLimit: number | null;
+  /** PAY-FILE-1: in place of a download, where the view keeps its files. */
+  readonly makeFile?: string;
   readonly list: SurfaceList;
   /** The request's instant: overdue dates are judged against its day. */
   readonly now: Date;
@@ -10288,6 +10416,10 @@ function listExportControl(
   if (coverage.totalCount > input.exportLimit)
     return `<p class="list-export list-export--refused" data-list-export="over-limit">Export is limited to ${escapeHtml(String(input.exportLimit))} records; narrow the view to export.</p>`;
   const file = list.views.find((view) => view.viewId === state.viewId)?.file;
+  if (file?.once) return coverage.totalCount > 0 ? (input.makeFile ?? '') : '';
+  // PAY-FILE-1: another program reads a layout as its one text, never as a sheet.
+  if (file?.layout && coverage.totalCount > 0)
+    return `<a class="secondary-action list-export" data-list-export="csv" href="${escapeHtml(`/?${declaredListParameters(state, base, { page: 1 }).toString()}&export=csv`)}" download>Download the file (${escapeHtml(String(coverage.totalCount))})</a>`;
   const link = (kind: 'csv' | 'xlsx', says: string) =>
     `<a class="secondary-action list-${kind === 'csv' ? 'export' : 'excel'}" data-list-export="${kind}" href="${escapeHtml(`/?${declaredListParameters(state, base, { page: 1 }).toString()}&export=${kind}`)}" download>${says}</a>`;
   const count = ` (${escapeHtml(String(coverage.totalCount))})`;

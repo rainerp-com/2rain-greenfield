@@ -291,10 +291,10 @@
     },
     {
       "name": "role-shared-own-match-only",
-      "file": "db/migrations/0378_role_shared.sql",
+      "file": "db/migrations/0427_bank_match_parts.sql",
       "claim": "By the tick a person takes back only what they matched themselves, never a line whose fee is in the books.",
-      "original": "    WHERE ticked AND (EXISTS (SELECT FROM platform.bank_line_posts p",
-      "replacement": "    WHERE false AND (EXISTS (SELECT FROM platform.bank_line_posts p",
+      "original": "    WHERE ticked AND NOT north_star_internal.bank_match_own(h.line_id);",
+      "replacement": "    WHERE false AND NOT north_star_internal.bank_match_own(h.line_id);",
       "test": {
         "files": ["test/postgres/role-shared-month.test.ts"],
         "namePattern": "a role books the due costs and prepares the bank of its own company"

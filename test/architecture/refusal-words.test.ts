@@ -45,11 +45,13 @@ const NOT_A_PRESS: Readonly<Record<string, string>> = {
   'connector-secrets.ts': 'connector worker',
   'connector-transport.ts': 'connector worker',
   'inventory-reconciliation-service.ts': 'operator command',
+  'outside-rows-work.ts': 'rows worker',
   'workflow-consumer.ts': 'workflow worker',
   // No act stands on it yet (SETUP-CHECK-1); the first that does takes this line
   // off and gives its codes a sentence.
   'act-behavior.ts': 'words its refusals itself',
   // Pages that word their own refusals beside the field.
+  'file-rows.ts': 'the import page, each with its own message',
   'profile.ts': 'the import page',
   'record-file-read.ts': 'the import page',
   'record-import-csv.ts': 'the import page',

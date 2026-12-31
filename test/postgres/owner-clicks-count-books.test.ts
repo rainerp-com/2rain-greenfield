@@ -153,7 +153,7 @@ test('an owner alone counts stock into the books, scraps one and takes the count
         await o.inDialog('Post');
         assert.match(
           await o.inDialog('Review Post'),
-          /has no account for stock differences yet, so nothing was posted and stock did not change\. On the company page, use Put account/u,
+          /has no account for stock differences yet, so nothing was posted and stock did not change\. Use “Add or change an account \(put account\)”/u,
         );
         await o.press('Back to order');
         await shows(

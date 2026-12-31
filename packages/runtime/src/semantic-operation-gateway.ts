@@ -1,9 +1,14 @@
+import type { GonePast } from '../../canonical-model/src/ready-before.js';
+import { duringPress, inputWithPast } from './ready-before-press.js';
 import { JOURNAL_ENGINE } from '../../canonical-model/src/journal-engine.js';
 import {
   LEFT_EMPTY_INPUT,
   mayBeLeftEmpty,
-  suggestedStarts,
+  mayBeProposed,
+  PROPOSED_INPUT,
+  proposedStarts,
 } from '../../canonical-model/src/starting-value-schema.js';
+import type { ChosenTold } from '../../canonical-model/src/starting-value.js';
 import type { VoidAgain } from '../../canonical-model/src/open-item-void.js';
 import {
   creditsMonths,
@@ -48,8 +53,10 @@ import {
   type PressTick,
 } from '../../canonical-model/src/role-choices.js';
 import {
+  CompiledIssueConditions,
   CompiledMoveConditions,
   type CompiledMoveCondition,
+  type IssueConditions,
 } from '../../canonical-model/src/move-condition.js';
 import { dayStartOf } from '../../canonical-model/src/clock-starts.js';
 import { OpenedRecordDefinition } from '../../canonical-model/src/opened-record-schema.js';
@@ -452,6 +459,8 @@ export interface RegisteredCapabilityOperationDefinition extends RegisteredOpera
   readonly booking?: BookingOperationBinding;
   /** OPEN-ITEM-1: the compiled binding an issue or apply executes by. */
   readonly openItem?: OpenItemOperationBinding;
+  /** PAY-FILE-1: what is looked at before it issues its document. */
+  readonly issueConditions?: IssueConditions;
   readonly stockBinding?: StockAccountingBinding;
   /** DOCUMENT-POSTING: the released document-posting binding. */
   readonly custody?: CustodyBinding;
@@ -905,6 +914,28 @@ export interface SuggestedLink {
   readonly recordId: string;
   readonly from: string;
 }
+/** CHOICE-MEMORY-1: the same of any field, a link among them. Either `from`, the
+ * place it came from, or `told`, what this person may know of the choices. */
+export interface SuggestedStart {
+  readonly fieldId: string;
+  readonly value: ImmutableJsonValue;
+  readonly link: boolean;
+  readonly from?: string;
+  readonly told?: ChosenTold;
+}
+/** CHOICE-MEMORY-1: what was chosen before for the same values. */
+export interface ProposedChoice extends ChosenTold {
+  readonly value: ImmutableJsonValue;
+  /** The company lets it only be suggested: a person decides. */
+  readonly onlySuggested: boolean;
+}
+export interface ChoiceQuestion {
+  readonly entityId: string;
+  readonly fieldId: string;
+  readonly company: string | null;
+  /** One question each: by the ID of every field it goes by, its value. */
+  readonly same: readonly Readonly<Record<string, ImmutableJsonValue>>[];
+}
 /** GOING-OUT-1: a bill that stands between a record and its going out. */
 export interface UnpaidBill {
   readonly entityId: string;
@@ -942,13 +973,31 @@ export interface SemanticOperationExecutor {
   previewLineFill?(request: LineFillRequest): Promise<LineFillPreview>;
   /** LINK-START-1: what the form of a new record suggests for the links a
    * person chooses, read by this person's own right. Writes nothing. */
-  suggestLinks?(
+  suggestStarts?(
     request: Pick<SemanticOperationExecutionRequest, 'view' | 'context'> & {
       readonly definition: RegisteredRecordOperationDefinition;
       readonly relations: Readonly<Record<string, string>>;
+      readonly values?: Readonly<Record<string, unknown>>;
+      /** Of a line: the fields and links of its record, as they are typed. */
+      readonly above?: Readonly<Record<string, unknown>>;
       readonly company: string | null;
     },
-  ): Promise<readonly SuggestedLink[]>;
+  ): Promise<readonly SuggestedStart[]>;
+  /** CHOICE-MEMORY-1: by the rights of the request; writes nothing. */
+  proposeChoices?(
+    request: Pick<SemanticOperationExecutionRequest, 'view' | 'context'> &
+      ChoiceQuestion,
+  ): Promise<readonly (ProposedChoice | null)[]>;
+  askChoicesTogether?(
+    request: Pick<SemanticOperationExecutionRequest, 'view' | 'context'> & {
+      readonly definition: RegisteredRecordOperationDefinition;
+      readonly records: readonly {
+        readonly values: Readonly<Record<string, unknown>>;
+        readonly links: Readonly<Record<string, string | null>>;
+      }[];
+      readonly company: string | null;
+    },
+  ): Promise<void>;
   /**
    * COMPANY-RULES-1: reads what the rules of this action read, in one short
    * read that is over before a rule runs, and asks them. Null where nothing is
@@ -2121,6 +2170,9 @@ export interface TrustedSemanticOperationInvocation {
    * has an invocation of its own without this.
    */
   readonly tickCompanyId?: string;
+  /** CLOSE-LIST-1: the lists a person goes past with this press, and why. Only a
+   * page says it; what is pressed inside another press has none. */
+  readonly readyPast?: readonly GonePast[];
 }
 
 export interface RegisteredOperationPreconditionEvaluation {
@@ -2375,6 +2427,24 @@ export class SemanticOperationMediationAuthority {
     return invocation;
   }
 
+  /** CLOSE-LIST-1: the same invocation of a page, going past these lists. */
+  goingPast(
+    view: IssuedRequestRuntimeView,
+    invocation: TrustedSemanticOperationInvocation,
+    readyPast: readonly GonePast[],
+  ): TrustedSemanticOperationInvocation {
+    if (
+      this.#issuedInvocations.get(invocation) !== view ||
+      invocation.channel !== 'UI'
+    )
+      throw new SemanticOperationInvocationContextError(
+        'only a page goes past what a press waits for',
+      );
+    const past = Object.freeze({ ...invocation, readyPast });
+    this.#issuedInvocations.set(past, view);
+    return past;
+  }
+
   /** Doors without a review renderer cannot mint a grant for an Issue. */
   issueOrdinaryGrant(
     view: IssuedRequestRuntimeView,
@@ -2460,7 +2530,7 @@ export class SemanticOperationMediationAuthority {
       releaseFence: view.pointer.fence,
       environmentId: view.environmentId,
       expectedRevision: binding.expectedRevision,
-      inputDigest: digestOperationInput(input),
+      inputDigest: digestOperationInput(inputWithPast(operationId, input)),
       operationId,
       principalId: view.principalId,
       releaseContentHash: view.release.contentHash,
@@ -2520,7 +2590,8 @@ export class SemanticOperationMediationAuthority {
       claims.operationId !== definition.operationId ||
       claims.targetRecordId !== binding.targetRecordId ||
       claims.expectedRevision !== binding.expectedRevision ||
-      claims.inputDigest !== digestOperationInput(input)
+      claims.inputDigest !==
+        digestOperationInput(inputWithPast(definition.operationId, input))
     ) {
       throw new SemanticOperationConfirmationStaleError(definition.operationId);
     }
@@ -4062,25 +4133,89 @@ export class SemanticOperationGateway {
     relations: Readonly<Record<string, string>>,
     company: string | null,
   ): Promise<readonly SuggestedLink[]> {
+    return (
+      await this.suggestStarts(view, operationId, { relations }, company)
+    ).flatMap(({ fieldId, value, link, from }) =>
+      link && typeof value === 'string' && from !== undefined
+        ? [{ relationId: fieldId, recordId: value, from }]
+        : [],
+    );
+  }
+
+  /** CHOICE-MEMORY-1: the same of every field, with what the person has typed
+   * so far. */
+  async suggestStarts(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    typed: {
+      readonly relations: Readonly<Record<string, string>>;
+      readonly values?: Readonly<Record<string, unknown>>;
+      readonly above?: Readonly<Record<string, unknown>>;
+    },
+    company: string | null,
+  ): Promise<readonly SuggestedStart[]> {
     assertRequestRuntimeView(view);
     const definition = readPinnedOperationCatalog(view).find(
       (op) => op.operationId === operationId,
     ) as RegisteredRecordOperationDefinition | undefined;
     if (
       definition?.effect.kind !== 'createRecordEffect' ||
-      !suggestedStarts(definition.inputContract).length ||
-      !this.executor?.suggestLinks ||
+      !proposedStarts(definition.inputContract).length ||
+      !this.executor?.suggestStarts ||
       (await this.previewTaskEligibility(view, [operationId], company)) !==
         'eligible'
     )
       return [];
-    return this.executor.suggestLinks({
+    return this.executor.suggestStarts({
       view,
       context: trustedContextForRequestRuntimeView(view),
       definition,
-      relations,
+      ...typed,
       company,
     });
+  }
+
+  /**
+   * CHOICE-MEMORY-1: what was chosen before in a field when these others were
+   * the same: value, how often, when last and by whom, or null. For every
+   * engine that has values and no record yet. It answers by the rights of
+   * `view`, whoever that is, writes nothing and confers nothing.
+   */
+  async proposeChoices(
+    view: IssuedRequestRuntimeView,
+    question: ChoiceQuestion,
+  ): Promise<readonly (ProposedChoice | null)[]> {
+    assertRequestRuntimeView(view);
+    return (
+      (await this.executor?.proposeChoices?.({
+        view,
+        context: trustedContextForRequestRuntimeView(view),
+        ...question,
+      })) ?? question.same.map(() => null)
+    );
+  }
+
+  /** CHOICE-MEMORY-1: before a press that makes many records by this action. */
+  async askChoicesTogether(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    records: Parameters<
+      NonNullable<SemanticOperationExecutor['askChoicesTogether']>
+    >[0]['records'],
+    company: string | null,
+  ): Promise<void> {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    ) as RegisteredRecordOperationDefinition | undefined;
+    if (definition?.effect.kind === 'createRecordEffect')
+      await this.executor?.askChoicesTogether?.({
+        view,
+        context: trustedContextForRequestRuntimeView(view),
+        definition,
+        records,
+        company,
+      });
   }
 
   /**
@@ -6658,9 +6793,25 @@ export class SemanticOperationGateway {
     // BATCH-249G: the decisions before this invocation's door share one live
     // read taken after it began, passed to them explicitly; the door ends it
     // (`decisionRead.door()`). A nested invocation never receives it.
-    const result = await withInvocationDecisionRead(view, (decisionRead) =>
-      this.#invoke(view, requestInput, invocation, decisionRead, part),
-    );
+    const press = () =>
+      withInvocationDecisionRead(view, (decisionRead) =>
+        this.#invoke(view, requestInput, invocation, decisionRead, part),
+      );
+    const { operationId, input } = (requestInput ??
+      {}) as SemanticOperationRequestEnvelope;
+    const result = await (typeof operationId === 'string'
+      ? // CLOSE-LIST-1: every press by its name, for what it waits for.
+        duringPress(
+          {
+            view,
+            operationId,
+            input,
+            past: invocation.readyPast ?? [],
+            byPerson: invocation.channel === 'UI',
+          },
+          press,
+        )
+      : press());
     // COST-HIDDEN-1: a stored answer of a retry passes here as well.
     return this.#readBackOfOwn(
       view,
@@ -8825,11 +8976,14 @@ export class SemanticOperationGateway {
           ? invocation.tickCompanyId
           : undefined;
       const inputDigest = digestOperationInput(
-        recordCompanyId
-          ? { input: request.input, recordCompanyId }
-          : tickCompanyId
-            ? { input: request.input, tickCompanyId }
-            : request.input,
+        inputWithPast(
+          request.operationId,
+          recordCompanyId
+            ? { input: request.input, recordCompanyId }
+            : tickCompanyId
+              ? { input: request.input, tickCompanyId }
+              : request.input,
+        ),
       );
       let capabilityExecutor: RegisteredCapabilityOperationExecutor | null =
         null;
@@ -9462,6 +9616,12 @@ function assertClosedOperationArguments(
     mayBeLeftEmpty(contract).length
   )
     admitted.add(LEFT_EMPTY_INPUT);
+  // CHOICE-MEMORY-1: and what its form had proposed.
+  if (
+    definition.effect.kind === 'createRecordEffect' &&
+    mayBeProposed(contract).length
+  )
+    admitted.add(PROPOSED_INPUT);
   // TAKE-QUANTITY-1: a Take draft (the only operation with this binding) may
   // name what to take per line. Its executor checks every entry.
   if ('lineStock' in definition && definition.lineStock)
@@ -10028,6 +10188,7 @@ export function assertPinnedOperationDefinition(
       ...(Object.hasOwn(value, 'progress') ? ['progress'] : []),
       ...(Object.hasOwn(value, 'booking') ? ['booking'] : []),
       ...(Object.hasOwn(value, 'openItem') ? ['openItem'] : []),
+      ...(Object.hasOwn(value, 'issueConditions') ? ['issueConditions'] : []),
       ...(Object.hasOwn(value, 'lineFill') ? ['lineFill'] : []),
       ...(Object.hasOwn(value, 'parentStates') ? ['parentStates'] : []),
       ...(Object.hasOwn(value, 'custody') ? ['custody'] : []),
@@ -10047,6 +10208,18 @@ export function assertPinnedOperationDefinition(
     ],
     invalid,
   );
+  // PAY-FILE-1: what is looked at before a document is issued rides on the act
+  // that issues it; a malformed one refuses the catalog.
+  if (Object.hasOwn(value, 'issueConditions')) {
+    const issued = OpenItemOperationBinding.safeParse(value.openItem).data;
+    const asked = CompiledIssueConditions.safeParse(value.issueConditions).data;
+    if (
+      !issued ||
+      !isOpenItemIssue(issued) ||
+      asked?.entityId !== issued.item.entityId
+    )
+      throw invalid('what an Issue looks at first is malformed');
+  }
   // X30-APPROVAL-BLOCK (X6): a change approval is closed and fully typed and
   // rides only an update; a malformed one refuses the catalog rather than
   // letting the change through unguarded.

@@ -39,7 +39,9 @@ import {
   pricedValues,
   LEFT_EMPTY_INPUT,
   mayBeLeftEmpty,
-  suggestedStarts,
+  mayBeProposed,
+  PROPOSED_INPUT,
+  proposedStarts,
   startingEvidence,
   startingValueFields,
   startingValues,
@@ -54,6 +56,11 @@ import {
   chosenByPerson,
   couldNotFollow,
   LEFT_EMPTY,
+  CHECKED,
+  CHOSEN,
+  FILLED_UNCHECKED,
+  NOT_FILLED,
+  type ChosenTold,
   ONLY_SUGGESTED,
   nothingInPlaces,
   sameStartingValue,
@@ -121,6 +128,19 @@ import {
 } from './work-plan-read.js';
 import { standingAuthorityOf } from '@north-star/runtime';
 import { madeByPerson } from './line-maker.js';
+import {
+  askedInPress,
+  chosenBefore,
+  questionKey,
+  choiceTold,
+  sameValues,
+  writerOf,
+  type AskedInPress,
+  type MemoryAsked,
+  type RememberedChoice,
+  type SameOf,
+  type Writer,
+} from './choice-memory.js';
 import {
   companyRoleKey,
   ROLE_READS_POLICY_INPUT_KIND,
@@ -637,6 +657,7 @@ import {
   type KeptRecord,
 } from './kept-records.js';
 import { unmetConditions, type ConditionNames } from './move-conditions.js';
+import { readyBeforeMove } from './ready-before.js';
 import { stockBesideNote } from './stock-beside-move.js';
 import { stillToComeWarning } from './ordered-for-end.js';
 import { notWhileFinished, outsideBefore } from './record-stays.js';
@@ -832,7 +853,8 @@ import type {
   OwnedRecordsRequest,
   SemanticOperationExecutor,
   UnpaidBill,
-  SuggestedLink,
+  ProposedChoice,
+  SuggestedStart,
   SemanticOperationNonAcceptedRequest,
   SemanticOperationParentGuard,
   SemanticOperationResultEnvelope,
@@ -1119,6 +1141,8 @@ interface MutationInput {
   /** LINK-START-1: what a person left empty on purpose on the form of a new
    * record: blank means "fill it in", this means "none". */
   leftEmpty?: readonly string[];
+  /** CHOICE-MEMORY-1: what the form of a new record had proposed, by field. */
+  proposed?: Readonly<Record<string, ImmutableJsonValue>>;
 }
 
 interface StartedLink {
@@ -1148,6 +1172,20 @@ interface StartReads {
     target: string,
     company: string | null,
   ) => Promise<void>;
+  /** CHOICE-MEMORY-1: the same of every record of a type: the conditions that
+   * keep this person to their own, or null where they may not read it. */
+  readonly whole: (
+    client: PoolClient,
+    read: {
+      readonly entityId: string;
+      readonly fieldIds: readonly string[];
+      readonly company: string | null;
+    },
+  ) => Promise<readonly OwnRecordsPlan[] | null>;
+  readonly writer: Writer;
+  readonly scope: MemoryAsked['scope'];
+  /** What was asked of earlier choices in this press. */
+  readonly choices: AskedInPress;
   /** The linked records read so far in this press, by type and ID. */
   readonly records: Map<string, QueryResultRow | null>;
 }
@@ -2742,17 +2780,18 @@ export class PostgresModuleRuntimeInterpreter
    */
   #startReads(
     request: Pick<SemanticOperationExecutionRequest, 'view' | 'context'>,
+    /** By which way in it is written; null: it is only read. */
+    channel: TrustedInvocationChannel | null,
   ): StartReads {
     // One press asks once per type, field and company, and reads a linked
     // record once, whatever number of lines it makes.
     const rights = new Map<string, Promise<readonly OwnRecordsPlan[] | null>>();
-    const may: StartReads['may'] = async (
+    const { view, context } = request;
+    const whole: StartReads['whole'] = async (
       client,
-      storage,
-      { entityId, recordId, fieldIds, company },
+      { entityId, fieldIds, company },
     ) => {
-      if (this.#documentNumbers === 'verificationSentinel') return true;
-      const { view, context } = request;
+      if (this.#documentNumbers === 'verificationSentinel') return [];
       const companies = company === null ? [] : [company];
       const key = JSON.stringify([entityId, fieldIds, company]);
       const decided = rights.get(key);
@@ -2785,7 +2824,14 @@ export class PostgresModuleRuntimeInterpreter
             : [];
         });
       rights.set(key, asked);
-      const own = await asked;
+      return asked;
+    };
+    const may: StartReads['may'] = async (
+      client,
+      storage,
+      { recordId, ...read },
+    ) => {
+      const own = await whole(client, read);
       return (
         own !== null &&
         (own.length === 0 ||
@@ -2811,7 +2857,15 @@ export class PostgresModuleRuntimeInterpreter
             company,
           );
     };
-    return { may, hold, records: new Map() };
+    return {
+      may,
+      whole,
+      hold,
+      writer: writerOf(context, channel),
+      scope: context,
+      choices: askedInPress() ?? new Map(),
+      records: new Map(),
+    };
   }
 
   #quantityGrant(
@@ -2955,19 +3009,22 @@ export class PostgresModuleRuntimeInterpreter
 
   /** LINK-START-1: read in the places the owner named, by this person's own
    * right, in the company of the new record. Nothing is written. */
-  async suggestLinks({
+  async suggestStarts({
     definition,
     relations,
+    values = {},
+    above,
     company,
     ...request
   }: Parameters<
-    NonNullable<SemanticOperationExecutor['suggestLinks']>
-  >[0]): Promise<readonly SuggestedLink[]> {
+    NonNullable<SemanticOperationExecutor['suggestStarts']>
+  >[0]): Promise<readonly SuggestedStart[]> {
     // What is no ID suggests nothing; the save that follows refuses it.
     const links = Object.fromEntries(
       Object.entries(relations).filter(([, id]) => uuidPattern.test(id)),
     );
     if (company !== null && !uuidPattern.test(company)) return [];
+    const given = values;
     return withTrustedRequestTransaction(
       this.pool,
       request.context,
@@ -2986,11 +3043,56 @@ export class PostgresModuleRuntimeInterpreter
           systemInput:
             contract && company !== null ? { contract, value: company } : null,
         };
-        const reads = this.#startReads(request);
+        const reads = this.#startReads(request, null);
         return withModuleRuntimeRole(client, async () => {
-          const found: SuggestedLink[] = [];
-          for (const rule of suggestedStarts(definition.inputContract)) {
-            if (relations[rule.fieldId]) continue;
+          const found: SuggestedStart[] = [];
+          for (const rule of proposedStarts(definition.inputContract)) {
+            const typed = given[rule.fieldId];
+            if (
+              relations[rule.fieldId] ||
+              (typed !== undefined && typed !== null && typed !== '')
+            )
+              continue;
+            // CHOICE-MEMORY-1: with what was proposed for the ones before it.
+            const before =
+              rule.remembers &&
+              (await rememberedFor(
+                client,
+                storage,
+                entity,
+                rule,
+                {
+                  values: {
+                    ...given,
+                    ...Object.fromEntries(
+                      found.map((one) => [one.fieldId, one.value]),
+                    ),
+                  },
+                  links: {
+                    ...links,
+                    ...Object.fromEntries(
+                      found.flatMap((one) =>
+                        one.link ? [[one.fieldId, String(one.value)]] : [],
+                      ),
+                    ),
+                  },
+                  ...(above && { above }),
+                },
+                company,
+                reads,
+                request.view,
+              ));
+            if (before) {
+              found.push({
+                fieldId: rule.fieldId,
+                value: before.value,
+                link: rule.linkTo !== undefined,
+                ...(before.told && { told: before.told }),
+              });
+              continue;
+            }
+            // Where nothing was chosen before, only what is but suggested.
+            if (!rule.suggest) continue;
             const { value, basis } = await readPlaces(
               client,
               storage,
@@ -3001,15 +3103,111 @@ export class PostgresModuleRuntimeInterpreter
               0,
               reads,
             );
-            if (typeof value === 'string' && basis !== null)
+            if (value !== null && basis !== null)
               found.push({
-                relationId: rule.fieldId,
-                recordId: value,
+                fieldId: rule.fieldId,
+                value,
+                link: rule.linkTo !== undefined,
                 from: basis,
               });
           }
           return found;
         });
+      },
+    );
+  }
+
+  /**
+   * CHOICE-MEMORY-1: the one way other engines ask what was chosen before. It
+   * answers with the rights of `request`, writes nothing, and answers for a
+   * field that is only suggested too, marked as such. All questions of one
+   * field are one read.
+   */
+  async proposeChoices({
+    entityId,
+    fieldId,
+    company,
+    same,
+    ...request
+  }: Parameters<
+    NonNullable<SemanticOperationExecutor['proposeChoices']>
+  >[0]): Promise<readonly (ProposedChoice | null)[]> {
+    const rule = rememberingRule(request.view, entityId, fieldId);
+    if (
+      !rule ||
+      !same.length ||
+      (company !== null && !uuidPattern.test(company))
+    )
+      return same.map(() => null);
+    return withTrustedRequestTransaction(
+      this.pool,
+      request.context,
+      async (client) => {
+        const storage = await this.#loadPinnedStorageTarget(client, request);
+        const reads = this.#startReads(request, null);
+        return withModuleRuntimeRole(client, async () => {
+          const asked = await memoryAsked(
+            client,
+            storage,
+            entityId,
+            rule,
+            company,
+            reads,
+          );
+          if (!asked) return same.map(() => null);
+          const choices = await rememberedOf(
+            asked,
+            same.map((given) => ({ values: {}, links: {}, given })),
+            reads,
+          );
+          const proposed = new Map<
+            readonly RememberedChoice[],
+            ProposedChoice | null
+          >();
+          for (const one of choices) {
+            if (proposed.has(one)) continue;
+            const found = await stillChosen(asked, rule, one, reads);
+            proposed.set(
+              one,
+              found && {
+                value: found.value,
+                ...(await choiceTold(asked, request.view, [found.choice]))[0]!,
+                onlySuggested: rule.suggest === true,
+              },
+            );
+          }
+          return choices.map((one) => proposed.get(one) ?? null);
+        });
+      },
+    );
+  }
+
+  /** CHOICE-MEMORY-1: a press that makes many records asks for all of them
+   * first; each save then finds its answer there (`inOneChoicePress`). */
+  async askChoicesTogether({
+    definition,
+    records,
+    company,
+    ...request
+  }: Parameters<
+    NonNullable<SemanticOperationExecutor['askChoicesTogether']>
+  >[0]): Promise<void> {
+    if (!askedInPress() || !asksAhead(definition).length) return;
+    await withTrustedRequestTransaction(
+      this.pool,
+      request.context,
+      async (client) => {
+        const storage = await this.#loadPinnedStorageTarget(client, request);
+        await withModuleRuntimeRole(client, () =>
+          askAhead(
+            client,
+            storage,
+            definition,
+            records,
+            company,
+            this.#startReads(request, null),
+          ),
+        );
       },
     );
   }
@@ -3272,9 +3470,20 @@ export class PostgresModuleRuntimeInterpreter
             );
           const line = requiredEntity(scope.storage, binding.targetLineEntity);
           const generated: string[] = [];
-          const startReads = this.#startReads({ view, context });
+          const startReads = this.#startReads({ view, context }, channel);
           const totals = this.#totalsReader(writer);
           const counted: LiveLines = new Map();
+          await askAhead(
+            client,
+            scope.storage,
+            request.create,
+            preview.rows.map((row) => ({
+              values: row.values,
+              links: row.relations,
+            })),
+            scope.company,
+            startReads,
+          );
           for (const row of preview.rows) {
             const id = randomUUID();
             const seed = parseMutationInput(
@@ -4975,7 +5184,7 @@ export class PostgresModuleRuntimeInterpreter
             Boolean(op.inputContract?.quantityEntries?.length),
         ));
     const prepareMutation = this.#preparing(request, policyVersion);
-    const startReads = this.#startReads(request);
+    const startReads = this.#startReads(request, request.channel);
     const args = [
       request.view.release.releaseId,
       request.view.pointer.fence,
@@ -8047,7 +8256,8 @@ export class PostgresModuleRuntimeInterpreter
     const changes: BusinessFieldChangeInput[] = [];
     const operations = parsePinnedOperationCatalog(catalog);
     const invariants = this.#boundWriteInvariants(storage);
-    const starts = this.#startReads(request);
+    // The person saved the line, so what its set gives counts as a button's copy does.
+    const starts = this.#startReads(request, request.channel);
     for (const { entityId, company, deeds, line: number } of sets) {
       const part = requiredEntity(storage, entityId);
       const allowed = new Set<string>();
@@ -10619,6 +10829,22 @@ async function resolveStartingValues(
   return { ...input, patch };
 }
 
+/** CHOICE-MEMORY-1: the rule by which this field remembers, if it does. */
+const rememberingRule = (
+  view: SemanticOperationExecutionRequest['view'],
+  entityId: string,
+  fieldId: string,
+): CompiledStartingValue | undefined =>
+  parsePinnedOperationCatalog(view.projections.operation.payload)
+    .filter(
+      (op): op is RegisteredRecordOperationDefinition =>
+        op.lifecycle === 'active' &&
+        op.effect.kind === 'createRecordEffect' &&
+        op.effect.entity.targetId === entityId,
+    )
+    .flatMap((op) => startingValues(op.inputContract?.resolvedValues))
+    .find((rule) => rule.remembers && rule.fieldId === fieldId);
+
 interface PlacesWrite {
   readonly prior: RawRecord | null;
   /** What the person wrote. */
@@ -10709,6 +10935,24 @@ async function startFromPlaces(
     );
   // A person has just set or taken away this very link.
   const setNow = linkTo !== undefined && relinks.has(fieldId);
+  const { remembers } = rule;
+  /** What was chosen before, as it can be chosen now, or what is in a place. */
+  const wouldFill = async (fills = false): Promise<ImmutableJsonValue> => {
+    const before = await rememberedFor(
+      client,
+      storage,
+      entity,
+      rule,
+      { values: { ...old, ...patch }, links },
+      await startCompany(client, entity, input),
+      reads,
+      undefined,
+      fills,
+    );
+    if (before) return before.value;
+    const found = places.length ? await look(0) : { value: null };
+    return typeof found === 'string' ? null : found.value;
+  };
   // Left empty, or emptied, by a person: that is an answer too.
   // So is one that was approved: nothing is added to it but these words.
   const emptied =
@@ -10721,6 +10965,34 @@ async function startFromPlaces(
     if (required) throw mustBeFilled('It was left empty');
     if (setNow) filledIn(fill, fieldId);
     say(LEFT_EMPTY, null);
+    return input;
+  }
+  // CHOICE-MEMORY-1: chosen, checked and filled in are three things.
+  if (remembers && current !== null) {
+    const same = samePlaceValue(current, before);
+    if (prior && !setNow && same) {
+      // A person who saves it with the field in front of them says yes to it.
+      if (typed && said === FILLED_UNCHECKED && reads?.writer === 'person')
+        say(CHECKED, null);
+      return input;
+    }
+    if (setNow) filledIn(fill, fieldId);
+    say(
+      reads?.writer === 'person'
+        ? !prior &&
+          // What the form had proposed is no new choice, also when it would
+          // propose another one by now.
+          ((input.proposed &&
+            Object.hasOwn(input.proposed, fieldId) &&
+            samePlaceValue(input.proposed[fieldId], current)) ||
+            samePlaceValue(await wouldFill(), current))
+          ? CHECKED
+          : CHOSEN
+        : reads?.writer === 'checked'
+          ? CHECKED
+          : FILLED_UNCHECKED,
+      null,
+    );
     return input;
   }
   if (rule.suggest) {
@@ -10747,6 +11019,7 @@ async function startFromPlaces(
     prior !== null &&
     movedAt >= 0 &&
     !(saysChosen(said) || (said === null && current !== null)) &&
+    !(remembers && current !== null) &&
     samePlaceValue(current, before) &&
     (cameFrom < 0 || movedAt <= cameFrom);
   if (current !== null && !follows) {
@@ -10770,7 +11043,12 @@ async function startFromPlaces(
     return input;
   }
   if (prior && follows && !(await fillable())) return input;
-  const found = await look(follows && cameFrom >= 0 ? movedAt : 0);
+  const found = remembers
+    ? await wouldFill(true).then((value) => ({
+        value,
+        basis: value === null ? NOT_FILLED : FILLED_UNCHECKED,
+      }))
+    : await look(follows && cameFrom >= 0 ? movedAt : 0);
   if (typeof found === 'string') {
     // An edit of something else does not wait for an amount that is empty.
     if (prior && !follows && !emptied && before === null) return input;
@@ -10911,6 +11189,211 @@ async function storedLinks(
   );
 }
 
+/** CHOICE-MEMORY-1: a choice made before, as a value of the field, with what
+ * the person who asks may be told of it. */
+interface Remembered {
+  readonly value: ImmutableJsonValue;
+  readonly choice: RememberedChoice;
+}
+
+/** What a rule remembers, asked with the rights of whoever asks; null where
+ * they may not read the type, the field or one of the fields it goes by. */
+async function memoryAsked(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entityId: string,
+  rule: CompiledStartingValue,
+  asker: string | null,
+  reads: StartReads,
+): Promise<MemoryAsked | null> {
+  const remembers = rule.remembers!;
+  // A type all companies share has one memory, as it has one list.
+  const company = requiredEntity(storage, entityId).legalEntity ? asker : null;
+  const own = new Map<string, readonly OwnRecordsPlan[]>();
+  for (const of of new Set([
+    entityId,
+    ...remembers.same.map((one) => one.entityId),
+  ])) {
+    const plans = await reads.whole(client, {
+      entityId: of,
+      fieldIds: [
+        ...(of === entityId ? [rule.fieldId] : []),
+        ...remembers.same.flatMap((one) =>
+          one.entityId === of ? [one.fieldId] : [],
+        ),
+      ],
+      company,
+    });
+    if (!plans) return null;
+    own.set(of, plans);
+  }
+  return {
+    client,
+    storage,
+    scope: reads.scope,
+    entityId,
+    fieldId: rule.fieldId,
+    basisFieldId: rule.basisFieldId,
+    remembers,
+    company,
+    worksIn: asker,
+    own,
+  };
+}
+
+/** The earlier choices for each of these records; every different question is
+ * asked once in a press, and all that are asked together in one read. */
+async function rememberedOf(
+  asked: MemoryAsked,
+  records: readonly SameOf[],
+  reads: StartReads,
+): Promise<readonly (readonly RememberedChoice[])[]> {
+  const said = await sameValues(asked, records);
+  const keys = said.map((one) => questionKey(asked, one));
+  const fresh = new Map(
+    keys.flatMap((key, at) =>
+      reads.choices.has(key) ? [] : [[key, said[at]!] as const],
+    ),
+  );
+  if (fresh.size) {
+    const answers = chosenBefore(asked, [...fresh.values()]);
+    for (const [at, key] of [...fresh.keys()].entries()) {
+      const answer = answers.then((all) => all[at]!);
+      // Whoever asks is told; an answer nobody waits for ends no process.
+      answer.catch(() => undefined);
+      reads.choices.set(key, answer);
+    }
+    await answers;
+  }
+  return Promise.all(keys.map(async (key) => (await reads.choices.get(key))!));
+}
+
+/** The newest of these choices that can still be made by this person. */
+async function stillChosen(
+  asked: MemoryAsked,
+  rule: CompiledStartingValue,
+  choices: readonly RememberedChoice[],
+  reads: StartReads,
+  /** It is filled in now, and not only proposed or compared. */
+  fills = false,
+): Promise<Remembered | null> {
+  const { client, storage, entityId, company, remembers } = asked;
+  const entity = requiredEntity(storage, entityId);
+  for (const choice of choices) {
+    if (rule.linkTo !== undefined) {
+      // TOTALS-RULE-1: as a place that gives a link: held for the write at once,
+      // never first under the weaker lock below.
+      if (fills)
+        await reads.hold(client, storage, rule.fieldId, choice.choice, company);
+      const { why } = await openStart(
+        client,
+        storage,
+        true,
+        company,
+        reads,
+        rule.linkTo,
+        choice.choice,
+        [],
+        'FOR SHARE',
+      ).then((at) =>
+        'why' in at ? at : { why: at.record.archivedAt ? 'archived' : null },
+      );
+      if (why === null) return { value: choice.choice, choice };
+      continue;
+    }
+    if (remembers.choices && !Object.hasOwn(remembers.choices, choice.choice))
+      continue;
+    const record = await loadRawRecord(
+      client,
+      entity,
+      choice.recordId,
+      false,
+      [],
+      false,
+      company ?? undefined,
+    );
+    const value = record?.values[rule.fieldId] ?? null;
+    if (value !== null) return { value, choice };
+  }
+  return null;
+}
+
+/** The remembered fields of a type that go by fields of the record itself: of
+ * a line by its record, many lines are one question anyway. */
+const asksAhead = (
+  definition: Pick<RegisteredRecordOperationDefinition, 'inputContract'>,
+) =>
+  startingValues(definition.inputContract?.resolvedValues).filter(
+    ({ remembers }) => remembers?.same.every(({ via }) => via === undefined),
+  );
+/** Asks for many records before they are made, in one read for each field. */
+async function askAhead(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  definition: RegisteredRecordOperationDefinition,
+  records: readonly SameOf[],
+  company: string | null,
+  reads: StartReads,
+): Promise<void> {
+  if (records.length < 2) return;
+  for (const rule of asksAhead(definition)) {
+    const asked = await memoryAsked(
+      client,
+      storage,
+      definition.effect.entity.targetId,
+      rule,
+      company,
+      reads,
+    );
+    if (asked) await rememberedOf(asked, records, reads);
+  }
+}
+
+/** What is remembered for a record that is made. */
+async function rememberedFor(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  rule: CompiledStartingValue,
+  record: SameOf,
+  company: string | null,
+  reads: StartReads | undefined,
+  /** Whoever asks on a form is told more than the value. */
+  tells?: SemanticOperationExecutionRequest['view'],
+  fills = false,
+): Promise<(Remembered & { readonly told?: ChosenTold }) | null> {
+  if (!reads) return null;
+  const asked = await memoryAsked(
+    client,
+    storage,
+    entity.entityId,
+    rule,
+    company,
+    reads,
+  );
+  if (!asked) return null;
+  // The record a line stands on is read as that record is.
+  for (const { via, entityId, fieldId } of rule.remembers!.same) {
+    if (via === undefined || record.given || record.above) continue;
+    const recordId = record.links[via];
+    if (
+      !recordId ||
+      !(await reads.may(client, storage, {
+        entityId,
+        recordId,
+        fieldIds: [fieldId],
+        company,
+      }))
+    )
+      return null;
+  }
+  const [choices] = await rememberedOf(asked, [record], reads);
+  const found = await stillChosen(asked, rule, choices!, reads, fills);
+  return found && tells
+    ? { ...found, told: (await choiceTold(asked, tells, [found.choice]))[0]! }
+    : found;
+}
+
 /** What the places give, asked in the owner's order from `from` on. */
 async function readPlaces(
   client: PoolClient,
@@ -10966,6 +11449,70 @@ async function readPlaces(
     : { value: null, basis: nothingInPlaces(asked, namesOf(rule)) };
 }
 
+type StartLock = 'FOR KEY SHARE' | 'FOR NO KEY UPDATE' | 'FOR SHARE';
+/** A record a value starts from, or why not; read once in a press. */
+async function openStart(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  /** By the right of whoever writes. */
+  asks: boolean,
+  company: string | null,
+  reads: StartReads | undefined,
+  entityId: string,
+  recordId: string,
+  fieldIds: readonly string[],
+  lock: StartLock,
+): Promise<
+  | { readonly why: PlaceRefusal }
+  | { readonly record: RawRecord; readonly row: QueryResultRow }
+> {
+  const entity = requiredEntity(storage, entityId);
+  if (
+    asks &&
+    !(await reads?.may(client, storage, {
+      entityId,
+      recordId,
+      fieldIds,
+      company,
+    }))
+  )
+    return { why: 'unseen' };
+  const key = `${entityId} ${recordId} ${lock} ${String(company)}`;
+  let row = reads?.records.get(key);
+  if (row === undefined) {
+    const values: unknown[] = [recordId];
+    const predicates = [
+      'tenant_id = north_star_internal.trusted_tenant_id()',
+      'environment_id = north_star_internal.trusted_environment_id()',
+      `${quoted(entity.recordIdentity.column)} = $1::uuid`,
+    ];
+    if (entity.legalEntity)
+      predicates.push(
+        `${quoted(entity.legalEntity.column)} = ${parameter(values, company)}::uuid`,
+      );
+    const { rows } = await client.query<QueryResultRow>(
+      selectSql(
+        entity,
+        predicates,
+        entity.confirmedFact ? 'LIMIT 1' : `LIMIT 1 ${lock}`,
+        storage.relations
+          .filter(
+            ({ sourceEntityId, relationColumn }) =>
+              sourceEntityId === entityId && relationColumn.origin !== 'field',
+          )
+          .map(({ relationColumn }) => relationColumn.physicalName),
+      ),
+      values,
+    );
+    row = rows[0] ?? null;
+    // The record a line stands on changes with its lines.
+    if (lock !== 'FOR NO KEY UPDATE') reads?.records.set(key, row);
+  }
+  return row === null
+    ? { why: 'company' }
+    : { record: rawRecord(entity, row), row };
+}
+
 /** One place: the linked record, or the one it links to in turn. */
 async function readPlace(
   client: PoolClient,
@@ -10977,64 +11524,24 @@ async function readPlace(
   reads: StartReads | undefined,
 ): Promise<PlaceAnswer> {
   const { linkTo } = rule;
-  // An amount is read whoever writes, and withheld from who may not see it.
-  const asks = rule.referenceValueFieldId === undefined;
-  const open = async (
+  const open = (
     entityId: string,
     recordId: string,
     fieldIds: readonly string[],
-    lock: 'FOR KEY SHARE' | 'FOR NO KEY UPDATE' | 'FOR SHARE',
-  ): Promise<
-    | { readonly why: PlaceRefusal }
-    | { readonly record: RawRecord; readonly row: QueryResultRow }
-  > => {
-    const entity = requiredEntity(storage, entityId);
-    if (
-      asks &&
-      !(await reads?.may(client, storage, {
-        entityId,
-        recordId,
-        fieldIds,
-        company,
-      }))
-    )
-      return { why: 'unseen' };
-    const key = `${entityId} ${recordId} ${lock} ${String(company)}`;
-    let row = reads?.records.get(key);
-    if (row === undefined) {
-      const values: unknown[] = [recordId];
-      const predicates = [
-        'tenant_id = north_star_internal.trusted_tenant_id()',
-        'environment_id = north_star_internal.trusted_environment_id()',
-        `${quoted(entity.recordIdentity.column)} = $1::uuid`,
-      ];
-      if (entity.legalEntity)
-        predicates.push(
-          `${quoted(entity.legalEntity.column)} = ${parameter(values, company)}::uuid`,
-        );
-      const { rows } = await client.query<QueryResultRow>(
-        selectSql(
-          entity,
-          predicates,
-          entity.confirmedFact ? 'LIMIT 1' : `LIMIT 1 ${lock}`,
-          storage.relations
-            .filter(
-              ({ sourceEntityId, relationColumn }) =>
-                sourceEntityId === entityId &&
-                relationColumn.origin !== 'field',
-            )
-            .map(({ relationColumn }) => relationColumn.physicalName),
-        ),
-        values,
-      );
-      row = rows[0] ?? null;
-      // The record a line stands on changes with its lines.
-      if (lock !== 'FOR NO KEY UPDATE') reads?.records.set(key, row);
-    }
-    return row === null
-      ? { why: 'company' }
-      : { record: rawRecord(entity, row), row };
-  };
+    lock: StartLock,
+  ) =>
+    openStart(
+      client,
+      storage,
+      // An amount is read whoever writes, and withheld from who may not see it.
+      rule.referenceValueFieldId === undefined,
+      company,
+      reads,
+      entityId,
+      recordId,
+      fieldIds,
+      lock,
+    );
   const linkOf = (row: QueryResultRow, relationId: string) => {
     const value: unknown =
       row[resolvedRelation(storage, relationId).relationColumn.physicalName];
@@ -20674,6 +21181,14 @@ async function requireConditionsMet(
   recordId: string,
   company: string | null,
 ): Promise<void> {
+  // CLOSE-LIST-1: the lists this move waits for, whatever road it came by.
+  await readyBeforeMove(
+    client,
+    request.view,
+    request.definition.operationId,
+    recordId,
+    company,
+  );
   const conditions = conditionsOf(request.definition, 'refuse');
   // CREDIT-LIMIT-2: the yes that lets a record through holds for the figures
   // it was given to (design read, D3).
@@ -27033,7 +27548,12 @@ async function listSharedRecords(
   // of the few that hold one record, asks for each of its own by the index
   // instead: it reads their lines, never those of the whole company.
   const kept = figures?.keep ? figuresToKeep(figures) : null;
+  /** BULK-1: whoever goes through a whole list reads it behind a record. The
+   * figures of the rows before that one are not worked out again, as they would
+   * be for all of them together. */
+  const behind = list.query.afterRecordId !== undefined;
   const forAll =
+    !behind &&
     (kept !== null || progress?.openOnly === true) &&
     !(list.query.recordIds
       ? list.query.recordIds.length <= FEW_RECORDS
@@ -27154,6 +27674,13 @@ async function listSharedRecords(
         values,
         [...list.query.recordIds],
       )}::uuid[])`,
+    );
+  if (list.query.afterRecordId)
+    predicates.push(
+      `${qualified(sourceAlias, entity.recordIdentity.column)} > ${parameter(
+        values,
+        list.query.afterRecordId,
+      )}::uuid`,
     );
   if (relatedFilter) {
     // Ahead of the count and the page window, like the parent scope: a page of
@@ -27371,6 +27898,7 @@ async function listSharedRecords(
             engine: engine?.selected ?? [],
             limit: list.query.effectivePageSize + 1,
             offset: list.query.pageOffset,
+            uncounted: behind,
           },
           {
             select: listSelectList(
@@ -27443,7 +27971,7 @@ async function listSharedRecords(
   const countValues = [...values];
   const countRow =
     counted ??
-    (!byRow && (!shortFirstPage || viewCounts || summed)
+    (!byRow && ((!shortFirstPage && !behind) || viewCounts || summed)
       ? (
           await client.query<Record<string, string>>(
             `SELECT ${[
@@ -27460,9 +27988,10 @@ async function listSharedRecords(
           )
         ).rows[0]
       : undefined);
-  const totalCount = shortFirstPage
-    ? found.length
-    : Number(countRow?.total_count ?? '0');
+  const totalCount =
+    shortFirstPage || behind
+      ? found.length
+      : Number(countRow?.total_count ?? '0');
   if (!Number.isSafeInteger(totalCount) || totalCount < 0) {
     throw failure(
       'MODULE_LIST_RESULT_INVALID',
@@ -27973,6 +28502,8 @@ function listPageByRowSql(
     readonly engine: EngineFigurePlan['selected'];
     readonly limit: number;
     readonly offset: number;
+    /** Nobody asks how many there are: the rows end with the page. */
+    readonly uncounted: boolean;
   },
   page: { readonly select: string; readonly figures: () => string },
   values: unknown[],
@@ -28015,7 +28546,11 @@ function listPageByRowSql(
       ...read.engine.map(({ sql, as }) => keep(sql, as)),
     ].join(', ')}
       ${read.from}
-     WHERE ${read.where}
+     WHERE ${read.where}${
+       read.uncounted
+         ? ` ORDER BY ${read.order.map(({ sql, direction }) => `${sql} ${direction}`).join(', ')} LIMIT ${String(read.limit)}`
+         : ''
+     }
   ), list_counts AS (
     SELECT ${[
       'count(*)::text AS total_count',
@@ -31761,11 +32296,13 @@ export function parseMutationInput(
       assertAllowedKeys(input, [
         ...contract.closedArgumentKeys,
         ...(mayBeLeftEmpty(contract).length ? [LEFT_EMPTY_INPUT] : []),
+        ...(mayBeProposed(contract).length ? [PROPOSED_INPUT] : []),
       ]);
       return validateMutationInput(
         contract,
         {
           ...leftEmptyOf(contract, input),
+          ...proposedOf(contract, input),
           expectedRevision: null,
           patch: immutableRecord(input.values, 'values'),
           recordId,
@@ -31887,6 +32424,17 @@ function leftEmptyOf(
       'what is left empty on purpose is not a field that is filled in',
     );
   return { leftEmpty: Object.freeze([...(named as string[])]) };
+}
+
+/** What the form had proposed; it can only make a value count for less. */
+function proposedOf(
+  contract: RegisteredOperationInputContract,
+  input: Readonly<Record<string, ImmutableJsonValue>>,
+): Pick<MutationInput, 'proposed'> {
+  if (input[PROPOSED_INPUT] === undefined) return {};
+  const proposed = immutableRecord(input[PROPOSED_INPUT], PROPOSED_INPUT);
+  assertAllowedKeys(proposed, mayBeProposed(contract));
+  return { proposed };
 }
 
 /** A typed price without the zeros that say nothing, read once from its end. */
@@ -32137,7 +32685,17 @@ async function requireActiveCreateLegalEntity(
       definition.operationId,
     );
   }
-  if (!(await lockActiveCompany(client, storage, input.systemInput.value))) {
+  if (
+    !(await lockActiveCompany(
+      client,
+      storage,
+      input.systemInput.value,
+      // EXCEL-IN-1: a rehearsal is undone, so nothing of it can outlive its
+      // company. It reads the row and holds nobody up who saves meanwhile; what
+      // moves stock or money keeps the lock and the order that it gives.
+      rehearsingRecordWrite() && definition.tier === 'o0',
+    ))
+  ) {
     throw failure(
       'MODULE_LEGAL_ENTITY_CREATE_INACTIVE',
       'legal entity is not active for new work',
@@ -32150,6 +32708,7 @@ async function lockActiveCompany(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   companyId: string,
+  onlyRead = false,
 ): Promise<boolean> {
   const masters = storage.entities.filter(
     (candidate) => candidate.legalEntityMaster !== undefined,
@@ -32181,7 +32740,7 @@ async function lockActiveCompany(
       WHERE tenant_id = north_star_internal.trusted_tenant_id()
         AND environment_id = north_star_internal.trusted_environment_id()
         AND ${quoted(master.recordIdentity.column)} = $1
-      FOR NO KEY UPDATE`,
+      ${onlyRead ? '' : 'FOR NO KEY UPDATE'}`,
     [companyId],
   );
   return (

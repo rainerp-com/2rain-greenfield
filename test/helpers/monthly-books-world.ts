@@ -7,7 +7,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 
-import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import {
+  startComposedApplication,
+  type ComposedApplicationServerOptions,
+} from '../../apps/api/src/composition-root.js';
 import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
@@ -82,8 +85,17 @@ export async function withMonthlyBooks(
   slug: string,
   chain: readonly Json[],
   run: (w: MonthlyBooksWorld) => Promise<void>,
+  {
+    authored = booksAuthored(chain),
+    ...more
+  }: Pick<
+    ComposedApplicationServerOptions,
+    'assistantModel' | 'assistantRunsAtOnce' | 'formFill'
+  > & {
+    /** The same company on another base, as it is before its changes. */
+    authored?: ReturnType<typeof booksAuthored>;
+  } = {},
 ) {
-  const authored = booksAuthored(chain);
   const compiledApplication = rentalApplication(
     authored as never,
     customPermissionBindings(authored),
@@ -97,11 +109,15 @@ export async function withMonthlyBooks(
         databaseUrl,
         port: 0,
         tenantSlug: slug,
+        ...more,
       });
       try {
         await run({
           ...(await worldOf(app, pool, slug, databaseUrl)),
           compiledApplication,
+          databaseUrl,
+          /** For a second start on the same database, with another design. */
+          connection: { databaseUrl, tenantSlug: slug },
         });
       } finally {
         await app.close();
@@ -246,6 +262,7 @@ async function worldOf(
   };
 
   return {
+    databaseUrl,
     app,
     pool,
     world,
@@ -467,4 +484,9 @@ async function worldOf(
 export type MonthlyBooksWorld = Awaited<ReturnType<typeof worldOf>> & {
   /** What the application was started with, for a test that changes it. */
   readonly compiledApplication: ReturnType<typeof rentalApplication>;
+  readonly databaseUrl: string;
+  readonly connection: {
+    readonly databaseUrl: string;
+    readonly tenantSlug: string;
+  };
 };

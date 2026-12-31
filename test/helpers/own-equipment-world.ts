@@ -36,9 +36,11 @@ type Act = 'becomeEquipment' | 'backToStock';
 /** The design, and what its two buttons are called in it. */
 export function ownEquipmentDesign(
   more: (design: Json) => Json = (one) => one,
+  /** What it added to its jobs once it made things. */
+  last: (design: Json) => Json = (one) => one,
 ) {
   const base = more(finishBase());
-  const making = changed(base, finishChange(base));
+  const making = last(changed(base, finishChange(base)));
   const booking = draftStockedBooking(making, 'Visit', {
     record: 'Equipment',
     itemLink: 'Stock item',
@@ -100,9 +102,17 @@ export async function ownEquipmentWorld(
   pool: Pool,
   /** What else the company set up before. */
   more?: (design: Json) => Json,
+  {
+    last,
+    start = finishWorld,
+  }: {
+    readonly last?: (design: Json) => Json;
+    /** A world of more than finished goods, over the same design. */
+    readonly start?: typeof finishWorld;
+  } = {},
 ) {
-  const { design, buttons } = ownEquipmentDesign(more);
-  const w = await finishWorld(slug, connection, pool, design);
+  const { design, buttons } = ownEquipmentDesign(more, last);
+  const w = await start(slug, connection, pool, design);
   const [tenant, environment, company] = w.scope as [string, string, string];
   const scope = { tenantId: tenant, environmentId: environment };
   await switchStockTracking(
@@ -131,7 +141,7 @@ export async function ownEquipmentWorld(
   await pool.query(
     `INSERT INTO platform.ledger_account_bindings(tenant_id,environment_id,company_id,role_id,account_id)
        SELECT tenant_id,environment_id,company_id,kind_role_id,account_id FROM platform.ledger_accounts
-        WHERE tenant_id=$1 AND account_code='6000'`,
+        WHERE tenant_id=$1 AND account_code='6000' ON CONFLICT DO NOTHING`,
     [tenant],
   );
   await account('1500', 'fixed_asset', 'Equipment');

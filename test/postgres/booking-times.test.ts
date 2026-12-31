@@ -418,7 +418,6 @@ test(
         await page.goto(
           `${origin}/?surface=${encodeURIComponent(PAGE)}&record=${b.visit}&${encodeURIComponent(SCOPE)}=${COMPANY}`,
         );
-        await page.locator('summary', { hasText: 'More' }).last().click();
         await page.locator('summary', { hasText: 'Custom actions' }).click();
         await page.getByRole('button', { name: 'Send it out' }).click();
         const task = page.locator('[data-composition-task]');

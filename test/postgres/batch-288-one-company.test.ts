@@ -1,4 +1,4 @@
-// postgres-suite: postgres-857 (estimate 150 s)
+// postgres-suite: postgres-827 (estimate 150 s)
 /**
  * BATCH-288: the three pieces about cost, and the income when paid of batch 287,
  * in ONE company of its own types. Worked out by hand; tax A is 5 % and claimed

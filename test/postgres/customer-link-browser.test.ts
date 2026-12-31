@@ -24,6 +24,7 @@ import {
   withArchivedCustomizationRuntime,
 } from '../helpers/archived-customization-runtime.js';
 import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
+import { pressInMenu } from '../helpers/own-button-clicks.js';
 
 const listen = async (server: Server) => {
   await new Promise<void>((resolve, reject) =>
@@ -244,13 +245,11 @@ test(
                 assert.ok(
                   (await access.innerText()).includes(f.publication.versionId),
                 );
-                await attending.page.locator('main').evaluate((main) => {
-                  for (const one of main.querySelectorAll('details'))
-                    one.open = true;
-                });
-                await attending.page
-                  .getByRole('button', { name: 'Customer access' })
-                  .click();
+                await pressInMenu(
+                  attending.page.locator('main'),
+                  'Customer access',
+                  false,
+                );
                 const field = (name: string) =>
                   attending.page.locator(`[name="ask:${name}"]`);
                 await field('act').selectOption('Revoke invitation');

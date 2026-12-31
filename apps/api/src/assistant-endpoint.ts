@@ -13,6 +13,7 @@
  * Spend is capped per conversation at USD 1.50 (AGENT-3 decision), priced at
  * the model's list prices; a run never starts a model call past the cap.
  */
+import { AI_CHAT_FORMS } from '../../../packages/canonical-model/src/ai-chats-source.js';
 import type { ImmediateEditDeclaration } from '../../../packages/canonical-model/src/reversibility.js';
 import { changeSetEffectsSentence } from '../../../packages/customization/src/change-set-preview.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -21,25 +22,30 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   agentPreamble,
   OperationsAgentSession,
+  type OperationsAgentSessionOptions,
   runOperationsAgent,
   SpendMeter,
   SONNET_MODEL,
+  SomebodyThere,
   SONNET_PRICES,
   type AgentEvent,
+  type AiLimit,
   type BusinessCalendar,
   type ConversationEntry,
   type ModelAdapter,
   type ModelPrices,
   type PlanForApproval,
+  type TouchedRecord,
 } from '@north-star/operations-agent';
+import { FILE_ROWS_LIMITS } from '../../../packages/postgres-provider/src/file-rows.js';
 import type { ComposedApplicationRuntime } from '../../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
   AI_APPROVED_BY_PERSON_ARGUMENT,
   type AiEmployeeDirectory,
   type AiEmployeeSession,
 } from '../../../packages/postgres-provider/src/ai-employees.js';
+import type { AssistantRuns } from './assistant-runs.js';
 import { AssistantSpendingStop } from '../../../packages/postgres-provider/src/assistant-spending.js';
-import type { PressKind } from '../../web/src/menu-count.js';
 
 /** USD per conversation (AGENT-3: at or below the charter's 2.00). */
 export const ASSISTANT_CONVERSATION_CAP_USD = 1.5;
@@ -58,6 +64,8 @@ export const ASSISTANT_DEFAULT_PRICES: ModelPrices = Object.freeze({
 
 /** How long a plan waits for the person's yes before it counts as a no. */
 const DECISION_TIMEOUT_MS = 10 * 60 * 1000;
+/** Of the talk that lives in this process; a kept chat has no such number. */
+const MOST_TURNS = 40;
 
 /**
  * Conversations live in this process only, so they are bounded (end review
@@ -82,7 +90,8 @@ export interface AssistantEndpointOptions {
   readonly runtime: Pick<
     ComposedApplicationRuntime,
     'entry' | 'operationGateway' | 'operationMediation' | 'queryGateway'
-  >;
+  > &
+    Partial<Pick<ComposedApplicationRuntime, 'fileImport' | 'bulkJobs'>>;
   /**
    * The company the person's page works in, proved through their workspace
    * entry (end review X9); null when the page settles on none.
@@ -92,6 +101,11 @@ export interface AssistantEndpointOptions {
     readonly surfaceId: string | null;
     readonly search: string;
   }) => Promise<{ readonly companyId: string; readonly label: string } | null>;
+  /**
+   * EXCEL-IN-1: the pages of files that a company set up. With them, and only
+   * where jobs over many rows are open, a person can give the chat a file.
+   */
+  readonly filePages?: OperationsAgentSessionOptions['filePages'];
   readonly businessCalendar?: BusinessCalendar;
   /** SIGNIN-KEY-1: the calendar of the conversation's own company, instead. */
   readonly companyCalendar?: (
@@ -141,6 +155,23 @@ export interface AssistantEndpointOptions {
    */
   readonly aiEmployees?: AiEmployeeDirectory;
   /**
+   * AI-BASE-1: chats that are kept, with a worker that goes on in them when
+   * nobody looks (`assistant-runs.ts`). Absent (the real sign-in), and for a
+   * chat with an AI employee, a conversation lives in this process as before.
+   */
+  readonly runs?: AssistantRuns;
+  /**
+   * AI-BASE-1: the limits that a company set on its AI, read as this person.
+   * They hold for a chat with an AI employee as for every other. Absent where
+   * there are none yet: behind the real sign-in.
+   */
+  readonly aiLimits?: (
+    cookie: string,
+    companyId: string,
+  ) => Promise<readonly AiLimit[]>;
+  /** For tests: with a clock of their own. */
+  readonly somebodyThere?: SomebodyThere;
+  /**
    * Where a dropped AI-employee conversation reports an issuance it could not
    * end (the person's session lapsed, the database was away). Default: one
    * line on stderr. Ending stale issuances on restart is S2's (runs replace
@@ -148,6 +179,29 @@ export interface AssistantEndpointOptions {
    */
   readonly issuanceEndFailed?: (issuanceId: string, error: unknown) => void;
 }
+
+/** What a kept chat takes; the rest is about AI employees. */
+const RUN_ACTIONS = [
+  'ask',
+  'decide',
+  'undo',
+  'latest',
+  'history',
+  'stop',
+  // The list of chats, one of them live, and the tasks they share.
+  'chats',
+  'list',
+  'say',
+  'watch',
+  'rename',
+  'stopAll',
+  'tasks',
+  'task',
+  'tick',
+] as const;
+export type RunAction = (typeof RUN_ACTIONS)[number];
+const isRunAction = (action: string): action is RunAction =>
+  RUN_ACTIONS.some((one) => one === action);
 
 /** The one call the panel makes into the customization lane. */
 export interface CustomizeDrafter {
@@ -234,14 +288,19 @@ interface Conversation {
 }
 
 export interface AssistantEndpoint {
+  /** CHAT-BLOCK-1: the door to the AI's sources, for any part that shows them. */
+  readonly name: 'assistant';
+  readonly forms: typeof AI_CHAT_FORMS;
   /** Handles `/?assistant=...`; false when the request is not the panel's. */
   handle(
     request: IncomingMessage,
     response: ServerResponse,
     url: URL,
   ): Promise<boolean>;
-  /** MENU-COUNT-1: whether somebody pressed, by what is asked. */
-  presses(action: string | null): PressKind;
+  /** AI-BASE-1: its chats are kept, and the panel shows all of them. */
+  readonly kept: boolean;
+  /** EXCEL-IN-1: the panel offers to attach a file. */
+  readonly files: boolean;
   /** SIGNIN-KEY-1: ends every conversation whose sign-in is over. */
   dropSignedOut(): Promise<void>;
   /** The person signed out: this sign-in's go now; `everywhere`, all theirs. */
@@ -257,6 +316,7 @@ export function createAssistantEndpoint(
   const prices = options.prices ?? ASSISTANT_DEFAULT_PRICES;
   const capUsd = options.capUsd ?? ASSISTANT_CONVERSATION_CAP_USD;
   const now = options.now ?? Date.now;
+  const there = options.somebodyThere ?? new SomebodyThere();
   const limits = ASSISTANT_CONVERSATION_LIMITS;
   const issuanceEndFailed =
     options.issuanceEndFailed ??
@@ -324,19 +384,22 @@ export function createAssistantEndpoint(
     calendar: BusinessCalendar | null = options.businessCalendar ?? null,
     immediateEdits: readonly ImmediateEditDeclaration[],
   ) => {
+    const { aiLimits } = options;
+    const cookie = String(request.headers.cookie ?? '');
+    const id =
+      typeof startId === 'string' &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(
+        startId,
+      ) &&
+      !conversations.has(startId)
+        ? startId
+        : randomUUID();
     const conversation: Conversation = {
-      id:
-        typeof startId === 'string' &&
-        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(
-          startId,
-        ) &&
-        !conversations.has(startId)
-          ? startId
-          : randomUUID(),
+      id,
       principalId,
       company,
       employee,
-      cookie: String(request.headers.cookie ?? ''),
+      cookie,
       signIn: options.signedIn?.signIn(request.headers.cookie) ?? null,
       meter: new SpendMeter(prices, capUsd),
       history: [],
@@ -362,9 +425,18 @@ export function createAssistantEndpoint(
               },
             }
           : {}),
-        personHeaders: { cookie: String(request.headers.cookie ?? '') },
+        personHeaders: { cookie },
         companyId: company.companyId,
+        ...(aiLimits
+          ? {
+              limits: {
+                read: () => aiLimits(cookie, company.companyId),
+                somebodyThere: () => there.in(id),
+              },
+            }
+          : {}),
         ...(calendar ? { businessCalendar: calendar } : {}),
+        ...(options.filePages && files ? { filePages: options.filePages } : {}),
         ...(options.mintId ? { mintId: options.mintId } : {}),
         approve: (plan) => askThePerson(conversation, plan),
         // The panel offers Undo, so a reversible change runs at once in the
@@ -386,7 +458,71 @@ export function createAssistantEndpoint(
       }
   };
 
+  /** Files are taken where their rows can be a job, and by nobody signed in. */
+  const files =
+    options.signedIn || !options.filePages || !options.runtime.bulkJobs
+      ? undefined
+      : options.runtime.fileImport?.jobs;
+
+  /** A file for the chat: held, and said in the chat by its name. */
+  const keepFile = async (
+    request: IncomingMessage,
+    response: ServerResponse,
+    url: URL,
+  ): Promise<void> => {
+    const answer = (status: number, body: object) => {
+      response.statusCode = status;
+      response.setHeader('content-type', 'application/json; charset=utf-8');
+      response.setHeader('cache-control', 'no-store');
+      response.end(JSON.stringify(body));
+    };
+    const name = nameOf(request.headers['x-file-name']);
+    const search = url.searchParams.get('page') ?? '';
+    // It is said in one line of the chat.
+    if (!files || !name || name.length > 200 || /\p{Cc}/u.test(name))
+      return answer(400, { text: 'This file cannot be taken here.' });
+    const bytes = await readFile(request);
+    if (!bytes)
+      return answer(413, { text: 'The file is larger than 16 MB. Split it.' });
+    const cookie = String(request.headers.cookie ?? '');
+    const company = await options
+      .company({
+        cookie,
+        surfaceId: new URLSearchParams(search).get('surface'),
+        search,
+      })
+      .catch(() => null);
+    if (!company)
+      return answer(409, {
+        text: 'I cannot tell which company this page is in. Open a page of the company the file is for.',
+      });
+    const kept = await options.runtime.entry
+      .run({ headers: { cookie } }, async (view) => {
+        const { companyId } = company;
+        for (const { target } of options.filePages!(view, companyId))
+          if (
+            await options.runtime.fileImport!.open(view, target).then(
+              ({ start }) => start.many === true,
+              () => false,
+            )
+          )
+            return files.keep(view, companyId, { bytes, name });
+        return {
+          problem:
+            'No record type takes a file from you here. Somebody who may change the application can set up “Records from a file” in Customize.',
+        };
+      })
+      .catch(() => ({ problem: 'The file could not be read. Try again.' }));
+    return 'problem' in kept
+      ? answer(422, { text: kept.problem })
+      : answer(200, { name: kept.name });
+  };
+
   return {
+    name: 'assistant',
+    forms: AI_CHAT_FORMS,
+    files: files !== undefined,
+    kept: options.runs !== undefined && !options.signedIn,
     async dropSignedOut() {
       const { signedIn } = options;
       if (!signedIn) return;
@@ -411,13 +547,6 @@ export function createAssistantEndpoint(
         conversation.pending?.decide(false);
       }
     },
-    // The panel reads three by itself when a page opens; an answer streams.
-    presses: (action) =>
-      action === 'ask'
-        ? 'streamed'
-        : ['employees', 'history', 'latest'].includes(action ?? '')
-          ? 'none'
-          : 'press',
     async handle(request, response, url) {
       const action = url.searchParams.get('assistant');
       if (action === null) return false;
@@ -430,7 +559,16 @@ export function createAssistantEndpoint(
         return true;
       }
       sweep();
-      const body = await readJson(request);
+      if (action === 'file') {
+        await keepFile(request, response, url);
+        return true;
+      }
+      const sent = await readJson(request);
+      // A talk says with whom it is; here that is an AI employee.
+      const body: typeof sent =
+        sent.who === undefined || sent.employee !== undefined
+          ? sent
+          : { ...sent, employee: sent.who };
       let principalId: string;
       try {
         principalId = await principalOf(request);
@@ -466,8 +604,18 @@ export function createAssistantEndpoint(
         response.end();
         return true;
       }
-      if (mine) mine.lastUsed = now();
-      if (action === 'decide') {
+      if (mine) {
+        mine.lastUsed = now();
+        there.asked(mine.id);
+      }
+      // The list of a page names the chat that it shows.
+      const shown = conversations.get(String(body.follows ?? ''));
+      if (shown?.principalId === principalId) there.asked(shown.id);
+      const kept =
+        options.runs && !named && !body.employee && !options.signedIn
+          ? options.runs
+          : undefined;
+      if (action === 'decide' && !kept) {
         const pending = mine?.pending;
         const bound =
           pending &&
@@ -503,17 +651,28 @@ export function createAssistantEndpoint(
         const selected = new URLSearchParams(search).getAll('surface');
         if (
           selected.length > 1 ||
-          (selected[0] && screen && screen.surfaceId !== selected[0])
+          (selected[0] && screen?.surfaceId && screen.surfaceId !== selected[0])
         )
           return Promise.resolve(null);
         return options
           .company({
             cookie: String(request.headers.cookie ?? ''),
-            surfaceId: selected[0] ?? screen?.surfaceId ?? null,
+            surfaceId: selected[0] || screen?.surfaceId || null,
             search,
           })
           .catch(() => null);
       };
+      if (kept && isRunAction(action)) {
+        await kept.handle(action, {
+          body,
+          response,
+          cookie: String(request.headers.cookie ?? ''),
+          principalId,
+          screen,
+          company: await pageCompany(),
+        });
+        return true;
+      }
       if (['undo', 'latest', 'history'].includes(action) && mine) {
         const page = typeof body.page === 'string' ? await pageCompany() : null;
         if (
@@ -816,6 +975,7 @@ export function createAssistantEndpoint(
             ? await options.immediateEdits(String(request.headers.cookie ?? ''))
             : options.immediateEdits,
         );
+      there.asked(conversation.id);
       if (conversation.running) {
         response.statusCode = 409;
         response.end();
@@ -922,6 +1082,7 @@ export function createAssistantEndpoint(
     emit({ type: 'step', label: 'Reading the screen' });
     const preamble = await agentPreamble(conversation.session, screen);
     const run = await runOperationsAgent({
+      maximumTurns: MOST_TURNS,
       model,
       executeAfterApproval: true,
       session: conversation.session,
@@ -954,7 +1115,13 @@ export function createAssistantEndpoint(
     if (run.handoff) {
       emit({ type: 'step', label: 'Drafting the change' });
       const beforeDraft = conversation.meter.usd;
-      const drafted = await handOff(conversation, text, controller.signal);
+      const drafted = await handOff(
+        options,
+        conversation,
+        capUsd,
+        text,
+        controller.signal,
+      );
       emit({
         type: 'answer',
         ...drafted,
@@ -984,52 +1151,11 @@ export function createAssistantEndpoint(
     });
   }
 
-  /**
-   * The person's own words go to the customization lane's AI draft, charged
-   * to this conversation's cap and ended by its Stop (X13).
-   */
-  async function handOff(
-    conversation: Conversation,
-    request: string,
-    signal: AbortSignal,
-  ): Promise<{ text: string; draft?: { diff: string } }> {
-    if (!options.customize)
-      return {
-        text: options.signedIn
-          ? 'That is a change to the application, not to your records, and I cannot make it from here. Somebody who may change the application can draft it on the page of a record, where they design new fields and records.'
-          : 'That is a change to the application, not to your records. Make it on the Customize screen.',
-      };
-    if (conversation.meter.exhausted())
-      return {
-        text: `That is a change to the application, and this conversation has used its spending limit of USD ${capUsd.toFixed(2)}, so it was not drafted. Make it on the Customize screen.`,
-      };
-    try {
-      const drafted = await (
-        await options.customize()
-      ).draftFromRequest(
-        request,
-        { meter: conversation.meter, signal },
-        conversation.cookie,
-      );
-      if (drafted.status === 'drafted' && 'renderedDiff' in drafted)
-        return {
-          text: `That is a change to the application. I drafted it${drafted.reused ? ' (the same draft already existed)' : ''}; nothing is live yet. Read the change below, then approve and activate it on the Customize screen.${(drafted.assumed ?? []).map((words) => ` ${words}`).join('')}${setEffectsText(drafted.changeSet)}`,
-          draft: { diff: drafted.renderedDiff },
-        };
-      return {
-        text: `That is a change to the application, and it could not be drafted: ${'message' in drafted ? drafted.message : drafted.status}.${'memberIndex' in drafted && drafted.memberIndex !== undefined ? ` Change ${String(drafted.memberIndex + 1)} of the set${drafted.memberTitle ? ` (${drafted.memberTitle})` : ''} was refused, so none of the set was drafted.` : ''} Nothing was changed.`,
-      };
-    } catch (error) {
-      return {
-        text: `That is a change to the application, and drafting it failed: ${error instanceof Error ? error.message : String(error)}. Nothing was changed.`,
-      };
-    }
-  }
-
-  function askThePerson(
+  async function askThePerson(
     conversation: Conversation,
     plan: PlanForApproval,
   ): Promise<boolean> {
+    const surfaces = await conversationSurfaces(conversation);
     const digest = planDigest(plan, conversation.company.companyId);
     return new Promise<boolean>((resolve) => {
       let settled = false;
@@ -1051,27 +1177,10 @@ export function createAssistantEndpoint(
         decide(false);
         return;
       }
-      const card = {
-        type: 'plan',
-        planId: plan.planId,
-        digest,
-        // The company the yes acts in, by name (X9).
-        company: conversation.company.label,
-        reasons: plan.reasons ?? [],
-        more: plan.more ?? [],
-        // Exactly what the yes covers: the operation, the record it acts on
-        // (as the host read it), and every bound input, arguments included.
-        steps: plan.steps.map((step) => ({
-          text: step.operationLabel
-            ? `${step.operationLabel}: ${step.effect}`
-            : `${step.effect.charAt(0).toUpperCase()}${step.effect.slice(1)}`,
-          target: step.targetLabel
-            ? `${step.targetLabel} (${step.target})`
-            : step.target,
-          ...(step.review ? { review: step.review } : {}),
-          inputs: inputRows(step.inputs, step.fieldKinds ?? {}),
-        })),
-      };
+      const card = planCard(plan, digest, conversation.company.label, {
+        surfaces,
+        companyId: conversation.company.companyId,
+      });
       conversation.pending = { planId: plan.planId, digest, card, decide };
       conversation.emit(card);
     });
@@ -1080,23 +1189,11 @@ export function createAssistantEndpoint(
   async function didSince(conversation: Conversation, start: number) {
     const receipts = conversation.session.changes().slice(start);
     if (!receipts.length) return { changes: [], did: null };
-    const surfaces = await conversationSurfaces(conversation);
-    const changes = receipts.map((change) => {
-      const surface = surfaces.get(change.entity);
-      return {
-        ...change,
-        ...(surface
-          ? {
-              href: recordHref(
-                surface,
-                change.recordId,
-                conversation.company.companyId,
-              ),
-            }
-          : {}),
-      };
-    });
-    return { changes, did: changes.at(-1) };
+    return linkedChanges(
+      receipts,
+      await conversationSurfaces(conversation),
+      conversation.company.companyId,
+    );
   }
   function conversationSurfaces(conversation: Conversation) {
     return options.runtime.entry
@@ -1111,34 +1208,148 @@ export function createAssistantEndpoint(
     conversation: Conversation,
     answer: string,
   ): Promise<{ href: string; label: string; wrote: boolean }[]> {
-    const touched = conversation.session
-      .touchedRecords()
-      .filter(
-        (record) =>
-          record.wrote ||
-          (record.label !== null && answer.includes(record.label)),
-      )
-      .slice(-8);
+    const touched = namedRecords(conversation.session, answer);
     if (touched.length === 0) return [];
-    const surfaces = await conversationSurfaces(conversation);
-    return touched.flatMap((record) => {
-      const surface = surfaces.get(record.entityId);
-      if (!surface) return [];
-      // A company-owned record's page names the conversation's company.
-      const href = recordHref(
-        surface,
-        record.recordId,
-        conversation.company.companyId,
-      );
-      return [
-        {
-          href,
-          label: record.label ?? local(record.entityId).replaceAll('_', ' '),
-          wrote: record.wrote,
-        },
-      ];
-    });
+    return recordLinks(
+      touched,
+      await conversationSurfaces(conversation),
+      conversation.company.companyId,
+    );
   }
+}
+
+/**
+ * The person's own words go to the customization lane's AI draft, charged
+ * to this conversation's cap and ended by its Stop (X13).
+ */
+export async function handOff(
+  options: Pick<AssistantEndpointOptions, 'customize' | 'signedIn'>,
+  { meter, cookie }: { readonly meter: SpendMeter; readonly cookie: string },
+  capUsd: number,
+  request: string,
+  signal: AbortSignal,
+): Promise<{ text: string; draft?: { diff: string } }> {
+  if (!options.customize)
+    return {
+      text: options.signedIn
+        ? 'That is a change to the application, not to your records, and I cannot make it from here. Somebody who may change the application can draft it on the page of a record, where they design new fields and records.'
+        : 'That is a change to the application, not to your records. Make it on the Customize screen.',
+    };
+  if (meter.exhausted())
+    return {
+      text: `That is a change to the application, and this conversation has used its spending limit of USD ${capUsd.toFixed(2)}, so it was not drafted. Make it on the Customize screen.`,
+    };
+  try {
+    const drafted = await (
+      await options.customize()
+    ).draftFromRequest(request, { meter, signal }, cookie);
+    if (drafted.status === 'drafted' && 'renderedDiff' in drafted)
+      return {
+        text: `That is a change to the application. I drafted it${drafted.reused ? ' (the same draft already existed)' : ''}; nothing is live yet. Read the change below, then approve and activate it on the Customize screen.${(drafted.assumed ?? []).map((words) => ` ${words}`).join('')}${setEffectsText(drafted.changeSet)}`,
+        draft: { diff: drafted.renderedDiff },
+      };
+    return {
+      text: `That is a change to the application, and it could not be drafted: ${'message' in drafted ? drafted.message : drafted.status}.${'memberIndex' in drafted && drafted.memberIndex !== undefined ? ` Change ${String(drafted.memberIndex + 1)} of the set${drafted.memberTitle ? ` (${drafted.memberTitle})` : ''} was refused, so none of the set was drafted.` : ''} Nothing was changed.`,
+    };
+  } catch (error) {
+    return {
+      text: `That is a change to the application, and drafting it failed: ${error instanceof Error ? error.message : String(error)}. Nothing was changed.`,
+    };
+  }
+}
+
+/** What the person reads before their yes. */
+export function planCard(
+  plan: PlanForApproval,
+  digest: string,
+  company: string,
+  pages: {
+    readonly surfaces: ReadonlyMap<string, DetailSurface>;
+    readonly companyId: string;
+  },
+): PanelEvent {
+  return {
+    type: 'plan',
+    planId: plan.planId,
+    digest,
+    // The company the yes acts in, by name (X9).
+    company,
+    reasons: plan.reasons ?? [],
+    more: plan.more ?? [],
+    ...(plan.moreTitle ? { moreTitle: plan.moreTitle } : {}),
+    // Exactly what the yes covers: the operation, the record it acts on
+    // (as the host read it), and every bound input, arguments included.
+    steps: plan.steps.map((step) => {
+      const page = pages.surfaces.get(step.targetEntityId ?? '');
+      return {
+        text: step.operationLabel
+          ? `${step.operationLabel}: ${step.effect}`
+          : `${step.effect.charAt(0).toUpperCase()}${step.effect.slice(1)}`,
+        // By its number and name, with its page to look at; never by its id.
+        target:
+          step.href || step.targetText === undefined
+            ? step.targetLabel
+            : step.targetText,
+        ...(page
+          ? { href: recordHref(page, step.target, pages.companyId) }
+          : {}),
+        ...(step.href ? { href: step.href } : {}),
+        ...(step.review ? { review: step.review } : {}),
+        inputs: inputRows(step.inputs, step.fieldKinds ?? {}),
+      };
+    }),
+  };
+}
+
+/** Changes with the page of each record. */
+export function linkedChanges(
+  receipts: ReturnType<OperationsAgentSession['changes']>,
+  surfaces: ReadonlyMap<string, DetailSurface>,
+  companyId: string,
+) {
+  const changes = receipts.map((change) => {
+    const surface = surfaces.get(change.entity);
+    return {
+      ...change,
+      ...(surface
+        ? { href: recordHref(surface, change.recordId, companyId) }
+        : {}),
+    };
+  });
+  return { changes, did: changes.at(-1) };
+}
+
+/** The records written, and those the answer names. */
+export const namedRecords = (
+  session: OperationsAgentSession,
+  answer: string,
+): TouchedRecord[] =>
+  session
+    .touchedRecords()
+    .filter(
+      (record) =>
+        record.wrote ||
+        (record.label !== null && answer.includes(record.label)),
+    )
+    .slice(-8);
+
+export function recordLinks(
+  touched: ReturnType<typeof namedRecords>,
+  surfaces: ReadonlyMap<string, DetailSurface>,
+  companyId: string,
+): { href: string; label: string; wrote: boolean }[] {
+  return touched.flatMap((record) => {
+    const surface = surfaces.get(record.entityId);
+    if (!surface) return [];
+    return [
+      {
+        // A company-owned record's page names the conversation's company.
+        href: recordHref(surface, record.recordId, companyId),
+        label: record.label ?? local(record.entityId).replaceAll('_', ' '),
+        wrote: record.wrote,
+      },
+    ];
+  });
 }
 
 function recordHref(
@@ -1153,14 +1364,14 @@ function recordHref(
   if (surface.companyParameter) params.set(surface.companyParameter, company);
   return '/?' + params.toString();
 }
-interface DetailSurface {
+export interface DetailSurface {
   readonly surfaceId: string;
   /** Its query's company parameter, when the record is company-owned. */
   readonly companyParameter: string | null;
 }
 
 /** The record page of each record type: its `<type>_detail` surface. */
-function detailSurfaces(projections: {
+export function detailSurfaces(projections: {
   surface: { payload: unknown };
   query: { payload: unknown };
 }): Map<string, DetailSurface> {
@@ -1298,13 +1509,22 @@ function planDigest(plan: PlanForApproval, companyId: string): string {
 
 function screenOf(
   value: unknown,
-): { surfaceId: string; recordId: string | null } | null {
+): { surfaceId: string; recordId: string | null; page?: string } | null {
   if (typeof value !== 'object' || value === null) return null;
-  const screen = value as { surfaceId?: unknown; recordId?: unknown };
-  if (typeof screen.surfaceId !== 'string' || screen.surfaceId.length > 200)
-    return null;
+  const screen = value as {
+    surfaceId?: unknown;
+    recordId?: unknown;
+    page?: unknown;
+  };
+  // A page of the company's own is about no list: it says what it is called.
+  const page =
+    typeof screen.page === 'string' ? screen.page.trim().slice(0, 80) : '';
+  const surfaceId =
+    typeof screen.surfaceId === 'string' ? screen.surfaceId : '';
+  if ((!surfaceId && !page) || surfaceId.length > 200) return null;
   return {
-    surfaceId: screen.surfaceId,
+    surfaceId,
+    ...(page && { page }),
     recordId:
       typeof screen.recordId === 'string' && screen.recordId.length <= 64
         ? screen.recordId
@@ -1341,6 +1561,31 @@ function sameOrigin(
   } catch {
     return false;
   }
+}
+
+/** What the person's computer calls the file; a header holds no other letters. */
+function nameOf(header: string | string[] | undefined): string {
+  try {
+    return decodeURIComponent(String(header ?? '')).trim();
+  } catch {
+    return '';
+  }
+}
+
+/** The bytes of a file; null: it is too large. */
+async function readFile(request: IncomingMessage): Promise<Uint8Array | null> {
+  const chunks: Buffer[] = [];
+  let bytes = 0;
+  for await (const chunk of request) {
+    const buffer = Buffer.isBuffer(chunk)
+      ? chunk
+      : Buffer.from(chunk as string);
+    bytes += buffer.byteLength;
+    // Read to its end all the same, so that the answer arrives.
+    if (bytes <= FILE_ROWS_LIMITS.bytes) chunks.push(buffer);
+    else if (bytes > 4 * FILE_ROWS_LIMITS.bytes) return null;
+  }
+  return bytes > FILE_ROWS_LIMITS.bytes ? null : Buffer.concat(chunks);
 }
 
 async function readJson(

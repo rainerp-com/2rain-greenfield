@@ -1752,6 +1752,17 @@ part(
   { needs: ['posting'] },
 );
 part(
+  'books.bank',
+  'The bank stands on the page of the order',
+  'declareEnginePart',
+  {
+    kind: 'declareEnginePart',
+    part: 'northstar.ledger:part.bank',
+    page: `northstar.app:surface.${ORDER}_detail`,
+    show: true,
+  },
+);
+part(
   'owed.days',
   'Bills are due after the days agreed',
   'declareDueTerms',
@@ -2692,6 +2703,28 @@ part(
   'A date on an order says so when it is far away',
   'declareFarDates',
   { kind: 'declareFarDates', entity: entity(ORDER), days: '90' },
+);
+part(
+  'step.readyBefore',
+  'The books are not closed while an order is open',
+  'declareReadyBefore',
+  {
+    kind: 'declareReadyBefore',
+    step: 'northstar.app:operation.bookkeeping_books_close',
+    list: listOf(ORDER),
+    past: 'yes',
+  },
+);
+part(
+  'books.matching',
+  'A match with the bank may miss 2.50',
+  'declareMatching',
+  {
+    kind: 'declareMatching',
+    days: '5',
+    most: '2.50',
+    differenceAccount: '6100',
+  },
 );
 part(
   'view.fileImport',

@@ -21,7 +21,6 @@ export {
   BANK_OPERATION_NAMES,
   BANK_STEPS,
   bankArgumentsFromPage,
-  bookkeepingBankActions,
   bookkeepingBankIds,
   type BankStep,
 } from './bank.js';
@@ -45,7 +44,4 @@ export {
   LEDGER_RECOGNITION_REVERSE_CAPABILITY_ID,
   LEDGER_RECOGNITION_RUN_CAPABILITY_ID,
 } from './recognition.js';
-export {
-  bookkeepingFixedAssetActions,
-  bookkeepingFixedAssetIds,
-} from './fixed-assets.js';
+export { bookkeepingFixedAssetIds } from './fixed-assets.js';

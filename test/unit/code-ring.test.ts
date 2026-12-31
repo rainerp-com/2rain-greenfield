@@ -187,19 +187,22 @@ test('3. an answer outside its list', () =>
 test('4. it empties a must', () =>
   caught(casks("return { grade: '', why: '' };"), 'emptiesAMust'));
 
-test('4b. today, without a ring, a program can empty a must as far as the host of the program goes', async () => {
+test('4b. without a ring the host refuses that by itself, since LOGIC-MUST-1', async () => {
   const design = casks("return { grade: '', why: '' };");
-  const added = await applyLogicBlockUses({
-    bound: logicBlocksUsedOn(design as never, entity('cask')),
-    create: true,
-    values: { [LITRES]: '10' },
-    submitted: { [LITRES]: '10' },
-    prior: null,
-    hasColumn: () => true,
-    targetProblem: () => null,
-    evaluate: (block, readable) => evaluateApprovedLogicBlock(block, readable),
-  });
-  assert.deepEqual(added, { [GRADE]: '' });
+  await assert.rejects(
+    applyLogicBlockUses({
+      bound: logicBlocksUsedOn(design as never, entity('cask')),
+      create: true,
+      values: { [LITRES]: '10' },
+      submitted: { [LITRES]: '10' },
+      prior: null,
+      hasColumn: () => true,
+      targetProblem: () => null,
+      evaluate: (block, readable) =>
+        evaluateApprovedLogicBlock(block, readable),
+    }),
+    /gave Grade a value that is empty, but “Grade” must be filled/u,
+  );
 });
 
 test('5. it never ends', () =>

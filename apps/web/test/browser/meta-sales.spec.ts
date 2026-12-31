@@ -54,7 +54,7 @@ for (const javaScriptEnabled of [true, false]) {
           await page.setViewportSize({ width: 1280, height: 800 });
         };
         await page.goto(url);
-        const taskScript = page.locator('script:not([data-assistant-script])');
+        const taskScript = page.locator('script:not([data-live-script])');
         await expect(taskScript).toHaveCount(1);
         expect(await taskScript.textContent()).toBe(SURFACE_CLIENT_SCRIPT);
         await expect(
@@ -102,7 +102,7 @@ for (const javaScriptEnabled of [true, false]) {
           .getByRole('button', { name: 'Reserve stock', exact: true })
           .click();
         await expect(
-          page.locator('script:not([data-assistant-script])'),
+          page.locator('script:not([data-live-script])'),
         ).toHaveCount(1);
         await expect(task()).toHaveAttribute('data-task-fallback', 'page');
         expect(

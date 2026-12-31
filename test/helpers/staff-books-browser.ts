@@ -1,3 +1,4 @@
+import { booksButton, booksWords } from './books-act-press.js';
 import assert from 'node:assert/strict';
 import type { Browser, Page, Response } from '@playwright/test';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
@@ -55,9 +56,10 @@ export async function browserBooksTask(
     await page
       .locator(`[data-surface-id="${NS}surface.legal_entity_detail"]`)
       .waitFor();
-    await page
-      .locator(`button[data-action-id="${NS}action.${action}"]`)
-      .click();
+    const task = page.locator(`button[data-action-id="${NS}action.${action}"]`);
+    if (!(await task.count()))
+      return await pressedAsButton(page, action, values);
+    await task.click();
     const entry = page.locator('form:has(input[name="taskToken"])').filter({
       has: page.locator('button[name="taskStage"][value="prepare"]'),
     });
@@ -86,4 +88,43 @@ export async function browserBooksTask(
     page.off('response', record);
     console.log('Books task', action, 'POST instances', instances.join(','));
   }
+}
+
+/** The same act behind its button. A refusal answers in words. */
+async function pressedAsButton(
+  page: Page,
+  action: string,
+  values: Readonly<Record<string, string>>,
+): Promise<string> {
+  const button = page.locator(
+    `button[data-action-id="${booksButton(action)}"]`,
+  );
+  // Kept behind the page's "More" menu.
+  if (!(await button.isVisible()))
+    await page
+      .locator('details')
+      .filter({ has: button })
+      .locator('summary')
+      .first()
+      .click();
+  await button.click();
+  const form = page.locator('form[data-step-ask]');
+  await form.waitFor();
+  for (const [label, value] of Object.entries(values)) {
+    const field = form.getByLabel(booksWords(action, label), { exact: true });
+    if ((await field.evaluate((one) => one.tagName)) === 'SELECT')
+      await field.selectOption(value);
+    else await field.fill(value);
+  }
+  await form.locator('button[value="review"]').click();
+  const yes = page.locator('form[data-step-review] button');
+  const refused = page.locator('[data-step-refused], [data-step-problem]');
+  await yes.or(refused).first().waitFor();
+  if (await refused.count()) return (await refused.first().textContent()) ?? '';
+  await yes.first().click();
+  const done = page.locator('[data-step-done]');
+  await done.or(refused).first().waitFor();
+  return (await done.count())
+    ? 'done'
+    : ((await refused.first().textContent()) ?? '');
 }

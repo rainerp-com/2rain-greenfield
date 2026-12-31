@@ -4,8 +4,10 @@ import {
   sharedRecordFieldIds,
   sharedRecordRelationIds,
   tickedFieldsOf,
+  pressTickOf,
   type RoleChoice,
 } from '@north-star/canonical-model';
+import { unplacedThings } from '../../canonical-model/src/placed-things.js';
 import { relationLabels } from './relation-labels.js';
 
 /**
@@ -60,9 +62,25 @@ const ownKinds = (definition: unknown): readonly string[] =>
 export const offeredRoleChoices = (
   definition: unknown,
 ): readonly RoleChoice[] =>
-  ROLE_CHOICE_ORDER.filter(
-    (choice) => choice !== 'ownResult' || ownKinds(definition).length > 0,
+  ROLE_CHOICE_ORDER.filter((choice) =>
+    choice === 'ownResult'
+      ? ownKinds(definition).length > 0
+      : choice !== 'prepareMonth' || preparesMonth(definition),
   );
+/** BOOKS-PARTS-1: a page has something this box is for, or a role ticked it. */
+const preparesMonth = (definition: unknown): boolean => {
+  const closed = unplacedThings(definition);
+  return (
+    rows(definition, 'operations').some(
+      ({ operationId }) =>
+        pressTickOf({ operationId: String(operationId) }) === 'prepareMonth' &&
+        !closed.has(String(operationId)),
+    ) ||
+    rows(definition, 'staffRoles').some(({ choices }) =>
+      (choices as readonly string[] | undefined)?.includes('prepareMonth'),
+    )
+  );
+};
 
 /** ROLE-SHARED-1: said on the form of every right that names no company. */
 export const IDLE_RIGHTS_SENTENCE =
@@ -238,7 +256,7 @@ export function roleChoiceOpens(
     addFiles:
       'Adds files and photos to every record of its company that this role may see. It does not make the PDF of such a record.',
     makePapers:
-      'Makes the PDF of a record of its company with “Generate PDF”, opens and downloads it, and opens the PDFs others made of such records. Only for record types this role has the view permission for, and only a paper on which this person may read everything: every field, line, amount and name. Otherwise it is not made and does not open. The paper shows the name of your company, and this role sees nothing else of the company’s own record. Not a signed paper and not a customer’s statement. Sending a paper to a customer needs a right of its own. The role has to be given again after each new record type.',
+      'Makes the PDF of a record of its company with “Generate PDF”, opens and downloads it, and opens the PDFs others made of such records. Only for record types this role has the view permission for, and only a paper on which this person may read everything: every field, line, amount and name. Otherwise it is not made and does not open; but a person whose role also opens files opens, with this box, a kept paper that prints an amount hidden from them. The paper shows the name of your company, and this role sees nothing else of the company’s own record. Not a signed paper and not a customer’s statement. Sending a paper to a customer needs a right of its own. The role has to be given again after each new record type.',
     sendPapers:
       'Sends a paper this person can open to the customer of that record: by email, also as a reminder of an unpaid document, or by a link to read or to sign, and withdraws such a link. Each time the person reads who it goes to and which paper, and says yes; nothing goes by itself. An email goes only to the address on the customer’s record, never to a typed one, with that paper and nothing else; who may not see the address is told so and is not shown it. At most five a person in 15 minutes. The history names who sent what to whom. A link needs a customer whose passkey was registered before, and registering or replacing one stays with who has that right today. Not a customer’s statement, not a link that asks for files or for a yes or no, not signing for your company, and not one mail to many. When this box is taken off, or a person no longer has this role, what they sent this way and what still waits stops as well: their open links, one that waits for a signature included, and an email that has not left yet. The role has to be given again after each new record type.',
     reportFigures:

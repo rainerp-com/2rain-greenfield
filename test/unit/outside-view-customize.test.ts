@@ -975,11 +975,11 @@ test('the approver and the form name every amount that goes out, by its type', (
   };
   assert.match(
     page(chosen, 'What we rent'),
-    /<p>Amounts that go out: “Sell price”, “Margin”\. Check that none of them is a cost\. Amounts you can choose: “Purchase price”\./u,
+    /<p data-offer-note>Amounts that go out: “Sell price”, “Margin”\. Check that none of them is a cost\. Amounts you can choose: “Purchase price”\./u,
   );
   assert.match(
     page(plain, undefined),
-    /<p>Amounts you can choose: [^<]*“Sell price”[^<]*choose none that is a cost/u,
+    /<p data-offer-note>Amounts you can choose: [^<]*“Sell price”[^<]*choose none that is a cost/u,
   );
   // Where fields are chosen it says which text of them stays in.
   for (const form of [page(chosen, 'What we rent'), page(plain, undefined)])
@@ -1519,7 +1519,7 @@ test('that a line of another customer is left out is said in the form and to the
     outsideViewSentences({}, design).join(' ') +
     outsideViewOffers(design)
       .filter((one) => one.entity === entity(JOB))
-      .map((one) => outsideViewKind.builder.note!(one))
+      .map((one) => outsideViewKind.builder.offerNote!(one))
       .join(' ');
   const names = (text: string) => [
     text.split(OTHERS_LINES_LEFT_OUT).length - 1,
@@ -1578,7 +1578,7 @@ test('that a chosen field is an address is said by its kind, and who can read it
   const said = (design: Json) => outsideViewSentences(plain, design).join(' ');
   const note = (design: Json, audience: string, stands: boolean) =>
     String(
-      outsideViewKind.builder.note!(
+      outsideViewKind.builder.offerNote!(
         outsideViewOffers(design).find(
           (one) =>
             one.entity === entity(JOB) &&
@@ -1676,7 +1676,7 @@ test('that a total counts lines that are left out is said only where both are so
       times(outsideViewSentences({}, of).join(' ')),
       ...outsideViewOffers(of)
         .filter((one) => one.entity === entity(JOB))
-        .map((one) => times(String(outsideViewKind.builder.note!(one)))),
+        .map((one) => times(String(outsideViewKind.builder.offerNote!(one)))),
       bindOutsideViews(of)[0]!.lines?.totals ?? null,
     ];
   };
@@ -1707,7 +1707,7 @@ test('that a total counts lines that are left out is said only where both are so
   assert.deepEqual(told(passed, null), [1, 0, 1, 1, [VALUE]]);
   assert.match(
     String(
-      outsideViewKind.builder.note!(
+      outsideViewKind.builder.offerNote!(
         outsideViewOffers(passed).find(
           (one) => one.entity === entity(JOB) && one.audience === 'customer',
         )!,

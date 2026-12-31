@@ -94,12 +94,13 @@ export async function countBooks(
       kind?: string;
       supersedes?: string;
       location?: string;
+      id?: string;
       /** `opening`: opening stock, where a company has that open. Neither it nor
        * a `cycle` or `correction` lists anything by itself. */
       type?: string;
     } = {},
   ) => {
-    const id = randomUUID();
+    const id = options.id ?? randomUUID();
     await world.create(
       'stock_count',
       {
@@ -208,8 +209,8 @@ export async function countBooks(
     }[],
     reason = 'SCRAP',
     at = new Date().toISOString(),
+    id: string = randomUUID(),
   ): Promise<Step> => {
-    const id = randomUUID();
     await world.create(
       'inventory_transaction',
       {

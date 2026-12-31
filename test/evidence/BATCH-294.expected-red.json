@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "BATCH-294",
+  "entries": [
+    {
+      "name": "b294-given-up-for-good",
+      "claim": "An action that waits for the bank waits for ever: a record that was cancelled for good after its rule turned it back never books again; the mutant goes on counting it.",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "original": "      !(stands === 'none' && stage && over?.stateIds.includes(stage)),",
+      "replacement": "      true,",
+      "test": {
+        "files": ["test/postgres/bank-match-known.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-known.test.ts",
+          "name": "taken back and given up for good: it counts no more, alone or beside another",
+          "expected": "a record that never books again still holds its trip"
+        }
+      ]
+    },
+    {
+      "name": "b294-kept-view-no-excel",
+      "claim": "A record leaves in two files: a saved view that keeps its files gives none away beside them, as Excel neither.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "  if (file?.layout || file?.once)\n    return laidOutFile(",
+      "replacement": "  if (kind === 'csv' && (file?.layout || file?.once))\n    return laidOutFile(",
+      "test": {
+        "files": ["test/postgres/pay-file.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/pay-file.test.ts",
+          "name": "a second file with one of them is refused, also from a copied view; another program’s file is free",
+          "expected": "leave as an Excel file"
+        }
+      ]
+    },
+    {
+      "name": "b294-by-itself-in-a-set",
+      "claim": "A wider right: what a match books with nobody asked stays closed in the real sign-in inside a set as well.",
+      "file": "db/migrations/0429_bank_match_own_money.sql",
+      "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"declareMatching\").**.byItself')\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-finished-goods-closed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-finished-goods-closed.test.ts",
+          "name": "finished goods are refused in words until the installer opens them by name, with a ruling",
+          "expected": "byItself.*waits in the database"
+        }
+      ]
+    },
+    {
+      "name": "b294-words-in-a-set",
+      "claim": "A wider right: an amount in words stands in a kind that the ready forms write, so without its own row a set with it is admitted with nothing opened.",
+      "file": "db/migrations/0432_files_made.sql",
+      "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"addDocumentTemplateRevision\").**.words')\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-finished-goods-closed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-finished-goods-closed.test.ts",
+          "name": "finished goods are refused in words until the installer opens them by name, with a ruling",
+          "expected": "addDocumentTemplateRevision.*words"
+        }
+      ]
+    }
+  ]
+}

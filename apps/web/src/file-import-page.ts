@@ -7,9 +7,17 @@ import type {
   FileImportState,
   FileImportSummary,
   FileImportTarget,
+  FileJobSummary,
 } from '../../../packages/runtime/src/record-file-import.js';
 import { displayInstant } from './date-time-field.js';
 import { escapeHtml as h } from './html.js';
+import {
+  columnAsks,
+  fileJobStep,
+  filesUnderWay,
+  sheetCarried,
+  sheetChoice,
+} from './file-job-page.js';
 import { messageAttributes, messageBody } from './message-render.js';
 
 /** So many rows can be typed on the page itself; more are pasted. */
@@ -39,12 +47,16 @@ export interface FileImportPage {
   readonly currencies?: readonly (string | null)[];
   readonly whose?: readonly (string | null)[];
   readonly kinds?: readonly string[];
+  /** What the person said of rows that are the same. */
+  readonly repeats?: 'each' | 'one';
   /** The files brought in before, and whether this person may take one back. */
   readonly earlier?: {
     readonly imports: readonly FileImportSummary[];
     readonly mayReturn: boolean;
     readonly zone: string;
   };
+  /** This person's files that are jobs and not over. */
+  readonly files?: readonly FileJobSummary[];
   /** What "Take this import back" just did. */
   readonly taken?: FileImportReturn;
   readonly mayPropose?: boolean;
@@ -93,10 +105,20 @@ export function renderFileImportPage(page: FileImportPage): string {
   const { target, state, artifact = '' } = page;
   const hidden = (name: string, value: string) =>
     `<input type="hidden" name="${h(name)}" value="${h(value)}">`;
-  const carried = (action: string) =>
+  // EXCEL-IN-1: a file that is kept is named by its job, and not sent again.
+  const kept =
+    state?.stage === 'match' || state?.stage === 'file' ? state : undefined;
+  const carried = (action: string, choosing = false) =>
     hidden('importAction', action) +
-    hidden('artifact', artifact) +
+    (kept?.job === undefined
+      ? hidden('artifact', artifact)
+      : hidden('importJob', kept.job) +
+        (kept.chosen && !choosing ? sheetCarried(kept.chosen) : '')) +
     hidden('fileName', page.name ?? '');
+  const sheets =
+    kept?.job !== undefined && kept.chosen
+      ? `<form class="panel" method="post" data-import-sheets>${carried('match', true)}<div class="composition-inputs">${sheetChoice(kept.chosen)}</div><button class="secondary-action" type="submit">Read this sheet</button></form>`
+      : '';
   /** What the person said beside the rows goes along from step to step. */
   const said =
     Object.entries(page.typed ?? {})
@@ -145,10 +167,24 @@ export function renderFileImportPage(page: FileImportPage): string {
           : ''
       }</section>`
     : '';
+  if (state?.stage === 'job')
+    return fileJobStep(state, {
+      heading,
+      listHref: page.backHref,
+      startHref: page.startHref,
+      hrefOf: (jobId) => jobHref(page.startHref, jobId),
+      refusedTable,
+      givenBackLink,
+      own: page.start?.button,
+      into: !shared && company ? ` to ${company}` : '',
+    });
+  if (state?.stage === 'file' && state.job !== undefined)
+    return `${heading}${problem(state.problem)}${sheets}${again}`;
+  const many = page.start?.many;
   if (!state || state.stage === 'file')
     return page.start?.closed
       ? `${heading}<p class="panel" role="status" data-import-closed>${h(page.start.closed)}</p>${takenBack}${says(page.start.says)}`
-      : `${heading}${problem(state?.problem)}${takenBack}${sentences(page.start?.follows, 'data-import-follows')}${says(page.start?.says)}<form class="panel" method="post" enctype="multipart/form-data">${hidden('importAction', 'upload')}${asked(page)}<div class="composition-inputs"><label>CSV file <input type="file" name="artifact" required accept=".csv,text/csv"></label></div><p>From a spreadsheet, choose Save as, CSV UTF-8. The first row names the columns. Up to ${String(page.start?.most ?? 100)} rows, 64 columns and 256 KB. Nothing is saved until you say so.</p><button class="primary-action" type="submit">Read the file</button></form>${pasteForm(page, hidden)}${
+      : `${heading}${problem(state?.problem)}${takenBack}${sentences(page.start?.follows, 'data-import-follows')}${says(page.start?.says)}<form class="panel" method="post" enctype="multipart/form-data">${hidden('importAction', 'upload')}${asked(page)}<div class="composition-inputs">${many ? '<label>Excel or CSV file <input type="file" name="artifact" required accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label></div><p>An Excel workbook (.xlsx) as it is, or a CSV file. One row names the columns. Any number of rows, up to 16 MB. Nothing is saved until you say so.</p>' : `<label>CSV file <input type="file" name="artifact" required accept=".csv,text/csv"></label></div><p>From a spreadsheet, choose Save as, CSV UTF-8. The first row names the columns. Up to ${String(page.start?.most ?? 100)} rows, 64 columns and 256 KB. Nothing is saved until you say so.</p>`}<button class="primary-action" type="submit">Read the file</button></form>${pasteForm(page, hidden)}${filesUnderWay(page.files ?? [], (jobId) => jobHref(page.startHref, jobId))}${
           earlier?.imports.length
             ? `<section class="panel" data-imports><h2>Brought in before</h2><table><thead><tr><th scope="col">File</th><th scope="col">When</th><th scope="col">Who</th><th scope="col">Records</th>${earlier.imports.some((one) => one.changed) ? '<th scope="col">Changed</th>' : ''}<th scope="col">Taken back</th>${mayAny ? '<th scope="col"></th>' : ''}</tr></thead><tbody>${earlier.imports
                 .map(
@@ -255,11 +291,29 @@ export function renderFileImportPage(page: FileImportPage): string {
     const kinds = match.kinds
       ? `<fieldset data-import-kinds><legend>What are the records of this file?</legend>${match.kinds.map((kind) => `<label><input type="checkbox" name="kind:${h(kind.optionId)}" value="yes"${page.kinds?.includes(kind.optionId) ? ' checked' : ''}> ${h(kind.label)}</label>`).join('')}</fieldset>`
       : '';
-    return `${problem(match.problem)}${
+    const headers = match.columns.map(({ header }) => header);
+    const answered = (match.reads ?? [])
+      .flatMap((own, at) =>
+        Object.entries(own ?? {}).flatMap(([about, value]) =>
+          match.asks?.some((ask) => ask.column === at && ask.about === about)
+            ? []
+            : [hidden(`${about}-${String(at + 1)}`, String(value))],
+        ),
+      )
+      .join('');
+    const asks =
+      answered +
+      columnAsks(match.asks ?? [], headers) +
+      (match.repeated
+        ? `<fieldset data-import-repeats><legend>Some rows are the same</legend><p>${h(`The same in every cell: ${match.repeated.some.map((rows) => `rows ${rows.join(', ')}`).join('; ')}${match.repeated.groups > match.repeated.some.length ? `; and ${String(match.repeated.groups - match.repeated.some.length)} more` : ''}. Are they separate records, or was a row written twice?`)}</p><label><input type="radio" name="repeats" value="each" required> Separate records: add each</label><label><input type="radio" name="repeats" value="one" required> Written twice: add one of each</label></fieldset>`
+        : page.repeats && match.job !== undefined
+          ? hidden('repeats', page.repeats)
+          : '');
+    return `${problem(match.problem)}${sheets}${
       match.missing.length
         ? `<p class="panel" role="status">Every record needs ${h(match.missing.join(', '))}, and no column has ${match.missing.length === 1 ? 'that name' : 'those names'}.</p>`
         : ''
-    }<form class="panel" method="post">${carried('check')}${kinds}${match.asksStyle ? styleChoice(page.style) : ''}${totalsAsked(page)}<table><caption>Columns of the file · ${String(match.rows)} rows</caption><thead><tr><th scope="col">Column</th><th scope="col">Example</th><th scope="col">Goes to</th>${money.size ? '<th scope="col">Currency</th>' : ''}${coded.size ? '<th scope="col">Whose numbers</th>' : ''}<th scope="col">Proposal</th></tr></thead><tbody>${rows}</tbody></table>${money.size ? `<p>For each column that goes to ${h(match.fields.flatMap((field) => (money.has(field.fieldId) ? [field.label] : [])).join(', '))}, say in which currency its amounts are. Nothing is guessed and nothing is converted.</p>` : ''}${coded.size ? `<p>A column that goes to ${h(match.fields.flatMap((field) => (coded.has(field.fieldId) ? [field.label] : [])).join(', '))} may hold the numbers a partner uses, of the partner in the same row, or our own names and codes. Where nobody says it, both are looked for, and a row where they differ is not saved.</p>` : ''}<button class="primary-action" type="submit">Check the file</button></form>${fieldForms}${again}`;
+    }<form class="panel" method="post">${carried('check')}${kinds}${asks}${match.asksStyle ? styleChoice(page.style) : ''}${totalsAsked(page)}<table><caption>Columns of the file · ${String(match.rows)} rows</caption><thead><tr><th scope="col">Column</th><th scope="col">Example</th><th scope="col">Goes to</th>${money.size ? '<th scope="col">Currency</th>' : ''}${coded.size ? '<th scope="col">Whose numbers</th>' : ''}<th scope="col">Proposal</th></tr></thead><tbody>${rows}</tbody></table>${money.size ? `<p>For each column that goes to ${h(match.fields.flatMap((field) => (money.has(field.fieldId) ? [field.label] : [])).join(', '))}, say in which currency its amounts are. Nothing is guessed and nothing is converted.</p>` : ''}${coded.size ? `<p>A column that goes to ${h(match.fields.flatMap((field) => (coded.has(field.fieldId) ? [field.label] : [])).join(', '))} may hold the numbers a partner uses, of the partner in the same row, or our own names and codes. Where nobody says it, both are looked for, and a row where they differ is not saved.</p>` : ''}<button class="primary-action" type="submit">Check the file</button></form>${fieldForms}${again}`;
   }
 
   function checkStep(
@@ -329,6 +383,8 @@ export function renderFileImportPage(page: FileImportPage): string {
   }
 }
 
+const jobHref = (startHref: string, jobId: string) =>
+  `${startHref}&importJob=${jobId}`;
 /** One form pressed twice, or another person's: what is in is never denied. */
 const changedSince = (already: number) =>
   already

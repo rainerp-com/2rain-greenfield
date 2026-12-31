@@ -67,12 +67,19 @@ const OWN: WorkedOutMark = {
   onlyOwn: true,
 };
 const SOURCE = 'company.query:source.cold-kilns';
+/** What it says of itself: each row is about a kiln. */
+const DECLARED = {
+  sourceId: SOURCE,
+  speaksOf: 'now',
+  columns: [{ columnId: 'of', value: { kind: 'record', typeIds: ['kiln'] } }],
+  narrowedBy: ['of'],
+};
 
 test('a part of a record page says why an engine gives no rows, and that a right is missing only where one is', async () => {
   const part = async (rowsOfRecord: () => Promise<never>) =>
     pagePartAnswers(
       {
-        view: { engines: { sources: [{ sourceId: SOURCE }] } },
+        view: { engines: { sources: [DECLARED] } },
         company: 'a',
         record: { entityId: 'kiln', recordId: 'one' },
         children: [],
@@ -97,7 +104,7 @@ test('a part of a record page says whose program gave its rows, also when the re
   const part = async (workedOut: WorkedOutMark | undefined, names: string[]) =>
     pagePartAnswers(
       {
-        view: { engines: { sources: [{ sourceId: SOURCE }] } },
+        view: { engines: { sources: [DECLARED] } },
         company: 'a',
         record: { entityId: 'kiln', recordId: 'one' },
         children: [],

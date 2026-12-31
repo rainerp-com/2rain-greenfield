@@ -6,6 +6,7 @@ import {
   readRecordLabel,
   recordLabel,
   recordLabelFields,
+  recordNumberAndName,
   UNOPENABLE_RECORD,
   UNTITLED_RECORD,
 } from '../../packages/postgres-provider/src/record-labels.js';
@@ -115,6 +116,37 @@ test('a label read the gateway refuses names "a record you cannot open", never t
     await readRecordLabel(absent, view([]), query, fields, id, 'c'),
     UNOPENABLE_RECORD,
   );
+});
+
+// AI-BASE-1: what a person checks a record by before their yes. The type is
+// made up, its declared name is not what its field is called.
+test('before a yes a record is named by number and name, as far as they are shown', () => {
+  const KILN = 'northstar.app:entity.custom_kiln';
+  const TAG = 'northstar.app:field.custom_kiln_plate';
+  const CALLED = 'northstar.app:field.custom_kiln_called';
+  const kiln = (values: Record<string, string>, withheld?: string[]) => ({
+    ...row(values, withheld),
+    entityId: KILN,
+  });
+  const declared = { title: CALLED, code: TAG };
+  const both = { [TAG]: 'K-7', [CALLED]: 'North kiln' };
+  assert.equal(recordNumberAndName(kiln(both), declared), 'K-7 · North kiln');
+  // Hidden from this person: only the other one, also where the row has it.
+  assert.equal(recordNumberAndName(kiln(both, [CALLED]), declared), 'K-7');
+  assert.equal(recordNumberAndName(kiln(both, [TAG]), declared), 'North kiln');
+  assert.equal(recordNumberAndName(kiln(both, [TAG, CALLED]), declared), null);
+  assert.equal(recordNumberAndName(kiln({}), declared), null);
+  assert.equal(
+    recordNumberAndName(kiln({ [TAG]: 'K-7', [CALLED]: 'K-7' }), declared),
+    'K-7',
+  );
+  // Declared nowhere: by what the fields are called, and hidden all the same.
+  const none = { title: undefined, code: undefined };
+  const NO = 'northstar.app:field.custom_kiln_number';
+  const NAMED = 'northstar.app:field.custom_kiln_name';
+  const ends = { [NAMED]: 'North kiln', [NO]: '7' };
+  assert.equal(recordNumberAndName(kiln(ends), none), '7 · North kiln');
+  assert.equal(recordNumberAndName(kiln(ends, [NAMED]), none), '7');
 });
 
 test("the title and code come from the type's one resolve query", () => {

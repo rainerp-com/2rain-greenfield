@@ -152,7 +152,7 @@
       "name": "mi1-bill-unread-yes",
       "claim": "A bill is booked only under the yes given for its number and amount. The mutant takes any yes for what it finds at the press.",
       "file": "packages/postgres-provider/src/record-file-import.ts",
-      "original": "          return { ...shownState(view, t, csv, file, now), changed: true };",
+      "original": "          return {\n            ...(await shownState(view, t, csv, file, now)),\n            changed: true,\n          };",
       "replacement": "          void now;",
       "test": {
         "files": ["test/postgres/opening-bills.test.ts"]

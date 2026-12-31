@@ -92,7 +92,7 @@ const HISTORY: Answers = {
     bill_clearing_settlements custody_events customer_statement_captures
     docgen_raised_records document_match_evaluations
     document_tax_assessments fixed_asset_depreciations fixed_asset_numbers
-    fixed_asset_run_lines inventory_document_grants ledger_entries
+    fixed_asset_run_lines fixed_asset_wear_changes inventory_document_grants ledger_entries
     ledger_lines ledger_recognition_credits ledger_recognition_reductions
     open_item_carry_ins open_item_freed_lines open_item_issued_numbers
     open_item_line_accounts
@@ -128,11 +128,16 @@ const HISTORY: Answers = {
     ledger_entry_plans`,
     'north_star_internal',
   ),
+  'the words of a task that a chat of the AI or its person wrote; they keep the name it had':
+    words(`
+    agent_task_contents`),
   'files, messages and addresses stay with the record they are on': words(`
     address_geocodes communication_discussion_anchors
     communication_participants communication_record_links
     communication_threads document_blobs document_link_events document_upload_staging
     document_versions personal_inbox`),
+  'what a step of the record waited for when it was taken, and why somebody went past it; nobody acts on it again and it keeps the name it had':
+    words('ready_before_answers'),
   'a code stays on the record it was put on; scanning it opens that page, which says where a merged record leads':
     words('record_codes'),
   'a small copy of a file for outside; the worker takes it away once its record is archived':
@@ -169,9 +174,18 @@ const GAPS: Answers = {
   'what a workflow asks about a merged record, or waits for: the merge archives it, so a yes is refused in words, a no is taken, and the wait looks at it as saved':
     words(`
     workflow_proposals workflow_record_waits`),
+  'a plan of a chat of the AI that waits for a yes is not asked: the merge archives the record, so its deed is refused in words after the yes; what was said keeps the name it had':
+    words(`
+    agent_run_contents`),
   'work of an evening that waits for the record: switched off, nobody can list one. Before a first step is registered, an item of a merged record has to end in words':
     words(`
     daily_items`),
+  'a job of many changes that still has the record to do: the merge changes it, so the job leaves it as it is and says why; what it did before is history':
+    words(`
+    bulk_job_records`),
+  'a record that stands in a file for another program is not asked: its row stays with the record the file was made with, and the record that is kept can stand in a file of its own':
+    words(`
+    list_file_rows`),
   'pay rates of a person: dormant, because the sign-in that would use them is asked':
     words(`
     labour_rate_lines`),
@@ -206,13 +220,20 @@ const NO_RECORD = [
   ...words(
     `
     active_release_pointers address_installation_history
-    address_installations address_quota ai_employee_accounts
+    address_installations address_quota agent_limits agent_messages
+    agent_run_events agent_run_saves agent_runs
+    agent_task_events agent_task_lists ai_employee_accounts
     ai_employee_decisions ai_employee_issuances ai_settings
     analysis_budget_counters analysis_leases analysis_reservations
-    analysis_run_controls analysis_runs app_package_revisions
+    analysis_run_controls analysis_runs app_package_revisions bulk_jobs
     assistant_chat_openings assistant_spending_calls assistant_spending_limits
-    bank_deposit_items bank_deposits bank_line_posts
+    choice_memory_forgotten
+    bank_deposit_items bank_deposits bank_imports bank_line_posts bank_lines
+    bank_statement_accounts
     bank_outstanding_items bank_reconciliation_events
+    bank_entry_totals bank_line_totals bank_match_proofs bank_match_sets
+    outside_feeds outside_fetches outside_row_versions outside_rows
+    outside_services outside_takers
     bank_reconciliation_matches bank_reconciliations bank_statement_lines
     billing_charge_lines billing_rate_tables booking_approval_grants
     booking_receipts boundary_lock_events business_calendar_versions
@@ -233,6 +254,7 @@ const NO_RECORD = [
     document_tax_line_rules document_tax_lines document_tax_withdrawals
     document_tolerances
     environments fixed_asset_account_settings fixed_asset_runs
+    fixed_asset_wear_choices wear_ways
     fresh_tenant_install_evidence
     fresh_tenant_intermediate_release_admissions
     immutable_release_write_guard inventory_legacy_grants
@@ -244,10 +266,11 @@ const NO_RECORD = [
     ledger_dimension_sets ledger_entry_counters
     ledger_hand_tax_lines ledger_intercompany_accounts ledger_intercompany_reversals
     ledger_intercompany_transactions ledger_origin_accounts
-    ledger_recognition_postings ledger_scheduled_reversals open_item_approval_grants
+    ledger_recognition_postings ledger_scheduled_reversals list_files open_item_approval_grants
     outside_doors outside_notes outside_plans outside_sessions
     paper_openings pick_list_sources
-    open_item_number_counters progress_chain_releases receipt_key_events
+    open_item_number_counters progress_chain_releases ready_before_boundaries
+    receipt_key_events
     receipt_signing_keys record_creation_batches record_import_artifacts
     record_import_attempts record_import_decisions record_import_receipts
     record_move_approval_decisions record_template_assignments
@@ -398,6 +421,7 @@ const DESIGN: Readonly<Record<string, string>> = {
   changeHistories:
     'history: names a record type; the changes stay with the record they were made on',
   farDates: 'names a record type; no record of it',
+  amountMatching: 'days, an amount and account numbers; no record',
   stockBack: 'names a record type; no record of it',
   fileImports:
     'names a record type; which file a record came from stays with that record',
@@ -429,6 +453,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'recordCopies',
       'partnerCodes',
       'newBeside',
+      'readyBefore',
       'createOnlyFields',
       'dateTimeFields',
       'derivedDecimals',
@@ -453,6 +478,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'outsideViews',
       'package',
       'permissions',
+      'placedThings',
       'postingRules',
       'quantityEntries',
       'queries',

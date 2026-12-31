@@ -17,6 +17,7 @@ import {
 } from './engine-sources.js';
 import { isMovementEntity } from './item-costs.js';
 import { JOURNAL_ENGINE } from './journal-engine.js';
+import { registerRowsTaker } from './outside-source-ids.js';
 import { active, rows, type Json } from './record-fact.js';
 
 export const UNPOSTED_PROVIDER = 'northstar.unposted';
@@ -38,6 +39,87 @@ export const BANK_LEFT = {
   words: `${BANK_PROVIDER}:column.words`,
   amount: `${BANK_PROVIDER}:column.amount`,
   currency: `${BANK_PROVIDER}:column.currency`,
+} as const;
+/** BANK-LINES-1: every line that came, and what came in with it. */
+export const BANK_LINES_SOURCE = `${BANK_PROVIDER}:source.lines`;
+// BANK-LINK-1: rows of a connection may become such lines; a person answers the others.
+registerRowsTaker({
+  source: BANK_LINES_SOURCE,
+  answer: { label: 'Answer', does: 'answerRow' },
+});
+export const BANK_LINES = {
+  account: `${BANK_PROVIDER}:column.line_account`,
+  day: `${BANK_PROVIDER}:column.line_day`,
+  words: `${BANK_PROVIDER}:column.line_words`,
+  amount: `${BANK_PROVIDER}:column.line_amount`,
+  currency: `${BANK_PROVIDER}:column.line_currency`,
+  number: `${BANK_PROVIDER}:column.line_number`,
+  fetched: `${BANK_PROVIDER}:column.line_fetched`,
+  statement: `${BANK_PROVIDER}:column.line_statement`,
+  stands: `${BANK_PROVIDER}:column.line_stands`,
+  matched: `${BANK_PROVIDER}:column.line_matched`,
+  company: `${BANK_PROVIDER}:column.line_company`,
+} as const;
+/** BANK-MATCH-1: the lines nobody matched yet, each with what the finder says of it. */
+export const BANK_FITS_SOURCE = `${BANK_PROVIDER}:source.lines_and_fits`;
+export const BANK_FITS = {
+  account: `${BANK_PROVIDER}:column.fits_account`,
+  day: `${BANK_PROVIDER}:column.fits_day`,
+  words: `${BANK_PROVIDER}:column.fits_words`,
+  amount: `${BANK_PROVIDER}:column.fits_amount`,
+  currency: `${BANK_PROVIDER}:column.fits_currency`,
+  stands: `${BANK_PROVIDER}:column.fits_stands`,
+  company: `${BANK_PROVIDER}:column.fits_company`,
+  /** Worked out for the rows of a page alone. */
+  left: `${BANK_PROVIDER}:column.fits_left`,
+  guess: `${BANK_PROVIDER}:column.fits_best_guess`,
+  sure: `${BANK_PROVIDER}:column.fits_sure`,
+  why: `${BANK_PROVIDER}:column.fits_why`,
+  others: `${BANK_PROVIDER}:column.fits_other_answers`,
+} as const;
+export const BANK_FIT_SURE = {
+  exact: 'Fits exactly',
+  difference: 'Fits but for a small difference',
+  ask: 'Look at it',
+  none: 'Nothing fits',
+} as const;
+export const BANK_LINE_STANDS = {
+  none: 'On no reconciliation yet',
+  open: 'On one that is open',
+  completed: 'On a finished one',
+} as const;
+/** BANK-MATCH-1: what was matched, and what was undone again. */
+export const BANK_MATCHES_SOURCE = `${BANK_PROVIDER}:source.matches`;
+export const BANK_MATCHES = {
+  account: `${BANK_PROVIDER}:column.match_account`,
+  day: `${BANK_PROVIDER}:column.match_day`,
+  words: `${BANK_PROVIDER}:column.match_words`,
+  amount: `${BANK_PROVIDER}:column.match_amount`,
+  entries: `${BANK_PROVIDER}:column.match_entries`,
+  difference: `${BANK_PROVIDER}:column.match_difference`,
+  currency: `${BANK_PROVIDER}:column.match_currency`,
+  stands: `${BANK_PROVIDER}:column.match_stands`,
+  made: `${BANK_PROVIDER}:column.match_made_on`,
+  company: `${BANK_PROVIDER}:column.match_company`,
+} as const;
+export const BANK_MATCH_STANDS = {
+  stands: 'Stands',
+  undone: 'Undone',
+} as const;
+export const BANK_STATEMENTS_SOURCE = `${BANK_PROVIDER}:source.statements`;
+export const BANK_STATEMENTS = {
+  account: `${BANK_PROVIDER}:column.statement_account`,
+  name: `${BANK_PROVIDER}:column.statement_name`,
+  first: `${BANK_PROVIDER}:column.statement_first_day`,
+  last: `${BANK_PROVIDER}:column.statement_last_day`,
+  lines: `${BANK_PROVIDER}:column.statement_lines`,
+  opening: `${BANK_PROVIDER}:column.statement_opening`,
+  closing: `${BANK_PROVIDER}:column.statement_closing`,
+  books: `${BANK_PROVIDER}:column.statement_in_the_books`,
+  difference: `${BANK_PROVIDER}:column.statement_difference`,
+  currency: `${BANK_PROVIDER}:column.statement_currency`,
+  came: `${BANK_PROVIDER}:column.statement_came_on`,
+  company: `${BANK_PROVIDER}:column.statement_company`,
 } as const;
 /** On which side a line of a bank account stands alone. */
 export const BANK_LEFT_WHERE = {
@@ -280,13 +362,267 @@ registerEngineSourceProvider({
       }),
     );
     if (!match || !own.length || !journals.length) return [];
+    const common = {
+      parts: [
+        {
+          partId: `${BANK_PROVIDER}:part.bank`,
+          label: 'The bank',
+          // Who may match them, and reads every journal, is told them; the
+          // ledger asks the first again.
+          rests: {
+            ...wholeLists(journals),
+            operationIds: [String(match.operationId)],
+          },
+        },
+      ],
+      speaksOf: 'now',
+      companies: 'one',
+      // The gate of the books asks the person who is signed in.
+      judged: true,
+      limits: { rows: 20_000 },
+    } as const;
+    const L = BANK_LINES;
+    const S = BANK_STATEMENTS;
+    const M = BANK_MATCHES;
+    const G = BANK_FITS;
+    const shown = { known: 'shown' as const, empty: true as const };
+    const day = (columnId: string, label: string) => ({
+      columnId,
+      label,
+      value: { kind: 'date' as const },
+    });
+    /** A figure of one day, never added up over several. */
+    const held = (columnId: string, label: string) => ({
+      columnId,
+      label,
+      value: { kind: 'money' as const, currency: { columnId: S.currency } },
+      empty: true as const,
+    });
     return [
+      {
+        sourceId: BANK_LINES_SOURCE,
+        label: 'Lines of accounts with statements',
+        row: 'One line of a statement, as the bank or the maker of a card wrote it.',
+        explains:
+          'Every line that came in and was not taken back. Money in is above nothing, money out below; on an account that owes, a purchase is money out.',
+        columns: [
+          text(L.account, 'Account'),
+          day(L.day, 'Day'),
+          { ...text(L.words, 'Words'), empty: true },
+          money(L.amount, 'Amount', L.currency),
+          text(L.currency, 'Currency'),
+          { ...text(L.number, 'Number of the bank'), empty: true },
+          text(L.statement, 'Came with'),
+          // Of the connection that brought it; empty for a file.
+          { ...day(L.fetched, 'Connection last answered'), empty: true },
+          {
+            columnId: L.stands,
+            label: 'Where it stands',
+            value: choice(BANK_LINE_STANDS),
+          },
+          {
+            columnId: L.matched,
+            label: 'Matched with the books',
+            value: choice({ yes: 'Yes', no: 'No' }),
+          },
+          companyColumn(L.company, own),
+        ],
+        standsFor: { columnId: L.company },
+        ...common,
+        narrowedBy: [L.company],
+        order: [
+          { columnId: L.day, direction: 'descending' },
+          { columnId: L.account, direction: 'ascending' },
+        ],
+        ready: [
+          {
+            label: 'Bank lines',
+            views: [
+              {
+                label: 'All',
+                columns: [
+                  L.day,
+                  L.account,
+                  L.words,
+                  L.amount,
+                  L.stands,
+                  L.matched,
+                ],
+                totals: [L.amount],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        sourceId: BANK_FITS_SOURCE,
+        label: 'Lines and what fits',
+        row: 'One line of a statement that is not matched yet, and what it most likely stands for.',
+        explains:
+          'What fits is worked out for the lines of the page you see: among the entries of the books, the invoices and bills nobody booked a payment for, and the other accounts of the company. Only what you may read counts, and nothing is matched by looking.',
+        columns: [
+          text(G.account, 'Account'),
+          day(G.day, 'Day'),
+          { ...text(G.words, 'Words'), empty: true },
+          money(G.amount, 'Amount', G.currency),
+          text(G.currency, 'Currency'),
+          {
+            columnId: G.stands,
+            label: 'Where it stands',
+            value: choice(BANK_LINE_STANDS),
+          },
+          companyColumn(G.company, own),
+          { ...money(G.left, 'Left', G.currency), ...shown },
+          { ...text(G.guess, 'Best guess'), ...shown },
+          {
+            columnId: G.sure,
+            label: 'How sure',
+            value: choice(BANK_FIT_SURE),
+            ...shown,
+          },
+          { ...text(G.why, 'Why'), ...shown },
+          {
+            columnId: G.others,
+            label: 'Other answers',
+            value: { kind: 'count', unit: 'answers' },
+            ...shown,
+          },
+        ],
+        standsFor: { columnId: G.company },
+        eachRow: true,
+        ...common,
+        narrowedBy: [G.company],
+        order: [
+          { columnId: G.day, direction: 'descending' },
+          { columnId: G.account, direction: 'ascending' },
+        ],
+        ready: [
+          {
+            label: 'Lines and what fits',
+            views: [
+              {
+                label: 'All',
+                columns: [G.day, G.account, G.words, G.amount, G.guess, G.why],
+              },
+            ],
+            buttons: [
+              { label: 'Match', does: 'matchLine' },
+              {
+                label: 'Match what fits exactly',
+                does: 'matchLine',
+                together: 'each',
+              },
+            ],
+          },
+        ],
+      },
+      {
+        sourceId: BANK_MATCHES_SOURCE,
+        label: 'Matches with the bank',
+        row: 'One match: the lines of a statement, and the entries of the books they stand for.',
+        explains:
+          'A match that was undone stays here and says so. A difference was booked with the match, on the account the company named.',
+        columns: [
+          text(M.account, 'Account'),
+          day(M.day, 'Day'),
+          { ...text(M.words, 'Words'), empty: true },
+          money(M.amount, 'Amount', M.currency),
+          text(M.entries, 'Entries'),
+          money(M.difference, 'Difference', M.currency),
+          text(M.currency, 'Currency'),
+          {
+            columnId: M.stands,
+            label: 'State',
+            value: choice(BANK_MATCH_STANDS),
+          },
+          day(M.made, 'Matched on'),
+          companyColumn(M.company, own),
+        ],
+        standsFor: { columnId: M.company },
+        ...common,
+        narrowedBy: [M.company],
+        order: [
+          { columnId: M.day, direction: 'descending' },
+          { columnId: M.account, direction: 'ascending' },
+        ],
+        ready: [
+          {
+            label: 'Matches with the bank',
+            views: [
+              {
+                label: 'All',
+                columns: [
+                  M.day,
+                  M.account,
+                  M.words,
+                  M.amount,
+                  M.entries,
+                  M.difference,
+                  M.stands,
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        sourceId: BANK_STATEMENTS_SOURCE,
+        label: 'Statements that came in, and their balances',
+        row: 'One statement: what brought it, its days, and what the account held at its end by the bank and by the books.',
+        explains:
+          'What is owed on an account stands below nothing. A file that says no balance has none here.',
+        columns: [
+          text(S.account, 'Account'),
+          text(S.name, 'Statement'),
+          { ...day(S.first, 'From'), empty: true },
+          { ...day(S.last, 'To'), empty: true },
+          {
+            columnId: S.lines,
+            label: 'Lines',
+            value: { kind: 'count', unit: 'lines' },
+          },
+          held(S.opening, 'At the start'),
+          held(S.closing, 'At the end'),
+          held(S.books, 'In the books that day'),
+          held(S.difference, 'Difference'),
+          text(S.currency, 'Currency'),
+          day(S.came, 'Came in on'),
+          companyColumn(S.company, own),
+        ],
+        standsFor: { columnId: S.company },
+        ...common,
+        narrowedBy: [S.company],
+        order: [
+          { columnId: S.came, direction: 'descending' },
+          { columnId: S.account, direction: 'ascending' },
+        ],
+        ready: [
+          {
+            label: 'Statements and balances',
+            views: [
+              {
+                label: 'All',
+                columns: [
+                  S.account,
+                  S.name,
+                  S.first,
+                  S.last,
+                  S.lines,
+                  S.closing,
+                  S.books,
+                  S.difference,
+                ],
+              },
+            ],
+          },
+        ],
+      },
       {
         sourceId: BANK_LEFT_SOURCE,
         label: 'Bank lines that are not matched',
         row: 'One line of a statement that the books do not have, or one of the books that no statement shows yet.',
         explains:
-          'Of each cash or bank account: the lines of a statement that is being reconciled and has no match, and the lines in the books since the last statement that was completed. They are matched on the page of the company.',
+          'Of each account with statement lines: the lines that have no match, and the lines in the books since the last statement that was completed.',
         columns: [
           text(BANK_LEFT.account, 'Account'),
           {
@@ -301,28 +637,13 @@ registerEngineSourceProvider({
           companyColumn(BANK_LEFT.company, own),
         ],
         standsFor: { columnId: BANK_LEFT.company },
-        parts: [
-          {
-            partId: `${BANK_PROVIDER}:part.bank`,
-            label: 'The bank',
-            // Who may match them, and reads every journal, is told them; the
-            // ledger asks the first again.
-            rests: {
-              ...wholeLists(journals),
-              operationIds: [String(match.operationId)],
-            },
-          },
-        ],
-        speaksOf: 'now',
-        companies: 'one',
+        ...common,
         narrowedBy: [BANK_LEFT.company],
-        // The gate of the books asks the person who is signed in.
-        judged: true,
+        tellsAll: true,
         order: [
           { columnId: BANK_LEFT.account, direction: 'ascending' },
           { columnId: BANK_LEFT.day, direction: 'ascending' },
         ],
-        limits: { rows: 20_000 },
         ready: [
           {
             label: 'Not matched with the bank',
@@ -466,6 +787,7 @@ registerEngineSourceProvider({
         narrowedBy: [STOCK_BESIDE.company],
         // The gate of the books asks the person who is signed in.
         judged: true,
+        tellsAll: true,
         order: [{ columnId: STOCK_BESIDE.currency, direction: 'ascending' }],
         limits: { rows: 1_000 },
         ready: [

@@ -8,6 +8,8 @@ import {
   type StartingCurrency,
   startingValues,
   startsByPlaces,
+  startingEvidence,
+  type CompiledMemory,
   type CompiledStartingValue,
   type DeclaredPrices,
   type StartingPrices,
@@ -19,6 +21,7 @@ import {
   textOfPayment,
   holdsAnId,
   linkIsMoreThanAName,
+  memoriesInOrder,
   moreThanAName,
   startingLinksInOrder,
 } from './link-start.js';
@@ -441,7 +444,8 @@ const isScale = (value: unknown, maximum: number): value is number =>
 const isReadAs = (value: unknown): value is ReadAs | undefined =>
   value === undefined || (READ_AS as readonly unknown[]).includes(value);
 
-function parseTerm(value: unknown, depth: number): DerivedTerm | null {
+/** The one expression language; `null`: this is none. */
+export function parseTerm(value: unknown, depth = 0): DerivedTerm | null {
   if (!isRecord(value) || depth >= MAXIMUM_DERIVED_DEPTH + 1) return null;
   // UNIVERSAL-CALCULATIONS-1: least, greatest, round, if/else, day counts.
   const calculation = parseCalculationTerm<DerivedTerm>(
@@ -4768,6 +4772,132 @@ export function bindLineTotals(
     };
   };
 
+  /** CHOICE-MEMORY-1: by which fields a choice is remembered, or why not. */
+  const memoryOf = (
+    start: StartingValueDeclaration,
+    { same, notIn }: NonNullable<StartingValueDeclaration['remembers']>,
+    owner: PackageV6['entities'][number],
+  ): string | CompiledMemory => {
+    const { entityId, fieldId, names } = start;
+    if (start.sourceFieldId !== fieldId || names.same?.length !== same.length)
+      return 'What was chosen before is a choice in the field itself, and every field it goes by has a name.';
+    const evidence = new Set(starts.flatMap(startingEvidence));
+    const optionsOf = (type: {
+      readonly options: readonly {
+        readonly optionId: string;
+        readonly label: string;
+      }[];
+    }) =>
+      Object.fromEntries(
+        type.options.map(({ optionId, label }) => [optionId, label]),
+      );
+    const found: CompiledMemory['same'] = [];
+    for (const [at, { via: way, fieldId: id }] of same.entries()) {
+      const name = names.same[at]!;
+      const [via] = way;
+      const parent =
+        via === undefined
+          ? undefined
+          : v6.relations.find(
+              (one) =>
+                one.relationId === via &&
+                one.lifecycle === 'active' &&
+                one.ownership === 'parentScopedChild' &&
+                one.sourceEntity.targetId === entityId,
+            );
+      if (via !== undefined && !parent)
+        return `“${name}” is no field of the record these lines belong to.`;
+      const on = parent ? parent.targetEntity.targetId : entityId;
+      if (
+        !activeEntity(on) ||
+        id === fieldId ||
+        evidence.has(id) ||
+        found.some((one) => one.fieldId === id && one.via === via)
+      )
+        return `“${name}” cannot be what has to be the same: choose another field, each once.`;
+      const link = v6.relations.find(
+        (one) =>
+          one.relationId === id &&
+          one.lifecycle === 'active' &&
+          one.ownership === 'reference' &&
+          one.cardinality === 'manyToOne' &&
+          one.sourceEntity.targetId === on,
+      );
+      const field = link ? undefined : fieldOf(on, id);
+      if (
+        !link &&
+        (!field ||
+          ![
+            'textFieldType',
+            'enumFieldType',
+            'booleanFieldType',
+            'integerFieldType',
+            'exactDecimalFieldType',
+            'dateFieldType',
+          ].includes(field.fieldType.kind) ||
+          v6.logicalFields?.some(
+            (one) =>
+              one.fieldId === id && String(one.logicalType) === 'longText',
+          ))
+      )
+        return `“${name}” is a kind of field that cannot be compared here. Choose a link, one line of text, a choice, a number, an amount, a date, a currency or a yes/no.`;
+      if (
+        field &&
+        field.classification !== 'public' &&
+        field.classification !== 'internal'
+      )
+        return `“${name}” is restricted, so nothing is remembered by it.`;
+      // Added up at each read: no column holds it.
+      if (
+        rollupFields.has(id) ||
+        derivedTotalIds.has(id) ||
+        derivedTargets.has(id)
+      )
+        return `“${name}” is worked out by the system, so nothing is remembered by it.`;
+      found.push({
+        ...(via === undefined ? {} : { via }),
+        entityId: on,
+        fieldId: id,
+        name,
+        kind: link
+          ? 'link'
+          : field!.fieldType.kind === 'textFieldType'
+            ? 'text'
+            : 'value',
+        ...(link ? { linkTo: link.targetEntity.targetId } : {}),
+        ...(field?.fieldType.kind === 'enumFieldType'
+          ? { options: optionsOf(field.fieldType) }
+          : {}),
+      });
+    }
+    const target = fieldOf(entityId, fieldId);
+    const allowed = (
+      v6.logicalFields?.find((one) => one.fieldId === fieldId) as
+        { readonly allowedValues?: readonly string[] } | undefined
+    )?.allowedValues;
+    const choices =
+      target?.fieldType.kind === 'enumFieldType'
+        ? { choices: optionsOf(target.fieldType) }
+        : allowed
+          ? { choices: Object.fromEntries(allowed.map((one) => [one, one])) }
+          : {};
+    if (!notIn) return { same: found, ...choices };
+    const machine = v6.stateMachines.find(
+      (one) => one.entity.targetId === entityId,
+    );
+    if (
+      !machine ||
+      new Set(notIn).size !== notIn.length ||
+      notIn.some((id) => !machine.states.some(({ stateId }) => stateId === id))
+    )
+      return `Choose stages of ${String(owner.label)} in which a record does not count.`;
+    return {
+      same: found,
+      ...choices,
+      notIn: { fieldId: machine.stateField.fieldId, stateIds: [...notIn] },
+    };
+  };
+
   /**
    * LINK-START-1: a link, a choice, a text and the like, or a value from
    * several places or from one link further on. Every place holds the same
@@ -4816,11 +4946,18 @@ export function bindLineTotals(
       own && !start.suggest ? linkIsMoreThanAName(v6, fieldId) : null;
     if (more)
       return moreThanAName(`${label}, which starts as ${names.source}`, more);
-    if (start.suggest && !own)
+    const { remembers } = start;
+    if (start.suggest && !own && !remembers)
       return `${label} is no link, and only a link is suggested on the form.`;
     const worked =
-      target && start.referenceValueFieldId === undefined
-        ? fieldIsWorkedWith(v6, fieldId)
+      target &&
+      start.referenceValueFieldId === undefined &&
+      !(remembers && start.suggest)
+        ? (fieldIsWorkedWith(v6, fieldId) ??
+          // CHOICE-MEMORY-1: a habit is no rule of the company.
+          (remembers && saysLineAccount(v6, fieldId)
+            ? 'the books go by it, and what was chosen before is only a proposal'
+            : null))
         : null;
     if (worked)
       return `${label}, which starts as ${names.source}, is given by a person and cannot be filled in by itself, because ${worked}. Take that rule off (“What a field starts as”), or leave this change out.`;
@@ -4848,6 +4985,14 @@ export function bindLineTotals(
     if (fixed && !currencyCode)
       return 'A field that starts from a linked record is not also computed, numbered or fixed at creation.';
     const kind = target ? kindOf(target) : `link ${own!.targetEntity.targetId}`;
+    if (
+      remembers &&
+      (kind === null ||
+        ['addressFieldType', 'dateTimeFieldType'].includes(
+          String(target?.fieldType.kind),
+        ))
+    )
+      return `${label} is a kind of field of which no choice is remembered: an amount in more than one currency, an address or a date with a time.`;
     if (kind === null)
       return `${label} keeps its currency in another field. Let it start from one linked record, with nothing after it.`;
     const amount = target ? decimalTypeOf(v6, target) : null;
@@ -4871,8 +5016,12 @@ export function bindLineTotals(
       return 'Where it came from is kept in an optional text field, and what was looked up in an optional field of the same kind.';
     if (start.bands || start.percent !== undefined || start.atLeastFieldId)
       return 'A mark-up or a lowest value fits a value from one record this one links to. Leave out the other places.';
-    if (start.relationId === undefined)
-      return `${label} starts from a linked record.`;
+    if ((start.relationId === undefined) !== (remembers !== undefined))
+      return `${label} starts from a linked record, or from what was chosen before.`;
+    if (remembers && start.otherwise?.kind === 'fixed')
+      return 'Where nothing was chosen before, choose a field of a linked record, or leave it empty.';
+    const memory = remembers && memoryOf(start, remembers, owner);
+    if (typeof memory === 'string') return memory;
     if (start.next && start.names.next?.length !== start.next.length)
       return 'Every place has a name.';
 
@@ -4883,14 +5032,18 @@ export function bindLineTotals(
     const words = (text: string) =>
       text.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
     for (const [place, name] of [
-      [
-        {
-          relationId: start.relationId,
-          through: start.through,
-          fieldId: start.sourceFieldId,
-        },
-        names.source,
-      ] as const,
+      ...(start.relationId === undefined
+        ? []
+        : [
+            [
+              {
+                relationId: start.relationId,
+                through: start.through,
+                fieldId: start.sourceFieldId,
+              },
+              names.source,
+            ] as const,
+          ]),
       ...(start.next ?? []).map(
         (one, at) => [one, start.names.next![at]!] as const,
       ),
@@ -5026,7 +5179,10 @@ export function bindLineTotals(
       compiled: {
         kind: start.kind,
         fieldId,
-        relationId: start.relationId,
+        ...(start.relationId === undefined
+          ? {}
+          : { relationId: start.relationId }),
+        ...(memory ? { remembers: memory } : {}),
         ...(start.through === undefined ? {} : { through: start.through }),
         sourceFieldId: start.sourceFieldId,
         ...(start.next ? { next: start.next } : {}),
@@ -5139,7 +5295,15 @@ export function bindLineTotals(
     // BATCH-277: a price is asked for a quantity, a unit and a day that may
     // start from a record themselves, so it comes after them.
     ...starts.filter((one) => one.prices && !isCurrency(one)),
-    ...starts.filter(({ relationId }) => relationId === undefined),
+    ...starts.filter(
+      ({ relationId, remembers }) => relationId === undefined && !remembers,
+    ),
+    // CHOICE-MEMORY-1: by what may itself have been filled in just now.
+    ...memoriesInOrder(
+      starts.filter(
+        (one) => one.remembers && !isLink.has(one) && !isCurrency(one),
+      ),
+    ),
   ]) {
     const { entityId } = start;
     const target = fieldOf(entityId, start.fieldId);

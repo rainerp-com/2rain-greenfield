@@ -1,0 +1,189 @@
+{
+  "version": 1,
+  "packet": "CLOSE-LIST-1",
+  "entries": [
+    {
+      "name": "ready-before-not-all-is-not-empty",
+      "claim": "A person who may not see all of a list never gets a step through by it, and is not told what is in it.",
+      "file": "packages/postgres-provider/src/ready-before.ts",
+      "original": "    if (!may || [...may.own.values()].some((plans) => plans.length))\n      return { state: 'notAll' };",
+      "replacement": "    if (!may || [...may.own.values()].some((plans) => plans.length))\n      return { state: 'empty' };",
+      "test": {
+        "files": ["test/postgres/ready-before.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-before.test.ts",
+          "name": "who may not see all of the list is told only that",
+          "expected": "it was let through"
+        },
+        {
+          "file": "test/postgres/ready-before.test.ts",
+          "name": "one closes while another posts",
+          "expected": "the books are closed through"
+        },
+        {
+          "file": "test/postgres/ready-before.test.ts",
+          "name": "going past needs a reason, and it is kept",
+          "expected": "the books are closed through"
+        },
+        {
+          "file": "test/postgres/ready-before.test.ts",
+          "name": "the reasons are a list a company places",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ready-before-too-slow-is-not-empty",
+      "claim": "A list that does not answer in time holds a step back; it never counts as empty.",
+      "file": "packages/postgres-provider/src/ready-before.ts",
+      "original": "providerMetadata?.sqlstate === '57014')\n      return { state: 'tooMany' };",
+      "replacement": "providerMetadata?.sqlstate === '57014')\n      return { state: 'empty' };",
+      "test": {
+        "files": ["test/postgres/ready-before.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-before.test.ts",
+          "name": "a list that does not answer in time refuses",
+          "expected": "it was let through"
+        },
+        {
+          "file": "test/postgres/ready-before.test.ts",
+          "name": "the time counts for the whole list, not for each of its statements",
+          "expected": "it was let through"
+        }
+      ]
+    },
+    {
+      "name": "ready-before-one-time-for-all-lists",
+      "claim": "The lists of a press take five seconds together; a list of several slow statements does not get five for each.",
+      "file": "packages/postgres-provider/src/ready-before.ts",
+      "original": "const left = Math.floor(until - performance.now());",
+      "replacement": "const left = READY_MILLISECONDS;",
+      "test": {
+        "files": ["test/postgres/ready-before.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-before.test.ts",
+          "name": "the time counts for the whole list, not for each of its statements",
+          "expected": "too large to look at in one go"
+        }
+      ]
+    },
+    {
+      "name": "ready-before-only-the-rows-shown",
+      "claim": "A person goes past exactly the rows they were shown; a row that changed since stops the close.",
+      "file": "packages/postgres-provider/src/ready-before.ts",
+      "original": "if (past.seen !== standing.seen) {",
+      "replacement": "if (past.seen === '') {",
+      "test": {
+        "files": ["test/postgres/ready-before.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-before.test.ts",
+          "name": "one closes while another posts",
+          "expected": "it was let through"
+        },
+        {
+          "file": "test/postgres/ready-before.test.ts",
+          "name": "going past needs a reason, and it is kept",
+          "expected": "the books are closed through"
+        },
+        {
+          "file": "test/postgres/ready-before.test.ts",
+          "name": "the reasons are a list a company places",
+          "expected": "One paper is late"
+        }
+      ]
+    },
+    {
+      "name": "ready-before-the-second-wall",
+      "claim": "The books cannot be closed while a list the close waits for has no answer from that very transaction, whatever road it came by.",
+      "file": "db/migrations/0435_ready_before.sql",
+      "original": "i.action_id, c->>'key', NEW.scope_id, NEW.transaction_id)",
+      "replacement": "i.action_id, c->>'key', NEW.scope_id, a.transaction_id)",
+      "test": {
+        "files": ["test/postgres/ready-before.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-before.test.ts",
+          "name": "a close that nobody asked for its lists is refused",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "ready-before-reasons-of-one-company",
+      "claim": "The reasons people gave in one company are never in the list of another.",
+      "file": "db/migrations/0435_ready_before.sql",
+      "original": "north_star_internal.trusted_environment_id(), company)\n    AND a.reason IS NOT NULL",
+      "replacement": "north_star_internal.trusted_environment_id(), a.company_id)\n    AND a.reason IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/ready-before.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-before.test.ts",
+          "name": "the reasons are a list a company places",
+          "expected": "The rope maker sends it next week"
+        }
+      ]
+    },
+    {
+      "name": "ready-before-reason-in-the-key",
+      "claim": "The reason is part of the yes and of the form's key: the same form with another reason is not the same press.",
+      "file": "packages/runtime/src/ready-before-press.ts",
+      "original": "  return press?.operationId === operationId && press.past.length\n",
+      "replacement": "  return press?.operationId === operationId && press.past.length > 99\n",
+      "test": {
+        "files": ["test/unit/declare-ready-before-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-ready-before-customize.test.ts",
+          "name": "a reason belongs to the yes and to the key of the form",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ready-before-stock-asks-with-its-locks",
+      "claim": "Goods never leave without the lists having been asked in the very transaction that moves them.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "        invocationId: trust.invocationId,\n      });\n      if (isUnitTransfer(posting) && booking",
+      "replacement": "        invocationId: undefined,\n      });\n      if (isUnitTransfer(posting) && booking",
+      "test": {
+        "files": ["test/postgres/ready-before-doors.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-before-doors.test.ts",
+          "name": "parts are not taken from stock while the list is open",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ready-before-booking-asks-with-its-locks",
+      "claim": "A booking is never confirmed without the lists having been asked in its own transaction.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "      invocationId: applied.refused ? undefined : applied.invocationId,",
+      "replacement": "      invocationId: undefined,",
+      "test": {
+        "files": ["test/postgres/ready-before-doors.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-before-doors.test.ts",
+          "name": "a booking is not confirmed while the list is open",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    }
+  ]
+}
