@@ -152,6 +152,10 @@ const HISTORY: Answers = {
     words('ready_set_passed ready_set_runs ready_set_stops ready_set_versions'),
   'a code stays on the record it was put on; scanning it opens that page, which says where a merged record leads':
     words('record_codes'),
+  'how much a company keeps in files, a small copy of a stored picture and the words of a file; all hang on the bytes, which a merge does not touch':
+    words(`file_room file_small_pictures file_text_reads file_texts`),
+  'whether and when its words are due to go: a merged record keeps its row, its history and its own “Do not erase”, so it is listed and held like any other':
+    words(`erasing_holds erasing_list`),
   'a small copy of a file for outside; the worker takes it away once its record is archived':
     words(`outside_pictures`),
   'an email of a document stays with it; one that still waits is stopped by name when its document or customer is merged away (`document_email_next`)':
@@ -234,13 +238,14 @@ const NO_RECORD = [
     inventory_projection_discrepancies module_fold_function_ddl_witnesses
     module_storage_attempt_claims module_storage_backfill_checkpoints
     module_storage_catalog_receipts module_storage_element_applications
+    erasing_columns erasing_tables
     module_storage_elements module_storage_generations
     module_storage_reference_counts module_storage_root_membership
     module_storage_tightening_debt schema_migrations
     semantic_aggregate_anchor_discrepancies semantic_aggregate_anchors
     semantic_aggregate_generations staff_change_admissions staff_role_narrowings
     staff_store_mode staff_workflow_decision_openings
-    workflow_start_limits`,
+    file_room_server workflow_start_limits`,
     'north_star_internal',
   ),
   ...words(
@@ -263,7 +268,7 @@ const NO_RECORD = [
     outside_services outside_takers
     bank_reconciliation_matches bank_reconciliations bank_statement_lines
     billing_charge_lines billing_rate_tables booking_approval_grants
-    booking_receipts boundary_lock_events business_calendar_versions
+    booking_receipts boundary_lock_events business_calendar_changes business_calendar_versions
     business_calendars capability_engine_grants
     communication_participant_channels connection_act_days connection_calls
     connection_inbox connection_keys connection_program_rights
@@ -298,6 +303,8 @@ const NO_RECORD = [
     ledger_recognition_postings ledger_scheduled_reversals list_files open_item_approval_grants
     outside_begun outside_doors outside_guests outside_notes outside_plans
     outside_sessions outside_sites
+    erasing_counters erasing_nights erasing_notes erasing_outside erasing_rules
+    erasing_settings erasing_told
     paper_openings pick_list_sources
     open_item_number_counters progress_chain_releases ready_before_boundaries
     receipt_key_events
@@ -463,6 +470,10 @@ const DESIGN: Readonly<Record<string, string>> = {
     'names a record type; a code stays with its record, whose page says where a merged one leads',
   recordCopies:
     'names a record type and what of it goes along; no record of it',
+  recordTrees:
+    'names links of record types; what stands in the one that goes links to it, live, and is asked as any other: it blocks',
+  otherNames:
+    'names a record type and its link; a name is a live record that links to the one that goes, and is asked as any other: it blocks',
   partnerCodes:
     'names a record type and its links; a code is a live record that links to the one that goes, and is asked as any other: it blocks',
   dueRules:
@@ -489,6 +500,8 @@ const DESIGN: Readonly<Record<string, string>> = {
       'recordCodes',
       'recordCopies',
       'partnerCodes',
+      'otherNames',
+      'recordTrees',
       'newBeside',
       'readyBefore',
       'createOnlyFields',
@@ -511,11 +524,14 @@ const DESIGN: Readonly<Record<string, string>> = {
       'normalizationProfileVersion',
       'operationRoleNarrowings',
       'ownCompanyBills',
+      'outsideForms',
+      'erasings',
       'outsidePages',
       'outsideViews',
       'package',
       'permissions',
       'placedThings',
+      'placePlans',
       'postingRules',
       'quantityEntries',
       'queries',

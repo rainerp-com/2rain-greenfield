@@ -36,13 +36,13 @@ export const LINK_ONLY_A_NAME: readonly RegExp[] = [
   // Lists, saved views ("mine" too), search, columns, figures, metric cards.
   /^surfaces\[\]\.list\.(?!progress\b)/u,
   /^surfaces\[\]\.(?:launcher|map|measure|report|timeline|board|calendar)\b/u,
-  /^(?:changeHistories|fileImports|recordCodes|oddRules|readyBefore|partnerCodes|recordCopies|newBeside|firstPages|ownPages|documentTemplateRevisions)\[\]\./u,
+  /^(?:changeHistories|fileImports|recordCodes|oddRules|readyBefore|partnerCodes|otherNames|recordTrees|recordCopies|newBeside|firstPages|ownPages|documentTemplateRevisions)\[\]\./u,
   /^queries\[\]\.(?:selections|sorts?|search|filter)\b/u,
   // Totals and counts, worked out at each read.
   /^(?:rollups|derivedTotals)\[\]\./u,
   // Checks that can only refuse, asked after it was filled in.
   /^formulaRules\[\]\./u,
-  /\.conditions\[(?:linkedIn|linkedActive|linksAgree)\]\./u,
+  /\.conditions\[(?:linkedIn|linkedActive|linksAgree|linkedHas)\]\./u,
   // The change of this link itself, by a person, with a yes.
   /^operations\[\]\.effect\.relationId$/u,
   // Another value that starts through it, and this one itself.
@@ -77,7 +77,7 @@ export const LINK_MORE_THAN_A_NAME: readonly (readonly [RegExp, string])[] = [
     'bills or the books go by it',
   ],
   [
-    /^(?:orderedCosts|companyBudgets?|costPlans?|recordFollowers|dueRules|meterReadings|stepDeadlines)\b|creditLimit/u,
+    /^(?:orderedCosts|companyBudgets?|costPlans?|recordFollowers|dueRules|meterReadings|stepDeadlines|placePlans)\b|creditLimit/u,
     'costs, limits or what is due are worked out by it',
   ],
   [
@@ -177,6 +177,8 @@ const FIELD_ONLY_SHOWN: ReadonlySet<string> = new Set([
   'oddRules',
   'recordCopies',
   'partnerCodes',
+  'otherNames',
+  'recordTrees',
   'newBeside',
   'readyBefore',
   'connectorBindings',
@@ -188,12 +190,14 @@ const FIELD_ONLY_SHOWN: ReadonlySet<string> = new Set([
   'documentGenerations',
   'documentTemplateRevisions',
   'entities',
+  'erasings',
   'fields',
   'firstPages',
   'ownPages',
   'formulaRules',
   'logicalFields',
   'mapPlacements',
+  'outsideForms',
   'outsideViews',
   'permissions',
   'queries',

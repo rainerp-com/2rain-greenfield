@@ -2,9 +2,13 @@
  * OUTSIDE-1-B2: “What the time comes to”, one question for each record type that
  * is billed by time. It is asked about what nobody saved, and answered by the
  * calculation that bills it. The reading half names a reason by its key alone;
- * what a person reads stands here.
+ * what a person reads stands here. OUTSIDE-1-B3: where a rule prices by what is
+ * taken or its group, each line says which.
  */
+import type { BillingPricedBy } from './billing.js';
 import type { EngineQuestionDeclaration } from './engine-sources.js';
+import { linkLabels } from './link-labels.js';
+import { pricedAsks } from './priced-things.js';
 import { active, rows, target, type Json } from './record-fact.js';
 import { recordReadQuery } from './record-read-query.js';
 
@@ -61,6 +65,20 @@ export function sharedRoles(all: readonly TimeRoles[]): TimeRoles | null {
     : null;
 }
 
+/** What a booked place of a record is called: it stands on its own “Hold” alone. */
+function slotLabel(revision: unknown, slotId: string): string | undefined {
+  const hold = rows(revision, 'operations').find((one) => {
+    const booking = one.booking as Json | undefined;
+    return (
+      active(one) &&
+      booking?.slotId === slotId &&
+      booking.kind === 'unit' &&
+      booking.operation === 'hold'
+    );
+  });
+  return hold && String(hold.label).replace(/^Hold /u, '');
+}
+
 export function timeQuestions(
   revision: unknown,
 ): readonly EngineQuestionDeclaration[] {
@@ -73,9 +91,18 @@ export function timeQuestions(
     const bindings = (plan.bindings ?? {}) as Json;
     const quote = queries.get(String(bindings.quoteQueryId));
     return bindings.agreedInterval && quote
-      ? [{ bindings, quote, typeId: target(quote.sourceEntity) }]
+      ? [
+          {
+            bindings,
+            quote,
+            name: String(plan.id),
+            typeId: target(quote.sourceEntity),
+          },
+        ]
       : [];
   });
+  if (!rules.length) return [];
+  const linkName = linkLabels(revision);
   const priced = new Set(rules.map(({ typeId }) => typeId));
   const parents = rows(revision, 'relations').filter(
     (one) => active(one) && one.ownership === 'parentScopedChild',
@@ -96,6 +123,46 @@ export function timeQuestions(
     );
     const field = (id: string | undefined) =>
       rows(revision, 'fields').find(({ fieldId }) => fieldId === id);
+    // What a line is priced by. A type nobody can read has no box, and its rule
+    // then says why there is no amount.
+    const { asks, askOf } = pricedAsks(
+      its.map(({ bindings }) => bindings as never),
+    );
+    const boxes = asks.flatMap((ask) => {
+      const type = rows(revision, 'entities').find(
+        (one) => active(one) && one.entityId === ask.entityId,
+      );
+      if (!type || !recordReadQuery(revision as Json, ask.entityId)) return [];
+      const link = rows(revision, 'relations').find(
+        (one) => one.relationId === ask.relationId,
+      );
+      const place = ask.slotId && slotLabel(revision, ask.slotId);
+      return [
+        {
+          ask,
+          label: link ? linkName(link) : place || String(type.label),
+        },
+      ];
+    });
+    const things = boxes.map(({ ask: { id, entityId: ofType }, label }) => ({
+      id,
+      // Two boxes of one name would be filled in the wrong way round, and nothing
+      // could notice: then each says whose price it is for.
+      label:
+        boxes.filter((one) => one.label === label).length === 1
+          ? label
+          : `${label}, for ${its
+              .filter(
+                ({ bindings: { pricedBy } }) =>
+                  pricedBy && askOf(pricedBy as never).id === id,
+              )
+              .map(({ name }) => `“${name}”`)
+              .join(' and ')}`,
+      type: 'record' as const,
+      ofType,
+      required: true,
+      starts: 'empty' as const,
+    }));
     // Dates that stand on the record a line belongs to are one for all lines.
     const start = field(roles?.startFieldId);
     const datesOnce = start !== undefined && target(start.entity) !== entityId;
@@ -132,6 +199,14 @@ export function timeQuestions(
             ? ['What is charged for the record it belongs to is not in it.']
             : []),
           ...(below ? ['What is charged for its lines is not in it.'] : []),
+          ...(its.some(({ bindings: { pricedBy } }) => {
+            const by = pricedBy as Partial<BillingPricedBy> | undefined;
+            return by?.item && by.group;
+          })
+            ? [
+                'What is chosen is priced by the group it is in: in another one it may cost something else.',
+              ]
+            : []),
           'Nothing is saved and nothing is held by asking.',
         ].join(' '),
         given: {
@@ -140,7 +215,7 @@ export function timeQuestions(
               ? [
                   {
                     id: 'customer',
-                    label: String(link.label ?? 'Customer'),
+                    label: linkName(link),
                     type: 'record' as const,
                     ofType: target(link.targetEntity),
                     required: false,
@@ -169,13 +244,14 @@ export function timeQuestions(
             type: 'lines',
             most: 25,
             asks: [
+              ...things,
               ...(datesOnce ? [] : [from, until]),
               {
                 id: 'howMany',
                 label: 'How many',
                 type: 'quantity',
                 // Else a line would say nothing at all.
-                required: datesOnce,
+                required: datesOnce && !things.length,
                 starts: 'empty',
               },
             ],

@@ -343,7 +343,8 @@ export function plainRefusalSentence(error: unknown): string | null {
   // PARTNER-CODES-1: one fixed sentence with the code the person wrote.
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
-    code === 'MODULE_PARTNER_CODE_TAKEN'
+    (code === 'MODULE_PARTNER_CODE_TAKEN' ||
+      code === 'MODULE_RECORD_TREE_REFUSED')
   )
     return message;
   if (

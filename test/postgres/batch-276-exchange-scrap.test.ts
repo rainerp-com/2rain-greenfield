@@ -1,4 +1,4 @@
-// postgres-suite: postgres-693 (estimate 200 s)
+// postgres-suite: postgres-693 (estimate 188 s)
 /**
  * BATCH-276: a pump is written off (SELL-HOME-1) after an exchange took it off
  * a hire (EXCHANGE-ASKS-1); the exchange that would put it back is then tried.

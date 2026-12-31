@@ -5,6 +5,7 @@
  * name each of the three. The words are test words only.
  */
 import { draftTimeEntries } from '../../packages/customization/src/index.js';
+import { arrangedBefore } from './arranged-before.js';
 import { releaseOf, timeBillingAuthored } from './time-billing-fixture.js';
 
 type Row = Record<string, unknown>;
@@ -59,6 +60,13 @@ export const RATES_FOR_WORK = {
 } as const;
 export const loadsAuthored = (more: readonly unknown[] = [RATES_FOR_WORK]) =>
   timeBillingAuthored(0, [...LOAD_STEPS, ...more.map((one) => () => one)]);
+/** The page of a load as its company arranged it before the notices and the pay
+ * rates of a page were parts. */
+const arranged = () =>
+  timeBillingAuthored(0, [
+    ...LOAD_STEPS,
+    () => RATES_FOR_WORK,
+    (authored) => arrangedBefore(authored, `${NS}:surface.${LOAD}_detail`),
+  ]);
 let fixture: ReturnType<typeof releaseOf> | undefined;
-export const loadsRelease = () =>
-  (fixture ??= releaseOf(loadsAuthored().authored));
+export const loadsRelease = () => (fixture ??= releaseOf(arranged().authored));

@@ -10,6 +10,7 @@ import { calendarView } from './calendar-view.js';
 import { resourceRowsView } from './resource-rows-view.js';
 import { timelineView } from './timeline-view.js';
 import { bookingSet } from './booking-set.js';
+import { recordTreeKind } from './declare-record-tree.js';
 import { oddRuleKind } from './declare-odd-rule.js';
 import { expectedNeedKind } from './declare-expected-need.js';
 import { recordCopyKind } from './declare-record-copy.js';
@@ -21,7 +22,11 @@ import { enginePartKind } from './declare-engine-part.js';
 import { readyBeforeKind } from './declare-ready-before.js';
 import { matchingKind } from './declare-matching.js';
 import { rowRuleKind } from './declare-row-rule.js';
+import { loadLimitsKind } from './declare-load-limits.js';
+import { placePlanKind } from './declare-place-plan.js';
 import { farDatesKind } from './declare-far-dates.js';
+import { outsideFormKind } from './declare-outside-form.js';
+import { erasingKind } from './declare-erasing.js';
 import { outsidePageKind } from './declare-outside-page.js';
 import { outsideViewKind } from './declare-outside-view.js';
 import { companyLookKind } from './declare-company-look.js';
@@ -40,6 +45,7 @@ import { stepDeadlineKind } from './declare-step-deadline.js';
 import { heldMoneyKind } from './declare-held-money.js';
 import { changeHistoryKind } from './declare-change-history.js';
 import { fileImportKind } from './declare-file-import.js';
+import { otherNamesKind } from './declare-other-names.js';
 import { partnerCodesKind } from './declare-partner-codes.js';
 import { recordCodesKind } from './declare-record-codes.js';
 import { buyingOrdersKind } from './declare-buying-orders.js';
@@ -69,6 +75,7 @@ import { openingBillsKind } from './opening-bills.js';
 export * from './descriptor.js';
 export * from './builder.js';
 export { boardView, calendarView, resourceRowsView, timelineView, bookingSet };
+export { recordTreeKind } from './declare-record-tree.js';
 export { oddRuleKind } from './declare-odd-rule.js';
 export { expectedNeedKind } from './declare-expected-need.js';
 export { recordCopyKind } from './declare-record-copy.js';
@@ -79,7 +86,11 @@ export { readySetKind } from './declare-ready-set.js';
 export { enginePartKind } from './declare-engine-part.js';
 export { readyBeforeKind } from './declare-ready-before.js';
 export { matchingKind } from './declare-matching.js';
+export { loadLimitsKind } from './declare-load-limits.js';
+export { placePlanKind } from './declare-place-plan.js';
 export { farDatesKind } from './declare-far-dates.js';
+export { outsideFormKind } from './declare-outside-form.js';
+export { erasingKind } from './declare-erasing.js';
 export { outsidePageKind } from './declare-outside-page.js';
 export { outsideViewKind } from './declare-outside-view.js';
 export { companyLookKind } from './declare-company-look.js';
@@ -98,6 +109,7 @@ export { stepDeadlineKind } from './declare-step-deadline.js';
 export { heldMoneyKind, heldMoneySentences } from './declare-held-money.js';
 export { changeHistoryKind } from './declare-change-history.js';
 export { fileImportKind } from './declare-file-import.js';
+export { otherNamesKind } from './declare-other-names.js';
 export { partnerCodesKind } from './declare-partner-codes.js';
 export { recordCodesKind } from './declare-record-codes.js';
 export { buyingOrdersKind } from './declare-buying-orders.js';
@@ -148,6 +160,7 @@ export const CHANGE_KINDS = Object.freeze([
   fileImportKind,
   recordCodesKind,
   partnerCodesKind,
+  otherNamesKind,
   roleReadsKind,
   startingValueKind,
   preparedBillsKind,
@@ -186,9 +199,14 @@ export const CHANGE_KINDS = Object.freeze([
   newBesideKind,
   outsideViewKind,
   outsidePageKind,
+  outsideFormKind,
   oddRuleKind,
   enginePartKind,
   readyBeforeKind,
+  placePlanKind,
+  loadLimitsKind,
+  erasingKind,
+  recordTreeKind,
   readySetKind,
 ] as const);
 

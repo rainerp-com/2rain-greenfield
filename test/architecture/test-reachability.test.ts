@@ -784,6 +784,16 @@ test('the general PostgreSQL shards are numbered 1..N without a gap', () => {
   );
 });
 
+// The list of files a run leaves, which the download step asks, ends at 1,000:
+// run 52983727577 left 1,002, and the roll-up missed the evidence of a shard
+// that had passed. 40 are kept for what a run leaves beside its evidence.
+test('a full run leaves fewer files than GitHub lists', () => {
+  assert.ok(
+    reachabilityProducers.length <= 960,
+    `${String(reachabilityProducers.length)} evidence files do not fit in the list: put small files into shards with room (scripts/pack-postgres-shards.mjs --seconds, scripts/ci-times.mjs)`,
+  );
+});
+
 test('no general PostgreSQL shard is estimated over its time budget', () => {
   const layout = postgresShardLayout();
   assert.ok(

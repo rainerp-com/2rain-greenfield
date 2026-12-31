@@ -24,6 +24,7 @@ import {
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import { calendarOfDay } from './day-spans.js';
 import { designWords } from './design-words.js';
 import type { EngineReadAt, EngineRelation } from './engine-source-reads.js';
 import {
@@ -82,8 +83,8 @@ interface Named {
     readonly label: string;
   }[];
 }
-const DID_SQL =
-  'SELECT act_id::text, name, done_at, operation, makes, record_type, record_id, changes FROM north_star_internal.program_did_read($1, $2::uuid[], $3::date::timestamp AT TIME ZONE $4, $5)';
+const didSql = (zone: string) =>
+  `SELECT act_id::text, name, done_at, operation, makes, record_type, record_id, changes FROM north_star_internal.program_did_read($1, $2::uuid[], $3::date::timestamp AT TIME ZONE ${zone}, $5)`;
 
 /** The lines of a change that name a field of the record. The fields are taken once,
  * however many changes there are. */
@@ -104,8 +105,10 @@ export async function didRelation(
   at: EngineReadAt,
   rowIds: readonly string[] | null,
 ): Promise<EngineRelation> {
-  const { company, zone } = at.companies[0]!;
-  const { rows: found } = await at.client.query<Did>(DID_SQL, [
+  const { company, zone, spans } = at.companies[0]!;
+  // From the start of a day in the zone that held on it.
+  const its = calendarOfDay('$3::date', spans, '$4::text', "'00:00'::time");
+  const { rows: found } = await at.client.query<Did>(didSql(its.zone), [
     company,
     rowIds?.filter((id) => UUID.test(id)) ?? null,
     at.period?.from ?? null,
@@ -204,7 +207,7 @@ export function appUndoEngine({
     { company, rowId }: StepThing,
   ) => {
     if (!company || !rowId || !UUID.test(rowId)) return null;
-    const [did] = await reading<Did>(view, DID_SQL, [
+    const [did] = await reading<Did>(view, didSql('$4::text'), [
       company,
       [rowId],
       null,

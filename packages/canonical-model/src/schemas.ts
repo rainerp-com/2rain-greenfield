@@ -1,3 +1,10 @@
+import {
+  ConsentLocaleSchema,
+  ConsentRevisionSchema,
+  ConsentTextSchema,
+  ConsentTitleSchema,
+} from './consent-schema.js';
+import { AskedWhenSchema } from './asked-when-schema.js';
 import { PAPER_FILL_TYPES, PaperFillSchema } from './paper-fill.js';
 import { MOST_DAYS_BACK } from './engine-sources.js';
 import { CustodyBinding } from './custody-schema.js';
@@ -44,13 +51,17 @@ import { LineLimitSchema, MAX_LINE_LIMITS } from './approval-lines.js';
 import {
   MAX_MOVE_CONDITIONS,
   MoveConditionDefinition,
-} from './move-condition.js';
+} from './move-condition-schema.js';
 import { OpenedRecordDefinition } from './opened-record-schema.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
 import { SurfaceLayoutSchema } from './layout.js';
 import { z } from 'zod';
 import { KeptRecordsDefinition } from './kept-records.js';
-import { DOCUMENTS_PAYLOAD_VERSION } from './documents.js';
+import {
+  DOCUMENT_BLOB_MAX_BYTES,
+  DOCUMENT_CONTENT_TYPES,
+  DOCUMENTS_PAYLOAD_VERSION,
+} from './documents.js';
 import {
   DocumentTemplatePointerSchema,
   DocumentTemplateRevisionSchema,
@@ -94,7 +105,9 @@ import { rowRuleSchemas } from './row-rule.js';
 import { farDatesSchemas } from './far-dates.js';
 import { fileImportSchemas } from './file-import.js';
 import { oddRuleSchemas } from './odd-rules.js';
+import { otherNameSchemas } from './other-names.js';
 import { partnerCodeSchemas } from './partner-codes.js';
+import { recordTreeSchemas } from './record-tree.js';
 import { readyBeforeSchemas } from './ready-before.js';
 import { recordCodeSchemas } from './record-codes.js';
 import { recordCopySchemas } from './record-copy-schema.js';
@@ -123,11 +136,14 @@ import { ApprovalInOrderSchema } from './approval-steps-schema.js';
 import { MAXIMUM_VIEW_TOTALS } from './list-conditions.js';
 import { firstPageSchemas } from './first-page.js';
 import { ownPageSchemas } from './own-page.js';
+import { outsideFormSchemas } from './outside-form-schema.js';
+import { erasingSchemas } from './erasing-schema.js';
 import { outsidePageSchemas } from './outside-page-schema.js';
 import { outsideViewSchemas } from './outside-view-schema.js';
 import { menuCountSchemas } from './menu-count.js';
 import { CompanyLookSchema } from './company-look.js';
 import { stepDeadlineSchemas } from './step-deadline-schema.js';
+import { placePlanSchemas } from './place-plan-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { documentMatchSchemas } from './document-match-schema.js';
 import { postingRuleSchemas } from './posting-rule-schema.js';
@@ -3902,13 +3918,16 @@ const operationRoleNarrowings = z
   .optional();
 
 export const FormulaValidationRuleDefinitionSchema =
-  formulaValidationRuleSchema({
-    canonicalId: CanonicalIdSchema,
-    currencyCode: CurrencyCodeSchema,
-    date: IsoDateValueSchema,
-    decimal: CanonicalSignedDecimalStringSchema,
-    integer: CanonicalIntegerStringSchema,
-  });
+  formulaValidationRuleSchema(
+    {
+      canonicalId: CanonicalIdSchema,
+      currencyCode: CurrencyCodeSchema,
+      date: IsoDateValueSchema,
+      decimal: CanonicalSignedDecimalStringSchema,
+      integer: CanonicalIntegerStringSchema,
+    },
+    AskedWhenSchema,
+  );
 /** The same language without a formula (`validationPredicateSchema`). */
 export const ValidationPredicateDefinitionSchema = validationPredicateSchema({
   canonicalId: CanonicalIdSchema,
@@ -3996,9 +4015,16 @@ const firstPages = {
 const outsideViews = {
   ...outsideViewSchemas(CanonicalIdSchema),
   ...outsidePageSchemas(CanonicalIdSchema),
+  ...outsideFormSchemas(CanonicalIdSchema),
+  // and, beside it, how long what they gave is kept.
+  ...erasingSchemas(CanonicalIdSchema),
 };
 const menuCounts = menuCountSchemas(CanonicalIdSchema);
-const stepDeadlines = stepDeadlineSchemas(CanonicalIdSchema);
+const stepDeadlines = {
+  ...stepDeadlineSchemas(CanonicalIdSchema),
+  // ROUTES-3: work that is at a place, and what may stand on what.
+  ...placePlanSchemas(CanonicalIdSchema),
+};
 // HISTORY-1: the record types whose page lists its changes.
 const changeHistory = {
   ...changeHistorySchemas(CanonicalIdSchema),
@@ -4016,6 +4042,10 @@ const oddRules = oddRuleSchemas(CanonicalIdSchema);
 const recordCopies = recordCopySchemas(CanonicalIdSchema);
 // PARTNER-CODES-1: the record types whose rows are the codes of a partner.
 const partnerCodes = partnerCodeSchemas(CanonicalIdSchema);
+// OTHER-NAMES-1: the record types whose rows are other names, or words.
+const otherNames = otherNameSchemas(CanonicalIdSchema);
+// RECORD-TREE-1: the links by which records stand in a tree.
+const recordTrees = recordTreeSchemas(CanonicalIdSchema);
 // NEW-BESIDE-1: the record types people may add from a form that links to them.
 const newBeside = newBesideSchemas(CanonicalIdSchema);
 const readyBefore = readyBeforeSchemas(CanonicalIdSchema);
@@ -4045,11 +4075,7 @@ const formulaRules = z
   .max(128)
   .optional();
 
-export const DocumentContentTypeV1Schema = z.enum([
-  'application/pdf',
-  'image/jpeg',
-  'image/png',
-]);
+export const DocumentContentTypeV1Schema = z.enum(DOCUMENT_CONTENT_TYPES);
 
 export const DocumentFilesFieldDefinitionSchema = z.strictObject({
   schemaVersion: z.literal('v6'),
@@ -4066,31 +4092,12 @@ export const DocumentFilesFieldDefinitionSchema = z.strictObject({
 // exact bytes, one contact signer and no completion effect. The compiler
 // refuses more than one signer ("not yet", 4b).
 const signatureLabel = z.string().trim().min(1).max(80);
-// Note 12b: the length is counted in Unicode code points, as PostgreSQL's
-// length() counts it when the consent is stored (consent_text_revisions).
-export const ConsentTextSchema = z
-  .string()
-  .refine((text) => [...text].length >= 20 && [...text].length <= 4000, {
-    message: 'Consent text is 20 to 4000 characters.',
-  })
-  .refine((text) => text === text.normalize('NFC'), {
-    message: 'Consent text must be in Unicode normal form C.',
-  })
-  .refine((text) => !/[<>]/u.test(text), {
-    message: 'Consent text is plain text without markup.',
-  });
-export const ConsentRevisionSchema = z.number().int().min(1).max(1_000_000);
-export const ConsentLocaleSchema = z
-  .string()
-  .regex(/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/u);
-export const ConsentTitleSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(120)
-  .refine((title) => title === title.normalize('NFC') && !/[<>]/u.test(title), {
-    message: 'The consent title is plain text without < or >.',
-  });
+export {
+  ConsentLocaleSchema,
+  ConsentRevisionSchema,
+  ConsentTextSchema,
+  ConsentTitleSchema,
+};
 // SIGN-SLOT-CUSTOMIZE S1: the one spelling of a retired document field. Only
 // the signature arm carries it in this vertical; absent means active, so the
 // bytes of existing releases do not change.
@@ -4149,12 +4156,8 @@ export const DocumentCategoryDefinitionSchema = z.strictObject({
   entityId: CanonicalIdSchema,
   fieldId: CanonicalIdSchema,
   label: z.string().trim().min(1).max(80),
-  contentTypes: z.array(DocumentContentTypeV1Schema).min(1).max(3),
-  maxBytes: z
-    .number()
-    .int()
-    .min(1)
-    .max(20 * 1024 * 1024),
+  contentTypes: z.array(DocumentContentTypeV1Schema).min(1).max(7),
+  maxBytes: z.number().int().min(1).max(DOCUMENT_BLOB_MAX_BYTES),
   maxCount: z.number().int().min(1).max(20),
   required: z.boolean(),
   retentionClass: CanonicalIdSchema,
@@ -4733,6 +4736,8 @@ const v6NormalizedShape = {
   ...oddRules,
   ...recordCopies,
   ...partnerCodes,
+  ...otherNames,
+  ...recordTrees,
   ...newBeside,
   ...readyBefore,
   ...companyBudget,
@@ -4946,6 +4951,8 @@ const v6AuthoredShape = {
   ...oddRules,
   ...recordCopies,
   ...partnerCodes,
+  ...otherNames,
+  ...recordTrees,
   ...newBeside,
   ...readyBefore,
   ...companyBudget,

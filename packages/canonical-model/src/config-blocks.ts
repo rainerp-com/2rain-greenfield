@@ -2202,16 +2202,16 @@ registerConfigBlock({
         block: 'button',
         label: String(one.label),
         entityId,
-        by: make
-          ? withRights(
-              withRights(
-                person(design, op, narrowed),
-                make.sees.map((id) => target(readOf(design, id)?.permission)),
-              ),
-              make.inside,
-              'inside',
-            )
-          : person(design, op, narrowed),
+        by: withRights(
+          withRights(
+            person(design, op, narrowed),
+            [...(make?.sees ?? []), ...(bill?.sees ?? [])].map((id) =>
+              target(readOf(design, id)?.permission),
+            ),
+          ),
+          make?.inside ?? [],
+          'inside',
+        ),
         ...unattended(op),
         ...(one.gateStateIds
           ? { from: [...(one.gateStateIds as string[])] }

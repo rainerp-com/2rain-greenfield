@@ -1,0 +1,176 @@
+{
+  "version": 1,
+  "packet": "SMALL-FIXES-1",
+  "entries": [
+    {
+      "name": "sf1-snapshot-opens-without-limit",
+      "claim": "A snapshot opens within the time that is left: behind whoever holds the live policy it ends as out of time and does not wait on.",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "original": "      await this.#begin(\n        client,\n        staffSessions.has(context)\n",
+      "replacement": "      await client.query(\n        staffSessions.has(context)\n",
+      "test": {
+        "files": ["test/postgres/read-snapshot.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/read-snapshot.test.ts",
+          "name": "SPEED-1 security fixes: one scope per page, both scopes of a moved grant, denials after the reads, one connection per request, invocations live",
+          "expected": "the opening of a snapshot waited beyond the time of the request"
+        }
+      ]
+    },
+    {
+      "name": "sf1-snapshot-ends-without-limit",
+      "claim": "The end of a snapshot, which asks for the live session, does not wait behind a long save of the same person beyond the time that is left.",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "original": "      await this.#begin(\n        client,\n        staffSessions.has(identity) ? 'BEGIN' : 'BEGIN READ ONLY',\n",
+      "replacement": "      await client.query(\n        staffSessions.has(identity) ? 'BEGIN' : 'BEGIN READ ONLY',\n",
+      "test": {
+        "files": ["test/postgres/staff-signin.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-signin.test.ts",
+          "name": "staff sessions derive one live scoped principal at entry and again at the protected write",
+          "expected": "the end of a snapshot waited beyond the time of the request"
+        }
+      ]
+    },
+    {
+      "name": "sf1-many-reads-hand-no-time",
+      "claim": "Many reads made together keep to the time their reader handed them, where the request itself has none.",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "original": "      { retry: false, ...(within && { within }) },\n",
+      "replacement": "      { retry: false },\n",
+      "test": {
+        "files": ["test/postgres/read-snapshot.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/read-snapshot.test.ts",
+          "name": "SPEED-1 security fixes: one scope per page, both scopes of a moved grant, denials after the reads, one connection per request, invocations live",
+          "expected": "the opening of a snapshot waited beyond the time handed to many reads"
+        }
+      ]
+    },
+    {
+      "name": "sf1-rights-asked-without-time",
+      "claim": "The rights of a source that are asked together are handed what is left of the time of its read.",
+      "file": "packages/postgres-provider/src/engine-source-list.ts",
+      "original": "            Number.isFinite(remaining()) ? remaining : undefined,\n",
+      "replacement": "            undefined,\n",
+      "test": {
+        "files": ["test/unit/step-deadline.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-deadline.test.ts",
+          "name": "five seconds hold for the questions about rights too, and each list is asked once",
+          "expected": "the rights of a source were asked without its time"
+        }
+      ]
+    },
+    {
+      "name": "sf1-robot-keeps-a-make",
+      "claim": "A robot keeps no make: only a person books a row.",
+      "file": "db/migrations/0439_row_makes.sql",
+      "original": "  IF person IS NULL OR north_star_internal.is_not_a_person(t, e, person)\n     OR north_star_internal.ledger_company_live(company, false) IS NULL\n     OR NOT EXISTS (SELECT FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id, p.release_id) = (t, e, released)) THEN\n",
+      "replacement": "  IF person IS NULL\n     OR north_star_internal.ledger_company_live(company, false) IS NULL\n     OR NOT EXISTS (SELECT FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id, p.release_id) = (t, e, released)) THEN\n",
+      "test": {
+        "files": ["test/postgres/row-make-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-walls.test.ts",
+          "name": "a robot with every right of a person keeps, undoes, reads and looks at nothing",
+          "expected": "the robot of a schedule was taken for a person"
+        }
+      ]
+    },
+    {
+      "name": "sf1-robot-undoes-a-make",
+      "claim": "A robot takes no make back.",
+      "file": "db/migrations/0439_row_makes.sql",
+      "original": "  IF NOT FOUND OR person IS NULL OR north_star_internal.is_not_a_person(t, e, person)\n",
+      "replacement": "  IF NOT FOUND OR person IS NULL\n",
+      "test": {
+        "files": ["test/postgres/row-make-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-walls.test.ts",
+          "name": "a robot with every right of a person keeps, undoes, reads and looks at nothing",
+          "expected": "the robot of a schedule was taken for a person"
+        }
+      ]
+    },
+    {
+      "name": "sf1-robot-reads-makes",
+      "claim": "A robot is told nothing of what was made of a row.",
+      "file": "db/migrations/0439_row_makes.sql",
+      "original": "  IF person IS NULL OR north_star_internal.is_not_a_person(t, e, person) THEN RETURN; END IF;\n  RETURN QUERY WITH found",
+      "replacement": "  IF person IS NULL THEN RETURN; END IF;\n  RETURN QUERY WITH found",
+      "test": {
+        "files": ["test/postgres/row-make-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-walls.test.ts",
+          "name": "a robot with every right of a person keeps, undoes, reads and looks at nothing",
+          "expected": "the robot of a schedule was taken for a person"
+        }
+      ]
+    },
+    {
+      "name": "sf1-robot-looks-at-a-rule",
+      "claim": "A look at a rule by a robot does not count as a look by a person, so the rule may not go alone after it.",
+      "file": "db/migrations/0439_row_makes.sql",
+      "original": "  IF person IS NULL OR north_star_internal.is_not_a_person(t, e, person) OR north_star_internal.ledger_company_live(company, false) IS NULL\n",
+      "replacement": "  IF person IS NULL OR north_star_internal.ledger_company_live(company, false) IS NULL\n",
+      "test": {
+        "files": ["test/postgres/row-make-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-walls.test.ts",
+          "name": "a robot with every right of a person keeps, undoes, reads and looks at nothing",
+          "expected": "the robot of a schedule was taken for a person"
+        }
+      ]
+    },
+    {
+      "name": "sf1-first-rows-as-if-all",
+      "claim": "A form that carries the first 500 rows of more says so, also where no other can be written.",
+      "file": "apps/web/src/step-button.ts",
+      "original": "    ? part\n    : `<p class=\"ask-written\">",
+      "replacement": "    ? ''\n    : `<p class=\"ask-written\">",
+      "test": {
+        "files": ["test/unit/ask-from-list.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ask-from-list.test.ts",
+          "name": "more rows to tick than a form carries is said also where none can be written",
+          "expected": "the first 500 stood there as if they were all"
+        }
+      ]
+    },
+    {
+      "name": "sf1-menus-stay-open",
+      "claim": "A menu that opens closes the other one, which it would lie over.",
+      "file": "apps/web/src/surface-client.ts",
+      "original": "!menu.contains(other)) other.open = false;",
+      "replacement": "!menu.contains(other)) break;",
+      "test": {
+        "files": ["test/integration/reference-picker-start-browser.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/integration/reference-picker-start-browser.test.ts",
+          "name": "a menu that opens closes the others, never the one it stands in",
+          "expected": "after “More”"
+        }
+      ]
+    }
+  ]
+}

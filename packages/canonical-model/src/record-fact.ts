@@ -15,10 +15,17 @@ import {
 } from './credit-limit.js';
 import { bankedLinksOf, neverBooks } from './bank-matched.js';
 import { billsPaidProblem, compileBillsPaid } from './bills-paid.js';
+import {
+  compiledLinkedHas,
+  linkedHasReads,
+  linkedHasWrong,
+} from './linked-has.js';
+import { amountTold } from './paid-amount.js';
 import { recordReadQuery } from './record-read-query.js';
 import { PROGRESS_REMAINING_CAPABILITY } from './progress-reader.js';
 import { isStartingValue } from './starting-value-schema.js';
 import { changeablePlace } from './field-changed.js';
+import { boundPlanOf, planRests } from './place-plan.js';
 import { TIME_ENTRIES_READ_CAPABILITY } from './time-clock.js';
 import {
   compileListEmpty,
@@ -53,6 +60,14 @@ export const active = (row: Json | undefined): row is Json =>
   row !== undefined && row.lifecycle !== 'retired';
 export const target = (value: unknown) =>
   String((value as Json | undefined)?.targetId ?? '');
+/** OUTSIDE-1-A1: what is asked, without of which records it is asked. */
+export function whatItAsks<C extends { readonly askedWhen?: unknown }>(
+  one: C,
+): Omit<C, 'askedWhen'> {
+  const { askedWhen, ...asks } = one;
+  void askedWhen;
+  return asks;
+}
 /** Whether a record of this type can be booked, by itself or as a member. */
 export const isBookedType = (revision: unknown, entityId: string): boolean =>
   rows(revision, 'operations').some((op) => {
@@ -328,6 +343,9 @@ export function linkedHereOf(
   revision: unknown,
   entityId: string,
   through?: boolean,
+  /** OUTSIDE-1-A3: `shared`: whoever asks looks at the company of what links
+   * here itself, so this one may belong to every company. */
+  { shared = false }: { readonly shared?: boolean } = {},
 ): LinkedHere[] {
   const owned = (of: string) => {
     const entity = rows(revision, 'entities').find((e) => e.entityId === of);
@@ -337,7 +355,7 @@ export function linkedHereOf(
     rows(revision, 'stateMachines').find(
       (m) => active(m) && target(m.entity) === of,
     );
-  if (!owned(entityId)) return [];
+  if (!shared && !owned(entityId)) return [];
   return rows(revision, 'relations').flatMap((r) => {
     if (
       !active(r) ||
@@ -861,7 +879,7 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
         : condition.stockLeaves && !condition.nobodyHas
           ? 'how the stock leaves is said only beside "nothing has it"'
           : null,
-    compile: (_revision, _entityId, c) => ({ ...c }),
+    compile: (_revision, _entityId, c) => whatItAsks(c),
     // Each booking's own record type decides whether its record is named.
     reads: (c, entityId, catalogs) => [
       ...(catalogs.operations as readonly Json[]).flatMap((operation) => {
@@ -962,7 +980,7 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
       isClockedType(revision, entityId)
         ? null
         : 'only a record type people clock in on can wait for the clocks',
-    compile: (_revision, _entityId, c) => ({ ...c }),
+    compile: (_revision, _entityId, c) => whatItAsks(c),
     reads: (_c, entityId, catalogs) => clocksRead(entityId, catalogs),
   },
   /** Nothing its slips took is still out. */
@@ -1046,6 +1064,15 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
     },
     reads: (c) => [{ of: c.sourceEntityId, queryId: c.readQueryId }],
   },
+  /** OUTSIDE-1-A3: at least one record of a type names it, in time. */
+  linkedHas: {
+    problem: (revision, entityId, c) => linkedHasWrong(revision, entityId, c),
+    compile: (revision, entityId, { kind, otherwise, ...asked }) => {
+      const made = compiledLinkedHas(revision, entityId, asked);
+      return made && { kind, ...made, otherwise };
+    },
+    reads: (c) => linkedHasReads(c),
+  },
   /** Nothing is left of what a count of the record's lines measures. */
   countedInFull: {
     problem: (revision, entityId, condition) =>
@@ -1093,6 +1120,13 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
         : null;
     },
     // That it is empty is said to whoever may make the move, and no text.
+    reads: () => [],
+  },
+  /** OUTSIDE-1-A4: a person agreed to these words for this record. */
+  wordsAgreed: {
+    problem: () => null,
+    compile: (_revision, _entityId, c) => whatItAsks(c),
+    // The words are the company's own, shown to whoever may make the move.
     reads: () => [],
   },
   /** SMALL-GAPS-275: the record this one links to is still active. */
@@ -1256,12 +1290,39 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
     },
     reads: (c) => [{ of: c.entityId, queryId: c.readQueryId }],
   },
+  /** ROUTES-3: the order of its stops, their times and what is on board. */
+  planHolds: {
+    problem: (revision, entityId, condition) =>
+      boundPlanOf(revision, condition.planEntityId)?.tripEntityId === entityId
+        ? null
+        : 'an action waits for the work plan at a place that goes by its own record type',
+    compile: (revision, _entityId, c) => {
+      const plan = boundPlanOf(revision, c.planEntityId);
+      return plan
+        ? {
+            kind: c.kind,
+            planEntityId: c.planEntityId,
+            label: plan.label,
+            readQueryIds: [
+              ...planRests(plan).queryIds,
+              ...(planRests(plan).readQueryIds ?? []),
+            ],
+            otherwise: c.otherwise,
+          }
+        : null;
+    },
+    reads: (c) => c.readQueryIds.map((queryId) => ({ of: queryId, queryId })),
+  },
   /** GOING-OUT-1: what the bills of the record owe is paid. */
   billsPaid: {
     problem: billsPaidProblem,
     compile: compileBillsPaid,
     reads: (c) =>
-      [...c.billReadQueryIds, ...c.heldReadQueryIds].map((queryId) => ({
+      [
+        ...c.billReadQueryIds,
+        ...c.heldReadQueryIds,
+        ...[amountTold(c.amount)?.readQueryId ?? []].flat(),
+      ].map((queryId) => ({
         of: queryId,
         queryId,
       })),

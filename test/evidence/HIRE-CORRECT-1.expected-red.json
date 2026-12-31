@@ -6,8 +6,8 @@
       "name": "hc1-dates-order-left-behind",
       "claim": "The order's own dates, by which it is billed, move with the booking in one press.",
       "file": "packages/postgres-provider/src/booking-capability-executor.ts",
-      "original": "    if (!follows) return undefined;\n    // Two bookings",
-      "replacement": "    if (follows) return undefined;\n    // Two bookings",
+      "original": "    if (!(await this.#datesFollow(request, values, reviewed))) return undefined;\n    // Two bookings",
+      "replacement": "    if (await this.#datesFollow(request, values, reviewed)) return undefined;\n    // Two bookings",
       "test": {
         "files": ["test/postgres/hire-dates.test.ts"],
         "namePattern": "^(?:longer and shorter: the page opens with the booked dates, shows the price before the yes, and booking and order change together)$"
@@ -42,8 +42,8 @@
       "name": "hc1-dates-unread",
       "claim": "A press that did not read whether the order's dates follow is refused.",
       "file": "packages/postgres-provider/src/booking-capability-executor.ts",
-      "original": "    if (typeof reviewed !== 'boolean')",
-      "replacement": "    if (reviewed === null)",
+      "original": "    if (!booking || !declared) return undefined;\n    if (typeof reviewed !== 'boolean')",
+      "replacement": "    if (!booking || !declared) return undefined;\n    if (reviewed === null)",
       "test": {
         "files": ["test/postgres/hire-dates.test.ts"],
         "namePattern": "^(?:the same press twice is one change; of two people one wins; a press that did not read whether the order follows is refused)$"

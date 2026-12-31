@@ -1,4 +1,4 @@
-// postgres-suite: postgres-929 (estimate 600 s)
+// postgres-suite: postgres-720 (estimate 221 s)
 /**
  * PROVE-1, item 2: a made-to-size thing with options, its quote on paper and,
  * once the quote is accepted, its order. The record types are made up; the

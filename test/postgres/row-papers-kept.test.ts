@@ -1,4 +1,4 @@
-// postgres-suite: postgres-913 (estimate 120 s)
+// postgres-suite: postgres-495 (estimate 61 s)
 /**
  * YEAR-SLIPS-1, part C, on PostgreSQL: what would be wrong without a word. A
  * right that goes while papers are made, somebody else making them at the same

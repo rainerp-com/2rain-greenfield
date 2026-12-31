@@ -648,7 +648,7 @@ function setsOn(source: Catalog, ownerEntity: string) {
       sets.set(key, {
         slots,
         label: String(op.label ?? key).replace(
-          /^(?:Hold|Confirm|Cancel) /u,
+          /^(?:Hold|Confirm|Cancel|Change times of) /u,
           '',
         ),
       });

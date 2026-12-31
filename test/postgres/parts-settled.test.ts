@@ -1,4 +1,4 @@
-// postgres-suite: postgres-339 (estimate 133 s)
+// postgres-suite: postgres-339 (estimate 91 s)
 /**
  * JOB-RIGHT-1 on PostgreSQL: an order is not closed while something its slips
  * took is on no issued invoice, and whoever cancels it reads what is still
@@ -22,6 +22,11 @@ import { recordFactReads } from '../../packages/canonical-model/src/record-fact.
 import { storageOf } from '../../packages/postgres-provider/src/charge-so-far.js';
 import { withModuleRuntimeRole } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import { partsOutFact } from '../../packages/postgres-provider/src/parts-out.js';
+import {
+  restsOf,
+  thingsAsked,
+} from '../../packages/postgres-provider/src/step-needs.js';
+import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { factCatalogs } from '../../packages/postgres-provider/src/record-facts.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
@@ -32,6 +37,10 @@ import {
   SLIP,
   withCreditedBills,
 } from '../helpers/taken-credit-world.js';
+import { needsBeside } from '../helpers/needs-beside.js';
+
+// OUTSIDE-1-A2: before each press the page says what it still needs.
+needsBeside(['partsBilled', 'partsBack']);
 
 const rule = (action: string, kind: string, otherwise: string) => ({
   kind: 'guardMove',
@@ -40,6 +49,13 @@ const rule = (action: string, kind: string, otherwise: string) => ({
   requires: { kind },
   otherwise,
 });
+/** A second way to end one, which refuses where Cancel only warns. */
+const giveUp = {
+  kind: 'extendLifecycle',
+  entity: `${NS}entity.${ORDER}`,
+  states: [{ label: 'Given up' }],
+  transitions: [{ label: 'Give up', from: 'Open', to: 'Given up' }],
+};
 /** An order may have an agreed price beside its parts, billed in shares. */
 const agreedList = {
   kind: 'addLineTable',
@@ -336,6 +352,16 @@ test('parts taken are billed or back, to the cent', { timeout: 900_000 }, (t) =>
         },
       );
 
+      await t.test('an action that waits until all of it is back', async () => {
+        const sold = await order('Order back', [
+          { quantity: '10', price: '5', total: '50', perSlip: '3' },
+        ]);
+        const slip = await ship(sold.id);
+        assert.match(await move('give_up', sold.id), /3 EA/u);
+        await partBack(sold.id, slip, '3');
+        assert.equal(await move('give_up', sold.id), 'accepted');
+      });
+
       await t.test(
         'BILLED-STANDS-1: an agreed price covers the parts; an hourly order beside it still waits for them',
         async () => {
@@ -428,12 +454,85 @@ test('parts taken are billed or back, to the cent', { timeout: 900_000 }, (t) =>
           );
         },
       );
+
+      // The last one: it takes a right away.
+      await t.test(
+        'OUTSIDE-1-A2: whoever may not read the agreed price is not told that it is billed or not',
+        async () => {
+          const sold = await order(
+            'Order kept',
+            [{ quantity: '10', price: '18', total: '180', perSlip: '3' }],
+            undefined,
+            undefined,
+            undefined,
+            async (parent) => {
+              await world.create(
+                `${ORDER}_agreed_price`,
+                { line_number: '1', work: 'All of it', agreed: '150' },
+                { parent },
+              );
+            },
+          );
+          await ship(sold.id);
+          const close = `${NS}operation.${ORDER}_action_close`;
+          const page = () =>
+            runtime.entry.run(MANAGER, async (view) => {
+              const told = await runtime.operationGateway.whatIsNeeded(
+                view,
+                { entityId: `${NS}entity.${ORDER}`, recordId: sold.id },
+                [close],
+                COMPANY,
+              );
+              return told![0]!.needs.map(({ kind, state }) => [kind, state]);
+            });
+          assert.deepEqual(await page(), [['partsBilled', 'missing']]);
+          // A role that hides the amount of the line hides it here too.
+          const names = await runtime.entry.run(MANAGER, async (view) => {
+            const storage = await storageOf(reader, view);
+            const [definition] = parsePinnedOperationCatalog(
+              view.projections.operation.payload,
+            ).filter(({ operationId }) => operationId === close);
+            return thingsAsked(definition as never, []).map((thing) =>
+              JSON.stringify(
+                restsOf(
+                  {
+                    view: view as never,
+                    storage,
+                    entityId: `${NS}entity.${ORDER}`,
+                    titleField: () => undefined,
+                  },
+                  thing,
+                ).of.names,
+              ),
+            );
+          });
+          assert.equal(names.length, 1);
+          assert.match(
+            names[0]!,
+            new RegExp(`"${NS}field.${ORDER}_agreed_price_agreed"`, 'u'),
+            'OUTSIDE-1-A2 agreed amount',
+          );
+          const { rowCount } = await pool.query(
+            `UPDATE platform.current_policy_permission_grants SET revoked_at = now()
+              WHERE permission_id = $1 AND revoked_at IS NULL`,
+            [`${NS}permission.${ORDER}_agreed_price_read`],
+          );
+          assert.ok(rowCount, 'the read of the agreed price has a right');
+          assert.deepEqual(
+            await page(),
+            [['partsBilled', 'looked']],
+            'OUTSIDE-1-A2 agreed line',
+          );
+        },
+      );
     },
     [
       agreedList,
       agreedButton,
       rule('Close', 'partsBilled', 'refuse'),
       rule('Cancel', 'partsBack', 'warn'),
+      giveUp,
+      rule('Give up', 'partsBack', 'refuse'),
     ],
   ),
 );

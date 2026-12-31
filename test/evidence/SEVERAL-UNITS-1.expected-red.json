@@ -49,7 +49,7 @@
         {
           "file": "test/unit/several-units-twice.test.ts",
           "name": "one call for each provider, the price locks last",
-          "expected": "Expected values to be strictly"
+          "expected": "one record at two cursors has moved"
         }
       ]
     },

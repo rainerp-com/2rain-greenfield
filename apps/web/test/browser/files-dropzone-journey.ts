@@ -179,7 +179,7 @@ export async function exerciseFilesDropzone(
   expect(Math.abs(box.width - box.height)).toBeLessThan(2);
   expect(box.width).toBeGreaterThan(120);
   await expect(blocks.nth(1).locator('.files-field__help')).toHaveText(
-    'Up to 4 files, PDF, JPG or PNG, 20 MB each',
+    'Up to 4 files, PDF, Excel (.xlsx), Word (.docx), JPG, PNG, CSV or text, 100 MB each',
   );
 
   // A wrong file type and a file over the limit are refused in plain words.

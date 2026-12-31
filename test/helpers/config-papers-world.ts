@@ -12,6 +12,7 @@ import type { Row } from './company-rule-fixture.js';
 import { entity, field, id, operation, relation } from './config-made-up.js';
 import { kindOfAccount } from './config-papers.js';
 import type { ConfigDriver, ConfigWorld } from './config-world.js';
+import { setUpOtherCurrencies } from './other-currency.js';
 
 type Values = Record<string, ImmutableJsonValue>;
 /** The books of the one company, at storage level: which of them are there. */
@@ -113,6 +114,68 @@ export function booksOf({ pool, world }: ConfigWorld) {
          VALUES (:scope,$1,gen_random_uuid(),'yes')`,
         [COMPANY],
       ]),
+    /** And no longer, as in another company that never turned it on. */
+    noNumbers: () =>
+      trusted(
+        ['SET LOCAL session_replication_role = replica', []],
+        ['DELETE FROM platform.stock_tracking_switches', []],
+      ),
+    /** The company uses dollars beside its own money, at these rates. */
+    async dollars(...rates: readonly (readonly [day: string, rate: string])[]) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(
+          `SELECT set_config('north_star.tenant_id',tenant_id::text,true),set_config('north_star.environment_id',environment_id::text,true)
+             FROM platform.ledger_companies WHERE company_id=$1`,
+          [COMPANY],
+        );
+        await setUpOtherCurrencies(client, COMPANY, { USD: rates });
+        await client.query('COMMIT');
+      } finally {
+        client.release();
+      }
+    },
+    /** The books are closed through this day, whatever is open in dollars. */
+    closeAnyhow: (day: string) =>
+      trusted(
+        ['SET LOCAL session_replication_role = replica', []],
+        [
+          'UPDATE platform.ledger_companies SET closed_through=$2 WHERE company_id=$1',
+          [COMPANY, day],
+        ],
+      ),
+    /** What a paper booked stands on a bank statement, finished or not. */
+    onStatement: (paper: string, finished: boolean) =>
+      trusted(
+        ['SET LOCAL session_replication_role = replica', []],
+        ['DELETE FROM platform.bank_reconciliation_matches', []],
+        [
+          `WITH entry AS (SELECT x.*, l.line_number, l.amount, l.account_id, gen_random_uuid() AS one
+               FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id)
+              WHERE x.record_id=$1 AND l.role_id='northstar.ledger:role.cash'),
+            matched AS (INSERT INTO platform.bank_reconciliation_matches (tenant_id,environment_id,company_id,match_set,line_id,entry_id,entry_line,amount,invocation_id)
+              SELECT tenant_id,environment_id,company_id,one,one,entry_id,line_number,amount,one FROM entry),
+            sets AS (INSERT INTO platform.bank_match_sets (tenant_id,environment_id,company_id,match_set,account_id,currency_code,principal_id,invocation_id)
+              SELECT tenant_id,environment_id,company_id,one,account_id,currency_code,one,one FROM entry WHERE $2),
+            lines AS (INSERT INTO platform.bank_statement_lines (tenant_id,environment_id,company_id,reconciliation_id,line_id,line_number,statement_date,amount,description,held)
+              SELECT tenant_id,environment_id,company_id,one,one,1,accounting_date,amount,'A line',true FROM entry WHERE $2)
+           INSERT INTO platform.bank_reconciliations (tenant_id,environment_id,company_id,reconciliation_id,bank_account_id,currency_code,period_start,period_end,opening_balance,closing_balance,statement_digest,state,completed_at)
+             SELECT tenant_id,environment_id,company_id,one,account_id,currency_code,'2026-01-01','2031-01-01',0,0,repeat('0',64),'completed',now() FROM entry WHERE $2`,
+          [paper, finished],
+        ],
+      ),
+    /** This account is kept for what another company of the owner owes. */
+    keepForOther: (from: string, to: string) =>
+      trusted(
+        ['SET LOCAL session_replication_role = replica', []],
+        [
+          `INSERT INTO platform.ledger_intercompany_accounts (tenant_id,environment_id,company_id,counterparty_company_id,due_from_account_id,due_to_account_id,designated_by,invocation_id)
+           SELECT :scope,$1,gen_random_uuid(),min(account_id::text) FILTER (WHERE account_code=$2)::uuid,min(account_id::text) FILTER (WHERE account_code=$3)::uuid,gen_random_uuid(),gen_random_uuid()
+             FROM platform.ledger_accounts WHERE company_id=$1`,
+          [COMPANY, from, to],
+        ],
+      ),
     /** The stock of the company is closed through this moment. */
     closeStock: (moment: string) =>
       trusted(
@@ -162,12 +225,17 @@ export function papersOf(at: ConfigWorld, driver: ConfigDriver) {
   const create = async (id: string, values: Values, relations: Values = {}) => {
     const recordId = randomUUID();
     const said = await driver.invoke(
-      driver.owner(),
+      me,
       id,
       { recordId, legalEntityId: COMPANY, values, relations },
       false,
     );
     return { recordId, said };
+  };
+  /** Who makes and presses from now on: somebody with this role, or the owner. */
+  let me = driver.owner();
+  const be = (role?: string) => {
+    me = role === undefined ? driver.owner() : at.people.get(role)!;
   };
   const sides = new Map<string, Promise<string>>();
   /** From now on papers are of somebody else. */
@@ -186,7 +254,7 @@ export function papersOf(at: ConfigWorld, driver: ConfigDriver) {
     return known;
   };
   return {
-    ...{ create, another },
+    ...{ create, another, be },
     /** A paper with these values, and a line for each amount: '' for none. */
     async paper(
       type: string,
@@ -289,7 +357,7 @@ export function papersOf(at: ConfigWorld, driver: ConfigDriver) {
     },
     takeOff: (type: string, money: string, use: string) =>
       driver.invoke(
-        driver.owner(),
+        me,
         operation(`${type}_archive`),
         {
           recordId: use,
@@ -307,7 +375,7 @@ export function papersOf(at: ConfigWorld, driver: ConfigDriver) {
     ): Promise<string> {
       const { revision } = await at.world.read(`custom_${type}`, recordId);
       return driver.invoke(
-        driver.owner(),
+        me,
         operation(`${type}_action_${does}`),
         { recordId, expectedRevision: revision, arguments: says },
         false,
@@ -320,10 +388,13 @@ export function papersOf(at: ConfigWorld, driver: ConfigDriver) {
         values = {},
         nobody = false,
         rows: all = [],
+        links = {},
       }: {
         values?: Values;
         nobody?: boolean;
         rows?: readonly Values[];
+        /** What each of its lines chooses. */
+        links?: Values;
       },
     ) {
       const made = await create(
@@ -339,7 +410,7 @@ export function papersOf(at: ConfigWorld, driver: ConfigDriver) {
         const { recordId, said } = await create(
           operation(`${type}_lines_create`),
           named(`${type}_lines`, { line_number: String(n + 1), ...row }),
-          { [relation(`${type}_lines_parent`)]: made.recordId },
+          { ...links, [relation(`${type}_lines_parent`)]: made.recordId },
         );
         assert.equal(said, 'succeeded');
         lineIds.push(recordId);
@@ -381,6 +452,16 @@ export function papersOf(at: ConfigWorld, driver: ConfigDriver) {
       );
       assert.equal(said, 'succeeded');
       return recordId;
+    },
+    /** What is said to whoever puts away a ware or a place. */
+    async putAway(type: 'item' | 'location', recordId: string) {
+      const { revision } = await at.world.read(type, recordId);
+      return driver.invoke(
+        driver.owner(),
+        id(`operation.${type}_archive`),
+        { recordId, expectedRevision: revision },
+        false,
+      );
     },
     /** Goods that came in on this day, ready to be received. */
     async arrival(
@@ -424,7 +505,7 @@ export function papersOf(at: ConfigWorld, driver: ConfigDriver) {
     async act(type: string, does: string, recordId: string, values?: Values) {
       const { revision } = await at.world.read(`custom_${type}`, recordId);
       return driver.invoke(
-        driver.owner(),
+        me,
         operation(`${type}_${does}`),
         {
           ...{ recordId, expectedRevision: revision },

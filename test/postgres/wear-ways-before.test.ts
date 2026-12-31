@@ -1,4 +1,4 @@
-// postgres-suite: postgres-859 (estimate 8 s)
+// postgres-suite: postgres-362 (estimate 10 s)
 /**
  * WEAR-1: assets that were in use before there was a choice, with booked months:
  * after the migration every month to the end is what it was, to the cent, and

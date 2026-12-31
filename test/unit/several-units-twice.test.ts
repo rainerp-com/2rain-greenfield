@@ -20,6 +20,7 @@ import {
   periodInWords,
   unitWords,
 } from '../../packages/postgres-provider/src/billing-members.js';
+import { AGREED_PRICE_BINDING } from '../../packages/postgres-provider/src/agreed-price-fence.js';
 import { useFencesTogether } from '../../packages/postgres-provider/src/service-use-fence.js';
 import { entity, field, relation, type Json } from '../helpers/proof-names.js';
 import {
@@ -442,5 +443,21 @@ test('one call for each provider, the price locks last', () => {
   assert.equal(
     useFencesTogether([use('booking', 'a'), use('booking', 'a', '2')]),
     null,
+    'one record at two cursors has moved',
+  );
+  // TWO-PRICED-RULES-1: two rules of one record have a price each; of one rule
+  // there is still only one last price.
+  const price = (cursor: string) => use(AGREED_PRICE_BINDING, 'a', cursor);
+  assert.deepEqual(
+    useFencesTogether([price('rent:2'), price('fee:1'), price('rent:2')])?.map(
+      ([, owners]) => owners.map((o) => o.cursor),
+    ),
+    [['fee:1', 'rent:2']],
+    'TWO-PRICED-RULES-1 each rule by itself',
+  );
+  assert.equal(
+    useFencesTogether([price('rent:2'), price('fee:1'), price('rent:3')]),
+    null,
+    'TWO-PRICED-RULES-1 one rule at two prices',
   );
 });

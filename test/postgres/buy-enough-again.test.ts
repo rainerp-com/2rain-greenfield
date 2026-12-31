@@ -1,4 +1,4 @@
-// postgres-suite: postgres-856 (estimate 230 s)
+// postgres-suite: postgres-175 (estimate 257 s)
 /**
  * BUY-ENOUGH-1 on PostgreSQL: nothing is bought twice. An order the list made
  * counts as there for each of its items; what is being made counts on the list

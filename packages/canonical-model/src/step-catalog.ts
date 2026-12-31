@@ -200,6 +200,7 @@ export type StepEngineKind =
   | 'answerAsk'
   | 'addAiLimit'
   | 'liftAiLimit'
+  | 'setCalendar'
   | 'stopBulkJob'
   | 'takeActBack'
   | 'connectApp'
@@ -219,6 +220,9 @@ export type StepEngineKind =
   | 'forgetChoice'
   | 'openLabels'
   | 'goTo'
+  | 'fitIn'
+  | 'bookNewTimes'
+  | 'planDay'
   | 'countLine'
   | 'openCamera'
   | 'send'
@@ -908,6 +912,72 @@ const linksThatChange = ({
     operations: [...sets, ...operationsWith('registeredCapabilityEffect')],
   }))
     of.set(entityId, [...(of.get(entityId) ?? []), operationId]);
+  return [...of].map(([entityId, operationIds]) => ({
+    entityId,
+    operationIds,
+    needs: 'any',
+  }));
+};
+/** ROUTES-3B: the stops that can be put into a trip after they were made, by
+ * their edit and the change of that one link. */
+const stopsToFit = ({
+  part,
+  operationsOf,
+  operationsWith,
+}: DesignIndex): readonly StepOffer[] => {
+  const plans = part('placePlans');
+  if (!plans.length) return [];
+  const links = changeableLinks({
+    operations: operationsWith('setRelationEffect'),
+  });
+  return plans.flatMap(({ entityId, tripRelationId }) => {
+    const type = String(entityId);
+    const link = links.find(
+      (one) => one.entityId === type && one.relationId === tripRelationId,
+    );
+    const [edit] = operationsOf(type, 'updateRecordEffect');
+    return link && edit
+      ? [
+          {
+            entityId: type,
+            operationIds: [String(edit.operationId), link.operationId],
+          },
+        ]
+      : [];
+  });
+};
+/** ROUTES-3B: what goes out and books what goes along, where the times of that
+ * can be changed: each role by its own act, or a set by its. */
+const tripsThatBook = ({
+  part,
+  operationsWith,
+}: DesignIndex): readonly StepOffer[] => {
+  const slots = new Set(
+    part('placePlans').flatMap(({ books }) =>
+      ((books ?? []) as readonly Row[]).map(({ slotId }) => slotId),
+    ),
+  );
+  if (!slots.size) return [];
+  const of = new Map<string, string[]>();
+  for (const { operationId, booking } of operationsWith(
+    'registeredCapabilityEffect',
+  )) {
+    const {
+      operation,
+      slotId,
+      ownerEntity,
+      slots: all,
+    } = (booking ?? {}) as Row & { readonly slots?: readonly string[] };
+    if (
+      operation === 'changeInterval' &&
+      (all ?? [slotId]).some((one) => slots.has(one))
+    )
+      of.set(String(ownerEntity), [
+        ...(of.get(String(ownerEntity)) ?? []),
+        String(operationId),
+      ]);
+  }
+  // Which of them it takes, its bookings say; the engine asks that one.
   return [...of].map(([entityId, operationIds]) => ({
     entityId,
     operationIds,
@@ -5399,6 +5469,127 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   },
   // BOOKS-GAPS-1: money that went from one own account to another. It is an
   // ordinary journal of two lines, so all that knows a journal knows it.
+  fitIn: engine('fitIn', ['record', 'value', 'figures'], {
+    notAStep: 'a person chooses the place and reads the new plan',
+    also: ['books'],
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Fit in',
+      does: 'It puts this into the order of something that goes out already: a person chooses among up to five places, the least minutes more first, and reads the old and the new plan. One yes changes the order and what is booked, or nothing.',
+      asks: [
+        {
+          id: 'place',
+          label: 'Where',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      offered: { byDesign: stopsToFit },
+      reads: [
+        'up to five places, with the minutes more, leaving and coming back',
+        'where it does not fit, and why',
+        'when each place is reached now and then, and what is on board',
+        'what is booked now and then',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        inTrip: 'It is in a plan already. Nothing was changed.',
+        missing:
+          'Something of it is not known yet, so nobody can say where it fits.',
+        noPlace: 'It fits nowhere as things stand.',
+        doesNotHold: 'It would not hold. Nothing was changed.',
+        notFree: 'What goes along is not free then. Nothing was changed.',
+        noTimes:
+          'What goes along cannot get other times here. Nothing was changed.',
+        held: 'Somebody else is changing this at this moment. Nothing was changed. Try again.',
+        tooMany:
+          'There is more planned ahead than one look may work out. Nothing was changed.',
+        refused: 'It cannot be changed now. Nothing was changed.',
+      },
+      again: 'A second press finds it in its place and changes nothing.',
+      undo: 'Take it out by changing its link, and book the new times of what went out: for what it needs then.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  bookNewTimes: engine('bookNewTimes', ['record', 'value', 'figures'], {
+    notAStep: 'a person reads which times are booked now and which then',
+    also: ['books'],
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Book the new times',
+      does: 'It changes what this has booked to the time from leaving to coming back, as its plan stands now: all that is booked together or nothing.',
+      asks: [],
+      offered: { byDesign: tripsThatBook },
+      reads: [
+        'when it leaves and is back',
+        'what is booked now and then',
+        'what does not hold even so',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        missing: 'When it is back is not known, so nothing can be booked.',
+        notBooked:
+          'Nothing is booked for it yet. Hold what goes along first. Nothing was changed.',
+        doesNotHold: 'It would not hold. Nothing was changed.',
+        notFree: 'What goes along is not free then. Nothing was changed.',
+        noTimes:
+          'What goes along cannot get other times here. Nothing was changed.',
+        held: 'Somebody else is changing this at this moment. Nothing was changed. Try again.',
+        refused: 'It cannot be changed now. Nothing was changed.',
+      },
+      again: 'A second press finds it booked for what it needs.',
+      undo: 'Change the plan back and press it again.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  planDay: engine('planDay', ['record', 'value', 'figures'], {
+    notAStep: 'a person names the day and reads the whole plan',
+    button: {
+      version: 1,
+      on: 'list',
+      label: 'Plan a day',
+      does: 'It looks for the best way to put the work of one day into what goes out on that day: which one goes with which, and in what order. A person reads it beside how it stands now. One yes writes all of it or nothing. Nothing is booked, and nothing that is booked changes.',
+      asks: [
+        {
+          id: 'day',
+          label: 'Which day',
+          type: 'day',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      offered: { byDesign: stopsToFit },
+      reads: [
+        'who goes where then and in what order, and where each one is now',
+        'when each place is reached, and what is on board',
+        'what was not placed, and why',
+        'what is left as it is, and why',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        past: 'That day is over. Choose today or a later day.',
+        noTrips: 'Nothing goes out on that day. Nothing was changed.',
+        nothingBetter:
+          'No better plan was found than what stands. Nothing was changed.',
+        inTrip: 'Something is in a plan already. Nothing was changed.',
+        doesNotHold: 'It would not hold. Nothing was changed.',
+        busy: 'Other days are being planned at this moment. Nothing was changed. Try again in a minute.',
+        held: 'Somebody else is changing this at this moment. Nothing was changed. Try again.',
+        tooMany:
+          'There is more on that day than one plan may work out. Nothing was changed.',
+        refused: 'It cannot be changed now. Nothing was changed.',
+      },
+      again: 'A second press finds the plan in place and changes nothing.',
+      undo: 'Put each one back by its link and its number, as the plan showed where it was. Nothing booked and no date of what goes out has changed.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
   moveMoney: engine('moveMoney', ['record', 'figures'], {
     notAStep: 'a person names both accounts, the amount and the day',
     onlyByYes: 'posts',
@@ -5759,6 +5950,60 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     }),
     byAssistant: 'alone',
   },
+  // CALENDAR-SET-1: in which time zone a business lives, and when its day begins.
+  setCalendar: engine('setCalendar', ['record', 'value'], {
+    notAStep: BY_AN_OWNER,
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Set the time zone and the start of the day',
+      does: 'It sets the time zone of the business and the hour its day begins, for all its companies, from a day on that is still to come. What is dated already keeps its day.',
+      asks: [
+        {
+          id: 'zone',
+          label: 'Time zone',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'dayBegins',
+          label: 'The day begins at',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'from',
+          label: 'From this day on',
+          type: 'day',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      ownerOnly: true,
+      offered: { byDesign: onCompany },
+      reads: [
+        'the time zone and the start of the day now and from then on',
+        'what goes on by the old ones',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'Only an owner of the business sets its time zone and the start of its day. Nothing was changed.',
+        changed:
+          'The time zone or the start of the day was changed since you looked. Nothing was changed by you. Look at it again.',
+        ownCalendar:
+          'This company has a time zone and a day of its own, so it cannot be set here. Nothing was changed.',
+        sharedPlace:
+          'This business has more than one place to work in, such as one to try things out, and they share one time zone. It cannot be set here. Nothing was changed.',
+      },
+      again: 'The same form sent twice sets it once.',
+      undo: 'Set it back, from a later day on. The days between keep what held then.',
+      compared: 'underLocks',
+      keys: 'form',
+    },
+  }),
   // ACCRUE-1: what is expected and not here. A draft, and two words of a person.
   draftNoBillYet: engine('draftNoBillYet', ['record', 'draft', 'figures'], {
     notAStep: 'a person reads why it is expected, and says yes to the draft',

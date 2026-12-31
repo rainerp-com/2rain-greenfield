@@ -8,6 +8,11 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 
+import { limitedModel } from '../../apps/api/src/staff-assistant.js';
+import {
+  meteredNext,
+  SpendMeter,
+} from '../../packages/operations-agent/src/metering.js';
 import { ModelKey } from '../../packages/operations-agent/src/keys.js';
 import { openAiModel } from '../../packages/operations-agent/src/openai-model.js';
 
@@ -139,4 +144,117 @@ test('an OpenAI error never carries the key', async () => {
   } finally {
     await server.close();
   }
+});
+
+test('a Stop that came before the call sends nothing', async () => {
+  const server = await standIn(() => ({ status: 200, body: { output: [] } }));
+  try {
+    const model = openAiModel({
+      key: new ModelKey(KEY),
+      modelId: 'gpt-test',
+      baseURL: server.baseURL,
+    });
+    await assert.rejects(
+      model.next({
+        system: 's',
+        tools: [],
+        conversation: [],
+        signal: AbortSignal.abort(),
+      }),
+      { name: 'AbortError' },
+      'the service was asked after a Stop',
+    );
+    assert.equal(server.seen.length, 0, 'the service was asked after a Stop');
+  } finally {
+    await server.close();
+  }
+});
+
+test('a Stop while the reservation is written: the service is not asked, and nothing counts', async () => {
+  const stop = new AbortController();
+  const settled: number[] = [];
+  let asked = 0;
+  const model = limitedModel(
+    {
+      modelId: 'made-up',
+      next: () => {
+        asked += 1;
+        return Promise.reject(new Error('asked'));
+      },
+    },
+    { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 },
+    100,
+    {
+      reserve: () => {
+        stop.abort();
+        return Promise.resolve({
+          outcome: 'reserved',
+          settle: (micros: number) => {
+            settled.push(micros);
+            return Promise.resolve();
+          },
+        } as never);
+      },
+    },
+  )({} as never, 'chat' as never);
+  await assert.rejects(
+    model.next({
+      system: 's',
+      tools: [],
+      conversation: [],
+      signal: stop.signal,
+    }),
+    { name: 'AbortError' },
+    'the service was asked after a Stop',
+  );
+  assert.equal(asked, 0);
+  assert.deepEqual(settled, [0]);
+});
+
+test('a question that a Stop kept from going out costs the chat nothing; one that went out does', async () => {
+  const prices = { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 };
+  /** The Stop comes when the company's money is reserved, or in the call. */
+  const spentWhenStopped = async (when: 'reserving' | 'before' | 'asked') => {
+    const stop = new AbortController();
+    const meter = new SpendMeter(prices, 100);
+    const limited = limitedModel(
+      {
+        modelId: 'made-up',
+        next: ({ signal }) => {
+          stop.abort();
+          return Promise.reject(signal!.reason as Error);
+        },
+      },
+      prices,
+      100,
+      {
+        reserve: () => {
+          if (when === 'reserving') stop.abort();
+          return Promise.resolve({
+            outcome: 'reserved',
+            settle: () => Promise.resolve(),
+          } as never);
+        },
+      },
+    )({} as never, 'chat' as never);
+    await assert.rejects(
+      meteredNext(
+        {
+          modelId: 'made-up',
+          // As the served chat does: the sign-in is asked about first.
+          next: (request) => {
+            if (when === 'before') stop.abort();
+            return limited.next(request);
+          },
+        },
+        meter,
+        { system: 's', tools: [], conversation: [], signal: stop.signal },
+      ),
+      { name: 'AbortError' },
+    );
+    return meter.usd;
+  };
+  assert.equal(await spentWhenStopped('reserving'), 0);
+  assert.equal(await spentWhenStopped('before'), 0);
+  assert.ok((await spentWhenStopped('asked')) > 0);
 });

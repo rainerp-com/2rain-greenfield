@@ -22,6 +22,7 @@ import { documentEditor } from '../../apps/web/src/document-editor.js';
 import { boardSlots } from '../../apps/web/src/board.js';
 import { readMapSlots } from '../../apps/web/src/map-view.js';
 import {
+  rememberedCompany,
   resolveWorkspaceEntry,
   workspaceSearch,
 } from '../../apps/web/src/workspace-entry.js';
@@ -109,6 +110,7 @@ import {
   CURRENT_POLICY_DECISION_VERSION,
   REQUEST_RUNTIME_PROJECTION_FAMILIES,
   trustedContextForRequestRuntimeView,
+  viewWithEngines,
   type CurrentPolicyDecisionRequest,
   type CurrentPolicyGateway,
   type CurrentPolicySubject,
@@ -9684,6 +9686,29 @@ test('FORM-3: a declared choice inside quick create is rendered, defaulted and a
       );
     },
   );
+});
+
+test('two pages of one person load at once in two companies: each keeps its own, and the last one chosen is remembered', async () => {
+  const f = await orderEntryWitness();
+  const loads = (view: typeof f.view, company: string) =>
+    resolveWorkspaceEntry(
+      view,
+      f.list,
+      new URL(
+        `http://fixture.local/?${new URLSearchParams({
+          surface: f.list.surfaceId,
+          [`${f.ns}:parameter.sales_order_list_legal_entity_scope`]: company,
+        }).toString()}`,
+      ),
+      f.gateways.queryGateway,
+    );
+  // The same person on the same release, asking for another page.
+  const [other, later] = [0, 1].map(() => viewWithEngines(f.view, null));
+  await loads(f.view, f.scopes[1]!);
+  await loads(other!, f.scopes[0]!);
+  assert.equal(rememberedCompany(f.view), f.scopes[1]);
+  assert.equal(rememberedCompany(other!), f.scopes[0]);
+  assert.equal(rememberedCompany(later!), f.scopes[0]);
 });
 
 test('order entry: choice, advisory preference invalidation, foreign scope and identity separation never retarget an open buffer', async () => {

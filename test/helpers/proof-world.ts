@@ -30,6 +30,7 @@ import { outcome, previewPosting } from './billing-drafts-world.js';
 import { installableRelease } from './combined-business.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
 import { N, ZONE, field, relation, type Json } from './proof-names.js';
+import { onTestClock, withTestClockAway } from './test-clock-away.js';
 import { composeSteps, type Step } from './three-in-one-setup.js';
 
 export * from './proof-names.js';
@@ -88,6 +89,14 @@ const CLOCKED = [
   'booking_owner_page',
 ];
 
+/** What Customize takes as a change of its own, never inside a set. */
+const ALONE = new Set([
+  'addValidation',
+  'guardMove',
+  'saveLogicBlock',
+  'saveWorkflow',
+]);
+
 type Database = Parameters<Parameters<typeof withEphemeralPostgres>[1]>[0];
 
 /** The world, for as long as its database lives. */
@@ -97,7 +106,13 @@ export async function openProofWorld(
   first: readonly Step[],
   /** BATCH-277: what the company was installed with, before the first change. */
   installed: readonly Step[] = [],
+  /** Papers can be made and read back. */
+  papers = false,
 ) {
+  if (papers)
+    await pool.query(
+      "ALTER DATABASE postgres SET north_star.isolated_document_demo = 'on'",
+    );
   const options = {
     databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
     tenantSlug: slug,
@@ -110,7 +125,11 @@ export async function openProofWorld(
       ),
     }),
   };
-  const app = await startComposedApplication({ ...application, port: 0 });
+  const app = await startComposedApplication({
+    ...application,
+    ...(papers && { documentDemoScanner: true }),
+    port: 0,
+  });
   const opened = await openCustomizeService(application);
   const close = async () => {
     await opened.close();
@@ -140,7 +159,7 @@ export async function openProofWorld(
         together = [];
       };
       for (const patch of patches) {
-        if (['addValidation', 'guardMove'].includes(patch.kind)) {
+        if (ALONE.has(patch.kind)) {
           await flush();
           await saveOne([patch]);
         } else {
@@ -159,15 +178,12 @@ export async function openProofWorld(
       const before = kept.length;
       steps = [...kept, ...more];
       made = composedAsDrafted(steps);
-      // The clock is no table of a release, so it is put away meanwhile.
-      const { rows } = await pool.query<{ instant: Date }>(
-        'SELECT instant FROM public.booking_test_clock',
-      );
-      await pool.query('DROP TABLE public.booking_test_clock');
-      if (instead)
-        assert.equal((await opened.service.rollback()).status, 'rolledBack');
-      await save(made.drafts.slice(before));
-      await startClock(rows[0]!.instant);
+      const { drafts } = made;
+      await withTestClockAway(pool, async () => {
+        if (instead)
+          assert.equal((await opened.service.rollback()).status, 'rolledBack');
+        await save(drafts.slice(before));
+      });
     };
     const startClock = async (instant: Date) => {
       await pool.query(
@@ -181,9 +197,7 @@ export async function openProofWorld(
 
     // The test clock: bookings, and the day a charge review reads.
     await startClock(new Date());
-    await pool.query(
-      'CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT instant FROM public.booking_test_clock $$',
-    );
+    await onTestClock(pool);
     // Every read of "now" that a hire, its charge and its invoice share takes
     // the test's clock, so they agree on the day as they do on a real one.
     const NOW = '(SELECT instant FROM public.booking_test_clock)';
@@ -278,7 +292,14 @@ export async function openProofWorld(
         ),
       );
       if (!reviewed.grant)
-        throw new Error(`refused at the review: ${JSON.stringify(reviewed)}`);
+        throw new Error(
+          `refused at the review: ${JSON.stringify(
+            reviewed,
+            (_, one: unknown) =>
+              // The sentence of a refusal is no field of its own.
+              one instanceof Error ? { ...one, message: one.message } : one,
+          )}`,
+        );
       const done = await app.runtime.entry.run(MANAGER, (view) =>
         app.runtime.operationGateway.invoke(
           view,
@@ -509,6 +530,7 @@ export const withProofWorld = (
   steps: readonly Step[],
   run: (world: ProofWorld) => Promise<void>,
   installed: readonly Step[] = [],
+  papers = false,
 ) =>
   withEphemeralPostgres(
     slug,
@@ -518,6 +540,7 @@ export const withProofWorld = (
         slug,
         steps,
         installed,
+        papers,
       );
       try {
         await run(world);

@@ -1,0 +1,130 @@
+{
+  "version": 1,
+  "packet": "STOP-CALL-1",
+  "entries": [
+    {
+      "name": "sc1-stop-while-reserving",
+      "claim": "A Stop that comes while the reservation is written: the AI service is not asked, and the company pays nothing.",
+      "file": "apps/api/src/staff-assistant.ts",
+      "original": "      if (request.signal?.aborted) {\n        await settle(0);\n        throw new NothingWasAsked(request.signal);\n      }\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/openai-model.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/openai-model.test.ts",
+          "name": "a Stop while the reservation is written: the service is not asked, and nothing counts",
+          "expected": "the service was asked after a Stop"
+        },
+        {
+          "file": "test/unit/openai-model.test.ts",
+          "name": "a question that a Stop kept from going out costs the chat nothing; one that went out does",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "sc1-stop-before-openai",
+      "claim": "A Stop that came before the call sends nothing to the service.",
+      "file": "packages/operations-agent/src/openai-model.ts",
+      "original": "      request.signal?.throwIfAborted();\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/openai-model.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/openai-model.test.ts",
+          "name": "a Stop that came before the call sends nothing",
+          "expected": "the service was asked after a Stop"
+        }
+      ]
+    },
+    {
+      "name": "sc1-read-after-stop",
+      "claim": "After a Stop the worker writes no word as read: the new one would never be answered.",
+      "file": "packages/postgres-provider/src/agent-run-store.ts",
+      "original": "        mayRead(mine, entries);\n        const after",
+      "replacement": "        const after",
+      "test": {
+        "files": ["test/postgres/agent-run-store.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/agent-run-store.test.ts",
+          "name": "after a Stop nothing is noted as read, and a history that has it opens",
+          "expected": "the word after a Stop counts as read, and never has an answer"
+        }
+      ]
+    },
+    {
+      "name": "sc1-read-after-stop-together",
+      "claim": "The same for what is written with a look at the lead and its helpers.",
+      "file": "packages/postgres-provider/src/agent-run-store.ts",
+      "original": "        mayRead(mine, entries);\n        return takes",
+      "replacement": "        return takes",
+      "test": {
+        "files": ["test/postgres/agent-run-store.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/agent-run-store.test.ts",
+          "name": "after a Stop nothing is noted as read, and a history that has it opens",
+          "expected": "the word after a Stop counts as read, and never has an answer"
+        }
+      ]
+    },
+    {
+      "name": "sc1-old-history-shut",
+      "claim": "A chat whose history holds a word read after a Stop still opens.",
+      "file": "packages/operations-agent/src/run-state.ts",
+      "original": "    case 'read':\n",
+      "replacement": "    case 'read':\n      mustBeOpen();\n",
+      "test": {
+        "files": ["test/unit/agent-run-state.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/agent-run-state.test.ts",
+          "name": "a chat rests between two words, is taken up after a stop, and goes on unseen",
+          "expected": "notOpen"
+        }
+      ]
+    },
+    {
+      "name": "sc1-broken-call-costs-nothing",
+      "claim": "What a call cost that a Stop broke off counts against the limit of the chat.",
+      "file": "packages/operations-agent/src/run-worker.ts",
+      "original": "      this.#spentBeside += spentIn(entries);\n",
+      "replacement": "      void entries;\n",
+      "test": {
+        "files": ["test/postgres/agent-run-worker.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/agent-run-worker.test.ts",
+          "name": "Stop, then \"do this instead\"",
+          "expected": "the call that a Stop broke off cost nothing"
+        }
+      ]
+    },
+    {
+      "name": "sc1-undo-untold",
+      "claim": "An undo that a Stop overtook is told to the person and to the AI.",
+      "file": "packages/operations-agent/src/run-worker.ts",
+      "original": "          kept.undoes &&\n",
+      "replacement": "          kept.undoes === '' &&\n",
+      "test": {
+        "files": ["test/postgres/agent-run-worker.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/agent-run-worker.test.ts",
+          "name": "an Undo that a Stop overtook is told, to the person and to the AI",
+          "expected": "nobody says that the change was taken back"
+        }
+      ]
+    }
+  ]
+}

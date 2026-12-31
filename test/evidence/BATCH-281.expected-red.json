@@ -28,8 +28,8 @@
       "name": "b281-lines-read-again",
       "claim": "The lines of a document are read in one snapshot; when a right was withdrawn meanwhile, all of them are read again by the rights that stand.",
       "file": "packages/postgres-provider/src/request-context.ts",
-      "original": "    if (!(error instanceof ReadSnapshotPolicyChangedError)) throw error;\n    return work();\n",
-      "replacement": "    if (!(error instanceof ReadSnapshotPolicyChangedError)) throw error;\n    return undefined as T;\n",
+      "original": "    if (!(error instanceof ReadSnapshotPolicyChangedError)) throw error;\n    if (!within) return work();\n",
+      "replacement": "    if (!(error instanceof ReadSnapshotPolicyChangedError)) throw error;\n    if (!within) return undefined as T;\n",
       "test": {
         "files": ["test/postgres/current-policy.test.ts"]
       },

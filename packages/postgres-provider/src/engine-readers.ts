@@ -13,6 +13,7 @@ import './odd-source-read.js';
 import './open-documents-read.js';
 import './outside-rows-read.js';
 import './paper-read.js';
+import './place-plan-read.js';
 import './program-app-read.js';
 import './ready-before-read.js';
 import './reminders-read.js';

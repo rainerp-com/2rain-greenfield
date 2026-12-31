@@ -16,6 +16,11 @@ import { StaffServicesRefusal } from './staff-services.js';
 import { takeProviderSettings } from './provider-settings.js';
 import { contactHandler } from './contact-http.js';
 import { contactUploads } from './contact-upload-http.js';
+import {
+  DOCUMENT_BLOB_MAX_BYTES,
+  transferMilliseconds,
+} from '../../../packages/canonical-model/src/documents.js';
+import { onlyFilesTakeLong } from './slow-files.js';
 import { stagedScannerClient } from './staged-scanner-client.js';
 import { createServer } from 'node:https';
 import pg from 'pg';
@@ -249,6 +254,23 @@ async function main() {
     } finally {
       await pool.end();
     }
+    return;
+  }
+  if (mode === 'file-room') {
+    // FILE-ROOM-1: how much every company keeps in files, and how much it may.
+    const { runFileRoomCommand } = await import('./staff-file-room.js');
+    await runFileRoomCommand(realm, process.argv.slice(3), () =>
+      databaseSetting('STAFF_INSTALLER_DATABASE_URL'),
+    );
+    return;
+  }
+  if (mode === 'erasing-settings' || mode === 'erasing-take-over') {
+    // OUTSIDE-1, E: how long backups stay and where the copy outside stands; and
+    // the step after a backup was put back.
+    const { runErasingCommand } = await import('./staff-erasing.js');
+    await runErasingCommand(mode, realm, process.argv.slice(3), () =>
+      databaseSetting('STAFF_INSTALLER_DATABASE_URL'),
+    );
     return;
   }
   if (mode === 'decisions' || mode === 'activate') {
@@ -837,7 +859,10 @@ async function main() {
       throw error;
     }
   }
-  server.requestTimeout = 15000;
+  onlyFilesTakeLong(
+    server,
+    30000 + transferMilliseconds(DOCUMENT_BLOB_MAX_BYTES),
+  );
   server.listen(
     Number(origin.port || 443),
     process.env.STAFF_BIND_ADDRESS ?? '127.0.0.1',

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-866 (estimate 60 s)
+// postgres-suite: postgres-456 (estimate 41 s)
 /**
  * OUTSIDE-1, the public site in a real browser, without script: a visitor comes
  * to a test's address, looks round, opens one record with its lines and picture

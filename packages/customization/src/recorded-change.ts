@@ -42,16 +42,25 @@ export function recordedChange(
     : prepared;
 }
 
+/** `written`, and what a part of an engine brings (`writes`, PART-OPEN-1). */
+const holdsWritten = (member: SingleCustomizationPatch): boolean =>
+  'written' in member ||
+  (member.kind === 'declareEnginePart' && 'writes' in member);
+
 /** A change that came from outside, without what only drafting writes. */
 export function withoutWritten(change: CustomizationPatch): CustomizationPatch {
   const plain = <T extends SingleCustomizationPatch>(member: T): T => {
-    if (!('written' in member)) return member;
-    const { written, ...rest } = member as T & { written?: unknown };
+    if (!holdsWritten(member)) return member;
+    const { written, writes, ...rest } = member as T & {
+      written?: unknown;
+      writes?: unknown;
+    };
     void written;
+    void writes;
     return rest as unknown as T;
   };
   return change.kind === 'changeSet'
-    ? change.patches.some((member) => 'written' in member)
+    ? change.patches.some(holdsWritten)
       ? { ...change, patches: change.patches.map(plain) }
       : change
     : plain(change);

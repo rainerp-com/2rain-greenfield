@@ -1,4 +1,5 @@
 import { engineSourceIndex } from './engine-sources.js';
+import { erasingPartKey } from './erasing-schema.js';
 import { linesEditedBy } from './own-lines.js';
 import {
   bindOpenItemDetail,
@@ -826,12 +827,39 @@ function normalizeParsed(
           compareCodeUnits(left.pageId, right.pageId),
         ),
       }),
+    // OUTSIDE-1-C6: the fields of a form keep their order too.
+    ...(authored.languageVersion === 'v6' &&
+      authored.outsideForms && {
+        outsideForms: [...authored.outsideForms].sort((left, right) =>
+          compareCodeUnits(left.formId, right.formId),
+        ),
+      }),
     // MENU-COUNT-1: emitted only when declared.
     ...(authored.languageVersion === 'v6' &&
       authored.menuCounts && {
         menuCounts: [...authored.menuCounts].sort((left, right) =>
           compareCodeUnits(left.entry, right.entry),
         ),
+      }),
+    // OUTSIDE-1, E: likewise; what goes and the stages have no order.
+    ...(authored.languageVersion === 'v6' &&
+      authored.erasings && {
+        erasings: authored.erasings
+          .map((rule) => ({
+            ...rule,
+            parts: [...rule.parts].sort((left, right) =>
+              compareCodeUnits(erasingPartKey(left), erasingPartKey(right)),
+            ),
+            ...(rule.stages?.kind === 'named' && {
+              stages: {
+                kind: 'named' as const,
+                stateIds: sortedStrings(rule.stages.stateIds),
+              },
+            }),
+          }))
+          .sort((left, right) =>
+            compareCodeUnits(left.erasingId, right.erasingId),
+          ),
       }),
     // SCREENS-UPGRADE-1: emitted only when declared.
     ...(authored.languageVersion === 'v6' &&
@@ -842,6 +870,13 @@ function normalizeParsed(
           (left, right) =>
             compareCodeUnits(left.entityId, right.entityId) ||
             compareCodeUnits(left.stateId, right.stateId),
+        ),
+      }),
+    // ROUTES-3: emitted only when declared; the limits keep the company's order.
+    ...(authored.languageVersion === 'v6' &&
+      authored.placePlans && {
+        placePlans: [...authored.placePlans].sort((left, right) =>
+          compareCodeUnits(left.entityId, right.entityId),
         ),
       }),
     // HISTORY-1: emitted only when declared, so omission keeps every byte.
@@ -915,6 +950,20 @@ function normalizeParsed(
         partnerCodes: [...authored.partnerCodes].sort((left, right) =>
           compareCodeUnits(left.entityId, right.entityId),
         ),
+      }),
+    // OTHER-NAMES-1: emitted only when declared.
+    ...(authored.languageVersion === 'v6' &&
+      authored.otherNames && {
+        otherNames: [...authored.otherNames].sort((left, right) =>
+          compareCodeUnits(left.entityId, right.entityId),
+        ),
+      }),
+    // RECORD-TREE-1: emitted only when declared.
+    ...(authored.languageVersion === 'v6' &&
+      authored.recordTrees && {
+        recordTrees: authored.recordTrees
+          .map((tree) => ({ ...tree, links: sortedStrings(tree.links) }))
+          .sort((left, right) => compareCodeUnits(left.treeId, right.treeId)),
       }),
     // NEW-BESIDE-1: emitted only when declared.
     ...(authored.languageVersion === 'v6' &&

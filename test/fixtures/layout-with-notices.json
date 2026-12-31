@@ -1,0 +1,55 @@
+{
+  "kind": "addLayoutRevision",
+  "schemaVersion": "v6",
+  "surface": "northstar.app:surface.custom_site_visit_detail",
+  "mode": "detail",
+  "scope": {
+    "kind": "tenant",
+    "schemaVersion": "v6"
+  },
+  "revisionId": "6742f934-de12-470f-8ca2-f25ac5ef3689",
+  "predecessor": null,
+  "edits": [
+    {
+      "kind": "arrangeParts",
+      "schemaVersion": "v6",
+      "id": "northstar.app:slot.custom_site_visit_detail_sections",
+      "parent": "northstar.app:slot.custom_site_visit_detail_sections",
+      "members": ["page/notices", "page/files"],
+      "expected": "f420bdb2a1ce3c48681c19dddae44a17fc675168d319846a5c404cf957aa1048"
+    },
+    {
+      "kind": "placePart",
+      "schemaVersion": "v6",
+      "id": "part/5b991675-2ab0-472d-9766-d5ecf3865dee",
+      "parent": "northstar.app:slot.custom_site_visit_detail_sections",
+      "part": {
+        "id": "part/5b991675-2ab0-472d-9766-d5ecf3865dee",
+        "label": {
+          "schemaVersion": "v6",
+          "text": "Water"
+        },
+        "entries": [
+          {
+            "source": "test.tides:source.tides",
+            "show": "table",
+            "columns": [
+              {
+                "columnId": "test.tides:column.low",
+                "label": "Ebb"
+              },
+              {
+                "columnId": "test.tides:column.high"
+              }
+            ]
+          }
+        ]
+      },
+      "position": {
+        "edge": "last"
+      },
+      "expected": "4878500dada4f8658074ac80091ccb54923df7beabbb11b93f3f22b3091e841f"
+    }
+  ],
+  "resultLayoutDigest": "8f3689ebb6941dc8897046f7f12b9b58690e07806ce7c97e75d650168bbca748"
+}
