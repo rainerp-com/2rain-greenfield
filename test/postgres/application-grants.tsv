@@ -79,6 +79,23 @@ north_star_module_runtime	north_star_internal.semantic_aggregate_anchor_discrepa
 north_star_module_runtime	north_star_internal.semantic_aggregate_anchors	INSERT	*	Maintain or reconcile the aggregate anchors used by scoped reads.
 north_star_module_runtime	north_star_internal.semantic_aggregate_anchors	SELECT	*	Maintain or reconcile the aggregate anchors used by scoped reads.
 north_star_module_runtime	north_star_internal.semantic_aggregate_generations	SELECT	*	Maintain or reconcile the aggregate anchors used by scoped reads.
+north_star_program	platform.active_release_pointers	SELECT	*	The answering login reads which design the customer of its live call runs
+north_star_program	platform.app_package_revisions	SELECT	*	The answering login reads which design the customer of its live call runs
+north_star_program	platform.current_policy_epochs	SELECT	*	The answering login reads which design the customer of its live call runs
+north_star_program	platform.current_policy_memberships	SELECT	*	The answering login of a program reads the roles of the program that calls, nobody else’s
+north_star_program	platform.current_policy_permission_grants	SELECT	*	The answering login of a program reads the roles of the program that calls, nobody else’s
+north_star_program	platform.current_policy_roles	SELECT	*	The answering login of a program reads the roles of the program that calls, nobody else’s
+north_star_program	platform.customization_patches	SELECT	*	The answering login reads which design the customer of its live call runs
+north_star_program	platform.fresh_tenant_install_evidence	SELECT	*	The answering login reads which design the customer of its live call runs
+north_star_program	platform.fresh_tenant_intermediate_release_admissions	SELECT	*	The answering login reads which design the customer of its live call runs
+north_star_program	platform.release_activation_swap_receipts	SELECT	*	The answering login reads which design the customer of its live call runs
+north_star_program	platform.release_activation_verification_receipts	SELECT	*	The answering login reads which design the customer of its live call runs
+north_star_program	platform.tenant_release_admissions	SELECT	*	The answering login reads which design the customer of its live call runs
+north_star_program	platform.tenant_release_chunk_links	SELECT	*	The answering login reads which design the customer of its live call runs
+north_star_program	platform.tenant_release_projection_links	SELECT	*	The answering login reads which design the customer of its live call runs
+north_star_program	platform.tenant_releases	SELECT	*	The answering login reads which design the customer of its live call runs
+north_star_program	platform.trust_action_invocations	INSERT	*	The trail row of the program that calls, held by its guard and its row rule
+north_star_program	platform.trust_action_invocations	SELECT	*	The answering login reads the trail rows of the program that calls
 north_star_receipt_projection_writer	north_star_internal.inventory_projection_discrepancies	SELECT	*	Inherited from the module runtime for companion inventory posting.
 north_star_receipt_projection_writer	north_star_internal.module_storage_backfill_checkpoints	INSERT	*	Inherited from the module runtime for companion inventory posting.
 north_star_receipt_projection_writer	north_star_internal.module_storage_backfill_checkpoints	SELECT	*	Inherited from the module runtime for companion inventory posting.

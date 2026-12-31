@@ -1,6 +1,7 @@
 import { formActsOver, type FormActs } from './form-act-engines.js';
 import { actsThatGoSentence } from '../../customization/src/acts-that-go.js';
 import type { ListFilesGateway } from './list-files.js';
+import type { EngineQuestionsGateway } from './engine-questions.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import type { RowRuleTrial } from '../../runtime/src/row-rule-trial.js';
 import { AgentTrail } from './agent-trail.js';
@@ -12,13 +13,15 @@ import type { LinkChangeGateway } from './link-change-gateway.js';
 import { taxReasonsRead } from './tax-answers.js';
 import { orderedForRead } from './ordered-for-read.js';
 import { draftProofsRead } from './tax-proofs.js';
+import { appUncheckedRead } from './program-app-did.js';
 import { recordOrderedRead } from './record-ordered-read.js';
 import type { LedgerFiles } from './ledger-file-read.js';
 import { tickRun, type TickRunGateway } from './tick-run.js';
 import type { OwnCompanyBills } from './own-company-bills.js';
 import type { WorkflowAnswers } from './workflow-answers.js';
 import { workPlanDates } from './work-plan-dates.js';
-import { repeatingJournals } from './repeating-journals.js';
+import type { repeatingJournals } from './repeating-journals.js';
+import type { AssistantActs } from './assistant-acts.js';
 import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
 import { customCatalogOverride } from '../../runtime/src/priced-customer.js';
 import { releaseScopeLockKey } from './verification-leftovers.js';
@@ -227,6 +230,12 @@ import {
   journalReversalsRead,
   type JournalReversals,
 } from './journal-reversals.js';
+import {
+  booksAccounts,
+  booksMoney,
+  journalNumber,
+  moneyAccounts,
+} from './books-told.js';
 import { documentSendReader } from './document-send.js';
 import { openItemVoids } from './open-item-voids.js';
 import {
@@ -430,6 +439,8 @@ export interface ComposedApplicationRuntime {
   readonly bookRowsItself: BookRowsItself;
   /** RECORD-PARTS-1: what engines work out about one record. */
   readonly figuresOfRecord: FiguresOfRecord;
+  /** OUTSIDE-1-B1: “Try it”: one question of an engine, for this person. */
+  readonly engineQuestions: EngineQuestionsGateway;
   readonly rowsOfRecord: SourceRowsOfRecord;
   /** CHAT-BLOCK-1: the acts on a talk or a list of things to do, by the source's
    * provider. */
@@ -461,6 +472,15 @@ export interface ComposedApplicationRuntime {
   partOfTypes(
     view: RequestRuntimeView,
   ): Promise<(entityId: string) => readonly string[]>;
+  /** BOOKS-HANDS-1: what a company's books and bank accounts are kept in, as this person may know. */
+  readonly booksMoney: ReturnType<typeof booksMoney>;
+  /** SAY-ENTRY-1: undefined where the assistant does no act of the catalogue. */
+  readonly assistantActs: AssistantActs | undefined;
+  readonly booksAccounts: ReturnType<typeof booksAccounts>;
+  /** And the bank accounts an Issue of money may name. */
+  readonly moneyAccounts: ReturnType<typeof moneyAccounts>;
+  /** BOOKS-READ-1: the number of a posted journal, for who may read the books. */
+  readonly journalNumber: ReturnType<typeof journalNumber>;
   /** MARK-SENT-1: what was recorded about sending an issued document. */
   readonly documentSends: ReturnType<typeof documentSendReader>;
   /** MONEY-ASKS-1: what a void said, and what it makes due again. */
@@ -470,6 +490,7 @@ export interface ComposedApplicationRuntime {
   /** REPAIR-EDGES-1: a bill's stored link to its source, read both ways. */
   readonly recordInvoiced: ReturnType<typeof recordInvoicedRead>;
   readonly recordOrdered: ReturnType<typeof recordOrderedRead>;
+  readonly appUnchecked: ReturnType<typeof appUncheckedRead>;
   readonly raisedFrom: ReturnType<typeof raisedFromRead>;
   /** BILL-LINES-STAGE-1: what a button that bills lines has not drafted. */
   readonly unbilledLines: ReturnType<typeof unbilledLinesRead>;
@@ -764,6 +785,8 @@ export async function createComposedApplicationRuntime(
       companyCivilDays,
       companyQueries,
       ownMoney,
+      repeats,
+      assistantActs,
       operationGateway,
       operationMediation,
       queryGateway,
@@ -799,6 +822,7 @@ export async function createComposedApplicationRuntime(
       matchItself,
       bookRowsItself,
       figuresOfRecord,
+      engineQuestions,
       rowsOfRecord,
       ruleTrial,
     } = composeServingGateways(
@@ -925,10 +949,12 @@ export async function createComposedApplicationRuntime(
       ownCompanyBills,
       workflowAnswers,
       engines,
+      // AI-SEND-1: the same engines for the AI of a person, where chats are kept.
       stepButtons,
       matchItself,
       bookRowsItself,
       figuresOfRecord,
+      engineQuestions,
       rowsOfRecord,
       formActs: formActsOver(runtimePool),
       ruleTrial,
@@ -974,6 +1000,11 @@ export async function createComposedApplicationRuntime(
           return types.slice(1);
         };
       },
+      booksMoney: booksMoney(runtimePool),
+      moneyAccounts: moneyAccounts(runtimePool),
+      journalNumber: journalNumber(runtimePool),
+      booksAccounts: booksAccounts(runtimePool),
+      assistantActs,
       documentSends: documentSendReader(runtimePool, queryGateway),
       itemVoids: openItemVoids(runtimePool, queryGateway),
       documentEmails: documentEmailReader(runtimePool, queryGateway),
@@ -982,6 +1013,7 @@ export async function createComposedApplicationRuntime(
         storedInvoiceLinks(runtimePool),
       ),
       recordOrdered: recordOrderedRead(queryGateway),
+      appUnchecked: appUncheckedRead(runtimePool),
       raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(runtimePool)),
       unbilledLines: unbilledLinesRead(runtimePool, queryGateway),
       lineStockPosition: lineStockPositionRead(
@@ -991,13 +1023,7 @@ export async function createComposedApplicationRuntime(
       ),
       journalReversals: journalReversalsRead(runtimePool),
       orderedFor: orderedForRead(queryGateway, runtimePool),
-      repeatingJournals: repeatingJournals(
-        runtimePool,
-        policy,
-        queryGateway,
-        operationGateway,
-        operationMediation,
-      ),
+      repeatingJournals: repeats,
       workPlanDates: workPlanDates(
         runtimePool,
         queryGateway,

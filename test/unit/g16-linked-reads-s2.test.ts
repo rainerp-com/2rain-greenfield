@@ -1098,6 +1098,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     // MONEY-ASKS-1: which action issued a hold; see below.
     'packages/postgres-provider/src/held-worth.ts',
     'packages/postgres-provider/src/inventory-posting-service.ts',
+    // SAY-ENTRY-1: which journals were posted on a day, by their ID; see below.
+    'packages/postgres-provider/src/journal-turn-back.ts',
     // PRICE-LIST-ANY-1: which order was made last, for the last price paid.
     'packages/postgres-provider/src/last-paid-price.ts',
     // LINES-FOLLOW-1: whether a person made a line, yes or no; see below.
@@ -1334,6 +1336,15 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     notice.indexOf('await recordsOf(at, queryId, telling)') <
       notice.indexOf('await lastChanged(at, told)'),
     'a notice asks when a record changed before reading it as the person',
+  );
+  // SAY-ENTRY-1: it asks which journals were posted on one day and takes their
+  // IDs, no value; each is then read in this company and as this person.
+  const turned = source('journal-turn-back');
+  assert.doesNotMatch(turned, /\bchanges\b|\b(?:oldState|newState)\b/u);
+  assert.match(
+    turned,
+    /`SELECT DISTINCT d\.record_id AS id FROM platform\.trust_business_change_documents d\n/u,
+    'taking back returns something of a change document but whose it is',
   );
   // MONEY-ASKS-1: it finds the action that issued a hold and takes the
   // sentence that action wrote, no value of the document; the figures in it

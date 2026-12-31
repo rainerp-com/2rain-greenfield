@@ -430,8 +430,8 @@ test('ASK-PERSON-1: after a summary an answer still says who gave it, and is not
       .join(''),
   ) as Record<string, unknown>;
   assert.ok(asks && askTold && askDoubts);
-  const { used, ...learned } = news as { readonly used: unknown };
-  assert.ok(used);
+  const { used, wrote, jobs, ...learned } = news as Record<string, unknown>;
+  assert.ok(used && wrote && jobs);
   const old = RunTalk.of([
     {
       seq: 6,
@@ -492,4 +492,103 @@ test('a Stop that comes before the call: the AI service is not asked, and nothin
   assert.equal(step?.next, 'stopped');
   assert.equal(asked, 0);
   assert.equal(meter.usd, 0);
+});
+
+test('BOOKS-HANDS-1: what a run wrote itself is known after a summary and a restart, however much it was', () => {
+  const ids = (name: string, count: number) =>
+    Array.from({ length: count }, (_, at) => `${name} ${String(at)}`);
+  const news = (more: object): TalkWordOf => ({
+    what: 'news',
+    body: { identities: [], currencies: [], touched: [], ...more },
+  });
+  const talk = talkOf(
+    [news({ wrote: ids('first', 4_000) })],
+    [news({ wrote: ids('second', 4_000), jobs: ['job'] })],
+    [news({})],
+  );
+  const kept = RunTalk.of(
+    talk.saved().map((body) => ({ seq: 4, what: 'talk', body })),
+  )!;
+  const learned: { wrote?: readonly string[]; jobs?: readonly string[] }[] = [];
+  kept.restore(
+    {
+      learnNews: (one: object) => learned.push(one),
+      learnWords: () => undefined,
+      noteRequest: () => undefined,
+    } as never,
+    { waits: [], steps: [] } as never,
+  );
+  assert.deepEqual(
+    learned.flatMap(({ wrote = [] }) => wrote),
+    [...ids('first', 4_000), ...ids('second', 4_000)],
+  );
+  assert.deepEqual(
+    learned.flatMap(({ jobs = [] }) => jobs),
+    ['job'],
+  );
+});
+
+test('BOOKS-HANDS-1: a run that ended before it told what it wrote knows it from its plans', () => {
+  const session = new OperationsAgentSession({
+    runtime: {},
+  } as OperationsAgentSessionOptions);
+  const step = { step: 1, bulk: { job: { jobId: 'job' } } };
+  const plan = (planId: string) =>
+    ({ planId, steps: [step], shown: {} }) as unknown as KeptPlan;
+  const state = {
+    byPerson: false,
+    over: false,
+    verified: false,
+    results: [
+      {
+        step: 1,
+        operationId: 'o',
+        outcome: 'succeeded' as const,
+        recordId: 'made',
+        revision: 1,
+      },
+    ],
+  };
+  session.restorePlan(plan('one'), { ...state, status: 'approved' });
+  const { wrote, jobs } = session.takeNews()!;
+  assert.deepEqual([wrote, jobs], [['made'], ['job']]);
+  session.restorePlan(plan('one'), { ...state, status: 'approved' });
+  assert.equal(session.takeNews(), null);
+});
+
+test('SAY-ENTRY-1: what another chat wrote to open this one is not the word of the person', () => {
+  const talk = new RunTalk();
+  talk.take([
+    {
+      seq: 1,
+      what: 'told',
+      fromRunId: 'other',
+      body: {
+        text: 'Book rent 900.00',
+        from: 'Mail',
+        to: 'Rent',
+        toRunId: 'this',
+        as: 'opened',
+        company: 'West',
+      },
+    },
+    { ...said('Only the shop'), seq: 2 },
+  ]);
+  const kept = RunTalk.of(
+    talk.saved().map((body) => ({ seq: 2, what: 'talk', body })),
+  )!;
+  for (const one of [talk, kept]) {
+    const learned: string[] = [];
+    one.restore(
+      {
+        learnWords: (words: readonly string[]) => learned.push(...words),
+        noteRequest: (text: string) => learned.push(text),
+        learnNews: () => undefined,
+      } as never,
+      { waits: [], steps: [] } as never,
+    );
+    assert.deepEqual(learned.filter(Boolean), ['Only the shop']);
+    // What it is all about is still never summed up.
+    assert.match(one.neverSummed(4_000), /Book rent 900\.00/u);
+  }
 });

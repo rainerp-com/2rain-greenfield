@@ -8,6 +8,11 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test, { after, before } from 'node:test';
 
+import {
+  drawingOfRecord,
+  sitePage,
+  type RecordAnswer,
+} from '../../apps/api/src/site-pages.js';
 import { outsidePictureLooks } from '../../packages/postgres-provider/src/outside-pictures.js';
 import { COMPANY } from '../agent/agent-world.js';
 import type { Json } from '../helpers/outside-door-world.js';
@@ -16,6 +21,7 @@ import {
   CURRENCY,
   JOB,
   JOB_NAME,
+  keptIn,
   KIND,
   MACHINE,
   NAME,
@@ -34,9 +40,7 @@ import {
   CHANGES_OF_PARTS,
   JOB_AT,
   MACHINE_AT,
-  partColumn as column,
   partShop,
-  partTable as table,
   RESULT,
 } from '../helpers/outside-parts-world.js';
 import {
@@ -47,16 +51,120 @@ import {
   previewWorld,
 } from '../helpers/outside-preview-world.js';
 import { putPicture } from '../helpers/outside-pictures-world.js';
+import { SITE, viewIdOf } from '../helpers/outside-fixture.js';
 import { photo } from '../helpers/made-pictures.js';
-import { roleReadsRelease } from '../helpers/role-reads-fixture.js';
+import { shopWith } from '../helpers/outside-visitor-world.js';
+import { entity, installed, VISIT } from '../helpers/role-reads-fixture.js';
 
-const release = roleReadsRelease(...CHANGES_OF_PARTS);
+/** A date with a time that the company made itself, a built-in one, one that is
+ * only a day, and a text that a form offers as a choice. */
+const COUNT = 'stock_count';
+const SEEN = `northstar.app:field.${VISIT}_show_outside`;
+const OF_COUNT = `northstar.app:relation.${VISIT}_count`;
+const COUNTED = `northstar.app:field.${COUNT}_counted_at`;
+const RECORDED = `northstar.app:field.${COUNT}_recorded_at`;
+const REASON = `northstar.app:field.${COUNT}_reason_code`;
+const DUE = `northstar.app:field.${VISIT}_due_back`;
+const WHEN = 'When it was counted';
+const CHANGES: Parameters<typeof shopWith> = [
+  ...CHANGES_OF_PARTS,
+  {
+    kind: 'addField',
+    entity: entity(VISIT),
+    field: { label: 'Show outside', type: 'yesNo' },
+  },
+  {
+    kind: 'addLink',
+    entity: entity(VISIT),
+    label: 'Count',
+    target: entity(COUNT),
+    required: false,
+  },
+  {
+    kind: 'addDateTimeField',
+    schemaVersion: 'northstar.date-time-field/v1',
+    target: { kind: 'tenantRecordType', recordTypeId: entity(VISIT) },
+    fieldId: DUE,
+    label: 'Due back',
+    required: false,
+    zoneSource: { kind: 'perRecordIana', version: 'v1' },
+  },
+  {
+    kind: 'declareOutsideView',
+    entity: entity(VISIT),
+    audience: 'everyone',
+    title: WHEN,
+    onlyWhen: SEEN,
+    fields: [
+      `northstar.app:field.${VISIT}_name`,
+      DUE,
+      ...[RECORDED, COUNTED, REASON].map((one) => `${OF_COUNT}>${one}`),
+    ],
+  },
+  (now: Json) => ({
+    kind: 'declareOutsidePage',
+    audience: 'everyone',
+    title: 'What was counted',
+    parts: [`cards ${viewIdOf(now, WHEN)}`],
+  }),
+];
+const made = shopWith(...CHANGES);
+const { design } = made;
+const { column, table } = keptIn(made);
+/** A choice whose words begin with the code it is kept by. */
+const FULL = 'DAMAGE · Damage nobody wrote down';
+const inFull = (field: Json): Json => {
+  const presentation = field.presentation as { options: Json[] };
+  return {
+    ...field,
+    presentation: {
+      ...presentation,
+      options: presentation.options.map((one) =>
+        one.value === 'DAMAGE' ? { ...one, label: FULL } : one,
+      ),
+    },
+  };
+};
+const asADay = (authored: Json): Json => {
+  // Its form keeps this one as a day alone, as an order keeps its date.
+  const form = (authored.surfaces as Json[]).find(({ surfaceId }) =>
+    String(surfaceId).endsWith(`${COUNT}_form`),
+  )!;
+  const editor = form.documentEditor as Record<
+    'createValues' | 'headerFields',
+    Json[]
+  >;
+  return {
+    ...authored,
+    surfaces: (authored.surfaces as Json[]).map((one) =>
+      one === form
+        ? {
+            ...form,
+            documentEditor: {
+              ...editor,
+              // A person enters it now, and the save no more.
+              createValues: editor.createValues.filter(
+                ({ fieldId }) => fieldId !== COUNTED,
+              ),
+              headerFields: [
+                ...editor.headerFields.map((field) =>
+                  field.fieldId === REASON ? inFull(field) : field,
+                ),
+                { fieldId: COUNTED, label: 'Counted on', dateOnly: true },
+              ],
+            },
+          }
+        : one,
+    ),
+  };
+};
+const release = installed(asADay as never, CHANGES);
 let w: Awaited<ReturnType<typeof previewWorld>>;
 before(async () => {
   w = await previewWorld(
     'outside-lines-preview',
     release,
-    partShop.design,
+    asADay(design),
     'everyone',
   );
 });
@@ -64,6 +172,11 @@ after(async () => {
   await w?.app.close();
   await w?.cleaner.end();
 });
+/** What the band says of values that the page does not show. */
+const bandOf = (html: string) =>
+  [...html.matchAll(/<p data-outside-left-out>(.*?)<\/p>/gu)].map(
+    ([, said]) => said!,
+  );
 const previewed = (record: string, view = VIEW) =>
   previewedAt(w.app.baseUrl, view, record);
 const visited = async (record: string, view = VIEW) => {
@@ -74,6 +187,30 @@ const visited = async (record: string, view = VIEW) => {
   const { seen } = rows[0]!;
   assert.ok(seen);
   return asRead(seen);
+};
+
+/** What stands on the page itself, but for the addresses. */
+const mainOf = (html: string) =>
+  html
+    .slice(html.indexOf('<main'), html.indexOf('</main>'))
+    .replaceAll(/(?:href|src)="[^"]*"/gu, 'to=""');
+/** The same record as `staff site` draws it, from what its reader gives. */
+const drawnBySite = async (record: string, view = VIEW) => {
+  const { rows } = await w.reader.query<{ seen: RecordAnswer }>(
+    'SELECT platform.outside_record($1,$2,$3) AS seen',
+    [w.door, view, record],
+  );
+  return mainOf(
+    sitePage(
+      'Harbour Tools',
+      drawingOfRecord({ language: 'en', look: null }, view, rows[0]!.seen, {
+        record: () => '/r/1.a',
+        picture: () => '/p/1.a',
+        next: () => '1.a',
+        keep: () => '',
+      }),
+    ),
+  );
 };
 
 const finish = async (id: string) => {
@@ -181,17 +318,16 @@ test('the preview shows staff what the reader gives, line by line and link by li
     );
     assert.equal(rowCount, 1);
   }
-  // The reader leaves such a text out, and the preview says so in its place.
+  // The reader leaves such a text out, and the band says so.
   const texts = await jobOf('Shed', like, [['shop.north:gate', {}]]);
   const beside = await previewed(texts);
   const visitors = await visited(texts);
-  assert.deepEqual(beside.values.at(-1), ['Machine · Remark', LIKE_ID]);
-  assert.deepEqual(beside.lines[0]![0], ['What', LIKE_ID]);
+  assert.deepEqual(bandOf(beside.html), [
+    `${LIKE_ID}: “Machine · Remark” in “What we have done”, “What” in “Tasks”`,
+  ]);
   assert.doesNotMatch(beside.html.replaceAll(LIKE_ID, ''), /shop\.north/u);
-  const told = (row: readonly unknown[][]) =>
-    row.filter(([, text]) => text !== LIKE_ID);
   assert.deepEqual(
-    [told(beside.values), beside.lines.map(told)],
+    [beside.values, beside.lines],
     [visitors.values, visitors.lines],
   );
   for (const [what, id] of Object.entries(cases)) {
@@ -210,7 +346,7 @@ test('the preview shows staff what the reader gives, line by line and link by li
       ['What', 'Dig'],
       ['Used machine · Name', 'Digger'],
       ['Rate', '45.5'],
-      ['Charge', '9.9 CAD'],
+      ['Charge', '9.90 CAD'],
       ['Kind', 'Repair'],
       ['Place · Name', 'Yard'],
     ],
@@ -218,7 +354,7 @@ test('the preview shows staff what the reader gives, line by line and link by li
       ['What', 'Posts'],
       ['Used machine · Name', NONE],
       ['Rate', '–'],
-      ['Charge', '100 CAD'],
+      ['Charge', '100.00 CAD'],
       ['Kind', '–'],
       ['Place · Name', NONE],
     ],
@@ -236,6 +372,93 @@ test('the preview shows staff what the reader gives, line by line and link by li
     [(await previewed(cases['many lines'])).lines.length, NONE],
     [100, (await previewed(cases['a machine that was sold'])).name],
   );
+});
+
+test('a choice or a currency that this release does not know is told to nobody, and staff read beside the page that it is left out', async () => {
+  const NOWHERE = 'northstar.app:option.custom_machines_size_of_later';
+  const NO_KIND = 'northstar.app:option.custom_jobs_lines_kind_of_later';
+  const LEFT_OUT = 'Not shown outside: this choice is not known';
+  // A later release took more choices, and was rolled back.
+  for (const [local, id] of [
+    [MACHINE, SIZE],
+    [TASK, KIND],
+    [JOB, CURRENCY],
+  ] as const) {
+    const name = `north_star_module."${table(local).physicalTableName}"`;
+    const { rows } = await w.admin.query<{ conname: string }>(
+      `SELECT conname FROM pg_constraint WHERE contype='c' AND conrelid=$1::regclass
+         AND conkey=ARRAY(SELECT attnum FROM pg_attribute WHERE attrelid=$1::regclass AND attname=$2)`,
+      [name, column(local, id)],
+    );
+    for (const { conname } of rows)
+      await w.admin.query(`ALTER TABLE ${name} DROP CONSTRAINT "${conname}"`);
+  }
+  const machine = await w.made(MACHINE, { name: 'Mixer', remark: 'Red' });
+  await put(MACHINE, machine, SIZE, NOWHERE);
+  await put(MACHINE, machine, SITE, true);
+  const job = await w.made(JOB, { name: 'Floor', value: '80' });
+  await put(JOB, job, OF_JOB, machine);
+  await put(JOB, job, CURRENCY, 'q7x');
+  for (const [at, kind] of [
+    NO_KIND,
+    'northstar.app:option.custom_jobs_lines_kind_paint',
+  ].entries()) {
+    const line = await w.made(
+      TASK,
+      { line_number: String(at + 1), what: `Coat ${String(at)}`, hours: '1' },
+      { parent: job },
+    );
+    await put(TASK, line, KIND, kind);
+    await put(TASK, line, CHARGE, '9.90');
+  }
+  await finish(job);
+  const band = (html: string) => bandOf(html)[0];
+  const page = (html: string) => html.slice(html.indexOf('<header'));
+
+  // One record, what it links to and its lines, as the visitor reads them.
+  const { html, ...preview } = await previewed(job);
+  const seen = await visited(job);
+  assert.doesNotMatch(html, /of_later|q7x/u, 'an ID or a code is shown');
+  assert.deepEqual(
+    { ...preview, lines: undefined },
+    { ...seen, lines: undefined },
+  );
+  // A line keeps its place; what it lacks leaves an empty cell, no dash.
+  assert.deepEqual(
+    preview.lines.map((line) => line.filter(([, text]) => text !== '')),
+    seen.lines!.map((line) => line.filter(([, text]) => text !== '')),
+  );
+  assert.equal(await drawnBySite(job), mainOf(html));
+  assert.deepEqual(preview.lines[0]!.at(-2), ['Kind', '']);
+  assert.ok(!preview.values.some(([label]) => label === 'Machine · Size'));
+  assert.ok(!preview.lines[0]!.some(([label]) => label === 'Charge'));
+  assert.equal(
+    band(html),
+    `${LEFT_OUT}: “Machine · Size” in “What we have done”, “Charge” in “Tasks”, “Kind” in “Tasks”`,
+  );
+  assert.doesNotMatch(page(html), /Not shown outside|Unknown/u);
+
+  // The records of a view, with a choice of their own and one they link to.
+  for (const view of ['What we rent', 'What we have done']) {
+    const answer = await fetch(
+      `${w.app.baseUrl}/?${new URLSearchParams({ outside: viewIdOf(partShop.design, view), company: COMPANY }).toString()}`,
+      { headers: { cookie: 'northstar-demo-actor=manager' } },
+    );
+    const list = await answer.text();
+    assert.equal(answer.status, 200, list.slice(0, 400));
+    assert.doesNotMatch(list, /of_later|q7x/u, 'an ID is shown');
+    const card = /<li>(?:(?!<\/li>).)*Mixer.*?<\/li>/su.exec(list)?.[0];
+    assert.ok(card, view);
+    assert.doesNotMatch(card, /Size/u);
+    assert.match(
+      bandOf(list).find((one) => one.startsWith(LEFT_OUT)) ?? '',
+      /Size” in “/u,
+    );
+  }
+  // Where all of it is known nothing is said.
+  const known = await w.made(JOB, { name: 'Known', value: '80' });
+  await finish(known);
+  assert.equal(band((await previewed(known)).html), undefined);
 });
 
 test('a picture, an address, lines and links of one view read the same for staff as for a visitor', async () => {
@@ -331,17 +554,80 @@ test('a picture, an address, lines and links of one view read the same for staff
     [told.Site, told['Machine · Stands at']],
     ['1 Test Street, Northtown', 'Yard 3, Northtown'],
   );
-  // The reader leaves such an address out, and the preview says so.
+  // The reader leaves such an address out, and the band says so.
   const said = await previewed(like, ALL_VIEW);
-  const kept = said.values.filter(([, text]) => text === LIKE_ID);
-  assert.deepEqual(
-    kept.map(([label]) => label),
-    ['Site', 'Machine · Stands at'],
+  assert.ok(
+    bandOf(said.html).includes(
+      `${LIKE_ID}: “Site” in “All of it”, “Machine · Stands at” in “All of it”`,
+    ),
+    bandOf(said.html).join(' | '),
   );
   assert.deepEqual(
-    said.values.filter(
-      ([label, text]) => text !== LIKE_ID && label !== 'Result',
-    ),
+    said.values.filter(([label]) => label !== 'Result'),
     (await visited(like, ALL_VIEW)).values,
   );
+});
+
+test('a date with a time, one that is only a day and a text offered as a choice read the same for staff as on the site', async () => {
+  const place = randomUUID();
+  // All companies share the places.
+  const shared = await w.invokeAs(w.ana, 'location_create', {
+    recordId: place,
+    values: {
+      'northstar.app:field.location_code': 'YARD-1',
+      'northstar.app:field.location_name': 'Yard',
+      'northstar.app:field.location_type':
+        'northstar.app:option.location_type_yard',
+    },
+  });
+  assert.equal(shared.outcome, 'succeeded', JSON.stringify(shared));
+  const count = await w.made(COUNT, {
+    kind: 'northstar.app:option.stock_count_kind_initial',
+    state: 'northstar.app:option.stock_count_state_draft',
+    location_id: place,
+    counted_at: '2026-12-10T00:00:00.000Z',
+  });
+  // 17:00 of 10 December in Edmonton is midnight of the next day in UTC.
+  await put(COUNT, count, REASON, 'DAMAGE');
+  await put(COUNT, count, RECORDED, '2026-12-10T17:00:00-07:00');
+  const visit = await w.made(VISIT, {
+    name: 'Count day',
+    show_outside: true,
+    due_back: {
+      schemaVersion: 'northstar.date-time-value/v1',
+      civil: '2026-12-10T17:00',
+      zone: 'America/Edmonton',
+    },
+  });
+  await put(VISIT, visit, OF_COUNT, count);
+  const view = viewIdOf(design, WHEN);
+  const { html, ...preview } = await previewed(visit, view);
+  const seen = await visited(visit, view);
+  assert.deepEqual(preview.values, seen.values);
+  // In these words: the hour of the place, a day, and the words of a choice.
+  const plain = (values: readonly unknown[][]) =>
+    values.map(([label, text]) => [
+      label,
+      String(text).replaceAll('\u202f', ' '),
+    ]);
+  assert.deepEqual(plain(preview.values), [
+    ['Due back', 'Dec 10, 2026, 17:00'],
+    ['Count · Recorded at', 'Dec 11, 2026, 12:00 AM UTC'],
+    ['Count · Counted at', 'Dec 10, 2026'],
+    // The whole words, for people outside do not know the code.
+    ['Count · Reason code', FULL],
+  ]);
+  // And the owner read each of them before they signed.
+  const reasons = /Count · Reason code \(([^)]*)\)/u.exec(w.signed.records!);
+  assert.ok(reasons, w.signed.records);
+  assert.ok(reasons[1]!.split(', ').includes(FULL), reasons[1]);
+  assert.ok(reasons[1]!.split(', ').length > 1);
+  assert.equal(await drawnBySite(visit, view), mainOf(html));
+  // A code that no form gives words to is left out, never told.
+  await put(COUNT, count, REASON, 'ELSEWHERE');
+  const other = await previewed(visit, view);
+  assert.doesNotMatch(other.html, /ELSEWHERE/u);
+  assert.match(bandOf(other.html).join(' '), /“Count · Reason code” in/u);
+  assert.deepEqual(other.values, (await visited(visit, view)).values);
+  assert.equal(await drawnBySite(visit, view), mainOf(other.html));
 });

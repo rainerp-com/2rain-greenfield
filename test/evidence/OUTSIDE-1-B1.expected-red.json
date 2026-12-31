@@ -1,0 +1,203 @@
+{
+  "version": 1,
+  "packet": "OUTSIDE-1-B1",
+  "entries": [
+    {
+      "name": "outside-b1-bare-number",
+      "claim": "What an engine gives beside yes and no is told to nobody: not the number, not a name, not a reason.",
+      "file": "packages/postgres-provider/src/engine-questions.ts",
+      "original": "  given === 'yes' || given === 'no' ? says[given] : says.unsure;\n",
+      "replacement": "  given === 'yes' || given === 'no'\n    ? says[given]\n    : given\n      ? String(given)\n      : says.unsure;\n",
+      "test": {
+        "files": ["test/postgres/try-it.test.ts"],
+        "namePattern": "whatever an engine says beside yes and no never leaves"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it.test.ts",
+          "name": "whatever an engine says beside yes and no never leaves",
+          "expected": "4711"
+        }
+      ]
+    },
+    {
+      "name": "outside-b1-words-of-an-engine",
+      "claim": "Of what was typed wrong an engine names the box alone: a sentence it brings along is told to nobody.",
+      "file": "packages/postgres-provider/src/engine-questions.ts",
+      "original": "          return { ...form, problem: { at: box.id, says: box.refused } };\n",
+      "replacement": "          return {\n            ...form,\n            problem: {\n              at: box.id,\n              says: String((answered.problem as { says?: string }).says),\n            },\n          };\n",
+      "test": {
+        "files": ["test/postgres/try-it.test.ts"],
+        "namePattern": "of what cannot be asked an engine names the box alone, and the catalogue says the sentence"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it.test.ts",
+          "name": "of what cannot be asked an engine names the box alone, and the catalogue says the sentence",
+          "expected": "4711"
+        }
+      ]
+    },
+    {
+      "name": "outside-b1-which-answer",
+      "claim": "Where the company gave two answers one sentence, nothing in the page tells which of them it was.",
+      "file": "packages/postgres-provider/src/engine-questions.ts",
+      "original": "          if (!amount) return { asked, words: sentenceOf(part, given) };\n",
+      "replacement": "          if (!amount)\n            return { asked, words: sentenceOf(part, given), as: given } as never;\n",
+      "test": {
+        "files": ["test/postgres/try-it-count.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it-count.test.ts",
+          "name": "too few and not known, told alike, are alike",
+          "expected": "it tells which"
+        }
+      ]
+    },
+    {
+      "name": "outside-b1-time-begun",
+      "claim": "A time that has begun or is over is never a yes, also of a thing without working hours.",
+      "file": "packages/postgres-provider/src/booking-free-read.ts",
+      "original": "  if (!(Date.parse(from) > Date.parse(String(asOf)))) return null;\n",
+      "replacement": "  if (planned && !(Date.parse(from) > Date.parse(String(asOf)))) return null;\n",
+      "test": {
+        "files": ["test/postgres/try-it.test.ts"],
+        "namePattern": "a time that has begun or is over is never a yes, for a thing without hours"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it.test.ts",
+          "name": "a time that has begun or is over is never a yes, for a thing without hours",
+          "expected": "'yes'"
+        }
+      ]
+    },
+    {
+      "name": "outside-b1-highest-number",
+      "claim": "Asked for more of one thing than the company lets anybody ask, the answer is one sentence, whether there are enough or not.",
+      "file": "packages/postgres-provider/src/engine-questions.ts",
+      "original": "      (group) => (compareDecimal(group.howMany, String(part.most)) ?? 1) <= 0,\n",
+      "replacement": "      () => true,\n",
+      "test": {
+        "files": ["test/postgres/try-it.test.ts"],
+        "namePattern": "more than may be asked is one answer, also spread over lines, and nobody is asked"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it.test.ts",
+          "name": "more than may be asked is one answer, also spread over lines, and nobody is asked",
+          "expected": "unsure"
+        }
+      ]
+    },
+    {
+      "name": "outside-b1-lines-of-one-thing",
+      "claim": "Two lines about one thing are counted together, against the highest number and against what is free.",
+      "file": "packages/postgres-provider/src/engine-questions.ts",
+      "original": "        howMany: group ? addDecimal(group.howMany, many) : many,\n",
+      "replacement": "        howMany: many,\n",
+      "test": {
+        "files": ["test/postgres/try-it.test.ts"],
+        "namePattern": "more than may be asked is one answer, also spread over lines, and nobody is asked"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it.test.ts",
+          "name": "more than may be asked is one answer, also spread over lines, and nobody is asked",
+          "expected": "unsure"
+        }
+      ]
+    },
+    {
+      "name": "outside-b1-record-not-theirs",
+      "claim": "A record of another company, or one the asker may not read, never reaches an engine and is answered as one that is not there.",
+      "file": "packages/postgres-provider/src/engine-questions.ts",
+      "original": "      if (!mayAsk || !readable(each.asks, of)) continue;\n",
+      "replacement": "      if (!mayAsk) continue;\n",
+      "test": {
+        "files": ["test/postgres/try-it.test.ts"],
+        "namePattern": "a record of another company, one that may not be read and one that is not there are answered alike"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it.test.ts",
+          "name": "a record of another company, one that may not be read and one that is not there are answered alike",
+          "expected": "'unsure'"
+        }
+      ]
+    },
+    {
+      "name": "outside-b1-right-to-ask",
+      "claim": "Who lacks the right a question rests on does not meet it on the page.",
+      "file": "packages/postgres-provider/src/engine-questions.ts",
+      "original": "    if (!(await ask(question.rests))) return null;\n",
+      "replacement": "    await ask(question.rests);\n",
+      "test": {
+        "files": ["test/postgres/try-it.test.ts"],
+        "namePattern": "who may not ask what is free does not meet the question, and meets the others"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it.test.ts",
+          "name": "who may not ask what is free does not meet the question, and meets the others",
+          "expected": "Zibbet"
+        }
+      ]
+    },
+    {
+      "name": "outside-b1-closed-kind",
+      "claim": "A page that asks an engine a question stays closed in the real sign-in, also where its kind is opened.",
+      "file": "db/migrations/0451_try_it_closed.sql",
+      "original": "      ('declareFirstPage','$.**.asks'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/try-it.test.ts"],
+        "namePattern": "the database keeps it closed in the real sign-in, alone and in a set, whatever is opened"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it.test.ts",
+          "name": "the database keeps it closed in the real sign-in, alone and in a set, whatever is opened",
+          "expected": "a page that asks is let through"
+        }
+      ]
+    },
+    {
+      "name": "outside-b1-closed-set",
+      "claim": "A set of changes with such a page waits, and no name opens it.",
+      "file": "db/migrations/0451_try_it_closed.sql",
+      "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"declareFirstPage\").**.asks')\n",
+      "replacement": "    OR false\n",
+      "test": {
+        "files": ["test/postgres/try-it.test.ts"],
+        "namePattern": "the database keeps it closed in the real sign-in, alone and in a set, whatever is opened"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/try-it.test.ts",
+          "name": "the database keeps it closed in the real sign-in, alone and in a set, whatever is opened",
+          "expected": "a set with it is let through"
+        }
+      ]
+    },
+    {
+      "name": "outside-b1-closed-worker",
+      "claim": "The worker keeps it closed as the database does.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "        (one.kind === 'declareFirstPage' && carries(one, 'asks')) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/try-it.test.ts"],
+        "namePattern": "closed by its own word in all three places, alone and in a set, and by no name that opens it"
+      },
+      "kills": [
+        {
+          "file": "test/unit/try-it.test.ts",
+          "name": "closed by its own word in all three places, alone and in a set, and by no name that opens it",
+          "expected": "onNoForm lets it through"
+        }
+      ]
+    }
+  ]
+}

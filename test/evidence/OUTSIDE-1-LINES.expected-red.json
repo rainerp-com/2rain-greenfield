@@ -5,7 +5,7 @@
     {
       "name": "outside-lines-of-a-shown-record",
       "claim": "A record that is not shown gives none of its lines.",
-      "file": "db/migrations/0412_outside_customer.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": "format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "replacement": "'' END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "outside-lines-company-of-the-lines",
       "claim": "A line of another company is never read, also on a record of this one.",
-      "file": "db/migrations/0412_outside_customer.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": "format('AND l.%I = $3', lines->>'company')",
       "replacement": "''",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "outside-lines-company-of-the-linked",
       "claim": "A linked record of another company is never shown.",
-      "file": "db/migrations/0412_outside_customer.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": "format(' AND %I.%I = $3', o.link->>'by', o.link->>'company')",
       "replacement": "''",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "outside-lines-same-words",
       "claim": "A link that names nothing and one that names what may not be shown are told the same.",
-      "file": "db/migrations/0412_outside_customer.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": "        ELSE format('CASE WHEN %1$I.%2$I IS NULL THEN %3$L::jsonb ELSE %4$s END', w.x, w.f #>> '{link,id}',\n          jsonb_build_object('label', w.f->'label', 'notAvailable', true), w.value) END, ', ' ORDER BY w.at) AS said",
       "replacement": "        ELSE format('CASE WHEN %5$s.%1$I IS NULL THEN ''{\"empty\":true}''::jsonb WHEN %1$I.%2$I IS NULL THEN %3$L::jsonb ELSE %4$s END', w.x, w.f #>> '{link,id}',\n          jsonb_build_object('label', w.f->'label', 'notAvailable', true), w.value, CASE WHEN w.line THEN 'l' ELSE 'r' END) END, ', ' ORDER BY w.at) AS said",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "outside-lines-asked-after-the-read",
       "claim": "Pages that are closed while lines are read give nothing.",
-      "file": "db/migrations/0412_outside_customer.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": "  -- The words of an error can hold a value; its number cannot.\n  EXCEPTION WHEN OTHERS THEN RAISE EXCEPTION 'outside.failed %', SQLSTATE; END;\n  SELECT * INTO d FROM platform.outside_doors x WHERE x.door_id = door;\n  IF north_star_internal.outside_out(d) IS DISTINCT FROM goes OR NOT EXISTS",
       "replacement": "  -- The words of an error can hold a value; its number cannot.\n  EXCEPTION WHEN OTHERS THEN RAISE EXCEPTION 'outside.failed %', SQLSTATE; END;\n  SELECT * INTO d FROM platform.outside_doors x WHERE x.door_id = door;\n  IF false AND NOT EXISTS",
       "test": {
@@ -185,7 +185,7 @@
     {
       "name": "outside-lines-archived-line",
       "claim": "A line that was archived is not shown.",
-      "file": "db/migrations/0412_outside_customer.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": " AND l.%8$I IS NULL %9$s",
       "replacement": " AND (true OR l.%8$I IS NULL) %9$s",
       "test": {
@@ -203,7 +203,7 @@
     {
       "name": "outside-lines-archived-linked",
       "claim": "A linked record that was archived, by hand or by a merge, is not shown.",
-      "file": "db/migrations/0412_outside_customer.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": " AND %2$I.%5$I IS NULL',",
       "replacement": " AND (true OR %2$I.%5$I IS NULL)',",
       "test": {
@@ -221,7 +221,7 @@
     {
       "name": "outside-lines-of-that-record",
       "claim": "The lines of another record are never read.",
-      "file": "db/migrations/0412_outside_customer.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": "l.%6$I = r.%7$I AND",
       "replacement": "(true OR l.%6$I = r.%7$I) AND",
       "test": {

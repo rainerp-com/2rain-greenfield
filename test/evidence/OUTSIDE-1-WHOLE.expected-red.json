@@ -149,7 +149,7 @@
     {
       "name": "outside-whole-reader-changed-alone",
       "claim": "The condition of the reader is not changed without that of the worker.",
-      "file": "db/migrations/0412_outside_customer.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": "format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "replacement": "format(' AND r.%I IS NOT FALSE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "test": {
@@ -185,7 +185,7 @@
     {
       "name": "outside-whole-address-in-words",
       "claim": "An owner reads in the terms that a field is an address, and who can read it.",
-      "file": "db/migrations/0412_outside_customer.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": "a.value ? 'isAddress' AND $2 IN",
       "replacement": "false AND $2 IN",
       "test": {

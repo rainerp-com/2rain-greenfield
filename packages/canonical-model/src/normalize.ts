@@ -800,6 +800,7 @@ function normalizeParsed(
           .map((view) => ({
             ...view,
             ...(view.stateIds && { stateIds: sortedStrings(view.stateIds) }),
+            ...(view.narrowBy && { narrowBy: sortedStrings(view.narrowBy) }),
           }))
           .sort((left, right) => compareCodeUnits(left.viewId, right.viewId)),
       }),

@@ -1,5 +1,9 @@
 import type { GonePast } from '../../canonical-model/src/ready-before.js';
 import { duringPress, inputWithPast } from './ready-before-press.js';
+import {
+  AloneActSchema,
+  type AloneAct,
+} from '../../canonical-model/src/app-alone.js';
 import type { StepNeeds } from '../../canonical-model/src/step-needs.js';
 import { JOURNAL_ENGINE } from '../../canonical-model/src/journal-engine.js';
 import {
@@ -205,10 +209,7 @@ import {
   type PredicateKernelReceipt,
 } from '@north-star/canonical-model';
 
-import {
-  standingAuthorityOf,
-  type TrustedRequestContext,
-} from './request-context.js';
+import { whoActs, type TrustedRequestContext } from './request-context.js';
 import {
   firstMoveRefusal,
   finishesPiece,
@@ -417,6 +418,8 @@ interface RegisteredOperationDefinitionBase {
   readonly readBackQueryId: string;
   /** GREEN-TAG-1: the record this confirmed step also opens. */
   readonly opens?: OpenedRecordDefinition;
+  /** DOOR-2: what an app of the company may do of it by itself. */
+  readonly alone?: AloneAct;
   readonly tier: 'o0' | 'o1';
 }
 
@@ -2516,7 +2519,9 @@ export class SemanticOperationMediationAuthority {
     assertRequestRuntimeView(view);
     // SCHED-3A (BILL-RUN read, change 13): this token is a person's yes, signed
     // with the server's own key. With nobody present there is none to sign.
-    if (standingAuthorityOf(trustedContextForRequestRuntimeView(view)))
+    // DOOR-1: nor does a program ever say yes for a person.
+    const { kind } = whoActs(trustedContextForRequestRuntimeView(view));
+    if (kind === 'scheduledRun' || kind === 'program')
       throw new SemanticOperationConfirmationRequiredError(operationId);
     const definition = readPinnedOperationCatalog(view).find(
       (operation) => operation.operationId === operationId,
@@ -2705,7 +2710,8 @@ function preparedByRun(
 ): boolean {
   return (
     token === null &&
-    standingAuthorityOf(trustedContextForRequestRuntimeView(view)) !== null &&
+    whoActs(trustedContextForRequestRuntimeView(view)).kind ===
+      'scheduledRun' &&
     isRegisteredCapabilityOperation(definition) &&
     definition.effect.capability.targetId === BILLING_GENERATE_CAPABILITY &&
     preparedGenerates(view.projections.surface.payload).includes(
@@ -3317,6 +3323,15 @@ export class SemanticOperationGateway {
     );
     if (
       (!ends &&
+        // DOOR-2: an app may make one of these by itself.
+        !catalog.some(
+          (op) =>
+            !isRegisteredCapabilityOperation(op) &&
+            op.alone?.entityId ===
+              (isRegisteredCapabilityOperation(definition)
+                ? undefined
+                : definition.effect.entity.targetId),
+        ) &&
         !billsWork(view) &&
         !takesUpCharged(view, catalog, definition) &&
         ![definition, ...linkedMoveTargets.map((t) => t.definition)].some(
@@ -8901,6 +8916,15 @@ export class SemanticOperationGateway {
       if (!definition) {
         throw new NoSuchRegisteredOperationError(request.operationId, view);
       }
+      // DOOR-2: an app does by itself what the design says beside the act. The
+      // same line is asked again, below this one, before anything is written.
+      if (
+        whoActs(trustedContextForRequestRuntimeView(view)).kind === 'program' &&
+        (isRegisteredCapabilityOperation(definition) || !definition.alone)
+      ) {
+        policyDecision = 'DENY';
+        throw new SemanticOperationPolicyDeniedError(request.operationId, view);
+      }
       // READ-SCOPE-1: a person writes no field that is hidden from them. It is
       // refused before anything is compared with what is stored, so a value
       // tried by saving is answered the same whether it was right or wrong.
@@ -10332,6 +10356,7 @@ export function assertPinnedOperationDefinition(
       ...(Object.hasOwn(value, 'stockCost') ? ['stockCost'] : []),
       ...(Object.hasOwn(value, 'gatheredCost') ? ['gatheredCost'] : []),
       ...(Object.hasOwn(value, 'opens') ? ['opens'] : []),
+      ...(Object.hasOwn(value, 'alone') ? ['alone'] : []),
       ...(Object.hasOwn(value, 'changeApproval') ? ['changeApproval'] : []),
       ...(hasExcludedRoles ? ['excludedRoleKeys'] : []),
       ...(Object.hasOwn(value, 'ownRoleKeys') ? ['ownRoleKeys'] : []),
@@ -10556,6 +10581,19 @@ export function assertPinnedOperationDefinition(
       !OpenedRecordDefinition.safeParse(value.opens).success)
   )
     throw invalid('an opened record is malformed');
+  // DOOR-2: it rides only a plain act, or an app would do more than it says.
+  if (Object.hasOwn(value, 'alone')) {
+    const alone = AloneActSchema.safeParse(value.alone);
+    if (
+      !alone.success ||
+      alone.data.operationId !== value.operationId ||
+      value.tier !== 'o0' ||
+      value.confirmation !== 'none' ||
+      value.effect.kind !==
+        (alone.data.makes ? 'createRecordEffect' : 'updateRecordEffect')
+    )
+      throw invalid('what an app may do alone is malformed');
+  }
   if (Object.hasOwn(value, 'documentPosting')) {
     // DOCUMENT-POSTING: a block rides only its engine's confirmation-class
     // capability operation.

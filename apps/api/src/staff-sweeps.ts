@@ -4,7 +4,10 @@ import pg from 'pg';
 import { rolePool } from '@north-star/postgres-provider/composed-application-runtime';
 import { registerConfirmationGrantSweep } from '../../../packages/postgres-provider/src/confirmation-grant-store.js';
 import { registerDocumentEmailWork } from '../../../packages/postgres-provider/src/document-email.js';
-import { endOutsideSessions } from '../../../packages/postgres-provider/src/outside-door.js';
+import {
+  emptyOutsideGuests,
+  endOutsideSessions,
+} from '../../../packages/postgres-provider/src/outside-door.js';
 import { outsidePictureLooks } from '../../../packages/postgres-provider/src/outside-pictures.js';
 import { registerTaskJournalSweep } from '../../../packages/postgres-provider/src/task-journal.js';
 import { NO_MAIL_SERVICE } from '../../../packages/runtime/src/mail-sender.js';
@@ -119,6 +122,20 @@ export function watchOutsidePictures(
   };
 }
 
+/** OUTSIDE-1: empties what guests of a site kept, once its days are over, at most
+ * once a minute. The site itself shows none of it any more, whether or not this
+ * has come by. */
+export function registerOutsideGuestSweep(pool: Pick<pg.Pool, 'query'>) {
+  let next = 0;
+  return {
+    async poll() {
+      if (performance.now() < next) return;
+      next = performance.now() + 60_000;
+      return emptyOutsideGuests(pool);
+    },
+  };
+}
+
 /**
  * TASKS-SURVIVE-3 (M4): the retention sweeps of a staff deployment. The staff
  * worker (`staff worker`, started by `staff services`) runs them beside its
@@ -151,6 +168,7 @@ export async function openStaffSweeps(
   const pictures = watchOutsidePictures(pool, report);
   const grants = registerConfirmationGrantSweep(pool);
   const journals = registerTaskJournalSweep(pool);
+  const guests = registerOutsideGuestSweep(pool);
   // SEND-MAIL-1: hands approved emails over; no mail service is set up.
   const emails = registerDocumentEmailWork(NO_MAIL_SERVICE)(pool);
   return {
@@ -160,6 +178,7 @@ export async function openStaffSweeps(
         ['confirmationGrants', () => grants.poll()],
         ['taskJournals', () => journals.poll()],
         ['documentEmails', () => emails.poll()],
+        ['outsideGuests', () => guests.poll()],
       ] as const)
         try {
           const swept = await sweep();
@@ -204,7 +223,7 @@ export async function openStaffSweepsOrNone(
       'STAFF_SWEEPS_UNAVAILABLE ' +
         JSON.stringify({
           reason:
-            'the retention sweeps of confirmation grants and Task journals do not run, long sessions from outside are not ended, and no small copies of pictures for outside are made or taken away: the workflow worker login could not be opened (' +
+            'the retention sweeps of confirmation grants and Task journals do not run, long sessions from outside are not ended, baskets of people outside are not emptied, and no small copies of pictures for outside are made or taken away: the workflow worker login could not be opened (' +
             (error instanceof Error ? error.message : String(error)) +
             '); the activation worker runs on',
         }) +

@@ -1,7 +1,7 @@
--- OUTSIDE-1-A1: of which records an action asks something at all waits, in the real sign-in, for a review of
--- its own: alone by north_star_internal.staff_member_closed_part (0445's text and one row), and inside a set
--- by north_star_internal.staff_part_waits (the last text, 0438 with the part of 0444, and one line more).
--- No table, role, right or grant.
+-- OUTSIDE-1-B1: “Try it” on a page of the company waits in the real sign-in for its own review. No table, role,
+-- login, right or grant.
+-- 1. north_star_internal.staff_member_closed_part: 0445's text and one row, the word `asks` of a page.
+-- 2. north_star_internal.staff_part_waits: the same word inside a set of changes. No name opens it.
 
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
@@ -163,8 +163,6 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('addDerivedValue','$.**.rounding ? (@ == "towardZero")'),
       ('addValidation','$.**.expression'),
       ('guardMove','$.**.kind ? (@ == "whenThen")'),
-      -- OUTSIDE-1-A1: of which records an action asks something at all.
-      ('guardMove','$.**.askedWhen'),
       ('declareDocumentGeneration','$.**.kind ? (@ == "condition")'),
       -- LINES-FOLLOW-1: held and taken stock that follows a changed line; an item chosen later.
       ('extendLifecycle','$.**.linesFollow'),
@@ -194,6 +192,8 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('declareFileImport','$.**.step'),
       ('declareBudget','$.**.step'),
       ('declareOpenItemCarryIn','$.**.step'),
+      -- OUTSIDE-1-B1: a page that asks an engine a question (“Try it”).
+      ('declareFirstPage','$.**.asks'),
       -- BILL-FIRST-1: how many days back stock may be dated.
       ('declareFarDates','$.**.of ? (@ == "stockBack")'),
       -- BANK-MATCH-1: an action that waits until the bank shows the money of its record.
@@ -201,12 +201,11 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
     ) closed(kind,part) WHERE closed.kind=member->>'kind' AND jsonb_path_exists(member,closed.part::jsonpath))
 $$;
 
--- A set is judged by its members' kinds, and a rule that waits for a signature may be one: no name opens
--- this part of it there. The text is the last one with that one line more; anything else stops here.
-DO $$ DECLARE said text; was CONSTANT text := $a$    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.prepared')$a$; BEGIN
+DO $$ DECLARE said text; was constant text := $a$    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.prepared')
+$a$; BEGIN
   said := pg_catalog.pg_get_functiondef('north_star_internal.staff_part_waits(uuid,uuid,jsonb)'::regprocedure);
   IF length(said) - length(replace(said, was, '')) IS DISTINCT FROM length(was) THEN
-    RAISE EXCEPTION 'OUTSIDE-1-A1: staff_part_waits is not the text this change was written for'; END IF;
-  EXECUTE replace(said, was, $b$    -- OUTSIDE-1-A1: nor a rule on an action that is asked only of some records.
-    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "guardMove").**.askedWhen')
-$b$ || was); END $$;
+    RAISE EXCEPTION 'OUTSIDE-1-B1: staff_part_waits is not the text this change was written for'; END IF;
+  EXECUTE replace(said, was, was || $b$    -- OUTSIDE-1-B1: a page that asks an engine a question.
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareFirstPage").**.asks')
+$b$); END $$;

@@ -1,0 +1,240 @@
+{
+  "version": 1,
+  "packet": "OUTSIDE-1-C1",
+  "entries": [
+    {
+      "name": "c1-page-of-the-other-people",
+      "claim": "A host gives only the pages for everyone, also while those for customers are open.",
+      "file": "db/migrations/0447_outside_site.sql",
+      "original": "(d.audience, d.state) = ('everyone', 'live')",
+      "replacement": "d.state = 'live'",
+      "test": {
+        "files": ["test/postgres/outside-site.test.ts"],
+        "namePattern": "^(?:a page for the other people is told to nobody, also while theirs are open, and no button leads to it)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-site.test.ts",
+          "name": "a page for the other people is told to nobody, also while theirs are open, and no button leads to it",
+          "expected": "\\+\\s+door: "
+        }
+      ]
+    },
+    {
+      "name": "c1-page-of-another-company",
+      "claim": "A host gives the pages of its own company and of no other.",
+      "file": "db/migrations/0447_outside_site.sql",
+      "original": "JOIN platform.outside_doors d USING (tenant_id, environment_id, company_id)\n",
+      "replacement": "JOIN platform.outside_doors d USING (tenant_id, environment_id)\n",
+      "test": {
+        "files": ["test/postgres/outside-site.test.ts"],
+        "namePattern": "^(?:a host gives the pages of its own company and never of another)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-site.test.ts",
+          "name": "a host gives the pages of its own company and never of another",
+          "expected": "Eastern Pumps"
+        }
+      ]
+    },
+    {
+      "name": "c1-page-while-closed",
+      "claim": "No page is told once the installer took back the word.",
+      "file": "db/migrations/0408_outside_door.sql",
+      "original": "    WHEN NOT north_star_internal.outside_word(d.tenant_id, d.environment_id) THEN 'word'\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/outside-site.test.ts"],
+        "namePattern": "^(?:nothing is told while the pages are closed, and of a new design only that it is being checked)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-site.test.ts",
+          "name": "nothing is told while the pages are closed, and of a new design only that it is being checked",
+          "expected": "\\+\\s+door: "
+        }
+      ]
+    },
+    {
+      "name": "c1-old-restore-number",
+      "claim": "Whoever does not know the restore number of today is told nothing of a site.",
+      "file": "db/migrations/0448_outside_more.sql",
+      "original": "\n    AND EXISTS (SELECT FROM platform.contact_realms r WHERE (r.tenant_id, r.environment_id, r.restore_generation) = (o.tenant_id, o.environment_id, $2))",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/outside-site.test.ts"],
+        "namePattern": "^(?:whoever does not know the restore number of today is told nothing, and a restored backup leaves the site closed)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-site.test.ts",
+          "name": "whoever does not know the restore number of today is told nothing, and a restored backup leaves the site closed",
+          "expected": "\\+\\s+door: "
+        }
+      ]
+    },
+    {
+      "name": "c1-host-below-a-passkey",
+      "claim": "A host below the domain of a passkey is the site of nobody.",
+      "file": "db/migrations/0447_outside_site.sql",
+      "original": " OR right($1, length(k.rp_id) + 1) = '.' || lower(k.rp_id)",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/outside-site.test.ts"],
+        "namePattern": "^(?:no site stands on or below a domain that passkeys belong to, whichever came first)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-site.test.ts",
+          "name": "no site stands on or below a domain that passkeys belong to, whichever came first",
+          "expected": "shop\\.door\\.test"
+        }
+      ]
+    },
+    {
+      "name": "c1-former-price-proposal",
+      "claim": "A field that held a proposal of a price rule, or a copy of one, stays kept off when the rule is gone.",
+      "file": "packages/canonical-model/src/outside-costs.ts",
+      "original": "  ...parts.proposals,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/outside-view-customize.test.ts"],
+        "namePattern": "^(?:where a price rule keeps its prices is offered nowhere, and a view that shows it is refused)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-view-customize.test.ts",
+          "name": "where a price rule keeps its prices is offered nowhere, and a view that shows it is refused",
+          "expected": "the price rule that kept its proposal there"
+        }
+      ]
+    },
+    {
+      "name": "c2-id-in-a-page",
+      "claim": "No ID of a record stands on a page of the site.",
+      "file": "apps/api/src/site-http.ts",
+      "original": "`/r/${addresses.write('record', [view, record])}`",
+      "replacement": "`/r/${record || view}`",
+      "test": {
+        "files": ["test/unit/site.test.ts"],
+        "namePattern": "^(?:a page shows what the reader gives, and no ID of ours stands in it)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/site.test.ts",
+          "name": "a page shows what the reader gives, and no ID of ours stands in it",
+          "expected": "[0-9a-f]{8}-[0-9a-f]{4}-"
+        }
+      ]
+    },
+    {
+      "name": "c2-changed-address",
+      "claim": "An address that was changed is nothing.",
+      "file": "apps/api/src/site-address.ts",
+      "original": "return parts && timingSafeEqual(markOf(key, purpose, host, parts), mark)",
+      "replacement": "return parts && (purpose || host || timingSafeEqual(mark, mark))",
+      "test": {
+        "files": ["test/unit/site.test.ts"],
+        "namePattern": "^(?:an address holds the record enciphered, is the same each time, and any change to it is nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/site.test.ts",
+          "name": "an address holds the record enciphered, is the same each time, and any change to it is nothing",
+          "expected": "\\+ \\{"
+        }
+      ]
+    },
+    {
+      "name": "c2-address-of-another-purpose",
+      "claim": "An address that was made for one purpose is nothing for another.",
+      "file": "apps/api/src/site-address.ts",
+      "original": "packed([purpose, host, ...parts])",
+      "replacement": "packed([purpose && '', host, ...parts])",
+      "test": {
+        "files": ["test/unit/site.test.ts"],
+        "namePattern": "^(?:an address of another purpose, view or host is nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/site.test.ts",
+          "name": "an address of another purpose, view or host is nothing",
+          "expected": "record as picture"
+        }
+      ]
+    },
+    {
+      "name": "c2-hidden-record-told-apart",
+      "claim": "A record that is not shown is answered as an address that is wrong.",
+      "file": "apps/api/src/site-http.ts",
+      "original": "      if (!shown) return notHere;",
+      "replacement": "      if (!shown) return shortly;",
+      "test": {
+        "files": ["test/unit/site.test.ts"],
+        "namePattern": "^(?:a wrong address, a hidden record, a closed site and a host nobody has are answered alike)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/site.test.ts",
+          "name": "a wrong address, a hidden record, a closed site and a host nobody has are answered alike",
+          "expected": "a record that is not shown"
+        }
+      ]
+    },
+    {
+      "name": "c2-customers-picture-kept",
+      "claim": "A picture of a customer is kept by no browser.",
+      "file": "apps/api/src/site-http.ts",
+      "original": "audience === 'everyone' ? 'private, max-age=300' : 'no-store'",
+      "replacement": "audience ? 'private, max-age=300' : 'no-store'",
+      "test": {
+        "files": ["test/unit/site.test.ts"],
+        "namePattern": "^(?:a browser may keep a picture for five minutes and is told “unchanged” only after it was asked for again; one of a customer is kept nowhere)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/site.test.ts",
+          "name": "a browser may keep a picture for five minutes and is told “unchanged” only after it was asked for again; one of a customer is kept nowhere",
+          "expected": "no-store"
+        }
+      ]
+    },
+    {
+      "name": "c2-import-not-on-the-list",
+      "claim": "The process of the site loads nothing that is not on its list.",
+      "file": "apps/api/src/site-main.ts",
+      "original": "import { siteHandler, type SiteReader } from './site-http.js';\n",
+      "replacement": "import { siteHandler, type SiteReader } from './site-http.js';\nimport './staff-protocol.js';\n",
+      "test": {
+        "files": ["test/unit/site.test.ts"],
+        "namePattern": "^(?:the process of the site loads what is on this list and nothing else)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/site.test.ts",
+          "name": "the process of the site loads what is on this list and nothing else",
+          "expected": "\\+\\s+'apps\\/api\\/src\\/staff-protocol\\.ts'"
+        }
+      ]
+    },
+    {
+      "name": "c2-passkey-above-the-shop",
+      "claim": "The site does not start below a domain that passkeys belong to.",
+      "file": "apps/api/src/site-main.ts",
+      "original": " || host.endsWith(`.${domain.toLowerCase()}`)",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/site.test.ts"],
+        "namePattern": "^(?:the site does not start on or below a domain that passkeys belong to)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/site.test.ts",
+          "name": "the site does not start on or below a domain that passkeys belong to",
+          "expected": "Missing expected exception"
+        }
+      ]
+    }
+  ]
+}

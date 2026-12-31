@@ -541,6 +541,12 @@ const ADMITTED = new Set([
   // COPY-RECORD-1: a copy hands the whole value on to the same field of a new
   // record of the type; the create checks it as one that was typed.
   'recordCopies.along',
+  // OUTSIDE-1-C1: the reader for people outside gives the hour of the place
+  // where it was entered, on a record, on a line and through a link.
+  'outsideViews.parts.fieldId',
+  'outsideViews.parts.parts.fieldId',
+  // OUTSIDE-1-C3: and orders by it, by that same hour.
+  'outsideViews.order.fieldId',
 ]);
 
 const CONSUMERS: readonly (readonly [string, string])[] = [

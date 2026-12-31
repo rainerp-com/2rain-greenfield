@@ -73,7 +73,7 @@
     {
       "name": "a5-chosen-lines-closed",
       "claim": "A signed-in person never sends a button with chosen lines for review before that part has its own.",
-      "file": "db/migrations/0447_asked_when_closed.sql",
+      "file": "db/migrations/0451_try_it_closed.sql",
       "original": "      ('declareDocumentGeneration','$.**.only'),\n",
       "replacement": "",
       "test": {

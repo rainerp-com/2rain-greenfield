@@ -1,4 +1,4 @@
-// postgres-suite: postgres-862 (estimate 120 s)
+// postgres-suite: postgres-916 (estimate 120 s)
 /**
  * TOGETHER-1, slice 2, on PostgreSQL: goods bought for 600.00 that one company
  * sells to another for 1,000.00 are no sale of the two together and stand in

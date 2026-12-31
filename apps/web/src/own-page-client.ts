@@ -450,6 +450,16 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
   page.addEventListener('submit', (event) => {
     const form = event.target;
     const part = partOf(form);
+    if (!native && part && part.hasAttribute('data-own-try')) {
+      // A question changes nothing: the page is read again with what it says now.
+      event.preventDefault();
+      const prefix = 'try.' + part.getAttribute('data-own-place') + '.';
+      const next = lastAsked();
+      for (const name of [...next.searchParams.keys()]) if (name.startsWith(prefix)) next.searchParams.delete(name);
+      for (const [name, value] of new FormData(form, event.submitter)) if (name.startsWith(prefix) && typeof value === 'string' && value !== '') next.searchParams.append(name, value);
+      void read(true, next);
+      return;
+    }
     if (native || !part || !part.hasAttribute('data-own-list')) return;
     const to = new URL(form.action, location.href);
     if (form.method === 'get') {

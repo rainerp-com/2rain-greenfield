@@ -343,16 +343,59 @@ export function withTheirRecords(
     (closed.has(String(query.queryId)) ? types : open).add(typeId);
   }
   for (const typeId of open) types.delete(typeId);
+  return new Set([...closed, ...ofTypes(design, types)]);
+}
+
+/** These types with their fields, links and stages. */
+function ofTypes(design: unknown, types: ReadonlySet<string>): string[] {
   const of = (key: string, idOf: string, typeOf: string) =>
     rows(design, key).flatMap((one) =>
       types.has(String(target(one[typeOf]))) ? [String(one[idOf])] : [],
     );
-  return new Set([
-    ...closed,
+  return [
     ...types,
     ...of('fields', 'fieldId', 'entity'),
     ...of('relations', 'relationId', 'sourceEntity'),
     ...of('stateMachines', 'machineId', 'entity'),
+  ];
+}
+
+/** What a release does not try out on itself: the above, and what is of a type
+ * that can still be read while nothing can make a record of it, with the types
+ * whose records need one of those. A list over a source keeps such a read (the
+ * list of what the assistant did names the books' drafts), and trying it out
+ * would refuse the whole release. */
+export function untriedOf(
+  design: unknown,
+  closed: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const makes = new Map<string, boolean>();
+  for (const { operationId, effect } of rows(design, 'operations').filter(
+    active,
+  )) {
+    const made = effect as Row | undefined;
+    if (made?.kind !== 'createRecordEffect') continue;
+    const typeId = String(target(made.entity));
+    makes.set(
+      typeId,
+      makes.get(typeId) === true || !closed.has(String(operationId)),
+    );
+  }
+  const none = new Set(
+    [...makes].flatMap(([typeId, can]) => (can ? [] : [typeId])),
+  );
+  const needs = rows(design, 'relations').filter(
+    (one) => active(one) && one.required === true,
+  );
+  for (let size = -1; size !== none.size;) {
+    size = none.size;
+    for (const one of needs)
+      if (none.has(String(target(one.targetEntity))))
+        none.add(String(target(one.sourceEntity)));
+  }
+  return new Set([
+    ...withTheirRecords(design, closed),
+    ...ofTypes(design, none),
   ]);
 }
 

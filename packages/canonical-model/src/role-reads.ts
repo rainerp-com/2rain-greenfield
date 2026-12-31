@@ -102,7 +102,7 @@ const WITHHELD: readonly RegExp[] = [
   // OUTSIDE-1: what a role of the company does not see says nothing of what a
   // customer is shown. No person of a role reads by it; the page that shows
   // staff what outsiders see has to read as that person, through the gateway.
-  /^outsideViews\[\]\.(?:only|parts\[\](?:\.parts\[\])?)\.fieldId$/u,
+  /^outsideViews\[\]\.(?:(?:only|order|parts\[\](?:\.parts\[\])?)\.fieldId|narrowBy\[\])$/u,
   // ROUTES-3: a list tells nothing that rests on a field kept from the person.
   /^placePlans\[\]\./u,
 ];
@@ -624,6 +624,13 @@ export function restrictableRoles(
     }));
 }
 
+/** DOOR-1: a role for an app of the company, never for a person. */
+export const forApp = (definition: unknown, roleKey: string): boolean =>
+  rowsOf(definition, 'staffRoles').some(
+    ({ roleKey: key, choices }) =>
+      key === roleKey && Array.isArray(choices) && choices.includes('app'),
+  );
+
 /** The person a link names: the type a sign-in can be linked to. */
 const peopleTypes = (definition: unknown): ReadonlySet<string> =>
   new Set(
@@ -767,6 +774,11 @@ export function roleReadsProblem(
       if (problem) return { subject: fieldId, rule: problem };
     }
     if (entry.ownRelationId !== undefined) {
+      if (forApp(definition, entry.roleKey))
+        return {
+          subject,
+          rule: `“${role}” is for an app, and an app has no records of its own. Take a field or a whole list from it instead.`,
+        };
       if (
         !ownerBuilt(entry.entityId) ||
         !personLinks(definition, entry.entityId).includes(entry.ownRelationId)

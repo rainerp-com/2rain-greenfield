@@ -126,7 +126,17 @@ import {
   type WorkResourceRow,
   type WorkRow,
 } from './work-plan-read.js';
-import { standingAuthorityOf } from '@north-star/runtime';
+import { whoActs } from '@north-star/runtime';
+import { uncheckedWords } from '../../canonical-model/src/program-source-ids.js';
+import {
+  appActAsks,
+  AppActAsksError,
+  changesNoRole,
+  civilDaysOf,
+  isRuntimeLogin,
+  moduleRoleOf,
+  worksAsRuntimeLogin,
+} from './runtime-logins.js';
 import { madeByPerson } from './line-maker.js';
 import {
   askedInPress,
@@ -4575,6 +4585,18 @@ export class PostgresModuleRuntimeInterpreter
         request.view.projections.operation.payload,
       );
       for (const { definition: declared, recordId, pressing } of looked) {
+        // DOOR-2: an app made it, or wrote in it last, and nobody looked since.
+        const [unchecked] = await withModuleRuntimeRole(
+          client,
+          async () =>
+            (
+              await client.query<{ name: string; made: boolean }>(
+                'SELECT name, made FROM north_star_internal.program_unchecked($1, $2)',
+                [declared.effect.entity.targetId, recordId],
+              )
+            ).rows,
+        );
+        if (unchecked) warnings.push(uncheckedWords(unchecked));
         const definition = saysWhoWaits(operations, declared);
         // BILLED-STANDS-1: what is billed, or not billed yet, where the
         // design does not say that this move closes it or takes it back.
@@ -12788,7 +12810,7 @@ async function readStartingPrice(
       // calendar it may not read.
       reader.verifying
         ? "SELECT (statement_timestamp() AT TIME ZONE 'UTC')::date::text AS day"
-        : 'SELECT day::text FROM north_star_internal.module_civil_days($1::uuid, statement_timestamp(), ARRAY[0])',
+        : `SELECT day::text FROM ${civilDaysOf(client)}($1::uuid, statement_timestamp(), ARRAY[0])`,
       reader.verifying ? [] : [company],
     );
     day = rows[0]?.day;
@@ -16444,7 +16466,8 @@ async function prepareMutationBody(
   }
   // MERGE-RECORDS-1: a record named by its id in a text field (the built-in
   // documents) is held against a merge of it, and must not be merged away.
-  if (!verifying) {
+  // DOOR-2: for an app the function that writes asks it.
+  if (!verifying && !changesNoRole(client)) {
     const merged = await holdNamedRecords(
       client,
       storage,
@@ -18606,8 +18629,10 @@ function acceptedCommand(
   // ROLE-SHARED-1: a tick's press on a record no company owns keeps the company
   // it was made for; another company's role leaves such a contact alone.
   const pressedFor = request.rolePress?.()?.companyId;
+  // DOOR-1: a program's row names it as well.
+  const { kind } = whoActs(request.context);
   const decidedOn: EvidenceMetadataInput =
-    pressedFor || (owner && standingAuthorityOf(request.context))
+    pressedFor || (owner && (kind === 'scheduledRun' || kind === 'program'))
       ? Object.freeze({
           ...metadata,
           legalEntityId: classified('INTERNAL', pressedFor ?? owner!),
@@ -19567,6 +19592,14 @@ async function nextNumber(
   field: AssignedField,
   company: string | null,
 ): Promise<string> {
+  if (changesNoRole(client)) {
+    // DOOR-2: an app does not see every record that has a number.
+    const { rows } = await client.query<{ next: string }>(
+      'SELECT platform.program_act_number($1) AS next',
+      [field.fieldId],
+    );
+    return fittingNumber(column, field, BigInt(rows[0]!.next));
+  }
   await lockSeries(client, field);
   return fittingNumber(
     column,
@@ -20010,6 +20043,27 @@ function expandAddressInputs(
   return { ...input, patch };
 }
 
+/** DOOR-2: the one record of an act of an app, by the function that holds it to
+ * its line in the design and to the yes. False: somebody was faster. */
+async function writeOfApp(
+  client: PoolClient,
+  recordId: string,
+  expectedRevision: number | null,
+  given: Readonly<Record<string, ImmutableJsonValue>>,
+): Promise<number> {
+  const { rows } = await client
+    .query<{ done: boolean }>(
+      'SELECT platform.program_act_write($1, $2, $3) AS done',
+      [recordId, expectedRevision, JSON.stringify(given)],
+    )
+    .catch((error: Error) => {
+      if (error.message === 'program.namesAJoinedRecord')
+        throw failure('MODULE_NAMED_RECORD_MERGED', NAMED_RECORD_MERGED);
+      throw appActAsks(error) ?? error;
+    });
+  return rows[0]?.done === true ? 1 : 0;
+}
+
 async function insertRecord(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
@@ -20122,6 +20176,27 @@ async function insertRecord(
       'module create input produced more than one authority for a storage column',
       entity.entityId,
     );
+  }
+  // DOOR-2: written by the database, which asks it all again. Such an act is of
+  // no record that stands on an approval (`aloneActs`).
+  if (changesNoRole(client)) {
+    requireMutation(
+      await writeOfApp(client, input.recordId, null, {
+        ...input.patch,
+        ...input.relations,
+      }),
+    );
+    await requireStays(
+      client,
+      storage,
+      catalog,
+      entity.entityId,
+      input.recordId,
+      undefined,
+      undefined,
+      [],
+    );
+    return;
   }
   // APPROVED-AMOUNT-1: a line written into a record that was approved.
   const amountKept = await keepApprovedAmount(
@@ -20575,6 +20650,17 @@ async function updateRecord(
   }
   // APPROVED-AMOUNT-1: every writer of a stored value asks this here.
   // A line that goes to another record changes both of them.
+  if (changesNoRole(client)) {
+    requireMutation(
+      await writeOfApp(
+        client,
+        input.recordId,
+        input.expectedRevision,
+        input.patch,
+      ),
+    );
+    return;
+  }
   const amountKept = await keepApprovedAmount(client, scope, entity, {
     recordId: input.recordId,
     company: input.editCompany,
@@ -22562,7 +22648,11 @@ async function lockedPolicyVersion(
 ): Promise<string> {
   const { tenantId, environmentId } = request.context;
   const policy = await client.query<{ policy_version: string }>(
-    'SELECT platform.lock_current_policy_epoch($1, $2) AS policy_version',
+    // DOOR-2: an app holds up nobody who changes rights. What it may do is asked
+    // under the lock of its own connection when its act is opened (0404).
+    changesNoRole(client)
+      ? 'SELECT policy_version::text FROM platform.current_policy_epochs WHERE (tenant_id, environment_id) = ($1, $2)'
+      : 'SELECT platform.lock_current_policy_epoch($1, $2) AS policy_version',
     [tenantId, environmentId],
   );
   return currentPolicyVersionOf(policy.rows[0]?.policy_version);
@@ -32826,12 +32916,13 @@ function decodeCanonical(bytes: Uint8Array): Record<string, unknown> {
  */
 export const MODULE_RUNTIME_READ_ROLE: SnapshotRoleSwitch = Object.freeze({
   async assume(client: PoolClient, verify: boolean) {
-    await client.query('SET LOCAL ROLE north_star_module_runtime');
+    if (!changesNoRole(client))
+      await client.query('SET LOCAL ROLE north_star_module_runtime');
     if (!verify) return;
     const assumed = await roleFacts(client);
     if (
-      assumed.currentRole !== 'north_star_module_runtime' ||
-      assumed.sessionRole !== 'north_star_runtime' ||
+      assumed.currentRole !== moduleRoleOf(client) ||
+      !isRuntimeLogin(assumed.sessionRole) ||
       assumed.superuser ||
       assumed.bypassRls
     ) {
@@ -32842,13 +32933,10 @@ export const MODULE_RUNTIME_READ_ROLE: SnapshotRoleSwitch = Object.freeze({
     }
   },
   async restore(client: PoolClient, verify: boolean) {
-    await client.query('RESET ROLE');
+    if (!changesNoRole(client)) await client.query('RESET ROLE');
     if (!verify) return;
     const reset = await roleFacts(client);
-    if (
-      reset.currentRole !== 'north_star_runtime' ||
-      reset.sessionRole !== 'north_star_runtime'
-    ) {
+    if (!worksAsRuntimeLogin(reset.currentRole, reset.sessionRole)) {
       throw failure(
         'MODULE_ROLE_RESET_FAILED',
         'trusted runtime role was not restored before evidence writes',
@@ -32888,15 +32976,14 @@ export async function withModuleRuntimeRole<T>(
   run: () => Promise<T>,
 ): Promise<T> {
   const initial = await roleFacts(client);
-  if (
-    initial.currentRole !== 'north_star_runtime' ||
-    initial.sessionRole !== 'north_star_runtime'
-  ) {
+  if (!worksAsRuntimeLogin(initial.currentRole, initial.sessionRole)) {
     throw failure(
       'MODULE_ROLE_ASSUMPTION_SOURCE_INVALID',
       'module role assumption requires the trusted runtime login',
     );
   }
+  // DOOR-1: the login of a program has its own rights and takes no other role.
+  if (changesNoRole(client)) return run();
   // PUBLISH-SPEED-1: the switch and the read of its result go in one round
   // trip (one simple query, two statements, run in order); the read still
   // follows the switch and is checked before any DML runs.
@@ -32906,7 +32993,7 @@ export async function withModuleRuntimeRole<T>(
   );
   if (
     assumed.currentRole !== 'north_star_module_runtime' ||
-    assumed.sessionRole !== 'north_star_runtime' ||
+    !isRuntimeLogin(assumed.sessionRole) ||
     assumed.superuser ||
     assumed.bypassRls
   ) {
@@ -32917,10 +33004,7 @@ export async function withModuleRuntimeRole<T>(
   }
   const result = await run();
   const reset = await roleFacts(client, 'RESET ROLE');
-  if (
-    reset.currentRole !== 'north_star_runtime' ||
-    reset.sessionRole !== 'north_star_runtime'
-  ) {
+  if (!worksAsRuntimeLogin(reset.currentRole, reset.sessionRole)) {
     throw failure(
       'MODULE_ROLE_RESET_FAILED',
       'trusted runtime role was not restored before evidence writes',
@@ -34194,6 +34278,8 @@ export function translateModuleProviderError(
 ): ModuleRuntimeInterpreterError {
   const entity = requiredEntity(storage, entityId);
   if (error instanceof ModuleRuntimeInterpreterError) return error;
+  if (error instanceof AppActAsksError)
+    return failure(error.code, 'this act needs the yes of a person');
   const code = providerErrorProperty(error, 'code');
   const constraint = providerErrorProperty(error, 'constraint');
   const message = providerErrorProperty(error, 'message');

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  forApp,
   hideableFields,
   markedUpPrices,
   personLinks,
@@ -101,12 +102,14 @@ export function roleReadsOffers(
           roleKey: role.roleKey,
           roleLabel: role.label,
           ...type,
+          ...(forApp(definition, role.roleKey) && { people: [] }),
           hidden: entry?.hiddenFieldIds ?? [],
           shown: entry?.shownFieldIds ?? [],
           ...(entry?.ownRelationId && { ownBy: entry.ownRelationId }),
         };
       }),
     )
+    .filter(({ fields, people }) => fields.length || people.length)
     .sort(
       (a, b) =>
         a.roleLabel.localeCompare(b.roleLabel) ||

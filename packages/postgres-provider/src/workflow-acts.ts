@@ -24,7 +24,13 @@ import type {
   ImmutableJsonValue,
   RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
-import { fieldLabel, optionLabel, surfacesOf } from './page-labels.js';
+import {
+  fieldLabel,
+  linkLabel,
+  optionLabel,
+  surfacesOf,
+} from './page-labels.js';
+import { UNOPENABLE_RECORD } from './record-labels.js';
 import type {
   StepDone,
   StepEngine,
@@ -32,9 +38,11 @@ import type {
   StepRefused,
   StepRecord,
   StepThing,
+  StepValue,
 } from './step-engines.js';
 import type {
   FlowAnswered,
+  FlowNames,
   FlowProposalShown,
   FlowRecordNamed,
   FlowRunTold,
@@ -146,6 +154,16 @@ const ANSWERED: Readonly<Record<FlowAnswered['answer'], string>> = {
   withdrawn: 'The workflow has taken it back. Nothing was done.',
   lapsed: 'It can no longer be answered: its run has ended. Nothing was done.',
 };
+/** The same of what an app asks. */
+const APP_ANSWERED: Partial<typeof ANSWERED> = {
+  withdrawn: 'The app has taken it back. Nothing was done.',
+  lapsed:
+    'It can no longer be answered: the app is off, its key was ended, it may not ask it any more, asked it more than 30 days ago, or the act was changed. Nothing was done.',
+};
+const answeredWords = (
+  answer: FlowAnswered['answer'],
+  { app }: Pick<FlowProposalShown, 'app'>,
+): string => (app && APP_ANSWERED[answer]) ?? ANSWERED[answer];
 
 export function workflowEngines(
   answers: WorkflowAnswers,
@@ -161,18 +179,45 @@ export function workflowEngines(
       (await answers.title(view, record, company)) ??
       typeWords(view, record.recordTypeId),
   });
+  /** What a field or a link is called. */
+  const called = (view: RequestRuntimeView, type: string, id: string) =>
+    id.includes(':relation.')
+      ? linkLabel(view, type, id)
+      : (fieldLabel(view, id) ?? wordsOf(id));
+  /** What stands in it: of another record its name, never its ID alone. */
+  const standsIn = (
+    view: RequestRuntimeView,
+    names: FlowNames | undefined,
+    id: string,
+    value: ImmutableJsonValue,
+  ): StepValue => {
+    const named = typeof value === 'string' ? names?.[id]?.[value] : undefined;
+    if (named)
+      return named.label === null
+        ? UNOPENABLE_RECORD
+        : {
+            entityId: named.recordTypeId,
+            recordId: named.recordId,
+            label: named.label,
+          };
+    return names && typeof value === 'string' && UUID.test(value)
+      ? `${value} (an ID; your design does not say of what)`
+      : shown(view, value);
+  };
   const fields = (
     view: RequestRuntimeView,
+    type: string,
     changes: readonly {
       readonly fieldId: string;
       readonly was: ImmutableJsonValue;
       readonly becomes: ImmutableJsonValue;
     }[],
+    names?: FlowNames,
   ) =>
     changes.map(({ fieldId, was, becomes }) => ({
-      label: fieldLabel(view, fieldId) ?? wordsOf(fieldId),
-      now: shown(view, was),
-      becomes: shown(view, becomes),
+      label: called(view, type, fieldId),
+      now: standsIn(view, names, fieldId, was),
+      becomes: standsIn(view, names, fieldId, becomes),
     }));
   const refused = (
     reason: string,
@@ -186,9 +231,23 @@ export function workflowEngines(
     if (!found) return refused('notFound');
     switch (found.status) {
       case 'answered':
-        return { kind: 'nothing', says: ANSWERED[found.answer] };
+        return {
+          kind: 'nothing',
+          says: answeredWords(found.answer, found.proposal),
+        };
       case 'withheld':
-        return refused('withheld');
+        return refused(
+          'withheld',
+          found.unopenable && {
+            sentence: `It names a record that you cannot open: ${found.unopenable
+              .map((id) =>
+                called(view, found.proposal.record?.recordTypeId ?? '', id),
+              )
+              .join(
+                ', ',
+              )}. So you cannot answer it with yes. Ask somebody who may open it.`,
+          },
+        );
       case 'gone':
         return refused('gone', {
           wayOut: await named(view, found.record, found.proposal.company),
@@ -198,6 +257,51 @@ export function workflowEngines(
       case 'review':
         return null;
     }
+  };
+  /** Who asks, and since when. */
+  const askedBy = ({ app, workflowId, proposedAt }: FlowProposalShown) =>
+    app
+      ? [
+          { label: 'Asked by the app', value: app.name },
+          { label: 'Made by', value: app.madeBy },
+          {
+            label: 'Since',
+            value: `${proposedAt.slice(0, 16).replace('T', ' ')} (UTC)`,
+          },
+        ]
+      : [{ label: 'Prepared by the workflow', value: workflowId }];
+  const onWhat = async (view: RequestRuntimeView, one: FlowProposalShown) =>
+    !one.record
+      ? 'No record: the clock started it'
+      : one.isNew
+        ? `A new record: ${typeWords(view, one.record.recordTypeId)}`
+        : await named(view, one.record, one.company);
+  /** What an app wrote stands apart, after all that is ours. */
+  const appSaid = ({ app, says }: FlowProposalShown): StepPart[] => {
+    if (!app) return [];
+    return [
+      {
+        kind: 'follows',
+        sentences: [
+          '2rain does not look after this app. The values are the ones it sent; what they come to is worked out by 2rain.',
+        ],
+      },
+      ...(app.words === 'told'
+        ? [
+            {
+              kind: 'facts' as const,
+              rows: [{ label: `${app.name} writes`, value: says! }],
+            },
+          ]
+        : app.words === 'withheld'
+          ? [
+              {
+                kind: 'withheld' as const,
+                says: 'The app wrote something with it. It may read more of these lists than you, so its words are not shown to you.',
+              },
+            ]
+          : []),
+    ];
   };
   const saidOf = (text: string | null): StepPart =>
     text === null
@@ -211,10 +315,6 @@ export function workflowEngines(
         };
 
   /** What a question is about, in its review. */
-  const onOf = async (view: RequestRuntimeView, one: FlowProposalShown) =>
-    one.record
-      ? named(view, one.record, one.company)
-      : 'No record: the clock started it';
   const proposalOf = async (view: RequestRuntimeView, thing: StepThing) =>
     thing.rowId && UUID.test(thing.rowId.split('.')[0]!)
       ? answers.told(view, thing.rowId)
@@ -285,14 +385,11 @@ export function workflowEngines(
               kind: 'facts',
               rows: [
                 { label: 'What', value: actLabel(view, proposal.act) },
-                { label: 'On', value: await onOf(view, proposal) },
-                {
-                  label: 'Prepared by the workflow',
-                  value: proposal.workflowId,
-                },
+                { label: 'On', value: await onWhat(view, proposal) },
+                ...askedBy(proposal),
               ],
             },
-            saidOf(proposal.says),
+            ...(proposal.app ? appSaid(proposal) : [saidOf(proposal.says)]),
           ],
           starts: {},
           choices: Object.fromEntries(
@@ -301,7 +398,7 @@ export function workflowEngines(
             ),
           ),
           hints: [
-            'The act asks this of whoever does it. No workflow fills it in.',
+            'The act asks this of whoever does it. Neither a workflow nor an app fills it in.',
           ],
           problem: filled && 'says' in given ? given.says : null,
           ...(filled && 'says' in given && { problemAt: given.at }),
@@ -317,11 +414,8 @@ export function workflowEngines(
           kind: 'facts',
           rows: [
             { label: 'What', value: actLabel(view, proposal.act) },
-            {
-              label: 'On',
-              value: await onOf(view, proposal),
-            },
-            { label: 'Prepared by the workflow', value: proposal.workflowId },
+            { label: 'On', value: await onWhat(view, proposal) },
+            ...askedBy(proposal),
             {
               label: 'Who does it',
               value: proposal.asked
@@ -330,35 +424,51 @@ export function workflowEngines(
             },
           ],
         },
-        saidOf(proposal.says),
+        ...(proposal.app ? [] : [saidOf(proposal.says)]),
         ...(does.warnings
           ? [{ kind: 'follows' as const, sentences: does.warnings }]
           : []),
       ];
       // What changed comes before what would be done.
-      for (const { record, changes } of moved) {
+      for (const { record, changes, names } of moved) {
         const label = (await named(view, record, proposal.company)).label;
         parts.push({
           kind: 'follows',
-          sentences: [`${label} was changed since this was prepared.`],
+          sentences: [
+            `${label} was changed since this was ${proposal.app ? 'asked' : 'prepared'}.`,
+          ],
         });
         if (changes.length)
-          parts.push({ kind: 'changes', rows: fields(view, changes) });
+          parts.push({
+            kind: 'changes',
+            rows: fields(view, record.recordTypeId, changes, names),
+          });
       }
       if (does.changes.length)
-        parts.push({ kind: 'changes', rows: fields(view, does.changes) });
-      for (const { recordTypeId, values } of does.makes)
+        parts.push({
+          kind: 'changes',
+          rows: fields(
+            view,
+            // Without a record nothing of one changes.
+            proposal.record?.recordTypeId ?? '',
+            does.changes,
+            does.names,
+          ),
+        });
+      for (const { recordTypeId, values, links } of does.makes)
         parts.push({
           kind: 'table',
           title: `It makes: ${typeWords(view, recordTypeId)}`,
           columns: [{ label: 'What' }, { label: 'Value' }],
-          rows: Object.entries(values)
+          // What it is linked to comes first.
+          rows: Object.entries({ ...links, ...values })
             .filter(([, value]) => value !== null && value !== '')
-            .map(([fieldId, value]) => [
-              fieldLabel(view, fieldId) ?? wordsOf(fieldId),
-              shown(view, value),
+            .map(([id, value]) => [
+              called(view, recordTypeId, id),
+              standsIn(view, does.names, id, value),
             ]),
         });
+      parts.push(...appSaid(proposal));
       return {
         kind: 'review',
         parts,
@@ -385,7 +495,7 @@ export function workflowEngines(
                   ? [
                       proposal.asked
                         ? `Yes to: ${actLabel(view, proposal.act)}. The workflow does it now.`
-                        : `Done: ${actLabel(view, proposal.act)}. The workflow goes on.`,
+                        : `Done: ${actLabel(view, proposal.act)}. ${proposal.app ? `${proposal.app.name} can read that it is done.` : 'The workflow goes on.'}`,
                     ]
                   : [
                       'Somebody else did it a moment ago. Nothing was done a second time.',
@@ -413,21 +523,21 @@ export function workflowEngines(
       const told = await proposalOf(view, thing);
       if (!told) return refused('notFound');
       if (told.answered)
-        return { kind: 'nothing', says: ANSWERED[told.answered.answer] };
+        return {
+          kind: 'nothing',
+          says: answeredWords(told.answered.answer, told.shown),
+        };
       const { shown: proposal } = told;
       const parts: StepPart[] = [
         {
           kind: 'facts',
           rows: [
             { label: 'What', value: actLabel(view, proposal.act) },
-            {
-              label: 'On',
-              value: await onOf(view, proposal),
-            },
-            { label: 'Prepared by the workflow', value: proposal.workflowId },
+            { label: 'On', value: await onWhat(view, proposal) },
+            ...askedBy(proposal),
           ],
         },
-        saidOf(proposal.says),
+        ...(proposal.app ? appSaid(proposal) : [saidOf(proposal.says)]),
       ];
       if (!filled) return { kind: 'ask', parts, starts: {}, problem: null };
       const reason = given.reason ?? '';
@@ -438,7 +548,9 @@ export function workflowEngines(
           {
             kind: 'follows',
             sentences: [
-              'Nothing is done. The workflow is told no and goes on with that.',
+              proposal.app
+                ? 'Nothing is done. The app reads that it was declined, not by whom and not why.'
+                : 'Nothing is done. The workflow is told no and goes on with that.',
               ...(!reason
                 ? []
                 : proposal.asked
@@ -455,7 +567,9 @@ export function workflowEngines(
           return said?.status === 'answered'
             ? said.answer === 'declined'
               ? { kind: 'done', says: [ANSWERED.declined] }
-              : refused('refused', { sentence: ANSWERED[said.answer] })
+              : refused('refused', {
+                  sentence: answeredWords(said.answer, proposal),
+                })
             : refused('changed');
         },
       };

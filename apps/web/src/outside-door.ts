@@ -89,7 +89,8 @@ const LEFT_OUT: Readonly<
     many === 1
       ? `1 change waits for an owner’s yes: ${names}.`
       : `${String(many)} changes wait for an owner’s yes: ${names}.`,
-  cost: (names) => `Left out, for it once held what an item costs: ${names}.`,
+  cost: (names) =>
+    `Left out, for it once held what an item costs, or a price somebody proposed: ${names}.`,
   workedOut: (names) =>
     `Left out, for it is worked out only when somebody reads it: ${names}.`,
   right: (names) =>

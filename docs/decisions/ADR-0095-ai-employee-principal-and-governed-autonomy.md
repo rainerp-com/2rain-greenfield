@@ -105,3 +105,12 @@ Each is refused unless noted:
 - The off switch set mid-run: the next write is refused in SQL.
 - The AI signs or consents as a customer: refused.
 - Another tenant's or company's data is read by a run: refused.
+
+## Ruling of 2026-12-29 on sending (AI-SEND-1)
+
+This ADR waited for the owner's ruling on sending with nobody there. The owner, 29 December 2026: the AI sends messages to customers and to staff "by itself. Built that way for customers and staff; a company can add limits." So:
+
+- The default proposed above, "it asks before sending anything outside the company", does not hold for the assistant of a signed-in person: without a limit of the company it sends, also when nobody is in the chat. A limit "only when nobody is in the chat" is there for a company that wants it.
+- The assistant acts as the person of its chat, with their rights of that moment. If they do not work there any more, nothing goes.
+- An AI employee with an account of its own is not meant: it sends nothing, as before. The status of this ADR stays Proposed.
+- Built is slice 1 alone: messages in the program to colleagues ([ADR-0088](ADR-0088-governed-communications-and-reminders.md), amendment of 2026-12-29).

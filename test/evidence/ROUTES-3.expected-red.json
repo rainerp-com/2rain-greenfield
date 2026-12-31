@@ -78,7 +78,7 @@
     {
       "name": "rt-closed-in-sign-in",
       "claim": "Permissions: in the real sign-in an action that waits for a plan stays closed until its own review, in the database too.",
-      "file": "db/migrations/0452_plan_holds_closed.sql",
+      "file": "db/migrations/0458_plan_holds_closed.sql",
       "original": "      ('guardMove','$.**.kind ? (@ == \"planHolds\")'),\n",
       "replacement": "",
       "test": {

@@ -56,6 +56,11 @@ export async function proposalScenarios(t: TestContext, desk: FlowDesk) {
     const made = charge.does.makes[0]!.values;
     assert.equal(made[field('levy_quantity')], '1.00');
     assert.equal(made[field('levy_price')], '150.00');
+    // Which record the new one is linked to is told by name (DOOR-2).
+    const [link] = Object.entries(charge.does.makes[0]!.links!).find(
+      ([, id]) => id === outing,
+    )!;
+    assert.match(charge.does.names![link]![outing]!.label!, /First/u);
     // Reading did nothing.
     assert.equal(await at.levies(outing), 0);
 

@@ -226,7 +226,7 @@ function drawn(part: StepPart, said: Said, words: ChangesInWords): string {
 }
 
 /** How wide an answer is: by the kind of ask and how much it may hold. */
-const widthOf = ({ type, maximumLength }: StepAskShown): AskWidth => {
+export const widthOf = ({ type, maximumLength }: StepAskShown): AskWidth => {
   switch (type) {
     case 'quantity':
     case 'amount':
@@ -349,7 +349,19 @@ function tickedRows(
   // The box itself says nothing where none is ticked: this says it was asked.
   return `${hidden(ANSWER + ask.id, '')}<div class="data-table-wrap"><table data-step-ticks><thead><tr><th scope="col"><span class="sr-only">Tick</span></th>${heads.length ? heads.map(({ label, figures }) => `<th scope="col"${figures ? ' class="numeric"' : ''}>${h(label)}</th>`).join('') : `<th scope="col">${h(ask.label)}</th>`}</tr></thead><tbody>${rows.join('')}</tbody></table></div><p class="ask-ticked"><output data-step-ticked>${h(tickedWords(choices, now))}</output> <button class="secondary-action" name="stepStage" value="edit" formnovalidate>Add up</button></p>${more}`;
 }
-function control(
+/** How a form names its boxes, and what stands before a choice of records. */
+export interface BoxNames {
+  readonly name: (askId: string) => string;
+  readonly id: (askId: string) => string;
+  readonly find: (ask: StepAskShown, search: string, called: string) => string;
+}
+const STEP_NAMES: BoxNames = {
+  name: (askId) => ANSWER + askId,
+  id: domId,
+  find: (ask, search, called) =>
+    `<span class="ask-search"><input type="search" name="${h(SEARCH + ask.id)}" value="${h(search)}" aria-label="${h(`Search ${called || ask.label}`)}"><button class="secondary-action" name="stepStage" value="edit" formnovalidate>Search</button></span>`,
+};
+export function control(
   ask: StepAskShown,
   search: string,
   called = '',
@@ -360,16 +372,17 @@ function control(
   },
   /** The lists that stand on the page already. */
   lists: Set<string> = new Set(),
+  by: BoxNames = STEP_NAMES,
 ): string {
   const aria = called || (ask.type === 'record' ? ask.label : '');
   const described = `${under.wrong ? ' aria-invalid="true"' : ''}${under.describedBy ? ` aria-describedby="${h(under.describedBy)}"` : ''}`;
-  const name = `name="${h(ANSWER + ask.id)}" id="${h(domId(ask.id))}"${aria ? ` aria-label="${h(aria)}"` : ''}${ask.required && !ask.id.includes('.') && ask.type !== 'record' ? ' required' : ''}${described}`;
+  const name = `name="${h(by.name(ask.id))}" id="${h(by.id(ask.id))}"${aria ? ` aria-label="${h(aria)}"` : ''}${ask.required && !ask.id.includes('.') && ask.type !== 'record' ? ' required' : ''}${described}`;
   const options = optionsOf(ask.value);
   const plain = (type: string, more = '') =>
     `<input ${type ? `type="${type}" ` : ''}${more}${name} value="${h(ask.value)}">`;
   switch (ask.type) {
     case 'record':
-      return `<span class="ask-search"><input type="search" name="${h(SEARCH + ask.id)}" value="${h(search)}" aria-label="${h(`Search ${called || ask.label}`)}"><button class="secondary-action" name="stepStage" value="edit" formnovalidate>Search</button></span><select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;
+      return `${by.find(ask, search, called)}<select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;
     case 'choice':
     case 'company':
       return picked(ask, search, name, aria, lists);
@@ -411,6 +424,14 @@ function control(
  * on the button and on the yes may say anything. */
 const acts = ({ label, does, effects, fixed }: StepActShown): string =>
   `<section data-step-act><p>This is “${h(label)}”. ${h(does)}${effects.length ? ` <strong data-step-effects>${h(effects.join(' '))}</strong>` : ''}</p>${fixed.length ? `<p>Filled in on this button:</p><dl class="record-fields" data-step-fixed>${fixed.map((one) => `<div><dt>${h(one.label)}</dt><dd>${h(one.value)}</dd></div>`).join('')}</dl>` : ''}</section>`;
+
+/** DOOR-1: what is told on this one page and never again. Each value is taken
+ * whole by one press on it. */
+const shownOnce = ({
+  shown,
+  says,
+}: NonNullable<Extract<StepAnswer, { kind: 'done' }>['once']>): string =>
+  `<section data-step-once role="note"><p><strong>${h(says)}</strong></p><dl class="record-fields">${shown.map(({ label, value }) => `<dt>${h(label)}</dt><dd><code>${h(value)}</code></dd>`).join('')}</dl></section>`;
 
 export function stepPage(
   answer: StepAnswer,
@@ -719,7 +740,7 @@ export function stepPage(
       );
     case 'done':
       return whole(
-        `${paragraphs(answer.says, 'role="status" data-step-done')}${answer.made?.length ? `<ul data-step-made>${answer.made.map((one) => `<li>${said(one)}</li>`).join('')}</ul>` : ''}${answer.earlier && page.turn ? openAnew(page.turn.address) : ''}${paragraphs(answer.left ?? [], 'data-step-left')}${answer.stopped ? `<p role="alert" data-step-stopped>${h(answer.stopped)}</p>` : ''}${
+        `${paragraphs(answer.says, 'role="status" data-step-done')}${answer.once ? shownOnce(answer.once) : ''}${answer.made?.length ? `<ul data-step-made>${answer.made.map((one) => `<li>${said(one)}</li>`).join('')}</ul>` : ''}${answer.earlier && page.turn ? openAnew(page.turn.address) : ''}${paragraphs(answer.left ?? [], 'data-step-left')}${answer.stopped ? `<p role="alert" data-step-stopped>${h(answer.stopped)}</p>` : ''}${
           answer.goesOn
             ? `<p>The page goes on by itself. Leave it to stop; what was done stays.</p>${answer.act ? acts(answer.act) : ''}${form(
                 'confirm',

@@ -118,6 +118,8 @@ const STEP_EXEMPT: Exempt = {
   'the engine’s own note that a choice is not proposed any more: it changes no record':
     'forgetChoice',
   'it takes back what an earlier press did': 'takeBack turnBack',
+  'the lines of a journal stand ready again on another day, each in the same field of the same kind of record':
+    'repeat',
   'a person types or chooses it, and reads it before the yes':
     'carryIn correctTime removeTime orderItems nameOwnCompany moveMoney',
   // BOOKS-PARTS-1: every act on a company as a whole.
@@ -138,16 +140,18 @@ const STEP_EXEMPT: Exempt = {
     'fillInTime putBreakBack approveHours takeHoursBack',
   'the engine’s own record of a paper sent, a lot or a code, as a person says it':
     'markSent takeBackSent dateLot allowExpiredLot addCode makeCode takeOffCode moveCode',
-  'what an owner lets the AI do, and what a colleague answers it: kept by the engine, never on a record':
-    'addAiLimit liftAiLimit answerAsk',
+  'what an owner lets the AI do, what a colleague answers it, and what one colleague tells another: kept by the engine, never on a record':
+    'addAiLimit liftAiLimit answerAsk send',
   'the time zone and the start of the day are kept by the calendar, never on a record':
     'setCalendar',
   'a journal draft, whose day and amounts are the books’ own; no field of a design is chosen for them':
     'draftNoBillYet',
   'what a person says of something expected is kept by the engine, never on a record':
     'answerNoBillYet sayNoBillYet',
+  'what an owner says of an app, its role and its key is kept beside its connection, never on a record':
+    'connectApp chooseAppRole newAppKey endAppKeys turnAppOff turnAppOn pauseApp endApp',
   'it writes again what stood there before, by the edit of the record that wrote it':
-    'takeActBack',
+    'takeActBack undoAppAct',
   'the ID of the row and the reason a person typed: no amount and no day':
     'sayRight',
   'the clock says it': 'clockIn clockOut',

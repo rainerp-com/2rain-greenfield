@@ -12335,6 +12335,28 @@ export function renderChangeKindForm(
           (_, at) =>
             `<label>${String(at + 1)}. <textarea name="${h(`${field.name}:${String(at + 1)}`)}"${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}>${h(ticked[at] ?? '')}</textarea></label>`,
         ).join('')}</fieldset>`;
+      if (field.control === 'groups') {
+        const standing = field.groups?.(offer) ?? [];
+        return Array.from({ length: field.places ?? 0 }, (_, at) => {
+          const boxes = (field.of ?? []).map((box) => {
+            const name = h(`${field.name}:${String(at + 1)}:${box.name}`);
+            const value = standing[at]
+              ? (standing[at][box.name] ?? '')
+              : (box.starts ?? '');
+            return box.control === 'select'
+              ? `<label>${h(box.label)} <select name="${name}"><option value="">Nothing</option>${(
+                  box.options?.(offer) ?? []
+                )
+                  .map(
+                    (o) =>
+                      `<option value="${h(o.value)}"${o.value === value ? ' selected' : ''}>${h(o.label)}</option>`,
+                  )
+                  .join('')}</select></label>`
+              : `<label>${h(box.label)} <input name="${name}"${box.control === 'number' ? ' inputmode="numeric"' : ''}${value ? ` value="${h(value)}"` : ''}${box.maxLength ? ` maxlength="${box.maxLength}"` : ''}></label>`;
+          });
+          return `<fieldset><legend>${h(`${field.label} ${String(at + 1)}`)}</legend>${boxes.join('')}</fieldset>`;
+        }).join('');
+      }
       if (field.control === 'textarea')
         return `<label>${h(field.label)} <textarea name="${h(field.name)}" rows="8"${field.required ? ' required' : ''}${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}>${h(stands)}</textarea></label>`;
       return `<label>${h(field.label)} <input name="${h(field.name)}"${stands ? ` value="${h(stands)}"` : ''}${field.required ? ' required' : ''}${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}></label>`;

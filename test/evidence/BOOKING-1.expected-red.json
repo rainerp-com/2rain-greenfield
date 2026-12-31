@@ -445,7 +445,7 @@
     {
       "name": "kit-member-revision",
       "claim": "A stale final kit member leaves all original revisions and cursors intact.",
-      "file": "db/migrations/0453_booking_set_times.sql",
+      "file": "db/migrations/0459_booking_set_times.sql",
       "original": "(m->>'bookingRevision')::integer)\n            AND (c.state",
       "replacement": "c.revision)\n            AND (c.state",
       "test": {
@@ -671,7 +671,7 @@
     {
       "name": "kit-company",
       "claim": "Every member of a kit must resolve to the same company.",
-      "file": "db/migrations/0453_booking_set_times.sql",
+      "file": "db/migrations/0459_booking_set_times.sql",
       "original": "IF (company_set AND company IS DISTINCT FROM group_company) OR (d.company_id",
       "replacement": "IF (d.company_id",
       "test": {

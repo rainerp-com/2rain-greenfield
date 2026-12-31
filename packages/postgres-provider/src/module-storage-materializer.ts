@@ -1,3 +1,4 @@
+import { PROGRAM_LOGIN } from './runtime-logins.js';
 import {
   SEARCH_KEY_FUNCTION_NAME,
   searchKeyExpressionSql,
@@ -49,6 +50,7 @@ import { aggregateGenerationLockKey } from './module-runtime-interpreter.js';
 import { rebuildReceivedQuantitiesOnClient } from './received-quantity-projection.js';
 import { rebuildFulfillmentProjectionsOnClient } from './fulfillment-projections.js';
 
+const PROGRAM_READS_POLICY = 'program_reads';
 const sha256Pattern = /^[0-9a-f]{64}$/;
 const identifierPattern = /^[a-z][a-z0-9_]{0,62}$/;
 const storageTargetPayloadV2Version: Exclude<
@@ -2515,6 +2517,7 @@ async function createManagedTable(
   if (readByMaterializer(entity)) {
     await ensureMaterializerSelectPolicy(client, entity.physicalTableName);
   }
+  await ensureProgramReads(client, entity);
   if (postedStockProjection || receivedProjection || shippedProjection) {
     await ensureMaterializerProjectionMutationPolicies(
       client,
@@ -2881,6 +2884,54 @@ async function ensureMaterializerSelectPolicy(
          tenant_id = nullif(current_setting('north_star.tenant_id', true), '')::uuid
          AND environment_id = nullif(current_setting('north_star.environment_id', true), '')::uuid
        )`,
+  );
+}
+
+/** DOOR-1: the locks of closed periods are nothing a company's program reads. */
+const readByPrograms = (entity: StorageEntityTarget): boolean =>
+  !entity.periodLock;
+
+/** Whose record a row is; null for a type that all companies share. */
+const companyColumnOf = (entity: StorageEntityTarget): string | null =>
+  entity.legalEntityMaster
+    ? entity.recordIdentity.column
+    : (entity.legalEntity?.column ?? null);
+
+/**
+ * DOOR-1: what the login that answers a company's programs reads of this table:
+ * the company of its live call, where the owner gave that program the type. The
+ * database writes the rule (0450), for the tables that stand as for new ones;
+ * the check of the stored tables below holds it to these words. As a subquery
+ * it is asked once for each statement and not for each row. Never a right to
+ * write.
+ */
+function programReadsPredicate(entity: StorageEntityTarget): string {
+  const company = companyColumnOf(entity);
+  const [ours, scoped] = company
+    ? [
+        `tenant_id, environment_id, ${company}`,
+        's.tenant_id, s.environment_id, s.company_id',
+      ]
+    : ['tenant_id, environment_id', 's.tenant_id, s.environment_id'];
+  const asked = entity.legalEntityMaster
+    ? 'program_scope() s(tenant_id, environment_id, company_id, principal_id)'
+    : `program_type('${entity.entityId}'::text, ${company === null}) s(tenant_id, environment_id, company_id)`;
+  return `(${ours}) = ( SELECT ${scoped} FROM north_star_internal.${asked})`;
+}
+
+async function ensureProgramReads(
+  client: PoolClient,
+  entity: StorageEntityTarget,
+): Promise<void> {
+  if (!readByPrograms(entity)) return;
+  await client.query(
+    'SELECT north_star_internal.program_reads_table($1::text::regclass, $2, $3, $4)',
+    [
+      `north_star_module.${quoted(entity.physicalTableName)}`,
+      entity.entityId,
+      companyColumnOf(entity),
+      Boolean(entity.legalEntityMaster),
+    ],
   );
 }
 
@@ -4121,6 +4172,7 @@ async function verifyCatalogOnClient(
     drift,
     'schema grant',
     [
+      { grantee: PROGRAM_LOGIN, isGrantable: false, privilegeType: 'USAGE' },
       {
         grantee: 'north_star_module_materializer',
         isGrantable: false,
@@ -7700,7 +7752,7 @@ async function ensureUnicodeCaseFoldFunction(
        AS $case_fold$${expectedSource}$case_fold$;
      REVOKE ALL ON FUNCTION north_star_module.${unicodeCaseFoldFunctionName}(text) FROM PUBLIC;
      GRANT EXECUTE ON FUNCTION north_star_module.${unicodeCaseFoldFunctionName}(text)
-       TO north_star_module_runtime`,
+       TO north_star_module_runtime, ${PROGRAM_LOGIN}`,
   );
 }
 
@@ -7747,7 +7799,7 @@ async function ensureSearchKeyFunction(client: PoolClient): Promise<void> {
        AS $search_key$${expectedSource}$search_key$;
      REVOKE ALL ON FUNCTION north_star_module.${searchKeyFunctionName}(text) FROM PUBLIC;
      GRANT EXECUTE ON FUNCTION north_star_module.${searchKeyFunctionName}(text)
-       TO north_star_module_runtime`,
+       TO north_star_module_runtime, ${PROGRAM_LOGIN}`,
   );
 }
 
@@ -7819,15 +7871,17 @@ function buildExpectedFunctionGrants(
   if (tables.size === 0) return [];
   return [
     ...[unicodeCaseFoldFunctionName, searchKeyFunctionName].flatMap((name) =>
-      ['north_star_module_materializer', 'north_star_module_runtime'].map(
-        (grantee) => ({
-          arguments: 'value text',
-          grantee,
-          is_grantable: false,
-          name,
-          privilege_type: 'EXECUTE',
-        }),
-      ),
+      [
+        'north_star_module_materializer',
+        'north_star_module_runtime',
+        PROGRAM_LOGIN,
+      ].map((grantee) => ({
+        arguments: 'value text',
+        grantee,
+        is_grantable: false,
+        name,
+        privilege_type: 'EXECUTE',
+      })),
     ),
     ...(postedStockBalanceProjectionFromEntities([...tables.values()])
       ? [
@@ -7972,6 +8026,19 @@ function buildExpectedPolicies(
         : []),
     ];
     return [
+      ...(readByPrograms(entity)
+        ? [
+            {
+              command: 'SELECT' as const,
+              name: PROGRAM_READS_POLICY,
+              permissive: true,
+              qual: normalizePolicyExpression(programReadsPredicate(entity)),
+              roles: [PROGRAM_LOGIN],
+              tableName: entity.physicalTableName,
+              withCheck: null,
+            },
+          ]
+        : []),
       ...tablePolicies.flatMap(({ commands, tableName }) =>
         commands.map((command) => {
           const effectivePredicate =
@@ -8065,6 +8132,16 @@ function buildExpectedTableGrants(
       privilegeType: 'SELECT',
       tableName: entity.physicalTableName,
     },
+    ...(readByPrograms(entity)
+      ? [
+          {
+            grantee: PROGRAM_LOGIN,
+            isGrantable: false,
+            privilegeType: 'SELECT',
+            tableName: entity.physicalTableName,
+          },
+        ]
+      : []),
     ...[
       entity.physicalTableName,
       ...(entity.factStorage

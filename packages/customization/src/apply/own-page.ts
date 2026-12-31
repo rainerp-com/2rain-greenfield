@@ -1,3 +1,4 @@
+import { engineQuestions } from '../../../canonical-model/src/engine-sources.js';
 import {
   MAX_OWN_PAGES,
   ownPageChoices,
@@ -65,6 +66,7 @@ export function applyOwnPage(
     // Nobody who names it anew, or writes on it, means to take it off.
     if (
       patch.texts?.some((text) => text !== '') ||
+      patch.asks?.some((ask) => ask !== null) ||
       (patch.title && patch.title !== before.title)
     )
       return refuse(
@@ -105,20 +107,33 @@ export function applyOwnPage(
     return refuse(`Choose a listed place in the menu (${place}).`);
   const now = before && pageFormWords(before.parts);
   const empty = side && patch.parts.includes(HOLDS_NOTHING);
+  // OUTSIDE-1-B1: a question has its place on a page. The panel is read again by
+  // itself, and each time would ask the engine anew.
+  if (side && (patch.asks ?? now?.asks ?? []).some((one) => one !== null))
+    return refuse(
+      'A panel asks no question. Put the question on a page of your own.',
+    );
   if (empty && (patch.parts.length > 1 || patch.texts?.some((one) => one)))
     return refuse(
       'A panel holds nothing, or it holds parts. Choose one of the two.',
     );
+  const asks = side ? [] : (patch.asks ?? now?.asks ?? []);
   const parts = empty
     ? []
     : partsOfPageForm(
-        { parts: patch.parts, texts: patch.texts ?? now?.texts ?? [] },
+        {
+          parts: patch.parts,
+          texts: patch.texts ?? now?.texts ?? [],
+          asks,
+        },
         new Map(
           ownPageChoices(authored, before?.pageId).map((one) => [
             one.value,
             one.part,
           ]),
         ),
+        // Looked for only where something is asked: the whole design is walked.
+        new Set(asks.length ? engineQuestions(authored).keys() : []),
       );
   if (typeof parts === 'string') return refuse(parts);
   if (side) {

@@ -811,7 +811,7 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 2977;
+const CLASSIFIED = 3077;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -831,7 +831,9 @@ const PINNED_UNCLASSIFIED = [
   // BATCH-294: they change the text a DO puts into staff_part_waits; read by hand, and run red.
   'b294-by-itself-in-a-set',
   'b294-words-in-a-set',
-  'b296-closed-part-inside-a-set', // DO-block clause (0444 staff_part_waits; the text that stands, nothing later restates it)
+  // TOGETHER-1 (0444): it changes staff_part_waits by its text, in a DO; what 0450 and
+  // 0451 put in after it stands elsewhere in that text. Read by hand.
+  'b296-closed-part-inside-a-set',
   'b302-files-row-read-in-place', // DO block (0448, the row of a6-files-closed, read by the tests' own reader)
   'b303-plan-closed-in-sets', // DO block (0452, the row it puts into staff_part_waits; nothing later restates it)
   'b303-set-parts-closed-in-sets', // DO block (0453, the row it puts into staff_part_waits; nothing later restates it)
@@ -839,10 +841,15 @@ const PINNED_UNCLASSIFIED = [
   'batch-257-send-recorded-by-a-robot', // DO-block trigger list (0245: the sends' rows)
   'batch-257-tracking-yes-by-a-robot', // DO-block trigger list (0245: the tracking switch's row)
   'bt-closed-in-sign-in', // DO block (0453, the row it puts into staff_member_closed_part; nothing later restates it)
+  'c5-everybody-may-keep-a-basket', // DO-block dynamic SQL (what is taken from everybody in 0449)
   'calendar-backfill-verbatim', // INSERT seed (0073 backfill)
   'confirmation-grant-issuer-log-parameters', // ALTER ROLE (0213 issuer log parameters; nothing later resets them)
   'confirmation-grant-runtime-login-issues', // GRANT (0213 confirmation_grant_issue to the approval issuer only)
   'daily-step-worker-only', // GRANT (0255 item functions to the worker login only)
+  'door-1b-design-asks-the-call', // DO-block dynamic SQL (0450 adds the question to read_tenant_release_artifacts, 0033; nothing later rewrites it)
+  'door-1b-member-of-nothing', // GRANT (0450: the answering login; the control makes it a member of the pages' login)
+  'door-1b-no-rule-for-everybody', // GRANT (0450; the control adds a row rule for everybody after it)
+  'door-1c-no-report-without-a-line', // GRANT (0450; the control gives the answering login one function more)
   'fa-cost-line-company', // unnamed FOREIGN KEY (0191 fixed_assets source entry)
   'fa-wiring-explicit-only', // INSERT seed (0206 capability_engine_grants; no later migration rewrites the row)
   'g12-company', // unnamed FOREIGN KEY (0083 open_item_post_dispositions)
@@ -860,6 +867,9 @@ const PINNED_UNCLASSIFIED = [
   'lh-row-in-the-database', // DO block (it adds a record that has to name it to staff_member_closed_part; nothing later rewrites it)
   'lh-set-in-the-database', // DO block (the same to staff_part_waits; nothing later rewrites it)
   'mc-wear-before-the-way-back', // DO-block clause (0436 own_equipment_plan; the text that stands, nothing later restates it)
+  // Its migration puts one line into the live staff_part_waits, as the door for a
+  // company's own apps does before it.
+  'outside-b1-closed-set',
   'outside-customer-closed-list', // GRANT (two functions to the customers' login; no later migration grants it more)
   'outside-door-rights-per-login', // GRANT (outside_note_write to the worker's verifier login only)
   'outside-pictures-no-login-more', // GRANT (the three functions of the small copies to the worker's clean-up login only)

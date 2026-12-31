@@ -54,7 +54,8 @@ const ADMITTED: readonly {
       'pick-sheet-read.ts': 3,
       // Who went past an open list: the same, and the company that was asked for.
       'ready-before-read.ts': 2,
-      'record-changes-read.ts': 1,
+      // The other is the name of an app that did it, which is no record.
+      'record-changes-read.ts': 2,
       'record-follows-host.ts': 2,
       'step-due-read.ts': 1,
       'time-read.ts': 1,
@@ -91,6 +92,7 @@ const ADMITTED: readonly {
       'request-context.ts': 1,
       // The answers of two reports, each read as that report by itself.
       'source-beside-sql.ts': 1,
+      'send-step.ts': 1,
       'source-report-sql.ts': 1,
       'work-log.ts': 1,
     },

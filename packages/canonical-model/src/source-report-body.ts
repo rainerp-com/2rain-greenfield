@@ -227,7 +227,11 @@ export function askedSourceReport(
       ? {
           ...source,
           columns: source.columns.filter(
-            ({ known, value }) => known !== 'shown' && value.kind !== 'page',
+            ({ columnId, known, value }) =>
+              known !== 'shown' &&
+              value.kind !== 'page' &&
+              // A row that is the record opens it: no column says it again.
+              !(source.rowOf && columnId === source.standsFor?.columnId),
           ),
         }
       : only(source, choices, takingColumns(taking, conditionColumns)),

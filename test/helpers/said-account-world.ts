@@ -229,6 +229,8 @@ async function bench(
     assert.equal((await confirm()).outcome, 'succeeded');
   };
   return {
+    app,
+    supplier,
     pool,
     ok,
     said,

@@ -19,6 +19,7 @@ import {
   sourceExactText,
 } from '../../canonical-model/src/source-report-read.js';
 import { pinnedCatalog } from '../../operations-agent/src/catalog.js';
+import { reportAgain } from '../../operations-agent/src/report-read.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import type {
@@ -41,7 +42,7 @@ import {
 import { fieldLabel, optionLabel } from './page-labels.js';
 import { typeLabel } from './pick-list-read.js';
 import { readRecordLabels } from './record-labels.js';
-import { seenFields } from './seen-by-person.js';
+import { seenFields, seesList, seesRead } from './seen-by-person.js';
 
 type Bag = Readonly<Record<string, ImmutableJsonValue>>;
 const isBag = (value: unknown): value is Bag =>
@@ -111,6 +112,9 @@ async function rowsFor(
     if (row.kind === 'answer') return open.has(TRAIL_MINE_PART) ? [row] : [];
     // One that the guard made names no type: its step does.
     const of = row.recordTypeId ?? typeOfAct(view, row.operationId!);
+    // About no record at all: its own person's, as their answers are.
+    if (of === null && row.recordId === null)
+      return row.mine && open.has(TRAIL_MINE_PART) ? [row] : [];
     return of !== null && types.includes(of)
       ? [{ ...row, recordTypeId: of }]
       : [];
@@ -304,10 +308,15 @@ interface ReadFigure {
   readonly figure: string;
   readonly then: string;
 }
+/** A kept answer has its words in the order of the database, by length and then
+ * by letter; one that is asked again gets the same, else no row is found. */
 const nameOfRow = (row: unknown): string =>
   isBag(row)
-    ? Object.values(row)
-        .map((one) => String(one))
+    ? Object.entries(row)
+        .toSorted(
+          ([a], [b]) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0),
+        )
+        .map(([, one]) => String(one))
         .join(', ')
     : typeof row === 'string'
       ? row
@@ -341,7 +350,11 @@ export function figuresOfAnswer(
   const ids = listOf(rowIds);
   const isOf = (row: Bag, n: number): string | null => {
     const id = ids[n];
-    return typeof id === 'string' ? id : row.is ? canonicalize(row.is) : null;
+    if (typeof id === 'string') return id;
+    // BOOKS-READ-1: a row of a report with tables, by its table and its words.
+    if (typeof row.table === 'string')
+      return canonicalize([row.table, row.row]);
+    return row.is ? canonicalize(row.is) : null;
   };
   const found = listOf(answer.rows).flatMap((row, n) =>
     isBag(row) && isBag(row.figures)
@@ -458,7 +471,9 @@ async function reads(ask: EnginePrepareAsk): Promise<EngineRelation> {
   const fields = new Set(
     parts.flatMap(({ body }) =>
       isBag(body) && isBag(body.said)
-        ? recordsIn(body.said).flatMap(({ values }) => Object.keys(values))
+        ? recordsIn(view, body.said).flatMap(({ values }) =>
+            Object.keys(values),
+          )
         : [],
     ),
   );
@@ -473,9 +488,15 @@ async function reads(ask: EnginePrepareAsk): Promise<EngineRelation> {
     ask,
     parts.flatMap(({ body }) =>
       isBag(body)
-        ? listOf(body.records).flatMap((one) =>
-            isBag(one) ? `${String(one.typeId)} ${String(one.recordId)}` : [],
-          )
+        ? [
+            ...listOf(body.records).flatMap((one) =>
+              isBag(one) ? `${String(one.typeId)} ${String(one.recordId)}` : [],
+            ),
+            ...(isBag(body.said) ? recordsIn(view, body.said) : []).flatMap(
+              ({ links }) =>
+                links.map(({ typeId, recordId }) => `${typeId} ${recordId}`),
+            ),
+          ]
         : [],
     ),
   );
@@ -504,7 +525,7 @@ async function reads(ask: EnginePrepareAsk): Promise<EngineRelation> {
     }
     const answer = part.body.said;
     if (typeof answer.reads === 'string') {
-      const today = await sees(String(answer.queryId));
+      const today = await sees(answer, part.body.from);
       // It reads something else now, or is gone: no right of today says who may
       // read the old figure. It was told to whoever asked, and to nobody else.
       const may = sameSource(part.body.from, today.from)
@@ -515,11 +536,18 @@ async function reads(ask: EnginePrepareAsk): Promise<EngineRelation> {
         ...head,
         [T.from]: may ? answer.reads : null,
         [T.time]:
-          may && days.through
-            ? days.from
-              ? `${days.from} to ${days.through}`
-              : `at the end of ${days.through}`
-            : null,
+          may && isBag(answer.inquiry)
+            ? Object.entries(answer.inquiry)
+                .filter(([, value]) =>
+                  /^\d{4}-\d{2}-\d{2}$/u.test(String(value)),
+                )
+                .map(([word, value]) => `${word} ${String(value)}`)
+                .join(', ') || null
+            : may && days.through
+              ? days.from
+                ? `${days.from} to ${days.through}`
+                : `at the end of ${days.through}`
+              : null,
       };
       const figures = may ? figuresOfAnswer(answer, part.body.rowIds) : [];
       if (!figures.length)
@@ -557,7 +585,7 @@ async function reads(ask: EnginePrepareAsk): Promise<EngineRelation> {
           : [],
       ),
     );
-    recordsIn(answer).forEach(({ recordId, values }, n) => {
+    recordsIn(view, answer).forEach(({ recordId, values, links }, n) => {
       const state = states.get(recordId);
       const fields = state && openable.get(`${state.typeId} ${recordId}`);
       lines.push({
@@ -567,7 +595,17 @@ async function reads(ask: EnginePrepareAsk): Promise<EngineRelation> {
           [T.from]: state && fields ? typeLabel(view, state.typeId) : null,
           [T.figure]: state && fields ? `Version ${state.revision}` : null,
           [T.then]: fields
-            ? recordWords(view, values, (id) => told(id) || fields.has(id))
+            ? [
+                recordWords(view, values, (id) => told(id) || fields.has(id)),
+                // A linked name only to who may read that record today.
+                ...links.flatMap((one) =>
+                  openable
+                    .get(`${one.typeId} ${one.recordId}`)
+                    ?.has(one.fieldId)
+                    ? [`${typeLabel(view, one.typeId)}: ${one.name}`]
+                    : [],
+                ),
+              ].join('; ')
             : NOT_SHOWN,
         },
       });
@@ -595,27 +633,92 @@ function seesOnce({
   company,
   queryGateway,
 }: Pick<EngineShownAt, 'view' | 'company' | 'queryGateway'>) {
-  const known = new Map<
-    string,
-    ReturnType<EngineShownAt['queryGateway']['seesSource']>
-  >();
-  return (queryId: string) => {
-    const one =
-      known.get(queryId) ??
-      queryGateway.seesSource(view as never, queryId, company);
-    known.set(queryId, one);
+  type Seen = ReturnType<EngineShownAt['queryGateway']['seesSource']>;
+  const known = new Map<string, Seen>();
+  const gateways = { queryGateway, operationGateway: undefined as never };
+  const once = (key: string, ask: () => Seen) => {
+    const one = known.get(key) ?? ask();
+    known.set(key, one);
     return one;
+  };
+  return async (answer: Bag, then: unknown) => {
+    const queryId = String(answer.queryId);
+    if (!isBag(answer.inquiry))
+      return once(queryId, () =>
+        queryGateway.seesSource(view as never, queryId, company),
+      );
+    // BOOKS-READ-1: a report of a record has a right of its own, and may call
+    // the records of a list by name.
+    const rests = listOf(then).map(String);
+    const lists = rests.flatMap((one) =>
+      one.startsWith('list ') ? [one.slice(5)] : [],
+    );
+    const report = await once(queryId, () =>
+      seesRead(gateways, view, company, queryId),
+    );
+    const all = await Promise.all(
+      lists.map((id) =>
+        once(`list ${id}`, async () => ({
+          label: id,
+          whole: await seesList(gateways, view, company, id),
+          from: [],
+        })),
+      ),
+    );
+    return {
+      ...report,
+      whole: report.whole && all.every(({ whole }) => whole),
+      from: pinnedCatalog(view).query(queryId) ? rests : [],
+    };
   };
 }
 /** The records of an answer, whichever way it was asked. */
 const recordsIn = (
+  view: RequestRuntimeView,
   answer: Bag,
-): readonly { readonly recordId: string; readonly values: Bag }[] =>
-  [...listOf(answer.records), ...listOf(answer.candidates)].flatMap((one) =>
-    isBag(one) && isBag(one.values) && typeof one.recordId === 'string'
-      ? [{ recordId: one.recordId, values: one.values }]
-      : [],
+): readonly {
+  readonly recordId: string;
+  readonly values: Bag;
+  /** BOOKS-READ-1: the linked records it named, each by the field of its name. */
+  readonly links: readonly {
+    readonly typeId: string;
+    readonly recordId: string;
+    readonly fieldId: string;
+    readonly name: string;
+  }[];
+}[] => {
+  const { queries } = pinnedCatalog(view);
+  const typeOf = (fieldId: string) =>
+    queries.find(
+      ({ queryType, selections }) =>
+        queryType === 'list' &&
+        selections.some((one) => one.fieldId === fieldId),
+    )?.sourceEntityId;
+  return [...listOf(answer.records), ...listOf(answer.candidates)].flatMap(
+    (one) =>
+      isBag(one) && isBag(one.values) && typeof one.recordId === 'string'
+        ? [
+            {
+              recordId: one.recordId,
+              values: one.values,
+              links: Object.values(isBag(one.links) ? one.links : {}).flatMap(
+                (link) => {
+                  if (!isBag(link) || typeof link.recordId !== 'string')
+                    return [];
+                  const { recordId, ...names } = link;
+                  return Object.entries(names).flatMap(([fieldId, name]) => {
+                    const typeId = typeOf(fieldId);
+                    return typeId && typeof name === 'string'
+                      ? [{ typeId, recordId: String(recordId), fieldId, name }]
+                      : [];
+                  });
+                },
+              ),
+            },
+          ]
+        : [],
   );
+};
 
 /** The same questions asked again, each once, for the rows of one page. */
 async function readsShown(
@@ -635,6 +738,32 @@ async function readsShown(
     const known = again.get(key);
     if (known) return known;
     const asked = isBag(body.asked) ? body.asked : {};
+    if (isBag(answer.inquiry)) {
+      // The whole report once more, for the same days: its rows by their words.
+      const query = pinnedCatalog(view).query(String(answer.queryId));
+      const scope = query?.legalEntityScope?.operand.parameterId;
+      const now = (
+        query
+          ? reportAgain(
+              (more) =>
+                queryGateway.invoke(view as never, {
+                  schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                  queryId: query.queryId,
+                  arguments: {
+                    recordId: String(answer.recordId),
+                    ...(scope && { [scope]: company }),
+                    ...more,
+                  },
+                }),
+              answer.inquiry as Record<string, ImmutableJsonValue>,
+            )
+          : Promise.resolve(null)
+      )
+        .then((rows) => rows && figuresOfAnswer({ rows }))
+        .catch(() => null);
+      again.set(key, now);
+      return now;
+    }
     const words = {
       ...(isBag(asked.arguments) ? asked.arguments : {}),
       ...daysOf(answer),
@@ -680,7 +809,7 @@ async function readsShown(
     }
     const answer = part.body.said;
     if (typeof answer.reads === 'string') {
-      const today = await sees(String(answer.queryId));
+      const today = await sees(answer, part.body.from);
       // What reads something else now has no "now" for the old figure.
       const now = sameSource(part.body.from, today.from)
         ? await askAgain(key, part.body, answer)
@@ -710,7 +839,7 @@ async function readsShown(
       });
       continue;
     }
-    const given = recordsIn(answer)[Number(n)];
+    const given = recordsIn(view, answer)[Number(n)];
     const state = listOf(part.body.records).find(
       (one) => isBag(one) && one.recordId === given?.recordId,
     );

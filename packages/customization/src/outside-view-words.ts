@@ -37,7 +37,7 @@ export function outsideViewSentences(from: unknown, to: unknown): string[] {
       of: 'fields' | 'pictures' | 'stages' | 'owners' | 'yes',
       id: string,
     ) => type?.[of].find((c) => c.id === id)?.label ?? id;
-    const { audience, only, stateIds } = one;
+    const { audience, only, stateIds, order, narrowBy, search, basket } = one;
     const lines = outsideLinesPart(one);
     const table = type?.lines.find((l) => l.relationId === lines?.relationId);
     const who =
@@ -69,6 +69,14 @@ export function outsideViewSentences(from: unknown, to: unknown): string[] {
       only
         ? `; only records that say yes in “${name('yes', only.fieldId)}”`
         : '',
+      order
+        ? `; in the order of “${name('fields', order.fieldId)}”${order.direction === 'descending' ? ', the last first' : ''}`
+        : '',
+      narrowBy
+        ? `; people may narrow it by ${narrowBy.map((id) => `“${name('fields', id)}”`).join(', ')}`
+        : '',
+      search ? '; people may search the texts it shows' : '',
+      basket ? '; people may keep these in a basket' : '',
       audience.kind === 'customer' &&
       [...outsideRecordParts(one), ...(lines?.parts ?? [])].some(
         ({ kind }) => kind === 'linked',

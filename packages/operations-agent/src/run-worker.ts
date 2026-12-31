@@ -86,7 +86,13 @@ import {
   type AskHost,
   type AskStore,
 } from './run-asks.js';
-import { asData, OPERATIONS_AGENT_TOOLS_FOR_MANY } from './tools.js';
+import {
+  ACTS_PROMPT,
+  actOfInput,
+  withActs,
+  type ActAsked,
+} from './step-acts.js';
+import { asData, operationsAgentTools } from './tools.js';
 import { fitted, sumUp, tooLong, windowOf, type Shortened } from './run-sum.js';
 import {
   askModel,
@@ -198,6 +204,9 @@ export interface RunHost extends AskHost {
     operationId: string,
     key: string,
   ): Promise<DeedReceipt | null>;
+  /** AI-SEND-1: whether this act of the catalogue was done under this key: its
+   * engine knows, and the gateway has no receipt of it. */
+  actDid(held: HeldRun, asked: ActAsked, key: string): Promise<boolean>;
   /** BULK-1: whether this job was begun under this key: a job has no receipt. */
   jobBegan(held: HeldRun, jobId: string, key: string): Promise<boolean>;
 }
@@ -236,8 +245,10 @@ const HOST_CARRIES_OUT =
   "The host decides about each plan and carries it out: at once where it may, else after the person's yes. The result of erp_plan then holds execution and verification; do not call erp_execute or erp_verify for it. Report the verified change in one line, or explain what stopped. If more of the person's request remains, continue from the observed result. New words of the person can arrive while you work: they count from then on.";
 
 const KEPT_CHAT_TOOLS = Object.freeze([
-  // Kept chats and jobs over many records are open in the same places.
-  ...OPERATIONS_AGENT_TOOLS_FOR_MANY,
+  // Kept chats, jobs over many records and acts of the catalogue are open in
+  // the same places. None of them makes a record with its lines at once, or
+  // reads a file.
+  ...withActs(operationsAgentTools(true, false, false, true)),
   ...CHAT_TOOLS,
   ...ASK_TOOLS,
 ]);
@@ -557,14 +568,28 @@ class Work {
       host,
       digest,
       async () => (await this.#open()).session.used(),
-      async () =>
-        aiMay(await host.limits(hand.held), {
-          kinds: ['askPerson'],
-          recordTypeIds: [],
-          somebodyThere: host.somebodyThere(hand.run.runId),
-          amount: null,
-        }),
+      async () => {
+        const limits = await host.limits(hand.held);
+        return aiMay(
+          limits,
+          {
+            kinds: ['askPerson'],
+            recordTypeIds: [],
+            somebodyThere: host.somebodyThere(hand.run.runId),
+            amount: null,
+          },
+          await this.#before(limits),
+        );
+      },
     );
+    this.#keeper = {
+      chat: hand.held.run.runId,
+      hears: (told, again) => this.#asks.keeps(told, again),
+      limits: () => this.host.limits(this.hand.held),
+      may: (steps) => this.#may(steps),
+      begin: (deed) => this.#begin(deed),
+      ended: (planId, result) => this.#ended(planId, result),
+    };
   }
 
   /** Read again from the store, because something was thrown away. */
@@ -582,12 +607,14 @@ class Work {
 
   // ------------------------------------------------------------- the deeds
 
-  readonly #keeper: DeedKeeper = {
-    limits: () => this.host.limits(this.hand.held),
-    may: (steps) => this.#may(steps),
-    begin: (deed) => this.#begin(deed),
-    ended: (planId, result) => this.#ended(planId, result),
-  };
+  readonly #keeper: DeedKeeper;
+
+  /** What this chat and its helpers did, where a limit adds up. */
+  async #before(limits: readonly AiLimit[]) {
+    if (!addsUp(limits)) return [];
+    await this.hand.flush();
+    return doneIn(await this.hand.family());
+  }
 
   /** A plan: with what this chat and its helpers did since the last yes. */
   async #may(steps: readonly DeedFacts[]): Promise<AiMay> {
@@ -730,6 +757,7 @@ class Work {
           outcome: 'succeeded',
           recordId: receipt.recordId ?? result.recordId,
           revision: receipt.revision,
+          ...this.#actKey(planId, result.step, step.key),
         };
     }
     hand.note({
@@ -740,9 +768,34 @@ class Work {
       },
       words: [
         { what: 'deedEnd', body: { planId, result: JSON.stringify(real) } },
+        ...(real.outcome === 'succeeded'
+          ? this.#toldBy(planId, result.step)
+          : []),
       ],
     });
     return real;
+  }
+
+  /** SAY-ENTRY-1: an act is asked for by its key when it is checked, also where
+   * only its receipt says that it was done. */
+  #actKey(
+    planId: string,
+    step: number,
+    key: string,
+  ): Pick<StepResult, 'actKey'> {
+    const { steps } = this.hand.talk.plans.get(planId)?.kept ?? {};
+    return steps?.find((one) => one.step === step)?.act ? { actKey: key } : {};
+  }
+
+  /** AI-SEND-1: a card for each person who was told something, with the words:
+   * whoever the AI works for reads all that goes out for them. */
+  #toldBy(planId: string, step: number): TalkWordOf[] {
+    const { steps } = this.hand.talk.plans.get(planId)?.kept ?? {};
+    return (
+      steps?.find((one) => one.step === step)?.act?.alone?.deed.hears ?? []
+    ).map(({ name, words }) =>
+      card({ type: 'asked', told: true, name, text: words }),
+    );
   }
 
   /** What became of a deed that was sent under this key. A job over many
@@ -752,6 +805,16 @@ class Work {
     input: string | undefined,
   ): Promise<DeedReceipt | null> {
     const { held } = this.hand;
+    const act = input === undefined ? null : actOfInput(input);
+    if (act)
+      return (await this.host.actDid(held, act, key))
+        ? {
+            principalId: held.ownerId,
+            // One that changes its record names it in what was written down.
+            recordId: recordOf(input!),
+            revision: null,
+          }
+        : null;
     const jobId = input === undefined ? null : jobOf(input);
     if (jobId === null) return this.host.receipt(held, tool, key);
     return (await this.host.jobBegan(held, jobId, key))
@@ -805,9 +868,11 @@ class Work {
                       outcome: 'succeeded',
                       recordId: receipt!.recordId ?? recordOf(deed.input),
                       revision: receipt!.revision,
+                      ...this.#actKey(deed.planId, deed.step, step.key),
                     } satisfies StepResult),
                   },
                 },
+                ...this.#toldBy(deed.planId, deed.step),
               ]
             : [],
       });
@@ -1084,7 +1149,7 @@ class Work {
   async #preamble(screen: AgentScreen | null) {
     const { session } = await this.#open();
     const preamble = await agentPreamble(session, screen);
-    this.#system = `${systemPrompt(preamble)}\n${HOST_CARRIES_OUT}\n${chatsPrompt(this.hand.talk, this.hand.run)}\n${ASKS_PROMPT}`;
+    this.#system = `${systemPrompt(preamble)}\n${HOST_CARRIES_OUT}\n${chatsPrompt(this.hand.talk, this.hand.run)}\n${ASKS_PROMPT}\n${ACTS_PROMPT}`;
     return preamble;
   }
 

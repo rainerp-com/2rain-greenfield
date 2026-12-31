@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
+import { civilDaysOf } from './runtime-logins.js';
 
 export async function readCompanyCivilDays(
   client: PoolClient,
@@ -12,7 +13,7 @@ export async function readCompanyCivilDays(
     day: string;
     starts_at: Date;
   }>(
-    'SELECT day_offset, day::text, starts_at FROM north_star_internal.module_civil_days($1::uuid,$2::timestamptz,$3::int[])',
+    `SELECT day_offset, day::text, starts_at FROM ${civilDaysOf(client)}($1::uuid,$2::timestamptz,$3::int[])`,
     [company, instant.toISOString(), offsets],
   );
   return new Map(

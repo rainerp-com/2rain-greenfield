@@ -142,6 +142,11 @@ async function main() {
         )
       : 'nowhere',
   );
+  if (mode === 'site') {
+    const { runSite } = await import('./staff-services.js');
+    await runSite();
+    return;
+  }
   if (mode === 'scanner') {
     const { startDocumentScanner } = await import('./staged-scanner-worker.js');
     await startDocumentScanner(
@@ -229,6 +234,21 @@ async function main() {
     await runStaffKindsCommand(mode, realm, process.argv.slice(3), () =>
       databaseSetting('STAFF_INSTALLER_DATABASE_URL'),
     );
+    return;
+  }
+  if (mode === 'site-host') {
+    const { writeSiteHost } = await import('./site-host.js');
+    const pool = new pg.Pool({
+      connectionString: await databaseSetting('STAFF_INSTALLER_DATABASE_URL'),
+      max: 1,
+    });
+    try {
+      const [, , , company, host, language] = process.argv;
+      const written = await writeSiteHost(pool, realm, company, host, language);
+      process.stdout.write(`STAFF_SITE_HOST ${JSON.stringify(written)}\n`);
+    } finally {
+      await pool.end();
+    }
     return;
   }
   if (mode === 'decisions' || mode === 'activate') {

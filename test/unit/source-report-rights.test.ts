@@ -63,6 +63,7 @@ void test('every list a source rests on is asked whole', () => {
     'northstar.ledger',
     'northstar.ledger.accounts',
     'northstar.outside',
+    'northstar.programs',
     'northstar.records',
     'northstar.stock',
     'northstar.stockworth',

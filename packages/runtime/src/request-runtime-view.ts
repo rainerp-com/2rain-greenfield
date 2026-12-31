@@ -15,7 +15,7 @@ import {
   AuthenticatedRequestEntryAdapter,
   type TrustedRequestContext,
   type UntrustedRequestInput,
-  standingAuthorityOf,
+  ruleByActor,
 } from './request-context.js';
 import { DOCUMENTS_PROJECTION_FAMILY } from '../../canonical-model/src/documents.js';
 import {
@@ -1170,9 +1170,22 @@ export async function issueRecordWriterChildView(
   const identity = trustedContextForRequestRuntimeView(parent);
   // JOURNAL-READY-1: a row of a run's own transaction is the run's too. Its
   // authority is read anew for each, as for the request it belongs to.
-  const standing = standingAuthorityOf(identity);
+  // DOOR-1: and a program's its own call. An AI employee's child names no
+  // issuance, so the database refuses what it would write (0156).
+  const claimed = ruleByActor<
+    Awaited<
+      ReturnType<
+        ConstructorParameters<typeof AuthenticatedRequestEntryAdapter>[0]
+      >
+    >
+  >(identity, {
+    person: () => identity,
+    aiEmployee: () => identity,
+    scheduledRun: (standing) => ({ ...identity, standing }),
+    program: (program) => ({ ...identity, program }),
+  });
   const context = await new AuthenticatedRequestEntryAdapter(
-    async () => (standing ? { ...identity, standing } : identity),
+    async () => claimed,
     requestId === undefined ? undefined : () => requestId,
   ).enter({});
   const child = Object.freeze({ ...parent, requestId: context.requestId });

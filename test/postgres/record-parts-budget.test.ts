@@ -9,9 +9,6 @@
  * there are) reads by itself: a few questions for each such list, however many
  * types the company has.
  */
-// First: the designs below read the application as soon as they are loaded.
-import '../helpers/use-books-design.js';
-
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -90,7 +87,7 @@ test(
           const before = await loaded();
           assert.ok(sourcesOn(before.html).length >= 2);
 
-          const pageOf = (authored: typeof design) =>
+          const pageOf = (authored: unknown) =>
             customizationTargets(authored as never).layouts!.find(
               ({ body }) => body.surfaceId === PAGE && body.mode === 'detail',
             )! as LayoutTarget;

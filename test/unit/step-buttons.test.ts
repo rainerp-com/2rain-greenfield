@@ -18,6 +18,7 @@ import {
 import { ROW_MAKES_SOURCE } from '../../packages/canonical-model/src/row-make-source.js';
 import { RENT } from '../helpers/row-rule-designs.js';
 import { readyList } from '../helpers/source-lists.js';
+import { PROGRAM_SOURCES } from '../../packages/canonical-model/src/program-source-ids.js';
 import assert from 'node:assert/strict';
 import { madeCostDesign } from '../helpers/made-cost-designs.js';
 import { MADE_UP, placed, placeTypes } from '../helpers/place-plan-fixture.js';
@@ -118,7 +119,7 @@ import { fillFixture } from '../helpers/line-fill-fixture.js';
 import { levyOver250 } from '../helpers/workflow-flow-text.js';
 import { flowRelease } from '../helpers/workflow-flow-world.js';
 import { correctionsAuthored } from '../helpers/time-corrections-fixture.js';
-import { booksAuthored } from '../helpers/monthly-books-designs.js';
+import { booksAuthored, repeats } from '../helpers/monthly-books-designs.js';
 import { mooringInvoice, neverPaid } from '../helpers/write-off-designs.js';
 import { finishDesign } from '../helpers/finish-designs.js';
 
@@ -345,6 +346,10 @@ test('a list that comes ready brings its buttons, beside its rows and over the t
     ],
     [flows(), 'northstar.workflow:source.open', ['row', 'row', 'row']],
     [kilns, 'northstar.workflow:source.open', ['row']],
+    // One stands above the list, the others beside its rows.
+    [kilns, PROGRAM_SOURCES.apps, ['list', ...Array<string>(6).fill('row')]],
+    [kilns, PROGRAM_SOURCES.did, ['row', 'each']],
+    [kilns, PROGRAM_SOURCES.unusual, ['row']],
   ] as const) {
     const ready = customizationTargets(defOf(authored) as never).lists.find(
       ({ surfaceId }) => surfaceId === source,
@@ -479,6 +484,24 @@ DESIGNS.push(
     ].map((source) => readyList(source)(kilns as never)),
   ),
 );
+// SAY-ENTRY-1: journals that repeat each month, where a company added them.
+DESIGNS.push(booksAuthored([repeats()]) as Row);
+DESIGNS.push(applied(kilns, ...clocked));
+/** DOOR-1: the lists of a company's own apps, as one press each in Customize
+ * makes them. */
+for (const source of [
+  PROGRAM_SOURCES.apps,
+  PROGRAM_SOURCES.did,
+  PROGRAM_SOURCES.unusual,
+])
+  DESIGNS.push(
+    applied(
+      kilns,
+      ...customizationTargets(defOf(kilns) as never).lists.find(
+        ({ surfaceId }) => surfaceId === source,
+      )!.ofSource!.ready![0]!.patches,
+    ),
+  );
 
 // BANK-RULES-1: a rule for the lines of the bank, and what was made by it.
 const ruled = applied(kilns, RENT);
@@ -2606,7 +2629,8 @@ test('100 record types and 100 buttons: the design is walked once for all entrie
     () => {
       const offers = buttonOffers(def);
       assert.equal(offers.size, always + 101);
-      assert.equal(offers.get(`${N}entity.${types[1]!}`)!.length, 3);
+      // With what stands on every page of its own: a message (AI-SEND-1).
+      assert.equal(offers.get(`${N}entity.${types[1]!}`)!.length, 4);
       assert.equal(offers.get('made.up:source.rows')!.length, 1);
     },
   );
@@ -2720,6 +2744,7 @@ const FORGED_IN: Readonly<Record<string, string>> = {
   'countLine.what': 'scan-units-clicks',
   'copyRecord.to': 'record-copy',
   'moveCode.to': 'record-codes',
+  'send.to': 'person-tell-clicks',
   'makeFromRow.parts.beside': 'row-make-beside',
 };
 test('every ask for a record has a test that forges its answer', () => {

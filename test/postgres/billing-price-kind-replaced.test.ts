@@ -10,6 +10,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { CHARGED_BEFORE_UNSEEN } from '../../packages/customization/src/rate-price-words.js';
 import {
   addTime,
   addWeeklyFee,
@@ -17,6 +18,7 @@ import {
   recordTypes,
   withRollbackWorld,
 } from '../helpers/billing-rollback-world.js';
+import { withoutInvoices } from '../helpers/hire-invoices.js';
 
 const weekly = { schedule: { kind: 'fixedDays', days: 7 } };
 const DAILY = 'daily-price';
@@ -56,6 +58,21 @@ test(
             pressed,
             /billing\.coverageUnknown: Nothing was drafted\. This record was already billed CAD 210\.00 for \d{4}-\d\d-\d\d to \d{4}-\d\d-\d\d under rate plan “daily-price”.*“flat-price”.*Void the invoice.*put the earlier billing rules back/u,
           );
+          // No amount and no day of it for who may not read the invoices, or not
+          // their lines: neither by the press nor by looking first.
+          for (const ask of [
+            () => w.generate(daily.recordId),
+            () => w.preview(daily.recordId).then(JSON.stringify, String),
+          ])
+            for (const unseen of await withoutInvoices(
+              w,
+              ask,
+              'custom_invoice',
+            )) {
+              assert.ok(unseen.includes(CHARGED_BEFORE_UNSEEN), unseen);
+              assert.doesNotMatch(unseen, /210|\d{4}-\d\d-\d\d/u);
+            }
+          assert.deepEqual(await daily.amounts(), ['210.00']);
           assert.equal(await w.voidInvoice(invoice), 'succeeded');
           assert.equal(await w.generate(daily.recordId), 'succeeded');
           assert.equal(await w.generate(daily.recordId), 'succeeded');

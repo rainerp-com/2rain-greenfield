@@ -5,7 +5,10 @@
  * does the rest in the database: condition, search, order, page, the count of
  * each tab and the totals, all over the same rows, before a page is cut.
  */
-import { untoldWords } from '../../canonical-model/src/engine-sources.js';
+import {
+  onlyNewestWords,
+  untoldWords,
+} from '../../canonical-model/src/engine-sources.js';
 import type { Pool, PoolClient } from 'pg';
 
 import type { WorkedOutMark } from '../../canonical-model/src/company-code.js';
@@ -461,7 +464,9 @@ export function createSourceListReader(options: {
             said = relation.said;
             untold =
               relation.kind === 'rows' &&
-              (relation.partly === true || !!relation.unread?.length);
+              (relation.partly === true ||
+                relation.onlyNewest === true ||
+                !!relation.unread?.length);
             const values: unknown[] = [];
             const bind = (value: unknown) => `$${String(values.push(value))}`;
             const { text, columnName } = engineRelationSql(
@@ -748,6 +753,8 @@ export function createSourceListReader(options: {
           const result = answer;
           const counted = result && (await besides);
           const outside = [
+            // That only the newest of too many are here.
+            counted && result.listCoverage?.untold,
             counted && untold && untoldWords(untold, counted.untold),
             counted && elsewhere && untoldWords(elsewhere, counted.elsewhere),
             // LOT-TRACE-1: what it says of the words that were typed, such as
@@ -1217,6 +1224,9 @@ async function listRows(
     ...(partIds.length < source.parts.length ||
     (relation.kind === 'rows' && relation.partly)
       ? { partly: true as const }
+      : {}),
+    ...(relation.kind === 'rows' && relation.onlyNewest
+      ? { untold: onlyNewestWords(source.limits.rows) }
       : {}),
     ...(relation.kind === 'rows' && relation.more
       ? { more: true as const }

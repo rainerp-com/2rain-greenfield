@@ -22,7 +22,7 @@
     {
       "name": "b303-plan-closed-in-sets",
       "claim": "Permissions: an action that waits for a plan stays closed inside a set of changes too, whatever is opened.",
-      "file": "db/migrations/0452_plan_holds_closed.sql",
+      "file": "db/migrations/0458_plan_holds_closed.sql",
       "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"guardMove\").**.kind ? (@ == \"planHolds\")')\n",
       "replacement": "",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "b303-set-parts-closed-in-sets",
       "claim": "Permissions: a set whose times change, and roles that book what a link names, stay closed inside a set of changes too.",
-      "file": "db/migrations/0453_booking_set_times.sql",
+      "file": "db/migrations/0459_booking_set_times.sql",
       "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"declareBookingSet\").** ? (exists(@.times) || exists(@.links))')\n",
       "replacement": "",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "b303-moved-to-the-hours-that-were-typed",
       "claim": "Bookings: a booking made before the company changed its time zone, and moved after it, gets the hours that were typed and told, in the zone of now.",
-      "file": "db/migrations/0454_calendar_set.sql",
+      "file": "db/migrations/0460_calendar_set.sql",
       "original": "CASE WHEN previous_agreement IS NULL OR entered->>'kind'='date' THEN",
       "replacement": "CASE WHEN true OR previous_agreement IS NULL OR entered->>'kind'='date' THEN",
       "test": {

@@ -1175,14 +1175,46 @@ test('every place that asks whether somebody is a person answers no for a robot'
         'platform.workflow_try_again($1)',
         [some],
       ],
+      // DOOR-1: who says the yes that turns a connection of any kind on, who makes and
+      // ends the key of a program, and sees what it was refused.
+      'north_star_internal.connection_owner': [
+        'north_star_internal.connection_owner($1)',
+        [w.west],
+      ],
       'north_star_internal.workflow_somebody_may': [
         "north_star_internal.workflow_somebody_may($1,$2,'northstar.app:permission.only_a_robot',NULL)",
         [tenantId, environmentId],
       ],
-      // ASK-PERSON-1 (batch 293): who may be asked a question by an AI.
+      // BANK-RULES-1: who keeps, undoes, reads and looks at what a rule made.
+      'platform.row_make_keep': [
+        "platform.row_make_keep($1,$2,'{}')",
+        [w.release, w.west],
+      ],
+      'platform.row_make_undo': [
+        'platform.row_make_undo($1,$2,$3,false)',
+        [w.release, w.west, some],
+      ],
+      'platform.row_makes_of': [
+        "nullif(EXISTS (SELECT FROM platform.row_makes_of($2,$1,'a:thing',NULL)),false)",
+        [w.release, w.west],
+      ],
+      'platform.row_rule_looked': [
+        "platform.row_rule_looked($2,$1,'{}')",
+        [w.release, w.west],
+      ],
+      // DOOR-1: who reads what an app asked.
+      'platform.program_ask_rows': [
+        'EXISTS (SELECT FROM platform.program_ask_rows(NULL,$1,NULL,10))',
+        [w.west],
+      ],
+      // ASK-PERSON-1, AI-SEND-1: who is asked or told something, and who tells it.
       'north_star_internal.person_works_in': [
-        'north_star_internal.person_works_in($1,$2,$3,$4)',
-        [tenantId, environmentId, w.west, p],
+        'north_star_internal.person_works_in($1,$2,$4,$3) OR north_star_internal.person_askable($1,$2,$4,$3)',
+        [tenantId, environmentId, p, w.west],
+      ],
+      'platform.person_tell': [
+        `platform.person_tell($1,$2,$3,'{"words":"Hello"}')->>'stands'`,
+        [w.west, some, w.bob.principalId],
       ],
       // OUTSIDE-1: who writes down, signs, holds open, closes or reads of a door.
       'north_star_internal.outside_decision_authority': [
@@ -1209,24 +1241,6 @@ test('every place that asks whether somebody is a person answers no for a robot'
       'platform.outside_door_counts': [
         "platform.outside_door_counts($1,'everyone')",
         [w.west],
-      ],
-      // BANK-RULES-1: who keeps what was made of a row, undoes it, reads of it, or
-      // has seen what a rule would do.
-      'platform.row_make_keep': [
-        "platform.row_make_keep($1,$2,'{}')",
-        [some, w.west],
-      ],
-      'platform.row_make_undo': [
-        'platform.row_make_undo($1,$2,$1,false)',
-        [some, w.west],
-      ],
-      'platform.row_makes_of': [
-        'EXISTS (SELECT FROM platform.row_makes_of($2,$1,NULL,NULL))',
-        [some, w.west],
-      ],
-      'platform.row_rule_looked': [
-        "platform.row_rule_looked($2,$1,'{}')",
-        [some, w.west],
       ],
     };
     for (const [name, [question, values]] of Object.entries(asked)) {
@@ -1311,10 +1325,6 @@ const NOT_A_PERSONS_YES: ReadonlySet<string> = new Set([
   'assistant_spending_calls.principal_id',
   'bank_deposits.principal_id',
   'bank_deposits.void_principal_id',
-  // CARD-1: who said whose an account is, and who took that back. The yes stands in
-  // the one-time grant of the press, as for the rest of the bank's work.
-  'bank_account_holders.back_principal_id',
-  'bank_account_holders.principal_id',
   // BANK-LINES-1 and BANK-MATCH-1: who brought lines in or took them back, who named
   // the account's statements, who matched and who undid it. The yes stands in the
   // one-time grant of the press; by itself a match is made in a run of the AI.

@@ -175,8 +175,8 @@ import { companyBudgetProblem } from '../../canonical-model/src/company-budget.j
 import { noBillYetProblem } from '../../canonical-model/src/no-bill-yet.js';
 import {
   unplacedThings,
+  untriedOf,
   withoutUnplacedPages,
-  withTheirRecords,
 } from '../../canonical-model/src/placed-things.js';
 import { monthlyBooksProblem } from '../../canonical-model/src/monthly-books.js';
 import { ownCompanyBillsProblem } from '../../canonical-model/src/own-company-bills.js';
@@ -1852,7 +1852,7 @@ function compileApplicationInternal(
           withoutUnplaced(
             basePlans,
             unplaced,
-            withTheirRecords(packageRevision, unplaced),
+            untriedOf(packageRevision, unplaced),
           ),
         ),
         ...(transition ? [transition] : []),

@@ -1,0 +1,128 @@
+{
+  "version": 1,
+  "packet": "AI-SEND-1",
+  "entries": [
+    {
+      "name": "tell-once",
+      "claim": "A message whose answer was lost is never written a second time: it stands under the key of its step.",
+      "file": "db/migrations/0452_person_tells.sql",
+      "original": "      VALUES (tn,en,tell,c,'tells',who,person,",
+      "replacement": "      VALUES (tn,en,gen_random_uuid(),c,'tells',who,person,",
+      "test": {
+        "files": ["test/postgres/person-tell.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/person-tell.test.ts",
+          "name": "read, once, by whom it was sent to alone",
+          "expected": "earlier"
+        },
+        {
+          "file": "test/postgres/person-tell.test.ts",
+          "name": "stopped between the message and its proof: neither is there",
+          "expected": "0 !== 1"
+        },
+        {
+          "file": "test/postgres/person-tell.test.ts",
+          "name": "her last role goes after the message was written: its step still ends",
+          "expected": "notDone"
+        },
+        {
+          "file": "test/postgres/person-tell.test.ts",
+          "name": "in the list of what the assistant did: with its record for who may open it, without one for her alone",
+          "expected": "a message and its proof do not stand under one key"
+        }
+      ]
+    },
+    {
+      "name": "tell-number-adds-up",
+      "claim": "What a chat did before counts in a limit with a number, so that ten times one does not slip past it.",
+      "file": "packages/operations-agent/src/run-rights.ts",
+      "original": "      const total = counted([...earlier, ...about]);",
+      "replacement": "      const total = counted(about);",
+      "test": {
+        "files": ["test/postgres/person-tell.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/person-tell.test.ts",
+          "name": "ten times one counts as ten",
+          "expected": "it never came"
+        },
+        {
+          "file": "test/postgres/person-tell.test.ts",
+          "name": "the number counts records for every other deed, each once",
+          "expected": "it never came"
+        }
+      ]
+    },
+    {
+      "name": "tell-own-company",
+      "claim": "Nobody who does not work in this company today is sent anything.",
+      "file": "db/migrations/0452_person_tells.sql",
+      "original": "    IF person=who OR NOT north_star_internal.person_askable(tn,en,c,person) THEN",
+      "replacement": "    IF person=who THEN",
+      "test": {
+        "files": ["test/postgres/person-tell.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/person-tell.test.ts",
+          "name": "nobody of another company, no machine, nobody who left, not oneself",
+          "expected": "gone"
+        }
+      ]
+    },
+    {
+      "name": "tell-own-name",
+      "claim": "A message is from the AI of a person only under the key of a step that this AI has begun in that chat of theirs.",
+      "file": "db/migrations/0452_person_tells.sql",
+      "original": "    IF body->>'chat' IS NOT NULL THEN\n",
+      "replacement": "    IF false THEN\n",
+      "test": {
+        "files": ["test/postgres/person-tell.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/person-tell.test.ts",
+          "name": "in nobody else’s name, and by the AI only what it has begun",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "tell-proof-own",
+      "claim": "That the AI sent a message about no record is told to whoever it was sent for, and to nobody else.",
+      "file": "db/migrations/0452_person_tells.sql",
+      "original": "OR (t.record_type_id IS NULL AND t.principal_id=who))",
+      "replacement": "OR t.record_type_id IS NULL)",
+      "test": {
+        "files": ["test/postgres/person-tell.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/person-tell.test.ts",
+          "name": "in the list of what the assistant did: with its record for who may open it, without one for her alone",
+          "expected": "a message about no record was told to somebody else"
+        }
+      ]
+    },
+    {
+      "name": "tell-proof-no-words",
+      "claim": "The proof of a message holds neither its words nor who got it.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "? { many: step.act.alone.deed.many }",
+      "replacement": "? { many: step.act.alone.deed.many, ...step.act.answers }",
+      "test": {
+        "files": ["test/postgres/person-tell.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/person-tell.test.ts",
+          "name": "in the list of what the assistant did: with its record for who may open it, without one for her alone",
+          "expected": "the proof of a message holds its words or who got it"
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-917 (estimate 150 s)
+// postgres-suite: postgres-901 (estimate 150 s)
 /**
  * OUTSIDE-1-A2 clicked in a real browser: the owner puts "What “Send” still
  * needs" on the page of a made-up type, with a heading of their own, and nothing
