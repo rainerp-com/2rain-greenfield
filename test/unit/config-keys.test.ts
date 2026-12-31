@@ -40,6 +40,7 @@ import {
   relation,
   V,
 } from '../helpers/config-made-up.js';
+import { readerDesign } from '../helpers/config-booking-reader.js';
 import { oilCredits, oilPapers } from '../helpers/config-papers.js';
 import { PAIRS } from '../helpers/config-reader.js';
 import { namedBy, watched } from '../helpers/config-reading.js';
@@ -533,6 +534,8 @@ test('what is read is named, and what is named as read is read', () => {
       ...[beaconVoyage({ release: true }), datedWatch()],
       ...[shifts(), errands(), fullWatch(), ratedShifts()],
     ].map(bookingDesign),
+    // Records that end while somebody is clocked in, or that move what they have.
+    ...[readerDesign('ending'), readerDesign('moved')],
   ]) {
     const { design: seen, reading } = watched(design, tree);
     // The walk reads too: whatever a block hands on, and what is its own.
