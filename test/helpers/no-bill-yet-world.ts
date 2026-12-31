@@ -16,6 +16,7 @@ import { openedRecordKey } from '../../packages/runtime/src/opened-record-run.js
 import type { NoBillYetState } from '../../packages/canonical-model/src/no-bill-yet-work.js';
 import type { CompiledPopup } from '../../packages/canonical-model/src/popup-actions.js';
 import { applied } from './books-ask-design.js';
+import { seedBusinessCalendar } from './business-calendar-seed.js';
 import { setClosedThroughAsOwner } from './ledger-closed-through-fixture.js';
 import { firstOf } from './monthly-books-world.js';
 import type { MarksWorld } from './result-marks-world.js';
@@ -99,7 +100,14 @@ export function sixBills(w: MarksWorld) {
   };
 }
 
-export function noBillYetWorld(w: MarksWorld) {
+export async function noBillYetWorld(w: MarksWorld) {
+  // The days of these tests are those of UTC, so the companies' are too: a bill
+  // of today would be of tomorrow for a company that is hours behind.
+  await seedBusinessCalendar(w.pool, {
+    tenantId: w.scope[0]!,
+    timeZone: 'UTC',
+    boundary: '00:00',
+  });
   const as = <T>(
     actor: string,
     work: Parameters<typeof w.app.entry.run<T>>[1],

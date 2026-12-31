@@ -31,7 +31,7 @@ test(
       'no-bill-yet',
       'bill',
       async (w) => {
-        const x = noBillYetWorld(w);
+        const x = await noBillYetWorld(w);
         const bill = sixBills(w);
         const company = await w.company();
         const other = await w.company();

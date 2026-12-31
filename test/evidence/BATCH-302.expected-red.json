@@ -108,6 +108,23 @@
           "expected": "BATCH-302 another company"
         }
       ]
+    },
+    {
+      "name": "b302-warned-of-what-is-just-made",
+      "claim": "What the company wants a person warned of is looked at on the record a rule has just made, in the very transaction; elsewhere that record is not there and a warning can go by unseen (money).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    // could go by without its warning.\n    return withRecordWrite(this.pool, request.context, async (client) => {\n",
+      "replacement": "    // could go by without its warning.\n    return withTrustedRequestTransaction(this.pool, request.context, async (client) => {\n",
+      "test": {
+        "files": ["test/postgres/batch-302-some-warned.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-302-some-warned.test.ts",
+          "name": "of many rows only the one it is asked of is left out, with the words",
+          "expected": "2 were not booked"
+        }
+      ]
     }
   ]
 }

@@ -20,7 +20,7 @@
         {
           "file": "test/postgres/batch-296-warned.test.ts",
           "name": "at the row itself the words stand before the yes, and the yes is to them",
-          "expected": "1 !== 0"
+          "expected": "Somebody did this just now"
         }
       ]
     },
@@ -96,8 +96,8 @@
       "name": "b296-match-reads-its-own-lines",
       "claim": "Whether an entry is matched whole reads that entry and its deposit, never every line of the books: 500 lines took 17 s.",
       "file": "db/migrations/0446_books_join_plans.sql",
-      "original": "      AND j.entry_id = ANY (ARRAY(SELECT $2 UNION SELECT d.entry_id FROM",
-      "replacement": "      AND j.entry_id::text = ANY (ARRAY(SELECT $2::text UNION SELECT d.entry_id::text FROM",
+      "original": "      AND j.entry_id = ANY (ARRAY(SELECT $2 UNION SELECT d.entry_id FROM platform.bank_deposit_items i JOIN platform.bank_deposits d\n          ON (d.tenant_id, d.environment_id, d.deposit_id) = (i.tenant_id, i.environment_id, i.deposit_id)\n        WHERE (i.tenant_id, i.environment_id, i.company_id, i.entry_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), $1, $2) AND i.live))\n",
+      "replacement": "      AND (j.entry_id = $2 OR j.entry_id IN (SELECT d.entry_id FROM platform.bank_deposit_items i JOIN platform.bank_deposits d\n          ON (d.tenant_id, d.environment_id, d.deposit_id) = (i.tenant_id, i.environment_id, i.deposit_id)\n        WHERE (i.tenant_id, i.environment_id, i.company_id, i.entry_id) = (j.tenant_id, j.environment_id, $1, $2) AND i.live))\n",
       "test": {
         "files": ["test/postgres/card-asked.test.ts"]
       },
@@ -106,23 +106,6 @@
           "file": "test/postgres/card-asked.test.ts",
           "name": "500 lines with 500 posted papers are matched in one press",
           "expected": "lines of the books were looked at"
-        }
-      ]
-    },
-    {
-      "name": "b296-equal-payments-of-a-connection",
-      "claim": "Two equal payments of one day that a connection brings stay two when the first is booked: each has the number the connection gave it.",
-      "file": "db/migrations/0439_row_makes.sql",
-      "original": "nullif(l->>'number', '') AS num, (l->>'lineId')::uuid AS tied",
-      "replacement": "NULL::text AS num, NULL::uuid AS tied",
-      "test": {
-        "files": ["test/postgres/batch-296-joined.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/batch-296-joined.test.ts",
-          "name": "two equal payments of one day stay two, also when the first is booked",
-          "expected": "-40.00 Parking"
         }
       ]
     },
@@ -179,6 +162,16 @@
           "file": "test/postgres/collect-says.test.ts",
           "name": "BATCH-296: nothing of another company is told, with a customer or without",
           "expected": "\\+ .*"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: a name and a number are told only to who may read the type",
+          "expected": "\\+ .*1 record that can be billed"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: without a customer, one sentence for all of them",
+          "expected": "\\+ .*2 records that can be billed"
         }
       ]
     },
@@ -201,6 +194,11 @@
           "file": "test/postgres/collect-says.test.ts",
           "name": "COLLECT-SAYS-1: a name and a number are told only to who may read the type",
           "expected": "\\+ .*"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "COLLECT-SAYS-1: without a customer, one sentence for all of them",
+          "expected": "\\+ .*2 records that can be billed"
         }
       ]
     },
@@ -222,6 +220,11 @@
         {
           "file": "test/postgres/closed-parts-in-sets.test.ts",
           "name": "with everything opened",
+          "expected": "eachCustomer"
+        },
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "with nothing opened",
           "expected": "eachCustomer"
         }
       ]

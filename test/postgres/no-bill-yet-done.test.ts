@@ -37,7 +37,7 @@ test(
       'no-bill-yet-done',
       'bill',
       async (w) => {
-        const x = noBillYetWorld(w);
+        const x = await noBillYetWorld(w);
         const bill = sixBills(w);
         const key = (n: number) => firstOf(n).slice(0, 7);
         const { open, work, named, paper, stated, drafted } = worksWorld(w, x);

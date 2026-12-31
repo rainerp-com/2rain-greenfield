@@ -1,4 +1,4 @@
-// postgres-suite: postgres-1087 (estimate 150 s)
+// postgres-suite: postgres-917 (estimate 150 s)
 /**
  * OUTSIDE-1-A2 clicked in a real browser: the owner puts "What “Send” still
  * needs" on the page of a made-up type, with a heading of their own, and nothing
@@ -38,9 +38,10 @@ const TITLE = 'Before it may go';
 const TWELVE = [
   asks(NOTE),
   asks(PLAIN.textGiven![1]![0], TOTAL_ABOVE('1000')),
-  ...PLAIN_KINDS.filter((kind) => kind !== 'textGiven').map((kind) =>
-    asks(PLAIN[kind]![0]![0]),
-  ),
+  // The two of later batches are compared in step-needs-random.
+  ...PLAIN_KINDS.filter(
+    (kind) => !['textGiven', 'unchangedFor', 'linkedHas'].includes(kind),
+  ).map((kind) => asks(PLAIN[kind]![0]![0])),
 ].slice(0, 12);
 
 test(

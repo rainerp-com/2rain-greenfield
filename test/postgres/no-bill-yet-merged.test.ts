@@ -34,7 +34,7 @@ test(
       'no-bill-yet-merged',
       'bill',
       async (w) => {
-        const x = noBillYetWorld(w);
+        const x = await noBillYetWorld(w);
         const bill = sixBills(w);
         const last = firstOf(-1).slice(0, 7);
         const supplier = async (name: string) => {

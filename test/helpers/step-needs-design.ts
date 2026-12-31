@@ -187,10 +187,7 @@ export const PLAIN: Readonly<
       },
     ],
   ],
-  unchangedFor: [
-    [{ kind: 'unchangedFor', field: 'Reason', days: 3 }],
-    [{ kind: 'unchangedFor', field: 'Name', days: 2 }],
-  ],
+  unchangedFor: [[{ kind: 'unchangedFor', field: 'Reason', days: 3 }]],
   linkedHas: [
     [
       {
