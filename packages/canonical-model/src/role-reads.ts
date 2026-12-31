@@ -1020,6 +1020,16 @@ function ownRecordsProblem(
       path === 'resolvedValues[].sourceFieldId'
     )
       continue;
+    // RECORD-TREE-6: a person moves another record into or out of one of this
+    // type. Only the page of the link does it, which names no record they may
+    // not open and takes none for a new place (`link-change-gateway.ts`).
+    if (
+      path === 'operations[].effect.relationId' &&
+      isObject(row.effect) &&
+      row.effect.kind === 'setRelationEffect' &&
+      row.effect.later === true
+    )
+      continue;
     if (section === 'workflows' && !path.includes('.grants.operations'))
       return ownRefusal(definition, mention, type, role);
     const mine = types.has(homeOf(definition, section, row) ?? '');

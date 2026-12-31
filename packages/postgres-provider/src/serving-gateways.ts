@@ -2109,6 +2109,13 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     return (await this.#gateway(args[0])).mayTouchRecord(...args);
   }
 
+  // RECORD-TREE-6: whether a place is theirs, routed the same way.
+  override async placeIsOwn(
+    ...args: Parameters<SemanticOperationGateway['placeIsOwn']>
+  ): ReturnType<SemanticOperationGateway['placeIsOwn']> {
+    return (await this.#gateway(args[0])).placeIsOwn(...args);
+  }
+
   // BOOKING-EDGES-1: what a move warns of, routed the same way.
   override async previewMoveWarnings(
     ...args: Parameters<SemanticOperationGateway['previewMoveWarnings']>

@@ -10,6 +10,7 @@
  * decides who sees the record) is offered with it. The yes sets it by its own
  * operation, with its own right and its own line of history, in one commit.
  */
+import { NOT_VISIBLE_TO_YOU } from '../../canonical-model/src/role-reads.js';
 import type { Pool } from 'pg';
 
 import type { RecordChanges } from '../../canonical-model/src/change-history.js';
@@ -239,6 +240,11 @@ type Naming = (
 /** The link itself and what is suggested with it. */
 const MOST_LINKS = 32;
 
+/** RECORD-TREE-6: whether the link names a record that is not this person's own.
+ * It reads as null, and is not empty. */
+const namesOthers = (record: SemanticRecordDto, relationId: string): boolean =>
+  record.relationLabels?.[relationId]?.label === NOT_VISIBLE_TO_YOU;
+
 /** A link that names what this person may not open, before and after, would
  * only tell that the two are not the same. */
 const withoutUnopenable = (told: RecordChanges): RecordChanges => {
@@ -427,6 +433,38 @@ export function createLinkChangeGateway(options: {
           ? null
           : await label(view, relation.targetEntityId, now, ask.company),
     };
+    // RECORD-TREE-6: where a role sees only its own of what this link names, a
+    // place it may not open is none it can choose; and where what is own passes
+    // down by the link, nobody takes a record out of one they may not open.
+    const roles = roleReadsOfView(view);
+    const passes = roles.some(({ own }) =>
+      own?.tree?.links.some((one) => one.relationId === ask.relationId),
+    );
+    const hidden = (side: Side | null) => side?.label === UNOPENABLE_RECORD;
+    const said = (sentence: string) => ({
+      answer: {
+        kind: 'refused',
+        reason: 'said',
+        about,
+        sentence,
+      } as LinkChangeAnswer,
+    });
+    // A record that is not theirs reads as an empty link, so that is asked first.
+    if (namesOthers(record, ask.relationId) || (passes && hidden(about.from)))
+      return said(
+        'It stands in a record that you may not open. Somebody who may open both places has to move it. Nothing was changed.',
+      );
+    if (
+      typeof ask.to === 'string' &&
+      (passes ||
+        roles.some(
+          ({ entityId, own }) => own && entityId === relation.targetEntityId,
+        )) &&
+      hidden(await label(view, relation.targetEntityId, ask.to, ask.company))
+    )
+      return said(
+        'You may not open the record you chose, or there is none. Choose another one. Nothing was changed.',
+      );
     if (!open(view, action, record))
       return {
         answer: { kind: 'refused', reason: 'stage', about } as LinkChangeAnswer,
@@ -912,6 +950,7 @@ export function createLinkChangeGateway(options: {
         if (!record) return null;
         for (const action of some)
           if (
+            !namesOthers(record, action.effect.relationId!) &&
             open(view, action, record) &&
             (await mayPress(view, action.operationId, ask.company))
           )
