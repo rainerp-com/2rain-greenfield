@@ -2,7 +2,9 @@
  * expired one, whether the lots of an item have a day at all, what happens with
  * an expired one, and days from a list, by the company's own buttons. */
 import { COMPANY } from '../agent/agent-world.js';
-import { buttonStep, placeButtons } from './as-saved.js';
+import { MOST_IN_A_PLACE } from '../../packages/canonical-model/src/popup-actions.js';
+import { asSaved, buttonStep, placeButtons } from './as-saved.js';
+import { COMPANY_PAGE, NO_OTHER_CURRENCIES } from './books-design.js';
 import { base } from './combined-business.js';
 import { N, engineHttp, placedButton, pressOnPage } from './engine-press.js';
 
@@ -16,8 +18,17 @@ const PLACED = [
   ['legal_entity', 'dateLotsFromList'],
 ] as const;
 
-/** The buttons, written into a design a test installs. */
-export const placeLotButtons = placeButtons(...PLACED);
+/** The buttons, written into a design a test installs. On a company that has every
+ * part of the books its page is full: the one part these tests are not about
+ * gives way. */
+export const placeLotButtons = (authored: Record<string, unknown>): void => {
+  const { popupActions = [] } = (
+    authored.surfaces as { surfaceId: string; popupActions?: unknown[] }[]
+  ).find(({ surfaceId }) => surfaceId === COMPANY_PAGE)!;
+  if (popupActions.length + 2 > MOST_IN_A_PLACE)
+    Object.assign(authored, asSaved(authored, NO_OTHER_CURRENCIES));
+  placeButtons(...PLACED)(authored);
+};
 /** The same as a change the owner saves. */
 export const lotButtons = () => ({
   kind: 'changeSet',
