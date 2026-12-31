@@ -153,6 +153,8 @@ import {
 } from './record-stays.js';
 import { declaresCreditLimit } from './credit-limit.js';
 import { declaresBillsPaid } from './bills-paid.js';
+import { declaresPaidAmount } from './paid-amount.js';
+import { PAID_AMOUNT_OPERATION_READER } from './paid-amount-schema.js';
 import {
   declaresFieldChanged,
   FIELD_CHANGED_OPERATION_READER,
@@ -625,6 +627,8 @@ export function postingOperationReaderFloors(
     declared.push(WORDS_AGREED_OPERATION_READER);
   // GOING-OUT-1: a lower runtime would let a record go that is not paid.
   if (declaresBillsPaid(revision)) declared.push(BILLS_PAID_OPERATION_READER);
+  // OUTSIDE-1-A7: a lower runtime would refuse the catalogue as malformed.
+  if (declaresPaidAmount(revision)) declared.push(PAID_AMOUNT_OPERATION_READER);
   // LOOKUP-KEEP-1: a lower runtime would leave the field empty, or take the
   // evidence from the caller.
   if (declaresStartingValues(revision))

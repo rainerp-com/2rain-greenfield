@@ -101,6 +101,7 @@ import {
 import { BILLING_RHYTHM_SURFACE_READER } from '../../packages/canonical-model/src/billing.js';
 import { LINKED_HAS_OPERATION_READER } from '../../packages/canonical-model/src/linked-has-schema.js';
 import { ASKED_WHEN_OPERATION_READER } from '../../packages/canonical-model/src/asked-when-schema.js';
+import { PAID_AMOUNT_OPERATION_READER } from '../../packages/canonical-model/src/paid-amount-schema.js';
 import { BILLS_PAID_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
 import { BOOKING_LATE_END_OPERATION_READER } from '../../packages/canonical-model/src/booking.js';
 import { AMOUNT_MATCHING_OPERATION_READER } from '../../packages/canonical-model/src/amount-matching.js';
@@ -657,6 +658,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     LINKED_HAS_OPERATION_READER,
     // OUTSIDE-1-A4.
     WORDS_AGREED_OPERATION_READER,
+    // OUTSIDE-1-A7.
+    PAID_AMOUNT_OPERATION_READER,
     // TOTALS-RULE-1, in the family of operations.
     TAKEN_LIMIT_OPERATION_READER,
     // PAPERS-GAPS-1, in the family of pages.

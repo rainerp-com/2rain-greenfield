@@ -485,6 +485,7 @@ const suiteDefinitions = [
       'test/unit/own-result-customize.test.ts',
       'test/unit/pack-postgres-shards.test.ts',
       'test/unit/page-look.test.ts',
+      'test/unit/paid-amount.test.ts',
       'test/unit/pairs-fix.test.ts',
       'test/unit/paper-gaps.test.ts',
       'test/unit/paper-names.test.ts',

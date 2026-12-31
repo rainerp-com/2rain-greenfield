@@ -146,7 +146,14 @@ function conditionWords(
       };
     case 'planHolds':
       return { what: `All that “${one.label}” checks holds` };
-    case 'billsPaid':
-      return { what: 'Its bills are paid as far as they have to be' };
+    case 'billsPaid': {
+      // OUTSIDE-1-A7: so much, or what a field of the record asks.
+      const { amount } = one;
+      if (amount === undefined)
+        return { what: 'Its bills are paid as far as they have to be' };
+      return 'fieldId' in amount
+        ? { about: amount.fieldId, what: `What “${amount.label}” asks is paid` }
+        : { what: `${amount.currency} ${amount.value} is paid` };
+    }
   }
 }

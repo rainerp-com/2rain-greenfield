@@ -20,6 +20,7 @@ import {
   ConsentTextSchema,
   ConsentTitleSchema,
 } from './consent-schema.js';
+import { CompiledPaidAmount, PaidAmount } from './paid-amount-schema.js';
 
 // The language schemas import this file, so it declares its own ID shape.
 const id = z
@@ -228,6 +229,8 @@ export const MoveConditionDefinition = z.discriminatedUnion('kind', [
     ...asked,
     /** So many percent of what was billed; absent, all of it. */
     share: z.string().max(8).optional(),
+    /** OUTSIDE-1-A7: so much is paid, whatever its bills come to. */
+    amount: PaidAmount.optional(),
     /** The kinds of held money (record types) that count; absent, none. */
     held: z.array(id).min(1).max(64).optional(),
     /** Asked again when a booking of it is handed over or its stock leaves. */
@@ -547,8 +550,9 @@ export const CompiledMoveCondition = z.discriminatedUnion('kind', [
     kind: z.literal('billsPaid'),
     ...compiledAsked,
     share: z.string().max(8).optional(),
+    amount: CompiledPaidAmount.optional(),
     /** The gets of the customer invoices, and of the money held for it. */
-    billReadQueryIds: z.array(id).min(1).max(64),
+    billReadQueryIds: z.array(id).max(64),
     heldReadQueryIds: z.array(id).max(64),
     /** Every kind that can be held for it, and which of them count as paid. */
     held: z

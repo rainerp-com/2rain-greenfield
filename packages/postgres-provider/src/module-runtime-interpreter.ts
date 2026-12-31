@@ -714,6 +714,10 @@ import {
 } from './credit-limit-fact.js';
 import { fieldsWithheldFrom } from '../../runtime/src/agreed-prices.js';
 import {
+  amountsTold,
+  amountToldOf,
+} from '../../canonical-model/src/paid-amount.js';
+import {
   hasOwnRecords,
   roleHiddenFieldIds,
   ownRecordsAsOpened,
@@ -844,7 +848,11 @@ const wholeReads = (
   return new Set(
     [...granted].filter((queryId) => {
       const read = registeredSemanticQueryFromPinnedView(view, queryId);
-      return own && read && !own.has(read.sourceEntityId);
+      // OUTSIDE-1-A7: an amount of the record itself is one figure, not many.
+      return (
+        amountToldOf(queryId) !== null ||
+        (own && read && !own.has(read.sourceEntityId))
+      );
     }),
   );
 };
@@ -9355,6 +9363,9 @@ export class PostgresModuleRuntimeInterpreter
         ...boundPlacePlans(view.projections.surface.payload).map((plan) =>
           planTold(plan.entityId),
         ),
+        ...amountsTold(view.projections.operation.payload).map(
+          ({ key }) => key,
+        ),
       ]);
       ownAmong.set(all, new Map());
       return all;
@@ -9454,6 +9465,23 @@ export class PostgresModuleRuntimeInterpreter
           );
           if (!kept.size) authorized.add(planTold(plan.entityId));
         }
+      // OUTSIDE-1-A7: nor the amount that has to be paid, where it is kept.
+      for (const { key, readQueryId, fieldIds } of amountsTold(
+        view.projections.operation.payload,
+      ))
+        if (
+          authorized.has(readQueryId) &&
+          !(
+            await fieldsWithheldFrom(
+              policy,
+              view,
+              fieldIds,
+              undefined,
+              company === null ? [] : [company],
+            )
+          ).size
+        )
+          authorized.add(key);
     } catch (error) {
       // The session's own refusal is never read as a missing permission.
       if (isStaffSessionRefusal(error)) throw error;
