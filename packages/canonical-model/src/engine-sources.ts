@@ -119,6 +119,9 @@ export interface EngineRests {
   /** Queries that only have to be this person's to ask, because the engine reads
    * through them itself: the lines of one record, one document. */
   readonly readQueryIds?: readonly string[];
+  /** RECORD-TREE-1: lists that every company shares, each asked as a whole and
+   * for no company: a tick, a name or a right in one company is not enough. */
+  readonly sharedQueryIds?: readonly string[];
   /** Fields; one kept from the person withholds what rests on it. */
   readonly fieldIds: readonly string[];
   /** Links it is reached by, each with the list of the type it starts at. A
@@ -171,6 +174,7 @@ export function restsTogether(all: readonly EngineRests[]): EngineRests {
     fieldIds: every((one) => one.fieldIds),
     wholeQueryIds: every((one) => one.wholeQueryIds),
     readQueryIds: every((one) => one.readQueryIds),
+    sharedQueryIds: every((one) => one.sharedQueryIds),
     links: every((one) => one.links),
     nameFieldIds: every((one) => one.nameFieldIds),
     names: every((one) => one.names),
@@ -190,6 +194,7 @@ const LISTS_OF = {
   queryIds: (rests) => rests.queryIds,
   wholeQueryIds: (rests) => rests.wholeQueryIds ?? [],
   readQueryIds: (rests) => rests.readQueryIds ?? [],
+  sharedQueryIds: (rests) => rests.sharedQueryIds ?? [],
   names: (rests) => (rests.names ?? []).map(({ queryId }) => queryId),
   links: (rests) => (rests.links ?? []).map(({ queryId }) => queryId),
   fieldIds: () => [],

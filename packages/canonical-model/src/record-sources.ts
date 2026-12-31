@@ -70,6 +70,26 @@ export function recordColumnLinks(columnId: string): readonly string[] | null {
         .map((one) => `${columnId.slice(0, at)}:${one}`);
 }
 
+/**
+ * RECORD-TREE-1: the link itself, as it is stored. A record is named by its row,
+ * and one that is archived names nothing; the link to it stays, and a list goes
+ * by that. Every other column is itself.
+ */
+const STORED = ':link_to.';
+export function storedLinkColumn<T extends { readonly columnId: string }>(
+  column: T,
+): T {
+  const { columnId } = column;
+  return columnId.includes(LED_TO)
+    ? { ...column, columnId: columnId.replace(LED_TO, STORED) }
+    : column;
+}
+/** The links such a column goes by; null for every other column. */
+export const storedLinksOf = (columnId: string): readonly string[] | null =>
+  columnId.includes(STORED)
+    ? recordColumnLinks(columnId.replace(STORED, LED_TO))
+    : null;
+
 type Offer = NonNullable<ReturnType<typeof reportOfferV2>>;
 type Field = Offer['fields'][number];
 

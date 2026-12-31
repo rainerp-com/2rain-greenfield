@@ -18,6 +18,7 @@ import {
   type RequestRuntimeView,
 } from './request-runtime-view.js';
 import {
+  QUERY_POLICY_INPUT_VERSION,
   registeredQueryFromPinnedView,
   type SemanticQueryGateway,
 } from './semantic-query-gateway.js';
@@ -127,6 +128,30 @@ export function restsAsker(
         const plans = entityId === undefined ? undefined : kept.get(entityId);
         if (plans?.length) own.set(queryId, plans);
       }
+    }
+    // As the gateway asks a list that is kept to a tree: what stands where is
+    // told to who may open that list itself, and it is of no company.
+    for (const queryId of rests.sharedQueryIds ?? []) {
+      const list = registeredQueryFromPinnedView(view as never, queryId);
+      if (!list || list.legalEntityScope || list.lifecycle !== 'active')
+        return null;
+      const { decision } = await authorizeCurrentPolicy(
+        policy,
+        view,
+        list.permissionId,
+        Object.freeze({
+          arguments: Object.freeze({}),
+          kind: 'registeredSemanticListRelationPolicyInput',
+          queryId,
+          requestId: view.requestId,
+          schemaVersion: QUERY_POLICY_INPUT_VERSION,
+        }),
+      );
+      if (decision !== 'ALLOW') return null;
+      const plans = (await ownRecordsFor(policy, view, [company])).get(
+        list.sourceEntityId,
+      );
+      if (plans?.length) own.set(queryId, plans);
     }
     for (const { queryId, fieldIds } of rests.names ?? [])
       if (

@@ -29,6 +29,7 @@ import {
   type SourceReportPart,
   type SourceSorted,
 } from '../../canonical-model/src/source-report-read.js';
+import { storedLinkColumn } from '../../canonical-model/src/record-sources.js';
 import { usedSourceColumns } from '../../canonical-model/src/source-report-body.js';
 import {
   conditionColumns,
@@ -361,6 +362,11 @@ export async function runSource(
     taking.under &&
     (await rowsUnder(run.ask, run.view, source.columns, taking.under));
   if (under === null) return { kind: 'hidden' };
+  const named =
+    under &&
+    storedLinkColumn(
+      source.columns.find(({ columnId }) => columnId === under.columnId)!,
+    );
   const { pool, view, company, remaining, queries } = run;
   const context = trustedContextForRequestRuntimeView(view);
   const several =
@@ -457,7 +463,12 @@ export async function runSource(
     // A figure that is kept from this person is not worked out at all.
     declared: {
       ...of,
-      columns: of.columns.filter((c) => !hidden.has(c.columnId)),
+      columns: [
+        ...of.columns.filter((c) => !hidden.has(c.columnId)),
+        ...(of === source && named && named.columnId !== under.columnId
+          ? [named]
+          : []),
+      ],
     },
     remaining,
     ...time,
@@ -516,7 +527,10 @@ export async function runSource(
         kept: may.kept,
         hidden,
         most: run.groups * 10,
-        ...(of === source && { taking, under: there }),
+        ...(of === source && {
+          taking,
+          under: there && named && { column: named, names: there.names },
+        }),
       });
       const said: string[] = [];
       let workedOut: WorkedOutMark | undefined;
