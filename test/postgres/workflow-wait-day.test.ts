@@ -1,4 +1,4 @@
-// postgres-suite: postgres-835 (estimate 150 s)
+// postgres-suite: postgres-907 (estimate 150 s)
 /**
  * WAIT-DAY-1 on PostgreSQL: a run that waits for a day, in a company that has no
  * calendar. Nobody can say which day it is there, so it stops, says so, and goes

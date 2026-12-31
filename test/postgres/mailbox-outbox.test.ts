@@ -1,4 +1,4 @@
-// postgres-suite: postgres-775 (estimate 120 s)
+// postgres-suite: postgres-868 (estimate 150 s)
 /**
  * MAIL-1, slice 1, on PostgreSQL: the papers of a company leave through its own
  * mail server, a server of ours inside the test that counts what it took. The

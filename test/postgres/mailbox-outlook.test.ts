@@ -1,4 +1,4 @@
-// postgres-suite: postgres-794 (estimate 80 s)
+// postgres-suite: postgres-603 (estimate 80 s)
 /**
  * MAIL-1, slice 2, on PostgreSQL: a mailbox at Microsoft is connected from its
  * list, sends a paper of a made-up type, is signed in to again and ended.
