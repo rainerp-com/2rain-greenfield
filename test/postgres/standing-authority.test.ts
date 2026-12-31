@@ -982,6 +982,7 @@ test('every place that asks whether somebody is a person answers no for a robot'
     const { tenantId, environmentId } = w.scope;
     const p = robot.principalId;
     const some = randomUUID();
+    const rule = randomUUID();
     // Each question with a robot asking, or named: false or null, or a refusal.
     const asked: Record<string, [string, unknown[]]> = {
       'north_star_internal.is_not_a_person': [
@@ -1319,7 +1320,7 @@ test('every place that asks whether somebody is a person answers no for a robot'
       ],
       'north_star_internal.erasing_decision_authority': [
         "north_star_internal.erasing_decision_authority($1,$2,$3,$4,'eraseByRule','sign',ARRAY[$5]::uuid[])",
-        [tenantId, environmentId, p, w.west, some],
+        [tenantId, environmentId, p, w.west, rule],
       ],
       'north_star_internal.erasing_may_hold': [
         'north_star_internal.erasing_may_hold($1,$2,$3,$4)',
@@ -1354,6 +1355,12 @@ test('every place that asks whether somebody is a person answers no for a robot'
         `INSERT INTO north_star_internal.staff_change_admissions (tenant_id, environment_id, change_kind, opened, ruling)
          VALUES ($1, $2, 'eraseRules', true, 'a test: the word is not what refuses')`,
         [tenantId, environmentId],
+      );
+      // And a rule that somebody wrote down, for the question who may sign it.
+      await word.query(
+        `INSERT INTO platform.erasing_rules (tenant_id, environment_id, rule_id, design_rule, company_id, companies, shared, signed, at_yes, release_id, fence, restore_generation, drafted_by)
+         VALUES ($1, $2, $3, 'a:rule', $4, ARRAY[$4]::uuid[], false, '{"rule":{},"gone":[]}', 0, $3, 1, $3, $5)`,
+        [tenantId, environmentId, rule, w.west, w.ann.principalId],
       );
     } finally {
       await word.query('SET session_replication_role = DEFAULT');

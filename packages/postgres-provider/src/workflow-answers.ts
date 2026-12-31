@@ -1387,7 +1387,11 @@ export function createWorkflowAnswers(options: {
 
   /** AI-WARNS-1: the company's warnings before this act, read apart from the
    * press: the yes is bound to them. */
-  const warnedOf = async (view: RequestRuntimeView, row: Row) => {
+  const warnedOf = async (
+    view: RequestRuntimeView,
+    row: Row,
+    given: Values,
+  ) => {
     const definition = definitionOf(view, row.act);
     return definition &&
       warnsBeforeMove(
@@ -1400,6 +1404,8 @@ export function createWorkflowAnswers(options: {
             row.act,
             row.record_id,
             row.company_id,
+            [],
+            given as never,
           ),
         })
       : null;
@@ -1536,7 +1542,7 @@ export function createWorkflowAnswers(options: {
       if (stop) return stop;
       const moved = await movedOf(view, row);
       try {
-        const warnings = await warnedOf(view, row);
+        const warnings = await warnedOf(view, row, given);
         const { does, agreed } = await rehearseConfirmedSteps(
           pool,
           trustedContextForRequestRuntimeView(view),
@@ -1574,7 +1580,7 @@ export function createWorkflowAnswers(options: {
       if (stop) return stop;
       const context = trustedContextForRequestRuntimeView(view);
       try {
-        const warnings = await warnedOf(view, row);
+        const warnings = await warnedOf(view, row, given);
         const does = await commitConfirmedSteps(
           pool,
           context,

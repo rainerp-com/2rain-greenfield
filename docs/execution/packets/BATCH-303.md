@@ -59,7 +59,7 @@ Said anew, with the same callers: eleven functions of bookings and the calendar,
 | BLOCKS-PROOF-1 `2a12987666` | `review-BLOCKS-PROOF-1-3` | none (tests only) | none |
 | OUTSIDE-1-B3 with B2 `3387c42f4e` | `review-OUTSIDE-1-B2-code-1`, `review-OUTSIDE-1-B3-code-2` | 0482 | none |
 | OUTSIDE-1-C6 `4fe875d593` | `review-OUTSIDE-1-C6-code-2` | 0483 | pages 414 |
-| FILE-ROOM-1 with FILE-TYPES-1 `64a01f3f21` | `review-FILE-ROOM-1-3`, finding `read-FILE-ROOM-1-4` | 0484 | pages 324 |
+| FILE-ROOM-1 with FILE-TYPES-1 `64a01f3f21` | `review-FILE-ROOM-1-3`, finding `read-FILE-ROOM-1-4` | 0484 | pages 420 |
 | OTHER-NAMES-1 `a89b754604` | `review-OTHER-NAMES-1-2` | none | operations 417 |
 | FILE-SEARCH-1 `7b902944e3` | `review-FILE-SEARCH-1-3` at b1c25ee9fc | 0485 | none |
 | OUTSIDE-1-A7 `aa7aa06fc5` | `review-OUTSIDE-1-A7-code-3` | none | operations 416 |
