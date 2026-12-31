@@ -1,6 +1,6 @@
 # PROGRAMS-SIGNED-1: a company's own programs in the real sign-in, walked to the end, shut by one word
 
-Status: BUILT (read ACCEPT at 0884c52298; PROGRAMS-APPS-SIGNED-1 is joined; PROGRAMS-ROLE-1 comes by itself, and all of it is shut)
+Status: BUILT (read twice: REVISE at 21725f7c01, ACCEPT at 0884c52298; PROGRAMS-APPS-SIGNED-1 is in it, PROGRAMS-ROLE-1 is built and joined by itself once it is accepted)
 CI tier: pull request
 Branch `packet/PROGRAMS-SIGNED-1` from `packet/STANDING-YES-1` at 6943f7c9ca. Critical: rights, once only, who may start, answer and stop. One migration, `0507_programs_word.sql` (provisional).
 **RULE ZERO. Which blocks make this, and can a company build the same without us?** No page, block, button or kind is new. The lists of what workflows ask and did, their buttons, and Customize are all there; this makes them work, and stay shut, behind the real sign-in.
@@ -45,6 +45,7 @@ Asked through `code_open('programs')`: clock, email and file starts (set, take, 
 - **Whoever signs the LIVE release lends the workflow its reach.** Somebody with fewer rights signs a new label, and a workflow stands still. Same place.
 - **Outside apps**: walked and joined (PROGRAMS-APPS-SIGNED-1). The word alone opens no way in for them: five lists over engines, their acts by name, `roleChoices` and `roleForApps` need their own opening. Its record names them all, and the order.
 - **An owner cannot write one there.** Customize describes records, fields and approvals only; the words of a workflow hold more of the design than may leave to the AI provider today. That needs a yes of its own, or a form.
+- **Failed runs of a workflow that was taken off** stay among the 64 newest that `staff_retry_choices` looks at, so 64 of them hide an older Retry of another workflow (its ID can still be typed). To be left out there; open piece `retry-of-what-is-live`.
 - **Papers** (`readPaper`) are read by nobody there, and no process fetches mail: such a workflow says so.
 - **A company's own query** inside a workflow is refused there until CODE-READ-1 opens.
 - **`standingYesWork` runs in the demo only.** Before `aloneRecords` opens, `staff programs` has to do it.
