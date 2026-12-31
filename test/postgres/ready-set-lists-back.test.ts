@@ -11,8 +11,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
-import { previewPosting } from '../helpers/billing-drafts-world.js';
 import { booksGaps } from '../helpers/books-gaps-world.js';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 import { INVOICE } from '../helpers/move-in-world.js';
@@ -55,18 +55,33 @@ test(
       const at = w.set();
       const revision = async (local: string, id: string) =>
         (await w.world.read(local, id)).revision;
-      const issue = async (local: string, recordId: string, total: string) => {
-        const { postingDigest } = await previewPosting(
-          w.pool,
-          w.world,
-          `${local}_action_issue`,
-          recordId,
+      /** Issued as a person does it: read, and then the yes to that. */
+      const issue = async (local: string, recordId: string) => {
+        const { entry, operationGateway, operationMediation } = w.world.runtime;
+        const operationId = `northstar.app:operation.${local}_action_issue`;
+        const done = await entry.run(
+          { headers: { cookie: 'northstar-demo-actor=manager' } },
+          async (view) => {
+            const { review, grant } =
+              await operationGateway.prepareIssueConfirmation(
+                view,
+                operationId,
+                recordId,
+                COMPANY,
+              );
+            return operationGateway.invoke(
+              view,
+              {
+                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                operationId,
+                input: review.input,
+                confirmationGrant: grant,
+                idempotencyKey: randomUUID(),
+              },
+              operationMediation.issueInvocation(view, 'UI'),
+            );
+          },
         );
-        const done = await w.world.invoke(`${local}_action_issue`, {
-          recordId,
-          expectedRevision: await revision(local, recordId),
-          arguments: { total, postingDigest },
-        });
         assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
       };
       const paper = async (number: string) =>
@@ -184,7 +199,7 @@ test(
             { line_number: '1', item: 'Mooring', amount: '99.99' },
             { parent: recordId },
           );
-          await issue(INVOICE, recordId, '99.99');
+          await issue(INVOICE, recordId);
           const now = { ...OPENED, '1100': 159999, '4000': -9999 };
           assert.deepEqual(await w.net(), now);
           const stops = await w.toEnd(
@@ -228,7 +243,7 @@ test(
           },
           { customer: aspen },
         );
-        await issue(PAYMENT, payment, '1200.00');
+        await issue(PAYMENT, payment);
         const [bill] = await paper('INV-71');
         const used = await w.world.invoke(
           'custom_customer_payment_uses_create',

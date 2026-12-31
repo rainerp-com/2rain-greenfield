@@ -490,7 +490,9 @@ export function openingPresses(options: Acting) {
         // What rests on it and goes before it is no reason.
         const left =
           now.named === 'months'
-            ? months.filter((one) => !going.has(one.recordId))
+            ? months.filter(
+                ({ recordId: one }) => !going.has(one) && !own.includes(one),
+              )
             : null;
         if (left && !left.length) continue;
         said.add(now.sentence ?? 'It cannot be taken back now.');

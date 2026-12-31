@@ -12,6 +12,7 @@ import test from 'node:test';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   cutJobs,
+  pausedJobs,
   slowJobs,
   withLists,
 } from '../helpers/ready-set-lists-world.js';
@@ -138,17 +139,12 @@ test(
       });
 
       await t.test('no new yes while a list is under way', async () => {
-        // It is begun, takes longer than one press has, and then waits.
-        const heal = await slowJobs(w.pool);
+        // It is begun, and waits: the server is asked to pause it at once.
+        const heal = await pausedJobs(w.pool);
         const going = await at.press((await at.open()).form('goOn'));
-        assert.match(going.html, /data-step-go-on/u, going.text.slice(0, 900));
-        const turn = (from: string, to: string) =>
-          w.pool.query(
-            `UPDATE platform.bulk_jobs SET state=$2,why=CASE $2 WHEN 'paused' THEN 'left' END WHERE state=$1`,
-            [from, to],
-          );
-        assert.equal((await turn('running', 'paused')).rowCount, 1);
         await heal();
+        assert.match(going.text, /This list waits/u, going.text.slice(0, 900));
+        assert.deepEqual(await w.net(), {});
         const edit = await at.press(going.form('edit'));
         const asked = await at.press({
           ...edit.form('review'),
@@ -173,7 +169,7 @@ test(
         // Of two old months the second is refused as it is booked.
         await w.pool
           .query(`CREATE FUNCTION public.months_no() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN
-          IF NEW.reason_code='opening.history' AND NEW.accounting_date='2026-03-31' THEN RAISE EXCEPTION 'ledger.periodClosed'; END IF; RETURN NEW; END $$`);
+          IF NEW.reason_code='opening.history' AND NEW.accounting_date='2026-03-31' AND EXISTS (SELECT FROM platform.bulk_jobs b WHERE b.state='running') THEN RAISE EXCEPTION 'ledger.periodClosed'; END IF; RETURN NEW; END $$`);
         await w.pool.query(
           'CREATE TRIGGER months_no BEFORE INSERT ON platform.ledger_entries FOR EACH ROW EXECUTE FUNCTION public.months_no()',
         );

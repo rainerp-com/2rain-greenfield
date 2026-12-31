@@ -4155,8 +4155,8 @@ export function fileImportJobs(parts: FileJobParts): {
       const now = step && rowStepNow(view, entityId, step.run, step.kind);
       const books = movesTogether();
       const first = new Map<string | null, RecordOfJob>();
-      const own = new Map<string, string>();
-      const amounts = new Set<string>();
+      const own = new Set<string>();
+      const named: string[] = [];
       let count = 0;
       let missing = 0;
       for await (const some of allOf(view, job, ['done'])) {
@@ -4179,12 +4179,12 @@ export function fileImportJobs(parts: FileJobParts): {
           count++;
           books.add(record);
           first.set(record.a?.[1] ?? null, record);
-          if (!step?.act) own.set(one.recordId, one.label ?? '');
+          if (!step?.act) own.add(one.recordId);
         }
         const { putOnIt } = now ?? {};
         if (putOnIt && left.length) {
           const storage = await storageFor(view);
-          for (const id of await withRecordRead(pool, context(view), (client) =>
+          const on = await withRecordRead(pool, context(view), (client) =>
             idsWithAmount(
               client,
               storage,
@@ -4192,8 +4192,16 @@ export function fileImportJobs(parts: FileJobParts): {
               left.map(({ recordId }) => recordId),
               putOnIt.fieldId,
             ),
-          ))
-            amounts.add(id);
+          );
+          // Named as the list itself named it.
+          const at = fileOf(job).choices?.indexOf(now!.key[0] ?? null) ?? -1;
+          for (const one of left)
+            if (on.has(one.recordId)) {
+              const [row] = rowsOf(recordOf(one));
+              named.push(
+                (row && cellsOf(row)[at]?.trim()) || `Row ${String(row?.n)}`,
+              );
+            }
         }
       }
       const may = await contract(view, { ...job, undoOf: job.jobId });
@@ -4201,7 +4209,6 @@ export function fileImportJobs(parts: FileJobParts): {
         if (may === null || !step) return doer.mayNotGoBack!(job);
         if (step.act || !own.size) return null;
         const engine = now && parts.engines.of(now.kind as StepEngineKind);
-        const named = [...amounts].map((id) => own.get(id) ?? '');
         const why = [
           ...(named.length
             ? [
@@ -4217,12 +4224,12 @@ export function fileImportJobs(parts: FileJobParts): {
                   currency === null || !goes.currencies.has(currency),
               )
               .map(([, record]) => record),
-            new Set(own.keys()),
+            own,
           ),
           (await engine?.stays?.(
             view,
             { entityId, company: job.companyId, recordId: null, rowId: null },
-            [...own.keys()],
+            [...own],
             goes.records,
           )) ?? null,
         ].filter((one) => one !== null);
@@ -4231,7 +4238,7 @@ export function fileImportJobs(parts: FileJobParts): {
       return {
         count,
         missing,
-        records: [...own.keys()],
+        records: [...own],
         moves: books.said().moves ?? [],
         how: now?.undoes ?? SAYS.ownWayBack,
         stays: await staying(),

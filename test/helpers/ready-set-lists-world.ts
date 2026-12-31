@@ -303,6 +303,9 @@ async function asJobsBegin(pool: Asked, does: string) {
 /** The server goes away as a list is begun. */
 export const cutJobs = (pool: Asked) =>
   asJobsBegin(pool, "RAISE EXCEPTION 'gone' USING ERRCODE='57P01';");
+/** A list is paused as it is begun. */
+export const pausedJobs = (pool: Asked) =>
+  asJobsBegin(pool, "NEW.state:='paused'; NEW.why:='left';");
 /** A list takes longer to begin than one press has. */
 export const slowJobs = (pool: Asked) =>
   asJobsBegin(pool, 'PERFORM pg_sleep(8.5);');
