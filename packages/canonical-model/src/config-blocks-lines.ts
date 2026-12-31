@@ -651,6 +651,10 @@ registerConfigBlock({
         takeIn(states leaveMoves) orderedOn(relation))
       slip(issueOperation host hostLine)
       return(returnOperation host sendAgain(field)))
+      documentPosting(header(entity) lines(entity relation originalLine quantity
+          place) state(from to) costing effect=issue|return
+        roles(effectiveAt quantity unit item location costObject trackingNumber
+          originalIssue))
       effect:registeredCapabilityEffect(capability@ref) readBack@ref`,
     queries: 'queryId sourceEntity@ref lifecycle=active|retired',
     relations: `relationId sourceEntity@ref targetEntity@ref
@@ -660,6 +664,9 @@ registerConfigBlock({
   },
   quiet: {
     'how it is kept': { operations: 'lineStock(bindingVersion)' },
+    'said again by the slip that it puts back': {
+      operations: 'documentPosting(issueOperation)',
+    },
     'what it lets go, and never refuses': {
       operations: `lineStock(host(hold(releaseMoves)
         orderedOn(expected arrivalStates releaseMoves waits(from states))))`,

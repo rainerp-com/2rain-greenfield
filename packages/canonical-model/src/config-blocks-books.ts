@@ -338,7 +338,9 @@ registerConfigBlock({
   reads: {
     operations: `operationId label permission@ref
       effect:registeredCapabilityEffect(capability@ref)
-      documentPosting(costing effect=receive|sendBack)`,
+      documentPosting(costing effect=receive|sendBack|takeBack
+        sendBackOperation header(entity) lines(relation originalLine quantity)
+        state(from to) options roles(effectiveAt originalReceipt))`,
   },
   states: (): Statement => ({}),
 });
