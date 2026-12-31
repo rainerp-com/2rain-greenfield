@@ -56,6 +56,13 @@ After each slice that touches rights (2, 5, 6) the read is asked for that slice.
 - **Not yet:** moving from one kind of place to another takes two changes (empty one, fill the other); the draft page warns of nothing beforehand, the switch says it; the refusal of the switch names no record, so the owner has to look: slice 2 gives the list that shows them.
 - `apa-written-value` of APPROVED-AMOUNT-1 follows its text, which has more lines after it; its claim is unchanged. Five older purposes of the drafter are shorter, to make room.
 
+## Slice 1, gates (Node 22.22.2, PostgreSQL 16; batch 296 at 79638c8f4d is in)
+- PostgreSQL, 0 failed: `record-tree`, `record-tree-moves`; neighbours `partner-codes`, `link-later`, `link-later-follows`, `structure`, `derived-chains-customize` (the switch).
+- Eight controls red for the reason they name, and restored: the seven of `RECORD-TREE-1.expected-red.json` and `apa-written-value`. Without the guard on a link that starts by itself a loop really was stored.
+- Both type checks, eslint and prettier on what changed, `regen-shared --check`, `check-expected-red.sh`, both pictures of the database, 14 unit and 9 architecture files: green. Red here alone: `repository-hygiene` part 10, which wants a real `docker ps`.
+- `record_tree_fault` was also tried by hand: the same IDs in two companies, a loop among shared records, level 20 and 21, another tenant.
+- NOT VERIFIED: the pair list (`part-pairs`), the whole suites, preflight as one run, a live model.
+
 ## Owed controls
 A loop by two at once; by a link that starts by itself; after a restore; by a move of the old release that commits just before the switch; another company's record in a walk; a hidden record's name, count or ID, also in the refusal of a loop, in the check at the switch and in the question before a move; a sum with a part left out; "not under" a hidden record; a role without the choice; one person with two roles of the same link, one passing down: the hidden field and the records below, asked of every statement of the rule.
 
