@@ -204,7 +204,7 @@ const guestHouse = (at: string) =>
   ]);
 /** Workshop: a job sets its machine running, and has a button for a service of
  * that machine; services stay as they are while it runs. */
-const service = (at: string) =>
+const service = (...at: string[]) =>
   designOf([
     type('Machine'),
     stages('machine', ['Idle', 'Running', 'Run'], ['Running', 'Idle', 'Halt']),
@@ -237,7 +237,7 @@ const service = (at: string) =>
       ...button('job', 'Ask for a service', 'service', 'job', [
         ['name', 'name'],
       ]),
-      gate: { states: [state('job', at)] },
+      gate: { states: at.map((one) => state('job', one)) },
       target: {
         ...button('job', '', 'service', 'job', [['name', 'name']]).target,
         header: [
@@ -248,12 +248,12 @@ const service = (at: string) =>
     },
   ]);
 /** Wholesaler: the clerk writes the lines, the picker marks each as picked. */
-const picker = (ownOnly: boolean): Made => [
+const picker = (ownOnly: boolean, must = false): Made => [
   designOf([
     type('Order'),
     lines('order', 'Goods', [
       f('text', 'Article', true),
-      choice('State', ['Picked', 'Missing']),
+      choice('State', ['Picked', 'Missing'], must),
     ]),
     stages('order', ['Open', 'Gone', 'Send']),
     waits('order', 'Send', {
@@ -485,6 +485,65 @@ const wedding = (most: number) =>
     ),
   ]);
 
+/** Turner: a fine part is within less than a hundredth, and not at nothing. */
+const fine = (scale: number) =>
+  designOf([
+    type('Part', [f('exactDecimal', 'Play', true, { precision: 8, scale })]),
+    stages('part', ['New', 'Fine', 'Pass as fine'], ['New', 'Plain', 'Pass']),
+    check(
+      'part',
+      'fine',
+      all(
+        compare(own('part_play'), 'greaterThan', decimal('0')),
+        compare(own('part_play'), 'lessThan', decimal('0.01')),
+      ),
+      ['action_pass_as_fine'],
+    ),
+  ]);
+/** Fitter: a visit may name a team, which waits for its site, that for its
+ * region, that for its country: one link farther than is walked. `permit`: and
+ * Finish waits for a permit too, which may be over by then. */
+const visit = (permit: boolean) => {
+  const waiting = (one: string, next: string) => [
+    type(one),
+    link(one.toLowerCase(), next, next.toLowerCase(), true),
+    stages(one.toLowerCase(), ['New', 'Ready', 'Make ready']),
+    waits(one.toLowerCase(), 'Make ready', {
+      kind: 'linkedIn',
+      link: relation(`${one.toLowerCase()}_${next.toLowerCase()}`),
+      states: ['Ready'],
+    }),
+  ];
+  return designOf([
+    type('Country'),
+    stages('country', ['New', 'Ready', 'Make ready']),
+    ...waiting('Region', 'Country'),
+    ...waiting('Site', 'Region'),
+    ...waiting('Team', 'Site'),
+    type('Permit'),
+    stages('permit', ['Given', 'Over', 'End']),
+    type('Visit'),
+    link('visit', 'Team', 'team'),
+    link('visit', 'Permit', 'permit', true),
+    stages('visit', ['Asked', 'Done', 'Finish']),
+    waits('visit', 'Finish', {
+      kind: 'linkedIn',
+      link: relation('visit_team'),
+      states: ['Ready'],
+      whenEmpty: 'allow',
+    }),
+    ...(permit
+      ? [
+          waits('visit', 'Finish', {
+            kind: 'linkedIn',
+            link: relation('visit_permit'),
+            states: ['Given'],
+          }),
+        ]
+      : []),
+  ]);
+};
+
 const FALSE_CLEAN =
   'wrong: nothing found, though refused; right: nothing found';
 export const DESIGNS: readonly Design[] = [
@@ -709,5 +768,72 @@ export const DESIGNS: readonly Design[] = [
       { edit: { guests: '61' }, on: 'party' },
       { press: 'book_a_wedding', on: 'party' },
     ],
+  },
+  // Part 3: written after the twelve had run, against what I read in the walk,
+  // and before the check was run on these.
+  {
+    key: 'V01 a service may be asked for in two stages, and one never works',
+    meets: 'as U05, and the button stands at Finished too',
+    expect: FALSE_CLEAN,
+    types: ['machine', 'job', 'service'],
+    wrong: () => [service('under_way', 'finished')],
+    right: () => [service('finished')],
+    press: () => [
+      { make: 'machine' },
+      { make: 'job', links: { machine: 'machine' } },
+      { press: 'begin', on: 'job' },
+      { press: 'halt', on: 'machine' },
+      { press: 'service_generate', on: 'job' },
+      { press: 'finish', on: 'job' },
+      { press: 'halt', on: 'machine' },
+      { press: 'service_generate', on: 'job' },
+    ],
+  },
+  {
+    key: 'V02 a play finer than its box can say',
+    meets: 'above 0 and under 0.01, in a box of two decimals',
+    expect: FALSE_CLEAN,
+    types: ['part'],
+    wrong: () => [fine(2)],
+    right: () => [fine(3)],
+    press: () => [
+      { make: 'part', values: { play: '0.01' } },
+      { edit: { play: '0.005' }, on: 'part' },
+      { press: 'pass_as_fine', on: 'part' },
+    ],
+  },
+  {
+    key: 'V03 as U06, and each line says from the start that it is missing',
+    meets: 'the clerk writes Missing, and the picker cannot change it',
+    expect: FALSE_CLEAN,
+    types: ['order', 'order_lines'],
+    wrong: () => picker(true, true),
+    right: () => picker(false, true),
+    press: () => [
+      { by: 'Clerk', make: 'order' },
+      {
+        ...{ by: 'Clerk', make: 'order_lines' },
+        links: { parent: 'order' },
+        values: {
+          article: 'Soap',
+          state: option('order_lines_state', 'missing'),
+        },
+      },
+      {
+        ...{ by: 'Picker', on: 'order_lines' },
+        edit: { state: option('order_lines_state', 'picked') },
+      },
+      { by: 'Clerk', press: 'send', on: 'order' },
+    ],
+  },
+  {
+    key: 'V04 a team four links from what it waits for',
+    meets: 'both work; the wrong one has a permit that may be over as well',
+    expect:
+      'with the permit: nothing found, a “perhaps” is lost; without: not known',
+    types: ['permit', 'visit'],
+    wrong: () => [visit(true)],
+    right: () => [visit(false)],
+    press: () => [],
   },
 ];
