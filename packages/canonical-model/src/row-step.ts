@@ -2,6 +2,7 @@ import type { FileImportDesign } from './file-import.js';
 import { accountRowSteps, pinnedAccountStep } from './account-row-step.js';
 import { journalRowSteps, pinnedJournalSteps } from './journal-row-step.js';
 import { linkableMove } from './linked-step.js';
+import { mustFillOf } from './move-condition.js';
 import {
   openItemRowSteps,
   pinnedOpenItemStep,
@@ -333,6 +334,8 @@ export function pinnedRowStep(
     return codeStep(operationId);
   return op.effect.kind === 'transitionStateEffect' &&
     op.effect.entity?.targetId === entityId
-    ? moveStep(operationId, op.label ?? STEP_CATALOG.move.onRow!.label)
+    ? moveStep(operationId, op.label ?? STEP_CATALOG.move.onRow!.label, [
+        ...mustFillOf(op.effect),
+      ])
     : undefined;
 }
