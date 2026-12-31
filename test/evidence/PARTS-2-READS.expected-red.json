@@ -57,7 +57,7 @@
         {
           "file": "test/postgres/part-reads.test.ts",
           "name": "a box on a type both have",
-          "expected": "ANSWERED"
+          "expected": "RATE in away.values"
         }
       ]
     },
