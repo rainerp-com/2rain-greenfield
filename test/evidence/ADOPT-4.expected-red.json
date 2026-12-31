@@ -84,6 +84,23 @@
           "expected": "void on the last day"
         }
       ]
+    },
+    {
+      "name": "old-bill-past-an-approval",
+      "claim": "In a company without books no bill comes in past the approval that Issue of its type asks for: nothing tells an old one from one of today.",
+      "file": "db/migrations/0500_papers_without_books.sql",
+      "original": "THEN RAISE EXCEPTION ''openItemCarryIn.approvalAsked''; END IF;",
+      "replacement": "THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/bill-control-old-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-control-old-bills.test.ts",
+          "name": "ADOPT-4: without books nothing tells an old bill from a new one, so none comes in past the approval",
+          "expected": "a bill came in past the approval of its type"
+        }
+      ]
     }
   ]
 }

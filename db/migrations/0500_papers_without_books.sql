@@ -8,7 +8,7 @@
 -- 2. The void of a paper that is in no books: no entry, for there is nothing to take back. Never with a use on it; and once
 --    the books have begun never with sales tax inside, until an accountant has said in which return it comes back.
 -- 3. platform.open_item_carry_in in a company without books: the open bill of another program gets the same note and no
---    entry. platform.open_item_old_numbers keeps its number, once per company, also against the bills that came in with an
+--    entry; not where Issue of its type waits for an approval, which it would go past. platform.open_item_old_numbers keeps its number, once per company, also against the bills that came in with an
 --    entry, and frees it with the void. No login reads or writes the table, and no right is new.
 
 -- `eve`: whether the day before the first day has come, on which opening amounts are booked.
@@ -111,6 +111,11 @@ DO $$ DECLARE x record; said text; BEGIN
     RAISE EXCEPTION ''ledger.booksNotStarted''; END IF;
 ', '  IF NOT north_star_internal.books_begun(company, true) THEN
     IF day > north_star_internal.ledger_business_day(company, clock_timestamp()) THEN RAISE EXCEPTION ''openItemPost.forwardDate''; END IF;
+    -- No first day tells an old bill from one of today, so none comes in past the approval that Issue of its type asks for.
+    IF EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,
+          ''northstar.compiler:projection-family.operation-catalog'')->''operations'') op
+        WHERE op->>''lifecycle'' = ''active'' AND op#>>''{effect,approvedMove,entityId}'' = item->>''entityId'' AND op#>''{effect,approval}'' IS NOT NULL)
+      THEN RAISE EXCEPTION ''openItemCarryIn.approvalAsked''; END IF;
     SELECT c.minor_unit INTO minor FROM platform.ledger_currencies c WHERE c.currency_code = currency;
     IF NOT FOUND THEN RAISE EXCEPTION ''ledger.unknownCurrency''; END IF;
     IF (item->>''scale'')::int > minor OR outstanding <> trunc(outstanding, minor) THEN RAISE EXCEPTION ''openItemPost.scaleExceedsCurrency''; END IF;

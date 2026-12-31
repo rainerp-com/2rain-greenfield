@@ -12,6 +12,8 @@ const WORDS: Readonly<Record<string, string>> = {
     'The start of the books is closed for opening amounts.',
   'openItemCarryIn.legacyNumberTaken':
     'This number is there already, so it is not brought in a second time. If the one that is there is wrong, void it first.',
+  'openItemCarryIn.approvalAsked':
+    'Issue of such a document waits for an approval in this company, so an old one does not come in without it. Enter it the ordinary way and ask for that approval.',
   'openItemCarryIn.dateNotBeforeStart':
     'Its date is on or after the day the books start. Enter it the ordinary way.',
   'openItemCarryIn.amountNotPositive':

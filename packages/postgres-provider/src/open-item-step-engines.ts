@@ -382,6 +382,18 @@ export function carryInEngine(
             ...(await soFar(view, thing, now)),
           ].join(' '),
         };
+      const asksApproval = parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      ).some((op) => {
+        const move = approvedMoveOf(op);
+        return move?.byEngine && move.entityId === thing.entityId;
+      });
+      // No first day tells an old bill from one of today (0500).
+      if (!start && asksApproval)
+        return {
+          kind: 'nothing',
+          says: openingBillSentence('openItemCarryIn.approvalAsked')!,
+        };
       const follows = {
         kind: 'follows' as const,
         sentences: [
@@ -389,16 +401,9 @@ export function carryInEngine(
             ? `Each is one entry on ${now.day!}, the day before the books start on ${start}. No sale, cost or tax is counted again.`
             : 'Each comes in with its old number and what is left of it. No sale, cost or tax is counted again.',
           // BILL-CONTROL-1: only where the ordinary way asks somebody.
-          ...(parsePinnedOperationCatalog(
-            view.projections.operation.payload,
-          ).some((op) => {
-            const move = approvedMoveOf(op);
-            return move?.byEngine && move.entityId === thing.entityId;
-          })
+          ...(asksApproval
             ? [
-                start
-                  ? `These come in without the approval that Issue asks for, as long as ${now.day!} is open: close the books through that day once the old ones are in.`
-                  : 'These come in without the approval that Issue asks for.',
+                `These come in without the approval that Issue asks for, as long as ${now.day!} is open: close the books through that day once the old ones are in.`,
               ]
             : []),
           'If you have a workflow that starts when such a document is new, it starts for each of these too. One that waits for it to become Open does not.',
