@@ -22,7 +22,9 @@ Read: the difference from 46e66cc25f, by git only. Nothing was run, so the chang
 1. **"Add it again" does not work by pressing again.** The upload form on a record (`surface-client.ts`, about 1203) keeps its key after a 409, and so does the button "Add the file" after filling a form (about 2181). The old key belongs to the retired file, so each further press is refused, on that button until the page is loaded anew. The form for a PDF does it right (line 1149: a 409 takes a new key). Do the same in both.
 2. No test holds "the bad answer counts". One short case: two scans of one file side by side, the first clean, the second bad, and nothing is published.
 3. If the second answer is bad after the first was already published, the person reads "no longer waiting" and the finding is told nowhere, while the file stays. It is rare (same bytes, same scanner, within seconds), but a line in the scanner's log would let somebody know.
-4. The record says nothing yet of the second read, nor that three comments in 0128 and 0136 about "a running scan holds" are no longer true (its should 4).
+
+## After this commit
+29c4efc9a3 changes only the record: it tells of the three reads and says that the three old comments are no longer true. By its own words the types on the last text and the two controls of X14 are still owed. They are needed before the join.
 
 ## The list for the owner
 Unchanged by this difference.
