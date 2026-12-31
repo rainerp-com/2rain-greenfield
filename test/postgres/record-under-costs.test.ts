@@ -292,23 +292,29 @@ test('the cost of a record with everything under it', async (t) => {
           'DELETE FROM platform.current_policy_permission_grants WHERE permission_id=$1 RETURNING *',
           [JOURNALS],
         );
-        const { rows } = await books.query<{ whole: boolean; amount: unknown }>(
-          'SELECT whole, amount FROM north_star_internal.ledger_costs_of($1,$2,$3,NULL)',
-          [released, COMPANY, [entity(JOB)]],
-        );
-        assert.deepEqual(
-          rows,
-          [{ whole: false, amount: null }],
-          'the function itself told the costs',
-        );
-        assert.match(
-          await w.said(told(w.ana, MACHINE)),
-          /a list goes by a figure its engine declares/u,
-        );
-        await w.admin.query(
-          'INSERT INTO platform.current_policy_permission_grants SELECT * FROM jsonb_populate_recordset(NULL::platform.current_policy_permission_grants,$1)',
-          [JSON.stringify(grants)],
-        );
+        try {
+          const { rows } = await books.query<{
+            whole: boolean;
+            amount: unknown;
+          }>(
+            'SELECT whole, amount FROM north_star_internal.ledger_costs_of($1,$2,$3,NULL)',
+            [released, COMPANY, [entity(JOB)]],
+          );
+          assert.deepEqual(
+            rows,
+            [{ whole: false, amount: null }],
+            'the function itself told the costs',
+          );
+          assert.match(
+            await w.said(told(w.ana, MACHINE)),
+            /a list goes by a figure its engine declares/u,
+          );
+        } finally {
+          await w.admin.query(
+            'INSERT INTO platform.current_policy_permission_grants SELECT * FROM jsonb_populate_recordset(NULL::platform.current_policy_permission_grants,$1)',
+            [JSON.stringify(grants)],
+          );
+        }
         assert.equal((await told(w.ana, MACHINE)).Loader, '418.43 CAD');
       },
     );
@@ -330,9 +336,15 @@ test('the cost of a record with everything under it', async (t) => {
           [account['5000'], by],
         );
       await off(1);
-      assert.equal((await itself(top)).status, 'withheld');
-      assert.match(await w.said(told(w.ana, MACHINE)), /SOURCE_LIST_REFUSED/u);
-      await off(-1);
+      try {
+        assert.equal((await itself(top)).status, 'withheld');
+        assert.match(
+          await w.said(told(w.ana, MACHINE)),
+          /SOURCE_LIST_REFUSED/u,
+        );
+      } finally {
+        await off(-1);
+      }
       assert.equal((await told(w.ana, MACHINE)).Loader, '418.43 CAD');
     });
 
