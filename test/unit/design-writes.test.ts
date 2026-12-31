@@ -120,7 +120,7 @@ const STEP_EXEMPT: Exempt = {
     'forgetChoice',
   'it takes back what an earlier press did': 'takeBack turnBack',
   'a person types or chooses it, and reads it before the yes':
-    'carryIn putAccounts correctTime removeTime orderItems nameOwnCompany moveMoney addAiLimit liftAiLimit',
+    'carryIn putAccounts correctTime removeTime orderItems nameOwnCompany moveMoney',
   // BOOKS-PARTS-1: every act on a company as a whole.
   'the ledger’s own record, as a person types it; a review shows what it comes to':
     BOOKS_ACTS.map(({ kind }) => kind).join(' '),

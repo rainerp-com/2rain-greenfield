@@ -640,7 +640,7 @@
     },
     {
       "name": "bs3-back-in-part-is-back",
-      "claim": "A list counts as taken back only when nothing of it is left. The mutant takes the end of the job for that, and the papers under balances that stayed go next.",
+      "claim": "A list counts as taken back only when nothing of it is left. The mutant takes the end of the job for that, and goes on to the papers under balances that stayed.",
       "file": "db/migrations/0446_ready_set_lists.sql",
       "original": "        AND (step#>>'{list,act}'='true' OR b.done=b.total))",
       "replacement": "        )",
@@ -651,7 +651,7 @@
         {
           "file": "test/postgres/ready-set-lists-edges.test.ts",
           "name": "back: the first that has to stay stops it",
-          "expected": "deep-equal"
+          "expected": "Being taken back\\. Step 2 of 5: Customer invoices"
         }
       ]
     },
@@ -864,7 +864,7 @@
         {
           "file": "test/postgres/ready-set-lists-home.test.ts",
           "name": "papers in another currency",
-          "expected": "200 !== 422"
+          "expected": "1100 Customers holds 1,000\\.00 USD here"
         }
       ]
     },
@@ -872,8 +872,8 @@
       "name": "bs3-a-partners-code-unknown",
       "claim": "A list of a set finds a thing by what the partner in the same row calls it, as the job that brings it in does. The mutant looks by our own names alone, and refuses the list before its yes.",
       "file": "packages/postgres-provider/src/file-import-jobs.ts",
-      "original": "            const partners = namedIn(cells, at, (column) => found.get(column));\n            const key = `${String(at)}",
-      "replacement": "            const partners = namedIn(cells, at, () => undefined);\n            const key = `${String(at)}",
+      "original": "                whose?.[at] ?? null,\n              );\n            looked.set(key, asked);",
+      "replacement": "                'ours',\n              );\n            looked.set(key, asked);",
       "test": {
         "files": ["test/postgres/ready-set-lists-home.test.ts"]
       },
@@ -881,7 +881,7 @@
         {
           "file": "test/postgres/ready-set-lists-home.test.ts",
           "name": "a thing by the code of the partner",
-          "expected": "200"
+          "expected": "Bulb: No Bulb called"
         }
       ]
     }
