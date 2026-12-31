@@ -4585,275 +4585,272 @@ export class PostgresModuleRuntimeInterpreter
       NonNullable<SemanticOperationExecutor['previewMoveWarnings']>
     >[0],
   ): Promise<readonly string[]> {
-    return withTrustedRequestTransaction(
-      this.pool,
-      request.context,
-      async (client) => {
-        const storage = await this.#loadPinnedStorageTarget(client, request);
-        const own = request.definition.effect;
-        const steps =
-          own.kind === 'transitionStateEffect' ? (own.linkedSteps ?? []) : [];
-        const readable = async (names: ReadonlyMap<string, string>) => {
-          const reads = new Map<string, string>();
-          for (const queryId of names.values()) {
-            const get = registeredSemanticQueryFromPinnedView(
-              request.view,
-              queryId,
-            );
-            if (get) reads.set(get.queryId, get.permissionId);
-          }
-          // Decided on this connection: a signed-in person's session holds one.
-          return withRecordCompanyPolicyClient(
-            this.pool,
-            client,
-            request.context,
-            () =>
-              this.#grantedReads(
-                request.view,
-                reads,
-                request.company,
-                null,
-                new Set(),
-              ),
-          );
-        };
-        const looked: {
-          definition: MoveDefinition;
-          recordId: string;
-          pressing?: FactSubject['pressing'];
-        }[] = [{ definition: request.definition, recordId: request.recordId }];
-        for (const target of request.linkedMoveTargets) {
-          const step = steps.find((one) => one.stepId === target.stepId);
-          const linked = step
-            ? await withModuleRuntimeRole(client, () =>
-                readLinkedRecord(
-                  client,
-                  storage,
-                  own.entity.targetId,
-                  step,
-                  request.recordId,
-                ),
-              )
-            : null;
-          // The one this record has now, also once a booking exchanged it.
-          if (step && linked?.target)
-            linked.target = await moveTargetNow(
-              client,
-              request.view,
-              request.definition as RegisteredTransitionOperationDefinition,
-              step,
-              target,
-              request.recordId,
-              linked.target,
-            );
-          // A linked record already where the step takes it is not moved.
-          const now =
-            linked?.target &&
-            (await withModuleRuntimeRole(client, () =>
-              readMoveTarget(client, storage, target, linked.target!, false),
-            ));
-          // BOOKING-EDGES-1: or by its own move from where it stands.
-          const moved =
-            now &&
-            [target, ...(target.elsewhere ?? [])].find(
-              ({ definition }) => definition.effect.fromStateId === now.state,
-            );
-          if (moved)
-            looked.push({
-              definition: moved.definition,
-              recordId: linked.target!,
-              pressing: {
-                entityId: own.entity.targetId,
-                recordId: request.recordId,
-              },
-            });
-        }
-        const warnings: string[] = [];
-        // CURRENCY-1: what a posting rule is about to book is said as a paper
-        // says it, or why the books would refuse it.
-        const worth =
-          request.booksByRule &&
-          (await ruleWorthWords(
-            client,
-            request.view.release.releaseId,
-            request.definition.operationId,
-            request.recordId,
-            request.booksByRule.amount,
-            await this.#asAnswered(
-              client,
-              request,
-              storage,
-              request.booksByRule.answers,
-            ),
-          ));
-        if (worth) warnings.push(worth);
-        const operations = parsePinnedOperationCatalog(
-          request.view.projections.operation.payload,
-        );
-        for (const { definition: declared, recordId, pressing } of looked) {
-          const definition = saysWhoWaits(operations, declared);
-          // BILLED-STANDS-1: what is billed, or not billed yet, where the
-          // design does not say that this move closes it or takes it back.
-          const { effect } = definition;
-          const move = effect.kind === 'transitionStateEffect' && {
-            from: effect.fromStateId,
-            to: effect.toStateId,
-            cancels: effect.cancels === true,
-          };
-          const { view, company } = request;
-          const told =
-            move &&
-            company &&
-            toldOf(view, storage, effect.entity.targetId, move);
-          if (told) {
-            const granted = await readable(
-              new Map(toldReads(view, storage).map((id) => [id, id])),
-            );
-            const said = await withModuleRuntimeRole(client, () =>
-              toldBefore(
-                { client, storage, view, company },
-                { entityId: effect.entity.targetId, recordId },
-                told,
-                {
-                  company: () => Promise.resolve(company),
-                  mayOpen: (queryId) => Promise.resolve(granted.has(queryId)),
-                },
-              ),
-            );
-            if (said) warnings.push(said);
-          }
-          // CANCELLED-CHARGES-1: from when one that is taken up is charged.
-          const again =
-            move &&
-            (await takenUpWords(
-              client,
-              view,
-              storage,
-              { entityId: effect.entity.targetId, recordId },
-              move.to,
-            ));
-          if (again) warnings.push(again);
-          const coming = await stillToComeWarning(
-            client,
-            storage,
+    // BATCH-301: of a record that this very press made, in its transaction, or it
+    // would warn of what the press itself has put right.
+    return withRecordWrite(this.pool, request.context, async (client) => {
+      const storage = await this.#loadPinnedStorageTarget(client, request);
+      const own = request.definition.effect;
+      const steps =
+        own.kind === 'transitionStateEffect' ? (own.linkedSteps ?? []) : [];
+      const readable = async (names: ReadonlyMap<string, string>) => {
+        const reads = new Map<string, string>();
+        for (const queryId of names.values()) {
+          const get = registeredSemanticQueryFromPinnedView(
             request.view,
-            {
-              operationId: declared.operationId,
-              recordId,
-              company: request.company,
-            },
-            readable,
-            (run) => withModuleRuntimeRole(client, run),
+            queryId,
           );
-          if (coming) warnings.push(coming);
-          const credit = creditLimitsOf(definition);
-          const conditions = conditionsOf(definition, 'warn').filter(
-            ({ kind }) => kind !== 'creditLimit' && kind !== 'billsPaid',
-          );
-          const beside = stockBesideMove(operations, definition.effect);
-          const asks = asksNobodyHas(definition);
-          if (!conditions.length && !credit.length && !beside && !asks)
-            continue;
-          const granted = await readable(namingReads(request.view, definition));
-          // CREDIT-LIMIT-2: the three figures and the limit stand on the review
-          // before the yes, also of a record that stays within it.
-          warnings.push(
-            ...(
-              await withModuleRuntimeRole(client, () =>
-                creditFiguresOf(
-                  client,
-                  storage,
-                  request.view,
-                  definition,
-                  recordId,
-                  request.company,
-                  credit,
-                  granted,
-                ),
-              )
-            ).flatMap(({ sentence }) => sentence ?? []),
-          );
-          // SELL-HOME-1: a time out of service, and that its stock stays.
-          if (beside || asks) {
-            const said = await withModuleRuntimeRole(client, async () => {
-              const { given, names } = await conditionSubject(
-                client,
-                storage,
-                request.view,
-                definition,
-                recordId,
-                request.company,
-                granted,
-              );
-              const out = asks ? await outagesOfRecord(client, given) : [];
-              const note = await stockBesideNote(
-                client,
-                storage,
-                operations,
-                definition,
-                given,
-                given.subject,
-                names,
-              );
-              return [
-                ...(out.length
-                  ? [MOVE_CONDITION_SENTENCES.outOfService(given.subject, out)]
-                  : []),
-                ...(note ? [note] : []),
-              ];
-            });
-            warnings.push(...said);
-          }
-          if (!conditions.length) continue;
-          warnings.push(
-            ...(await withModuleRuntimeRole(client, () =>
-              unmetConditionsOf(
-                client,
-                storage,
-                request.view,
-                definition,
-                recordId,
-                request.company,
-                conditions,
-                granted,
-                pressing,
-              ),
-            )),
-          );
+          if (get) reads.set(get.queryId, get.permissionId);
         }
-        // BOOKING-EDGES-1: a cancelled or archived record lets go of what it
-        // has; where that is left is said before the yes.
-        // GREEN-TAG-1: what the record this step opens then has, and who else
-        // has it; where it takes the other one over, nothing is left behind.
-        const { sentences, passed } = await openingAhead(
+        // Decided on this connection: a signed-in person's session holds one.
+        return withRecordCompanyPolicyClient(
+          this.pool,
+          client,
+          request.context,
+          () =>
+            this.#grantedReads(
+              request.view,
+              reads,
+              request.company,
+              null,
+              new Set(),
+            ),
+        );
+      };
+      const looked: {
+        definition: MoveDefinition;
+        recordId: string;
+        pressing?: FactSubject['pressing'];
+      }[] = [{ definition: request.definition, recordId: request.recordId }];
+      for (const target of request.linkedMoveTargets) {
+        const step = steps.find((one) => one.stepId === target.stepId);
+        const linked = step
+          ? await withModuleRuntimeRole(client, () =>
+              readLinkedRecord(
+                client,
+                storage,
+                own.entity.targetId,
+                step,
+                request.recordId,
+              ),
+            )
+          : null;
+        // The one this record has now, also once a booking exchanged it.
+        if (step && linked?.target)
+          linked.target = await moveTargetNow(
+            client,
+            request.view,
+            request.definition as RegisteredTransitionOperationDefinition,
+            step,
+            target,
+            request.recordId,
+            linked.target,
+          );
+        // A linked record already where the step takes it is not moved.
+        const now =
+          linked?.target &&
+          (await withModuleRuntimeRole(client, () =>
+            readMoveTarget(client, storage, target, linked.target!, false),
+          ));
+        // BOOKING-EDGES-1: or by its own move from where it stands.
+        const moved =
+          now &&
+          [target, ...(target.elsewhere ?? [])].find(
+            ({ definition }) => definition.effect.fromStateId === now.state,
+          );
+        if (moved)
+          looked.push({
+            definition: moved.definition,
+            recordId: linked.target!,
+            pressing: {
+              entityId: own.entity.targetId,
+              recordId: request.recordId,
+            },
+          });
+      }
+      const warnings: string[] = [];
+      // CURRENCY-1: what a posting rule is about to book is said as a paper
+      // says it, or why the books would refuse it.
+      const worth =
+        request.booksByRule &&
+        (await ruleWorthWords(
+          client,
+          request.view.release.releaseId,
+          request.definition.operationId,
+          request.recordId,
+          request.booksByRule.amount,
+          await this.#asAnswered(
+            client,
+            request,
+            storage,
+            request.booksByRule.answers,
+          ),
+        ));
+      if (worth) warnings.push(worth);
+      const operations = parsePinnedOperationCatalog(
+        request.view.projections.operation.payload,
+      );
+      for (const { definition: declared, recordId, pressing } of looked) {
+        const definition = saysWhoWaits(operations, declared);
+        // BILLED-STANDS-1: what is billed, or not billed yet, where the
+        // design does not say that this move closes it or takes it back.
+        const { effect } = definition;
+        const move = effect.kind === 'transitionStateEffect' && {
+          from: effect.fromStateId,
+          to: effect.toStateId,
+          cancels: effect.cancels === true,
+        };
+        const { view, company } = request;
+        const told =
+          move &&
+          company &&
+          toldOf(view, storage, effect.entity.targetId, move);
+        if (told) {
+          const granted = await readable(
+            new Map(toldReads(view, storage).map((id) => [id, id])),
+          );
+          const said = await withModuleRuntimeRole(client, () =>
+            toldBefore(
+              { client, storage, view, company },
+              { entityId: effect.entity.targetId, recordId },
+              told,
+              {
+                company: () => Promise.resolve(company),
+                mayOpen: (queryId) => Promise.resolve(granted.has(queryId)),
+              },
+            ),
+          );
+          if (said) warnings.push(said);
+        }
+        // CANCELLED-CHARGES-1: from when one that is taken up is charged.
+        const again =
+          move &&
+          (await takenUpWords(
+            client,
+            view,
+            storage,
+            { entityId: effect.entity.targetId, recordId },
+            move.to,
+          ));
+        if (again) warnings.push(again);
+        const coming = await stillToComeWarning(
           client,
           storage,
-          request,
+          request.view,
+          {
+            operationId: declared.operationId,
+            recordId,
+            company: request.company,
+          },
           readable,
+          (run) => withModuleRuntimeRole(client, run),
         );
-        warnings.push(...sentences);
-        for (const link of endedLinks(request.view, request.definition)) {
-          if (passed.has(link.heldEntityId)) continue;
-          const reads = new Map([
-            [link.entityId, link.readQueryId],
-            [link.heldEntityId, link.heldReadQueryId],
-          ]);
-          warnings.push(
-            ...(await leftWhere(
+        if (coming) warnings.push(coming);
+        const credit = creditLimitsOf(definition);
+        const conditions = conditionsOf(definition, 'warn').filter(
+          ({ kind }) => kind !== 'creditLimit' && kind !== 'billsPaid',
+        );
+        const beside = stockBesideMove(operations, definition.effect);
+        const asks = asksNobodyHas(definition);
+        if (!conditions.length && !credit.length && !beside && !asks) continue;
+        const granted = await readable(namingReads(request.view, definition));
+        // CREDIT-LIMIT-2: the three figures and the limit stand on the review
+        // before the yes, also of a record that stays within it.
+        warnings.push(
+          ...(
+            await withModuleRuntimeRole(client, () =>
+              creditFiguresOf(
+                client,
+                storage,
+                request.view,
+                definition,
+                recordId,
+                request.company,
+                credit,
+                granted,
+              ),
+            )
+          ).flatMap(({ sentence }) => sentence ?? []),
+        );
+        // SELL-HOME-1: a time out of service, and that its stock stays.
+        if (beside || asks) {
+          const said = await withModuleRuntimeRole(client, async () => {
+            const { given, names } = await conditionSubject(
               client,
               storage,
-              request.view.release.releaseId,
-              link,
-              request.recordId,
-              reads,
-              await readable(reads),
+              request.view,
+              definition,
+              recordId,
               request.company,
-            )),
-          );
+              granted,
+            );
+            const out = asks ? await outagesOfRecord(client, given) : [];
+            const note = await stockBesideNote(
+              client,
+              storage,
+              operations,
+              definition,
+              given,
+              given.subject,
+              names,
+            );
+            return [
+              ...(out.length
+                ? [MOVE_CONDITION_SENTENCES.outOfService(given.subject, out)]
+                : []),
+              ...(note ? [note] : []),
+            ];
+          });
+          warnings.push(...said);
         }
-        return warnings;
-      },
-    );
+        if (!conditions.length) continue;
+        warnings.push(
+          ...(await withModuleRuntimeRole(client, () =>
+            unmetConditionsOf(
+              client,
+              storage,
+              request.view,
+              definition,
+              recordId,
+              request.company,
+              conditions,
+              granted,
+              pressing,
+            ),
+          )),
+        );
+      }
+      // BOOKING-EDGES-1: a cancelled or archived record lets go of what it
+      // has; where that is left is said before the yes.
+      // GREEN-TAG-1: what the record this step opens then has, and who else
+      // has it; where it takes the other one over, nothing is left behind.
+      const { sentences, passed } = await openingAhead(
+        client,
+        storage,
+        request,
+        readable,
+      );
+      warnings.push(...sentences);
+      for (const link of endedLinks(request.view, request.definition)) {
+        if (passed.has(link.heldEntityId)) continue;
+        const reads = new Map([
+          [link.entityId, link.readQueryId],
+          [link.heldEntityId, link.heldReadQueryId],
+        ]);
+        warnings.push(
+          ...(await leftWhere(
+            client,
+            storage,
+            request.view.release.releaseId,
+            link,
+            request.recordId,
+            reads,
+            await readable(reads),
+            request.company,
+          )),
+        );
+      }
+      return warnings;
+    });
   }
 
   /** CURRENCY-1: what a posting rule books at home on this step, by itself, for the
@@ -4863,18 +4860,16 @@ export class PostgresModuleRuntimeInterpreter
       NonNullable<SemanticOperationExecutor['previewRuleWorth']>
     >[0],
   ): Promise<string | null> {
-    return withTrustedRequestTransaction(
-      this.pool,
-      request.context,
-      async (client) =>
-        ruleWorthWords(
-          client,
-          request.view.release.releaseId,
-          request.definition.operationId,
-          request.recordId,
-          request.amount,
-          await this.#asAnswered(client, request, null, request.answers),
-        ),
+    // BATCH-301: of a record that this very press made, in its transaction.
+    return withRecordWrite(this.pool, request.context, async (client) =>
+      ruleWorthWords(
+        client,
+        request.view.release.releaseId,
+        request.definition.operationId,
+        request.recordId,
+        request.amount,
+        await this.#asAnswered(client, request, null, request.answers),
+      ),
     );
   }
 
