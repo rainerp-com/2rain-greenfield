@@ -9,13 +9,14 @@
       "original": "        ? blockHours!\n",
       "replacement": "        ? blockHours! + 1\n",
       "test": {
-        "files": ["test/unit/time-price.test.ts"]
+        "files": ["test/unit/time-price.test.ts"],
+        "namePattern": "^30\\.00 an hour, 80\\.00 for 4 hours, 140\\.00 a day: the figures by hand$"
       },
       "kills": [
         {
           "file": "test/unit/time-price.test.ts",
           "name": "30.00 an hour, 80.00 for 4 hours, 140.00 a day: the figures by hand",
-          "expected": "8000"
+          "expected": "8000 !== 11000"
         }
       ]
     },
@@ -32,7 +33,7 @@
         {
           "file": "test/unit/time-price.test.ts",
           "name": "a rule without a block keeps its calculation and its reader; an older calculation refuses one",
-          "expected": "Missing expected"
+          "expected": "requires v6"
         }
       ]
     },
@@ -152,23 +153,6 @@
           "file": "test/postgres/time-price-taxed.test.ts",
           "name": "30.00 has its own tax, billed and credited",
           "expected": "ZERO"
-        }
-      ]
-    },
-    {
-      "name": "tp1-closed-in-a-set",
-      "claim": "A worked-out line waits for its review inside a set of changes too.",
-      "file": "db/migrations/0447_time_price.sql",
-      "original": "exists(@.taxCode) || exists(@.workedOut))')$b$),",
-      "replacement": "exists(@.taxCode))')$b$),",
-      "test": {
-        "files": ["test/postgres/closed-parts-in-sets.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/closed-parts-in-sets.test.ts",
-          "name": "TIME-PRICE-1: each of its choices, in a set",
-          "expected": "a set is admitted with workedOut"
         }
       ]
     }

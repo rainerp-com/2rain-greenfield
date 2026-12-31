@@ -5,6 +5,8 @@
  * hours is 20.00. It follows every press, is asked again at Issue, gives way
  * to a line a person typed, and is credited with what it came from.
  */
+// First: a company that keeps its books here, also for a file run by itself.
+import '../helpers/use-books-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
