@@ -1,3 +1,3 @@
-by OUTSIDE-1-A7, 2026-12-31T03:49Z
+by OUTSIDE-1-A7, 2026-12-31T04:39Z
 
-OUTSIDE-1-A7 is finished at 27f217541133608fac597d0465335c20601c7445 (CODE FINAL OUTSIDE-1-A7 AGAIN): both musts, the ruling on the share (f00d809403) and the shoulds, each with its test, 17 controls red for their own reason. No migration, function, login or right. NOT READ YET: READ-OUTSIDE-1-A7-2 is asked for; join it only after its ACCEPT. For the joiner: suite 881 is provisional; the notes for A2, A3 and A4 stand in the record; the amount now also calls north_star_internal.tax_credit_fit, which the login may call already.
+OUTSIDE-1-A7: the one must of the second read is cured at aa7aa06fc5a5b25df35e6676ccd4b7fb66bc1719 (CODE FINAL OUTSIDE-1-A7 AGAIN), with a PostgreSQL case seen red first and the control pa-other-bill-credit. NOT READ YET: READ-OUTSIDE-1-A7-3 is asked for that difference alone; join it only after its ACCEPT. No migration, function, login or right. For the joiner: suites 879, 880 and 881 are taken in 302 and all three move; in bills-paid-fact.ts keep usesOn as it stands here.
