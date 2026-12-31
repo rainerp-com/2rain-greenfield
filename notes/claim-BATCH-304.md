@@ -1,3 +1,6 @@
-by BATCH-304, 2026-12-31T11:48Z
+by BATCH-304, 2026-12-31T13:19Z
 
-BATCH-304: I join the accepted pieces that are in no batch yet, on packet/BATCH-304, on top of packet/BATCH-303 at 9a31247218: RECORD-TREE-SMALL-1, RECORD-TREE-3, RECORD-TREE-6, HAND-SCREENS-3, TIME-PRICE-1, GOODS-ODD-1, and what 303 lacks of ROUTES-3A, ROUTES-3B-2, OUTSIDE-1-E1. Files: whatever a conflict touches, on my own branch alone; migrations are numbered after the last of 303.
+BATCH-304 on packet/BATCH-304, at 32e68d413d, on top of BATCH-303 as JOINED (9e62aba19d, with main and 298). All pieces are merged, each a commit of its own; I am curing what the join shows and running the suites here. NOT JOINED yet.
+IN: RECORD-TREE-SMALL-1 (with slice 5), RECORD-TREE-3, RECORD-TREE-6, HAND-SCREENS-3 (with 2), TIME-PRICE-1, GOODS-ODD-1, SHOP-PLAN-3, ASKED-SHORT-1, BOOKS-START-1. Migrations 0489 to 0495. ROUTES-3A, 3B-2 and OUTSIDE-1-E1 were in 303 already.
+What each cost: the trees: the costs under a record were told in two currencies where the page tells one at home (0495 follows 0449 now), and "rows" asked under a record; RECORD-TREE-3: one name for the company of a cell; RECORD-TREE-6: nothing lost; HAND-SCREENS-3: room on a full company page in tests; TIME-PRICE-1: what ends a fee travels through 303's two halves of a price; GOODS-ODD-1: its two whole texts are lines in place now, its tables have their answer of how long they are kept, an app gets neither right; ASKED-SHORT-1: its day goes by the calendar of its moment; BOOKS-START-1: the currency of the books waits for the owner's yes (openPapersHome).
+UPGRADE-REPAIR-1-ANSWERS and STANDING-YES-1 slice 1: only if their finding with the commit stands here before I say JOINED; else the next batch.
