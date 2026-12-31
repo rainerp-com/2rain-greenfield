@@ -2585,9 +2585,9 @@ export function buildStorageTransitionEnvelope(
       if (
         oldField &&
         oldField.shapeFingerprint !== field.shapeFingerprint &&
+        !asksOtherwiseOnly(oldField, field, sourceField) &&
         !isAdditiveSearchMappingTransition(oldField, field) &&
         !isAdditiveEnumDomainTransition(oldField, field, sourceField) &&
-        !asksOtherwiseOnly(oldField, field, sourceField) &&
         !enumRelabel(oldField, field, sourceField) &&
         !isFieldRequirednessRelaxation(oldField, field, sourceField)
       ) {
