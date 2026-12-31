@@ -20,6 +20,10 @@
  * ("RENT" is in "Rent, may" and not in "CURRENT"); and `dayOfMonth`, a day from
  * the first to the seventh of whatever month it is in.
  *
+ * OUTSIDE-1-A1: and one node, `someLine`: at least one line of a list of the
+ * record for which all of `term` holds, on that same line. Only a rule on an
+ * action takes it (`conditionSchema`, `lines`).
+ *
  * Whoever asks a condition says what it can be asked of (`ConditionValue`), and
  * answers it here (`conditionTruth`) or in its own statement
  * (`packages/postgres-provider/src/condition-sql.ts`). Both give one answer.
@@ -96,7 +100,15 @@ export type Condition = Node &
       }
     | { readonly kind: 'not'; readonly term: Condition }
     | { readonly kind: 'all' | 'any'; readonly terms: readonly Condition[] }
+    | {
+        readonly kind: 'someLine';
+        /** The line table's link to the record. */
+        readonly relationId: string;
+        /** Asked of one line; it reads that line, never the record. */
+        readonly term: Condition;
+      }
   );
+export type SomeLine = Extract<Condition, { readonly kind: 'someLine' }>;
 
 /** How deep it nests, and how many terms stand beside each other. */
 export const CONDITION_DEPTH = 3;
@@ -108,6 +120,8 @@ export const MAXIMUM_DAYS_MOVED = 3_660;
 
 export function conditionSchema(
   scalars: CanonicalValidationScalars,
+  /** Whether it may ask of the lines of the record. */
+  { lines = false }: { readonly lines?: boolean } = {},
 ): z.ZodType<Condition> {
   const schemaVersion = z.literal(VALIDATION_NODE_VERSION);
   const { required, comparison } = validationLeaves(scalars, [
@@ -140,18 +154,28 @@ export function conditionSchema(
     })
     .refine(({ first, last }) => first <= last);
   const leaves = [required, comparison, hasWords, dayOfMonth] as const;
-  const at = (depth: number): z.ZodType => {
-    if (depth === CONDITION_DEPTH) return z.discriminatedUnion('kind', leaves);
-    const child = at(depth + 1);
+  const someLine = (term: z.ZodType) =>
+    z.strictObject({
+      kind: z.literal('someLine'),
+      schemaVersion,
+      relationId: scalars.canonicalId,
+      term,
+    });
+  const at = (depth: number, ofLine?: z.ZodType): z.ZodType => {
+    const widened = ofLine ? [someLine(ofLine)] : [];
+    if (depth === CONDITION_DEPTH)
+      return z.discriminatedUnion('kind', [...leaves, ...widened]);
+    const child = at(depth + 1, ofLine);
     const terms = z.array(child).min(1).max(CONDITION_TERMS);
     return z.discriminatedUnion('kind', [
       ...leaves,
+      ...widened,
       z.strictObject({ kind: z.literal('not'), schemaVersion, term: child }),
       z.strictObject({ kind: z.literal('all'), schemaVersion, terms }),
       z.strictObject({ kind: z.literal('any'), schemaVersion, terms }),
     ]);
   };
-  return at(1) as z.ZodType<Condition>;
+  return at(1, lines ? at(1) : undefined) as z.ZodType<Condition>;
 }
 
 /** The currency of an amount: one for all, or a value of the row says it. */
@@ -162,6 +186,8 @@ export type ConditionCurrency =
       /** The value beside it, read with the same rights. */
       readonly by: string;
       readonly codes: readonly string[];
+      /** Of a line: the record it belongs to says it. */
+      readonly ofParent?: true;
     };
 /** Something of a row that a condition can be asked of, as the asker offers it. */
 export interface ConditionValue {
@@ -185,6 +211,13 @@ export interface ConditionValue {
   readonly options?: readonly EngineOption[];
   /** For a value of a linked record: the list of that type it is read by. */
   readonly readBy?: string;
+  /** A value of the lines of the record, under the name of their list. */
+  readonly line?: {
+    readonly relationId: string;
+    readonly list: string;
+    /** What it is called on the line itself. */
+    readonly label: string;
+  };
 }
 
 /** One spelling of what an operand reads: how a value is looked up. */
@@ -205,7 +238,27 @@ export function operandKey(operand: ConditionOperand): string {
   }
 }
 
-/** Every operand of a condition that reads the row, in order. */
+/** The same for a value a form offers: one of a line is another value. */
+export const valueKey = ({ operand, line }: ConditionValue): string =>
+  line ? `${line.relationId}/${operandKey(operand)}` : operandKey(operand);
+
+/** What a condition asks of lines, each question once in order. */
+export function lineQuestions(condition: Condition): readonly SomeLine[] {
+  switch (condition.kind) {
+    case 'someLine':
+      return [condition];
+    case 'not':
+      return lineQuestions(condition.term);
+    case 'all':
+    case 'any':
+      return condition.terms.flatMap(lineQuestions);
+    default:
+      return [];
+  }
+}
+
+/** Every operand of a condition that reads the row, in order; what it reads of
+ * a line is no value of the row (`lineQuestions`). */
 export function conditionReads(
   condition: Condition,
 ): readonly ConditionValue['operand'][] {
@@ -219,6 +272,8 @@ export function conditionReads(
         return [one.left, one.right];
       case 'not':
         return operands(one.term);
+      case 'someLine':
+        return [];
       default:
         return one.terms.flatMap(operands);
     }
@@ -240,6 +295,7 @@ const some = (
     case 'comparison':
       return test(condition.left) || test(condition.right);
     case 'not':
+    case 'someLine':
       return some(condition.term, test);
     default:
       return condition.terms.some((term) => some(term, test));
@@ -403,6 +459,17 @@ export function plainWords(text: string): string {
   return plain;
 }
 
+/** Several answers as one: all of them, or any. */
+export function joinedTruth(
+  kind: 'all' | 'any',
+  found: readonly Truth[],
+): Truth {
+  const decisive = kind === 'all' ? 'false' : 'true';
+  if (found.includes(decisive)) return decisive;
+  if (found.includes('unknown')) return 'unknown';
+  return kind === 'all' ? 'true' : 'false';
+}
+
 /**
  * The answer for one row that is at hand (a row of a file, a record on its
  * page). `read` gives a value by its operand: a moment beside a day as that day.
@@ -411,6 +478,8 @@ export function conditionTruth(
   condition: Condition,
   read: (operand: ConditionValue['operand']) => ValidationScalar | null,
   today: string | null,
+  /** The answer over the lines; without it nobody can tell. */
+  ofLines: (question: SomeLine) => Truth = () => 'unknown',
 ): Truth {
   const value = (
     operand: Exclude<ConditionOperand, { kind: 'literal' }>,
@@ -431,13 +500,9 @@ export function conditionTruth(
       if (inner === 'unknown') return inner;
       return inner === 'true' ? 'false' : 'true';
     }
-    if (one.kind === 'all' || one.kind === 'any') {
-      const found = one.terms.map(walk);
-      const decisive = one.kind === 'all' ? 'false' : 'true';
-      if (found.includes(decisive)) return decisive;
-      if (found.includes('unknown')) return 'unknown';
-      return one.kind === 'all' ? 'true' : 'false';
-    }
+    if (one.kind === 'all' || one.kind === 'any')
+      return joinedTruth(one.kind, one.terms.map(walk));
+    if (one.kind === 'someLine') return ofLines(one);
     if (one.kind === 'hasWords' || one.kind === 'dayOfMonth') {
       if (one.operand.kind === 'literal') return 'unknown';
       const found = value(one.operand);
@@ -486,6 +551,24 @@ const listed = (names: readonly string[], joint: string) =>
     ? names.join('')
     : `${names.slice(0, -1).join(', ')} ${joint} ${names.at(-1)!}`;
 
+/** The values of the row itself, by their operand. */
+const ownValues = (values: readonly ConditionValue[]) =>
+  new Map(
+    values.flatMap((one) =>
+      one.line ? [] : [[operandKey(one.operand), one] as const],
+    ),
+  );
+/** The values of one list of lines, as a question about one line reads them. */
+export const lineValues = (
+  values: readonly ConditionValue[],
+  relationId: string,
+): readonly (ConditionValue & { readonly list: string })[] =>
+  values.flatMap(({ line, ...value }) =>
+    line?.relationId === relationId
+      ? [{ ...value, label: line.label, list: line.list }]
+      : [],
+  );
+
 /**
  * Why a condition cannot be asked here, in the owner's words; null when it can.
  * Customize, the canonical check and every other asker use this one.
@@ -500,7 +583,7 @@ export function conditionProblem(
     readonly ofCompany: boolean;
   },
 ): string | null {
-  const known = new Map(values.map((one) => [operandKey(one.operand), one]));
+  const known = ownValues(values);
   const missing = `${at.rowLabel} has nothing by that name to go by.`;
   const comparison = ({
     left,
@@ -600,6 +683,15 @@ export function conditionProblem(
       }
       case 'not':
         return walk(one.term);
+      case 'someLine': {
+        const [first, ...rest] = lineValues(values, one.relationId);
+        return first
+          ? conditionProblem(one.term, [first, ...rest], {
+              ...at,
+              rowLabel: `A line of ${first.list}`,
+            })
+          : `${at.rowLabel} has no such lines to go by.`;
+      }
       default: {
         const said = one.terms.map((term) => JSON.stringify(term));
         return new Set(said).size === said.length
@@ -662,7 +754,7 @@ export function conditionWords(
   condition: Condition,
   values: readonly ConditionValue[],
 ): string {
-  const known = new Map(values.map((one) => [operandKey(one.operand), one]));
+  const known = ownValues(values);
   const label = (operand: ConditionOperand) =>
     known.get(operandKey(operand))?.label ?? 'a value';
   const said = (
@@ -771,6 +863,11 @@ export function conditionWords(
         return one.term.kind === 'required'
           ? `${label(one.term.operand)} is empty`
           : `it is not so that ${walk(one.term, true)}`;
+      case 'someLine': {
+        const of = lineValues(values, one.relationId);
+        const text = `on at least one line of “${of[0]?.list ?? 'its lines'}” ${conditionWords(one.term, of)}`;
+        return inside && one.term.kind !== 'comparison' ? `(${text})` : text;
+      }
       default: {
         const short =
           one.kind === 'all' ? between(one.terms) : oneOf(one.terms);

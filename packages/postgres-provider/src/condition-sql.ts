@@ -82,7 +82,7 @@ export function needsDays(
         one.operand.kind !== 'today' &&
         column(one.operand).as === 'moment'
       );
-    if (one.kind === 'not') return walk(one.term);
+    if (one.kind === 'not' || one.kind === 'someLine') return walk(one.term);
     if (one.kind !== 'comparison') return one.terms.some(walk);
     return [one.left, one.right].some(
       (side) =>
@@ -209,6 +209,8 @@ export function conditionSql(
       }
       case 'not':
         return `(NOT ${walk(one.term)})`;
+      case 'someLine':
+        return refuse('a list is not kept by the lines of its records');
       default:
         return `(${one.terms.map(walk).join(one.kind === 'all' ? ' AND ' : ' OR ')})`;
     }

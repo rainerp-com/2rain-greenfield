@@ -15,7 +15,10 @@ type Part = Readonly<Record<string, unknown>>;
 /** A member that holds one closed part, where its kind has room for it. A form
  * writes three of the kinds in one shape only (`readyFormMember`). */
 const holding = (kind: string, field: string, part: Part): object => {
-  // What waits for a signature has room for nothing else.
+  // OUTSIDE-1-A1: it stands beside what is asked, also beside a signature, the
+  // one rule that a ready form writes; what is asked has no room for it.
+  if (kind === 'guardMove' && field === 'askedWhen')
+    return { kind, requires: { kind: 'signed', field: 'x' }, askedWhen: {} };
   if (kind === 'guardMove')
     return { kind, requires: { kind: 'notBooked', ...part } };
   if (kind === 'addDocumentField') return { kind, type: 'signature', ...part };

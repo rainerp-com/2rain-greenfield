@@ -776,9 +776,12 @@ import {
   customerLinksEndSentence,
   type OpenCustomerLinks,
 } from '../../../packages/canonical-model/src/documents.js';
+import { conditionOfRows } from '../../../packages/customization/src/condition-draft.js';
 import {
   conditionFromForm,
+  conditionNames,
   conditionRows,
+  typedCondition,
   customizeTable,
 } from './customize-condition.js';
 import { escapeHtml } from './html.js';
@@ -2615,6 +2618,11 @@ export async function renderCustomizeScreen(
             (m) => m.operationId === submission.operationId,
           );
           const message = String(submission.message ?? '').trim();
+          // OUTSIDE-1-A1: of which records it is asked, said on a page of its
+          // own, so that not every form carries the rows of a condition.
+          const of = askedOfRecords(target, submission);
+          if (of && 'ask' in of) return page(of.title, of.ask + backLink());
+          const askedOf = of ?? {};
           // BOOKING-EDGES-1 (N8): refuse or warn, and the record's own bookings.
           const warn = submission.otherwise === 'warn';
           // SIGNED-MOVE-1: the same rule, waiting for a listed signature slot.
@@ -2642,6 +2650,7 @@ export async function renderCustomizeScreen(
               await service.draft(
                 {
                   kind: 'guardMove',
+                  ...askedOf,
                   entity: target.entityId,
                   action: move.label,
                   requires: { kind: 'signed', field: signature.field },
@@ -2661,6 +2670,7 @@ export async function renderCustomizeScreen(
               await service.draft(
                 {
                   kind: 'guardMove',
+                  ...askedOf,
                   entity: target.entityId,
                   action: move.label,
                   requires: notBookedRequirement(submission),
@@ -2679,6 +2689,7 @@ export async function renderCustomizeScreen(
               await service.draft(
                 {
                   kind: 'guardMove',
+                  ...askedOf,
                   entity: target.entityId,
                   action: move.label,
                   requires: own,
@@ -2707,6 +2718,7 @@ export async function renderCustomizeScreen(
               await service.draft(
                 {
                   kind: 'guardMove',
+                  ...askedOf,
                   entity: target.entityId,
                   action: move.label,
                   requires: {
@@ -2736,6 +2748,7 @@ export async function renderCustomizeScreen(
             await service.draft(
               {
                 kind: 'guardMove',
+                ...askedOf,
                 entity: target.entityId,
                 action: move.label,
                 requires: {
@@ -9466,7 +9479,59 @@ export function notBookedRequirement(
   };
 }
 
+/** OUTSIDE-1-A1: beside every rule on an action, of which records it asks. */
+const RULE_BUTTON = '<button>Add rule on an action</button>';
+const ASKED_OF =
+  '<label>Asked of <select name="askedOf"><option value="">every record</option><option value="some">only some records (say which on the next page)</option><option value="every">every record again, where only some are asked now</option></select></label>';
+/** What was chosen: nothing said, the condition, or the page that asks it. */
+export function askedOfRecords(
+  target: GuardMoveTarget | undefined,
+  form: CustomizeScreenSubmission,
+):
+  | null
+  | { readonly askedWhen: Condition | null }
+  | { readonly title: string; readonly ask: string } {
+  if (form.askedOf === 'every') return { askedWhen: null };
+  const values = target?.askedBy ?? [];
+  if (form.askedOf !== 'some' || !target) return null;
+  const typed = form.askedSaid ? typedCondition(form, 'asked') : undefined;
+  const said = typed && conditionOfRows(typed.rows, typed.match, values);
+  if (said) return { askedWhen: said };
+  const own = new Set(['askedSaid', ...conditionNames('asked')]);
+  const move = target.moves.find((m) => m.operationId === form.operationId);
+  return {
+    title: 'Asked only of some records',
+    ask: `${pageHeading('Of which records is it asked?')}<form method="post" data-customize-form="askedOf">${Object.entries(
+      form,
+    )
+      .filter(([name]) => !own.has(name))
+      .map(
+        ([name, value]) =>
+          `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
+      )
+      .join(
+        '',
+      )}<input type="hidden" name="askedSaid" value="yes"><p>The rule on “${escapeHtml(move?.label ?? 'the action')}” of ${escapeHtml(target.label)} is asked of a record only when this is so at the moment of the action.</p>${typed ? '<p role="alert">Say at least one condition, or go back and ask it of every record.</p>' : ''}${conditionRows(
+      values,
+      target.askedByDay === true,
+      undefined,
+      {
+        keep: 'Ask it only when',
+        id: 'asked',
+        legend: 'Asked only when',
+        prefix: 'asked',
+        known: true,
+        note: 'What cannot be told, such as an amount that is empty or in another currency, is asked. Rows about the same list are asked of one and the same line, where all of them have to be true.',
+        ...(typed && { typed }),
+      },
+    )}${RULE_BUTTON}</form>`,
+  };
+}
+
 function guardMoveForms(targets: CustomizationTargets): string {
+  return ruleForms(targets).replaceAll(RULE_BUTTON, ASKED_OF + RULE_BUTTON);
+}
+function ruleForms(targets: CustomizationTargets): string {
   return (targets.guardMoves ?? [])
     .flatMap((target) => [
       ...(target.booked

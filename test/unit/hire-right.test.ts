@@ -283,6 +283,15 @@ test('a move into such a stage tells who waits; into another, only where the own
     }),
     false,
   );
+  // OUTSIDE-1-A1: a rule asked only of some says nothing of the others.
+  assert.equal(
+    sendsWhereLaterIsBooked(operations, {
+      ...effect(stage('in_repair')),
+      conditions: [{ kind: 'notBooked', otherwise: 'refuse', askedWhen: {} }],
+    }),
+    true,
+    'OUTSIDE-1-A1 who waits',
+  );
 });
 
 // ---- A yes/no nobody answered ----

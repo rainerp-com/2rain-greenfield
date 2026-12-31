@@ -42,8 +42,8 @@
       "name": "be-guard-only-on-the-page",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "claim": "A refusing rule on an action is the server's, under the record's lock: were it only shown, the job would close while its unit is in repair.",
-      "original": "  if (fact)\n    throw failure(",
-      "replacement": "  if (fact && !conditions.length)\n    throw failure(",
+      "original": "    if (fact)\n      throw failure(",
+      "replacement": "    if (fact && !conditions.length)\n      throw failure(",
       "test": {
         "files": ["test/postgres/booking-edges-moves.test.ts"],
         "namePattern": "a job whose unit is in repair does not close; one without a unit does"

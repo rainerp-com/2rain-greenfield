@@ -25,6 +25,7 @@ import {
   emptiedBy,
   emptiedNote,
 } from './credit-limit-zero.js';
+import { askedOfLastSentence } from './asked-of-last.js';
 import { issuedBeforeSentence } from './issued-before.js';
 import { partClockSentence } from './part-clock-due.js';
 import {
@@ -8653,6 +8654,8 @@ export class PostgresCustomizationService {
     active: ActiveState,
     patch: CustomizationPatch,
   ): Promise<string | null> {
+    if (patch.kind === 'guardMove' && patch.askedWhen)
+      return this.#askedOfLast(context, active, patch);
     const members = patch.kind === 'changeSet' ? patch.patches : [patch];
     // BOOKS-PARTS-1: what is due by the clock of a part that is taken off.
     const clock = members.some(({ kind }) => kind === 'declareEnginePart')
@@ -8673,6 +8676,48 @@ export class PostgresCustomizationService {
         [await issuedBeforeSentence(client, context, live, patch), clock]
           .filter(Boolean)
           .join(' ') || null,
+    );
+  }
+
+  /** OUTSIDE-1-A1: of how many records it would be asked. Somebody signed in
+   * may not read all it goes by, and a count would tell it: they get none. */
+  async #askedOfLast(
+    context: TrustedRequestContext,
+    active: ActiveState,
+    patch: CustomizationPatch,
+  ): Promise<string | null> {
+    if (isStaffRequest(context)) return null;
+    const live = await this.#live(context, active);
+    const definition = parseNormalizedApplicationPackageJson(
+      live.normalizedDefinitionBytes,
+    );
+    const { payload } = projectionBinding(
+      live.compiled,
+      PROJECTION_FAMILY_IDS.queryCatalog,
+    );
+    const query = {
+      familyId: PROJECTION_FAMILY_IDS.queryCatalog,
+      payload,
+      payloadSchemaVersion: (payload as { readonly schemaVersion: string })
+        .schemaVersion,
+    };
+    return withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) =>
+        askedOfLastSentence(
+          client,
+          context,
+          {
+            definition,
+            storage: projectionBinding(
+              live.compiled,
+              PROJECTION_FAMILY_IDS.storageTarget,
+            ).payload as StorageTargetPayloadV1,
+            view: { projections: { query } } as never,
+          },
+          patch,
+        ),
     );
   }
 

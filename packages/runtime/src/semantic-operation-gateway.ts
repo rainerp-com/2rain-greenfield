@@ -52,6 +52,7 @@ import {
   sharedRecordFieldIds,
   type PressTick,
 } from '../../canonical-model/src/role-choices.js';
+import { CompiledGuardAsked } from '../../canonical-model/src/asked-when-schema.js';
 import {
   CompiledIssueConditions,
   CompiledMoveConditions,
@@ -558,6 +559,8 @@ export interface RegisteredTransitionOperationDefinition extends RegisteredOpera
     readonly cancels?: true;
     /** BOOKING-EDGES-1: looked at under the record's lock before the move. */
     readonly conditions?: readonly CompiledMoveCondition[];
+    /** OUTSIDE-1-A1: guard rules that are asked only of some records. */
+    readonly guardsAsked?: CompiledGuardAsked;
     readonly fromStateId: string;
     readonly kind: 'transitionStateEffect';
     readonly schemaVersion: string;
@@ -10682,6 +10685,7 @@ export function assertPinnedOperationDefinition(
           : []),
         ...(Object.hasOwn(value.effect, 'cancels') ? ['cancels'] : []),
         ...(Object.hasOwn(value.effect, 'conditions') ? ['conditions'] : []),
+        ...(Object.hasOwn(value.effect, 'guardsAsked') ? ['guardsAsked'] : []),
         'entity',
         'fromStateId',
         'kind',
@@ -10706,6 +10710,12 @@ export function assertPinnedOperationDefinition(
       !CompiledMoveConditions.safeParse(value.effect.conditions).success
     )
       throw invalid('a move condition is malformed');
+    // OUTSIDE-1-A1: a malformed one refuses the catalogue as well.
+    if (
+      Object.hasOwn(value.effect, 'guardsAsked') &&
+      !CompiledGuardAsked.safeParse(value.effect.guardsAsked).success
+    )
+      throw invalid('of which records an action asks something is malformed');
     // LINKED-STEP S1: a declared step is closed and fully typed. ONE-DOOR-1:
     // on a move that needs an approval it is part of what is approved; with
     // values to enter as well it is still refused, as at compile.

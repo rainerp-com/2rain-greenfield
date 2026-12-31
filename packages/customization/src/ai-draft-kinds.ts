@@ -1,3 +1,5 @@
+import { ASKED_WHEN_GUIDANCE } from './asked-when-draft.js';
+import { AskedWhenSchema } from '../../canonical-model/src/asked-when-schema.js';
 import { RecordPartEntrySchema } from '../../canonical-model/src/record-parts.js';
 import { AuthoredLogicBlockSchema } from '../../canonical-model/src/logic-block.js';
 import { StockLeaves } from '../../canonical-model/src/move-condition.js';
@@ -364,6 +366,8 @@ export const DRAFTER_SELECTION_SCHEMAS = {
     when: RecordFact.optional(),
     then: RecordFact.optional(),
     message: z.string().min(1).max(240).optional(),
+    /** Of which records it is asked at all; null: of every one again. */
+    askedWhen: AskedWhenSchema.nullable().optional(),
   }),
   addUploadCategory: z.strictObject({
     kind: z.literal('addUploadCategory'),
@@ -573,7 +577,9 @@ export const DRAFTER_KINDS = {
       CREDIT_LIMIT_GUIDANCE +
       ' ' +
       BILLS_PAID_GUIDANCE +
-      ' With whenEmpty, notBooked, linesIn, partsTaken, clocksStopped, partsBack, partsBilled, linkedHereIn, countedInFull, textGiven, numberGiven, hasLine, noOther, creditLimit, billsPaid or warn there is no own message. One condition per draft. Or make the action wait for a signature on the record itself ("Accept waits until the customer has signed"): give signature, one of the signature slots listed for that record type, and no link, states, whenEmpty, notBooked or otherwise warn; from the stage that action leads to, the record can then no longer be edited. filesGiven with a listed files field makes the action need a file there ("In order needs a photo"), with nothing else to wait for and no warning. Omit message unless the person gave their own sentence. Needs its own draft.',
+      ' With whenEmpty, notBooked, linesIn, partsTaken, clocksStopped, partsBack, partsBilled, linkedHereIn, countedInFull, textGiven, numberGiven, hasLine, noOther, creditLimit, billsPaid or warn there is no own message. One condition per draft. Or make the action wait for a signature on the record itself ("Accept waits until the customer has signed"): give signature, one of the signature slots listed for that record type, and no link, states, whenEmpty, notBooked or otherwise warn; from the stage that action leads to, the record can then no longer be edited. filesGiven with a listed files field makes the action need a file there ("In order needs a photo"), with nothing else to wait for and no warning. Omit message unless the person gave their own sentence. ' +
+      ASKED_WHEN_GUIDANCE +
+      ' Needs its own draft.',
   },
   addCalculatedDisplayField: {
     input: DRAFTER_SELECTION_SCHEMAS.addCalculatedDisplayField,
@@ -798,6 +804,10 @@ export const DRAFTER_MEMBER_KINDS = Object.freeze(
 
 type Json = Record<string, unknown>;
 
+const NODE_INSIDE = {
+  type: 'object',
+  description: 'condition: one more node of these kinds',
+};
 function jsonSchema(schema: z.ZodType): Json {
   const out = z.toJSONSchema(schema, {
     io: 'input',
@@ -806,6 +816,17 @@ function jsonSchema(schema: z.ZodType): Json {
     // the conditionOnRecord trigger line; the patch parser still checks every
     // node against the member's own schema.
     override: (context) => {
+      // OUTSIDE-1-A1: with lines the same nodes would be written out at each
+      // depth, a line's again within each of them: once is enough here too.
+      if ((context.zodSchema as unknown) === AskedWhenSchema) {
+        for (const node of (context.jsonSchema.oneOf ?? []) as Json[]) {
+          const inner = node.properties as Json;
+          if ('term' in inner) inner.term = NODE_INSIDE;
+          if ('terms' in inner)
+            inner.terms = { ...(inner.terms as Json), items: NODE_INSIDE };
+        }
+        return;
+      }
       // SMART-LIST-1: the one language of conditions has the same nodes.
       if (
         (context.zodSchema as unknown) !== ConditionPredicateSchema &&

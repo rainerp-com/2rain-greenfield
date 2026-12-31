@@ -141,6 +141,10 @@ import {
   printsAmountInWords,
 } from '../../canonical-model/src/amount-words.js';
 import {
+  askedOf,
+  compiledGuardAsked,
+} from '../../canonical-model/src/asked-when.js';
+import {
   compiledMoveConditions,
   doneByOwnStep,
   issueConditionsOf,
@@ -2311,6 +2315,7 @@ function resolvedEffect(
   packageRevision: NormalizedApplicationPackage,
   /** FACTS-1: the package as written, with its counts and read models. */
   original: unknown,
+  operationId: string,
 ): unknown {
   if (effect.kind === 'archiveRecordEffect' && effect.keeps) {
     const keeps = compiledKeptRecords(
@@ -2345,6 +2350,8 @@ function resolvedEffect(
     machine,
     transition,
     original,
+    // The totals it may go by stand in the package before it is lowered.
+    askedOf(original, machine.entity.targetId),
   );
   // A condition that is declared and not compiled would let the move through.
   const declared = (
@@ -2361,6 +2368,8 @@ function resolvedEffect(
     throw new Error(
       `a condition of ${transition.transitionId} could not be compiled`,
     );
+  // OUTSIDE-1-A1: a guard rule that is asked only of some records.
+  const guardsAsked = compiledGuardAsked(original, operationId);
   return {
     // CANCEL-EFFECTS-1: a move the owner marked as cancelling says so in its
     // compiled effect, so the writer refuses a cancellation that would leave
@@ -2369,6 +2378,7 @@ function resolvedEffect(
     ...(transition.meaning === 'cancels' ? { cancels: true } : {}),
     // BOOKING-EDGES-1: what the writer looks at before this move.
     ...(conditions ? { conditions } : {}),
+    ...(guardsAsked ? { guardsAsked } : {}),
     entity: machine.entity,
     fromStateId: transition.fromState.targetId,
     kind: effect.kind,
@@ -2590,6 +2600,7 @@ function operationCatalogPayload(
                     operation.effect,
                     packageRevision,
                     original,
+                    operation.operationId,
                   ) as object),
                 }
               : capabilityDeclarations.operations.has(operation.operationId) &&
@@ -2600,7 +2611,12 @@ function operationCatalogPayload(
                       operation.operationId,
                     )!,
                   )
-                : resolvedEffect(operation.effect, packageRevision, original),
+                : resolvedEffect(
+                    operation.effect,
+                    packageRevision,
+                    original,
+                    operation.operationId,
+                  ),
         ),
         ...(progress.status === 'bound' &&
           progress.operations.has(operation.operationId) && {

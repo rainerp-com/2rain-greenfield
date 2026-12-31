@@ -1,3 +1,4 @@
+import { AskedWhenSchema } from './asked-when-schema.js';
 import { MOST_DAYS_BACK } from './engine-sources.js';
 import { CustodyBinding } from './custody-schema.js';
 import { LIST_FILE_DATES } from './list-file.js';
@@ -43,7 +44,7 @@ import { LineLimitSchema, MAX_LINE_LIMITS } from './approval-lines.js';
 import {
   MAX_MOVE_CONDITIONS,
   MoveConditionDefinition,
-} from './move-condition.js';
+} from './move-condition-schema.js';
 import { OpenedRecordDefinition } from './opened-record-schema.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
 import { SurfaceLayoutSchema } from './layout.js';
@@ -3900,13 +3901,16 @@ const operationRoleNarrowings = z
   .optional();
 
 export const FormulaValidationRuleDefinitionSchema =
-  formulaValidationRuleSchema({
-    canonicalId: CanonicalIdSchema,
-    currencyCode: CurrencyCodeSchema,
-    date: IsoDateValueSchema,
-    decimal: CanonicalSignedDecimalStringSchema,
-    integer: CanonicalIntegerStringSchema,
-  });
+  formulaValidationRuleSchema(
+    {
+      canonicalId: CanonicalIdSchema,
+      currencyCode: CurrencyCodeSchema,
+      date: IsoDateValueSchema,
+      decimal: CanonicalSignedDecimalStringSchema,
+      integer: CanonicalIntegerStringSchema,
+    },
+    AskedWhenSchema,
+  );
 /** The same language without a formula (`validationPredicateSchema`). */
 export const ValidationPredicateDefinitionSchema = validationPredicateSchema({
   canonicalId: CanonicalIdSchema,

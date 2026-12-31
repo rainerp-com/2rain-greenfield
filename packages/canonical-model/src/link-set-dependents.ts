@@ -333,6 +333,49 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason: 'read under the record lock when the move is made (N8)',
   },
+  // OUTSIDE-1-A1: of which records an action asks something at all.
+  'stateMachines[].transitions[].conditions[].askedWhen.left.relationIds[]': {
+    class: 'emit',
+    reason: 'read under the record lock when the action is made (OUTSIDE-1-A1)',
+  },
+  'stateMachines[].transitions[].conditions[].askedWhen.operand.relationId': {
+    class: 'emit',
+    reason: 'read under the record lock when the action is made (OUTSIDE-1-A1)',
+  },
+  'stateMachines[].transitions[].conditions[].askedWhen.operand.relationIds[]':
+    {
+      class: 'emit',
+      reason:
+        'read under the record lock when the action is made (OUTSIDE-1-A1)',
+    },
+  'stateMachines[].transitions[].conditions[].askedWhen.right.relationIds[]': {
+    class: 'emit',
+    reason: 'read under the record lock when the action is made (OUTSIDE-1-A1)',
+  },
+  'stateMachines[].transitions[].conditions[].askedWhen.relationId': {
+    class: 'emit',
+    reason: 'read under the record lock when the action is made (OUTSIDE-1-A1)',
+  },
+  'formulaRules[].askedWhen.left.relationIds[]': {
+    class: 'emit',
+    reason: 'read under the record lock when the action is made (OUTSIDE-1-A1)',
+  },
+  'formulaRules[].askedWhen.operand.relationId': {
+    class: 'emit',
+    reason: 'read under the record lock when the action is made (OUTSIDE-1-A1)',
+  },
+  'formulaRules[].askedWhen.operand.relationIds[]': {
+    class: 'emit',
+    reason: 'read under the record lock when the action is made (OUTSIDE-1-A1)',
+  },
+  'formulaRules[].askedWhen.right.relationIds[]': {
+    class: 'emit',
+    reason: 'read under the record lock when the action is made (OUTSIDE-1-A1)',
+  },
+  'formulaRules[].askedWhen.relationId': {
+    class: 'emit',
+    reason: 'read under the record lock when the action is made (OUTSIDE-1-A1)',
+  },
   // APPROVAL-STEPS-1: another link is another record, so the step is asked
   // again; after the action a link that a used yes went by is held.
   'stateMachines[].transitions[].approval.inOrder.steps[].when.left.relationIds[]':
@@ -779,7 +822,7 @@ const DECLARATION_PATH = 'relations[].relationId';
 /** FACTS-OF-DATES-1: a condition reads its links the same at every depth, so
  * `all`, `any` and `not` name no path of their own. */
 const NESTED_CONDITION =
-  /^(formulaRules\[\]\.predicate|surfaces\[\]\.list\.views\[\]\.conditions\.where|stateMachines\[\]\.transitions\[\]\.approval\.inOrder\.steps\[\]\.when)(?:\.terms\[\]|\.term)+/u;
+  /^(formulaRules\[\]\.predicate|surfaces\[\]\.list\.views\[\]\.conditions\.where|stateMachines\[\]\.transitions\[\]\.approval\.inOrder\.steps\[\]\.when|stateMachines\[\]\.transitions\[\]\.conditions\[\]\.askedWhen|formulaRules\[\]\.askedWhen)(?:\.terms\[\]|\.term)+/u;
 /** The path a use is known by. Both walks below name it here. */
 const namedPath = (path: string) => path.replace(NESTED_CONDITION, '$1');
 

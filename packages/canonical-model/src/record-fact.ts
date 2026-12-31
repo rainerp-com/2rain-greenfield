@@ -53,6 +53,14 @@ export const active = (row: Json | undefined): row is Json =>
   row !== undefined && row.lifecycle !== 'retired';
 export const target = (value: unknown) =>
   String((value as Json | undefined)?.targetId ?? '');
+/** OUTSIDE-1-A1: what is asked, without of which records it is asked. */
+export function whatItAsks<C extends { readonly askedWhen?: unknown }>(
+  one: C,
+): Omit<C, 'askedWhen'> {
+  const { askedWhen, ...asks } = one;
+  void askedWhen;
+  return asks;
+}
 /** Whether a record of this type can be booked, by itself or as a member. */
 export const isBookedType = (revision: unknown, entityId: string): boolean =>
   rows(revision, 'operations').some((op) => {
@@ -861,7 +869,7 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
         : condition.stockLeaves && !condition.nobodyHas
           ? 'how the stock leaves is said only beside "nothing has it"'
           : null,
-    compile: (_revision, _entityId, c) => ({ ...c }),
+    compile: (_revision, _entityId, c) => whatItAsks(c),
     // Each booking's own record type decides whether its record is named.
     reads: (c, entityId, catalogs) => [
       ...(catalogs.operations as readonly Json[]).flatMap((operation) => {
@@ -962,7 +970,7 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
       isClockedType(revision, entityId)
         ? null
         : 'only a record type people clock in on can wait for the clocks',
-    compile: (_revision, _entityId, c) => ({ ...c }),
+    compile: (_revision, _entityId, c) => whatItAsks(c),
     reads: (_c, entityId, catalogs) => clocksRead(entityId, catalogs),
   },
   /** Nothing its slips took is still out. */

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import type { Condition } from './condition.js';
 import { STRUCTURAL_LIMITS_V0 } from './constants.js';
 import { derivedTermSchema } from './line-totals-schema.js';
 import {
@@ -129,6 +130,8 @@ export const validationPredicateSchema = (
 
 export function formulaValidationRuleSchema(
   scalars: CanonicalValidationScalars,
+  /** Given by the caller: `condition.ts` is made of the nodes above. */
+  askedWhen: z.ZodType<Condition>,
 ) {
   const { canonicalId, decimal } = scalars;
   const leaves = validationLeaves(scalars, [
@@ -169,6 +172,9 @@ export function formulaValidationRuleSchema(
      * total is at most this field or other total". It is asked when either
      * side changes, so also when one of the records it adds up is written. */
     taken: z.literal(true).optional(),
+    /** OUTSIDE-1-A1: of what an action asks: of which records it is asked at
+     * all. Absent: of every one. The runtime reads it from the action. */
+    askedWhen: askedWhen.optional(),
     examples: z.strictObject({ passes: example, refused: example }).optional(),
   });
 }

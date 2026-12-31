@@ -240,6 +240,17 @@ test('the clock the pressing person stops with the same list stops nothing, ever
     move('End', HIRE, 'hire', 'closed', [], {}, { conditions }),
   );
   assert.equal(ask(ruled, 'End', [clock()]).clocks.length, 0);
+  // OUTSIDE-1-A1: one asked only of some leaves the clocks of the others here.
+  const some = [{ ...conditions[0], askedWhen: {} }];
+  assert.equal(
+    ask(
+      design(move('End', HIRE, 'hire', 'closed', [], {}, { conditions: some })),
+      'End',
+      [clock()],
+    ).clocks.length,
+    1,
+    'OUTSIDE-1-A1 clock',
+  );
   // The wait for the clocks asks the same.
   const own = ownClockOuts(
     catalog,

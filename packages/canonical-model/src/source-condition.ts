@@ -112,6 +112,7 @@ function eachOperand(
     case 'comparison':
       return { ...one, left: change(one.left), right: change(one.right) };
     case 'not':
+    case 'someLine':
       return { ...one, term: eachOperand(one.term, change) };
     default:
       return {

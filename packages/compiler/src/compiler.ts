@@ -279,6 +279,7 @@ import { guardableMachineIds } from './workflows.js';
 import { laterLinkProblem } from '../../canonical-model/src/link-later.js';
 import { openedStagesProblem } from '../../canonical-model/src/opened-stages.js';
 import { pairWaits } from '../../canonical-model/src/record-hold.js';
+import { askedWhenProblem } from '../../canonical-model/src/asked-when.js';
 import { givenTextProblem } from '../../canonical-model/src/given-text.js';
 import { moveNumberingProblem } from '../../canonical-model/src/field-numbering.js';
 import { moveConditionProblem } from '../../canonical-model/src/move-condition.js';
@@ -1512,7 +1513,9 @@ function compileApplicationInternal(
       packageRevision,
       guardableMachineIds(packageRevision),
       () => directlyWrittenEntityIds(packageRevision as never),
-    ) ?? givenTextProblem(packageRevision);
+    ) ??
+    givenTextProblem(packageRevision) ??
+    askedWhenProblem(packageRevision);
   if (conditionProblem)
     return failure(
       [

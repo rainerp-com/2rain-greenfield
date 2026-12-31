@@ -728,6 +728,7 @@ export const reachabilityProducers = [
     'test/unit/condition-words.test.ts',
     'test/unit/declare-no-bill-yet-customize.test.ts',
     'test/unit/declare-odd-rule-customize.test.ts',
+    'test/unit/asked-when.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',

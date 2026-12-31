@@ -64,6 +64,8 @@ import {
 } from './fulfillment.js';
 import { belongingLinks } from './record-above.js';
 import { asRuntime } from './record-facts.js';
+import { rulesAsked } from './asked-when-read.js';
+import { totalsOf } from './module-runtime-interpreter.js';
 
 type View = Pick<RequestRuntimeView, 'projections'>;
 type Entity = StorageTargetPayloadV1['entities'][number];
@@ -203,6 +205,7 @@ export function stageBook(
           relationId: one.relationId,
           entityId: one.sourceEntityId,
           stateFieldId: one.sourceStateFieldId,
+          ...(one.askedWhen && { askedWhen: one.askedWhen }),
         })),
     })),
     means: (state, meaning) => hasStageMeaning(surfaces, state, meaning),
@@ -213,6 +216,45 @@ export function stageBook(
     agreed: billButtonsOf(view, entityId)
       .filter(({ target }) => sharesOfTarget(target) !== null)
       .map(chosenBillStages),
+  };
+}
+
+/**
+ * OUTSIDE-1-A1: the same stages as one record knows them: a wait that is asked
+ * only of some is left out where it is plainly not asked of this one, as it
+ * stands now. By the one reader of the action itself, so what cannot be told
+ * was waited for.
+ */
+async function bookOfRecord<Book extends StageBook>(
+  { client, storage, view, company }: StandsScope,
+  book: Book,
+  {
+    entityId,
+    recordId,
+  }: { readonly entityId: string; readonly recordId: string },
+): Promise<Book> {
+  const some = book.moves
+    .flatMap(({ waitsFor }) => waitsFor)
+    .filter(({ askedWhen }) => askedWhen);
+  if (!some.length) return book;
+  const of = {
+    entityId,
+    company: entityOf(storage, entityId).legalEntity ? company : null,
+  };
+  const { left } = await rulesAsked(
+    client,
+    storage,
+    of,
+    recordId,
+    some,
+    totalsOf(client, storage, view as RequestRuntimeView, entityId, of.company),
+  );
+  return {
+    ...book,
+    moves: book.moves.map((move) => ({
+      ...move,
+      waitsFor: move.waitsFor.filter((one) => !left.includes(one)),
+    })),
   };
 }
 
@@ -969,7 +1011,10 @@ export async function refuseBilledMove(
         );
         const at = held.rows[0]?.state;
         const waits = at
-          ? restsOn(book, at).find((x) => x.relationId === one.relationId)
+          ? restsOn(
+              await bookOfRecord(scope, book, { entityId, recordId: parent }),
+              at,
+            ).find((x) => x.relationId === one.relationId)
           : undefined;
         if (
           !waits ||
@@ -1009,7 +1054,7 @@ export async function workGone(
 ): Promise<{ readonly entityId: string; readonly words: string } | null> {
   const book = stageBook(scope.view, scope.storage, record.entityId);
   if (!book || state === null) return null;
-  for (const waits of restsOn(book, state)) {
+  for (const waits of restsOn(await bookOfRecord(scope, book, record), state)) {
     const left = await standing(scope, waits, record.recordId, null);
     if (!left.any && left.cancelled)
       return { entityId: waits.entityId, words: typeWords(waits.entityId) };

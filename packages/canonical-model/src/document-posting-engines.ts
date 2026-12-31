@@ -17,6 +17,7 @@ import {
 } from './move-approval.js';
 import { hasOwnLines } from './own-lines.js';
 import { waitsThroughLines } from './record-fact.js';
+import { ASKED_WHEN_OPERATION_READER } from './asked-when-schema.js';
 import {
   declaresLinkedRecordFacts,
   LINKED_RECORD_OPERATION_READER,
@@ -126,6 +127,8 @@ import {
   BANK_MATCHED_OPERATION_READER,
   declaresBankMatched,
   declaresHasLine,
+  declaresAskedWhen,
+  declaresManyConditions,
   declaresNoOther,
   GIVEN_TEXT_OPERATION_READER,
   HAS_LINE_OPERATION_READER,
@@ -596,6 +599,9 @@ export function postingOperationReaderFloors(
     declared.push(LINKED_RECORD_OPERATION_READER);
   // FORM-GAPS-1: a lower runtime would let the action go without its text.
   if (declaresGivenText(revision)) declared.push(GIVEN_TEXT_OPERATION_READER);
+  // OUTSIDE-1-A1: a lower runtime would refuse the catalogue as malformed.
+  if (declaresAskedWhen(revision) || declaresManyConditions(revision))
+    declared.push(ASKED_WHEN_OPERATION_READER);
   if (declaresHasLine(revision)) declared.push(HAS_LINE_OPERATION_READER);
   // BILL-FIRST-1: a runtime below rung 285 would let the same paper in twice.
   if (declaresNoOther(revision)) declared.push(NO_OTHER_OPERATION_READER);

@@ -298,6 +298,9 @@ import { parseNormalizedApplicationPackageJson } from '../../canonical-model/src
 import { readsLinkedRecords } from '../../canonical-model/src/linked-view-filter.js';
 import { hasCondition } from '../../canonical-model/src/list-conditions.js';
 import { readStepsInOrder } from './approval-steps-read.js';
+import { rulesAsked } from './asked-when-read.js';
+import type { ReadTotal } from './record-known-read.js';
+import type { CompiledAskedWhen } from '../../canonical-model/src/asked-when-schema.js';
 import { listConditions } from './list-condition-sql.js';
 import {
   DEFAULT_TIME_TOTAL_SCALE,
@@ -778,6 +781,13 @@ const mayReadForRule = (
   path: BoundValidationPath,
 ): boolean =>
   isUnitOfItem(path.targetEntityId, path.fieldId) || reads.has(ruleField(path));
+/** OUTSIDE-1-A1: what a guard rule that is asked only of some records said
+ * before the action wrote. Whether it is asked is known once it did. */
+interface HeldRefusal {
+  readonly askedWhen: CompiledAskedWhen;
+  readonly refusal: Error;
+}
+const heldRefusals = new WeakMap<object, readonly HeldRefusal[]>();
 /** BOOKING-EDGES-1: the holders' reads this person was granted for a write. */
 const holderReads = new WeakMap<object, ReadonlySet<string>>();
 /** OWN-NAMES-1: the types of which this person sees only their own records,
@@ -4577,8 +4587,21 @@ export class PostgresModuleRuntimeInterpreter
           );
           if (coming) warnings.push(coming);
           const credit = creditLimitsOf(definition);
-          const conditions = conditionsOf(definition, 'warn').filter(
+          const declaredHere = conditionsOf(definition, 'warn').filter(
             ({ kind }) => kind !== 'creditLimit' && kind !== 'billsPaid',
+          );
+          const { asked: conditions } = await withModuleRuntimeRole(
+            client,
+            () =>
+              askedHere(
+                client,
+                storage,
+                request.view,
+                definition,
+                recordId,
+                request.company,
+                declaredHere,
+              ),
           );
           const beside = stockBesideMove(operations, definition.effect);
           const asks = asksNobodyHas(definition);
@@ -4776,21 +4799,22 @@ export class PostgresModuleRuntimeInterpreter
       );
       try {
         await withModuleRuntimeRole(client, async () => {
-          if (rules.length)
-            await requireFormulaValidation(
+          await requireGuards(press, rules, (asked) =>
+            requireFormulaValidation(
               client,
               press,
               storage,
               entity,
               input,
-              rules,
+              asked,
               null,
               readable,
               prior,
               this.#totalsReader(press).authorize,
               undefined,
               true,
-            );
+            ),
+          );
           await requireConditionsMet(client, storage, press, recordId, company);
         });
         return null;
@@ -13137,16 +13161,7 @@ export async function readApprovalAmount(
         of,
         recordId,
         company,
-        (amount) =>
-          readDeclaredAmount(
-            client,
-            storage,
-            view,
-            of,
-            amount,
-            recordId,
-            company,
-          ),
+        totalsOf(client, storage, view, move.entityId, company),
       ),
     };
   }
@@ -13164,6 +13179,26 @@ export async function readApprovalAmount(
     ...over,
   };
 }
+
+/** Its totals, for whatever goes by a condition on the record. */
+export const totalsOf =
+  (
+    client: PoolClient,
+    storage: StorageTargetPayloadV1,
+    view: RequestRuntimeView,
+    entityId: string,
+    company: string | null,
+  ): ReadTotal =>
+  (amount, recordId) =>
+    readDeclaredAmount(
+      client,
+      storage,
+      view,
+      requiredEntity(storage, entityId),
+      amount,
+      recordId,
+      company,
+    );
 
 /** One amount of a record, as an approval goes by it. */
 async function readDeclaredAmount(
@@ -16606,21 +16641,22 @@ async function prepareMutationBody(
   // X3: a transition guard reads the STORED row, locked FOR UPDATE above
   // (bindings present), and its links in the row's own company, inside this
   // move's transaction and before the UPDATE; a refusal writes nothing.
-  if (guards.length)
-    await requireFormulaValidation(
+  await requireGuards(request, guards, (asked) =>
+    requireFormulaValidation(
       client,
       request,
       storage,
       entity,
       { ...input, patch: {} },
-      guards,
+      asked,
       pinnedBusinessDate,
       authorizedValidationReads,
       prior,
       authorizeAggregate,
       undefined,
       true,
-    );
+    ),
+  );
   // TOTALS-RULE-1: the steps of this very action may add what a total counts,
   // and the action itself writes fields: at the end the row is read again.
   const totalled = guards.filter(({ aggregates }) => aggregates?.length);
@@ -16960,6 +16996,44 @@ function validationBindingsFor(
       );
     },
   );
+}
+
+/**
+ * The guard rules of an action, before it writes. OUTSIDE-1-A1: one that is
+ * asked only of some records is looked at too, and what it refuses is kept
+ * until the action wrote its own values (`requireConditionsMet`): only then is
+ * it known whether it is asked.
+ */
+async function requireGuards(
+  request: SemanticOperationExecutionRequest,
+  guards: readonly BoundFormulaValidation[],
+  require: (guards: readonly BoundFormulaValidation[]) => Promise<void>,
+): Promise<void> {
+  const { effect } = request.definition;
+  const some = new Map(
+    (effect.kind === 'transitionStateEffect'
+      ? (effect.guardsAsked ?? [])
+      : []
+    ).map(({ ruleId, askedWhen }) => [ruleId, askedWhen]),
+  );
+  const always = guards.filter(({ rule }) => !some.has(rule.ruleId));
+  if (always.length) await require(always);
+  const held: HeldRefusal[] = [];
+  for (const guard of guards) {
+    const askedWhen = some.get(guard.rule.ruleId);
+    if (!askedWhen) continue;
+    try {
+      await require([guard]);
+    } catch (error) {
+      if (
+        !(error instanceof ModuleRuntimeInterpreterError) ||
+        error.code !== 'MODULE_TRANSITION_GUARD_REFUSED'
+      )
+        throw error;
+      held.push({ askedWhen, refusal: error });
+    }
+  }
+  heldRefusals.set(request, held);
 }
 
 async function requireFormulaValidation(
@@ -21178,7 +21252,20 @@ async function creditFiguresOf(
   readonly { readonly sentence: string | null; readonly seen: string }[]
 > {
   const said: { sentence: string | null; seen: string }[] = [];
-  for (const { stops, rule } of conditions) {
+  const { asked } = await askedHere(
+    client,
+    storage,
+    view,
+    definition,
+    recordId,
+    company,
+    conditions.map(({ stops, rule }) => ({
+      stops,
+      rule,
+      askedWhen: rule.askedWhen,
+    })),
+  );
+  for (const { stops, rule } of asked) {
     const { given, names } = await conditionSubject(
       client,
       storage,
@@ -21201,6 +21288,32 @@ async function creditFiguresOf(
   }
   return said;
 }
+
+/** OUTSIDE-1-A1: of what a move asks, what it asks of this record now. */
+const askedHere = <
+  T extends { readonly askedWhen?: CompiledAskedWhen | undefined },
+>(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  view: SemanticOperationExecutionRequest['view'],
+  definition: MoveDefinition,
+  recordId: string,
+  company: string | null,
+  rules: readonly T[],
+) => {
+  const { effect } = definition;
+  if (effect.kind !== 'transitionStateEffect')
+    return Promise.resolve({ asked: rules, left: [] as readonly T[] });
+  const entityId = effect.entity.targetId;
+  return rulesAsked(
+    client,
+    storage,
+    { entityId, company },
+    recordId,
+    rules,
+    totalsOf(client, storage, view, entityId, company),
+  );
+};
 
 async function unmetConditionsOf(
   client: PoolClient,
@@ -21318,26 +21431,55 @@ async function requireConditionsMet(
           request.definition.operationId,
         );
     }
-  if (!conditions.length) return;
-  const [fact] = await unmetConditionsOf(
-    client,
-    storage,
-    request.view,
-    request.definition,
-    recordId,
-    company,
-    conditions,
-    holderReads.get(request) ?? new Set(),
-    pressedOn.get(request),
-  );
-  if (fact)
-    throw failure(
-      'MODULE_TRANSITION_GUARD_REFUSED',
-      MOVE_CONDITION_SENTENCES.refused(
-        request.definition.label ?? 'This move',
-        fact,
-      ),
-      request.definition.operationId,
+  const requireMet = async (
+    rules: readonly (HeldRefusal | CompiledMoveCondition)[],
+  ) => {
+    // OUTSIDE-1-A1: read from the row as this action wrote it.
+    const { asked, left } = await askedHere(
+      client,
+      storage,
+      request.view,
+      request.definition,
+      recordId,
+      company,
+      rules,
+    );
+    for (const one of asked) if ('refusal' in one) throw one.refusal;
+    const met = asked.flatMap((one) => ('refusal' in one ? [] : [one]));
+    const [fact] = met.length
+      ? await unmetConditionsOf(
+          client,
+          storage,
+          request.view,
+          request.definition,
+          recordId,
+          company,
+          met,
+          holderReads.get(request) ?? new Set(),
+          pressedOn.get(request),
+        )
+      : [];
+    if (fact)
+      throw failure(
+        'MODULE_TRANSITION_GUARD_REFUSED',
+        MOVE_CONDITION_SENTENCES.refused(
+          request.definition.label ?? 'This move',
+          fact,
+        ),
+        request.definition.operationId,
+      );
+    return left;
+  };
+  const left = await requireMet([
+    ...(heldRefusals.get(request) ?? []),
+    ...conditions,
+  ]);
+  // The steps of this very action may write what a condition reads.
+  if (left.length)
+    askWhenAllIsWritten(
+      client,
+      `asked ${request.definition.operationId} ${recordId}`,
+      async () => void (await requireMet(left)),
     );
 }
 
