@@ -68,6 +68,10 @@ import {
   declaresPartnerCodes,
 } from './partner-codes.js';
 import {
+  declaresRecordTrees,
+  RECORD_TREE_OPERATION_READER,
+} from './record-tree.js';
+import {
   RECORD_CODE_OPERATION_READER,
   declaresRecordCodes,
 } from './record-codes.js';
@@ -937,6 +941,9 @@ export function postingOperationReaderFloors(
   // PARTNER-CODES-1: one below this would let a code stand for two records.
   if (declaresPartnerCodes(revision))
     declared.push(PARTNER_CODE_OPERATION_READER);
+  // RECORD-TREE-1: one below this would let a record stand inside itself.
+  if (declaresRecordTrees(revision))
+    declared.push(RECORD_TREE_OPERATION_READER);
   // CLOSE-LIST-1: a runtime below this rung would let the press through.
   if (declaresReadyBefore(revision))
     declared.push(READY_BEFORE_OPERATION_READER);

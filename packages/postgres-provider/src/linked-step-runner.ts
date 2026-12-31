@@ -757,6 +757,7 @@ export function refusalForMoveCode(
     case 'MODULE_TRANSITION_GUARD_REFUSED':
     case 'MODULE_METER_READING_REFUSED': // SERVICE-DUE-1: a lower reading, in the meter's words.
     case 'MODULE_PARTNER_CODE_TAKEN': // PARTNER-CODES-1: B's code stands for something else there.
+    case 'MODULE_RECORD_TREE_REFUSED': // RECORD-TREE-1: B would stand inside itself, or in two places.
     case 'LINE_STOCK_SLIP_WAITING':
     case 'LINE_STOCK_HOLD_REFUSED':
     case 'LINE_STOCK_DRAFT_REFUSED':

@@ -10,6 +10,7 @@ import { calendarView } from './calendar-view.js';
 import { resourceRowsView } from './resource-rows-view.js';
 import { timelineView } from './timeline-view.js';
 import { bookingSet } from './booking-set.js';
+import { recordTreeKind } from './declare-record-tree.js';
 import { oddRuleKind } from './declare-odd-rule.js';
 import { expectedNeedKind } from './declare-expected-need.js';
 import { recordCopyKind } from './declare-record-copy.js';
@@ -68,6 +69,7 @@ import { openingBillsKind } from './opening-bills.js';
 export * from './descriptor.js';
 export * from './builder.js';
 export { boardView, calendarView, resourceRowsView, timelineView, bookingSet };
+export { recordTreeKind } from './declare-record-tree.js';
 export { oddRuleKind } from './declare-odd-rule.js';
 export { expectedNeedKind } from './declare-expected-need.js';
 export { recordCopyKind } from './declare-record-copy.js';
@@ -187,6 +189,7 @@ export const CHANGE_KINDS = Object.freeze([
   oddRuleKind,
   enginePartKind,
   readyBeforeKind,
+  recordTreeKind,
 ] as const);
 
 export type DescribedChangeKind = (typeof CHANGE_KINDS)[number]['kind'];

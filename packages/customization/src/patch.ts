@@ -58,6 +58,7 @@ import { CalendarViewRevisionSchema } from './calendar-revision.js';
 import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js';
 import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
+import { RecordTreePatch } from './change-kinds/declare-record-tree.js';
 import { OddRulePatch } from './change-kinds/declare-odd-rule.js';
 import { ExpectedNeedPatch } from './change-kinds/declare-expected-need.js';
 import { RecordCopyPatch } from './change-kinds/declare-record-copy.js';
@@ -1165,6 +1166,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   OddRulePatch,
   EnginePartPatch,
   ReadyBeforePatch,
+  RecordTreePatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,

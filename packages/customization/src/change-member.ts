@@ -143,6 +143,7 @@ const KIND_EFFECTS: Readonly<
   declareRecordCopy: NONE,
   // PARTNER-CODES-1: how records of a type are found, under its own rights.
   declarePartnerCodes: NONE,
+  declareRecordTree: NONE,
   declareNewBeside: NONE,
   declareReadyBefore: NONE,
   // BUDGET-CHARTS-1: what the income statement compares with.
@@ -317,6 +318,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareOddRule: 'Says which entries are worth a look',
   declareRecordCopy: 'Lets a record be copied with its lines',
   declarePartnerCodes: 'Finds things by the codes of a partner',
+  declareRecordTree: 'Lets records stand in a tree',
   declareNewBeside: 'Lets a record be added from the form that links to it',
   declareReadyBefore: 'Holds a step back until a list is empty',
   declareBudget: 'Compares the income statement with a budget',

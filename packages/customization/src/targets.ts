@@ -50,6 +50,7 @@ import {
 import { writesOffIn } from '../../canonical-model/src/write-off.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { RecordTreeOffer } from './change-kinds/declare-record-tree.js';
 import type { OddRuleOffer } from './change-kinds/declare-odd-rule.js';
 import type { ExpectedNeedOffer } from './change-kinds/declare-expected-need.js';
 import type { RecordCopyOffer } from './change-kinds/declare-record-copy.js';
@@ -643,6 +644,7 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly recordTreeOffers?: readonly RecordTreeOffer[];
   readonly oddRuleOffers?: readonly OddRuleOffer[];
   readonly expectedNeedOffers?: readonly ExpectedNeedOffer[];
   readonly recordCopyOffers?: readonly RecordCopyOffer[];

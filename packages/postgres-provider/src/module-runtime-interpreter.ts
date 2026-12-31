@@ -237,6 +237,11 @@ import { structureBindings } from '../../canonical-model/src/structure.js';
 import { PARTNER_CODE_TAKEN, partnerCodeTaken } from './partner-code-guard.js';
 import { requireAcyclicStructure } from './structure-guard.js';
 import {
+  holdTreesOfLink,
+  RECORD_TREE_REFUSED,
+  recordTreeRefused,
+} from './record-tree-guard.js';
+import {
   areSetParts,
   lockSetHeader,
   lockSetLines,
@@ -16012,6 +16017,18 @@ async function prepareMutationBody(
     },
     (code, message) => failure(code, message, request.definition.operationId),
   );
+  // RECORD-TREE-1: whoever moves a record in a tree waits here for another who
+  // does, before the record is locked.
+  if (kind === 'setRelationEffect' && input.linkSet && !verifying)
+    await holdTreesOfLink(
+      client,
+      request.view.projections.surface.payload,
+      input.linkSet.relationId,
+      entity.legalEntity
+        ? (input.editCompany ??
+            (await readRecordCompany(client, entity, input.recordId)))
+        : null,
+    );
   if (kind === 'setRelationEffect')
     return prepareLinkSet(
       client,
@@ -18692,6 +18709,7 @@ async function executeMutationOnClient(
             entity.entityId,
           ),
         ]),
+        mode,
       );
       await writeOwnMove(
         client,
@@ -18711,7 +18729,7 @@ async function executeMutationOnClient(
         request.parentGuards,
         input.editCompany,
       );
-      await setRecordLink(client, request.view, storage, entity, input);
+      await setRecordLink(client, request.view, storage, entity, input, mode);
       break;
     case 'restoreRecordEffect':
       await requireExistingParentGuards(
@@ -18730,6 +18748,7 @@ async function executeMutationOnClient(
         input,
         false,
         keptAfterArchive(request.view.projections.operation.payload),
+        mode,
       );
       break;
     case 'transitionStateEffect':
@@ -19620,8 +19639,12 @@ async function insertRecord(
   );
   await withinTaken();
   await amountKept();
-  if (linksJudged(mode))
+  if (linksJudged(mode)) {
     await requireOwnCode(client, { view, storage }, entity, input.recordId);
+    await requireTreePlace(client, { view, storage }, entity, input, {
+      created: true,
+    });
+  }
   await requireStays(
     client,
     storage,
@@ -19673,6 +19696,27 @@ async function requireOwnCode(
     throw failure(PARTNER_CODE_TAKEN, taken.sentence, entity.entityId, {
       ...taken,
     });
+}
+
+/** RECORD-TREE-1: whichever writer comes, a record never stands inside itself
+ * nor in two places of a tree; the refusal rolls the write back. */
+async function requireTreePlace(
+  client: PoolClient,
+  { view, storage }: AmountScope,
+  entity: StorageEntity,
+  input: MutationInput,
+  how?: Parameters<typeof recordTreeRefused>[6],
+): Promise<void> {
+  const refused = await recordTreeRefused(
+    client,
+    storage,
+    view.projections.surface.payload,
+    entity.entityId,
+    input.recordId,
+    input.editCompany ?? writerCompany(entity, input),
+    how,
+  );
+  if (refused) throw failure(RECORD_TREE_REFUSED, refused, entity.entityId);
 }
 
 /** EVERY-LINKED-1: what hangs on a finished record stays as it was asked for,
@@ -20092,6 +20136,12 @@ async function updateRecord(
   requireMutation(result.rowCount);
   await amountKept();
   await requireOwnCode(client, scope, entity, input.recordId);
+  // RECORD-TREE-1: a link that starts by itself moves a record as a chosen one.
+  const started = Object.keys(input.startedLinks ?? {});
+  if (started.length)
+    await requireTreePlace(client, scope, entity, input, {
+      written: started,
+    });
 }
 
 /**
@@ -20684,6 +20734,7 @@ async function setRecordLink(
   storage: StorageTargetPayloadV1,
   entity: StorageEntity,
   input: MutationInput,
+  mode: DocumentNumberMode,
 ): Promise<void> {
   const relation = storage.relations.find(
     (candidate) =>
@@ -20737,6 +20788,10 @@ async function setRecordLink(
   await withinTaken();
   await amountKept();
   await requireOwnCode(client, { view, storage }, entity, input.recordId);
+  if (linksJudged(mode))
+    await requireTreePlace(client, { view, storage }, entity, input, {
+      written: [relation.relationId],
+    });
 }
 
 /**
@@ -21602,6 +21657,7 @@ async function setArchiveState(
   archive: boolean,
   /** JOB-RIGHT-1: links that stay when the record they name is archived. */
   staysLinked: ReadonlySet<string>,
+  mode: DocumentNumberMode,
 ): Promise<void> {
   if (archive) {
     await lockLifecycleRecord(client, entity, input.recordId);
@@ -21658,8 +21714,11 @@ async function setArchiveState(
   requireMutation(result.rowCount);
   await withinTaken();
   await amountKept();
-  if (!archive)
+  if (!archive) {
     await requireOwnCode(client, { view, storage }, entity, input.recordId);
+    if (linksJudged(mode))
+      await requireTreePlace(client, { view, storage }, entity, input);
+  }
 }
 
 /** Names no record: the person sees the old name on the page they pressed. */

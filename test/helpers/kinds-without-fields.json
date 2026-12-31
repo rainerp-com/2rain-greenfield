@@ -94,6 +94,7 @@
   "unNarrowPermission",
   "declareCostLines",
   "declarePartnerCodes",
+  "declareRecordTree",
   "declareNewBeside",
   "declareOddRule",
   "declareEnginePart"

@@ -231,6 +231,7 @@ import {
   structureBindings,
 } from '../../canonical-model/src/structure.js';
 import { storedStructureCycle } from './structure-read.js';
+import { RecordTreeStoredRefusal } from './record-tree-swap.js';
 import {
   numbersThere,
   withModuleRuntimeRole,
@@ -424,6 +425,8 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_CONSENT_REVISION_UNREAD'
   // BOM-3a fix round: lines stored before the structure was declared loop.
   | 'CUSTOMIZE_STRUCTURE_CYCLE_STORED'
+  // RECORD-TREE-1: records that are there already do not fit the new tree.
+  | 'CUSTOMIZE_RECORD_TREE_STORED'
   // SANDBOXED-LOGIC-1: a calculation's example failed again at approval.
   | 'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED'
   | 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED'
@@ -1595,7 +1598,10 @@ function staffReviewRefusalFor(error: unknown): StaffReviewRefusalCode | null {
       return 'STALE';
     if (error.code === 'CUSTOMIZE_ROLE_NOT_DELEGABLE')
       return 'ROLE_NOT_DELEGABLE';
-    if (error.code === 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS')
+    if (
+      error.code === 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS' ||
+      error.code === 'CUSTOMIZE_RECORD_TREE_STORED'
+    )
       return 'STORAGE_REFUSED';
     // STAFF-APPROVAL-MERGE-1 (review I4): a calculation that fails its own
     // examples is a candidate that does not verify.
@@ -9612,5 +9618,7 @@ function refuseOnLiveRows(error: unknown): never {
       'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS',
       error.message,
     );
+  if (error instanceof RecordTreeStoredRefusal)
+    throw new CustomizationServiceRefusal(error.code, error.message);
   throw stockUnitsOut(error) ?? error;
 }

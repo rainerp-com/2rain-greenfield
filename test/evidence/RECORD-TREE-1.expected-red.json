@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "RECORD-TREE-1",
+  "entries": [
+    {
+      "name": "record-tree-loop-unchecked",
+      "claim": "A record never stands inside itself.",
+      "file": "packages/postgres-provider/src/record-tree-guard.ts",
+      "original": "if (walk.met) return",
+      "replacement": "if (walk.met && false) return",
+      "test": {
+        "files": ["test/postgres/record-tree.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree.test.ts",
+          "name": "a record never stands inside itself",
+          "expected": "succeeded"
+        }
+      ]
+    }
+  ]
+}

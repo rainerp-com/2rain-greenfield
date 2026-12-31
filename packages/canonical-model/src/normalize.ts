@@ -900,6 +900,13 @@ function normalizeParsed(
           compareCodeUnits(left.entityId, right.entityId),
         ),
       }),
+    // RECORD-TREE-1: emitted only when declared.
+    ...(authored.languageVersion === 'v6' &&
+      authored.recordTrees && {
+        recordTrees: authored.recordTrees
+          .map((tree) => ({ ...tree, links: sortedStrings(tree.links) }))
+          .sort((left, right) => compareCodeUnits(left.treeId, right.treeId)),
+      }),
     // NEW-BESIDE-1: emitted only when declared.
     ...(authored.languageVersion === 'v6' &&
       authored.newBeside && {

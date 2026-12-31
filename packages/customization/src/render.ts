@@ -299,6 +299,7 @@ import { rowRuleSentences } from './row-rule-words.js';
 import { changeHistorySentences } from './change-kinds/declare-change-history.js';
 import { fileImportSentences } from './change-kinds/declare-file-import.js';
 import { partnerCodesSentences } from './change-kinds/declare-partner-codes.js';
+import { recordTreeSentences } from './change-kinds/declare-record-tree.js';
 import { recordCodesSentences } from './change-kinds/declare-record-codes.js';
 import { oddRuleSentences } from './odd-rule-words.js';
 import { recordCopySentences } from './change-kinds/declare-record-copy.js';
@@ -1322,6 +1323,7 @@ export function renderReleaseDiff(input: {
     // COPY-RECORD-1: what a copy takes along.
     ...recordCopySentences(from as unknown as Json, to as unknown as Json),
     ...partnerCodesSentences(from as unknown as Json, to as unknown as Json),
+    ...recordTreeSentences(from as unknown as Json, to as unknown as Json),
   );
   // EXPLAIN-1: what is worth a look.
   lines.push(

@@ -789,6 +789,14 @@ declaration(
 // stock, and the same with the repair order retired.
 const repairOrders = applied(base, [lineStockFixture.hostChange()]) as Base;
 const retiredRepairOrders = structuredClone(repairOrders);
+// RECORD-TREE-1: the link of a place to the place it is in, retired.
+const retiredPlaces = structuredClone(repairOrders);
+declaration(
+  retiredPlaces,
+  'relations',
+  'relationId',
+  id('relation.location_parent'),
+).lifecycle = 'retired';
 // EXPLAIN-1: casks by litres, and the same retired.
 const casks = withCasks(base as never) as unknown as Base;
 const retiredCasks = structuredClone(casks);
@@ -2492,6 +2500,19 @@ const cases = {
     change: ROW_RULE,
     code: 'RETIRED_TARGET',
     subject: 'declareRowRule',
+  },
+  // RECORD-TREE-1: a retired link identifies it.
+  declareRecordTree: {
+    source: repairOrders,
+    conflict: retiredPlaces,
+    change: {
+      kind: 'declareRecordTree',
+      stands: 'yes',
+      name: 'Where it is',
+      links: [id('relation.location_parent')],
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('relation.location_parent'),
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

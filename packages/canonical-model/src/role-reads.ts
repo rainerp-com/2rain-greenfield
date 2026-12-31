@@ -132,6 +132,8 @@ const OWN_PARTS: ReadonlySet<string> = new Set([
   'rowRules',
   // GOING-OUT-1: says how far ahead a date lies; it reads no record.
   'farDates',
+  // RECORD-TREE-1: says which links lead up; it opens no record to anybody.
+  'recordTrees',
   // NEW-BESIDE-1: says which form opens beside a link; it reads no record.
   'newBeside',
   'fields',
@@ -398,6 +400,7 @@ const PART_WORDS: Readonly<Record<string, string>> = {
   firstPages: 'the first page of a role',
   ownPages: 'a page of your own',
   menuCounts: 'a number in the menu',
+  recordTrees: 'a tree of records',
   formulaRules: 'a check made when a record is saved',
   ledgerDimensions: 'the books',
   lineFills: 'lines filled from a list',
