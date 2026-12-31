@@ -1,0 +1,106 @@
+diff --git a/packages/postgres-provider/src/billed-arrivals.ts b/packages/postgres-provider/src/billed-arrivals.ts
+index 85d1b88c87..b32d3d66b6 100644
+--- a/packages/postgres-provider/src/billed-arrivals.ts
++++ b/packages/postgres-provider/src/billed-arrivals.ts
+@@ -148,7 +148,11 @@ const sameUnit = (left: string | null, right: string | null) =>
+   right === null ||
+   left.trim().toLowerCase() === right.trim().toLowerCase();
+ const sum = (lines: readonly BilledLine[]) =>
+-  lines.reduce((all, one) => all + decimalUnits(one.quantity), 0n);
++  lines.reduce((all, one) => {
++    const billed = decimalUnits(one.quantity);
++    // A line below nothing takes no goods off the bills of others.
++    return billed > 0n ? all + billed : all;
++  }, 0n);
+ 
+ /** Rows of this tenant alone, said beside the row security: it is also what the
+  * indexes of the links begin with. */
+@@ -401,7 +405,9 @@ export function beyondArrived(
+   const beyond = lines.flatMap((line) => {
+     const own = line.bills.filter((one) => one.bill === bill);
+     const others = line.bills.filter((one) => one.bill !== bill);
+-    if (sum(own) <= 0n) return [];
++    if (!own.length) return [];
++    if (own.some(({ quantity }) => decimalUnits(quantity) <= 0n))
++      return [{ line, own, others, otherUnits: false }];
+     const kept = decimalUnits(line.kept);
+     const otherUnits = line.bills.some(
+       ({ unit }) => !sameUnit(unit, line.unit),
+@@ -534,6 +540,9 @@ export function billedBeyondWords(
+         ? 'none of its goods are here'
+         : 'nothing came in on it'
+     }: they were not received yet, or all went back. Receive the goods first, or take the line off this bill.${end}`;
++  const none = own.filter(({ quantity }) => decimalUnits(quantity) <= 0n);
++  if (none.length)
++    return `${none.length > 1 ? 'Lines' : 'Line'} ${listed(none.map(({ place }) => String(place)))} of this bill ${none.length > 1 ? 'name' : 'names'} ${from} and ${none.length > 1 ? 'say' : 'says'} no quantity above 0. Write how much of it is billed, or take the line off this bill.${end}`;
+   const billed = others.length
+     ? `${billsNamed(others, nameOf)} ${new Set(others.map(({ bill }) => bill)).size > 1 ? 'have' : 'has'} it already`
+     : '';
+diff --git a/packages/postgres-provider/src/billed-price.ts b/packages/postgres-provider/src/billed-price.ts
+index c06d1b1240..40247b2b83 100644
+--- a/packages/postgres-provider/src/billed-price.ts
++++ b/packages/postgres-provider/src/billed-price.ts
+@@ -39,6 +39,8 @@ export function otherPriceSentence(
+     readonly costCurrency: string;
+     readonly price: string;
+     readonly currency: string;
++    /** What the line comes to on the bill. */
++    readonly amount: string;
+   },
+   scale: number,
+ ): string | null {
+@@ -47,18 +49,21 @@ export function otherPriceSentence(
+     line.arrivedUnit === null ||
+     line.unit.trim().toLowerCase() === line.arrivedUnit.trim().toLowerCase();
+   const comparable = alike && line.costCurrency === line.currency;
+-  if (comparable && exact(line.cost) === exact(line.price)) return null;
++  const step = 10n ** BigInt(36 - scale);
++  const minorOf = (value: bigint) => (value + step / 2n) / step;
++  const cost = minorOf(exact(line.quantity) * exact(line.cost));
++  const billed = minorOf(exact(line.amount) * 10n ** 18n);
++  if (comparable && exact(line.cost) === exact(line.price) && cost === billed)
++    return null;
+   const each = (unit: string | null) =>
+     alike || !unit ? ' each' : ` for one ${unit}`;
+   const both =
+     `${line.item}: ${priceText(line.quantity, 0)}${line.unit ? ` ${line.unit}` : ''}, received at ${line.costCurrency} ${priceText(line.cost, scale)}${each(line.arrivedUnit)}, ` +
+     `billed at ${line.currency} ${priceText(line.price, scale)}${alike ? '' : each(line.unit)}.`;
+   if (!comparable) return both;
+-  const difference =
+-    exact(line.quantity) * (exact(line.price) - exact(line.cost));
+-  const size = difference < 0n ? -difference : difference;
+-  const step = 10n ** BigInt(36 - scale);
+-  const minor = (size + step / 2n) / step;
++  const difference = billed - cost;
++  const minor = difference < 0n ? -difference : difference;
++  if (!minor) return both;
+   return `${both} The difference is ${line.currency} ${bankDecimal(String(minor), scale)} ${difference < 0n ? 'less' : 'more'}.`;
+ }
+ 
+@@ -149,6 +154,7 @@ export async function otherPrices(
+     const price = told(line, billField('price'));
+     const quantity = told(line, stock.quantityFieldId);
+     const cost = told(came, roles.unitCost);
++    const amount = told(line, item.lines.amountFieldId);
+     const costCurrency = told(head, roles.currency);
+     // A bill whose lines hold no price of their own has none to compare.
+     if (line && !(billField('price') in line.values)) continue;
+@@ -156,8 +162,9 @@ export async function otherPrices(
+       !price ||
+       !quantity ||
+       !cost ||
++      !amount ||
+       !costCurrency ||
+-      ![price, quantity, cost].every((value) => PLAIN.test(value))
++      ![price, quantity, cost, amount].every((value) => PLAIN.test(value))
+     ) {
+       unseen += 1;
+       continue;
+@@ -181,6 +188,7 @@ export async function otherPrices(
+         cost,
+         costCurrency,
+         price,
++        amount,
+         currency: bill.currency,
+       },
+       bill.scale,
