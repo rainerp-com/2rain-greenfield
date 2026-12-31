@@ -1389,6 +1389,7 @@ export class PostgresModuleRuntimeInterpreter
   // Set to the sentinel only by `forReleaseVerification` (ruling A6).
   #documentNumbers: DocumentNumberMode = 'sequence';
   readonly #workflowRunId: string | undefined;
+  readonly #workflowEffect: string | undefined;
   readonly #validationReadPolicy:
     | ((
         releaseId: string,
@@ -1422,6 +1423,9 @@ export class PostgresModuleRuntimeInterpreter
       readonly reportClock?: () => Date;
       readonly recordFactReader?: RecordFactReader;
       readonly workflowRunId?: string;
+      /** BILL-IN-1: the call of the run that these writes are of, where one
+       * call makes a record with its lines, each under a key of its own. */
+      readonly workflowEffect?: string;
       readonly capabilityFactories?: readonly PostgresCapabilityOperationExecutorFactory[];
       readonly validationReadPolicy?: (
         releaseId: string,
@@ -1452,6 +1456,7 @@ export class PostgresModuleRuntimeInterpreter
       )
         throw new RangeError('Invalid report reader limit ' + k);
     this.#workflowRunId = options.workflowRunId;
+    this.#workflowEffect = options.workflowEffect;
     this.#capabilityFactories = options.capabilityFactories ?? [];
     this.#validationReadPolicy = options.validationReadPolicy;
     this.#pinnedStorageTargets = new ValidatedPinnedStorageTargetCache(
@@ -3422,7 +3427,12 @@ export class PostgresModuleRuntimeInterpreter
       },
       async (client) => {
         if (channel === 'WORKFLOW')
-          await assertWorkflowWriteFence(client, writer, this.#workflowRunId);
+          await assertWorkflowWriteFence(
+            client,
+            writer,
+            this.#workflowRunId,
+            this.#workflowEffect,
+          );
         const filled = async () => {
           if (binding.mode !== 'append')
             await assertLineFillEmpty(
@@ -5326,6 +5336,7 @@ export class PostgresModuleRuntimeInterpreter
               client,
               request,
               this.#workflowRunId,
+              this.#workflowEffect,
             );
           await askRolePress(client, request, parsedInput);
           if (
@@ -21790,6 +21801,7 @@ async function assertWorkflowWriteFence(
   client: PoolClient,
   request: SemanticOperationExecutionRequest,
   runId: string | undefined,
+  effect: string = request.idempotencyKey,
 ): Promise<void> {
   if ((await lockedPolicyVersion(client, request)) !== request.policyVersion)
     throw failure(
@@ -21808,7 +21820,7 @@ async function assertWorkflowWriteFence(
             request.view.pointer.pointerId,
             request.view.release.releaseId,
             request.view.pointer.fence,
-            request.idempotencyKey,
+            effect,
           ],
         )
         .catch((error: unknown) => {

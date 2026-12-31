@@ -99,6 +99,12 @@ export interface ComposedApplicationServerOptions {
   /** TASKS-SURVIVE-2: `'issue'` writes rendered confirmation grants as rows. */
   readonly confirmationGrantRows?: 'accept' | 'issue';
   readonly documentDemoScanner?: true;
+  /** MAIL-1: a test's own app at Microsoft. `main.ts` never passes one, so the
+   * way to Outlook and back is closed. */
+  readonly outlookApp?: {
+    readonly clientId: string;
+    readonly redirect: string;
+  };
   readonly stagedScanner?: StagedDocumentScanner;
   readonly host?: string;
   readonly port?: number;
@@ -416,8 +422,9 @@ export async function startComposedApplication(
         itemVoids: runtime.itemVoids,
         documentEmails: {
           read: runtime.documentEmails,
-          sender: NO_MAIL_SERVICE,
+          senderOf: runtime.companySender,
         },
+        ...(runtime.cameBack && { cameBack: runtime.cameBack }),
         recordInvoiced: runtime.recordInvoiced,
         recordOrdered: runtime.recordOrdered,
         raisedFrom: runtime.raisedFrom,
@@ -498,7 +505,19 @@ export async function startComposedApplication(
         ...(runtime.documents ? { documents: runtime.documents } : {}),
         live: doors(),
         ...(options.formFill
-          ? { formFill: formFillEndpoint(runtime, options.formFill) }
+          ? {
+              formFill: formFillEndpoint(
+                runtime,
+                options.formFill,
+                // MAIL-2: in the local demo alone.
+                runtime.identityMode === 'LOCAL_DEMO'
+                  ? runtime.mailFiles
+                  : undefined,
+                runtime.identityMode === 'LOCAL_DEMO'
+                  ? runtime.papers
+                  : undefined,
+              ),
+            }
           : {}),
         // LEARN-1 S1: the role guide reads the Customize service's release
         // loader, so it is served where Customize is (local demo).
@@ -624,6 +643,7 @@ export async function openComposedApplicationRuntime(
     | 'rollbackReleaseRoot'
     | 'tenantSlug'
     | 'documentDemoScanner'
+    | 'outlookApp'
     | 'stagedScanner'
     | 'workflowScheduler'
     | 'formFill'
@@ -668,6 +688,7 @@ export async function openComposedApplicationRuntime(
     },
     databaseUrl: options.databaseUrl,
     ...(options.formFill && { paperServices: options.formFill }),
+    ...(options.outlookApp && { outlookApp: options.outlookApp }),
     documents: options.stagedScanner
       ? { stagedScanner: options.stagedScanner }
       : options.documentDemoScanner

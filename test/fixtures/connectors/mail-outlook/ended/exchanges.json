@@ -1,0 +1,17 @@
+[
+  {
+    "request": {
+      "method": "POST",
+      "url": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+      "body": "client_id=made-up-app&grant_type=refresh_token&scope=openid+email+offline_access+https%3A%2F%2Fgraph.microsoft.com%2FMail.Send&client_secret=%5Bsecret%5D&refresh_token=%5Bsecret%5D",
+      "authorized": false
+    },
+    "response": {
+      "status": 400,
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": "{\"error\": \"invalid_grant\", \"error_description\": \"made up\"}"
+    }
+  }
+]

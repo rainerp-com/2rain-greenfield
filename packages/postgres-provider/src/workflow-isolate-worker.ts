@@ -166,6 +166,7 @@ try {
         propose: (act, input, says) => dispatch({ kind: 'propose', act, input, says }),
         withdraw: (ticket) => dispatch({ kind: 'withdraw', ticket }),
         waitFor: (branches) => dispatch({ kind: 'waitFor', branches }),
+        readPaper: (input) => dispatch({ kind: 'readPaper', file: input.file, as: input.as }),
       };
       const sites = [];
       const methods = ${JSON.stringify(data.traceMethods ?? [])};

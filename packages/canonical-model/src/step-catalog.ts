@@ -62,6 +62,7 @@ import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
 import type { GatheredCostAct } from './gathered-cost.js';
 import { writeOffOffers } from './write-off.js';
 import { CLOCK_SOURCE } from './clock-source.js';
+import { MAIL_SOURCES } from './mail-source-ids.js';
 import {
   flowTypes,
   WORKFLOW_FAILED_SOURCE,
@@ -152,6 +153,7 @@ export type StepEngineKind =
   | 'stopRun'
   | 'tryAgain'
   | 'setClock'
+  | 'startAtMailbox'
   | 'startNow'
   | 'holdClock'
   | 'giveWorkflow'
@@ -169,6 +171,25 @@ export type StepEngineKind =
   | 'goTo'
   | 'countLine'
   | 'openCamera'
+  | 'connectMailbox'
+  | 'renewMailbox'
+  | 'connectOutlook'
+  | 'signInMailbox'
+  | 'wordMailbox'
+  | 'testMailbox'
+  | 'seeSender'
+  | 'takeOverMailbox'
+  | 'endMailbox'
+  | 'readMailbox'
+  | 'readersOfMailbox'
+  | 'keepMailbox'
+  | 'emptyMailbox'
+  | 'blankMail'
+  | 'mailWent'
+  | 'mailDidNotGo'
+  | 'takeBackMail'
+  | 'stopAddress'
+  | 'allowAddress'
   | 'chooseCosts'
   | 'costsWait'
   | 'costsBack'
@@ -1334,6 +1355,139 @@ const postsJournal = ({ part }: DesignIndex): readonly Row[] =>
 
 const ONLY_A_PERSON =
   'a workflow asks a person, and only that person answers, one row at a time';
+/** MAIL-1: the lists of the mail of a design that sends papers. MAIL-2: what is
+ * read is there in every design. */
+const ofMail =
+  (sourceId: string, always = false) =>
+  ({ part }: DesignIndex): readonly StepOffer[] =>
+    (always && part('entities').length > 0) ||
+    part('documentEmails').some(({ customerRelationId }) => customerRelationId)
+      ? [{ sourceId, operationIds: [], needs: 'any' }]
+      : [];
+const OWNER_ONLY = 'Only the owner of the company.';
+const KEEPS_MAIL: readonly StepAsk[] = [
+  {
+    id: 'keepDays',
+    label: 'Days its mail is kept, from 30 to 3650',
+    type: 'quantity',
+    required: true,
+    starts: 'now',
+  },
+  {
+    id: 'roomGb',
+    label: 'Room for it in gigabytes, from 1 to 1000',
+    type: 'quantity',
+    required: true,
+    starts: 'now',
+  },
+  {
+    id: 'startsHour',
+    label: 'Workflows its mail may start in an hour, up to 500',
+    type: 'quantity',
+    required: true,
+    starts: 'now',
+  },
+  {
+    id: 'checkedBy',
+    label:
+      'The name your mail service signs its check of a sender with, if you know it',
+    type: 'text',
+    required: false,
+    starts: 'now',
+    maximumLength: 253,
+  },
+];
+const MAY_SEND = 'Who may send that paper by email.';
+const MAY_SEND_ANY = 'Who may send papers of this company by email.';
+const mailText = (
+  id: string,
+  label: string,
+  maximumLength: number,
+  required = true,
+): StepAsk => ({
+  id,
+  label,
+  type: 'text',
+  required,
+  starts: 'now',
+  maximumLength,
+});
+const SECRET: StepAsk = {
+  id: 'password',
+  label: 'Password of the mailbox',
+  type: 'secret',
+  required: true,
+  starts: 'empty',
+  maximumLength: 200,
+};
+const MAILBOX_WORDS: readonly StepAsk[] = [
+  mailText('name', 'Name it comes from', 100, false),
+  mailText('signature', 'Signature under every email', 500, false),
+  mailText(
+    'answersTo',
+    'Answers go to, if not here',
+    EMAIL_ADDRESS_MAXIMUM,
+    false,
+  ),
+  {
+    id: 'dayLimit',
+    label: 'Emails a day at most, up to 1500',
+    type: 'quantity',
+    required: true,
+    starts: 'now',
+  },
+];
+const MAIL_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notAllowed: 'This is not yours to do here.',
+  input: 'Something filled in cannot be used. Nothing was changed.',
+  closed:
+    'Mailboxes cannot be connected here yet: this server has no key to seal a password with. Nothing was changed.',
+} as const;
+/** An act of the mail engine; its engine alone says who may, for every row. */
+const mailAct = (
+  kind: StepEngineKind,
+  sourceId: string,
+  {
+    on,
+    label,
+    does,
+    whoMay,
+    always,
+    asks = [],
+    reads,
+    again,
+    undo,
+    ...more
+  }: Pick<StepButton, 'label' | 'does' | 'reads' | 'again' | 'undo'> &
+    Pick<StepCatalogEntry, 'onlyByYes' | 'also'> & {
+      readonly on?: 'list';
+      /** MAIL-2: also where the design sends nothing. */
+      readonly always?: true;
+      readonly whoMay: string;
+      readonly asks?: readonly StepAsk[];
+    },
+): StepCatalogEntry =>
+  engine(kind, ['record', 'state'], {
+    notAStep: 'a person says it of one mailbox, email or address at a time',
+    ...more,
+    button: {
+      version: 1,
+      on: on ?? { row: sourceId },
+      label,
+      does,
+      asks,
+      whoMay,
+      offered: { byDesign: ofMail(sourceId, always) },
+      keys: 'derived',
+      reads,
+      refusals: MAIL_REFUSALS,
+      again,
+      undo,
+      compared: 'underLocks',
+    },
+  });
+
 /** On the pages of the types a row can stand for, and on a list of the rows
  * themselves; the right is of what each row names. */
 const answersWorkflows =
@@ -3362,6 +3516,35 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       compared: 'underLocks',
     },
   }),
+  // MAIL-2, BILL-IN-1: a workflow begins that an email, at which mailbox, or a
+  // handed-in file may start.
+  startAtMailbox: engine('startAtMailbox', ['record', 'state'], {
+    notAStep: LOOKED_AFTER,
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: { row: CLOCK_SOURCE },
+      label: 'Let it begin',
+      does: 'It says at which mailbox of the company an email starts a workflow of your own, or that a file somebody hands in starts it. It then works with the rights of whoever said so, as they are on that day, within what was approved for the workflow. Another start of the same workflow ends.',
+      asks: [
+        {
+          id: 'mailbox',
+          label: 'Mailbox',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      rightsByRow: true,
+      offered: { byDesign: looksAfter },
+      keys: 'derived',
+      reads: ['which workflow it is and which mailboxes you read'],
+      refusals: CLOCK_REFUSALS,
+      again: 'A second press finds it chosen and changes nothing.',
+      undo: { entry: 'holdClock' },
+      compared: 'underLocks',
+    },
+  }),
   startNow: engine('startNow', ['record', 'state'], {
     notAStep: LOOKED_AFTER,
     onlyByYes: 'posts',
@@ -3478,6 +3661,236 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       undo: 'A run that goes on can be stopped. One that was put away stays so.',
       compared: 'underLocks',
     },
+  }),
+  // MAIL-1: a company's own mailbox, and what became of its emails. Each is an act
+  // of the mail engine on a list over what it lets others list.
+  connectMailbox: mailAct('connectMailbox', MAIL_SOURCES.mailboxes, {
+    on: 'list',
+    label: 'Connect a mailbox',
+    does: 'It fills in the mailbox your company sends its papers from. Nothing goes from it before you signed it with your passkey.',
+    whoMay: OWNER_ONLY,
+    asks: [
+      mailText('address', 'Email address', EMAIL_ADDRESS_MAXIMUM),
+      mailText('host', 'Mail server, for example mail.your-company.com', 253),
+      {
+        id: 'port',
+        label: 'How it is reached',
+        type: 'choice',
+        required: true,
+        starts: 'now',
+      },
+      mailText('user', 'User name', 200),
+      SECRET,
+      ...MAILBOX_WORDS,
+    ],
+    reads: ['the address, the mail server, and that it needs your passkey'],
+    again: 'A second press finds it there and connects nothing twice.',
+    undo: { entry: 'endMailbox' },
+  }),
+  connectOutlook: mailAct('connectOutlook', MAIL_SOURCES.mailboxes, {
+    on: 'list',
+    label: 'Connect Outlook',
+    does: 'It leads to the sign-in of Microsoft, where the mailbox is chosen that your company sends its papers from. Nothing goes from it before you signed it with your passkey, and no paper before you saw a test.',
+    whoMay: OWNER_ONLY,
+    asks: MAILBOX_WORDS,
+    reads: ['what Microsoft will ask you for, and that it needs your passkey'],
+    again: 'A second press begins the sign-in anew; only the last one counts.',
+    undo: { entry: 'endMailbox' },
+  }),
+  signInMailbox: mailAct('signInMailbox', MAIL_SOURCES.mailboxes, {
+    label: 'Sign in again at Outlook',
+    also: ['sends'],
+    does: 'It leads to the sign-in of Microsoft for the same mailbox, which then goes on with what waits. Another mailbox does not take its place.',
+    whoMay: OWNER_ONLY,
+    reads: ['which mailbox it is and why it is paused'],
+    again: 'A second press begins the sign-in anew.',
+    undo: { entry: 'endMailbox' },
+  }),
+  renewMailbox: mailAct('renewMailbox', MAIL_SOURCES.mailboxes, {
+    label: 'Give the new password',
+    also: ['sends'],
+    does: 'The mailbox goes on with a new password, with what waits. Another address or mail server is another mailbox.',
+    whoMay: OWNER_ONLY,
+    asks: [SECRET],
+    reads: ['which mailbox it is and why it is paused'],
+    again: 'A second press changes nothing.',
+    undo: 'Give another password.',
+  }),
+  wordMailbox: mailAct('wordMailbox', MAIL_SOURCES.mailboxes, {
+    label: 'Name, signature and limit',
+    does: 'It changes the name an email comes from, what stands under every email, where answers go and how many may go in a day.',
+    whoMay: OWNER_ONLY,
+    asks: MAILBOX_WORDS,
+    reads: ['what it is now and what it becomes'],
+    again: 'A second press changes nothing.',
+    undo: 'Change it back.',
+  }),
+  testMailbox: mailAct('testMailbox', MAIL_SOURCES.mailboxes, {
+    label: 'Send a test',
+    does: 'It sends one email with fixed words to the mailbox itself, and to nobody else.',
+    whoMay: OWNER_ONLY,
+    onlyByYes: 'sends',
+    reads: ['to which address it goes, and how many may still go today'],
+    again: 'The same press sends one test, however often it is sent.',
+    undo: 'An email that went cannot be taken back.',
+  }),
+  seeSender: mailAct('seeSender', MAIL_SOURCES.mailboxes, {
+    label: 'Say who the test is from',
+    does: 'It writes down which sender you saw on the test. Papers may go from this mailbox after that, and only when it is the address of the mailbox.',
+    whoMay: OWNER_ONLY,
+    asks: [
+      mailText(
+        'sender',
+        'The address the test came from',
+        EMAIL_ADDRESS_MAXIMUM,
+      ),
+    ],
+    reads: ['which mailbox it is and which address you saw'],
+    again: 'A second press finds it written down and changes nothing.',
+    undo: { entry: 'endMailbox' },
+  }),
+  takeOverMailbox: mailAct('takeOverMailbox', MAIL_SOURCES.mailboxes, {
+    label: 'Take over',
+    does: 'The mailbox of a person who is no longer here becomes yours. It goes on, with what waits, once you signed it with your passkey.',
+    whoMay: OWNER_ONLY,
+    also: ['givesAccess'],
+    reads: ['who connected it'],
+    again: 'A second press changes nothing.',
+    undo: { entry: 'endMailbox' },
+  }),
+  endMailbox: mailAct('endMailbox', MAIL_SOURCES.mailboxes, {
+    label: 'End this mailbox',
+    does: 'Its password is thrown away and nothing goes from it any more. What waits is stopped.',
+    whoMay: OWNER_ONLY,
+    reads: ['how many emails wait and are stopped by it'],
+    again: 'A second press finds it ended.',
+    undo: 'Connect it again.',
+  }),
+  // MAIL-2: a mailbox that is read, and what came to it.
+  readMailbox: mailAct('readMailbox', MAIL_SOURCES.mailboxes, {
+    on: 'list',
+    always: true,
+    label: 'Read a mailbox',
+    does: 'It fills in a mailbox whose mail then stands in a list here. Nothing is read before you signed it with your passkey, and nothing at the mail server is changed. It sends nothing. Its password is kept here: take a mailbox made for this alone, or a password that can only read, if your mail service has one.',
+    whoMay: OWNER_ONLY,
+    asks: [
+      mailText('address', 'Email address', EMAIL_ADDRESS_MAXIMUM),
+      mailText('host', 'Mail server, for example imap.your-company.com', 253),
+      mailText('user', 'User name', 200),
+      SECRET,
+      ...KEEPS_MAIL,
+    ],
+    reads: [
+      'the address, the mail server, how long mail is kept and who sees it',
+    ],
+    again: 'A second press finds it there and connects nothing twice.',
+    undo: { entry: 'endMailbox' },
+  }),
+  readersOfMailbox: mailAct('readersOfMailbox', MAIL_SOURCES.mailboxes, {
+    always: true,
+    label: 'Who reads it',
+    also: ['givesAccess'],
+    does: 'It names somebody who sees everything that came to this mailbox, or takes that back.',
+    whoMay: 'Only whoever connected the mailbox.',
+    asks: [
+      {
+        id: 'person',
+        label: 'Who',
+        type: 'choice',
+        required: true,
+        starts: 'now',
+      },
+      {
+        id: 'may',
+        label: 'They read this mailbox',
+        type: 'yesNo',
+        required: true,
+        starts: 'now',
+      },
+    ],
+    reads: ['who reads it now'],
+    again: 'A second press changes nothing.',
+    undo: 'Press it again and take the name off.',
+  }),
+  keepMailbox: mailAct('keepMailbox', MAIL_SOURCES.mailboxes, {
+    always: true,
+    label: 'How long mail is kept',
+    does: 'It changes how long the mail of a mailbox is kept here and how much room it has. What is over its time is taken away.',
+    whoMay: OWNER_ONLY,
+    asks: KEEPS_MAIL,
+    reads: ['what it is now and what it becomes'],
+    again: 'A second press changes nothing.',
+    undo: 'Change it back. What was taken away does not come back.',
+  }),
+  emptyMailbox: mailAct('emptyMailbox', MAIL_SOURCES.mailboxes, {
+    always: true,
+    label: 'Take away what came',
+    does: 'It takes away the words and files of everything that came to a mailbox that has ended.',
+    whoMay: OWNER_ONLY,
+    reads: ['which mailbox it is'],
+    again: 'A second press finds nothing left.',
+    undo: 'What is taken away does not come back here. At the mail server nothing is changed.',
+  }),
+  blankMail: mailAct('blankMail', MAIL_SOURCES.received, {
+    always: true,
+    label: 'Take its words away',
+    does: 'It takes away sender, subject, text and files of an email, or of everything one sender wrote to this mailbox. That something came, and when, stays.',
+    whoMay: 'Who reads this mailbox.',
+    asks: [
+      {
+        id: 'what',
+        label: 'Of what',
+        type: 'choice',
+        required: true,
+        starts: 'now',
+      },
+    ],
+    reads: ['which email it is, and what stays'],
+    again: 'A second press changes nothing.',
+    undo: 'What is taken away does not come back here. At the mail server nothing is changed.',
+  }),
+  mailWent: mailAct('mailWent', MAIL_SOURCES.open, {
+    label: 'It went',
+    does: 'It writes down that an email went, of which nobody knew. The paper counts as sent.',
+    whoMay: MAY_SEND,
+    reads: ['which email it is and when it was tried'],
+    again: 'A second press changes nothing.',
+    undo: 'Take back on the paper that it was sent.',
+  }),
+  mailDidNotGo: mailAct('mailDidNotGo', MAIL_SOURCES.open, {
+    label: 'It did not go',
+    does: 'It writes down that an email did not go, of which nobody knew. It is not sent again by itself: send a new one.',
+    whoMay: MAY_SEND,
+    reads: ['which email it is and when it was tried'],
+    again: 'A second press changes nothing.',
+    undo: 'What the mail service still says is written beside it.',
+  }),
+  takeBackMail: mailAct('takeBackMail', MAIL_SOURCES.open, {
+    label: 'Do not send it',
+    does: 'An email that still waits is stopped and never goes.',
+    whoMay: MAY_SEND,
+    reads: ['which email it is and what it waits for'],
+    again: 'A second press changes nothing.',
+    undo: 'Send a new one.',
+  }),
+  stopAddress: mailAct('stopAddress', MAIL_SOURCES.stops, {
+    on: 'list',
+    label: 'Stop an address',
+    does: 'An address gets no more mail from this company, whoever sends it.',
+    whoMay: MAY_SEND_ANY,
+    asks: [mailText('address', 'Email address', EMAIL_ADDRESS_MAXIMUM), REASON],
+    reads: ['the address and the reason'],
+    again: 'A second press finds it stopped.',
+    undo: { entry: 'allowAddress' },
+  }),
+  allowAddress: mailAct('allowAddress', MAIL_SOURCES.stops, {
+    label: 'Send there again',
+    does: 'A stopped address gets mail from this company again.',
+    whoMay: MAY_SEND_ANY,
+    asks: [REASON],
+    reads: ['the address, and why it was stopped'],
+    again: 'A second press changes nothing.',
+    undo: { entry: 'stopAddress' },
   }),
   giveNumbers: engine('giveNumbers', ['record', 'value'], {
     notAStep: 'it goes over all records of the list, a part at a time',

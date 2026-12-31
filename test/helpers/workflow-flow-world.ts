@@ -9,6 +9,7 @@ import {
   applyCustomizationPatches,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import type { PaperFill } from '../../packages/canonical-model/src/paper-fill.js';
 import { enginesInUse } from '../../packages/canonical-model/src/engines-in-use.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
@@ -190,6 +191,7 @@ export interface FlowMade {
     readonly queries: readonly string[];
     readonly proposes?: readonly string[];
     readonly reads?: readonly string[];
+    readonly papers?: readonly PaperFill[];
   };
   readonly body: string;
   readonly fixtures: readonly unknown[];

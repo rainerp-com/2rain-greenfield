@@ -354,9 +354,8 @@ test(
                 [],
                 'an email approved for no mail service went out through a real one',
               );
-              assert.deepEqual((await w.outbox(waits))[0]!.events, [
-                'stopped:senderChanged',
-              ]);
+              // MAIL-1: nor does the other one end it by asking.
+              assert.deepEqual((await w.outbox(waits))[0]!.events, []);
             },
           );
 

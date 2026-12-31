@@ -83,6 +83,7 @@ const SAYS: Readonly<Record<string, (target: string) => string>> = {
   propose: (target) => `Proposes to a person: ${target}`,
   withdraw: () => 'Takes back what it proposed',
   waitFor: () => 'Waits for what comes first',
+  readPaper: (target) => `Reads a file into a draft: ${target}`,
 };
 const saysOf = ({ method, target }: WorkflowSite, label: Label): string =>
   SAYS[method]?.(target === null ? 'something' : label(target)) ??

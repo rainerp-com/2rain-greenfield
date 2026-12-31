@@ -138,6 +138,10 @@ const STEP_EXEMPT: Exempt = {
     'markSent takeBackSent dateLot allowExpiredLot addCode makeCode takeOffCode moveCode',
   'what an owner lets the AI do, and what a colleague answers it: kept by the engine, never on a record':
     'addAiLimit liftAiLimit answerAsk',
+  'the engine’s own row of a mailbox, an email or a stopped address: never a record':
+    'connectMailbox renewMailbox connectOutlook signInMailbox wordMailbox testMailbox seeSender takeOverMailbox endMailbox readMailbox readersOfMailbox keepMailbox emptyMailbox blankMail mailWent mailDidNotGo takeBackMail stopAddress allowAddress',
+  'at which mailbox a workflow begins; what it writes stands in its own acts':
+    'startAtMailbox',
   'the clock says it': 'clockIn clockOut',
   'the engine’s own record of goods on hold, of the clock of a workflow, or of who looks after one':
     'holdStock holdTraced releaseStock setClock holdClock startNow giveWorkflow answerFailed',

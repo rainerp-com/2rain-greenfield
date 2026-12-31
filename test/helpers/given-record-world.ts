@@ -158,7 +158,14 @@ export type FestivalWorld = World & ReturnType<typeof festivalOf>;
 export const withFestival = (
   run: (w: FestivalWorld) => Promise<void>,
   release = festivalRelease(),
-) => withHistoryWorld((w) => run({ ...w, ...festivalOf(w) }), release);
+  formFill?: Parameters<typeof withHistoryWorld>[3],
+) =>
+  withHistoryWorld(
+    (w) => run({ ...w, ...festivalOf(w) }),
+    release,
+    undefined,
+    formFill,
+  );
 
 /** Twenty kites and ten stalls: 1.00 of the first, 2.00 of the second, … */
 export const kites = (count = 20) =>

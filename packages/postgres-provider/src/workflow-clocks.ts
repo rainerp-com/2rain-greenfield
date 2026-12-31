@@ -73,7 +73,35 @@ export interface ClockStanding {
   /** Whom this person may give it to; null: they may give it to nobody. */
   readonly mayOwn:
     readonly { readonly id: string; readonly name: string }[] | null;
+  /** MAIL-2: an email may start it, and at which mailbox it does; the start is
+   * `clock`, without a time. */
+  readonly byMail: boolean;
+  /** BILL-IN-1: a file that somebody hands in may start it. */
+  readonly byFile: boolean;
+  /** What the emails, or the files, did that start it. */
+  readonly mail: {
+    readonly of: 'mail' | 'file';
+    /** Null: a mailbox this person does not read, which is not named to them. */
+    readonly address: string | null;
+    readonly lastAt: string | null;
+    /** Of the last seven days. */
+    readonly started: number;
+    readonly waiting: number;
+    readonly failed: number;
+  } | null;
+  /** How many files of the last seven days started nothing, by the reason; also
+   * those of a start that ended or was replaced before their turn. Of mail none
+   * is told here. */
+  readonly filesLost: Readonly<Partial<Record<FileLost, number>>>;
+  /** The mailboxes this person reads. */
+  readonly mailboxes: readonly {
+    readonly id: string;
+    readonly address: string;
+  }[];
 }
+
+/** Why a file that was handed in started nothing. */
+export type FileLost = 'paused' | 'ended' | 'gone' | 'otherVersion';
 
 /** `changed`: somebody was there first. */
 export type ClockAnswer = 'done' | 'changed' | 'notAllowed' | 'noCalendar';
@@ -106,6 +134,18 @@ interface Row {
   readonly may_set: boolean;
   readonly may_own:
     readonly { readonly id: string; readonly name: string }[] | null;
+  readonly by_mail: boolean;
+  readonly mailbox: string | null;
+  readonly mailbox_read: boolean;
+  readonly mailboxes:
+    readonly { readonly id: string; readonly address: string }[] | null;
+  readonly mail_last_at: Date | null;
+  readonly mail_started: number;
+  readonly mail_waiting: number;
+  readonly mail_failed: number;
+  readonly by_file: boolean;
+  readonly at_files: boolean;
+  readonly files_lost: Readonly<Partial<Record<FileLost, number>>>;
 }
 
 /** The company's own zone at a moment, and its day and time there. */
@@ -233,6 +273,22 @@ export function createWorkflowClocks(pool: Pool) {
         onlyThey: row.only_they,
         maySet: row.may_set,
         mayOwn: row.may_own,
+        byMail: row.by_mail,
+        byFile: row.by_file,
+        // A start without a rule is one at a mailbox, or by a file.
+        mail:
+          row.clock_id && Object.keys(row.recurrence ?? {}).length === 0
+            ? {
+                of: row.at_files ? 'file' : 'mail',
+                address: row.mailbox,
+                lastAt: row.mail_last_at?.toISOString() ?? null,
+                started: row.mail_started,
+                waiting: row.mail_waiting,
+                failed: row.mail_failed,
+              }
+            : null,
+        filesLost: row.files_lost,
+        mailboxes: row.mailboxes ?? [],
       }));
     },
 
@@ -353,6 +409,62 @@ export function createWorkflowClocks(pool: Pool) {
           });
           return 'done';
         });
+      } catch (error) {
+        return answerOf(error);
+      }
+    },
+
+    /** MAIL-2: at which mailbox a workflow begins, for the person who says it;
+     * without a mailbox their own goes on. */
+    async atMailbox(
+      view: RequestRuntimeView,
+      company: string,
+      start: {
+        readonly key: string;
+        readonly workflowId: string;
+        readonly mailbox: string | null;
+        readonly instead: string | null;
+      },
+    ): Promise<ClockAnswer> {
+      try {
+        await as(view, (client) =>
+          client.query('SELECT platform.mail_start_put($1, $2, $3, $4, $5)', [
+            company,
+            start.workflowId,
+            start.key,
+            start.mailbox,
+            start.instead,
+          ]),
+        );
+        return 'done';
+      } catch (error) {
+        return answerOf(error);
+      }
+    },
+
+    /** BILL-IN-1: from now on a handed-in file starts it, for the person who says
+     * so; `goesOn`: their own, which was paused. */
+    async byFiles(
+      view: RequestRuntimeView,
+      company: string,
+      start: {
+        readonly key: string;
+        readonly workflowId: string;
+        readonly instead: string | null;
+        readonly goesOn: boolean;
+      },
+    ): Promise<ClockAnswer> {
+      try {
+        await as(view, (client) =>
+          client.query('SELECT platform.file_start_put($1, $2, $3, $4, $5)', [
+            company,
+            start.workflowId,
+            start.key,
+            start.instead,
+            start.goesOn,
+          ]),
+        );
+        return 'done';
       } catch (error) {
         return answerOf(error);
       }

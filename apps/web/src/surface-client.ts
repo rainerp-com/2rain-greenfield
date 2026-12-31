@@ -2151,22 +2151,44 @@ export const SURFACE_CLIENT_SCRIPT =
       reader.readAsDataURL(file);
     });
     const names = (list) => list.map((entry) => entry.label).join(', ');
+    const hereButton = block.querySelector('[data-fill-here]');
+    const hereList = block.querySelector('[data-fill-here-list]');
+    const claimOf = (what) => new URLSearchParams({
+      formFill: what, surface: block.dataset.fillSurface, operation: block.dataset.fillOperation,
+      mode: block.dataset.fillMode, draft: block.dataset.fillMode === 'document' ? block.dataset.fillOperation : '', record: block.dataset.fillRecord, action: block.dataset.fillAction, page: window.location.search,
+    });
+    const post = (what, body) => {
+      const csrf = document.querySelector('meta[name=erp-csrf]')?.content;
+      return fetch('/?' + claimOf(what), { method: 'POST', credentials: 'same-origin', redirect: 'error', headers: { ...(csrf ? { 'x-erp-csrf': csrf } : {}), 'content-type': 'application/json' }, body });
+    };
+    // Files that came by email and this person may read: each is named with who
+    // it says it is from, as text.
+    hereButton?.addEventListener('click', async () => {
+      if (busy) return;
+      say('Looking for files of emails…');
+      const response = await post('here', '{}').catch(() => null);
+      const found = response?.ok ? (await response.json().catch(() => ({}))).files || [] : [];
+      hereList.replaceChildren(new Option('Choose a file', ''), ...found.map(({ ref, label }) => new Option(label, ref)));
+      hereList.hidden = !found.length;
+      say(found.length ? 'Choose the file. Nothing is saved until you save it yourself.' : 'There is no file of an email of the last 30 days that you may read.');
+      if (found.length) hereList.focus();
+    });
+    hereList?.addEventListener('change', () => { const ref = hereList.value; hereList.value = ''; if (ref) void run([{ here: ref }]); });
+    let photo = null;
+    const reading = (on) => { busy = on; pick.disabled = on; if (photo) photo.disabled = on; };
     const run = async (list) => {
       const files = Array.from(list);
       if (busy || !files.length) return;
-      busy = true;
-      pick.disabled = true;
+      reading(true);
       say('Checking and reading ' + files.length + (files.length === 1 ? ' file…' : ' files…'));
       try {
-        const query = new URLSearchParams({
-          formFill: 'read', surface: block.dataset.fillSurface, operation: block.dataset.fillOperation,
-          mode: block.dataset.fillMode, record: block.dataset.fillRecord, action: block.dataset.fillAction, page: window.location.search,
-        });
-        const body = JSON.stringify({ files: await Promise.all(files.map(async (file) => encode(await shrink(file)))) });
-        const csrf = document.querySelector('meta[name=erp-csrf]')?.content;
-        const response = await fetch('/?' + query, { method: 'POST', credentials: 'same-origin', redirect: 'error', headers: { ...(csrf ? { 'x-erp-csrf': csrf } : {}), 'content-type': 'application/json' }, body });
+        const body = JSON.stringify({ files: await Promise.all(files.map(async (file) => file.here ? file : encode(await shrink(file)))) });
+        const response = await post('read', body);
         const answer = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(answer.message || 'The file could not be read. Try again.');
+        // BILL-IN-1: a form with lines keeps the paper at the server; an ordinary
+        // press, with all that was typed, takes it in.
+        if (answer.laid) { say('Read. It is being filled in…'); form.requestSubmit(form.querySelector('[data-fill-take]')); return; }
         const results = answer.fields.map((item) => mark(item));
         const unusable = answer.unsure.filter((entry) => entry.reason === 'notAccepted').concat(answer.fields.filter((item, index) => results[index] === 'none'));
         const unsure = answer.unsure.filter((entry) => entry.reason !== 'notAccepted');
@@ -2185,11 +2207,27 @@ export const SURFACE_CLIENT_SCRIPT =
       } catch (error) {
         say(error instanceof Error ? error.message : 'The file could not be read. Try again.');
       } finally {
-        busy = false;
-        pick.disabled = false;
+        reading(false);
       }
     };
     pick.addEventListener('click', () => input.click());
+    // On a phone or tablet the camera opens at once; the photo is read as a file is.
+    if (window.matchMedia('(pointer: coarse)').matches && !block.querySelector('[data-fill-photo]')) {
+      photo = pick.cloneNode();
+      photo.removeAttribute('data-fill-pick');
+      photo.setAttribute('data-fill-photo', '');
+      photo.textContent = 'Take photo';
+      const camera = input.cloneNode();
+      camera.removeAttribute('data-fill-input');
+      camera.setAttribute('data-fill-camera', '');
+      camera.setAttribute('aria-label', 'Photo to fill this form from');
+      camera.setAttribute('capture', 'environment');
+      camera.accept = 'image/jpeg,image/png';
+      camera.multiple = false;
+      photo.addEventListener('click', () => camera.click());
+      camera.addEventListener('change', () => { const list = Array.from(camera.files); camera.value = ''; void run(list); });
+      pick.after(photo, camera);
+    }
     input.addEventListener('change', () => { const list = Array.from(input.files); input.value = ''; void run(list); });
     undo.addEventListener('click', () => {
       for (const [element, had] of Array.from(ours)) { setValue(element, had); clearMark(element); }

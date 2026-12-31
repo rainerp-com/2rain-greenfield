@@ -146,11 +146,13 @@ const HISTORY: Answers = {
     words(`outside_pictures`),
   'an email of a document stays with it; one that still waits is stopped by name when its document or customer is merged away (`document_email_next`)':
     words(`
-    document_email_events document_email_queue document_email_signatures
-    document_emails`),
+    document_email_events document_email_mailboxes document_email_queue
+    document_email_signatures document_emails`),
   'its document is asked: while it is not finished it blocks': words(`
     card_collections progress_allocations signature_obligations
     signature_outcomes`),
+  'which file was read into the record, or was handed in on it; the files stay with their records':
+    words('file_readings file_starts'),
   'what a credit note took back of a bill line; both are documents that are asked':
     words(`
     open_item_credited_claims`),
@@ -221,6 +223,8 @@ const NO_RECORD = [
   ),
   ...words(
     `
+    mail_received mail_received_files mail_sign_ins mail_starts mail_stops
+    mailbox_days mailbox_events mailbox_looks mailbox_readers mailboxes
     active_release_pointers address_installation_history
     address_installations address_quota agent_limits agent_messages
     agent_run_events agent_run_saves agent_runs

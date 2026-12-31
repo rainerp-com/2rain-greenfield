@@ -143,7 +143,8 @@
     "SIDE_PARAMETER": "the page block: which panel of the company's own design is read, the page that stands beside every other (CHAT-BLOCK-1; test/postgres/side-page-clicks.test.ts, on a made-up type)",
     "'at'": "the page block: the page such a panel stands beside, whose company it is read for",
     "HOLDS": "the list block: a stage or choice that a column of any list is kept to",
-    "apps/web/src/own-page-client.ts#*": "the page block: how each list of a page is read now, and the record beside it"
+    "apps/web/src/own-page-client.ts#*": "the page block: how each list of a page is read now, and the record beside it",
+    "'/steps/back'": "the act block: the one way back from an outside service that any act led to; what it came to stands on the page of any act"
   },
   "handMadePages": {
     "BOOKS": {

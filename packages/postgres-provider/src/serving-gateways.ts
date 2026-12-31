@@ -25,7 +25,8 @@ import { statementIssuePermission } from '../../canonical-model/src/customer-sta
 import { postsWhatItMakes } from '../../canonical-model/src/linked-step.js';
 import { postgresConfirmationGrantStore } from './confirmation-grant-store.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
-import { NO_MAIL_SERVICE } from '../../runtime/src/mail-sender.js';
+import { companySenderReader } from './document-email.js';
+import { mailboxEngines, type OutlookAppName } from './mailbox-acts.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { STATED_TOTAL_CAPABILITY } from '../../canonical-model/src/stated-total.js';
 import { recordImportPermission } from '../../canonical-model/src/record-import.js';
@@ -127,6 +128,7 @@ import {
   openCameraEngine,
 } from './opening-acts.js';
 import { recordFileImport } from './record-file-import.js';
+import { paperService } from './paper-service.js';
 import { recordWithLines } from './record-with-lines.js';
 import { createListFiles } from './list-files.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
@@ -359,6 +361,9 @@ export function composeServingGateways(
     readonly sharedPressList?: SharedPressList;
     /** BANK-LINES-1: what reads and scans a paper given to a button. */
     readonly paperServices?: PaperServices;
+    /** MAIL-1: the app registered at Microsoft. A test hands one in; production
+     * never does, so Outlook is closed. */
+    readonly outlookApp?: OutlookAppName;
   },
   documentOptions?: {
     scanner?: DocumentScanner | StagedDocumentScanner | undefined;
@@ -1324,7 +1329,7 @@ export function composeServingGateways(
     pool: runtimePool,
     queryGateway,
     documents,
-    sender: NO_MAIL_SERVICE,
+    senderOf: companySenderReader(runtimePool),
   };
   const codeEngines = recordCodeEngines({ codes: recordCodes, queryGateway });
   const matching = bankMatching({
@@ -1422,6 +1427,11 @@ export function composeServingGateways(
     ),
     emailEngine('emailPaper', emailing),
     emailEngine('sendReminder', emailing),
+    ...mailboxEngines({
+      pool: runtimePool,
+      queryGateway,
+      ...(options.outlookApp && { outlook: options.outlookApp }),
+    }),
     ...buyingNeeds(
       runtimePool,
       buyingOrders(
@@ -1552,6 +1562,7 @@ export function composeServingGateways(
       policy,
       storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
     }),
+    papers: paperService(runtimePool, queryGateway, withLines),
     pressTold,
     recordMerges,
     companyMoves,

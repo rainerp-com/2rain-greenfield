@@ -1,0 +1,16 @@
+{
+  "packet": "MAIL-2",
+  "rationale": {
+    "unobserved": "A workflow that starts when an email arrives, on which emails, and what it takes although nobody vouches for it, are opt-in members of a workflow a company saves through Customize (saveWorkflow); the first-party release declares none. test/unit/workflow-triggers.test.ts covers what may be named and how it reads; test/postgres/workflow-mail.test.ts runs it on PostgreSQL for record types that no code names."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.workflows[].trigger.takes.$presence",
+    "authoredLanguage:$.workflows[].trigger.takes[]",
+    "authoredLanguage:$.workflows[].trigger.where.$presence",
+    "authoredLanguage:$.workflows[].trigger.where.files",
+    "authoredLanguage:$.workflows[].trigger.where.files.$presence",
+    "authoredLanguage:$.workflows[].trigger.where.sender.$presence",
+    "authoredLanguage:$.workflows[].trigger.where.subject.$presence",
+    "authoredLanguage:$.workflows[].trigger.where.text.$presence"
+  ]
+}

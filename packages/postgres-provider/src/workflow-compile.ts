@@ -354,6 +354,7 @@ function lintWorkflowBody(
           'propose',
           'withdraw',
           'waitFor',
+          'readPaper',
         ].includes(node.parent.name.text)
       )) ||
     node.kind === ts.SyntaxKind.ImportKeyword ||

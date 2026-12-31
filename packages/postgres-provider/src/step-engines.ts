@@ -328,6 +328,12 @@ export interface StepDone {
   readonly carry?: Readonly<Record<string, string>>;
   /** What is left, that a new press may try. */
   readonly more?: string;
+  /** MAIL-1: it goes on at the sign-in of an outside service: where, by HTTPS
+   * only, as the engine's own connector says it. */
+  readonly away?: {
+    readonly label: string;
+    readonly href: `https://${string}`;
+  };
   /** The act answers with a file, which the browser saves: a sheet, row by row.
    * It is whole, or the act was refused. */
   readonly file?: {
@@ -827,6 +833,13 @@ export interface StepButtonGateway {
     at: Pick<StepPress, 'surfaceId' | 'company' | 'recordId'>,
     record: { readonly entityId: string } & ScannedThing,
   ): Promise<readonly StepScanStart[]>;
+  /** MAIL-1: what was posted, with every secret sealed. Whoever takes a form
+   * calls this before anything else is done with it. */
+  sealed(
+    view: RequestRuntimeView,
+    press: StepPress,
+    answers: StepAnswers,
+  ): Promise<StepAnswers>;
   /** The buttons of a page this person may press, in the design's order. */
   offered(
     view: RequestRuntimeView,

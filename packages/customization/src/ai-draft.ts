@@ -79,6 +79,7 @@ import { WorkflowDefinitionSchema } from '../../canonical-model/src/schemas.js';
 import {
   workflowTriggerDrafterLines,
   type WorkflowEngineFactTarget,
+  type WorkflowFileFieldTarget,
   type WorkflowTransitionTarget,
 } from '../../canonical-model/src/workflow-trigger-events.js';
 import type { WorkflowScheduleFieldTarget } from '../../canonical-model/src/workflow-schedule.js';
@@ -1753,6 +1754,7 @@ export function workflowPromptSection(
   conditionFields: readonly WorkflowConditionFieldTarget[] = [],
   oldStart = false,
   clockViews: readonly ClockViewTarget[] = [],
+  fileFields: readonly WorkflowFileFieldTarget[] = [],
 ): string {
   return [
     'For a workflow use saveWorkflow with workflow {schemaVersion:"v6", workflowId, trigger, grants:{operations,queries,proposes?,reads?}}, a TypeScript body and fixtures. grants.reads names the rows and figures of engines the body reads with sdk.query (those whose query call below answers with columns). The trigger is one of these members:',
@@ -1764,12 +1766,14 @@ export function workflowPromptSection(
       conditionFields,
       oldStart,
       clockViews,
+      fileFields,
     ).map((line) => `- ${line}`),
     `workflowId matches ${WORKFLOW_ID_PATTERN}: lowercase letters, digits and hyphens, starting with a letter (no underscores).`,
     ...rules,
     'Each fixture has the trigger\'s event and effects in execution order {call, result}. Use the exact canonical IDs in these SDK declarations and declare only the calls the body makes. Sleep uses milliseconds (up to 90 days) and yields null. For requests to wait for something outside this application (a reply, a payment provider, a delivery company), return unsupported with missingCapability "durable external-event waits (named gap)". requestApproval yields a boolean. Never call operations or read live records to test a draft.',
     'First ask whether a button, an action that also does other steps, a reminder rule, a list or a report does it: then answer with that and write no workflow.',
     'A body itself only makes records (sdk.operation on a create). Every other act (a move, an edit, a bill, a posting, a record made by a button) it proposes: list the act in grants.proposes and call sdk.propose(act, input, says), which gives a ticket at once and goes on; a person who may do it reads the figures and says yes or no, each proposal by itself. A proposal is a prepared press and NOT an approval: "done" says the act was done, never that somebody agreed to what it rests on; when a person has to approve something, the approval belongs on the act itself. sdk.waitFor([...]) gives {branch, tickets}: the first ticket that is answered, else the first other branch that is met (milliseconds, a day of the company, or a record saved after a revision that was read before), and how every ticket it names stands. Wait for or withdraw every proposal before the body ends; an open one lapses with the run. Set grants.proposes (it may be empty) to use waitFor. In a fixture propose yields the number of its own place among the effects, counted from 0 (or the ticket of the same proposal that is still open), withdraw "withdrawn" or the answer that came first, and a ticket is {ticket, answer:"open"|"done"|"declined"|"withdrawn"|"lapsed", recordId}: recordId is the record of a done act and null otherwise.',
+    'grants.papers lets a workflow that an email or a file starts read it into DRAFTS with all their lines: sdk.readPaper({file, as}), file counted from 1 and as a record type, yields {outcome:"made"|"there"|"refused", recordId, reason, doubts}; doubts counts the places of a draft that a person has to look at, so tell somebody when it is not 0. Each entry is {recordTypeId, fills, mostADay, sharePercent, file?:{fieldId,categoryId}, sender?:{relationId,fieldId}, account?:{relationId,fieldId}}: fills lists the fields and links a paper may fill, also of its lines; mostADay papers and sharePercent of the monthly limit bound the cost; sender (only where an email starts it) and account name the field of the linked record that holds their address or account number, for comparing. Put a bank field in fills only when it was asked for by name.',
     sdk,
   ].join('\n');
 }
@@ -2468,6 +2472,9 @@ async function draftWithKinds<T>(
                 entityId === recordTypeId &&
                 (targets.workflowRecordTypeIds ?? []).includes(entityId),
             ),
+          ),
+          (targets.workflowFileFieldTargets ?? []).filter(({ recordTypeId }) =>
+            (targets.workflowRecordTypeIds ?? []).includes(recordTypeId),
           ),
         )}${workflowOffLine(targets.workflowIds)}`
       : '');

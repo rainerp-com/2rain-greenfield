@@ -381,6 +381,9 @@ export function recordWithLines(
   clock: () => Date = () => new Date(),
   /** One for each host. */
   inTurn: OneAtATime = oneAtATime(TURN_MS),
+  /** BILL-IN-1: asked in the transaction of the look and of the press, once all
+   * stands and before anything is kept; what it throws keeps nothing. */
+  kept?: (client: PoolClient, recordId: string) => Promise<void>,
 ): RecordWithLinesGateway {
   type OperationView = Parameters<typeof operations.invoke>[0];
 
@@ -723,7 +726,12 @@ export function recordWithLines(
         : {};
       for (const [fieldId, raw] of Object.entries(given.values ?? {})) {
         const field = contract.fields.find((f) => f.fieldId === fieldId);
-        if (system.has(fieldId) || Object.hasOwn(ownValues, fieldId)) {
+        if (
+          system.has(fieldId) ||
+          // BILL-IN-1: a total over the lines is worked out like the others.
+          kind.totals.includes(fieldId) ||
+          Object.hasOwn(ownValues, fieldId)
+        ) {
           if (raw !== null && raw !== '') compared[fieldId] = raw;
           continue;
         }
@@ -1156,6 +1164,10 @@ export function recordWithLines(
       }
       return rows;
     });
+    if (kept)
+      await withRecordWrite(pool, context, (client) =>
+        kept(client, records[0]!.recordId),
+      );
     // As everything leaves them: the links the design filled in, and the totals
     // of the record itself, which are worked out with each line.
     for (const [index, record] of records.entries())

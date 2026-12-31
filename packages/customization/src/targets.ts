@@ -283,6 +283,7 @@ import {
 import { mapTargets, type MapTarget } from './map-revision.js';
 import type {
   WorkflowEngineFactTarget,
+  WorkflowFileFieldTarget,
   WorkflowTransitionTarget,
 } from '../../canonical-model/src/workflow-trigger-events.js';
 import type { WorkflowScheduleFieldTarget } from '../../canonical-model/src/workflow-schedule.js';
@@ -804,6 +805,8 @@ export interface CustomizationTargets {
    * compiler's own binder).
    */
   readonly workflowConditionFieldTargets?: readonly WorkflowConditionFieldTarget[];
+  /** BILL-IN-1: the files fields a file may be handed in on. */
+  readonly workflowFileFieldTargets?: readonly WorkflowFileFieldTarget[];
   /** Whether something here posts the receipt of `goodsReceiptPosted`. */
   readonly workflowOldStart?: boolean;
   /** START-1: the saved views a clock may start one run for each record of. */

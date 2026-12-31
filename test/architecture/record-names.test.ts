@@ -42,6 +42,8 @@ const ADMITTED: readonly {
       'give-numbers.ts': 1,
       'linked-record-facts.ts': 1,
       'made-plan-read.ts': 3,
+      // `typedRecords`, as above: the emails, and the papers that were read.
+      'mail-read.ts': 5,
       // Many at once only for who may read the whole list, not only their own.
       'many-record-labels.ts': 1,
       // Its papers, and the names of all parties of the type, are read only for who may
@@ -77,6 +79,7 @@ const ADMITTED: readonly {
     why: 'No record of a company: columns, constraints, files, the person themself.',
     files: {
       'document-attachments.ts': 1,
+      'mail-files.ts': 1,
       'migrations.ts': 12,
       'module-storage-materializer.ts': 13,
       'record-file-import.ts': 2,

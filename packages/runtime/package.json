@@ -13,6 +13,10 @@
       "types": "./src/file-words.d.mts",
       "default": "./src/file-words.mjs"
     },
+    "./mail-parts": {
+      "types": "./src/mail-parts.d.mts",
+      "default": "./src/mail-parts.mjs"
+    },
     "./request-context": "./src/request-context.ts",
     "./request-runtime-view": "./src/request-runtime-view.ts"
   },

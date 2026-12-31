@@ -398,7 +398,7 @@ test('the resolved entry names what the database reads', () => {
   assert.equal(entry!.issued, true);
 });
 
-test('no product code can choose another sender than the one that sends nothing', () => {
+test('no product code can choose another sender than the one that sends nothing, or a mailbox that is closed', () => {
   const sources = globSync('{apps,packages}/*/src/**/*.ts').map(
     (file) => [file, readFileSync(file, 'utf8')] as const,
   );
@@ -413,7 +413,16 @@ test('no product code can choose another sender than the one that sends nothing'
     'packages/runtime/src/mail-sender.ts: NO_MAIL_SERVICE',
   ]);
   assert.deepEqual(found(/(implements MailSender|as MailSender)/gu), []);
-  assert.deepEqual(found(/(?<!readonly )outcome: ('sent')/gu), []);
+  // MAIL-1: a mail server's own yes, which needs a dialler that no product code
+  // has, and Outlook's, which needs an app at Microsoft that none brings
+  // (`connector-egress-sites.test.ts`, both).
+  assert.deepEqual(found(/(?<!readonly )outcome: ('sent')/gu).sort(), [
+    "packages/postgres-provider/src/mail-outlook.ts: 'sent'",
+    "packages/postgres-provider/src/mail-server-transport.ts: 'sent'",
+  ]);
+  assert.deepEqual(found(/registerMailOutboxWork\(\s*([^)\n]*)/gu), [
+    'packages/postgres-provider/src/mail-outbox-work.ts: options: MailOutboxOptions',
+  ]);
   // Each place that names a sender names that one, in code.
   assert.deepEqual(
     found(/registerDocumentEmailWork\(\s*([^)\n]*)/gu)
@@ -424,10 +433,10 @@ test('no product code can choose another sender than the one that sends nothing'
       'apps/api/src/staff-sweeps.ts: NO_MAIL_SERVICE',
     ],
   );
-  assert.deepEqual(found(/\bsender: ([A-Z_]{4,}|\w+\()/gu).sort(), [
-    'apps/api/src/composition-root.ts: NO_MAIL_SERVICE',
-    'apps/api/src/pilot-composition-root.ts: NO_MAIL_SERVICE',
-    // TICK-ACT-1: reminders of ticked rows, behind the same yes.
-    'packages/postgres-provider/src/serving-gateways.ts: NO_MAIL_SERVICE',
+  // Before the yes the page asks how the company sends, and is told that nothing
+  // leaves: with a mailbox and without one.
+  assert.deepEqual(found(/\bsender: ([A-Z_]{4,}|\w+\()/gu), []);
+  assert.deepEqual(found(/\bnothingLeaves: ([A-Z_]{4,}|null),/gu), [
+    'packages/postgres-provider/src/document-email.ts: MAIL_IS_CLOSED',
   ]);
 });

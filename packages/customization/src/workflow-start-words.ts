@@ -88,8 +88,56 @@ export function workflowStartWords(
           ? ` It then starts one run for each ${type} record that the view “${clockView(revision, trigger.each.recordTypeId, trigger.each.viewId)?.view.label ?? trigger.each.viewId}” finds at that moment, ${trigger.each.again === 'once' ? 'once for a record' : 'every time it is found'}.`
           : ''
       }`;
+    case 'file': {
+      const { documentFields = [] } = revision as {
+        readonly documentFields?: readonly {
+          readonly fieldId: string;
+          readonly label: string;
+        }[];
+      };
+      const field =
+        documentFields.find((one) => one.fieldId === trigger.fieldId)?.label ??
+        trigger.fieldId;
+      return `A file or a photo that somebody puts in “${field}” of a ${type} record starts it, once for each file. Nothing runs until somebody lets it begin on the list of clocks, and that needs no new version. Whoever may add a file there can start it; it then works with the rights of whose start it is, not with theirs. A file that a workflow, a customer or this program itself puts there starts nothing.`;
+    }
+    case 'mail': {
+      const { where = {}, takes = [] } = trigger;
+      const some = (words: readonly string[]) =>
+        words.map((one) => `“${one}”`).join(' or ');
+      const asks = [
+        where.sender && `it says it is from ${some(where.sender)}`,
+        where.subject && `its subject has ${some(where.subject)}`,
+        where.text && `its text has ${some(where.text)}`,
+        where.files &&
+          (where.files === 'with'
+            ? 'it brings a file that is kept'
+            : 'it brings no file that is kept'),
+      ].filter((one) => one !== undefined);
+      // Anybody can write any name: whoever approves has to know what is asked.
+      const also = takes.map((one) => TAKES[one]);
+      return [
+        `An email that comes to a mailbox of the company starts it, once${asks.length ? `, if ${asks.join(', and ')}` : ''}. Nothing runs until somebody chooses the mailbox on the list of clocks, and that needs no new version.`,
+        ...(also.length
+          ? [`It also starts by ${also.join(', and by ')}.`]
+          : []),
+        ...(where.sender
+          ? [
+              takes.includes('notChecked')
+                ? 'Anybody can write the name of a sender, and this workflow takes one that nobody checked.'
+                : 'Anybody can write the name of a sender, so it starts only where your mail service checked it.',
+            ]
+          : ['It does not ask who the sender is, so anybody can start it.']),
+        'What stands in an email is what a stranger wrote: this workflow gets it as text, and it gives nobody a right.',
+      ].join(' ');
+    }
   }
 }
+const TAKES = {
+  failedCheck: 'one whose sender failed the check of your mail service',
+  notChecked: 'one whose sender nobody checked',
+  automatic: 'one that a machine wrote, or that came back',
+  own: 'one that says it is from an address of your own company',
+} as const;
 
 type Row = Readonly<Record<string, unknown>>;
 /**

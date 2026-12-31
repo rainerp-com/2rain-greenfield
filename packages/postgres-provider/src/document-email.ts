@@ -27,10 +27,13 @@ import {
   mayReadAddress,
   mayReadAddressee,
 } from '../../runtime/src/document-send-operations.js';
-import type {
-  MailAnswer,
-  MailSender,
-  OutgoingEmail,
+import {
+  MAIL_IS_CLOSED,
+  NO_MAIL_SERVICE,
+  type CompanySender,
+  type MailAnswer,
+  type MailSender,
+  type OutgoingEmail,
 } from '../../runtime/src/mail-sender.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -165,6 +168,10 @@ export function documentEmailReader(
           to_address: string;
           subject: string;
           words: string;
+          from_address: string | null;
+          tried: string | null;
+          said: string | null;
+          said_by: string | null;
         }>(
           'SELECT * FROM platform.document_emails_of($1,$2::uuid[],$3::uuid[])',
           [email.entityId, companies, recordIds],
@@ -182,6 +189,11 @@ export function documentEmailReader(
             approvedBy: row.approved_by,
             reminder: row.reminder,
             fileName: row.file_name,
+            from: row.from_address,
+            tried: row.tried,
+            settled: row.said
+              ? { went: row.said === 'saidSent', by: row.said_by }
+              : null,
             said: shown
               ? {
                   to: address ? row.to_address : null,
@@ -196,6 +208,60 @@ export function documentEmailReader(
     );
   };
 }
+
+/** MAIL-1: how one company sends, for a person who works there. */
+export type CompanySenderReader = (
+  view: RequestRuntimeView,
+  company: string,
+) => Promise<CompanySender>;
+/** Its own mailbox, once one is connected; else the stand-in, and nothing leaves
+ * either way: real sending is closed (`guarded-connection.ts`). */
+export const companySenderReader =
+  (pool: Pool): CompanySenderReader =>
+  (view, company) =>
+    withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) => {
+        const answer = await client.query<{
+          connection_id: string;
+          revision: string;
+          sender: string;
+          address: string;
+          sender_name: string | null;
+          signature: string | null;
+          answers_to: string | null;
+          paused: string | null;
+          day_limit: number;
+          left_today: number;
+        }>('SELECT * FROM platform.mail_box_of($1)', [company]);
+        const [box] = answer.rows;
+        const { id, nothingLeaves } = NO_MAIL_SERVICE;
+        return box
+          ? {
+              id: box.sender,
+              nothingLeaves: MAIL_IS_CLOSED,
+              mailbox: {
+                connectionId: box.connection_id,
+                revision: Number(box.revision),
+                address: box.address,
+                name: box.sender_name,
+                signature: box.signature,
+                answersTo: box.answers_to,
+                paused: box.paused,
+                dayLimit: box.day_limit,
+                leftToday: box.left_today,
+              },
+            }
+          : { id, nothingLeaves, mailbox: null };
+      },
+    ).catch((error: unknown) => {
+      // Who does not work in the company sends nothing there, and is told so by
+      // the act itself; a page they may read still opens.
+      if ((error as Error).message !== 'connection.denied') throw error;
+      const { id, nothingLeaves } = NO_MAIL_SERVICE;
+      return { id, nothingLeaves, mailbox: null };
+    });
 
 type Next =
   | {

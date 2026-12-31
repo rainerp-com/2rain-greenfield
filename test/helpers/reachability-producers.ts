@@ -173,6 +173,7 @@ export const reachabilityProducers = [
     'test/unit/agent-run-talk.test.ts',
     'test/unit/declare-matching-customize.test.ts',
     'test/unit/books-in-design.test.ts',
+    'test/unit/mail-parts.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
@@ -302,6 +303,7 @@ export const reachabilityProducers = [
     'test/unit/agent-run-there.test.ts',
     'test/unit/find-parts.test.ts',
     'test/unit/pay-file-customize.test.ts',
+    'test/unit/mail-server-transport.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
@@ -510,6 +512,7 @@ export const reachabilityProducers = [
     'test/unit/file-rows.test.ts',
     'test/unit/placed-things.test.ts',
     'test/unit/bank-matched-customize.test.ts',
+    'test/unit/paper-lines.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',
@@ -573,6 +576,7 @@ export const reachabilityProducers = [
     'test/unit/report-two.test.ts',
     'test/unit/choice-memory.test.ts',
     'test/unit/declare-ready-set-customize.test.ts',
+    'test/unit/workflow-papers.test.ts',
   ]),
   nodeProducer('unit-9', 'unit', 'test:unit:core:9', [
     'test/unit/part-pairs-5.test.ts',
@@ -643,6 +647,7 @@ export const reachabilityProducers = [
     'test/unit/agent-run-state.test.ts',
     'test/unit/match-rule.test.ts',
     'test/unit/file-layout.test.ts',
+    'test/unit/mail-outlook.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',
@@ -712,6 +717,7 @@ export const reachabilityProducers = [
     'test/unit/ask-figures.test.ts',
     'test/unit/entry-take-back-reasons.test.ts',
     'test/unit/old-books-turn.test.ts',
+    'test/unit/mail-server-reading.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',

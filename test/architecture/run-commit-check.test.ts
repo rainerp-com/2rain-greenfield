@@ -44,6 +44,10 @@ const COMMITS: Listed = {
     1,
     'The worker login’s own transactions. They set no person, robot or authority; its functions decide.',
   ],
+  [`${PROVIDER}/mail-outbox-work.ts`]: [
+    1,
+    'The mail worker’s own login. It sets no person, robot or authority; its functions decide.',
+  ],
   [`${PROVIDER}/outside-rows-work.ts`]: [
     1,
     'The rows worker’s own login. It sets no person, robot or authority; its functions decide.',

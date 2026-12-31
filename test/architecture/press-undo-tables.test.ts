@@ -41,6 +41,8 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
     'who holds goods, a party of the program itself; its events are asked',
   daily_items: 'a day’s work list; what it did leaves its own change',
   discussion_notice_source: 'comes with a message, which is asked',
+  document_email_mailboxes:
+    'from which mailbox an email goes, written with the email, which is asked',
   document_match_evaluations: AMOUNTS,
   document_tax_assessments: AMOUNTS,
   document_tax_line_components: AMOUNTS,
@@ -53,6 +55,8 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
   file_import_records:
     'which file a record came from; what happened with it since is asked',
   file_import_returns: 'an archive, which leaves its own change',
+  file_readings:
+    'which paper a record was made from; what happened with it since is asked',
   intercompany_bills: AMOUNTS,
   intercompany_parties:
     'which of the own companies a customer or supplier is; a record that was removed stands for none any more',

@@ -4,6 +4,7 @@ import type {
   WorkflowDefinition,
   WorkflowTakenOff,
 } from '../../canonical-model/src/schemas.js';
+import type { PaperFill } from '../../canonical-model/src/paper-fill.js';
 import type { verifyWorkflowBundle } from './workflow-bundle.js';
 import type { WorkflowCall } from './workflow-sdk.js';
 import { flowBranchWords } from '../../canonical-model/src/workflow-flow.js';
@@ -30,8 +31,12 @@ export function renderWorkflowReview(
   unattended: ReadonlySet<string>,
   /** Acts it proposes that nobody may do as the rights stand. */
   nobody: readonly string[] = [],
+  /** The record types whose page shows how many doubts a paper left. */
+  doubtsShown: ReadonlySet<string> = new Set(),
 ) {
   const label = (id: string) => labels.get(id) ?? id;
+  const handedIn =
+    typeof workflow.trigger === 'object' && workflow.trigger.kind === 'file';
   const { sites, coverage, journals } = verification;
   if (!journals.length || coverage.length !== journals.length)
     throw new Error('Workflow review is missing a fixture');
@@ -63,6 +68,8 @@ export function renderWorkflowReview(
     if (!site || site.method !== call.kind || site.target !== target)
       throw new Error('Workflow sample disagrees with its call site');
     switch (call.kind) {
+      case 'readPaper':
+        return `Reads ${handedIn ? 'the file that was handed in' : `file ${String(call.file)} of the email`} into a draft ${label(call.as)} without asking.`;
       case 'now':
         return 'Reads the current time without asking.';
       case 'sleep':
@@ -104,6 +111,7 @@ export function renderWorkflowReview(
       (act) =>
         `Nobody here may do ${label(act)} today, so nobody could say yes to it. Give somebody that right first.`,
     ),
+    ...paperLines(workflow.grants.papers ?? [], label, doubtsShown, handedIn),
     'Calls in the script',
     ...sites.map(
       (site, i) =>
@@ -123,6 +131,38 @@ export function renderWorkflowReview(
   ];
   return reviewed(workflow.bodyDigest, lines.join('\n'));
 }
+
+/** BILL-IN-1: what whoever approves says yes to, for each type of paper. */
+const paperLines = (
+  papers: readonly PaperFill[],
+  label: (id: string) => string,
+  doubtsShown: ReadonlySet<string>,
+  handedIn: boolean,
+): string[] =>
+  papers.flatMap((one) => [
+    `${handedIn ? 'Files that are handed in' : 'Papers that come by email'} are sent to the AI service without anybody pressing a button, and become drafts of ${label(one.recordTypeId)}. Nothing is booked, paid or sent.`,
+    `A paper may fill: ${one.fills.map(label).join(', ')}.`,
+    ...(one.account
+      ? [
+          `An account number on a paper is compared with ${label(one.account.fieldId)} of ${label(one.account.relationId)}. Another one is always told, and is never written there.`,
+        ]
+      : [
+          'An account number on a paper is always told, because nothing says what to compare it with.',
+        ]),
+    handedIn
+      ? 'Where a file came from is not asked: whoever may add a file there can hand one in.'
+      : one.sender
+        ? `The address it came from is compared with ${label(one.sender.fieldId)} of ${label(one.sender.relationId)}.`
+        : 'The address it came from is compared with nothing: anybody can send a paper in the name of somebody you know.',
+    doubtsShown.has(one.recordTypeId)
+      ? `What is doubtful on a paper stands on the page of its ${label(one.recordTypeId)}, under “Papers that were read”.`
+      : `A draft of ${label(one.recordTypeId)} may hold doubts (another account number, a strange address, a wrong total), and its page does NOT show them. They stand only in the list “Papers that were read”. Once this is live, add that list to the page of ${label(one.recordTypeId)} in Customize.`,
+    one.file
+      ? `The paper is kept on the record, in ${label(one.file.fieldId)}.`
+      : `The paper is not kept on the record; it stays with ${handedIn ? 'the record it was handed in on' : 'its email'}.`,
+    `The same file is read once. Another file with a number that is there already is refused only where ${label(one.recordTypeId)} has a rule that no other one may say the same; else both become drafts.`,
+    `At most ${String(one.mostADay)} papers a day, and never more than ${String(one.sharePercent)}% of the monthly limit for the assistant.`,
+  ]);
 
 /** What whoever approves reads when a workflow is taken off. */
 export const renderWorkflowTakenOff = ({ workflowId }: WorkflowTakenOff) =>

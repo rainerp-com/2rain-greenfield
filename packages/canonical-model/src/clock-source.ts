@@ -95,7 +95,7 @@ registerEngineSourceProvider({
       {
         sourceId: CLOCK_SOURCE,
         label: 'Clocks',
-        row: 'One workflow of your own, with its clock if it has one.',
+        row: 'One workflow of your own, with its clock if it has one, or the mailbox it begins at.',
         explains:
           'Whoever may stop a run sees all of them; anybody else sees the ones that are theirs.',
         columns: [
@@ -178,6 +178,7 @@ registerEngineSourceProvider({
             ],
             buttons: [
               { label: 'Set the clock', does: 'setClock' },
+              { label: 'Let it begin', does: 'startAtMailbox' },
               { label: 'Start now', does: 'startNow' },
               { label: 'Pause, go on or end', does: 'holdClock' },
               { label: 'Give it to somebody', does: 'giveWorkflow' },

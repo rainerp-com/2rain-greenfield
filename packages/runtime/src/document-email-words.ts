@@ -3,6 +3,7 @@
  * sent, or is about to be, the same on its page and in every review of an email.
  */
 import {
+  DOCUMENT_EMAIL_REFUSALS,
   EMAIL_OUTCOMES,
   EMAIL_REASONS,
   type DocumentEmailRecord,
@@ -11,7 +12,7 @@ import {
   DOCUMENT_SEND_WAYS,
   type DocumentSend,
 } from '../../canonical-model/src/document-send.js';
-import type { MailSender } from './mail-sender.js';
+import type { CompanySender } from './mail-sender.js';
 import { DATE_NOT_SHOWN as NOT_SHOWN } from './step-actions.js';
 
 export const standingSend = (sends: readonly DocumentSend[]) =>
@@ -34,12 +35,24 @@ export const ADDRESS_NOT_SHOWN =
 export function emailNotices(input: {
   readonly emails: readonly DocumentEmailRecord[];
   readonly standing: DocumentSend | null;
-  readonly sender: Pick<MailSender, 'nothingLeaves'>;
+  readonly sender: Pick<CompanySender, 'nothingLeaves' | 'mailbox'>;
 }): readonly string[] {
   const { emails, standing } = input;
+  const { mailbox } = input.sender;
   const sent = emails.find(({ outcome }) => outcome === 'sent');
   return [
     ...(input.sender.nothingLeaves ? [input.sender.nothingLeaves] : []),
+    ...(mailbox?.paused
+      ? [
+          DOCUMENT_EMAIL_REFUSALS[
+            mailbox.paused === 'needsTest'
+              ? 'openItem.emailSenderNotSeen'
+              : 'openItem.emailMailboxPaused'
+          ]!,
+        ]
+      : mailbox && mailbox.leftToday <= 0
+        ? [DOCUMENT_EMAIL_REFUSALS['openItem.emailDayLimit']!]
+        : []),
     ...(emails.some(({ outcome }) => outcome === 'unknown')
       ? [
           'An earlier email of this document may have gone. Check that first, or the customer may get it twice.',
@@ -75,16 +88,57 @@ export const addressSource = (
       ? `Filled in on this button, not the address of ${customer}.`
       : `Typed by you, not the address of ${customer}.`;
 
+/** MAIL-1: from where it goes, as facts under the words of the person. */
+export function mailboxFacts(
+  mailbox: CompanySender['mailbox'],
+): readonly { readonly label: string; readonly value: string }[] {
+  if (!mailbox) return [];
+  const { address, name, signature, answersTo, dayLimit, leftToday } = mailbox;
+  return [
+    { label: 'From', value: name ? `${name} <${address}>` : address },
+    ...(signature ? [{ label: 'Under the words', value: signature }] : []),
+    ...(answersTo ? [{ label: 'Answers go to', value: answersTo }] : []),
+    {
+      label: 'Left today',
+      value: `${String(leftToday)} of ${String(dayLimit)} emails, this one with them`,
+    },
+  ];
+}
+/** The mailbox as the yes names it. */
+export const mailboxRead = (mailbox: CompanySender['mailbox']) =>
+  mailbox && {
+    mailbox: {
+      connectionId: mailbox.connectionId,
+      revision: mailbox.revision,
+    },
+  };
+
 /** What became of an email, in one or two sentences. */
-export const emailOutcome = ({
+export function emailOutcome({
   outcome,
   reason,
-}: Pick<DocumentEmailRecord, 'outcome' | 'reason'>): string =>
-  outcome === 'sent' || outcome === 'waiting' || !reason
+  tried,
+  settled,
+}: Pick<
+  DocumentEmailRecord,
+  'outcome' | 'reason' | 'tried' | 'settled'
+>): string {
+  // MAIL-1: a person's word stays beside what the service said after it.
+  if (settled) {
+    const said = `${settled.by ?? 'Somebody'} looked and said that it ${settled.went ? 'went' : 'did not go'}.`;
+    return reason === 'aPersonSaid'
+      ? `${EMAIL_OUTCOMES[outcome]}. ${said}`
+      : `${emailOutcome({ outcome, reason })}${reason && outcome === 'notSent' ? '' : '.'} The mail service said so after ${said}`;
+  }
+  const why = reason ? (EMAIL_REASONS[reason] ?? '') : '';
+  if (reason === 'triedForADay' && tried)
+    return `${why} The last time: ${EMAIL_REASONS[tried] ?? tried}`;
+  return outcome === 'sent' || outcome === 'waiting' || !reason
     ? EMAIL_OUTCOMES[outcome]
     : outcome === 'notSent'
-      ? (EMAIL_REASONS[reason] ?? EMAIL_OUTCOMES.notSent)
-      : `${EMAIL_OUTCOMES[outcome]}. ${EMAIL_REASONS[reason] ?? ''}`;
+      ? why || EMAIL_OUTCOMES.notSent
+      : `${EMAIL_OUTCOMES[outcome]}. ${why}`;
+}
 
 /** The last reminder of a document, where it surely sent nothing. */
 export function lastReminder(

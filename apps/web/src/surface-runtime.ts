@@ -133,8 +133,10 @@ import {
   pressOf,
   readStepSubmission,
   stepButton,
+  cameBackAnswer,
   stepPage,
   stepParts,
+  type StepCameBack,
   type StepButtonGateway,
 } from './step-button.js';
 import { linkTurn, OPENED_BY } from './ask-fields.js';
@@ -456,6 +458,8 @@ import { voidOf } from '../../../packages/runtime/src/bill-again-operations.js';
 import {
   addressSource,
   emailNotices,
+  mailboxFacts,
+  mailboxRead,
 } from '../../../packages/runtime/src/document-email-words.js';
 import {
   readEmailForm,
@@ -474,6 +478,8 @@ import {
   emailGone,
   emailNamesIn,
   EMAIL_REASONS,
+  emailInput,
+  emailOnItsWay,
   EMAIL_SUBJECT_MAXIMUM,
   EMAIL_WORDS_MAXIMUM,
   type EmailName,
@@ -1969,6 +1975,13 @@ export interface SurfaceRuntimeGateways {
   readonly itemVoids?: ItemVoidsGateway;
   /** SEND-MAIL-1: the emails of a document, and what hands them over. */
   readonly documentEmails?: DocumentEmailGateway;
+  /** MAIL-1: a person came back from the outside service an act led to
+   * (`StepDone.away`). Absent, as in every product server: there is no such
+   * address. */
+  readonly cameBack?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    query: URLSearchParams,
+  ) => Promise<StepCameBack>;
   /** TASKS-SURVIVE-1: confirmed Tasks' journals, finished after a restart. */
   readonly taskJournal?: TaskJournalGateway;
   /** TIME-CLOCK: the viewer's own clock (indicator and own clock-out). */
@@ -7286,7 +7299,7 @@ async function documentEmailPanel(
       )) === 'eligible',
     path: sentPath(surface.surfaceId, record.recordId, scope, company),
     revision: record.revision,
-    sender: documentEmails.sender,
+    sender: await documentEmails.senderOf(view, company),
   });
 }
 
@@ -7464,7 +7477,7 @@ async function submitDocumentEmail(
       const input = {
         recordId,
         expectedRevision: form.expectedRevision,
-        arguments: { ...form.arguments },
+        arguments: emailInput(form.arguments),
       };
       await gateways.operationMediation.resolveConfirmationGrant(
         view,
@@ -7553,7 +7566,7 @@ async function submitDocumentEmail(
       (await documentEmails.read(view, email, [company], [recordId])).get(
         recordId,
       ) ?? [];
-    if (emails.some((e) => e.outcome === 'waiting' || e.outcome === 'handing'))
+    if (emails.some((e) => emailOnItsWay(e.outcome)))
       return refusedPage(DOCUMENT_EMAIL_REFUSALS['openItem.emailWaiting']!);
     const standing = standingSend(
       (
@@ -7565,11 +7578,8 @@ async function submitDocumentEmail(
         )
       )?.get(recordId)?.sends ?? [],
     );
-    const notices = emailNotices({
-      emails,
-      standing,
-      sender: documentEmails.sender,
-    });
+    const sender = await documentEmails.senderOf(view, company);
+    const notices = emailNotices({ emails, standing, sender });
     // Words that name what is still to pay hold only for the amount of now.
     const namesOwed = emailNamesIn(
       `${email.subject} ${email.words}`,
@@ -7644,7 +7654,8 @@ async function submitDocumentEmail(
       // A reminder is an act of its own (`send-paper.ts`).
       reminder: null,
       owed: draft.owed,
-      sender: documentEmails.sender.id,
+      sender: sender.id,
+      ...mailboxRead(sender.mailbox),
     });
     if (!said.success)
       return refusedPage(DOCUMENT_EMAIL_REFUSALS['openItem.emailInput']!);
@@ -7657,7 +7668,7 @@ async function submitDocumentEmail(
     const input = {
       recordId,
       expectedRevision: draft.expectedRevision,
-      arguments: { ...said.data },
+      arguments: emailInput(said.data),
     };
     return page(
       200,
@@ -7669,6 +7680,7 @@ async function submitDocumentEmail(
         fileHref,
         fileName,
         source: addressSource(said.data.toFieldId ? field : null, name),
+        from: mailboxFacts(sender.mailbox),
         notices,
         grant: await gateways.operationMediation.renderConfirmationGrant(
           view,
@@ -7732,6 +7744,7 @@ async function statementEmailPanel(
       [operation.operationId],
       company,
     )) === 'eligible';
+  const sender = await documentEmails.senderOf(view, company);
   return issued
     .map((edition) =>
       renderEmailPanel({
@@ -7747,7 +7760,7 @@ async function statementEmailPanel(
         may,
         path: own.pathname + own.search,
         revision: 1,
-        sender: documentEmails.sender,
+        sender,
       }),
     )
     .join('');
@@ -15158,6 +15171,22 @@ async function renderReadySet(
       page.title,
     ),
     statusCode: page.status,
+  });
+}
+
+/** What an act came to that led to an outside service, once its person is back:
+ * the page of any act, on its own. Null: it could not be asked. */
+export function cameBackPage(
+  told: StepCameBack | null,
+): SurfaceRuntimeResponse {
+  const { title, html, status } = stepPage(
+    cameBackAnswer(told),
+    { rowId: null, answers: {}, search: {} },
+    { url: '/', link: () => null, requestKey: '', changes: () => [] },
+  );
+  return Object.freeze({
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${told?.lookAgain ? `<meta http-equiv="refresh" content="5;url=${escapeHtml(told.lookAgain)}">` : ''}<link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card step-page">${html}${told?.lookAgain ? `<p><a data-step-look-again href="${escapeHtml(told.lookAgain)}">Look again</a></p>` : ''}</main></body></html>`,
+    statusCode: status,
   });
 }
 

@@ -494,6 +494,13 @@ function normalizeParsed(
               ...(workflow.grants.reads && {
                 reads: sortedStrings(workflow.grants.reads),
               }),
+              ...(workflow.grants.papers && {
+                papers: workflow.grants.papers
+                  .map((one) => ({ ...one, fills: sortedStrings(one.fills) }))
+                  .sort((left, right) =>
+                    compareCodeUnits(left.recordTypeId, right.recordTypeId),
+                  ),
+              }),
             },
           }))
           .sort((left, right) =>

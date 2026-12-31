@@ -27,6 +27,8 @@ import {
 import { ConditionOnRecordTriggerSchema } from '../../canonical-model/src/schemas.js';
 import {
   CLOCK_DUE_EVENT_TYPE,
+  FILE_HANDED_IN_EVENT_TYPE,
+  MAIL_RECEIVED_EVENT_TYPE,
   CONDITION_TRUE_EVENT_TYPE,
   ENGINE_FACT_CHANGED_EVENT_TYPE,
   RECORD_CREATED_EVENT_TYPE,
@@ -68,6 +70,8 @@ export function workflowTriggerSource(trigger: WorkflowTrigger): {
   };
   /** START-1: what a clock looks for, `{}` for nothing. */
   readonly clock?: { readonly each?: unknown };
+  /** MAIL-2: which emails start it. */
+  readonly mail?: { readonly where?: unknown; readonly takes?: unknown };
 } {
   const none = { fieldId: null, schedule: null } as const;
   if (typeof trigger === 'string')
@@ -88,6 +92,29 @@ export function workflowTriggerSource(trigger: WorkflowTrigger): {
       factId: null,
       ...none,
       clock: trigger.each ? { each: trigger.each } : {},
+    };
+  if (trigger.kind === 'mail')
+    return {
+      eventType: MAIL_RECEIVED_EVENT_TYPE,
+      recordType: null,
+      toState: null,
+      fromState: null,
+      factId: null,
+      ...none,
+      mail: {
+        ...(trigger.where && { where: trigger.where }),
+        ...(trigger.takes && { takes: trigger.takes }),
+      },
+    };
+  if (trigger.kind === 'file')
+    return {
+      eventType: FILE_HANDED_IN_EVENT_TYPE,
+      recordType: trigger.recordTypeId,
+      toState: null,
+      fromState: null,
+      factId: null,
+      fieldId: trigger.fieldId,
+      schedule: null,
     };
   if (trigger.kind === 'recordCreated')
     return {
