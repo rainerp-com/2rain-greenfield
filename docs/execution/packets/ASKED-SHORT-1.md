@@ -1,6 +1,6 @@
 # ASKED-SHORT-1: asked for and not to be had
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 
 Base: `packet/BATCH-301` at a7c40bb549. Critical: a migration, rights, bookings, stock. **First read: REVISE at 8753af04b5 (three musts, `reviews/ASKED-SHORT-1-1.md`). All are cured here; the difference needs its second read before it is joined.**
@@ -37,9 +37,15 @@ Base: `packet/BATCH-301` at a7c40bb549. Critical: a migration, rights, bookings,
 ## Rulings I made
 A day is 24 hours from the first ask. An ask that is met later stays. Names of things and customers are told to who may see such names.
 
-@@CHECKS@@
+## Checks, on this code
+- **PostgreSQL:** `asked-short` 12, `-kinds` 6, `-stock` 6, `-rights` 9, `-clicks` 1 (Chromium, a phone too), all green. Neighbours green: application-grants, closed-parts-in-sets, engine-grants-explicit, both trust-substrate, migrations, standing-authority, staff-open-sets, staff-open-kinds, kind-count, kind-count-doors, line-stock, line-stock-hold, line-stock-sets-shelf, booking-serving (3 skipped, as they need older programs), booking-edges-hold, waiting-stock-booked.
+- **Controls:** 10, each red for its own reason and restored; new: one amount for each record, how many short, the unit of a slip, the amount of a line.
+- **Both type projects** (postgres with 7 GB), lint, format, `regen-shared --check`, `check-expected-red.sh`, new document names: clean. 109 unit and architecture files most likely to be hurt, and the language ledger: green but `repository-hygiene` "matrix lock", which needs a real Docker.
+- **Speed:** a refused press about 80 ms, the same with 50,000 rows stored. The list over 50,000 asks on 1,000 records: 0.5 s, with the statistics the database keeps by itself; just after so many rows came at once, without them, it can pass the 2 s of a page and say so. Before this it did so at 200 records.
+- **Not run:** the whole suites (GitHub's), about 160 more unit files that only share a helper; the real sign-in (closed there); a workflow that runs over the source. Node 22.24.0, not 22.22.2.
+
 ## The notes FOR THE LANE
-Both read, with the board. The note of 31 December is carried out but for one part: my order says to push to this branch alone, so nothing was written on the board and **READ-ASKED-SHORT-1-2 is not recruited**: somebody has to ask for it, on the difference 8753af04b5 to the last commit here.
+All read, with the board. The note of 31 December is carried out but for one part: my order says to push to this branch alone, so nothing was written on the board and **READ-ASKED-SHORT-1-2 is not recruited**: somebody has to ask for it, on the difference 8753af04b5 to the last commit here.
 
 ## Known limits
 - An amount stands on the first ask of a record: if a later one was short by more, the row still tells the first share. The same customer asking on a second record is the first one's row, with the first one's amount.
