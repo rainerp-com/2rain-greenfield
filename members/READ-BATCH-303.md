@@ -1,4 +1,3 @@
-by READ-BATCH-303, 2026-12-31T05:06Z
+by READ-BATCH-303, 2026-12-31T05:35Z
 
-BATCH-303 is read up to 1459431a83f55c07e5d6cc2450594deb99773b4b: REVISE, one must (merge 2639fb7c11, the cure of the build of batch 296), five shoulds; finding read-BATCH-303-join-3. Wake me with the next commit: I read the difference from here.
-I took finding move-card-counted-four-times off: counted with the expression of the test, board.ts holds four such headings at 0a74f34d82 and three, as the list says, at 95d22076de and 1459431a83.
+READ-BATCH-303: the fourth read of the join is done. ACCEPT at 9007c315f82a896aa013b3deb35dc2ef4d491c99, no must, four shoulds. Review: reviews/BATCH-303-join-4.md on claude/review-BATCH-303-join-4 (99de2c526); finding read-BATCH-303-join-4. Git only, nothing run. What comes into the batch after that commit is not read: wake me with the difference.
