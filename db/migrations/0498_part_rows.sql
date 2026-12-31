@@ -1,6 +1,6 @@
 -- PARTS-2 (docs/execution/packets/PARTS-2-design.md): a part for one own company, or
--- for one item in it, from a day on and with an ending. Two tables, both only added
--- to, the newest row counts. No part has a width yet, so nothing stands in either
+-- for one item in it, from a day on and with an ending. Two tables and a mark, only
+-- added to, the newest row counts. No part has a width yet, so nothing stands in either
 -- and nobody notices anything, but the two switches of 0306, which are carried over.
 --
 -- `part_things`: what a part consists of, and whether it is of the whole customer
@@ -57,13 +57,21 @@ CREATE TABLE platform.part_rows (
 );
 CREATE INDEX part_rows_newest ON platform.part_rows(tenant_id,environment_id,company_id,part,thing_id,change_no DESC);
 CREATE INDEX part_rows_answers ON platform.part_rows(tenant_id,environment_id,company_id,question,thing_id,change_no DESC) WHERE question IS NOT NULL;
-CREATE INDEX part_rows_carried ON platform.part_rows(tenant_id,environment_id,question) WHERE question IS NOT NULL AND from_day='-infinity';
+-- The mark that what stood before the rows was carried over for one question, for one
+-- customer: written with those rows, in one transaction, by the switch that carries
+-- them (0244: slice 4). Until then no row does not mean "none".
+CREATE TABLE platform.part_carried (
+  tenant_id uuid NOT NULL, environment_id uuid NOT NULL, question text NOT NULL,
+  release_id uuid NOT NULL, carried_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (tenant_id,environment_id,question),
+  FOREIGN KEY (tenant_id,environment_id,release_id) REFERENCES platform.tenant_releases(tenant_id,environment_id,release_id)
+);
 
 CREATE FUNCTION north_star_internal.part_row_kept() RETURNS trigger
 LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ BEGIN
   RAISE EXCEPTION 'part.kept' USING ERRCODE='55000'; END $$;
 DO $$ DECLARE one text; BEGIN
-  FOREACH one IN ARRAY ARRAY['part_things','part_rows'] LOOP
+  FOREACH one IN ARRAY ARRAY['part_things','part_rows','part_carried'] LOOP
     EXECUTE format('ALTER TABLE platform.%I ENABLE ROW LEVEL SECURITY',one);
     EXECUTE format('ALTER TABLE platform.%I FORCE ROW LEVEL SECURITY',one);
     EXECUTE format('REVOKE ALL ON platform.%I FROM PUBLIC,north_star_runtime',one);
@@ -117,9 +125,12 @@ DECLARE at timestamptz:=clock_timestamp(); BEGIN
       CASE WHEN turn_on THEN 'begun' ELSE 'ending' END,(at AT TIME ZONE 'UTC')::date,'owner',
       nullif(current_setting('north_star.principal_id',true),'')::uuid,at); END $$;
 DROP TABLE platform.stock_part_switches;
-DELETE FROM north_star_internal.erasing_columns WHERE (schema_name,table_name)=('platform','stock_part_switches');
-DELETE FROM north_star_internal.erasing_tables WHERE (schema_name,table_name)=('platform','stock_part_switches');
-SELECT north_star_internal.erasing_answer('part_rows',NULL,false,'a setting of the company or of the installation','','','','answer door from_day part question state');
+-- Its answer for the day a record is erased (0486) goes to the table that took it in.
+WITH columns AS (UPDATE north_star_internal.erasing_columns SET table_name='part_rows' WHERE (schema_name,table_name)=('platform','stock_part_switches'))
+  UPDATE north_star_internal.erasing_tables SET table_name='part_rows' WHERE (schema_name,table_name)=('platform','stock_part_switches');
+INSERT INTO north_star_internal.erasing_columns(schema_name,table_name,column_name,answer)
+  SELECT 'platform','part_rows',c,'none' FROM unnest(ARRAY['answer','door','from_day','question','state']) c;
+SELECT north_star_internal.erasing_answer('part_carried',NULL,false,'a setting of the company or of the installation','','','','question');
 SELECT north_star_internal.erasing_answer('part_things',NULL,false,'a design, a release or how it is stored','','','',
   'acts answer boxes finishes label open pages part question reads stops width');
 
@@ -216,8 +227,8 @@ CREATE FUNCTION north_star_internal.thing_answers(c uuid,asked text,things uuid[
 RETURNS TABLE(thing uuid,answer text,first_day date,since timestamptz,carried boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   SELECT i.id,CASE WHEN n.change_no IS NOT NULL THEN CASE WHEN d.state='begun' THEN d.answer ELSE 'none' END END,n.from_day,n.changed_at,
-      EXISTS (SELECT FROM platform.part_rows r WHERE (r.tenant_id,r.environment_id,r.question)=
-        (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),asked) AND r.from_day='-infinity')
+      EXISTS (SELECT FROM platform.part_carried r WHERE (r.tenant_id,r.environment_id,r.question)=
+        (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),asked))
     FROM (SELECT DISTINCT x AS id FROM unnest(things) x) i
     LEFT JOIN LATERAL (SELECT r.change_no,r.from_day,r.changed_at FROM platform.part_rows r WHERE (r.tenant_id,r.environment_id,r.company_id,r.question,r.thing_id)=
         (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,asked,i.id) ORDER BY r.change_no DESC LIMIT 1) n ON true
@@ -238,10 +249,12 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT x->>'physicalTableName' FROM jsonb_array_elements(platform.document_storage(t,e)->'entities') x
     WHERE x->>'entityId'=entity AND x->>'physicalTableName' ~ '^nsm_t_[a-z0-9]{1,57}$'
 $$;
--- Written by the transaction that asks: it is seen, and no snapshot has it as done.
+-- Written by the transaction that asks: the row is seen, and yet its writer is not done.
+-- A transaction does not stand in its own snapshot, so the snapshot cannot say it; its
+-- status can, for a savepoint too. A row has the short number of its writer (32 bits).
 CREATE FUNCTION north_star_internal.part_written_here(x xid) RETURNS boolean
-LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT NOT pg_visible_in_snapshot((CASE WHEN w.whole>w.next THEN w.whole-4294967296 ELSE w.whole END)::text::xid8,pg_current_snapshot())
+LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT coalesce(pg_xact_status((CASE WHEN w.whole>w.next+2147483648 THEN w.whole-4294967296 ELSE w.whole END)::text::xid8)='in progress',false)
     FROM (SELECT m.next,(m.next>>32<<32)|x::text::bigint AS whole
       FROM (SELECT greatest(pg_snapshot_xmax(pg_current_snapshot())::text::bigint,pg_current_xact_id_if_assigned()::text::bigint) AS next) m) w
 $$;
@@ -450,5 +463,5 @@ GRANT EXECUTE ON FUNCTION platform.part_alone(),platform.part_row_add(uuid,text,
 GRANT EXECUTE ON FUNCTION north_star_internal.part_thing_made(text,uuid,text,text) TO north_star_module_runtime;
 -- The two logins that make a release live (0302).
 GRANT EXECUTE ON FUNCTION north_star_internal.part_go_live() TO north_star_runtime,north_star_activation_verifier;
--- 0469: the login that answers a program writes neither table.
+-- 0469: the login that answers a program writes none of these tables.
 SELECT north_star_internal.program_guard_tables();

@@ -11,6 +11,7 @@ import test from 'node:test';
 
 import { COMPANY as SHOP } from '../agent/agent-world.js';
 import { companyMoves, RENTAL } from '../helpers/company-move-world.js';
+import { lotDatesOn } from '../helpers/lot-dates-on.js';
 import { openStockDifferences } from '../helpers/count-books-world.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 import { partReturns } from '../helpers/part-return-world.js';
@@ -163,10 +164,12 @@ test(
               async (view) => view.principalId,
             );
             for (const company of [SHOP, RENTAL])
-              await pool.query(
-                `INSERT INTO platform.stock_part_switches(tenant_id,environment_id,company_id,part,item_id,turned_on,principal_id)
-                 VALUES ($1,$2,$3,'lotExpiry',$4,true,$5)`,
-                [scope.t, scope.e, company, paint, who],
+              await lotDatesOn(
+                pool,
+                { tenantId: scope.t, environmentId: scope.e },
+                company,
+                paint,
+                who,
               );
             await pool.query(
               `INSERT INTO platform.stock_lot_dates(tenant_id,environment_id,company_id,item_id,principal_id,lot,expires_on)

@@ -16,6 +16,7 @@ import type { PickSheet } from '../../packages/postgres-provider/src/pick-sheet-
 import { COMPANY, worldOver, type AgentWorld } from '../agent/agent-world.js';
 import { openingStock } from '../agent/arrange.js';
 import { LOST_AND_MOVED } from '../helpers/batch-277-kind-steps.js';
+import { lotDatesOn } from '../helpers/lot-dates-on.js';
 import { outcome } from '../helpers/billing-drafts-world.js';
 import {
   managerIsOwner,
@@ -340,10 +341,12 @@ test(
       );
       // As the owner's own pages write it: followed, ended, never let out.
       const row = [tenantId, environmentId, COMPANY, y.item, owner];
-      await w.pool.query(
-        `INSERT INTO platform.stock_part_switches(tenant_id,environment_id,company_id,part,item_id,turned_on,principal_id)
-         VALUES ($1,$2,$3,'lotExpiry',$4,true,$5)`,
-        row,
+      await lotDatesOn(
+        w.pool,
+        { tenantId, environmentId },
+        COMPANY,
+        y.item,
+        owner,
       );
       await w.pool.query(
         `INSERT INTO platform.stock_lot_dates(tenant_id,environment_id,company_id,item_id,principal_id,lot,expires_on)
