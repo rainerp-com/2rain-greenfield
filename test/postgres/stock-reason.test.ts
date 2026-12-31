@@ -375,6 +375,7 @@ test(
         });
 
         await t.test('the page of a stock document, asked', async () => {
+          await w.settings('codeAndNarrative');
           await assert.rejects(
             w.byThePage({
               item: peas,
