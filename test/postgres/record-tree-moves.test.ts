@@ -46,6 +46,55 @@ test('moves in a tree', { timeout: 1_200_000 }, async (t) => {
           }
         });
 
+        await t.test(
+          'from one kind of place to another, whole or not at all',
+          async () => {
+            const cabin = await w.add('cabin', 'Hut');
+            const outer = await w.add('nook', 'Outer');
+            const inner = await w.add('nook', 'Inner', { in_nook: outer });
+            const thing = await w.add('trinket', 'Bell', { in_nook: inner });
+            // One yes empties the nook it was in and fills in the cabin.
+            const seen = await w.preview('nook', inner, 'in_cabin', cabin);
+            assert.ok(seen.kind === 'preview', JSON.stringify(seen));
+            assert.deepEqual(
+              seen.leaves.map(({ relationId, from }) => [
+                relationId,
+                from.label,
+              ]),
+              [[link('nook_in_nook'), 'Outer']],
+            );
+            assert.deepEqual(seen.trees, ['Where it is']);
+            assert.deepEqual(await w.places('nook', inner), [
+              outer.recordId,
+              null,
+            ]);
+            await w.move('nook', inner, 'in_cabin', cabin);
+            assert.deepEqual(await w.places('nook', inner), [
+              null,
+              cabin.recordId,
+            ]);
+            // What stands in it went along, and nothing of it was written.
+            assert.equal(await w.place('trinket', thing), inner.recordId);
+            assert.equal(await w.revision('trinket', thing), 1);
+            // And back. The first yes was read before: it does nothing now.
+            const yes = await w.look('nook', inner, 'in_nook', outer);
+            const other = await w.look('nook', inner, 'in_nook', outer);
+            assert.equal(await refusalOf(yes()), 'succeeded');
+            assert.match(await refusalOf(other()), /^(already|moved)/u);
+            // A refusal of the second half leaves the first undone.
+            const deep = await w.add('nook', 'Deep', { in_nook: inner });
+            await w.move('nook', outer, 'in_cabin', cabin);
+            assert.match(
+              await refusalOf(w.put('nook', outer, 'in_nook', deep)),
+              LOOP,
+            );
+            assert.deepEqual(await w.places('nook', outer), [
+              null,
+              cabin.recordId,
+            ]);
+          },
+        );
+
         await t.test('a link that starts by itself is asked too', async () => {
           // A chart shows a nook. A nook that names a chart stands in the one
           // it shows, unless somebody says otherwise.

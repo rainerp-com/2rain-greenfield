@@ -54,7 +54,9 @@ import type { FoundRest } from './link-rests.js';
 import {
   auditFieldId,
   LINK_SET_REFUSALS,
+  MODULE_RUNTIME_READ_ROLE,
   ModuleRuntimeInterpreterError,
+  withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
 import { proposedChangesRead } from './record-changes-read.js';
 import {
@@ -62,8 +64,15 @@ import {
   rehearseConfirmedSteps,
   withConfirmedStepRequest,
 } from './record-writer-transaction.js';
-import { withoutReadSnapshot } from './request-context.js';
-import { pinnedRecordTrees } from '../../canonical-model/src/record-tree.js';
+import {
+  withoutReadSnapshot,
+  withTrustedRequestRead,
+} from './request-context.js';
+import { filledSql, treeTypes } from './record-tree-walk.js';
+import {
+  pinnedRecordTrees,
+  type BoundRecordTree,
+} from '../../canonical-model/src/record-tree.js';
 import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
@@ -501,6 +510,38 @@ export function createLinkChangeGateway(options: {
     change: { operationId: action.operationId, recordId, target, look },
   });
 
+  /** The links by which a record stands somewhere in these trees, as stored. */
+  const storedPlaces = (
+    view: RequestRuntimeView,
+    ask: LinkChangeAsk,
+    storage: StorageTargetPayloadV1,
+    trees: readonly BoundRecordTree[],
+  ): Promise<readonly string[]> =>
+    withTrustedRequestRead(
+      options.pool,
+      trustedContextForRequestRuntimeView(view),
+      (client, snapshot) => {
+        const read = async () => {
+          const found = new Set<string>();
+          for (const tree of trees) {
+            const type = treeTypes(storage, tree).find(
+              ({ entityId }) => entityId === ask.entityId,
+            )!;
+            const { rows } = await client.query<{ above: (string | null)[] }>(
+              filledSql(type, '$1::uuid', '$2::uuid'),
+              [ask.recordId, type.company === null ? null : ask.company],
+            );
+            for (const { above } of rows)
+              for (const [k, { relationId }] of type.links.entries())
+                if (above[k]) found.add(relationId);
+          }
+          return [...found].sort();
+        };
+        return snapshot ? read() : withModuleRuntimeRole(client, read);
+      },
+      MODULE_RUNTIME_READ_ROLE,
+    );
+
   /** RECORD-TREE-3: the presses that empty the other places of a record in the
    * trees it is moved in, or why it stays. A move out of or into a record this
    * person may not open is no move of theirs. */
@@ -508,7 +549,6 @@ export function createLinkChangeGateway(options: {
     view: RequestRuntimeView,
     ask: LinkChangeAsk,
     seen: {
-      readonly about: About;
       readonly naming: Naming;
       readonly storage: StorageTargetPayloadV1;
     },
@@ -530,43 +570,26 @@ export function createLinkChangeGateway(options: {
         links.some(({ relationId }) => relationId === ask.relationId),
     );
     if (!trees.length) return { presses: [], places: [], trees: [] };
-    if (seen.about.from?.label === UNOPENABLE_RECORD)
-      return { refused: TREE_PLACE.kept };
     if (to?.label === UNOPENABLE_RECORD)
       return { refused: LINK_SET_REFUSALS.unavailable.message };
-    const moved = trees.map(({ label: called }) => called);
-    const others = [
-      ...new Set(
-        trees.flatMap(({ links }) =>
-          links.flatMap(({ from, relationId }) =>
-            from === ask.entityId && relationId !== ask.relationId
-              ? [relationId]
-              : [],
-          ),
-        ),
-      ),
-    ];
-    if (!to || !others.length) return { presses: [], places: [], trees: moved };
+    // What is stored: a place that is kept from this person reads as empty.
+    const stands = await storedPlaces(view, ask, seen.storage, trees);
     const own = actions(view, ask.entityId);
     const presses: Press[] = [];
     const places: { relationId: string; from: Side }[] = [];
-    for (let at = 0; at < others.length; at += LINKS_AT_ONCE) {
-      const some = others.slice(at, at + LINKS_AT_ONCE);
+    for (let at = 0; at < stands.length; at += LINKS_AT_ONCE) {
+      const some = stands.slice(at, at + LINKS_AT_ONCE);
       const names = (await seen.naming(some))?.relationLabels;
       for (const relationId of some) {
         const now = names?.[relationId]?.recordId;
-        if (!now) continue;
         const relation = seen.storage.relations.find(
           (one) => one.relationId === relationId,
         )!;
-        const from = await label(
-          view,
-          relation.targetEntityId,
-          now,
-          ask.company,
-        );
-        if (from.label === UNOPENABLE_RECORD)
+        const from =
+          now && (await label(view, relation.targetEntityId, now, ask.company));
+        if (!from || from.label === UNOPENABLE_RECORD)
           return { refused: TREE_PLACE.kept };
+        if (!to || relationId === ask.relationId) continue;
         const by = own.find(({ effect }) => effect.relationId === relationId);
         if (
           !by ||
@@ -578,7 +601,7 @@ export function createLinkChangeGateway(options: {
         places.push({ relationId, from });
       }
     }
-    return { presses, places, trees: moved };
+    return { presses, places, trees: trees.map(({ label: called }) => called) };
   };
 
   /** Every link of the press, in one transaction that ends as `through` says. */

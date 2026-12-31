@@ -26,6 +26,7 @@ import {
   JOB,
   MACHINE,
   roleReadsWorld,
+  VISIT,
 } from '../helpers/role-reads-world.js';
 import { SCOPE } from '../helpers/time-clock-world.js';
 
@@ -248,22 +249,37 @@ test('a tree on a page', async (t) => {
     });
 
     await t.test('a new one below, with the link filled in', async () => {
-      const form = (who: typeof w.ana, recordId: string) =>
-        rendered(who, {
-          surface: `${N}surface.${JOB}_form`,
-          [SCOPE(JOB)]: COMPANY,
-          ...linkedStart({ [PART_OF]: recordId }),
-        });
-      assert.match(
-        (await form(w.ana, top)).html,
-        new RegExp(`<option value="${top}" selected>Secret top</option>`, 'u'),
-      );
-      const his = (await form(w.ben, top)).html;
-      assert.ok(!his.includes('Secret top'));
-      const nobody = (await form(w.ben, randomUUID())).html;
+      const form = async (
+        who: typeof w.ana,
+        type: string,
+        link: string,
+        recordId: string,
+      ) =>
+        (
+          await rendered(who, {
+            surface: `${N}surface.${type}_form`,
+            [SCOPE(type)]: COMPANY,
+            ...linkedStart({ [relation(`${type}_${link}`)]: recordId }),
+          })
+        ).html;
       const said = /The link had something for “[^”]+” that cannot be used/u;
-      assert.match(his, said);
-      assert.match(nobody, said);
+      // The plain form of a type, and the one of a type with lines.
+      for (const [type, link] of [
+        [VISIT, 'job'],
+        [JOB, 'part_of'],
+      ] as const) {
+        const hers = await form(w.ana, type, link, top);
+        assert.ok(hers.includes(top) && hers.includes('Secret top'), type);
+        assert.ok(!said.test(hers), type);
+        const his = await form(w.ben, type, link, top);
+        assert.ok(!his.includes('Secret top') && said.test(his), type);
+        const nobody = await form(w.ben, type, link, randomUUID());
+        assert.ok(said.test(nobody), type);
+      }
+      assert.match(
+        await form(w.ana, VISIT, 'job', top),
+        new RegExp(`value="${top}" selected`, 'u'),
+      );
     });
 
     await t.test('a move out of a hidden record is refused', async () => {

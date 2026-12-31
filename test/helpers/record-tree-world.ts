@@ -178,6 +178,17 @@ export async function shoreWorld(
       );
   };
   const put = async (...ask: Parameters<typeof look>) => (await look(...ask))();
+  /** What the page would say, and nothing done. */
+  const preview = (kind: Kind, one: Placed, at: string, place: Placed | null) =>
+    pages.look(
+      pages.ask(
+        `custom_${kind}`,
+        at,
+        one.recordId,
+        place?.recordId ?? null,
+        companyOf(kind),
+      ),
+    );
   const revision = async (kind: Kind, one: Placed) =>
     (
       await pool.query<{ revision: number }>(
@@ -196,6 +207,23 @@ export async function shoreWorld(
     create,
     look,
     put,
+    preview,
+    revision,
+    /** Both places of a nook, as they are stored: in a nook, in a cabin. */
+    places: async (kind: 'nook' | 'trinket', one: Placed) => {
+      const { rows } = await pool.query<{ at: (string | null)[] }>(
+        `SELECT ARRAY[${['in_nook', 'in_cabin']
+          .map(
+            (local) =>
+              `"${physicalNameFor('column', `${link(`${kind}_${local}`)}/target-record-id`)}"::text`,
+          )
+          .join(', ')}] AS at
+           FROM north_star_module."${physicalNameFor('table', entity(kind))}"
+          WHERE record_id = $1`,
+        [one.recordId],
+      );
+      return rows[0]!.at;
+    },
     add: async (...ask: Parameters<typeof create>) =>
       done(await create(...ask)),
     move: async (...ask: Parameters<typeof put>) => {
