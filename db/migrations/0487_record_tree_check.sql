@@ -8,7 +8,7 @@
 CREATE FUNCTION north_star_internal.record_tree_fault(types jsonb, levels integer) RETURNS text
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 -- An owner that row security would filter errors here rather than answering "no fault".
-SET row_security = off SET enable_nestloop = off AS $$
+SET row_security = off SET enable_nestloop = off SET jit = off AS $$
 DECLARE
   t uuid := nullif(current_setting('north_star.tenant_id', true), '')::uuid;
   e uuid := nullif(current_setting('north_star.environment_id', true), '')::uuid;

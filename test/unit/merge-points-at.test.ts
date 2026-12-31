@@ -152,8 +152,8 @@ const HISTORY: Answers = {
     words('ready_set_passed ready_set_runs ready_set_stops ready_set_versions'),
   'a code stays on the record it was put on; scanning it opens that page, which says where a merged record leads':
     words('record_codes'),
-  'how much a company keeps in files and a small copy of a stored picture; both hang on the bytes, which a merge does not touch':
-    words(`file_room file_small_pictures`),
+  'how much a company keeps in files, a small copy of a stored picture and the words of a file; all hang on the bytes, which a merge does not touch':
+    words(`file_room file_small_pictures file_text_reads file_texts`),
   'whether and when its words are due to go: a merged record keeps its row, its history and its own “Do not erase”, so it is listed and held like any other':
     words(`erasing_holds erasing_list`),
   'a small copy of a file for outside; the worker takes it away once its record is archived':
@@ -470,6 +470,8 @@ const DESIGN: Readonly<Record<string, string>> = {
     'names a record type; a code stays with its record, whose page says where a merged one leads',
   recordCopies:
     'names a record type and what of it goes along; no record of it',
+  recordTrees:
+    'names links of record types; what stands in the one that goes links to it, live, and is asked as any other: it blocks',
   otherNames:
     'names a record type and its link; a name is a live record that links to the one that goes, and is asked as any other: it blocks',
   partnerCodes:
@@ -499,6 +501,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'recordCopies',
       'partnerCodes',
       'otherNames',
+      'recordTrees',
       'newBeside',
       'readyBefore',
       'createOnlyFields',

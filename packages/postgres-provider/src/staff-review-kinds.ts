@@ -272,7 +272,10 @@ export const REVIEWED_PARTS: Readonly<
   'northstar.ledger:part.stock_in_books': { acts: ['setUpStockBooks'] },
 });
 /** Parts that wait for a review of their own. */
-export const PARTS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([]);
+export const PARTS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
+  // CURRENCY-1 came after the review: it books gains and losses.
+  'northstar.ledger:part.other_currencies',
+]);
 /** Whether a part is one that was reviewed, with nothing in it that came since. */
 export function isReviewedPart(partId: string): boolean {
   const known = Object.hasOwn(REVIEWED_PARTS, partId)

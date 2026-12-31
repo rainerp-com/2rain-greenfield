@@ -1110,10 +1110,10 @@ test(
       );
 
       await t.test(
-        'the assistant uses no payment itself: it sends the person to the page that says the loss',
+        'the assistant uses no payment that books a gain or a loss: it sends the person to the page that says it',
         async () => {
-          const paid = await pay('100', today());
-          const ladder = await bill('Ladder', '100', today());
+          const paid = await pay('100', paidOn);
+          const ladder = await bill('Ladder', '100');
           const assistant = new OperationsAgentSession({
             immediateEdits: [],
             runtime: w.app.runtime,
@@ -1121,10 +1121,14 @@ test(
             companyId: COMPANY,
             approve: () => Promise.resolve(true),
           });
-          await assistant.call('erp_query', {
-            queryId: `${NS}:query.custom_office_payment_get`,
-            arguments: { recordId: paid },
-          });
+          for (const [type, recordId] of [
+            ['custom_office_payment', paid],
+            [BILL_TYPE.split('.').at(-1)!, ladder],
+          ] as const)
+            await assistant.call('erp_query', {
+              queryId: `${NS}:query.${type}_get`,
+              arguments: { recordId },
+            });
           const before = await count();
           const answer = JSON.stringify(
             await assistant.call('erp_plan', {
@@ -1132,14 +1136,14 @@ test(
                 {
                   operationId: `${NS}:operation.custom_office_allocation_create`,
                   target: paid,
-                  arguments: { target: ladder, amount: '100' },
+                  arguments: { lines: [{ target: ladder, amount: '100' }] },
                 },
               ],
             }),
           );
           assert.match(
             answer,
-            /on its own page: that shows what is open and, in another currency, what is gained or lost/u,
+            /also books a gain or a loss.*page of the payment/u,
             answer,
           );
           assert.equal(await count(), before);
