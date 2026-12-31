@@ -70,6 +70,8 @@ import {
   type EngineShownAt,
 } from './engine-source-reads.js';
 import { activeReportCompany } from './grouped-report.js';
+import { namedUnder, namedUnderSql } from './record-tree-rows.js';
+import { rowsUnder, type RowsUnder } from '../../runtime/src/tree-asked.js';
 import {
   verifyReportAuthority,
   withModuleRuntimeRole,
@@ -633,6 +635,15 @@ export function createSourceListReader(options: {
         let remaining = clock();
         const may = await allowed(view, query.source!, company, remaining);
         if (!may) return null;
+        // RECORD-TREE-1: rows that name what stands under one record.
+        const scope = query.treeScope;
+        const under =
+          scope &&
+          (await rowsUnder(await asker(view, company), view, may.columns, {
+            ...scope,
+            columnId: scope.relationId ?? '',
+          }));
+        if (under === null) return null;
         const storage = await options.storage(view.release.releaseId);
         if (!storage) throw new SourceListRefusal('SOURCE_LIST_CHANGED');
         const context = trustedContextForRequestRuntimeView(view);
@@ -709,6 +720,7 @@ export function createSourceListReader(options: {
                       may,
                       remaining,
                       prepared,
+                      under,
                     )
                   : null,
               );
@@ -868,6 +880,7 @@ async function listRows(
   { source, columns: allowed, partIds, own, hidden }: AllowedSource,
   remaining: () => number,
   prepared: EngineRelation | null,
+  under: RowsUnder | undefined,
 ): Promise<SemanticQueryResultEnvelope | { readonly why: string } | null> {
   const reader = engineSourceReader(source.provider);
   const days = await companyDays(client, [company], query.asOf ?? null);
@@ -914,6 +927,8 @@ async function listRows(
       ? link.value.typeIds.map((typeId) => `${typeId} ${of!.recordId}`)
       : [];
   const only = link && { by: { columnId: link.columnId, values: named } };
+  const there = under && (await namedUnder(client, storage, company, under));
+  if (there && 'why' in there) return there;
   const relation =
     prepared ?? (await reader.source!(at, source.sourceId, partIds, only));
   if (
@@ -1031,9 +1046,16 @@ async function listRows(
     .join('');
   const bind = bindTo(values);
   const words = searched(bind);
-  const wanted = link
-    ? `${words === 'true' ? '' : `${words} AND `}r.${columnName(link.columnId)} = ANY(${bind(named)}::text[])`
-    : words;
+  const kinds = [
+    ...(words === 'true' ? [] : [words]),
+    ...(link
+      ? [`r.${columnName(link.columnId)} = ANY(${bind(named)}::text[])`]
+      : []),
+    ...(there
+      ? [namedUnderSql(there, `r.${columnName(there.columnId)}`, bind)]
+      : []),
+  ];
+  const wanted = kinds.join(' AND ') || 'true';
   const isKept = kept(query.conditions, bind);
   const elsewhere = query.conditions
     ? notComparedSql(query.conditions.where, {
@@ -1193,6 +1215,7 @@ async function listRows(
     pageOffset: query.pageOffset,
     parentScope: query.parentScope,
     ...(of && { referenceScope: of }),
+    ...(query.treeScope && { treeScope: query.treeScope }),
     source: source.sourceId,
     on: { day: days[0]!.day, zone: days[0]!.zone },
     ...(query.conditions ? { conditions: query.conditions } : {}),
@@ -1200,6 +1223,7 @@ async function listRows(
       ? { notCompared: Number(count.elsewhere) }
       : {}),
     ...(partIds.length < source.parts.length ||
+    under?.partly ||
     (relation.kind === 'rows' && relation.partly)
       ? { partly: true as const }
       : {}),

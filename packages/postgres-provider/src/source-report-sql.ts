@@ -36,6 +36,7 @@ import {
 import { conditionKind, engineRelationSql } from './engine-relation-sql.js';
 import type { EngineRelation } from './engine-source-reads.js';
 import type { SourceTaking } from '../../canonical-model/src/source-ask.js';
+import { namedUnderSql, type NamedUnder } from './record-tree-rows.js';
 
 /** What a reader answered with, when it tells anything. */
 export type SourceStatement = Extract<
@@ -90,6 +91,8 @@ export interface SqlInput {
   readonly most: number;
   /** BOOKS-ASK-1: what the assistant asks beside the choices of a report. */
   readonly taking?: SourceTaking | undefined;
+  /** RECORD-TREE-1: only the rows that name one of these records. */
+  readonly under?: NamedUnder | undefined;
 }
 
 const currencyCode = (code: string) => {
@@ -100,6 +103,7 @@ const currencyCode = (code: string) => {
  * into the same `values`. */
 export function parts(input: SqlInput, values: unknown[] = []) {
   const { source, now, relation, kept, day, period, taking = {} } = input;
+  const { under } = input;
   const bind = (value: unknown) => `$${String(values.push(value))}`;
   const typed = engineRelationSql(relation, source.columns, bind);
   const raw = (id: string) =>
@@ -165,6 +169,7 @@ export function parts(input: SqlInput, values: unknown[] = []) {
     return `CASE ${sorted.join(' ')} END`;
   };
   const taken = () => [
+    ...(under ? [namedUnderSql(under, raw(under.columnId), bind)] : []),
     ...(taking.line
       ? [
           taking.line.ids === null

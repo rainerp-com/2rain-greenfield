@@ -12,6 +12,7 @@ import {
 } from '../helpers/postgres.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { entity, link, WHERE_IT_IS } from '../helpers/record-tree-types.js';
+import { treePart, treeRows } from '../helpers/record-tree-part.js';
 import { refusalOf, shoreWorld } from '../helpers/record-tree-world.js';
 
 const LOOP =
@@ -255,6 +256,20 @@ test('moves in a tree', { timeout: 1_200_000 }, async (t) => {
             await put(b, a),
             /lies under it in “Inside each other”/u,
           );
+          // On the page of an item, which is opened in a company and is of none.
+          const tree = `${N}record_tree.custom_inside_each_other`;
+          await w.ship(treePart(await w.layouts(), 'item', tree, 'Inside'));
+          const page = await fetch(
+            `${w.app.baseUrl}/?${new URLSearchParams({
+              surface: `${N}surface.item_detail`,
+              record: b,
+            }).toString()}`,
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+          );
+          const html = await page.text();
+          assert.equal(page.status, 200, html.slice(0, 300));
+          assert.equal(treeRows(html, tree).length, 1);
+          assert.ok(html.includes(a), 'what stands in it is not on its page');
         });
 
         await t.test('taken off, the links are plain again', async () => {

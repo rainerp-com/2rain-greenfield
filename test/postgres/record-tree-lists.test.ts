@@ -406,6 +406,50 @@ test('a list keeps to what stands under a record', async (t) => {
       );
     });
 
+    await t.test('two companies with a job of the same ID', async () => {
+      // There a job has the ID of Top and is on a machine of no site.
+      const spare = await w.made(
+        MACHINE,
+        { name: 'Spare' },
+        {},
+        w.ana,
+        w.companyB,
+      );
+      const twin = await w.invokeAs(w.ana, `${JOB}_create`, {
+        recordId: top,
+        legalEntityId: w.companyB,
+        values: {
+          [`${N}field.${JOB}_name`]: 'Twin',
+          [`${N}field.${JOB}_value`]: '1',
+        },
+        relations: { [relation(`${JOB}_machine`)]: spare },
+      });
+      assert.equal(twin.outcome, 'succeeded', JSON.stringify(twin));
+      for (const [name, on] of [
+        ['Visit Twin', top],
+        ['Visit Abroad', abroad],
+      ] as const)
+        await w.made(VISIT, { name }, { job: on }, w.ana, w.companyB);
+      // The list of a type is of one company at a time.
+      for (const [company, theirs] of [
+        [COMPANY, ['Low', 'Mid', 'Top']],
+        [w.companyB, ['Abroad']],
+      ] as const) {
+        const at = under(SITE, north);
+        assert.deepEqual(
+          names(await w.list(w.ana, JOB, at, company), JOB),
+          theirs,
+          'a record of another company was listed by its ID alone',
+        );
+        const byJob = under(SITE, north, BY_JOB);
+        assert.deepEqual(
+          names(await w.list(w.ana, VISIT, byJob, company), VISIT),
+          theirs.map((name) => `Visit ${name}`),
+          'a visit to a job of another company was listed by its ID alone',
+        );
+      }
+    });
+
     await t.test('only a tree and a link of the design', async () => {
       for (const asked of [
         under(MACHINE, loader, undefined, `${N}record_tree.custom_other`),

@@ -214,6 +214,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     ledger:
       'bindingUnavailable companyRegistryUnavailable dateBasisRefused dimensionKind',
     lineFill: 'unwritableTarget',
+    module: 'invalidRecordTree',
     openItem:
       'supplyRoleInvalid supplyRoleUnbound supplyTaxCodeUnbound targetIssueAuthorityUnavailable',
     openItemCarryIn: 'undeclared',

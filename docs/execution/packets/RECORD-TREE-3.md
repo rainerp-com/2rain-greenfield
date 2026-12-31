@@ -2,7 +2,7 @@
 
 Status: BUILT (gates below; the full run rides the batch)
 CI tier: pending
-Branch `packet/RECORD-TREE-3` from `packet/RECORD-TREE-1`, with its 73e84c982 merged in. Contract: `RECORD-TREE-1.md`. Critical: rights, company separation. No migration.
+Branch `packet/RECORD-TREE-3` from `packet/RECORD-TREE-1`, with its ec702cbef merged in (slices 1 and 2 are read ACCEPT at 73e84c982). Contract: `RECORD-TREE-1.md`. Critical: rights, company separation. No migration.
 
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** A new form that the rows of ANY source can have, `tree`, beside talk, standing and ticks; each tree a company declares is a source with that form, and the company places it as a part of a page. Yes: on every type its trees name. No type, page or trade is named in the code, and no page shows a tree by itself. Proven on a made-up shore, and on sites, machines and jobs.
 
@@ -44,7 +44,7 @@ What is open stands in the address and is kept for nobody. A row says its type a
 
 ## For the join
 - The source of a tree stands in `record-tree-level-source.ts`; RECORD-TREE-4 has `record-tree-source.ts` for its two.
-- Suites 913 and 914 and reader 325 are provisional.
+- Suites 914 and 915 and reader 325 are provisional.
 - RECORD-TREE-4 has the same line for arranged pages in `link-set-dependents.ts`; RECORD-TREE-5 and -6 change `record-tree-walk.ts` too: one step down stands once here, `stepBelow`, and `walkBelow` goes by it.
 - RECORD-TREE-6 changes `link-change-gateway.ts`: the words on who sees a moved branch go beside `trees`.
 - Early check: `record-tree-page`, `record-tree-clicks`, `record-tree-moves`, `record-parts-budget`, `link-later`.

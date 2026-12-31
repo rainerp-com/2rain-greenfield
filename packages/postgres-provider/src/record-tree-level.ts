@@ -78,7 +78,8 @@ export interface TreeAsk {
   readonly treeId: string;
   readonly entityId: string;
   readonly recordId: string;
-  /** Of the record; null where all companies share it. */
+  /** Of the record; a page of one that all companies share may say one too, so
+   * whose it is goes by its type. */
   readonly company: string | null;
   /** Those the page is open for: what several companies put under a record all
    * of them share is told for these. */
@@ -255,16 +256,16 @@ export function recordTreeLevels(options: {
       }
       return found;
     };
-    const companies = ask.company === null ? ask.companies : [ask.company];
-    const ours = (company: string | null) =>
-      company === null || companies.includes(company);
+    const company = types[at]!.company === null ? null : ask.company;
+    const companies = company === null ? ask.companies : [company];
+    const ours = (of: string | null) => of === null || companies.includes(of);
 
     const direct = (
       await below(
-        [{ t: at, id: ask.recordId, company: ask.company, d: 0 }],
+        [{ t: at, id: ask.recordId, company, d: 0 }],
         RECORD_TREE_READ_LIMIT,
       )
-    ).filter(({ company }) => ours(company));
+    ).filter((one) => ours(one.company));
 
     const rows: TreeRecord[] = [];
     let seen = 0;
