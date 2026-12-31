@@ -388,6 +388,7 @@ const suiteDefinitions = [
       'test/unit/invoice-words.test.ts',
       'test/unit/item-costs.test.ts',
       'test/unit/item-flow-customize.test.ts',
+      'test/unit/item-followed.test.ts',
       'test/unit/job-gaps-276.test.ts',
       'test/unit/kept-records.test.ts',
       'test/unit/kind-count.test.ts',

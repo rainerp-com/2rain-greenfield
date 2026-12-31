@@ -1578,12 +1578,16 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   COST_UNIT_COST_NEGATIVE: 'What one unit costs cannot be below 0. Correct it.',
   DOCUMENT_TOLERANCE_INVALID:
     'The limits cannot be read. Type each one as a number of 0 or more.',
+  STOCK_TRACKING_BUSY:
+    'Somebody is saving right now, so nothing was turned on. Press it again.',
   STOCK_TRACKING_CONFIRMATION_REQUIRED:
     'Lot and serial numbers cannot be switched off again. Confirm that you know that first.',
   STOCK_TRACKING_SWITCH_ONE_WAY:
     'Lot and serial numbers cannot be switched off once they are on.',
 
   // ---- Paying online ---------------------------------------------------------
+  'part.followedOtherwise':
+    'An item is followed in a way that this version would lose, by batch or by its serial number. Nothing went live. Add the part for that way as well, then turn it on again.',
   'pay.answer':
     'The payment service answered something that does not belong to what was asked. Nothing was changed; it is asked again.',
   'pay.bookFirst':

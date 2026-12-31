@@ -16,6 +16,7 @@ import { withStockDocuments } from '../helpers/document-stock-world.js';
 import {
   adjusted,
   BATCHES,
+  drafted,
   followedWorld,
   PIECES,
   said,
@@ -283,10 +284,13 @@ test(
             })();
             const nail = await item();
             const late: Promise<string>[] = [];
+            const [near, far] = [
+              await drafted(world, VAN, nail, place, [[null, '1']]),
+              await drafted(world, VAN, nail, yard, [['N-1', '1']]),
+            ];
             await follow.beginHeld(VAN, BATCHES, nail, place, async () => {
               // One at the very place, one at another, which waits later.
-              late.push(put(VAN, nail, null, '1'));
-              late.push(said(adjusted(world, VAN, nail, yard, [['N-1', '1']])));
+              late.push(said(near()), said(far()));
               await new Promise((resolve) => setTimeout(resolve, 1_500));
             });
             const [here, there] = await Promise.all(late);

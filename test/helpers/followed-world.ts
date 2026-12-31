@@ -144,15 +144,15 @@ export const followedWorld = (
 };
 
 /** One adjustment by hand of one item at one place, on the day it states: each
- * line a number (or none) with a signed quantity. */
-export async function adjusted(
+ * line a number (or none) with a signed quantity. Gives the press that posts it. */
+export async function drafted(
   world: Pick<AgentWorld, 'invoke'>,
   company: string,
   item: string,
   place: string,
   lines: readonly (readonly [number: string | null, quantity: string])[],
   at = new Date().toISOString(),
-): Promise<void> {
+): Promise<() => Promise<void>> {
   const ns = 'northstar.app:';
   const id = randomUUID();
   const make = async (
@@ -202,12 +202,17 @@ export async function adjusted(
       },
       { [`${ns}relation.inventory_transaction_line_transaction`]: id },
     );
-  const posted = await world.invoke('inventory_transaction_post', {
-    recordId: id,
-    expectedRevision: 1,
-  });
-  assert.equal(posted.outcome, 'succeeded', JSON.stringify(posted));
+  return async () => {
+    const posted = await world.invoke('inventory_transaction_post', {
+      recordId: id,
+      expectedRevision: 1,
+    });
+    assert.equal(posted.outcome, 'succeeded', JSON.stringify(posted));
+  };
 }
+export const adjusted = async (
+  ...of: Parameters<typeof drafted>
+): Promise<void> => (await drafted(...of))();
 
 /** 'posted', or everything that was said about why not. */
 export const said = async (run: Promise<unknown>): Promise<string> => {
