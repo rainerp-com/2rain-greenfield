@@ -832,6 +832,7 @@ const PINNED_UNCLASSIFIED = [
   'batch-257-send-recorded-by-a-robot', // DO-block trigger list (0245: the sends' rows)
   'batch-257-tracking-yes-by-a-robot', // DO-block trigger list (0245: the tracking switch's row)
   'calendar-backfill-verbatim', // INSERT seed (0073 backfill)
+  'calendar-set-booking-of-its-moment', // DO-block replacement (0447: the body of booking_apply, stated last there)
   'confirmation-grant-issuer-log-parameters', // ALTER ROLE (0213 issuer log parameters; nothing later resets them)
   'confirmation-grant-runtime-login-issues', // GRANT (0213 confirmation_grant_issue to the approval issuer only)
   'daily-step-worker-only', // GRANT (0255 item functions to the worker login only)

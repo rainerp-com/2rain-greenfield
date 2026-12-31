@@ -15,7 +15,7 @@
         {
           "file": "test/postgres/calendar-set-button.test.ts",
           "name": "who is no owner has no button and no press",
-          "expected": "AssertionError"
+          "expected": "assert.ok(!(await buyer.page()).includes(LABEL))"
         },
         {
           "file": "test/postgres/calendar-set-button.test.ts",
