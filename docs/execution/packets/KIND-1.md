@@ -58,7 +58,11 @@ Part by part (a company's): 1: 26, 2: 33, 3: 40, 4: 42, 5: 57. With a calendar s
 - Unit: `config-check` 41, `config-keys` 6, `config-reader` 94, `config-roads` 6, `config-walk` 51, `config-ordinary` 9, `setup-check` 47, `act-behavior` 37, `code-ring` 19: all pass.
 - Both type checks, eslint and prettier on the changed files, `regen-shared --check`, `check-expected-red.sh`: clean.
 - `test/architecture` but `record-claim-fidelity` and `test-lock-observability`: the reds are of the sandbox, as at SETUP-CHECK-1: four "matrix …" want a real Docker, two of `ci-checkout` a full git history.
-- **Not run:** the full suite, any other PostgreSQL file. The whole of `config-ways` ran before the last small edits of `found` and `keys`; after them its designs K01 to K07 and all of `config-ordinary` ran again.
+- **Not run:** the full suite, any other PostgreSQL file; `check-records.sh` was started and broke off (the history is short here). The whole of `config-ways` ran before the last small edits of `found` and `keys`; after them its designs K01 to K07 and all of `config-ordinary` ran again.
 
 ## Test it yourself
 `node --import tsx --test test/unit/config-ordinary.test.ts`: each kind by its name, with what is left out. `ONLY=counted node --import tsx --test test/postgres/config-ordinary.proof.ts`: pressed.
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"KIND-1","base":"f1171c966120ba1baa1951e321744574502096f5","head":"99e26b71aa32612440036180639163400ff39308","changedPaths":["docs/execution/packets/KIND-1.md","package.json","packages/canonical-model/src/config-blocks-buttons.ts","packages/canonical-model/src/config-blocks-found.ts","packages/canonical-model/src/config-blocks-keys.ts","packages/canonical-model/src/config-blocks-outside.ts","packages/canonical-model/src/config-blocks-shown.ts","packages/canonical-model/src/config-blocks.ts","packages/canonical-model/src/config-check.ts","test/architecture/repository-hygiene.test.ts","test/helpers/config-ordinary.ts","test/helpers/config-ways.ts","test/helpers/config-world.ts","test/helpers/reachability-producers.ts","test/postgres/config-ordinary.proof.ts","test/postgres/config-ways.proof.ts","test/unit/config-keys.test.ts","test/unit/config-ordinary.test.ts"]}
+```
