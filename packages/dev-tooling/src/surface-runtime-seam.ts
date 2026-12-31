@@ -671,6 +671,8 @@ function scanForBypass(
     'apps/web/src/step-button.ts',
     // OUTSIDE-1: any page made of parts for people outside.
     'apps/web/src/outside-page.ts',
+    // OUTSIDE-1-C6: any form on such a page, by the kind of each box.
+    'apps/web/src/outside-form-parts.ts',
     // TICK-ACT-1: the one review of every action on ticked rows, imported only
     // by surface-runtime.ts; it writes values with the interpreter's own words.
     'apps/web/src/tick-actions.ts',
