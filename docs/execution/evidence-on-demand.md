@@ -286,6 +286,7 @@ push first.
 
 `gh workflow run evidence.yml --ref <branch> -f mode=files -f ref=<full sha> -f files="test/postgres/a.test.ts ..."` runs up to
 20 named Node tests or browser specs, one job each, and uploads each full output as `files-output-<full sha>-<path>`.
+With `-f day=2027-01-02T12:00Z` the runner's clock, and the database with it, stands at that moment when each file starts (NEW-YEAR-1).
 
 ## PostgreSQL shard time budget (CI-9)
 
