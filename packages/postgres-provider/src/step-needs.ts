@@ -13,6 +13,7 @@
 import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
+import type { CompiledApprovalAmount } from '../../canonical-model/src/approval-amount.js';
 import type { CompiledAskedWhen } from '../../canonical-model/src/asked-when.js';
 import type {
   BoundFormulaValidation,
@@ -365,6 +366,32 @@ const oneCompany = (
     );
   });
 
+/** What a total of the record rests on, as its page shows one: the lines it adds
+ * up ask their own right, and nothing it is worked out from may be kept. */
+function restsOfTotal(
+  view: View,
+  catalogs: FactCatalogs,
+  { fieldId, queryId, totalIds, of }: CompiledApprovalAmount,
+): {
+  readonly reads: readonly (string | undefined)[];
+  readonly names: readonly unknown[];
+} {
+  const read = queryOf(view, queryId);
+  const query = read?.queryType === 'get' ? read : undefined;
+  const made = new Set(totalIds ?? [fieldId]);
+  const adds = (query?.rollups ?? []).filter((one) => made.has(one.fieldId));
+  return {
+    reads: [
+      queryId,
+      ...(of ? [of.queryId] : []),
+      ...adds.map(({ lineEntityId }) => getOf(catalogs, lineEntityId)),
+    ],
+    names: [
+      adds,
+      (query?.derivedTotals ?? []).filter((one) => made.has(one.fieldId)),
+    ],
+  };
+}
 /** The same of which records it is asked: a value that is kept from a person
  * is not told by a thing that stands there or does not. */
 function restsOfWhen(at: NeedsAt, when: CompiledAskedWhen): Rests {
@@ -375,24 +402,17 @@ function restsOfWhen(at: NeedsAt, when: CompiledAskedWhen): Rests {
     getOf(catalogs, type),
   );
   const known = [...when.known, ...lines.flatMap((one) => one.known)];
+  const totals = known.flatMap(({ from }) =>
+    from.kind === 'total' ? [restsOfTotal(at.view, catalogs, from.amount)] : [],
+  );
+  const own = [...gets, ...totals.flatMap(({ reads }) => reads)];
   return {
     whole: known.flatMap(({ from }) =>
       from.kind === 'linked' ? [from.queryId] : [],
     ),
-    // A total is of the record itself: its page shows it by the same reads.
-    own: [
-      ...gets.flatMap((one) => one ?? []),
-      ...known.flatMap(({ from }) =>
-        from.kind === 'total'
-          ? [
-              from.amount.queryId,
-              ...(from.amount.of ? [from.amount.of.queryId] : []),
-            ]
-          : [],
-      ),
-    ],
-    names: [when],
-    known: gets.every((one) => one !== undefined),
+    own: own.flatMap((one) => one ?? []),
+    names: [when, ...totals.map(({ names }) => names)],
+    known: own.every((one) => one !== undefined),
   };
 }
 

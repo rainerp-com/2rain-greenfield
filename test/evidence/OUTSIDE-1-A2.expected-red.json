@@ -165,6 +165,24 @@
       ]
     },
     {
+      "name": "sn-total-of-lines",
+      "claim": "Nor what the lines of the record itself add up to, by a thing that is asked above an amount (permissions, money).",
+      "file": "packages/postgres-provider/src/step-needs.ts",
+      "original": "...adds.map(({ lineEntityId }) => getOf(catalogs, lineEntityId)),",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/step-needs-kept.test.ts"],
+        "namePattern": "what a step still needs, where a person or an action is special"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-needs-kept.test.ts",
+          "name": "what rests on lines is told to nobody who may not read the lines",
+          "expected": "OUTSIDE-1-A2 total"
+        }
+      ]
+    },
+    {
       "name": "sn-agreed-price",
       "claim": "What rests on an agreed price asks for the right to its line and its amount (permissions, money).",
       "file": "packages/postgres-provider/src/step-needs.ts",

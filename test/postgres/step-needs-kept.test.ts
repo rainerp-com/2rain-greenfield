@@ -367,6 +367,31 @@ test(
             'OUTSIDE-1-A2 lines',
           );
         }
+        // Nor a total of lines, by a thing that is asked above an amount.
+        const sum = await w.made(Z, { name: 'Summed' });
+        const add = (amount: string, at: string) =>
+          w.made(`${Z}_lines`, { line_number: at, amount }, { parent: sum });
+        await add('1000', '1');
+        await w.holdsOnly(w.ben, {
+          key: 'desk',
+          may: (key) => !/custom_zibbet_lines/u.test(key),
+        });
+        const kept = await said('buyer', sum, 'By the total');
+        assert.deepEqual(
+          kept.map(({ asked }) => asked),
+          ['unknown'],
+          'OUTSIDE-1-A2 total',
+        );
+        assert.deepEqual(await states('manager', sum, 'By the total'), []);
+        await add('0.01', '2');
+        assert.deepEqual(await states('manager', sum, 'By the total'), [
+          'missing yes',
+        ]);
+        assert.deepEqual(
+          await said('buyer', sum, 'By the total'),
+          kept,
+          'OUTSIDE-1-A2 total',
+        );
         // With the lines he is told.
         await w.holdsOnly(w.ben, { key: 'desk', may: () => true });
         for (const action of both)
