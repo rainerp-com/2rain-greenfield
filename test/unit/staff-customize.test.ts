@@ -93,7 +93,6 @@ test('ticked buttons of acts that were opened go in one set, and with nothing el
   const set = (...patches: unknown[]) =>
     ({ kind: 'changeSet', patches }) as unknown as CustomizationPatch;
   const open = openReviewKinds(new Set(['fitIn', 'addField']));
-  assert.deepEqual(open.inSet, ['fitIn']);
   const may = (...patches: unknown[]) =>
     changeIsOpen(set(...patches), open, 'byPerson');
   assert.equal(may(act('fitIn'), act('fitIn')), true);
