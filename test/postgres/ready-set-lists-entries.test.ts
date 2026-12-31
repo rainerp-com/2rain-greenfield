@@ -22,7 +22,13 @@ const step = (
   stepId: string,
   label: string,
   act: 'openBooks' | 'postJournal',
-) => ({ stepId, label, act, lists: true, answers: [] }) as const;
+): ReadySet['steps'][number] => ({
+  stepId,
+  label,
+  act,
+  lists: true,
+  answers: [],
+});
 const WITH_ENTRIES = {
   setId: LISTS_ID.replace('open_with_lists', 'with_entries'),
   label: 'Balances and entries of the old books',

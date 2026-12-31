@@ -997,6 +997,16 @@
           "file": "test/postgres/ready-set-lists-entries.test.ts",
           "name": "entries alone go back whole",
           "expected": "422 !== 200"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-entries.test.ts",
+          "name": "entries and balances, in a later run",
+          "expected": "no list balances"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-entries.test.ts",
+          "name": "beside an own invoice only that is named",
+          "expected": "no list balances"
         }
       ]
     }
