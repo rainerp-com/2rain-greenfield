@@ -120,6 +120,8 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
     'every word of a paper is kept with it; when its record goes, the next papers say that nothing is reported any more',
   staff_authentication_audit: 'signing in, not a record',
   staff_record_links: 'the sign-in of a worker, a record of the program itself',
+  stock_back_numbers:
+    'the number a return was given while it is prepared: the return itself is asked, and without it nobody reads the number',
   stock_clearing_entitlements: POSTED,
   stock_expired_taken: POSTED,
   stock_finishes: POSTED,
