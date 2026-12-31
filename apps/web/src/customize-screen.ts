@@ -1,3 +1,5 @@
+import { upgradeNotice } from './customize-upgrade-answers.js';
+import type { UpgradeStands } from '../../../packages/customization/src/upgrade-stands.js';
 import {
   showWhenAnswers,
   showWhenCondition,
@@ -482,6 +484,7 @@ interface CustomizationStatus {
     readonly report?: { readonly upgradeId: string };
     readonly issues?: readonly string[];
   } | null;
+  readonly upgradeStands?: UpgradeStands;
   readonly upgrades: readonly {
     readonly candidateReleaseId: string;
     readonly upgradeId: string;
@@ -4089,6 +4092,7 @@ async function signedInOverview(
           ? `${String(count)} change${count === 1 ? '' : 's'} on top of the standard application.`
           : 'The standard application, with no customizations.'
     }</p></section>`,
+    upgradeNotice(status.upgradeStands),
     reviewRequests(await review.requests()),
     `<section class="panel" data-customize-changes><h2>Your changes</h2>${
       rows.length

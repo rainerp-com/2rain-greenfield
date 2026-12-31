@@ -754,6 +754,7 @@ const suiteDefinitions = [
       'test/unit/universal-calculations-2.test.ts',
       'test/unit/universal-calculations.test.ts',
       'test/unit/upgrade-staging-retry.test.ts',
+      'test/unit/upgrade-stands.test.ts',
       'test/unit/ux-empty-wording.test.ts',
       'test/unit/verification-cleanup-order.test.ts',
       'test/unit/verification-leftovers.test.ts',

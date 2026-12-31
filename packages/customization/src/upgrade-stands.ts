@@ -1,0 +1,91 @@
+import type { UpgradeCode, UpgradeFinding } from './upgrade-diagnostics.js';
+
+/**
+ * UPGRADE-REPAIR-1: how a newer version of ours stands with a company, with
+ * nothing in it that names a part of its design.
+ */
+export type UpgradeStands =
+  /** Nothing is known of it yet: it is prepared, or tried again. */
+  | { readonly state: 'preparing' }
+  /** Prepared; the worker has not put it up for a decision yet. */
+  | { readonly state: 'prepared' }
+  /** A person decides. `storage`: no other change that adds storage can be
+   * prepared until then. */
+  | { readonly state: 'waits' | 'approved'; readonly storage?: true }
+  /** Prepared, and it could not be put up for a decision. */
+  | { readonly state: 'notPutUp' }
+  /** It waits until what is handed over has come back. */
+  | { readonly state: 'unitsOut' }
+  | { readonly state: 'asks'; readonly answers: number }
+  /** Buttons that would go are kept first. */
+  | { readonly state: 'keepButtons' }
+  /** A fault of ours: nobody in the company can answer it. */
+  | { readonly state: 'ours' }
+  /** It could not be prepared, and nobody can say more. */
+  | { readonly state: 'stopped' };
+
+const UNITS_OUT = 'CUSTOMIZE_STOCK_UNITS_OUT';
+const OURS: ReadonlySet<string> = new Set<UpgradeCode>([
+  'KIND_NOT_ADMITTED',
+  'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
+]);
+
+/** Whether a finding names a change of the company that it can answer for. */
+export const isAnswerable = (finding: UpgradeFinding): boolean =>
+  !OURS.has(finding.code) &&
+  finding.code !== 'WHOLE_PACKAGE_FAILURE' &&
+  finding.patchId !== undefined;
+
+/** The changes that are asked about: one with two findings is asked once. */
+export function askedPlaces(
+  findings: readonly UpgradeFinding[],
+): readonly string[] {
+  return [
+    ...new Set(
+      findings.map(({ patchId, memberIndex, editIndex }) =>
+        [patchId, memberIndex ?? 0, editIndex ?? 0].join('/'),
+      ),
+    ),
+  ];
+}
+
+export interface UpgradeKnown {
+  /** What was recorded of it for the live design and the version run here. */
+  readonly told?:
+    | {
+        readonly code?: string;
+        readonly staging?: unknown;
+        readonly settles?: 'keepButtons';
+        readonly report?: { readonly findings: readonly UpgradeFinding[] };
+      }
+    | undefined;
+  readonly waiting?: {
+    readonly approved: boolean;
+    readonly putUp: boolean;
+    readonly storage: boolean;
+  };
+}
+
+export function upgradeStandsOf({
+  told,
+  waiting,
+}: UpgradeKnown): UpgradeStands {
+  if (told && !told.staging) {
+    const findings = told.report?.findings ?? [];
+    if (told.settles) return { state: told.settles };
+    if (told.code === UNITS_OUT) return { state: 'unitsOut' };
+    if ([told, ...findings].some(({ code }) => OURS.has(code ?? '')))
+      return { state: 'ours' };
+    return findings.length && findings.every(isAnswerable)
+      ? { state: 'asks', answers: askedPlaces(findings).length }
+      : { state: 'stopped' };
+  }
+  if (!waiting) return { state: 'preparing' };
+  const storage = waiting.storage && { storage: true as const };
+  if (waiting.approved) return { state: 'approved', ...storage };
+  if (told)
+    return {
+      state: told.code === UNITS_OUT ? 'unitsOut' : 'notPutUp',
+    };
+  return waiting.putUp ? { state: 'waits', ...storage } : { state: 'prepared' };
+}

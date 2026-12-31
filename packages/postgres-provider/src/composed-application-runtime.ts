@@ -1585,8 +1585,16 @@ async function selectBootRelease(
       verified.releaseId,
     );
     await reconcileInventoryScopeToPointer(admin, identities.runtime, verified);
+    const goes =
+      nextDesign && !unitsOut
+        ? actsThatGoSentence(
+            designOf(serving),
+            parseNormalizedApplicationPackageJson(nextDesign),
+          )
+        : null;
     const refusal = {
       status: 'refused' as const,
+      ...(goes && { settles: 'keepButtons' as const }),
       code: unitsOut?.code ?? 'CUSTOMIZE_UPGRADE_FAILED',
       message: unitsOut
         ? `${unitsOut.message} The verified release is still live.`
@@ -1595,10 +1603,7 @@ async function selectBootRelease(
               designOf(serving),
               parseNormalizedApplicationPackageJson(nextDesign),
             ) ??
-              actsThatGoSentence(
-                designOf(serving),
-                parseNormalizedApplicationPackageJson(nextDesign),
-              ))) ??
+              goes)) ??
           'The proposed platform release could not be activated. The verified release is still live.'),
     };
     const diagnostic =
