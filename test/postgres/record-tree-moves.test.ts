@@ -253,6 +253,17 @@ test('moves in a tree', { timeout: 1_200_000 }, async (t) => {
               from.recordId,
               null,
             ]);
+            // Looked at while the place was open, and hidden before the yes: the
+            // yes does nothing at all.
+            const two = await w.add('nook', 'Two', { in_nook: from });
+            const yes = await w.look('nook', two, 'chart', chart);
+            const open = w.keepFrom(from);
+            const said = await refusalOf(yes()).finally(open);
+            assert.deepEqual(
+              [said.split(':')[0], await w.places('nook', two)],
+              ['moved', [from.recordId, null]],
+              'a yes from before took it out of a hidden one',
+            );
           },
         );
 

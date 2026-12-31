@@ -188,6 +188,23 @@
           "expected": "a suggested place takes it out of a hidden one"
         }
       ]
+    },
+    {
+      "name": "tree-suggested-place-unasked-at-the-yes",
+      "claim": "Rights 8: the place that is only suggested is asked again at the yes.",
+      "file": "packages/postgres-provider/src/link-change-gateway.ts",
+      "original": "            (await mayPress(view, by.operationId, ask.company)) &&\n            (await suggestedMove(view, ask, seen, one))\n",
+      "replacement": "            (await mayPress(view, by.operationId, ask.company))\n",
+      "test": {
+        "files": ["test/postgres/record-tree-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-moves.test.ts",
+          "name": "a place that is only suggested is asked too",
+          "expected": "a yes from before took it out of a hidden one"
+        }
+      ]
     }
   ]
 }
