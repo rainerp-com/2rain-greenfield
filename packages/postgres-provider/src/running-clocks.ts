@@ -85,8 +85,8 @@ export async function clockedIn(
   if (right === undefined) return null;
   try {
     const { rows } = await asRuntime(client, () =>
-      client.query<{ name: string }>(
-        `SELECT DISTINCT e->>'personName' AS name
+      client.query<{ who: string }>(
+        `SELECT DISTINCT e->>'personName' AS who
            FROM jsonb_array_elements(platform.time_entries_for_record($1,$2,$3,$4,$5)) e
           WHERE e->>'state'='open' AND e->>'personName' IS NOT NULL
             AND coalesce(current_setting('north_star.ai_issuance_id',true),'')=''
@@ -94,7 +94,7 @@ export async function clockedIn(
         [view.release.releaseId, right, entityId, recordId, company],
       ),
     );
-    return rows.map(({ name }) => name);
+    return rows.map(({ who }) => who);
   } catch (error) {
     if (error instanceof Error && error.message === 'timeClock.readRefused')
       return null;
