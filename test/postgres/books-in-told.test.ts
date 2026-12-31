@@ -255,12 +255,9 @@ test('what a list of entries is told, and what the press asks again', async (t) 
       await t.test(
         'a currency without decimals, and one the books do not know',
         async () => {
-          const list = listOf([
-            { n: '50', legs: rent('1500') },
-            { n: '51', legs: rent('10.5') },
-          ]);
+          const inTill = listOf([{ n: '50', legs: rent('1500') }]);
           assert.match(
-            (await checked(list, 'JPY')).text,
+            (await checked(inTill, 'JPY')).text,
             /The books do not know the currency “JPY”/u,
           );
           await w.pool.query(
@@ -268,12 +265,23 @@ test('what a list of entries is told, and what the press asks again', async (t) 
           );
           // CURRENCY-1: the books are kept in CAD, so yen need a rate of the day.
           assert.match(
-            (await checked(list, 'JPY')).text,
+            (await checked(inTill, 'JPY')).text,
             /Set up JPY as another currency first, or write this in CAD/u,
           );
-          await useOtherCurrencies(w.pool, COMPANY, {
-            JPY: [[day, '0.0093']],
-          });
+          await useOtherCurrencies(
+            w.pool,
+            COMPANY,
+            { JPY: [[day, '0.0093']] },
+            { accounts: { '1015': [randomUUID(), 'JPY'] } },
+          );
+          const yens = (amount: string): Leg[] => [
+            ['6000', amount, ''],
+            ['1015', '', amount],
+          ];
+          const list = listOf([
+            { n: '50', legs: yens('1500') },
+            { n: '51', legs: yens('10.5') },
+          ]);
           const read = await checked(list, 'JPY');
           assert.match(
             read.text,
