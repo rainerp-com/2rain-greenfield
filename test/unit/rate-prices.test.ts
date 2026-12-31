@@ -29,7 +29,13 @@ const NS = 'northstar.app:';
 const TERMS = NS + 'query.custom_visit_get';
 const ZONE = 'America/Edmonton';
 const planOf = (unit: PriceUnit, name = 'Daily rate') => ({
-  ...pricePlan({ name, unit, schedule: 'end', currency: 'CAD' }),
+  ...pricePlan({
+    name,
+    unit,
+    schedule: 'end',
+    currency: 'CAD',
+    ...(unit === 'hourBlock' && { blockHours: 4 }),
+  }),
   bindings: {
     quoteQueryId: NS + 'query.custom_visit_billing_quote',
     evidenceQueryId: TERMS,
@@ -60,15 +66,16 @@ const propose = (
 
 test('every unit is shown in the words of the price the plan charges', () => {
   for (const unit of PRICE_UNITS) {
+    const words = unit === 'hourBlock' ? 'per 4 hours' : PRICE_UNIT_WORDS[unit];
     const view = viewOf(planOf(unit));
     assert.deepEqual(prices.plans(view, TERMS)[0]!.slots, [
-      { id: 'price', label: `${PRICE_UNIT_WORDS[unit]} (CAD)` },
+      { id: 'price', label: `${words} (CAD)` },
     ]);
     const proposal = propose(view, '45');
     assert.ok('text' in proposal);
     assert.deepEqual(prices.stored(view, TERMS, 'Daily rate', proposal.text), {
       from: '2026-03-01',
-      prices: [`CAD 45.00 ${PRICE_UNIT_WORDS[unit]}`],
+      prices: [`CAD 45.00 ${words}`],
     });
   }
 });

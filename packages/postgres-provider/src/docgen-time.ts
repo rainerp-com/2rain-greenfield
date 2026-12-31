@@ -109,6 +109,12 @@ import {
 } from './open-item-capability-executor.js';
 import { droppedWordsNotes, textLength } from './supplied-line-words.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
+import {
+  NOTHING_WORKED,
+  workedMoved,
+  workedReads,
+  writeWorked,
+} from './worked-lines.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 
 /**
@@ -420,6 +426,7 @@ export async function executeBillTime(
       ...told,
       ...(partyEntityId ? [partyEntityId] : []),
       ...invoiceTypes.flatMap(draftReads),
+      ...workedReads(r.view, source.entityId, bill.documentEntityId),
       ...pressStopReads(r.view, storage, source.entityId),
     ],
   );
@@ -1218,7 +1225,18 @@ export async function executeBillTime(
         : wanted
             .filter((line) => !kept.has(line.supplyKey))
             .map((line) => ({ ...line, lineId: randomUUID() }));
-      if (!lines.length && !withdraw.length)
+      const workScope = { client, storage, view: r.view, company };
+      const workRecord = {
+        entityId: source.entityId,
+        recordId: sourceId,
+        revision: expectedRevision,
+      };
+      if (
+        !lines.length &&
+        !withdraw.length &&
+        // TIME-PRICE-1: or a line worked out from the others is out of date.
+        (refusals.length || !(await workedMoved(workScope, issue, workRecord)))
+      )
         refused(
           oneSentenceEach([
             ...(refusals.length
@@ -1343,38 +1361,59 @@ export async function executeBillTime(
               states: holdStates,
             }
           : undefined;
+      const claimed = lines.map(
+        (line): Parameters<typeof recordSuppliedLines>[1]['rows'][number] => ({
+          legalEntityId: company,
+          itemId: written.documentId!,
+          lineId: line.lineId,
+          lineRevision: 1,
+          earnedThrough: line.earned,
+          counterpartyId: party,
+          currency,
+          supplyKey: line.supplyKey,
+          // No revision: clocking or moving the record does not change the
+          // hours billed. Its customer, currency and company are fenced.
+          sources: [
+            {
+              entityId: source.entityId,
+              recordId: sourceId,
+              entries: line.entries,
+              ...line.terms,
+            },
+          ],
+          useFences: [],
+          consumeOnce: true,
+          headerFence: fenceNow,
+          ...(hold && { hold }),
+          declarationDigest: line.digest,
+        }),
+      );
+      // TIME-PRICE-1: then the lines that are worked out from these.
+      const worked = refusals.length
+        ? NOTHING_WORKED
+        : await writeWorked(workScope, issue, workRecord, {
+            rows: claimed,
+            withdrawn: withdraw,
+            headerFence: fenceNow,
+            hold,
+          });
+      notes.push(
+        ...worked.notes.map((text) =>
+          ofTime(
+            text,
+            'A line of this bill is worked out from its other lines.',
+            draftReads(issue),
+          ),
+        ),
+      );
       const afterReceipt = (transaction: PoolClient) =>
         recordSuppliedLines(transaction, {
           supplier: DOCGEN_CAPABILITY,
           operationId: r.definition.operationId,
           requestKey: r.idempotencyKey,
-          said: written.said,
-          rows: lines.map((line) => ({
-            legalEntityId: company,
-            itemId: written.documentId!,
-            lineId: line.lineId,
-            lineRevision: 1,
-            earnedThrough: line.earned,
-            counterpartyId: party,
-            currency,
-            supplyKey: line.supplyKey,
-            // No revision: clocking or moving the record does not change the
-            // hours billed. Its customer, currency and company are fenced.
-            sources: [
-              {
-                entityId: source.entityId,
-                recordId: sourceId,
-                entries: line.entries,
-                ...line.terms,
-              },
-            ],
-            useFences: [],
-            consumeOnce: true,
-            headerFence: fenceNow,
-            ...(hold && { hold }),
-            declarationDigest: line.digest,
-          })),
-          withdrawn: withdraw,
+          said: new Map([...written.said, ...worked.said]),
+          rows: [...claimed, ...worked.rows],
+          withdrawn: [...withdraw, ...worked.withdrawn],
         });
       const outcome = {
         documentId: written.documentId,

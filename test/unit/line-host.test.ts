@@ -98,7 +98,10 @@ import {
   RECORD_FOLLOWER_OPERATION_READER,
   RECORDS_APART_OPERATION_READER,
 } from '../../packages/canonical-model/src/record-follower.js';
-import { BILLING_RHYTHM_SURFACE_READER } from '../../packages/canonical-model/src/billing.js';
+import {
+  BILLING_BLOCK_SURFACE_READER,
+  BILLING_RHYTHM_SURFACE_READER,
+} from '../../packages/canonical-model/src/billing.js';
 import { BILLS_PAID_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
 import { BOOKING_LATE_END_OPERATION_READER } from '../../packages/canonical-model/src/booking.js';
 import { AMOUNT_MATCHING_OPERATION_READER } from '../../packages/canonical-model/src/amount-matching.js';
@@ -208,6 +211,7 @@ import {
   DOCGEN_LINE_CUSTOMER_SURFACE_READER,
   DOCGEN_READY_SURFACE_READER,
   DOCGEN_BOUGHT_SURFACE_READER,
+  DOCGEN_WORKED_SURFACE_READER,
   DOCGEN_RULES_SURFACE_READER,
   DOCGEN_SHARE_SURFACE_READER,
   documentGenerationProblem,
@@ -611,6 +615,9 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     SOURCE_REPORT_SURFACE_READER,
     // LAST-RULES-1, in the family of pages.
     DOCGEN_BOUGHT_SURFACE_READER,
+    // TIME-PRICE-1, both in the family of pages.
+    BILLING_BLOCK_SURFACE_READER,
+    DOCGEN_WORKED_SURFACE_READER,
     // BILL-CONTROL-1: one number in two families.
     APPROVED_ISSUE_OPERATION_READER,
     LIST_FILE_SURFACE_READER,

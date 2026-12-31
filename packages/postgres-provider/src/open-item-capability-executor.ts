@@ -178,6 +178,8 @@ import {
   StaleUseError,
   useFencesTogether,
 } from './service-use-fence.js';
+import { staleWorked } from './worked-lines.js';
+import { workedCreditProblem } from './worked-credits.js';
 import { endCellNow, isEndCell } from './service-end.js';
 import { AGREED_PRICE_BINDING } from './agreed-price-fence.js';
 import { lockIssueNumbers } from './issue-locks.js';
@@ -3151,6 +3153,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           const problem = await unusedTimeProblem({ ...one, told });
           if (problem !== null) return refused(problem);
         }
+        await this.#workedCredited(
+          client,
+          request,
+          binding.item,
+          owner,
+          recordId,
+          told,
+        );
         const currency = String(
           draft.row[unquote(item.column(binding.item.currencyFieldId))],
         );
@@ -3783,12 +3793,41 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           (binding) => binding.credit.entityId === item.entityId,
         )
       : [];
-    return readableRecordTypes(
-      view,
-      this.context.queryGateway,
-      company,
-      buttons.flatMap(unusedTimeTells),
-    );
+    return readableRecordTypes(view, this.context.queryGateway, company, [
+      ...buttons.flatMap(unusedTimeTells),
+      ...(item.credits
+        ? [item.credits.invoice.entityId, item.credits.invoice.lines.entityId]
+        : []),
+    ]);
+  }
+
+  /** TIME-PRICE-1: lines go back with what was worked out from them. */
+  async #workedCredited(
+    client: PoolClient,
+    { context, view }: Pick<IssueReviewRequest, 'context' | 'view'>,
+    item: OpenItemTypeBinding,
+    company: string,
+    creditId: string,
+    told: ReadonlySet<string>,
+  ): Promise<void> {
+    const problem =
+      item.credits &&
+      (await workedCreditProblem(
+        client,
+        {
+          storage: this.#storage.target,
+          operations: view.projections.operation.payload,
+          scope: {
+            tenantId: context.tenantId,
+            environmentId: context.environmentId,
+            company,
+          },
+        },
+        item,
+        creditId,
+        told,
+      ));
+    if (problem) return refused(problem);
   }
 
   /** CREDIT-AHEAD-1: the buttons for time not used that draft this type. */
@@ -4601,7 +4640,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       client,
       request,
       item,
-      binding.item,
+      binding,
       header.row,
       header.lineRows,
       prepared.company,
@@ -4612,6 +4651,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       const problem = await unusedTimeProblem({ ...one, told });
       if (problem !== null) return refused(problem);
     }
+    await this.#workedCredited(
+      client,
+      request,
+      binding.item,
+      prepared.company,
+      prepared.recordId,
+      told,
+    );
     // CREDIT-FREES-1: all origin keys in one order, before the books' counter.
     if (frees)
       await client.query(
@@ -4725,11 +4772,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     client: PoolClient,
     request: Execution,
     item: ItemStorage,
-    binding: OpenItemTypeBinding,
+    issue: OpenItemIssueBinding,
     header: Row,
     lines: readonly { record_id: string; revision: string }[],
     company: string,
   ): Promise<string[]> {
+    const { item: binding } = issue;
     const rows = await client.query<{
       line_id: string;
       line_revision: string;
@@ -5079,6 +5127,19 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             },
           );
       }
+    }
+    // TIME-PRICE-1: a line worked out from the others is what they make now,
+    // and none of them is missing.
+    if (!said.first) {
+      const moved = await staleWorked(
+        totalScope,
+        issue,
+        String(header.record_id),
+        fenced.rows.flatMap((row) =>
+          row.header_fence.filter(({ key }) => !isEndCell(key)).slice(0, 1),
+        ),
+      );
+      if (moved) throw refusedInWords('openItem.lineSourceChanged', moved);
     }
     for (const { row, bill } of await this.#billedOnAnother(
       client,

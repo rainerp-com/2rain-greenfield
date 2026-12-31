@@ -275,6 +275,8 @@ export interface CreditDraftLine {
   readonly cents: bigint;
   /** "2 EA of Seal kit came back": the item, and its numbers when it has any. */
   readonly words: string;
+  /** TIME-PRICE-1: the part of a line that was worked out from the others. */
+  readonly worked?: true;
 }
 export interface CreditDraft {
   readonly invoiceId: string;

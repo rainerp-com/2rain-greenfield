@@ -94,6 +94,7 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('addRatePlanVersion','$.**.orWith'),
       -- TIME-PRICE-1: a price for a block of hours, what ends a fee that repeats, a line worked out from others.
       ('addRatePlanVersion','$.**.blockHours'),
+      ('addRatePlanVersion','$.**.serviceEnds'),
       ('bindRatePlan','$.**.serviceEnds'),
       ('declareDocumentGeneration','$.**.workedOut'),
       ('bindRatePlan','$.**.pricedBy'),
@@ -239,4 +240,5 @@ DO $$ DECLARE said text; was constant text:='        || exists(@.addresses) || e
     fee,fee||$b$
     -- TIME-PRICE-1: a price for a block of hours, and what ends a fee that repeats.
     OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.blockHours')
-    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "bindRatePlan").**.serviceEnds')$b$); END $$;
+    OR jsonb_path_exists(change,'$.patches[*]
+      ? (@.kind == "bindRatePlan" || @.kind == "addRatePlanVersion").**.serviceEnds')$b$); END $$;

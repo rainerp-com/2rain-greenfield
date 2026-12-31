@@ -363,6 +363,7 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'orWith',
       // TIME-PRICE-1: a price for a block of hours.
       'blockHours',
+      'serviceEnds',
     ],
     // SEVERAL-UNITS-1: lines billed together with their record.
     // TIME-PRICE-1: and what ends an amount that repeats.
@@ -743,7 +744,8 @@ const onNoForm = (change: unknown): boolean => {
           (carries(one, 'closingDay') ||
             carries(one, 'orWith') ||
             carries(one, 'blockHours'))) ||
-        (one.kind === 'bindRatePlan' && carries(one, 'serviceEnds')) ||
+        ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&
+          carries(one, 'serviceEnds')) ||
         // PREPAID-SPREAD-1: costs that are booked over months. BATCH-272: income too.
         // BILL-ACCOUNT-1: and lines that say which account they go to.
         (one.kind === 'declareOpenItemPosting' &&
