@@ -350,9 +350,16 @@ for (const [name, changed] of [
   );
 
 test('the acts and statements looked at are all there are', () => {
+  // CURRENCY-1 came after that version: no older page had a Task for its acts.
+  const since = new Set(
+    enginePart('northstar.ledger:part.other_currencies')!.acts,
+  );
+  assert.ok(since.size > 0);
   assert.deepEqual(
     ACTS.map(({ button }) => button).sort(),
-    BOOKS_ACTS.map(({ label }) => label).sort(),
+    BOOKS_ACTS.filter(({ kind }) => !since.has(kind))
+      .map(({ label }) => label)
+      .sort(),
   );
   assert.equal(ACTS.length, 24);
   const { statements } = enginePart('northstar.ledger:part.books')!;

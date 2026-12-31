@@ -1362,9 +1362,9 @@ export interface SemanticOperationExecutor {
    * the signed-in person. One that does not exist does not.
    */
   ownsRecords?(request: OwnedRecordsRequest): Promise<boolean>;
-  /** The companies in which a record with this ID stands; none: nowhere. */
   /** Whether what is done here is one of several steps that go together. */
   insideSteps?(): boolean;
+  /** The companies in which a record with this ID stands; none: nowhere. */
   recordCompanies?(request: {
     readonly view: IssuedRequestRuntimeView;
     readonly context: TrustedRequestContext;
