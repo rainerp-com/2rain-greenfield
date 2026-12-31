@@ -422,20 +422,24 @@ const comesBack = (fixedOnce: boolean) =>
     ),
   ]);
 /** Florist: orders only from near by, and Post only for far away. */
-const zones = (least: number) => {
-  const far = (is: string, than: number) =>
+const zones = (post: boolean) => {
+  const near = (is: boolean) =>
     all(
       compare(own('bouquet_stems'), 'greaterThan', whole(0)),
-      compare(over('bouquet_buyer', 'buyer_distance'), is, whole(than)),
+      compare(
+        over('bouquet_buyer', 'buyer_near_by'),
+        'equal',
+        fixed({ kind: 'boolean', value: is }),
+      ),
     );
   return designOf([
-    type('Buyer', [f('number', 'Distance', true)]),
-    once('buyer', 'buyer_distance'),
+    type('Buyer', [f('yesNo', 'Near by', true)]),
+    once('buyer', 'buyer_near_by'),
     type('Bouquet', [f('number', 'Stems', true)]),
     link('bouquet', 'Buyer', 'buyer', true),
     stages('bouquet', ['Bound', 'Posted', 'Post']),
-    asked(check('bouquet', 'near', far('lessThan', 20))),
-    asked(check('bouquet', 'post', far('greaterThan', least), ['action_post'])),
+    asked(check('bouquet', 'near', near(true))),
+    asked(check('bouquet', 'post', near(post), ['action_post'])),
   ]);
 };
 /** Kitchen: a dish is cooked after its ticket is served, and the ticket is
@@ -519,16 +523,18 @@ const van = (locked: readonly string[]) =>
     step('move', 'Set off', 'move_van', 'van_action_drive_off'),
     step('move', 'Finish', 'move_van', 'van_action_bring_back'),
   ]);
-/** Sports club: a renewal writes a level that is fixed when a member joins. */
+/** (After the first run `Level` became a text and `Gift` in T23 a yes/no: a
+ * choice that is fixed once cannot go live, its release does not verify.)
+ * Sports club: a renewal writes a level that is fixed when a member joins. */
 const renewal = (fixedOnce: boolean) =>
   designOf([
-    type('Member', [choice('Level', ['Basic', 'Gold'], true)]),
+    type('Member', [f('text', 'Level', true)]),
     ...(fixedOnce ? [once('member', 'member_level')] : []),
     type('Renewal'),
     link('renewal', 'Member', 'member', true),
     stages('renewal', ['Asked', 'Done', 'Renew']),
     step('renewal', 'Renew', 'renewal_member', 'member_update', {
-      ...sets('member_level', option('member_level', 'gold')),
+      ...sets('member_level', 'Gold'),
     }),
   ]);
 /** Dog groomer: the muzzle has to be named, and the groomer cannot see it. */
@@ -647,20 +653,17 @@ const lift = (stands: string) =>
 /** Gift shop: a gift costs nothing, and what is sent has a price. */
 const gifts = (under: number) =>
   designOf([
-    type('Voucher', [
-      choice('Kind', ['Sold', 'Gift'], true),
-      f('number', 'Price', true),
-    ]),
-    once('voucher', 'voucher_kind'),
+    type('Voucher', [f('yesNo', 'Gift', true), f('number', 'Price', true)]),
+    once('voucher', 'voucher_gift'),
     asked(
       check('voucher', 'gift', {
         ...V,
         kind: 'any',
         terms: [
           compare(
-            own('voucher_kind'),
+            own('voucher_gift'),
             'equal',
-            text(option('voucher_kind', 'sold')),
+            fixed({ kind: 'boolean', value: false }),
           ),
           compare(own('voucher_price'), 'lessThan', whole(under)),
         ],
@@ -859,15 +862,15 @@ export const DESIGNS: readonly Design[] = [
     key: 'T13 orders from near by, post for far away',
     meets: 'Post is refused for every order that can be made',
     types: ['buyer', 'bouquet'],
-    wrong: () => [zones(50)],
-    right: () => [zones(10)],
+    wrong: () => [zones(false)],
+    right: () => [zones(true)],
     press: (which) => [
-      { make: 'buyer', values: { distance: '15' } },
+      { make: 'buyer', values: { near_by: true } },
       { make: 'bouquet', links: { buyer: 'buyer' }, values: { stems: '7' } },
       { press: 'post', on: 'bouquet' },
       ...(which === 'wrong'
         ? [
-            { edit: { distance: '60' }, on: 'buyer' },
+            { edit: { near_by: false }, on: 'buyer' },
             { press: 'post', on: 'bouquet' },
           ]
         : []),
@@ -952,7 +955,7 @@ export const DESIGNS: readonly Design[] = [
     wrong: () => [renewal(true)],
     right: () => [renewal(false)],
     press: () => [
-      { make: 'member', values: { level: option('member_level', 'basic') } },
+      { make: 'member', values: { level: 'Basic' } },
       { make: 'renewal', links: { member: 'member' } },
       { press: 'renew', on: 'renewal' },
     ],
@@ -1030,7 +1033,7 @@ export const DESIGNS: readonly Design[] = [
       {
         make: 'voucher',
         values: {
-          kind: option('voucher_kind', 'gift'),
+          gift: true,
           price: which === 'wrong' ? '0' : '20',
         },
       },
@@ -1038,7 +1041,7 @@ export const DESIGNS: readonly Design[] = [
       ...(which === 'wrong'
         ? [
             { edit: { price: '5' }, on: 'voucher' },
-            { edit: { kind: option('voucher_kind', 'sold') }, on: 'voucher' },
+            { edit: { gift: false }, on: 'voucher' },
           ]
         : []),
     ],

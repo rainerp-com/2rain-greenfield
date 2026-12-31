@@ -25,7 +25,8 @@ const [mode = 'check', ...only] = process.argv.slice(2);
 const short = (said: string) =>
   /"(?:refusal|refused|message|sentence|stopped|code)":.*/u
     .exec(said)?.[0]
-    .slice(0, 260) ?? said.slice(0, 260);
+    .slice(0, 260) ??
+  (said.length > 400 ? `${said.slice(0, 60)} … ${said.slice(-300)}` : said);
 
 const press = async (
   key: string,
@@ -130,11 +131,19 @@ const press = async (
                 ? one.press
                 : `action_${one.press}`;
               const id = operation(`${type}_${does}`);
-              const reviewed = JSON.stringify(
-                (design.stateMachines as object[]).filter((m) =>
-                  JSON.stringify(m).includes(`machine.custom_${type}"`),
+              // Only an action with a step on it is read first.
+              const reviewed = (
+                design.stateMachines as {
+                  transitions: { transitionId: string }[];
+                }[]
+              ).some(({ transitions }) =>
+                transitions.some(
+                  (move) =>
+                    move.transitionId.endsWith(
+                      `transition.custom_${type}_${one.press}`,
+                    ) && 'linkedSteps' in move,
                 ),
-              ).includes('"linkedSteps"');
+              );
               said = await driver.invoke(run, id, input, reviewed);
             }
           }
