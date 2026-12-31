@@ -50,9 +50,17 @@ export const ASKED_SHORT = {
   worth: `${P}:column.worth`,
   currency: `${P}:column.currency`,
   who: `${P}:column.who`,
+  by: `${P}:column.asked_by`,
   at: `${P}:column.asked_at`,
   times: `${P}:column.times`,
   note: `${P}:column.note`,
+} as const;
+
+/** Both are said of the person looking, so a view that keeps to one of them can
+ * tell whoever opens it (`notice-source.ts`): the company says so, and when. */
+export const ASKED_BY = {
+  others: `${P}:by.s1_somebody_else`,
+  you: `${P}:by.s2_you`,
 } as const;
 
 /** What the reading half needs again: the fields that name each type. */
@@ -207,6 +215,17 @@ registerEngineSourceProvider({
           ] satisfies EngineColumnDeclaration[])
         : []),
       plain(ASKED_SHORT.who, 'Who asked', 'text'),
+      {
+        columnId: ASKED_SHORT.by,
+        label: 'Asked by',
+        value: {
+          kind: 'choice',
+          options: [
+            { optionId: ASKED_BY.others, label: 'Somebody else', ofViewer: true },
+            { optionId: ASKED_BY.you, label: 'You', ofViewer: true },
+          ],
+        },
+      },
       plain(ASKED_SHORT.at, 'Asked at', 'instant', false),
       {
         columnId: ASKED_SHORT.times,

@@ -23,7 +23,10 @@ import {
 } from '../../canonical-model/src/buying-orders.js';
 import { resolveTypedEntry } from '../../canonical-model/src/date-time-field.js';
 import { lineStockBindings } from '../../canonical-model/src/line-stock.js';
-import type { AskedShort } from '../../runtime/src/asked-short.js';
+import type {
+  AskedShort,
+  AskedShortGateway,
+} from '../../runtime/src/asked-short.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
@@ -48,14 +51,7 @@ const ONE_ASK_MS = 2_000;
 const MOST_WAITING = 50;
 const DECIMAL = /^\d{1,18}(?:\.\d{1,18})?$/u;
 
-export interface AskedShortKeeper {
-  /** Begins to keep them, and is done at once. */
-  keep(
-    view: RequestRuntimeView,
-    asks: readonly AskedShort[],
-    /** The record of the press, where it was one. */
-    pressedOn?: string,
-  ): void;
+export interface AskedShortKeeper extends AskedShortGateway {
   /** Once nothing waits any more: before the process ends, and for a test. */
   settled(): Promise<void>;
 }

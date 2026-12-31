@@ -7,6 +7,8 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 
+import type { RequestRuntimeView } from './request-runtime-view.js';
+
 /** One thing, kind or amount that somebody asked for. */
 export interface AskedShort {
   /** The record it was asked on: its type and its ID. */
@@ -27,6 +29,15 @@ export interface AskedShort {
   readonly asked?: string;
   readonly short?: string;
   readonly unit?: string;
+}
+
+/** Keeps asks: begins, and is done at once. `pressedOn`: the record of a press. */
+export interface AskedShortGateway {
+  keep(
+    view: RequestRuntimeView,
+    asks: readonly AskedShort[],
+    pressedOn?: string,
+  ): void;
 }
 
 interface Listening {

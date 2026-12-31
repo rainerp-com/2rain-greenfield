@@ -108,14 +108,14 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 CREATE FUNCTION north_star_internal.asked_short_rows(c uuid, released uuid, types text[], days integer)
 RETURNS TABLE (row_id text, asking_type text, asking_id uuid, thing_type text, thing_id uuid, place_type text, place_id uuid, for_type text, for_id uuid,
   day date, from_at timestamptz, until_at timestamptz, asked numeric, short numeric, unit text, worth numeric, currency text, who text, asked_at timestamptz,
-  times integer, more boolean)
+  times integer, more boolean, mine boolean)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); open text[]; BEGIN
   open := north_star_internal.asked_short_open(c, released, types);
   RETURN QUERY SELECT a.ask_id::text, a.asking_type, a.asking_id, a.thing_type, a.thing_id, a.place_type, a.place_id, a.for_type, a.for_id,
       north_star_internal.business_day(t, e, c, coalesce(a.from_at, a.asked_at)), a.from_at, a.until_at, a.asked, a.short, a.unit, a.worth, a.currency_code,
       (SELECT p.display_name FROM platform.staff_accounts p WHERE (p.tenant_id, p.environment_id, p.principal_id) = (t, e, a.principal_id)),
-      a.asked_at, a.times, a.more
+      a.asked_at, a.times, a.more, a.principal_id = nullif(current_setting('north_star.principal_id', true), '')::uuid
     FROM platform.asked_short a WHERE (a.tenant_id, a.environment_id, a.company_id) = (t, e, c) AND a.asking_type = ANY (open)
       AND a.asked_at > statement_timestamp() - make_interval(days => least(greatest(days, 1), 3660)); END $$;
 
