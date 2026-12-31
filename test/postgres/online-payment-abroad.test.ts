@@ -6,21 +6,13 @@
  * home; the rate that was read is the rate that is booked, or nothing is.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { COMPANY } from '../agent/agent-world.js';
-import { main, today, withPayouts } from '../helpers/online-payout-world.js';
-import {
-  correctRate,
-  runAfter,
-  useOtherCurrencies,
-} from '../helpers/other-currency.js';
+import { main, withPayouts } from '../helpers/online-payout-world.js';
+import { dollarsBeside } from '../helpers/online-abroad-world.js';
+import { runAfter } from '../helpers/other-currency.js';
 import { NORTH_PAY, StandInService } from '../helpers/payment-stand-ins.js';
-
-const longAgo = new Date(Date.now() - 20 * 86_400_000)
-  .toISOString()
-  .slice(0, 10);
 
 test(
   'a paper in dollars is paid online: each press says its worth, and books that one',
@@ -28,47 +20,7 @@ test(
   async (t) => {
     await withPayouts('online-abroad', async (p, w) => {
       const { acts, http, paths, look, press, payment, paper } = p;
-      const dollars = randomUUID();
-      await useOtherCurrencies(
-        w.pool,
-        COMPANY,
-        {
-          USD: [
-            [longAgo, '1.30'],
-            [today(), '1.40'],
-          ],
-        },
-        { accounts: { '1020': [dollars, 'USD'] } },
-      );
-      const rate = (to: string) =>
-        correctRate(w.pool, COMPANY, 'USD', today(), to);
-      const entries = async () =>
-        Number(
-          (
-            await w.asOwner<{ n: string }>(
-              'SELECT count(*)::text AS n FROM platform.ledger_entries WHERE company_id=$1',
-              [COMPANY],
-            )
-          )[0]!.n,
-        );
-      /** What an account holds, in dollars and at home. */
-      const holds = async (code: string) =>
-        (
-          await w.asOwner<{ own: string; home: string }>(
-            `SELECT coalesce(sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END),0)::text AS own,
-                    coalesce(sum(CASE l.side WHEN 'D' THEN l.home_amount ELSE -l.home_amount END),0)::text AS home
-               FROM platform.ledger_lines l JOIN platform.ledger_entries x USING (tenant_id,environment_id,entry_id)
-               JOIN platform.ledger_accounts a ON (a.company_id,a.account_id)=(l.company_id,l.account_id)
-              WHERE x.company_id=$1 AND a.account_code=$2 AND x.currency_code='USD'`,
-            [COMPANY, code],
-          )
-        ).map(({ own, home }) => [Number(own), Number(home)])[0]!;
-      const uneven = () =>
-        w.asOwner(
-          `SELECT l.entry_id FROM platform.ledger_lines l JOIN platform.ledger_entries x USING (tenant_id,environment_id,entry_id) WHERE x.company_id=$1
-             GROUP BY l.entry_id HAVING sum(CASE l.side WHEN 'D' THEN l.home_amount ELSE -l.home_amount END) <> 0`,
-          [COMPANY],
-        );
+      const { dollars, rate, entries, holds, uneven } = await dollarsBeside(w);
 
       /** The rate moves between the last look of a press and what it books: nothing is booked, and
        * the new figure is said. */

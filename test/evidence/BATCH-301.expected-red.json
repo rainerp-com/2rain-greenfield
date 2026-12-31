@@ -106,6 +106,62 @@
           "expected": "no-reader-of-papers"
         }
       ]
+    },
+    {
+      "name": "b301-gain-goes-back-unsaid",
+      "claim": "Where money in another currency goes back, the page says that what the exchange gained or lost with the payment is taken back too. The mutant leaves the sentence out.",
+      "file": "packages/postgres-provider/src/online-payment-book.ts",
+      "original": "        if (words) turned.push(words);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/online-payment-abroad-more.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payment-abroad-more.test.ts",
+          "name": "all of it goes back: the page says that the gain goes too, at the rate it was booked at",
+          "expected": "made void today"
+        },
+        {
+          "file": "test/postgres/online-payment-abroad-more.test.ts",
+          "name": "it goes back after its payout was brought: off the paper at its own rate, off the bank at that of the day",
+          "expected": "made void today"
+        }
+      ]
+    },
+    {
+      "name": "b301-fee-of-a-payout-without-its-currency",
+      "claim": "What a payment service kept of a payout in another currency is written with that currency. The mutant writes the bare figure, which reads as money of the books.",
+      "file": "packages/postgres-provider/src/match-steps.ts",
+      "original": "`${coded(size(apart))} is what the payment service kept of payout",
+      "replacement": "`${money(size(apart))} is what the payment service kept of payout",
+      "test": {
+        "files": ["test/postgres/online-payment-abroad-more.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payment-abroad-more.test.ts",
+          "name": "the fee is booked with the line of the bank, in dollars, by who may match and post no journal",
+          "expected": "what the payment service kept"
+        }
+      ]
+    },
+    {
+      "name": "b301-refused-inside-a-press-says-nothing",
+      "claim": "An act that the database refuses inside a press of several steps is told with its reason. The mutant asks a question about rights in the transaction that is over, and the person reads that the app is not available.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "        ).catch(unaskable))",
+      "replacement": "        ))",
+      "test": {
+        "files": ["test/postgres/online-payment-abroad.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payment-abroad.test.ts",
+          "name": "the payout goes to an account in dollars, at the rate that was read; no other account takes it",
+          "expected": "REQUEST_RUNTIME_VIEW_UNAVAILABLE"
+        }
+      ]
     }
   ]
 }

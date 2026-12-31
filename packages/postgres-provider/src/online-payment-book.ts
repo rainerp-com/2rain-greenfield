@@ -803,8 +803,22 @@ export function onlinePaymentBooking(options: {
         'You do not have the right to make such a payment void or to book one. Nothing was changed.',
       );
     let abroad: readonly string[] = [];
-    if (rest > 0n)
-      try {
+    // CURRENCY-1: what its uses gained or lost at home goes with them.
+    const turned: string[] = [];
+    try {
+      for (const { unapply, live } of uses) {
+        const words = await operationGateway.reviewUse(
+          view as Parameters<Gateway['reviewUse']>[0],
+          unapply!,
+          {
+            recordId: standing.recordId,
+            arguments: { applicationIds: live.map(({ id }) => id) },
+          },
+          company,
+        );
+        if (words) turned.push(words);
+      }
+      if (rest > 0n)
         abroad = await saidAbroad(
           view,
           company,
@@ -812,11 +826,11 @@ export function onlinePaymentBooking(options: {
           (says) =>
             takeBack(view, company, rowId, back, standing, randomUUID(), says),
         );
-      } catch (error) {
-        const why = refusalOf(error);
-        if (why) return why;
-        throw error;
-      }
+    } catch (error) {
+      const why = refusalOf(error);
+      if (why) return why;
+      throw error;
+    }
     const said = (minor: bigint) =>
       `${shown(minor, back.places)} ${back.currency}`;
     const papers = uses.flatMap(({ live }) => live);
@@ -837,6 +851,7 @@ export function onlinePaymentBooking(options: {
           kind: 'follows',
           sentences: [
             `Payment ${number} is ${papers.length ? `taken off ${papers.map((one) => one.number).join(', ')} and ` : ''}made void today.`,
+            ...turned,
             ...(rest > 0n
               ? [
                   `What stayed, ${said(rest)}, is booked anew, dated ${back.day}${
@@ -869,6 +884,7 @@ export function onlinePaymentBooking(options: {
         payment: rowId,
         back,
         standing,
+        ...(turned.length && { turned }),
         ...(abroad.length && { abroad }),
       },
       locks: null,

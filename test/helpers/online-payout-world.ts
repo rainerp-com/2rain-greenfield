@@ -249,16 +249,18 @@ async function payoutsOver(w: OnlinePaymentWorld, acts: Acts) {
     amount: number,
     day = today(),
     words = 'NORTH PAY PAYOUT',
+    account: string = bank,
+    currency = 'CAD',
   ) =>
     (
       await w.asOwner<{ id: string }>(
         `WITH i AS (INSERT INTO platform.bank_imports (tenant_id,environment_id,company_id,import_id,account_id,currency_code,way,file_name,file_sha256,
                    first_day,last_day,whole,lines_came,lines_here,principal_id,invocation_id)
-                 SELECT p.tenant_id,p.environment_id,$1,gen_random_uuid(),$2,'CAD','file','bank.csv',repeat(replace(gen_random_uuid()::text,'-',''),2),$3,$3,false,
+                 SELECT p.tenant_id,p.environment_id,$1,gen_random_uuid(),$2,$7,'file','bank.csv',repeat(replace(gen_random_uuid()::text,'-',''),2),$3,$3,false,
                    1,0,gen_random_uuid(),gen_random_uuid() FROM platform.active_release_pointers p WHERE p.release_id=$4 RETURNING *)
                INSERT INTO platform.bank_lines (tenant_id,environment_id,company_id,account_id,currency_code,import_id,place,day,amount,words)
-                 SELECT i.tenant_id,i.environment_id,i.company_id,i.account_id,'CAD',i.import_id,1,$3,$5,$6 FROM i RETURNING line_id AS id`,
-        [COMPANY, bank, day, w.releaseId, amount, words],
+                 SELECT i.tenant_id,i.environment_id,i.company_id,i.account_id,i.currency_code,i.import_id,1,$3,$5,$6 FROM i RETURNING line_id AS id`,
+        [COMPANY, account, day, w.releaseId, amount, words, currency],
       )
     )[0]!.id;
   /** The entry a deposit wrote, as the match names it. */
