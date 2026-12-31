@@ -5,6 +5,8 @@ import {
   worthWords,
   type CurrencyWorth,
 } from '../../canonical-model/src/currency-words.js';
+import { accountKindLabel } from '../../canonical-model/src/account-kinds.js';
+import { buttonNamed } from '../../canonical-model/src/button-words.js';
 import { postingRuleReadIds } from '../../canonical-model/src/posted-amounts.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 
@@ -109,8 +111,8 @@ export class PostingRuleRefusal extends Error {
   }
 }
 
-const roleName = (id: string) =>
-  (id.split('.').at(-1) ?? id).replaceAll('_', ' ');
+const kindName = (roleId: string) =>
+  accountKindLabel(roleId.split('.').at(-1) ?? roleId);
 
 /** The plain sentence for a kernel refusal (never a code alone). */
 export function postingRuleRefusalMessage(
@@ -140,16 +142,16 @@ export function postingRuleRefusalMessage(
     // RULE-ACCOUNT-1: what is missing, or which there are to choose between.
     case 'postingRule.roleUnmapped': {
       const [kind = '', currency] = detail.split('|');
-      return `The company has no active account for ${roleName(kind)}${currency ? ` that takes ${currency}` : ''}. Add one in the books, or switch one on, then take this step again. Nothing was booked.`;
+      return `The company has no active account for “${kindName(kind)}”${currency ? ` that takes ${currency}` : ''}. Add one in the books, or switch one on, then take this step again. Nothing was booked.`;
     }
     case 'postingRule.roleAmbiguous': {
       const [kind = '', many = '', ...which] = detail.split('|');
       const more =
         Number(many) > 5 ? ` and ${String(Number(many) - 5)} more` : '';
-      return `The company has ${many} active accounts for ${roleName(kind)}: ${which.join('|')}${more}. Somebody who sets up the books has to say which one is used for it. Nothing was booked.`;
+      return `The company has ${many} active accounts for “${kindName(kind)}”: ${which.join('|')}${more}. Say which one is used with ${buttonNamed('nameAccount')}, or switch off the others, then take this step again. Nothing was booked.`;
     }
     case 'postingRule.roleSetAside':
-      return `The only account for ${roleName(detail)} is set aside for amounts between your own companies, so this step does not take it by itself. Nothing was booked.`;
+      return `The only account for “${kindName(detail)}” is set aside for amounts between your own companies, so this step does not take it by itself. Say that it is used with ${buttonNamed('nameAccount')}, or add another and say that one. Nothing was booked.`;
     case 'postingRule.forwardDate':
       return 'The date is after today: the books do not post a future date.';
     case 'postingRule.dateChanged':

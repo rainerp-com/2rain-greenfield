@@ -17,6 +17,16 @@
           "file": "test/postgres/rule-account.test.ts",
           "name": "two and none named: neither guesses, the rule says which two, and the record waits",
           "expected": "the rule guessed between two accounts"
+        },
+        {
+          "file": "test/postgres/rule-account.test.ts",
+          "name": "more than five of a kind: five are told, and how many there are",
+          "expected": "the rule guessed among seven accounts"
+        },
+        {
+          "file": "test/postgres/rule-account.test.ts",
+          "name": "no paper finds another account than before: the plan of before beside the plan of now",
+          "expected": "a paper finds another account than before"
         }
       ]
     },
@@ -35,6 +45,24 @@
           "file": "test/postgres/rule-account.test.ts",
           "name": "another company: each on its own account, and never on the other’s",
           "expected": "the account of another company was found"
+        }
+      ]
+    },
+    {
+      "name": "rule-account-name-of-another-company",
+      "claim": "An account that one company named for a kind is never used by another: each says its own.",
+      "file": "db/migrations/0498_rule_account.sql",
+      "original": "    WHERE (b.tenant_id, b.environment_id, b.company_id, b.role_id) = (t, e, company, kind)\n",
+      "replacement": "    WHERE (b.tenant_id, b.environment_id, b.role_id) = (t, e, kind)\n",
+      "test": {
+        "files": ["test/postgres/rule-account-named.test.ts"],
+        "namePattern": "of two accounts of a kind a person says which one is used|of two people at once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rule-account-named.test.ts",
+          "name": "of two people at once the second is told, and one company never names for another",
+          "expected": "a name of another company was used"
         }
       ]
     }

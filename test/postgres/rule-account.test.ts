@@ -80,7 +80,7 @@ test(
             const toll = await c.toll('40');
             assert.match(
               await c.step(toll),
-              /2 active accounts for expense: 6000 No 6000, 6010 No 6010\. .* Nothing was booked/u,
+              /2 active accounts for “Costs”: 6000 No 6000, 6010 No 6010\. .* Nothing was booked/u,
               'the rule guessed between two accounts',
             );
             assert.match(
@@ -107,7 +107,7 @@ test(
             const toll = await c.toll('12.5');
             assert.match(
               await c.step(toll),
-              /no active account for other current liability that takes CAD\. .* Nothing was booked/u,
+              /no active account for “Other current debts” that takes CAD\. .* Nothing was booked/u,
             );
             assert.equal(await c.stage(toll), 'open');
             assert.equal(await c.entries(), 0);
@@ -131,7 +131,8 @@ test(
             ]);
             assert.match(
               await c.step(await c.toll('1')),
-              /7 active accounts for expense: 6000 No 6000, .*6040 No 6040 and 2 more\./u,
+              /7 active accounts for “Costs”: 6000 No 6000, .*6040 No 6040 and 2 more\./u,
+              'the rule guessed among seven accounts',
             );
           },
         );
@@ -145,7 +146,7 @@ test(
             await c.switched(...EXPENSE, 'no');
             assert.match(
               await c.step(toll),
-              /no active account for expense that takes CAD/u,
+              /no active account for “Costs” that takes CAD/u,
             );
             assert.equal(await c.stage(toll), 'open');
             assert.equal(await c.entries(), 0);
@@ -164,7 +165,7 @@ test(
             const toll = await there.toll('40');
             assert.match(
               await there.step(toll),
-              /no active account for other current liability/u,
+              /no active account for “Other current debts”/u,
               'the account of another company was found',
             );
             assert.equal(await there.entries(), 0);
@@ -211,7 +212,7 @@ test(
             const fee = await c.toll('9', 'USD', FEE);
             assert.match(
               await c.step(fee, 'book', FEE),
-              /no active account for cash that takes USD/u,
+              /no active account for “Cash and bank” that takes USD/u,
             );
             assert.equal(await c.stage(fee, FEE), 'open');
             await c.account('1020', 'cash');
@@ -408,7 +409,7 @@ async function plansOfBefore(
             assert.equal(
               after,
               before,
-              JSON.stringify({ kind, mix, names, currency }),
+              `a paper finds another account than before: ${JSON.stringify({ kind, mix, names, currency })}`,
             );
             seen[after.startsWith('{') ? 'booked' : 'refused'] += 1;
           }

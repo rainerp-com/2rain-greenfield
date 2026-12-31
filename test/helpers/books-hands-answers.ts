@@ -205,6 +205,7 @@ export const STEP_ANSWERS: Readonly<Record<StepKind, Answer>> = {
   openBooks: LIST,
   oldBooks: LIST,
   putAccounts: LIST,
+  nameAccount: { person: 'It says where papers and rules book from then on' },
   setUpCurrencies: CURRENCY,
   sayCurrency: CURRENCY,
   typeRate: CURRENCY,

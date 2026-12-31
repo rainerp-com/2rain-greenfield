@@ -724,7 +724,7 @@ test(
         const elsewhere = await depositIn(second, '150');
         assert.match(
           await stepOf('deposit_action_forfeit', elsewhere),
-          /no active account for other current liability/u,
+          /no active account for “Other current debts”/u,
           'resolved another company’s account',
         );
         assert.equal((await entries(pool, elsewhere)).length, 0);

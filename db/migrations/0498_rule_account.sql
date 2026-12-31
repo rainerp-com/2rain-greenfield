@@ -6,8 +6,8 @@
 -- Until now a rule read the named ones alone, and nothing in the application could name one, so no rule of a company
 -- ever booked. ADR-0093 section 2 has a map of names so that an entry never lands where nobody chose; an only account
 -- leaves nothing to choose.
--- No table, right, login or grant. ledger_account_for is new and of the inside alone. Two functions change in the text
--- that stands: open_item_post_account_plan asks it at the place where it had these same two readings, and
+-- No table, right or login. Two functions are new: ledger_account_for, of the inside alone, and
+-- ledger_account_name_read, which the application may call and which only reads. Two change in the text that stands: open_item_post_account_plan asks it at the place where it had these same two readings, and
 -- posting_rule_step in place of its one.
 
 -- `named`: whether somebody named it. `choices`: where none is named, the accounts that fit, by code; one of them is
@@ -83,3 +83,29 @@ $a$; BEGIN
           RAISE EXCEPTION 'postingRule.roleSetAside: %', leg->>'roleId'; END IF;
         account := pick.account; END;
 $b$); END $do$;
+
+-- What a person reads before they say which account is used: the account of this number, what stands for its kind now,
+-- how many of its kind are in use, and the version of the names, which the act (0093, ledger_apply_map_put) compares.
+-- It answers whoever may set up the books of this company, the right that act asks for, and nobody else (NULL).
+CREATE FUNCTION platform.ledger_account_name_read(company uuid, code text, money text) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  a platform.ledger_accounts; BEGIN
+  IF north_star_internal.ledger_may(company, 'northstar.ledger:permission.books_configure', 'northstar.ledger:capability.books')
+    IS NOT TRUE THEN RETURN NULL; END IF;
+  SELECT * INTO a FROM platform.ledger_accounts x WHERE (x.tenant_id, x.environment_id, x.company_id, x.account_code) = (t, e, company, code);
+  RETURN jsonb_build_object(
+    'version', (SELECT m.version::text FROM platform.ledger_account_maps m WHERE (m.tenant_id, m.environment_id, m.company_id) = (t, e, company)),
+    'account', CASE WHEN a.account_id IS NOT NULL THEN jsonb_build_object('id', a.account_id, 'code', a.account_code, 'label', a.label,
+      'roleId', a.kind_role_id, 'active', a.active, 'takes', a.takes_currency,
+      -- Written by the stock of the company alone: whatever else books there is refused.
+      'kept', EXISTS (SELECT FROM platform.ledger_origin_accounts o WHERE (o.tenant_id, o.environment_id, o.company_id, o.account_id) = (t, e, company, a.account_id))) END,
+    'inUse', (SELECT count(*) FROM platform.ledger_accounts x
+      WHERE (x.tenant_id, x.environment_id, x.company_id, x.kind_role_id) = (t, e, company, a.kind_role_id) AND x.active),
+    'named', (SELECT coalesce(jsonb_agg(jsonb_build_object('currency', b.currency_code, 'code', x.account_code, 'label', x.label)
+        ORDER BY b.currency_code NULLS FIRST), '[]')
+      FROM platform.ledger_account_bindings b JOIN platform.ledger_accounts x USING (tenant_id, environment_id, company_id, account_id)
+      WHERE (b.tenant_id, b.environment_id, b.company_id, b.role_id) = (t, e, company, a.kind_role_id) AND b.qualifier IS NULL
+        AND (money IS NULL OR b.currency_code IS NULL OR b.currency_code = money))); END $$;
+REVOKE ALL ON FUNCTION platform.ledger_account_name_read(uuid, text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.ledger_account_name_read(uuid, text, text) TO north_star_runtime;
