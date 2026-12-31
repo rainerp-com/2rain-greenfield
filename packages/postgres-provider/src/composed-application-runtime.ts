@@ -364,6 +364,9 @@ export interface InventoryScopeProvisioning {
 
 export interface ComposedApplicationRuntime {
   readonly customizationUpgrade: UpgradePreparation | null;
+  /** Settled when what a company is asked of a new version is worked out, or
+   * could not be. The application is open long before. */
+  readonly customizationQuestions: Promise<void>;
   readonly activeReleaseId: MintedUuid;
   readonly entry: AuthenticatedRequestRuntimeEntryAdapter;
   /** AI-EMPLOYEE-S1: AI employee accounts, the owner's decisions, issuance. */
@@ -697,31 +700,35 @@ export async function createComposedApplicationRuntime(
         );
     }
     let customizationUpgrade: UpgradePreparation | null = selected.diagnostic;
+    let questionsBehind: ((signal: AbortSignal) => Promise<void>) | undefined;
     if (selected.prepareReplay) {
       const { PostgresCustomizationService } =
         await import('./customization-service.js');
       try {
-        customizationUpgrade = options.customization
-          ? await new PostgresCustomizationService(
-              {
-                adminPool,
-                runtimePool,
-                materializerPool,
-                modulePool,
-                identities,
-              },
-              {
-                ...options.customization,
-                compiledApplication: selected.compiledApplication,
-                ...(options.localDemoIdentity
-                  ? { localDemoIdentity: true as const }
-                  : {}),
-                providerErrorMappings: options.providerErrorMappings,
-                writeInvariants: options.writeInvariants,
-                capabilityOperationExecutorFactories:
-                  options.capabilityOperationExecutorFactories ?? [],
-              },
-            ).prepareUpgrade()
+        const service =
+          options.customization &&
+          new PostgresCustomizationService(
+            {
+              adminPool,
+              runtimePool,
+              materializerPool,
+              modulePool,
+              identities,
+            },
+            {
+              ...options.customization,
+              compiledApplication: selected.compiledApplication,
+              ...(options.localDemoIdentity
+                ? { localDemoIdentity: true as const }
+                : {}),
+              providerErrorMappings: options.providerErrorMappings,
+              writeInvariants: options.writeInvariants,
+              capabilityOperationExecutorFactories:
+                options.capabilityOperationExecutorFactories ?? [],
+            },
+          );
+        customizationUpgrade = service
+          ? await service.prepareUpgradeAtStart()
           : await recordUpgradeRefusal(runtimePool, runtimeContext, {
               status: 'refused',
               code: 'CUSTOMIZE_UPGRADE_UNAVAILABLE',
@@ -729,6 +736,9 @@ export async function createComposedApplicationRuntime(
               sourceReleaseId: serving.releaseId,
               baseReleaseRoot: selected.baseReleaseRoot!,
             });
+        const prepared = customizationUpgrade;
+        questionsBehind =
+          service && ((signal) => service.questionsOf(prepared, signal));
       } catch {
         const refusal = {
           status: 'refused' as const,
@@ -864,12 +874,19 @@ export async function createComposedApplicationRuntime(
             ).list(),
         )
       : null;
+    // UPGRADE-REPAIR-1: behind the open door, and no longer than it is open.
+    const stopping = new AbortController();
+    const customizationQuestions =
+      questionsBehind?.(stopping.signal) ?? Promise.resolve();
     return Object.freeze({
       customizationUpgrade,
+      customizationQuestions,
       activeReleaseId: serving.releaseId,
       async close() {
         if (closed) return;
         closed = true;
+        stopping.abort();
+        await customizationQuestions;
         await Promise.all(pools.map((pool) => pool.end()));
       },
       entry,

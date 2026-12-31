@@ -137,23 +137,41 @@ test('a sole owner takes a new version that carries the changes of the company, 
         readCompiledRelease('apps/web/release/app.compiled'),
       );
       // Answering a new version is not open in the real sign-in, by no way in:
-      // the row itself is refused.
+      // the row itself is refused, in the very place of one that stands there.
+      const withAnswers = (answers: readonly number[]) =>
+        `UPDATE platform.customization_upgrades u SET payload=n.payload, payload_digest=encode(sha256(n.payload),'hex')
+           FROM (SELECT upgrade_id, convert_to((convert_from(payload,'UTF8')::jsonb||'{"answers":[${answers.map((one) => `{"answer":${String(one)}}`).join()}]}')::text,'UTF8') AS payload
+             FROM platform.customization_upgrades) n WHERE n.upgrade_id=u.upgrade_id AND u.upgrade_id=$1`;
+      const written = (
+        upgradeId: string,
+        answers: readonly number[],
+        live?: { readonly upgradeId: string; readonly answers: number[] },
+      ) =>
+        replica(async (client) => {
+          if (live)
+            await client.query(withAnswers(live.answers), [live.upgradeId]);
+          await client.query(withAnswers(answers), [upgradeId]);
+          await client.query(
+            `CREATE TEMP TABLE answered ON COMMIT DROP AS
+               SELECT * FROM platform.customization_upgrades WHERE upgrade_id='${upgradeId}'`,
+          );
+          await client.query(
+            'DELETE FROM platform.customization_upgrades WHERE upgrade_id=$1',
+            [upgradeId],
+          );
+          await client.query('SET LOCAL session_replication_role = origin');
+          return client
+            .query(
+              'INSERT INTO platform.customization_upgrades SELECT * FROM answered',
+            )
+            .then(
+              () => 'written',
+              (error: Error) => error.message,
+            );
+        });
+      assert.equal(await written(drafted.upgradeId, []), 'written');
       assert.equal(
-        await pool
-          .query(
-            `INSERT INTO platform.customization_upgrades (tenant_id,environment_id,upgrade_id,source_release_id,base_release_id,
-               candidate_release_id,candidate_revision_id,payload,payload_digest,authored_by,compiler_acknowledgement)
-             SELECT u.tenant_id,u.environment_id,gen_random_uuid(),u.source_release_id,u.base_release_id,u.candidate_release_id,
-                    u.candidate_revision_id,n.payload,encode(sha256(n.payload),'hex'),u.authored_by,u.compiler_acknowledgement
-               FROM platform.customization_upgrades u
-               CROSS JOIN LATERAL (SELECT convert_to((convert_from(u.payload,'UTF8')::jsonb||'{"answers":[]}')::text,'UTF8') AS payload) n
-              WHERE u.upgrade_id=$1`,
-            [drafted.upgradeId],
-          )
-          .then(
-            () => 'written',
-            (error: Error) => error.message,
-          ),
+        await written(drafted.upgradeId, [1]),
         'upgrade.answersClosed',
         'an answered upgrade was written in the real sign-in',
       );
@@ -508,12 +526,12 @@ test('a sole owner takes a new version that carries the changes of the company, 
         ),
       );
       // The row itself asks once more what the review and the verifier asked.
-      const again = (sql?: string) =>
+      const again = (sql?: string, of = changes[1]) =>
         replica(async (client) => {
           await client.query(
-            'ALTER TABLE platform.release_approvals ENABLE ALWAYS TRIGGER zzz_staff_own_approval',
+            'ALTER TABLE platform.release_approvals ENABLE ALWAYS TRIGGER zzz_staff_own_approval, ENABLE ALWAYS TRIGGER upgrade_answers_closed',
           );
-          if (sql) await client.query(sql, [changes[1]]);
+          if (sql) await client.query(sql, [of]);
           return client
             .query<{ own: { proof?: string } | null }>(
               `INSERT INTO platform.release_approvals
@@ -544,6 +562,12 @@ test('a sole owner takes a new version that carries the changes of the company, 
         ),
         ALONE,
         'the approval row did not ask whether the upgrade replays the live design',
+      );
+      // One that was answered before the company had staff accounts.
+      assert.equal(
+        await again(withAnswers([1]), drafted.upgradeId),
+        'upgrade.answersClosed',
+        'an answered upgrade was approved in the real sign-in',
       );
       assert.equal(await stands(), 'approved');
       assert.deepEqual(
@@ -609,6 +633,17 @@ test('a sole owner takes a new version that carries the changes of the company, 
       // And the version after it, on top of a new version she approved herself
       // and of that change.
       const after = await ship(['Dock note', 'Gate note'], release.compiled);
+      // Answers that are live already go along with it, and no others.
+      const answeredLive = { upgradeId: drafted.upgradeId, answers: [1] };
+      assert.equal(
+        await written(after.drafted.upgradeId, [1], answeredLive),
+        'written',
+        'a company with old answers cannot take another version',
+      );
+      assert.equal(
+        await written(after.drafted.upgradeId, [1, 2], answeredLive),
+        'upgrade.answersClosed',
+      );
       const last = choiceOf(after.preparation);
       assert.deepEqual(await asOwner(last), offered);
       assert.deepEqual(await verify(await press(last)), ['recorded']);

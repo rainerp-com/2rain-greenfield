@@ -61,7 +61,8 @@ import {
   asChain,
   type UpgradeAnswer,
 } from './upgrade-answers.js';
-import { keepChoices } from './put-away.js';
+import { isTenantId } from './apply/shared.js';
+import { keepChoices, stagesAway } from './put-away.js';
 import { pricedRecordBinding } from './apply/priced-record.js';
 import {
   OPEN_ITEM_CARRY_IN_DECLARED,
@@ -291,6 +292,42 @@ function keepIdentities(
   for (const surface of layouts.surfaces)
     if (surface.layouts) reseatAdoptedLayouts(layouts, surface);
   return null;
+}
+
+/** Where parts of a change stood by an answer before the last one, by their ID
+ * of the recorded change: in the design that was live then the old one is put
+ * away, and another stands there as that answer says it. */
+function partsOf(
+  stage: SingleCustomizationPatch,
+  made: readonly string[],
+  lived: Definition,
+): ReadonlyMap<string, string> {
+  const said = JSON.stringify(stage);
+  const says = (value: unknown) => said.includes(JSON.stringify(value));
+  const moved = new Map<string, string>();
+  for (const [table, key] of Object.values(STORED_IN)) {
+    const rows = ((lived as Row)[table!] ?? []) as Row[];
+    for (const was of rows) {
+      if (was.lifecycle !== 'retired' || !made.includes(String(was[key])))
+        continue;
+      const now = rows.filter(
+        (row) =>
+          row.lifecycle !== 'retired' &&
+          isTenantId(String(row[key])) &&
+          // A link stands in the design without its name.
+          (row.label === undefined || says(row.label)) &&
+          [row.entity, row.sourceEntity, row.targetEntity].every(
+            (one) => one === undefined || says(targetOf(one)),
+          ),
+      );
+      const own =
+        now.length === 1
+          ? now[0]
+          : now.find((row) => String(row[key]).startsWith(`${was[key]}_`));
+      if (own) moved.set(String(was[key]), String(own[key]));
+    }
+  }
+  return moved;
 }
 
 type Row = Record<string, unknown>;
@@ -1282,6 +1319,10 @@ export function replayCustomizationPatches(
     ? answeredMembers(chain, patchIds, given)
     : undefined;
   const chainHere = madeHere ? asChain(madeHere) : chain;
+  /** The chain as it stands today. */
+  const stoodAs = answers?.live.length
+    ? answeredMembers(chain, patchIds, answered(answers.live))
+    : undefined;
   /** Parts that stand elsewhere by an answer, for the changes made before it. */
   const moves: Moves[] = [];
   const knownFrom = new Set(
@@ -1403,13 +1444,30 @@ export function replayCustomizationPatches(
         // Answered: it is not made. Only a choice, or a stage with its way on,
         // stays where it was, for records can stand there. What names anything
         // else of it is told as resting on it: nothing goes along in silence.
-        const less = staysOf(recorded);
+        const stood =
+          stoodAs?.[patchIndex]?.[memberIndex] ??
+          given.stood(origin?.patchId, memberIndex) ??
+          recorded;
+        const less = staysOf(stood);
         if (less) {
           const trial = structuredClone(authored);
           if (applyOne(trial, less, applied) === null) {
             settleApplied(trial);
+            const first = stood !== recorded && staysOf(recorded);
+            const then = first && earlier && structuredClone(earlier);
+            if (then && applyOne(then, first, historical.slice(0, -1)) === null)
+              keepIdentities(trial, authored, earlier!, then, new Map());
             authored = trial;
           }
+        }
+        // Under its name of today, and still the same choice or stage.
+        if (stood !== recorded && earlier && original) {
+          const today = structuredClone(earlier);
+          if (
+            applyOne(today, stood, historical.slice(0, -1)) === null &&
+            !keepIdentities(today, earlier, earlier, original, new Map())
+          )
+            keepChoices(authored, today);
         }
         if (original) keepChoices(authored, original);
         const stays = new Set(
@@ -1538,6 +1596,8 @@ export function replayCustomizationPatches(
         }
         if (!conflicts.length) {
           const trial = structuredClone(authored);
+          const stages =
+            given.any && earlier ? stagesAway(trial, earlier) : null;
           const destinationPatch = origin?.differentBase
             ? rebindArchivedPopup(authored, patch)
             : patch;
@@ -1588,23 +1648,26 @@ export function replayCustomizationPatches(
             } else conflicts.push(applyRefusal(patch, authored, outcome));
           } else {
             settleApplied(trial);
+            stages?.();
             // What stands in the place of another keeps its identities. What
             // only follows a part to its new place has parts of its own there.
             const moved = new Map<string, string>();
             const kept =
-              answeredAs === recorded ||
-              patch !== answeredAs ||
-              !earlier ||
-              !original
+              answeredAs === recorded || !earlier || !original
                 ? null
                 : keepIdentities(trial, authored, earlier, original, moved);
+            const before = given.instead(origin?.patchId, memberIndex)?.stages;
+            for (const { from, patch: stage } of before?.slice(0, -1) ?? []) {
+              const lived = origins.find(
+                ({ parent }, index) => index >= from && parent,
+              )?.parent;
+              if (kept || !lived) continue;
+              for (const [was, then] of partsOf(stage, created, lived))
+                if (then !== (moved.get(was) ?? was))
+                  moved.set(then, moved.get(was) ?? was);
+            }
             if (moved.size)
-              moves.push({
-                until:
-                  given.instead(origin?.patchId, memberIndex)?.stages.at(-1)
-                    ?.from ?? Infinity,
-                moved,
-              });
+              moves.push({ until: before?.at(-1)?.from ?? Infinity, moved });
             if (kept)
               conflicts.push({
                 code: 'INCOMPATIBLE_TYPE',

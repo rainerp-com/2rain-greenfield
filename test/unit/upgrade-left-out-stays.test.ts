@@ -20,10 +20,14 @@ import {
 } from '../../packages/customization/src/release-envelope.js';
 import { putAway } from '../../packages/customization/src/put-away.js';
 import { compileChain } from '../../packages/customization/src/sandbox-chain.js';
+import { authoredOfStored } from '../../packages/customization/src/stored-design.js';
+import { upgradeAsks } from '../../packages/customization/src/upgrade-asks.js';
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { answeredChain, leaves } from '../helpers/answered-chain.js';
+import { text } from '../helpers/bakery.js';
 import { firstPartyAuthored } from '../helpers/customization-fixture.js';
+import { withOurs } from '../helpers/shipped-version.js';
 
 type Json = Record<string, unknown>;
 const NS = 'northstar.app:';
@@ -258,6 +262,85 @@ test('stages that were left out can be declared again: the old ones come back, f
   const other = next(again('New'));
   assert.ok(other.status === 'unsupported');
   assert.match(other.message, /choose “Cold” as the first stage/u);
+
+  // They add a step out of the old stage, and one more version of ours comes.
+  const further = [
+    again('Cold'),
+    parsed({
+      kind: 'extendLifecycle',
+      entity: OVEN,
+      states: [],
+      transitions: [{ from: 'Hot', to: 'Done', label: 'Cool' }],
+    }),
+    parsed(text('Crate count')),
+  ];
+  const lived = compileChain(
+    {
+      acknowledgement,
+      base: 'tip',
+      chain: [chain[0]!, ...further],
+      startAt: 1,
+      tip: serializeRelease(without),
+      origins: [0, 2, 3, 4].map((index) => ({
+        patchId: later(index),
+        differentBase: false,
+      })),
+    },
+    sandbox,
+  );
+  assert.ok(lived.status === 'compiled', JSON.stringify(lived).slice(0, 900));
+  function later(index: number) {
+    return patchIds[index] ?? `00000000-0000-4000-8000-00000000000${index}`;
+  }
+  const whole = [...chain, ...further];
+  const from = whole.map((_, index) => ({
+    patchId: later(index),
+    differentBase: true,
+    ...(index === 0 && { parent: base }),
+    ...(index === 2 && {
+      parent: authoredOfStored(without.normalizedDefinitionBytes),
+    }),
+  }));
+  const answers = [leaves({ patchId: patchIds[1]!, member: 0 })];
+  const made = compileCustomizationCandidate({
+    acknowledgement,
+    base,
+    chain: whole,
+    origins: from,
+    parent: parseSerializedRelease(lived.steps.at(-1)!.release),
+    sandbox,
+    upgradeReplay: true,
+    answers: { live: answers, all: answers },
+  });
+  assert.ok(made.status === 'compiled', JSON.stringify(made).slice(0, 900));
+  const ovens = (bytes: Uint8Array) => {
+    const found = rows(
+      JSON.parse(new TextDecoder().decode(bytes)),
+      'stateMachines',
+    ).find(({ machineId }) => String(machineId).includes('custom_oven'))!;
+    return {
+      stages: (found.states as Json[]).map(({ label }) => label),
+      steps: (found.transitions as Json[]).map(({ label }) => label).toSorted(),
+    };
+  };
+  assert.deepEqual(ovens(made.normalizedDefinitionBytes), {
+    stages: ['Cold', 'Hot', 'Done'],
+    steps: ['Cool', 'Finish'],
+  });
+  // Ours has a "Crate count" of its own then: the company is asked, and only
+  // about that.
+  const asks = upgradeAsks({
+    base: withOurs([{ label: 'Crate count' }], '1.1.0') as never,
+    retained: base as never,
+    chain: whole,
+    origins: from,
+    activeRoleKeys: undefined,
+    live: answers,
+  });
+  assert.deepEqual(
+    asks?.map(({ place }) => place.patchId),
+    [later(4)],
+  );
 });
 
 test('a link that may be empty today is no must again because the change that let it be empty is left out', () => {

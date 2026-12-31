@@ -13,6 +13,10 @@ import {
   answeredMembers,
   answersKnownTo,
 } from '../../packages/customization/src/upgrade-answers.js';
+import { putAway } from '../../packages/customization/src/put-away.js';
+import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
+import { leaves } from '../helpers/answered-chain.js';
+import { firstPartyAuthored } from '../helpers/customization-fixture.js';
 
 /** UPGRADE-REPAIR-1: one place answered in more than one version of ours. Each
  * later change of the company speaks of a stage by the name it had when that
@@ -99,4 +103,135 @@ test('a place that is answered again in a later version is new, and every later 
         : null,
     );
   assert.deepEqual([1, 2, 3].map(known), [[], ['Packed'], ['Wrapped']]);
+});
+
+type Json = Record<string, unknown>;
+const NS = 'northstar.app:';
+const base = firstPartyAuthored as Json;
+const entity = (name: string) => `${NS}entity.custom_${name}`;
+const type = (label: string, fields: readonly object[] = []) => ({
+  kind: 'addRecordType',
+  label,
+  companyOwnership: 'entityOwned',
+  fields: [{ label: 'Name', type: 'text' }, ...fields],
+});
+const link = (label: string, to: string) => ({
+  kind: 'addLink',
+  entity: entity('delivery'),
+  label,
+  target: entity(to),
+});
+const instead = (n: number, to: unknown, changes: number): UpgradeAnswer => ({
+  ...answer(''),
+  patchId: id(n),
+  changes,
+  answer: { do: 'change', to: to as Json },
+});
+/** A version of ours: with these record types of its own. */
+const version = (...types: readonly string[]): Json => {
+  const made = replayCustomizationPatches(
+    base,
+    types.map((label) => parsed(type(label))),
+  );
+  assert.ok(made.status === 'applied', JSON.stringify(made).slice(0, 900));
+  return { ...(made.authored as Json), package: base.package };
+};
+/** The changes on a version of ours; `parents`: what they were drafted on. */
+const on = (
+  design: Json,
+  chain: readonly unknown[],
+  parents: Readonly<Record<number, Json>>,
+  live: readonly UpgradeAnswer[],
+  all: readonly UpgradeAnswer[],
+): Json => {
+  const made = replayCustomizationPatches(
+    design,
+    chain.map(parsed),
+    chain.map((_, index) => ({
+      patchId: id(index),
+      differentBase: true,
+      ...(parents[index] && { parent: parents[index] }),
+    })),
+    undefined,
+    { live, all },
+  );
+  assert.ok(made.status === 'applied', JSON.stringify(made).slice(0, 1_500));
+  return made.authored as Json;
+};
+const row = (design: Json, table: string, key: string, name: string) =>
+  (design[table] as Json[]).find((one) => one[key] === `${NS}${name}`);
+
+test('a link is led elsewhere a second time, and what named it after the first time follows', () => {
+  const [oven, furnace, boiler] = [
+    version('Oven'),
+    version('Furnace'),
+    version('Boiler'),
+  ];
+  const chain = [
+    type('Delivery'),
+    link('Goes to', 'oven'),
+    {
+      kind: 'declareLinkLater',
+      entity: entity('delivery'),
+      links: [`${NS}relation.custom_delivery_goes_to_furnace`],
+      change: 'yes',
+    },
+  ];
+  const first = [instead(1, link('Goes to', 'furnace'), 2)];
+  const lived = on(furnace, chain.slice(0, 2), { 0: oven }, [], first);
+  assert.ok(
+    row(
+      lived,
+      'relations',
+      'relationId',
+      'relation.custom_delivery_goes_to_furnace',
+    ),
+  );
+  const second = answerKept(
+    instead(1, link('Goes to', 'boiler'), 3),
+    first,
+    chain.length,
+  );
+  // The live design keeps the old link put away, as every upgrade does.
+  putAway(lived, on(oven, chain.slice(0, 2), { 0: oven }, [], []), {} as never);
+  const made = on(boiler, chain, { 0: oven, 2: lived }, first, [second]);
+  const to = JSON.stringify(made);
+  assert.match(to, /custom_delivery_goes_to_boiler/u);
+  assert.doesNotMatch(
+    to,
+    /custom_delivery_goes_to_furnace/u,
+    'the later change speaks of the part that is gone',
+  );
+});
+
+test('a choice under another name, left out in a later version, stays under that name', () => {
+  const choice = (option: string) => ({
+    kind: 'addChoice',
+    enumField: `${NS}field.custom_delivery_way`,
+    option,
+  });
+  const chain = [
+    type('Delivery', [
+      { label: 'Way', type: 'choice', options: ['Van', 'Post'] },
+    ]),
+    choice('Rush'),
+  ];
+  const first = [instead(1, choice('Express'), 2)];
+  const second = answerKept(
+    leaves({ patchId: id(1), member: 0 }),
+    first,
+    chain.length,
+  );
+  const made = on(base, chain, { 0: base }, first, [second]);
+  const field = row(made, 'fields', 'fieldId', 'field.custom_delivery_way')!;
+  assert.deepEqual(
+    (field.fieldType as { options: Json[] }).options.map(
+      ({ optionId, label }) => [String(optionId).split('_').at(-1), label],
+    ),
+    [
+      ['van', 'Van'],
+      ['post', 'Post'],
+      ['rush', 'Express'],
+    ],
+  );
 });

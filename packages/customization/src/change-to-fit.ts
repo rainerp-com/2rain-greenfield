@@ -150,6 +150,13 @@ export function fitForm(
   return { words, instead };
 }
 
+/** Whether another part stands in the place of one that the change is about: it
+ * holds for that one then, and no longer for the one of before. */
+export const withOtherPart = (form: FitForm | null, made: unknown): boolean =>
+  !!form?.instead.some(
+    ({ id }) => !JSON.stringify(made).includes(JSON.stringify(id)),
+  );
+
 /** The names of its own parts that stand otherwise in the second of two changes
  * of one record type: a later change can speak of them by name. */
 export function namedAnew(

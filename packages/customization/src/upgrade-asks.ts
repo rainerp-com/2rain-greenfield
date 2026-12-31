@@ -171,6 +171,16 @@ export function upgradeAsks(input: AskInput): readonly UpgradeAsk[] | null {
       membersOf(input.chain[index]!)[place.member]!
     );
   };
+  /** What goes of a place: of a page only the one edit, judged by itself. */
+  const leaves = (place: UpgradePlace) => {
+    const change = standing(place);
+    return place.edit === undefined || !('edits' in change)
+      ? change
+      : ({
+          ...change,
+          edits: change.edits.slice(place.edit, place.edit + 1),
+        } as SingleCustomizationPatch);
+  };
   const at = (found: UpgradeFinding | BlockedEdit) =>
     placeOf(
       found,
@@ -263,7 +273,7 @@ export function upgradeAsks(input: AskInput): readonly UpgradeAsk[] | null {
       leaveOut:
         cannot && 'cannot' in cannot
           ? { cannot: cannot.cannot }
-          : told(live, group, stated, parts.map(standing), title),
+          : told(live, group, stated, parts.map(leaves), title),
     };
   });
 }

@@ -15,6 +15,7 @@ import {
   upgradeQuestionsForm,
   type UpgradeAnswering,
 } from '../../apps/web/src/customize-upgrade-answers.js';
+import { sent } from '../helpers/bakery.js';
 import type { DraftingModel } from '../../packages/customization/src/ai-draft.js';
 import { proposeAnswers } from '../../packages/customization/src/propose-answers.js';
 import type {
@@ -161,22 +162,6 @@ test('the page says in words what stops each change, what is lost and what is ke
 });
 
 /** What a browser sends of that page, with these choices. */
-const sent = (html: string, choices: Readonly<Record<string, string>>) => ({
-  ...Object.fromEntries(
-    [
-      ...html.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)"/gu),
-    ].map(([, name, value]) => [
-      name!,
-      value!
-        .replaceAll('&quot;', '"')
-        .replaceAll('&lt;', '<')
-        .replaceAll('&gt;', '>')
-        .replaceAll('&amp;', '&'),
-    ]),
-  ),
-  ...choices,
-});
-
 test('an answer carries what was read; where something is lost only with the words that were read', () => {
   const html = upgradeQuestionsForm(questions);
   const form = sent(html, {
@@ -289,6 +274,119 @@ test('a tick and a word stay with the question they were given to', async () => 
       undefined,
       'a tick moved to a question it was not given to',
     );
+  // The same question, and by now more goes along than was read.
+  const more = {
+    ...crate!,
+    leaveOut: {
+      ...crate!.leaveOut,
+      with: [{ place: place(9), title: 'A list' }],
+    },
+  };
+  const longer = await answerUpgradePage(
+    service([more]),
+    sent(upgradeQuestionsForm(questions), { 'q0.do': 'leaveOut' }),
+    () => 'never',
+  );
+  assert.equal(
+    chosen(longer!.body, 1),
+    undefined,
+    'a tick stays where more goes along than was read',
+  );
+});
+
+test('another part in the place of one that protected something: filled in, never chosen, and sent with the words that were read', async () => {
+  const OTHER = 'northstar.app:field.item_keeps_for';
+  const rule = (of: string) => ({ kind: 'addValidation', about: of });
+  const ask = asked(
+    5,
+    'Bread keeps at least one day.',
+    {
+      change: rule(SECRET) as never,
+      fit: {
+        words: [],
+        instead: [
+          {
+            id: SECRET,
+            label: 'Shelf life',
+            options: [{ value: OTHER, label: 'Keeps for' }],
+          },
+        ],
+      },
+    },
+    { decides: true, words: ['It is checked no more.'], said: 'd'.repeat(64) },
+  );
+  const one = {
+    ...questions,
+    asks: [ask],
+    last: [
+      {
+        ...place(5),
+        findings: [],
+        from: '',
+        answer: { do: 'change', to: rule(OTHER) },
+      },
+    ],
+  } as unknown as UpgradeQuestions;
+  const filled = (html: string, by: string) => {
+    assert.match(html, new RegExp(`value="${OTHER}" selected`, 'u'));
+    assert.equal(chosen(html, 1), undefined, `${by} chose what is lost`);
+  };
+  const again = await answerAgainPage(
+    { upgradeQuestions: async () => one },
+    'u',
+  );
+  filled(again!, 'the last person');
+  assert.match(again!, /It is not ticked, because of what is lost/u);
+  assert.match(again!, /<form [^>]*autocomplete="off"/u);
+  const proposed = await proposedAnswersPage(
+    {
+      upgradeQuestions: async () => ({ ...one, last: [] }),
+      proposeUpgradeAnswers: async () => ({
+        proposals: [
+          {
+            question: 1,
+            do: 'change',
+            words: [],
+            instead: [[0, 0]],
+            because: 'It is the same.',
+          } as never,
+        ],
+      }),
+    },
+    '',
+    () => '',
+  );
+  filled(proposed!, 'the assistant');
+  assert.match(proposed!, /This one it does not choose for you/u);
+  const read = (part: string) =>
+    submittedAnswers(
+      sent(upgradeQuestionsForm(one), {
+        'q0.do': 'change',
+        [`q0.part.${SECRET}`]: part,
+      }),
+      one,
+    ).read;
+  assert.deepEqual(read(OTHER), ['d'.repeat(64)]);
+  assert.deepEqual(read(''), []);
+});
+
+test('the second of two people reads that somebody else answered', async () => {
+  const page = await answerUpgradePage(
+    {
+      upgradeQuestions: async () => null,
+      answerUpgrade: async (input) => {
+        assert.deepEqual((input as { answers: unknown }).answers, []);
+        return {
+          status: 'refused',
+          code: 'CUSTOMIZE_ANSWERED_ALREADY',
+          message: 'Somebody else answered this in the meantime.',
+        } as never;
+      },
+    },
+    sent(upgradeQuestionsForm(questions), { 'q0.do': 'leaveOut' }),
+    () => 'never',
+  );
+  assert.match(page!.body, /Somebody else answered this in the meantime\./u);
 });
 
 test('a letter in several paragraphs comes back to the letter', () => {
@@ -343,7 +441,10 @@ test('where a change still does not fit, the page says which one, without a code
           code: 'RETIRED_TARGET',
           message: 'A referenced subject is absent on the destination.',
           report: {
-            findings: [{ ...place(3), memberIndex: 0, code: 'RETIRED_TARGET' }],
+            findings: [
+              { ...place(3), memberIndex: 0, code: 'RETIRED_TARGET' },
+              { ...place(1), memberIndex: 0, code: 'FIELD_COLLISION' },
+            ],
           },
         }) as never,
     },
@@ -351,6 +452,10 @@ test('where a change still does not fit, the page says which one, without a code
     () => 'never',
   );
   assert.match(page!.body, /does not fit yet\. Adds the button “Lend”: /u);
+  assert.match(
+    page!.body,
+    /Adds the field “Crate &lt;count&gt;”: This name is taken in the new version too\. Choose another one\./u,
+  );
   assert.doesNotMatch(page!.body, /absent on the destination|>[^<]*RETIRED/u);
 });
 

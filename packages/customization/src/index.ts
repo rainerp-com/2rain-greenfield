@@ -72,7 +72,12 @@ export * from './upgrade-diagnostics.js';
 export * from './upgrade-answers.js';
 export * from './upgrade-stands.js';
 export type { AskedPart, UpgradeAsk } from './upgrade-asks.js';
-export { fitForm, fitted, type FitForm } from './change-to-fit.js';
+export {
+  fitForm,
+  fitted,
+  withOtherPart,
+  type FitForm,
+} from './change-to-fit.js';
 export {
   approvalsChanged,
   partsThatStop,

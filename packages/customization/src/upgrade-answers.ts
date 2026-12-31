@@ -160,6 +160,11 @@ export interface Answered {
     patchId: string | undefined,
     member: number,
   ) => Instead | undefined;
+  /** What stood in its place until it was left out, where that was answered. */
+  readonly stood: (
+    patchId: string | undefined,
+    member: number,
+  ) => SingleCustomizationPatch | undefined;
   readonly any: boolean;
 }
 interface Instead {
@@ -175,6 +180,7 @@ export function answered(answers: readonly UpgradeAnswer[]): Answered {
   const left = new Set<string>();
   const edits = new Map<string, Set<number>>();
   const instead = new Map<string, Instead>();
+  const stood = new Map<string, SingleCustomizationPatch>();
   const leave = ({ patchId, member, edit }: UpgradePlace) => {
     const whole = placeKey({ patchId, member });
     if (edit === undefined) left.add(whole);
@@ -190,6 +196,8 @@ export function answered(answers: readonly UpgradeAnswer[]): Answered {
     if (one.answer.do === 'leaveOut') {
       leave(one);
       for (const also of one.answer.with) leave(also);
+      const last = one.earlier?.at(-1);
+      if (last) stood.set(placeKey(one), read(last.to));
     } else {
       const stages = [
         ...(one.earlier ?? []),
@@ -207,6 +215,8 @@ export function answered(answers: readonly UpgradeAnswer[]): Answered {
     leaves: (patchId, member) => left.has(at(patchId, member)),
     edits: (patchId, member) => edits.get(at(patchId, member)) ?? none,
     instead: (patchId, member) => instead.get(at(patchId, member)),
+    stood: (patchId, member) =>
+      stood.get(at(patchId, member)) ?? instead.get(at(patchId, member))?.patch,
     any: answers.length > 0,
   };
 }

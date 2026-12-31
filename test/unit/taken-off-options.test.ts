@@ -23,7 +23,8 @@ const ITSELF =
   'kind schemaVersion version revisionId predecessor predecessorDigest resultDigest contractDigest entity entityId surface surfaceId queryId fieldId relationId label title text';
 /** The one language of conditions: here it says which rows or parts are shown. */
 const CONDITION =
-  'operand scalar value precision scale currency unit select relationIds of add valueId operator left right words first last term terms currencies by links when values';
+  'operand scalar value precision scale currency unit select relationIds of add valueId operator left right words first last term terms currencies by links when values ' +
+  'kind:required kind:literal kind:text kind:boolean kind:integer kind:date kind:decimal kind:field kind:path kind:link kind:today kind:engine kind:comparison kind:hasWords kind:dayOfMonth kind:not kind:all kind:any';
 
 const SHOWN = 'It says what is shown, where, or in which order.';
 const WITH_IT = 'It is about what this very change made, and goes with it.';
@@ -33,21 +34,25 @@ const HELD = 'What the kind holds is worked out from it.';
 
 const view =
   'body listSurfaceId listQuery tier companyScope recordSurfaceId getQueryId fieldType facts lifecycle';
-const rows = `${view} axis zone sources resourceEntityId resourceListQueryId resourceGetQueryId resourceTitle interval start granularity end endConvention boundaryRule progress afterRelationId overlap windowQueryId neededFieldId withRelationId earliestFieldId fixedFieldId dueFieldId priorityFieldId sinceFieldId resourceHoursFieldId anyOf optionId also hoursFieldId clockedBy whole startFieldId endFieldId stages machineId quoted agreed started done slotId roleLabel`;
+const rows = `${view} axis zone sources resourceEntityId resourceListQueryId resourceGetQueryId resourceTitle interval start granularity end endConvention boundaryRule progress afterRelationId overlap windowQueryId neededFieldId withRelationId earliestFieldId fixedFieldId dueFieldId priorityFieldId sinceFieldId resourceHoursFieldId anyOf optionId also hoursFieldId clockedBy whole startFieldId endFieldId stages machineId quoted agreed started done slotId roleLabel kind:iana kind:companyBusinessCalendar kind:relatedInterval kind:pair kind:plannedWork kind:bookingSlot`;
 const button =
-  'buttons slot actionId status place part target action operationIds needs contractVersion inputs binding source';
+  'buttons slot actionId status place part target action operationIds needs contractVersion inputs binding source kind:engineAction kind:userEntry';
 
 type Kind = SingleCustomizationPatch['kind'];
 const PLACED: Partial<Record<Kind, Readonly<Record<string, string>>>> = {
-  addDateTimeField: { [WITH_IT]: 'target recordTypeId required zoneSource' },
+  addDateTimeField: {
+    [WITH_IT]:
+      'target recordTypeId required zoneSource kind:tenantRecordType kind:companyBusinessCalendar kind:perRecordIana',
+  },
   addAddressField: { [WITH_IT]: 'required' },
   addMapPlacement: { [SHOWN]: 'placementId sectionId' },
   addRecordType: {
     [WITH_IT]:
-      'key fields type required unique options code fieldLabel pricedLines quantityLabel companyOwnership companyAccessIndex',
+      'key fields type required unique options code fieldLabel pricedLines quantityLabel companyOwnership companyAccessIndex kind:fixed kind:stored',
   },
   addField: {
-    [WITH_IT]: 'field type required unique options code fieldLabel key',
+    [WITH_IT]:
+      'field type required unique options code fieldLabel key kind:fixed kind:stored',
     [SHOWN]: 'screens',
     [OFFERED]: 'pickFrom',
   },
@@ -55,7 +60,7 @@ const PLACED: Partial<Record<Kind, Readonly<Record<string, string>>>> = {
   addLink: { [WITH_IT]: 'recipientScope target required' },
   addLineTable: {
     [WITH_IT]:
-      'key fields type required unique options code fieldLabel maximumLength',
+      'key fields type required unique options code fieldLabel maximumLength kind:fixed kind:stored',
   },
   addUploadCategory: {
     [HELD]: 'required',
@@ -67,29 +72,30 @@ const PLACED: Partial<Record<Kind, Readonly<Record<string, string>>>> = {
       'upFront order hide relabel field written query columns columnId sortable format days page',
   },
   addLayoutRevision: {
-    [HELD]: 'asked',
+    [HELD]: 'asked kind:sameName',
+    [OFFERED]: 'kind:fillFromFile',
     [SHOWN]:
-      'mode scope edits id parent position edge before after expected destination shown on members part entries source show heading columns columnId ways wayId where resultLayoutDigest',
+      'kind:tenant kind:createSection kind:rename kind:move kind:showWhen kind:arrangeParts kind:placePart kind:removePart mode scope edits id parent position edge before after expected destination shown on members part entries source show heading columns columnId ways wayId where resultLayoutDigest',
   },
   addMapViewRevision: {
     [SHOWN]:
-      'body viewport listSurfaceId listQueryId recordSurfaceId getQueryId companyScope fieldType addressFieldId group titleFieldId order field direction defaultScope timeZone savedViewId lifecycle',
+      'body viewport listSurfaceId listQueryId recordSurfaceId getQueryId companyScope fieldType addressFieldId group titleFieldId order field direction defaultScope timeZone savedViewId lifecycle kind:byField kind:collection kind:day',
   },
   addPopupActionRevision: {
     [OFFERED]:
-      'slot actionId status place part yes scan on fills at where target operationId taskId contractVersion workflowId together asks per figureFieldId action operationIds needs inputs binding source type asked from sourceId columnId beside',
+      'slot actionId status place part yes scan on fills at where target operationId taskId contractVersion workflowId together asks per figureFieldId action operationIds needs inputs binding source type asked from sourceId columnId beside kind:operation kind:update kind:workflowStart kind:tickedRows kind:engineAction kind:userEntry kind:recordField kind:constant',
   },
   addPresentationRevision: {
     [SHOWN]:
-      'status toneRules ruleId target sectionId buttonId tableId metricId tone reason sizing width overflow bar span height size order hidden density viewDensity viewId labels buttons purpose icon place at menuId as opens onForm menus states effect',
+      'status toneRules ruleId target sectionId buttonId tableId metricId tone reason sizing width overflow bar span height size order hidden density viewDensity viewId labels buttons purpose icon place at menuId as opens onForm menus states effect kind:formSection kind:button kind:listCell kind:listRow kind:lineRow kind:lineCell kind:boardCard kind:metricCard kind:listColumn kind:formField kind:card kind:lineColumn kind:lineTable',
   },
   addBoardViewRevision: {
-    [SHOWN]: `${view} grouping machineId state stages stateId`,
+    [SHOWN]: `${view} grouping machineId state stages stateId kind:lifecycleState`,
     [OFFERED]:
       'moves operationId effectKind transitionId fromStateId toStateId',
   },
   addCalendarViewRevision: {
-    [SHOWN]: `${view} sources granularity expectedContract logicalType zoneSource start end endConvention boundaryRule axis zone`,
+    [SHOWN]: `${view} sources granularity expectedContract logicalType zoneSource start end endConvention boundaryRule axis zone kind:point kind:typedPoint kind:companyBusinessCalendar kind:perRecordIana kind:pair kind:iana`,
   },
   addCalendarResourceRowsRevision: {
     [SHOWN]: `${rows} minted detail permissionId windows resourceEntity metricId`,
@@ -99,15 +105,15 @@ const PLACED: Partial<Record<Kind, Readonly<Record<string, string>>>> = {
   addRecordTemplateBindingRevision: {
     [HELD]: 'copyEligible audienceValues',
     [WITH_IT]:
-      'status body formId recordId lineEntityId parentRelationId lineQueryId createOperationId createPermissionId required context getQueryId columns fieldType contract',
+      'status body formId recordId lineEntityId parentRelationId lineQueryId createOperationId createPermissionId required context getQueryId columns fieldType contract kind:wholeType kind:choice',
   },
   addReportRevision: {
     [SHOWN]:
-      'reportId body dimensions filters measures measureId outputs shape source grain listSurfaceId readPermissionId scope operands type maximumLength unitId currencyCode via codes basis collation presence classification parentRelationId bands bandId from through absentLabel required raised booked permissionId voidPapers stateId columns subtotals engine sourceId chosen choiceId optionId keep where rows columnId none sums ask against lines lineId turned rest restBy onlyFilled day figures show total balance opening movement closing compare opens csv beside ours theirs on loose emptyMeets pairs difference ofOurs ofTheirs missingIsNothing turns is to differs more chart explain limits per amount percent over try most status',
+      'reportId body dimensions filters measures measureId outputs shape source grain listSurfaceId readPermissionId scope operands type maximumLength unitId currencyCode via codes basis collation presence classification parentRelationId bands bandId from through absentLabel required raised booked permissionId voidPapers stateId columns subtotals engine sourceId chosen choiceId optionId keep where rows columnId none sums ask against lines lineId turned rest restBy onlyFilled day figures show total balance opening movement closing compare opens csv beside ours theirs on loose emptyMeets pairs difference ofOurs ofTheirs missingIsNothing turns is to differs more chart explain limits per amount percent over try most status kind:direct kind:equals kind:membership kind:dateRange kind:inline kind:count kind:sum kind:table kind:csv kind:chart kind:generatedCollection kind:fixed kind:stored kind:calendar kind:age kind:min kind:max kind:average kind:distinctCount kind:distinctTargets kind:approved kind:by kind:lines kind:sorted',
   },
   addMeasureRevision: {
     [SHOWN]:
-      'measureId status body source grain listSurfaceId readPermissionId scope parentRelationId dimensions via bands bandId from through absentLabel filters measures outputs shape required raised booked permissionId operands type maximumLength unitId currencyCode codes basis collation presence classification voidPapers stateId',
+      'measureId status body source grain listSurfaceId readPermissionId scope parentRelationId dimensions via bands bandId from through absentLabel filters measures outputs shape required raised booked permissionId operands type maximumLength unitId currencyCode codes basis collation presence classification voidPapers stateId kind:generatedCollection kind:direct kind:calendar kind:age kind:equals kind:membership kind:dateRange kind:inline kind:count kind:sum kind:min kind:max kind:average kind:distinctCount kind:distinctTargets kind:approved kind:table kind:csv kind:chart kind:fixed kind:stored',
   },
   saveListView: {
     [HELD]: 'fileOnce',
@@ -115,10 +121,11 @@ const PLACED: Partial<Record<Kind, Readonly<Record<string, string>>>> = {
       'columns sort column direction filters field viewer link except conditions chargeSoFar listLabel days view off totals written query columnId sortable format page',
     [TOLD]: 'tells',
     [OFFERED]:
-      'fileDates fileLayout separator amounts rowEnd width fill side keep each cut mayBeEmpty sideBySide records before empty fillRows multiple character',
+      'fileDates fileLayout separator amounts rowEnd width fill side keep each cut mayBeEmpty sideBySide records before empty fillRows multiple character kind:day kind:fileNumber kind:rowNumber kind:count kind:rows kind:multiples kind:sum kind:digitSum kind:recordNumber kind:column',
   },
   addCalculatedDisplayField: {
-    [SHOWN]: 'field expression decimalType resultType displaySinks',
+    [SHOWN]:
+      'field expression decimalType resultType displaySinks kind:calculatedDisplayField kind:decimalArithmetic kind:decimalLiteral kind:record kind:list',
   },
   addMetricCard: { [SHOWN]: 'view sumField' },
   declareDue: {
@@ -211,12 +218,23 @@ function options(schemas: readonly unknown[]): ReadonlySet<string> {
     within(schema).forEach(walk);
     for (const [name, next] of Object.entries(def(schema)?.shape ?? {})) {
       names.add(name);
+      // What sort of edit, step or source it is, is an option as well: a new
+      // one can come in with nothing but names that stand there already.
+      if (name === 'kind' && !schemas.includes(schema))
+        for (const sort of sorts(next)) names.add(`kind:${sort}`);
       walk(next);
     }
   };
   schemas.forEach(walk);
   return names;
 }
+const sorts = (schema: unknown): string[] => {
+  const { values, entries } = (def(schema) ?? {}) as {
+    values?: readonly unknown[];
+    entries?: Readonly<Record<string, unknown>>;
+  };
+  return [...(values ?? []), ...Object.values(entries ?? {})].map(String);
+};
 const list = (words: string) => words.split(' ');
 
 test('every option of a kind that can hold nothing is placed, with the reason', () => {
@@ -265,12 +283,24 @@ test('what a change holds is worked out from it', () => {
     [{ kind: 'saveListView' }, []],
     [{ kind: 'saveListView', fileOnce: true }, ['right', 'check', 'money']],
     [{ kind: 'addLayoutRevision', edits: [{ kind: 'move' }] }, []],
-    [{ kind: 'addLayoutRevision', edits: [{ kind: 'sameName' }] }, ['check']],
+    [
+      { kind: 'addLayoutRevision', edits: [{ kind: 'sameName', asked: true }] },
+      ['check'],
+    ],
+    // Without it the form asks again: that is more, not less.
+    [
+      {
+        kind: 'addLayoutRevision',
+        edits: [{ kind: 'sameName', asked: false }],
+      },
+      [],
+    ],
     [{ kind: 'guardMove', requires: { kind: 'signed' } }, ['check']],
     [
       { kind: 'guardMove', requires: { kind: 'partsBilled' } },
       ['check', 'money', 'stock'],
     ],
+    [{ kind: 'guardMove', requires: { kind: 'noOther' } }, ['check', 'money']],
     [
       { kind: 'guardMove', requires: { kind: 'creditLimit' } },
       ['check', 'money'],

@@ -213,6 +213,35 @@ export function stagesComeBack(design: Json, machine: Json): string | null {
   return null;
 }
 
+/** On a newer version the stages that were put away come into the design at the
+ * very end. A change that declares stages again finds them only if they are
+ * there before: they are lent to it, and what it did not take goes again. */
+export function stagesAway(design: Json, before: Json): () => void {
+  const lent = rows(before, 'fields').filter(
+    ({ fieldId, lifecycle, entity }) =>
+      lifecycle === 'retired' &&
+      String(fieldId).includes(STAGE) &&
+      isTenantId(String(fieldId).replace(STAGE, ':')) &&
+      !rows(design, 'fields').some((one) => one.fieldId === fieldId) &&
+      !rows(design, 'stateMachines').some(
+        ({ machineId }) => stageField(machineId) === fieldId,
+      ) &&
+      rows(design, 'entities').some(
+        ({ entityId }) => entityId === target(entity),
+      ),
+  );
+  if (lent.length)
+    design.fields = [...rows(design, 'fields'), ...structuredClone(lent)];
+  return () => {
+    if (lent.length)
+      design.fields = rows(design, 'fields').filter(
+        ({ fieldId, lifecycle }) =>
+          lifecycle !== 'retired' ||
+          !lent.some((one) => one.fieldId === fieldId),
+      );
+  };
+}
+
 const ownerOf = (table: string, row: Json): string =>
   table === 'fields'
     ? target(row.entity)

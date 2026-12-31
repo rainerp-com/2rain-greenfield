@@ -63,6 +63,7 @@ test('a bakery answers a new version on a phone, takes it live and goes back, by
       }
 
       const app = await startComposedApplication(at(next));
+      await app.runtime.customizationQuestions;
       const browser = await chromium.launch(
         existsSync(chromium.executablePath()) ? {} : { channel: 'chrome' },
       );

@@ -7,10 +7,17 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import pg from 'pg';
+
 import {
   openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
+import {
+  answerUpgradePage,
+  upgradeQuestionsForm,
+} from '../../apps/web/src/customize-upgrade-answers.js';
+import { recordUpgradeRefusal } from '../../packages/postgres-provider/src/upgrade-refusal.js';
 import { trustedContext } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { worldOver } from '../agent/agent-world.js';
 import {
@@ -24,6 +31,7 @@ import {
   publish,
   RULE_SAYS,
   ruleOnShelfLife,
+  sent,
   SHELF_LIFE,
   text,
 } from '../helpers/bakery.js';
@@ -52,6 +60,8 @@ test('what stops an upgrade is answered, approved and live, holds in the next on
       ) => {
         const at = { ...options, compiledApplication: version.envelope };
         const app = await startComposedApplication({ ...at, port: 0 });
+        // The application is open; what the company is asked comes behind it.
+        await app.runtime.customizationQuestions;
         const opened = await openCustomizeService(at);
         try {
           await work(
@@ -103,6 +113,10 @@ test('what stops an upgrade is answered, approved and live, holds in the next on
       let chosen = '';
       await on(next, async (opened, world, app) => {
         assert.equal(app.runtime.customizationUpgrade?.status, 'rejected');
+        assert.ok(
+          !('asks' in app.runtime.customizationUpgrade),
+          'the application waited for the questions before it opened',
+        );
         const questions = await opened.service.upgradeQuestions();
         assert.ok(questions);
         assert.deepEqual(
@@ -197,6 +211,25 @@ test('what stops an upgrade is answered, approved and live, holds in the next on
           'a refused answer was kept',
         );
 
+        // On the page: the second name is taken as well, and the person reads
+        // which question it is and why, in words.
+        const pressed = await answerUpgradePage(
+          opened.service,
+          sent(upgradeQuestionsForm(questions), {
+            'q0.do': 'leaveOut',
+            'q1.do': 'leaveOut',
+            'q2.do': 'change',
+            'q2.word.field.label': 'Tray count',
+          }),
+          () => 'never',
+        );
+        assert.match(
+          pressed!.body,
+          /does not fit yet\. Adds the field “Crate count” \(Item\): This name is taken in the new version too\. Choose another one\./u,
+        );
+        assert.doesNotMatch(pressed!.body, /first-party|field ID/u);
+        assert.deepEqual((await opened.service.status()).upgrades, []);
+
         // The rule goes, the page goes on without the move, and the bakery's
         // own field gets another name.
         const given = [
@@ -247,6 +280,23 @@ test('what stops an upgrade is answered, approved and live, holds in the next on
         assert.ok(back.status === 'drafted', JSON.stringify(back));
         assert.equal(back.upgradeId, drafted.upgradeId);
         assert.equal(back.renderedDiff, drafted.renderedDiff);
+        // A start that failed writes its report over the one that stands there.
+        const runtimePool = new pg.Pool({
+          ...pool.options,
+          user: 'north_star_runtime',
+        });
+        await recordUpgradeRefusal(
+          runtimePool,
+          await trustedContext(app.runtime.identity),
+          {
+            status: 'refused',
+            code: 'CUSTOMIZE_UPGRADE_FAILED',
+            message: 'The upgrade could not be prepared.',
+            sourceReleaseId: questions.sourceReleaseId as never,
+            baseReleaseRoot: questions.baseReleaseRoot,
+          },
+        );
+        await runtimePool.end();
         // One design stands in one row: the one that was pressed last is the
         // one that is offered, also where it is read again.
         assert.equal(
@@ -361,6 +411,7 @@ test('what stops an upgrade is answered, approved and live, holds in the next on
           [
             { label: 'Shelf life', type: 'decimal', gone: true },
             { label: 'Crate count' },
+            { label: 'Tray count' },
             { label: 'Gate' },
           ],
           '1.2.0',
@@ -392,7 +443,7 @@ test('what stops an upgrade is answered, approved and live, holds in the next on
           version,
         );
       const fourth = shippedVersion(
-        brings(['Crate count', 'Gate', 'Trays'], '1.3.0'),
+        brings(['Crate count', 'Tray count', 'Gate', 'Trays'], '1.3.0'),
         third,
       );
       let again = '';
@@ -442,7 +493,7 @@ test('what stops an upgrade is answered, approved and live, holds in the next on
       });
       // And one more that touches none of it: both answers hold on.
       const fifth = shippedVersion(
-        brings(['Crate count', 'Gate', 'Trays', 'Dock'], '1.4.0'),
+        brings(['Crate count', 'Tray count', 'Gate', 'Trays', 'Dock'], '1.4.0'),
         fourth,
       );
       await on(fifth, async (opened, _world, app) => {

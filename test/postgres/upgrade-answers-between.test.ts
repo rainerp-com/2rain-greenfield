@@ -83,9 +83,10 @@ test('answers stand through two people, two starts, a change of the company and 
         tenantSlug,
         compiledApplication: version,
       });
-      const boot = async (options: ReturnType<typeof at>) => {
+      const boot = async (options: ReturnType<typeof at>, waits = true) => {
         const runtime = await openComposedApplicationRuntime(options);
         try {
+          if (waits) await runtime.customizationQuestions;
           return runtime.customizationUpgrade;
         } finally {
           await runtime.close();
@@ -212,6 +213,51 @@ test('answers stand through two people, two starts, a change of the company and 
         },
       );
 
+      // What stands there for the same report stays at the next start, and is
+      // not worked out once more: a mark in it is still there.
+      const inBrewery = async (sql: string) =>
+        (
+          await pool.query<{ asks: { title: string }[] | null }>(
+            `UPDATE platform.customization_upgrade_refusals SET diagnostic=${sql}
+              WHERE NOT resolved AND tenant_id<>$1 RETURNING diagnostic->'asks' AS asks`,
+            [tenantOf.bakery],
+          )
+        ).rows[0]!.asks;
+      await inBrewery(`jsonb_set(diagnostic,'{asks,0,title}','"Marked"')`);
+      const known = await boot(at('brewery', next));
+      assert.ok(known && 'asks' in known, JSON.stringify(known).slice(0, 900));
+      assert.equal(
+        (await inBrewery('diagnostic'))?.[0]?.title,
+        'Marked',
+        'a start wrote over the questions that stand there',
+      );
+      // Where nobody can answer, as with staff accounts, nothing is worked out.
+      const staff = async (sql: string) => {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query('SET LOCAL session_replication_role = replica');
+          await client.query(sql, [tenantOf.bakery]);
+          await client.query('COMMIT');
+        } finally {
+          client.release();
+        }
+      };
+      await staff(
+        `INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status)
+         SELECT tenant_id,id,gen_random_uuid(),sha256('x'),'A person','attended','active' FROM platform.environments WHERE tenant_id<>$1`,
+      );
+      await inBrewery(`diagnostic-'asks'`);
+      await boot(at('brewery', next));
+      assert.equal(
+        await inBrewery('diagnostic'),
+        null,
+        'questions were worked out that nobody can answer',
+      );
+      await staff('DELETE FROM platform.staff_accounts WHERE tenant_id<>$1');
+      // An application that closes at once does not wait for them either.
+      await boot(at('brewery', next), false);
+
       // Another company's answers say nothing here.
       await customize(at('brewery', next), async ({ service }) => {
         // The report stands also where the questions could not be worked out:
@@ -224,7 +270,14 @@ test('answers stand through two people, two starts, a change of the company and 
         const { upgradeStands, upgradeRefusal } = await service.status();
         assert.equal(upgradeStands?.state, 'asks');
         assert.ok(upgradeRefusal, 'the report went with the questions');
-        assert.equal(await service.workOutUpgradeQuestions(), true);
+        // Two people at once: both have them.
+        assert.deepEqual(
+          await Promise.all([
+            service.workOutUpgradeQuestions(),
+            service.workOutUpgradeQuestions(),
+          ]),
+          [true, true],
+        );
         const theirs = await service.upgradeQuestions();
         assert.ok(theirs);
         assert.equal(theirs.asks.length, 1);
@@ -319,6 +372,7 @@ test('answers stand through two people, two starts, a change of the company and 
       });
       try {
         assert.equal(app.runtime.customizationUpgrade?.status, 'rejected');
+        await app.runtime.customizationQuestions;
         await customize(at('bakery', third), async (opened) => {
           const { service } = opened;
           const newest = await answerAgain(opened, 2);

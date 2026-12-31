@@ -207,6 +207,7 @@ import {
   answerKept,
   answersNew,
   fitForm,
+  withOtherPart,
   hiddenSubject,
   isHidden,
   type FitForm,
@@ -1867,12 +1868,38 @@ export class PostgresCustomizationService {
     this.#steps = options.stepCache ?? createSandboxStepCache();
   }
 
-  /** Boot stages a replay against the new base, under the same scope lock as
-   * approval and activation. Serving continues on the recorded live pointer. */
+  /** Stages a replay against the new base, under the same scope lock as
+   * approval and activation. Serving continues on the recorded live pointer.
+   * What the company is asked is worked out with it. */
   async prepareUpgrade(
     /** One of several that stand ready with other answers; else the latest. */
     upgradeId?: string,
   ): Promise<UpgradePreparation> {
+    const prepared = await this.prepareUpgradeAtStart(upgradeId);
+    return 'report' in prepared
+      ? this.#withQuestions(await this.#context(), prepared)
+      : prepared;
+  }
+
+  /** What a company is asked of a version that was prepared at the start. */
+  async questionsOf(
+    prepared: UpgradePreparation,
+    signal: AbortSignal,
+  ): Promise<void> {
+    try {
+      await this.#withQuestions(await this.#context(), prepared, signal);
+    } catch (error) {
+      if (!signal.aborted)
+        console.error(
+          'UPGRADE_QUESTIONS_FAILED',
+          preparationErrorFields(error),
+        );
+    }
+  }
+
+  /** The same without the questions: they take long, and nobody waits for them
+   * before the application opens. */
+  async prepareUpgradeAtStart(upgradeId?: string): Promise<UpgradePreparation> {
     try {
       return await this.#prepareUpgrade(undefined, upgradeId);
     } catch (error) {
@@ -2089,15 +2116,35 @@ export class PostgresCustomizationService {
   async #workOutAsks(
     context: TrustedRequestContext,
     active: ReleaseState,
+    signal?: AbortSignal,
   ): Promise<readonly UpgradeAsk[] | null> {
     const roles = await activeRoleKeys(this.#full().adminPool, context);
-    const live = active.upgrade?.answers ?? [];
     const key = canonicalize([
       active.releaseId,
       this.#tip.compiled.releaseRoot,
       roles,
     ]);
     if (this.#asked?.key === key) return this.#asked.asks;
+    // Two who press, or one who presses while the start works at it, wait for
+    // the same piece of work.
+    const work =
+      WORKED_OUT_NOW.get(key) ??
+      this.#askAll(context, active, roles, signal).finally(() =>
+        WORKED_OUT_NOW.delete(key),
+      );
+    WORKED_OUT_NOW.set(key, work);
+    const asks = await work;
+    this.#asked = { key, asks };
+    return asks;
+  }
+
+  async #askAll(
+    context: TrustedRequestContext,
+    active: ReleaseState,
+    roles: readonly string[],
+    signal?: AbortSignal,
+  ): Promise<readonly UpgradeAsk[] | null> {
+    const live = active.upgrade?.answers ?? [];
     const replay = await this.#replayUpgrade(
       context,
       active.chain,
@@ -2109,12 +2156,12 @@ export class PostgresCustomizationService {
         retained: await this.#retainedBase(context, active),
         answers: { live, all: live },
         questions: true,
+        ...(signal && { signal }),
       },
     );
-    const asks =
-      replay.status !== 'compiled' && replay.asks?.length ? replay.asks : null;
-    this.#asked = { key, asks };
-    return asks;
+    return replay.status !== 'compiled' && replay.asks?.length
+      ? replay.asks
+      : null;
   }
 
   /** After the report is recorded: a failure here leaves it as it stands, and
@@ -2122,18 +2169,29 @@ export class PostgresCustomizationService {
   async #withQuestions(
     context: TrustedRequestContext,
     refusal: UpgradePreparation,
+    signal?: AbortSignal,
   ): Promise<UpgradePreparation> {
     if (!('report' in refusal) || !('sourceReleaseId' in refusal))
       return refusal;
-    const { report, sourceReleaseId, baseReleaseRoot } =
-      refusal as UpgradeRefusal & { readonly report?: UpgradeReport };
-    if (!report?.findings.length || !report.findings.every(isAnswerable))
+    const {
+      report,
+      sourceReleaseId,
+      baseReleaseRoot,
+      asks: known,
+    } = refusal as UpgradeRefusal & { readonly report?: UpgradeReport };
+    // Those that stand there for this report are not worked out once more.
+    if (
+      known ||
+      !report?.findings.length ||
+      !report.findings.every(isAnswerable)
+    )
       return refusal;
     try {
+      if (await this.#answersClosed(context)) return refusal;
       const active = await this.#active(context);
       if (active.releaseId !== sourceReleaseId) return refusal;
       const asks = discloseAsks(
-        (await this.#workOutAsks(context, active)) ?? [],
+        (await this.#workOutAsks(context, active, signal)) ?? [],
         await this.#upgradeDisclosureFields(context, sourceReleaseId),
       );
       await withTrustedRequestTransaction(
@@ -2154,9 +2212,20 @@ export class PostgresCustomizationService {
       );
       return { ...refusal, asks } as UpgradePreparation;
     } catch (error) {
+      if (signal?.aborted) return refusal;
       console.error('UPGRADE_QUESTIONS_FAILED', preparationErrorFields(error));
       return refusal;
     }
+  }
+
+  /** Whether nobody can answer here yet: as `upgrade_answers_closed` asks it,
+   * and it goes with that one. */
+  async #answersClosed(context: TrustedRequestContext): Promise<boolean> {
+    const { rowCount } = await this.#full().adminPool.query(
+      'SELECT FROM platform.staff_accounts WHERE (tenant_id,environment_id)=($1,$2) LIMIT 1',
+      [context.tenantId, context.environmentId],
+    );
+    return (rowCount ?? 0) > 0;
   }
 
   /** A person asks for the questions that could not be worked out before. */
@@ -2268,18 +2337,22 @@ export class PostgresCustomizationService {
       const problem = answerProblem(answer, asks);
       if (!ask || problem) return { status: 'refused', ...problem!, asks };
       const { leaveOut } = ask;
+      // With another part in its place it holds for that one: for the part it
+      // was about the same is lost as when it is left out.
+      if (
+        (answer.answer.do === 'leaveOut' ||
+          withOtherPart(ask.fit, answer.answer.to)) &&
+        !('cannot' in leaveOut) &&
+        leaveOut.said &&
+        !parsed.data.read.includes(leaveOut.said)
+      )
+        return {
+          status: 'refused',
+          code: 'CUSTOMIZE_ANSWER_WORDS',
+          message: `${ask.title}: with this answer somebody can do more, or something is checked less. Open the page again and read what is lost first.`,
+          asks,
+        };
       if (answer.answer.do === 'leaveOut') {
-        if (
-          !('cannot' in leaveOut) &&
-          leaveOut.said &&
-          !parsed.data.read.includes(leaveOut.said)
-        )
-          return {
-            status: 'refused',
-            code: 'CUSTOMIZE_ANSWER_WORDS',
-            message: `${ask.title}: leaving it out lets somebody do more, or something is checked less. Open the page again and read what is lost first.`,
-            asks,
-          };
         if (ask.stuck.length)
           return {
             status: 'refused',
@@ -2484,7 +2557,7 @@ export class PostgresCustomizationService {
     upgradeId?: string,
   ): Promise<UpgradePreparation> {
     const context = await this.#context();
-    const result: UpgradePreparation = await withReleaseScopeLock(
+    return withReleaseScopeLock(
       this.#full().adminPool,
       this.connection.identities.runtime,
       async (admin): Promise<UpgradePreparation> => {
@@ -2567,8 +2640,14 @@ export class PostgresCustomizationService {
             message: error.message,
           };
         }
-        // What does not fit is told to whoever answered; the report stays.
-        if (given && result.status !== 'drafted') return result;
+        // What does not fit is told to whoever answered, change by change where
+        // that is known; a refusal with a sentence of its own keeps it.
+        if (
+          given &&
+          result.status !== 'drafted' &&
+          !('replayDiagnostics' in result && result.replayDiagnostics)
+        )
+          return result;
         const baseReleaseRoot = this.#tip.compiled.releaseRoot;
         const target = parseNormalizedApplicationPackageJson(
           this.#tip.normalizedDefinitionBytes,
@@ -2662,7 +2741,6 @@ export class PostgresCustomizationService {
       },
       this.#lockWait(),
     );
-    return given ? result : this.#withQuestions(context, result);
   }
 
   /** Whether the company is asked something of the version run here. */
@@ -2768,7 +2846,7 @@ export class PostgresCustomizationService {
     // design or another version of ours is prepared by nobody but a person: it
     // stands filled in where they are asked.
     const stood =
-      given || unanswered
+      given || unanswered || (await this.#answersClosed(context))
         ? undefined
         : (await this.#upgrades(context)).findLast(
             (one) =>
@@ -9955,39 +10033,47 @@ export class PostgresCustomizationService {
     origins: readonly ReplayOrigin[],
     options: UpgradeReplayOptions,
   ) {
-    return this.#compile({
-      acknowledgement: this.options.acknowledgement,
-      ...(options.activeRoleKeys && { activeRoleKeys: options.activeRoleKeys }),
-      ...(options.recorded && {
-        stepAcknowledgements: [
-          recordedAcknowledgement(options.recorded.acknowledgement),
-        ],
-        stepProfiles: [options.recorded.profile],
-      }),
-      base:
-        base.compiled.releaseRoot === this.#tip.compiled.releaseRoot
-          ? this.options.firstPartyAuthored
-          : (canonicalAuthoredProjection(
-              parseNormalizedApplicationPackageJson(
-                base.normalizedDefinitionBytes,
-              ),
-            ) as unknown as Record<string, unknown>),
-      chain,
-      origins,
-      tip: serializeRelease(source),
-      startAt: 0,
-      upgradeBaseRoot: base.compiled.releaseRoot,
-      retained: canonicalAuthoredProjection(
-        parseNormalizedApplicationPackageJson(
-          options.retained.normalizedDefinitionBytes,
-        ),
-      ) as unknown as Record<string, unknown>,
-      ...(options.answers.all.length && { answers: options.answers }),
-      ...(options.questions && { questions: true }),
-    });
+    return this.#compile(
+      {
+        acknowledgement: this.options.acknowledgement,
+        ...(options.activeRoleKeys && {
+          activeRoleKeys: options.activeRoleKeys,
+        }),
+        ...(options.recorded && {
+          stepAcknowledgements: [
+            recordedAcknowledgement(options.recorded.acknowledgement),
+          ],
+          stepProfiles: [options.recorded.profile],
+        }),
+        base:
+          base.compiled.releaseRoot === this.#tip.compiled.releaseRoot
+            ? this.options.firstPartyAuthored
+            : (canonicalAuthoredProjection(
+                parseNormalizedApplicationPackageJson(
+                  base.normalizedDefinitionBytes,
+                ),
+              ) as unknown as Record<string, unknown>),
+        chain,
+        origins,
+        tip: serializeRelease(source),
+        startAt: 0,
+        upgradeBaseRoot: base.compiled.releaseRoot,
+        retained: canonicalAuthoredProjection(
+          parseNormalizedApplicationPackageJson(
+            options.retained.normalizedDefinitionBytes,
+          ),
+        ) as unknown as Record<string, unknown>,
+        ...(options.answers.all.length && { answers: options.answers }),
+        ...(options.questions && { questions: true }),
+      },
+      options.signal,
+    );
   }
 
-  async #compile(request: SandboxRequest): Promise<
+  async #compile(
+    request: SandboxRequest,
+    signal?: AbortSignal,
+  ): Promise<
     | { readonly status: 'compiled'; readonly steps: readonly SandboxStep[] }
     | (Exclude<DraftOutcome, { status: 'drafted' }> & {
         readonly asks?: readonly UpgradeAsk[];
@@ -9996,7 +10082,7 @@ export class PostgresCustomizationService {
     const response = await compileInSandboxWithStepCache(
       request,
       this.#steps,
-      this.options.sandbox,
+      signal ? { ...this.options.sandbox, signal } : this.options.sandbox,
     );
     if (response.status === 'compiled') return response;
     return Object.freeze({
@@ -10564,6 +10650,7 @@ interface UpgradeReplayOptions {
   readonly answers: ReplayAnswers;
   /** Only what the company is asked is worked out, and nothing is made. */
   readonly questions?: true;
+  readonly signal?: AbortSignal;
   readonly recorded?: {
     readonly acknowledgement: AcknowledgementInput | null | undefined;
     readonly profile: CompilerSemanticProfileVersion;
@@ -10823,10 +10910,15 @@ const NAMED: ReadonlySet<UpgradeCode> = new Set<UpgradeCode>([
 const OTHERWISE_ASKED =
   'Something changed in the company since this was answered, so other things are asked now. Open Customize and answer them again.';
 /** One page, one press: every answer, and the page it was given on. */
+/** The questions that are being worked out in this program now, by the release
+ * and the version they are about. */
+const WORKED_OUT_NOW = new Map<string, Promise<readonly UpgradeAsk[] | null>>();
+
 const AnswerFormSchema = z.strictObject({
   sourceReleaseId: z.uuid(),
   baseReleaseRoot: z.string().regex(/^[0-9a-f]{64}$/u),
-  answers: UpgradeAnswersSentSchema,
+  /** None: whoever sends it is told what stands there. */
+  answers: UpgradeAnswersSentSchema.or(z.tuple([])),
   instead: z.uuid().optional(),
   /** The digests of the words that were read, where something is lost. */
   read: z

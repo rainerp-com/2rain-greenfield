@@ -10,6 +10,7 @@
 import type { TrustedRequestContext } from '../../../packages/runtime/src/request-context.js';
 import {
   fitted,
+  withOtherPart,
   type FitForm,
 } from '../../../packages/customization/src/change-to-fit.js';
 import {
@@ -208,6 +209,11 @@ function fitFields(
   return [...parts, ...words].join('');
 }
 
+/** With another part in its place the same can be lost as when it is left out:
+ * nobody has that chosen for them. */
+const protects = ({ fit, leaveOut }: UpgradeQuestion): boolean =>
+  !!fit?.instead.length && !('cannot' in leaveOut) && leaveOut.decides;
+
 function question(
   ask: UpgradeQuestion,
   index: number,
@@ -253,12 +259,12 @@ function question(
             : '',
         ].join('');
   const change = ask.fit
-    ? `${radio('change', '<strong>Change it to fit</strong>')}<div>${fitFields(ask.fit, key, filled)}<p class="hint">What is saved in it stays, and lists and links go on finding it.${
+    ? `${radio('change', `<strong>Change it to fit</strong>${protects(ask) ? '. I have read what is lost for the part of before' : ''}`)}<div>${fitFields(ask.fit, key, filled)}<p class="hint">What is saved in it stays, and lists and links go on finding it.${
         ask.fit.instead.some(({ moves }) => moves)
           ? ' Only with another record type in its place it begins empty and can be left empty: what is saved until now is put away and kept.'
           : ''
       }</p>${
-        ask.fit.instead.length && !('cannot' in leaveOut) && leaveOut.decides
+        protects(ask)
           ? '<p class="hint" data-upgrade-moves>With another part in its place it holds for that one. For the part it was about, the same is lost as when you leave it out.</p>'
           : ''
       }</div>`
@@ -290,7 +296,7 @@ export function upgradeQuestionsForm(
     problem
       ? `<p role="alert" data-upgrade-problem>${escapeHtml(problem)}</p>`
       : ''
-  }${extra.told ? `<p role="status" data-upgrade-last-answers>${extra.told}</p>` : ''}${extra.ask ?? ''}<form method="post" data-customize-form="answerUpgrade"><input type="hidden" name="action" value="answerUpgrade"><input type="hidden" name="source" value="${escapeHtml(questions.sourceReleaseId)}"><input type="hidden" name="base" value="${escapeHtml(questions.baseReleaseRoot)}">${instead && `<input type="hidden" name="instead" value="${escapeHtml(instead)}">`}${questions.asks.map((ask, index) => question(ask, index, filled, extra.notes?.[index])).join('')}<p><button class="primary-action">Prepare the new version with these answers</button></p></form></section>`;
+  }${extra.told ? `<p role="status" data-upgrade-last-answers>${extra.told}</p>` : ''}${extra.ask ?? ''}<form method="post" data-customize-form="answerUpgrade" autocomplete="off"><input type="hidden" name="action" value="answerUpgrade"><input type="hidden" name="source" value="${escapeHtml(questions.sourceReleaseId)}"><input type="hidden" name="base" value="${escapeHtml(questions.baseReleaseRoot)}">${instead && `<input type="hidden" name="instead" value="${escapeHtml(instead)}">`}${questions.asks.map((ask, index) => question(ask, index, filled, extra.notes?.[index])).join('')}<p><button class="primary-action">Prepare the new version with these answers</button></p></form></section>`;
 }
 
 /** What Customize shows of a newer version on its first page. */
@@ -360,7 +366,7 @@ export async function upgradePanel(
 /** The answers of the form, as the service takes them. */
 export function submittedAnswers(
   submission: Submission,
-  questions: UpgradeQuestions,
+  questions: Pick<UpgradeQuestions, 'asks'>,
 ) {
   const given: unknown[] = [];
   const read: string[] = [];
@@ -389,22 +395,21 @@ export function submittedAnswers(
             : [],
         ),
       );
+    const to =
+      what === 'change'
+        ? fitted(ask!.change, ask!.fit!, {
+            words: values('word'),
+            instead: values('part'),
+          })
+        : null;
     given.push({
       ...state.place,
       findings: state.findings,
       from: submission.base,
-      answer:
-        what === 'change'
-          ? {
-              do: 'change',
-              to: fitted(ask!.change, ask!.fit!, {
-                words: values('word'),
-                instead: values('part'),
-              }),
-            }
-          : { do: 'leaveOut', with: state.with },
+      answer: to ? { do: 'change', to } : { do: 'leaveOut', with: state.with },
     });
-    if (what === 'leaveOut' && state.said) read.push(state.said);
+    if (state.said && (!to || withOtherPart(ask!.fit, to)))
+      read.push(state.said);
   }
   return {
     sourceReleaseId: submission.source,
@@ -425,13 +430,15 @@ export async function answerUpgradePage(
   if (!service.upgradeQuestions || !service.answerUpgrade) return null;
   const { instead } = submission;
   const questions = await service.upgradeQuestions(actor, instead);
-  const outcome = questions
-    ? await service.answerUpgrade(
-        submittedAnswers(submission, questions),
-        actor,
-      )
-    : null;
-  if (outcome?.status === 'drafted')
+  // Where nothing is asked any more the service says why: somebody else
+  // answered, or the application changed.
+  const outcome = await service.answerUpgrade(
+    questions
+      ? submittedAnswers(submission, questions)
+      : { ...submittedAnswers(submission, { asks: [] }), answers: [] },
+    actor,
+  );
+  if (outcome.status === 'drafted')
     return {
       done: true,
       body:
@@ -440,8 +447,8 @@ export async function answerUpgradePage(
           : '') + prepared(outcome.upgradeId, outcome.renderedDiff),
     };
   const problem =
-    outcome && 'message' in outcome
-      ? problemOf(outcome, questions!)
+    'message' in outcome
+      ? problemOf(outcome, questions?.asks ?? [])
       : 'Nothing is asked any more: the application changed since this page was opened. Open Customize again.';
   const now = await service.upgradeQuestions(actor, instead);
   return {
@@ -457,27 +464,38 @@ export async function answerUpgradePage(
   };
 }
 
+/** A name that was chosen in the place of a taken one can be taken as well. */
+const TAKEN: Partial<Readonly<Record<UpgradeCode, string>>> = {
+  FIELD_COLLISION:
+    'This name is taken in the new version too. Choose another one.',
+  ID_COLLISION:
+    'This name is taken in the new version too. Choose another one.',
+};
+
 /** Why the answers were not taken: where a change does not fit with them, which
  * one and what stops it, and never the sentence of a report. */
 function problemOf(
   outcome: { readonly message: string; readonly report?: unknown },
-  { asks }: UpgradeQuestions,
+  asks: readonly UpgradeQuestion[],
 ): string {
   const { findings } = (outcome.report ?? {}) as {
     readonly findings?: readonly {
       readonly code: UpgradeCode;
       readonly patchId?: string;
       readonly memberIndex?: number;
+      readonly editIndex?: number;
     }[];
   };
   if (!findings) return outcome.message;
   const lines = new Set(
-    findings.flatMap(({ code, patchId, memberIndex = 0 }) => {
+    findings.flatMap(({ code, patchId, memberIndex = 0, editIndex }) => {
       const ask = asks.find(
         ({ place }) =>
-          place.patchId === patchId && place.member === memberIndex,
+          place.patchId === patchId &&
+          place.member === memberIndex &&
+          (place.edit === undefined || place.edit === editIndex),
       );
-      return ask ? [`${ask.title}: ${stopOf(code, '')}`] : [];
+      return ask ? [`${ask.title}: ${TAKEN[code] ?? stopOf(code, '')}`] : [];
     }),
   );
   return `With these answers the new version does not fit yet. ${
@@ -490,8 +508,8 @@ function problemOf(
 /** What was sent, under the question it was sent for. By then the questions can
  * be others: a tick or a word never moves to another one. */
 function carriedOver(sent: Submission, { asks }: UpgradeQuestions): Submission {
-  const about = ({ place, said }: Carried) =>
-    JSON.stringify([placeKey(place), said ?? null]);
+  const about = ({ place, said, with: also }: Carried) =>
+    JSON.stringify([placeKey(place), said ?? null, also.map(placeKey)]);
   const before = new Map<string, string>();
   for (let index = 0; sent[`q${String(index)}`] !== undefined; index += 1)
     try {
@@ -542,7 +560,10 @@ function openedForm(
     }
     if (!fit) continue;
     const { to } = last.answer;
-    filled[`${key}.do`] = 'change';
+    if (protects(question))
+      notes[index] =
+        '<p class="hint" data-upgrade-last>The last answer was to change it to fit, as it is filled in here. It is not ticked, because of what is lost for the part of before: read it and choose yourself.</p>';
+    else filled[`${key}.do`] = 'change';
     for (const { path } of fit.words) {
       const value = path
         .split('.')
@@ -664,9 +685,11 @@ export async function proposedAnswersPage(
     const ask = questions.asks[index]!;
     const key = `q${String(index)}`;
     const yours =
-      one.do === 'leaveOut' &&
-      !('cannot' in ask.leaveOut) &&
-      (ask.leaveOut.decides || ask.leaveOut.asksMore.length > 0);
+      one.do === 'change'
+        ? protects(ask)
+        : one.do === 'leaveOut' &&
+          !('cannot' in ask.leaveOut) &&
+          (ask.leaveOut.decides || ask.leaveOut.asksMore.length > 0);
     if (one.do !== 'unsure' && !yours) filled[`${key}.do`] = one.do;
     // Only a change has words and parts.
     for (const [at, value] of one.do === 'change' ? one.words : [])

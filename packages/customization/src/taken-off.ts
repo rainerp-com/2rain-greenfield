@@ -64,13 +64,33 @@ export function heldBy(
 }
 
 /** What a rule on an action holds beside the check that it is. */
-const GUARDS: Readonly<Record<string, readonly Held[]>> = Object.freeze({
+const GUARDS: Readonly<
+  Record<Of<'guardMove'>['requires']['kind'], readonly Held[]>
+> = Object.freeze({
   creditLimit: ['money'],
   billsPaid: ['money'],
+  // To what books the money, and no second bill that says the same.
+  bankMatched: ['money'],
+  noOther: ['money'],
   partsBilled: ['money', 'stock'],
   notBooked: ['stock'],
   partsTaken: ['stock'],
   partsBack: ['stock'],
+  // The check, and nothing beside it.
+  linkedIn: [],
+  linkedHereIn: [],
+  linkedActive: [],
+  linksAgree: [],
+  linesIn: [],
+  hasLine: [],
+  countedInFull: [],
+  clocksStopped: [],
+  textGiven: [],
+  numberGiven: [],
+  filesGiven: [],
+  signed: [],
+  unchangedFor: [],
+  whenThen: [],
 });
 
 /** The kinds without a descriptor. */
@@ -102,7 +122,9 @@ const STATED = Object.freeze({
   // The form that asks whether a record of that name is there already.
   addLayoutRevision: {
     holds: ({ edits }) =>
-      edits.some(({ kind }) => kind === 'sameName') ? ['check'] : 'nothing',
+      edits.some((edit) => edit.kind === 'sameName' && edit.asked)
+        ? ['check']
+        : 'nothing',
   },
   // Each record stands in one file, and only who may post or change makes it.
   saveListView: {
@@ -132,7 +154,7 @@ const STATED = Object.freeze({
   addDerivedValue: holds('money'),
   addValidation: holds('check'),
   guardMove: {
-    holds: ({ requires }) => ['check', ...(GUARDS[requires.kind] ?? [])],
+    holds: ({ requires }) => ['check', ...GUARDS[requires.kind]],
   },
   narrowPermission: holds('right'),
   unNarrowPermission: holds('right'),

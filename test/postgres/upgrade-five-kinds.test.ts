@@ -322,6 +322,7 @@ test('five customizations of one company go through a version that fits, through
       await on(breaks, async (at) => {
         const { app, opened, world } = at;
         assert.equal(app.runtime.customizationUpgrade?.status, 'rejected');
+        await app.runtime.customizationQuestions;
         const questions = await opened.service.upgradeQuestions();
         assert.ok(questions);
         assert.deepEqual(

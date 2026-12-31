@@ -102,6 +102,7 @@ test('a rule goes on with another field, and a link leads to another record type
           compiledApplication: version,
         };
         const app = await startComposedApplication({ ...at, port: 0 });
+        await app.runtime.customizationQuestions;
         const opened = await openCustomizeService(at);
         try {
           await work(
@@ -202,12 +203,20 @@ test('a rule goes on with another field, and a link leads to another record type
             }),
           );
         };
-        const drafted = await opened.service.answerUpgrade(
-          answersOf(questions, [
-            instead(RULE_SAYS, 'Keeps for'),
-            instead('Goes to', 'Furnace'),
-          ]),
+        const answers = answersOf(questions, [
+          instead(RULE_SAYS, 'Keeps for'),
+          instead('Goes to', 'Furnace'),
+        ]);
+        const unread = await opened.service.answerUpgrade({
+          ...answers,
+          read: [],
+        });
+        assert.equal(
+          'code' in unread ? unread.code : unread.status,
+          'CUSTOMIZE_ANSWER_WORDS',
+          'a rule was led to another field by somebody who did not read what is lost',
         );
+        const drafted = await opened.service.answerUpgrade(answers);
         assert.ok(
           drafted.status === 'drafted',
           JSON.stringify(drafted).slice(0, 1_500),

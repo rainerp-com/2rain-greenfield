@@ -17,8 +17,8 @@ import {
  * UPGRADE-REPAIR-1: a company with a field of ours, "Shelf life", put in a part
  * of the page of its own, with a rule on it, a field "Crate count" of its own
  * with saved values, a type "Oven" with stages, and an act kept from a role.
- * Our next version takes "Shelf life" away and brings a "Crate count" of its
- * own.
+ * Our next version takes "Shelf life" away and brings a "Crate count" and a
+ * "Tray count" of its own.
  */
 export type Opened = Awaited<ReturnType<typeof openCustomizeService>>;
 export const CRATES = 'northstar.app:field.custom_item_crate_count';
@@ -29,7 +29,14 @@ const life = { label: 'Shelf life', type: 'decimal' } as const;
 export const bakeryVersions = () => {
   const first = shippedVersion(withOurs([life], '1.0.0'));
   const next = shippedVersion(
-    withOurs([{ ...life, gone: true }, { label: 'Crate count' }], '1.1.0'),
+    withOurs(
+      [
+        { ...life, gone: true },
+        { label: 'Crate count' },
+        { label: 'Tray count' },
+      ],
+      '1.1.0',
+    ),
     first,
   );
   return { first, next };
@@ -132,6 +139,26 @@ export const answersOf = (
   read: questions.asks.flatMap(({ leaveOut }) =>
     'said' in leaveOut && leaveOut.said ? [leaveOut.said] : [],
   ),
+});
+
+/** The form as a browser sends it, with what a person chose. */
+export const sent = (
+  html: string,
+  choices: Readonly<Record<string, string>>,
+) => ({
+  ...Object.fromEntries(
+    [
+      ...html.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)"/gu),
+    ].map(([, name, value]) => [
+      name!,
+      value!
+        .replaceAll('&quot;', '"')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&amp;', '&'),
+    ]),
+  ),
+  ...choices,
 });
 
 /** An item, with what else is saved in it. */

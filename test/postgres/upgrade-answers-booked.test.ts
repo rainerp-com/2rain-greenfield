@@ -82,6 +82,7 @@ test('what is booked is not left out before it is called off', async () => {
 
     const booted = await openComposedApplicationRuntime(at(next));
     assert.equal(booted.customizationUpgrade?.status, 'rejected');
+    await booted.customizationQuestions;
     await booted.close();
     const { service } = (newer = await openCustomizeService(at(next)));
     const asked = async () => {

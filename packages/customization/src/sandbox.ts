@@ -108,6 +108,7 @@ export class SandboxFailure extends Error {
       | 'SANDBOX_CRASHED'
       | 'SANDBOX_PROTOCOL_INVALID'
       | 'SANDBOX_REFUSED_ENVIRONMENT'
+      | 'SANDBOX_STOPPED'
       | 'SANDBOX_TIMED_OUT',
     message: string,
   ) {
@@ -119,6 +120,8 @@ export interface SandboxRunnerOptions {
   /** The customer whose program is checked: a room counts places by it. */
   readonly company?: string;
   readonly heapLimitMegabytes?: number;
+  /** Whoever asked has gone, as when the application stops. */
+  readonly signal?: AbortSignal;
   /** Test seam: replaces the process launch. */
   readonly launch?: (
     workerPath: string,
@@ -207,7 +210,19 @@ export function runSandboxRequest<T>(
         settled = true;
         cancel();
         cancelStart();
+        options.signal?.removeEventListener('abort', stop);
         action();
+      };
+      const stop = () => {
+        child.kill('SIGKILL');
+        settle(() => {
+          reject(
+            new SandboxFailure(
+              'SANDBOX_STOPPED',
+              `the isolated ${kind} was stopped`,
+            ),
+          );
+        });
       };
       const cancel = (options.startTimer ?? defaultTimer)(wallClock, () => {
         child.kill('SIGKILL');
@@ -301,7 +316,9 @@ export function runSandboxRequest<T>(
           reject(new SandboxFailure('SANDBOX_CRASHED', error.message));
         });
       });
-      child.send({ protocol: SANDBOX_PROTOCOL_VERSION, kind, request });
+      options.signal?.addEventListener('abort', stop);
+      if (options.signal?.aborted) stop();
+      else child.send({ protocol: SANDBOX_PROTOCOL_VERSION, kind, request });
     });
   return attempt(true).then((answer) =>
     answer === NOT_STARTED ? (attempt(false) as Promise<T>) : answer,
