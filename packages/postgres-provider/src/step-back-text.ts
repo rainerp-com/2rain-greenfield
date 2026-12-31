@@ -7,11 +7,9 @@
  * All of it is made from the two designs; only what is under way is counted, once,
  * when the review is made (`UnderWay`).
  */
-import {
-  returningNames,
-  ROLLBACK_ACCESS_SENTENCE,
-} from '@north-star/customization';
+import { returningNames } from '@north-star/customization';
 
+import { ROLLBACK_ACCESS_SENTENCE } from '../../customization/src/apply/declare-permission-by-name.js';
 import { costSourceRollbackSentence } from '../../customization/src/cost-source-words.js';
 import { partsThatRun } from '../../customization/src/parts-that-run.js';
 import { rateAskLossSentences } from '../../customization/src/time-clock.js';

@@ -47,11 +47,11 @@ INSERT INTO north_star_internal.erasing_columns(schema_name,table_name,column_na
 -- after one (`authorizeReverseTransitionIfApplicable` asks the same).
 CREATE FUNCTION north_star_internal.staff_step_back_to(t uuid,e uuid)
 RETURNS uuid LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT s.previous_release_id FROM platform.active_release_pointers a
-    JOIN platform.release_activation_swap_receipts s ON (s.tenant_id,s.environment_id,s.pointer_id,s.activated_release_id,s.fence)
-      =(a.tenant_id,a.environment_id,a.pointer_id,a.release_id,a.fence)
+  SELECT s.previous_release_id FROM platform.release_activation_swap_receipts s
     JOIN platform.release_activation_verification_receipts c
       USING (tenant_id,environment_id,activation_attempt_id,pointer_id,activated_release_id,fence)
+    JOIN platform.active_release_pointers a ON (a.tenant_id,a.environment_id,a.pointer_id,a.release_id,a.fence)
+      =(s.tenant_id,s.environment_id,s.pointer_id,s.activated_release_id,s.fence)
     JOIN platform.tenant_releases live ON (live.tenant_id,live.environment_id,live.release_id)=(t,e,a.release_id)
     JOIN platform.app_package_revisions made ON (made.tenant_id,made.revision_id)=(live.tenant_id,live.app_package_revision_id)
     JOIN platform.tenant_releases back ON (back.tenant_id,back.environment_id,back.release_id)=(t,e,s.previous_release_id)
@@ -362,35 +362,35 @@ DO $$ DECLARE x record; said text; BEGIN
     -- 0192: who only reviews designs decides the way back from a design, never from a version of ours.
     (9,'north_star_internal','staff_upgrade_preparation',$a$  SELECT EXISTS ($a$,
       $b$  SELECT north_star_internal.staff_step_back_of_version(prep) OR EXISTS ($b$),
-    (10,'north_star_internal','staff_design_reviewer_scope',$a$AND EXISTS (SELECT FROM platform.customization_patches k$a$,
-      $b$AND (prep.staff_step_back_by IS NOT NULL OR EXISTS (SELECT FROM platform.customization_patches k$b$),
-    (11,'north_star_internal','staff_design_reviewer_scope',$a$=(prep.tenant_id,prep.environment_id,prep.target_release_id))$a$,
-      $b$=(prep.tenant_id,prep.environment_id,prep.target_release_id)))$b$),
+    (10,'north_star_internal','staff_design_reviewer_scope',$a$AND EXISTS (SELECT FROM platform.customization_patches k
+              WHERE (k.tenant_id,k.environment_id,k.resulting_release_id)=(prep.tenant_id,prep.environment_id,prep.target_release_id))$a$,
+      $b$AND (prep.staff_step_back_by IS NOT NULL OR EXISTS (SELECT FROM platform.customization_patches k
+              WHERE (k.tenant_id,k.environment_id,k.resulting_release_id)=(prep.tenant_id,prep.environment_id,prep.target_release_id)))$b$),
     -- The worker's side.
-    (12,'north_star_internal','staff_review_refusal',$a$  IF refusal IS NULL THEN
+    (11,'north_star_internal','staff_review_refusal',$a$  IF refusal IS NULL THEN
     SELECT * INTO STRICT k$a$,$b$  IF refusal IS NULL AND q.kind='stepBack' THEN
     RETURN north_star_internal.staff_step_back_refusal(t,e,q,receipt,preparation); END IF;
   IF refusal IS NULL THEN
     SELECT * INTO STRICT k$b$),
-    (13,'platform','staff_insert_review_preparation',$a$'staff_review_patch_id',q.patch_id)$a$,
+    (12,'platform','staff_insert_review_preparation',$a$'staff_review_patch_id',q.patch_id)$a$,
       $b$'staff_review_patch_id',q.patch_id,'staff_step_back_by',CASE WHEN q.kind='stepBack' THEN q.principal_id END)$b$),
-    (14,'platform','staff_insert_upgrade_preparation',$a$'created_at' - 'staff_review_patch_id')$a$,
+    (13,'platform','staff_insert_upgrade_preparation',$a$'created_at' - 'staff_review_patch_id')$a$,
       $b$'created_at' - 'staff_review_patch_id' - 'staff_step_back_by')$b$),
-    (15,'platform','staff_mark_review_request',$a$refusal_detail=CASE WHEN outcome='RETRY' THEN detail END$a$,
+    (14,'platform','staff_mark_review_request',$a$refusal_detail=CASE WHEN outcome='RETRY' THEN detail END$a$,
       $b$refusal_detail=CASE WHEN outcome IN ('RETRY','STEP_BACK_REFUSED') THEN detail END$b$),
     -- A change that went live and was taken back may be sent again.
-    (16,'north_star_internal','staff_review_candidate_offered',$a$AND p.reviewed_diff IS NOT NULL$a$,
+    (15,'north_star_internal','staff_review_candidate_offered',$a$AND p.reviewed_diff IS NOT NULL$a$,
       $b$AND p.reviewed_diff IS NOT NULL AND p.staff_step_back_by IS NULL
       AND NOT EXISTS (SELECT FROM platform.release_approvals a
         JOIN platform.release_activation_verification_receipts c USING (tenant_id,environment_id,activation_attempt_id)
         WHERE (a.tenant_id,a.environment_id,a.preparation_id)=(t,e,p.preparation_id) AND c.status='SWAPPED_VERIFIED')$b$),
     -- One's own request, by the change it is about or by itself.
-    (17,'platform','staff_review_request_status',$a$WHERE (r.tenant_id,r.environment_id,r.patch_id,r.principal_id)=(t,e,requested,s.principal_id)$a$,
+    (16,'platform','staff_review_request_status',$a$WHERE (r.tenant_id,r.environment_id,r.patch_id,r.principal_id)=(t,e,requested,s.principal_id)$a$,
       $b$WHERE (r.tenant_id,r.environment_id,r.principal_id)=(t,e,s.principal_id) AND requested IN (r.patch_id,r.request_id)$b$),
-    (18,'platform','staff_withdraw_review_request',$a$    WHERE (r.tenant_id,r.environment_id,r.patch_id,r.principal_id)=(t,e,requested,s.principal_id)
+    (17,'platform','staff_withdraw_review_request',$a$    WHERE (r.tenant_id,r.environment_id,r.patch_id,r.principal_id)=(t,e,requested,s.principal_id)
     ORDER BY$a$,$b$    WHERE (r.tenant_id,r.environment_id,r.principal_id)=(t,e,s.principal_id) AND requested IN (r.patch_id,r.request_id)
     ORDER BY$b$),
-    (19,'platform','staff_withdraw_review_request',$a$    WHERE (r.tenant_id,r.environment_id,r.patch_id,r.principal_id)=(t,e,requested,s.principal_id)
+    (18,'platform','staff_withdraw_review_request',$a$    WHERE (r.tenant_id,r.environment_id,r.patch_id,r.principal_id)=(t,e,requested,s.principal_id)
       AND$a$,$b$    WHERE (r.tenant_id,r.environment_id,r.principal_id)=(t,e,s.principal_id) AND requested IN (r.patch_id,r.request_id)
       AND$b$)
   ) v(n,place,name,was,becomes) ORDER BY n LOOP

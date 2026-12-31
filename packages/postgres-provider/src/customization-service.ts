@@ -8596,10 +8596,7 @@ export class PostgresCustomizationService {
       let additions: ReviewedAdditions = nothingAdded;
       if (upgrade?.answers.length) {
         additions = {
-          change: null,
-          returning: [],
-          workflow: null,
-          assistantHelped: false,
+          ...nothingAdded,
           answers: {
             given: upgrade.answers,
             patchIds: active.chain.map((change) => change.patchId),
@@ -10409,7 +10406,7 @@ export class PostgresCustomizationService {
     { parent, candidate }: { parent: ParsedRelease; candidate: ParsedRelease },
   ): Promise<ReviewedAdditions> {
     return {
-      answers: null,
+      ...nothingAdded,
       // CREDIT-LIMIT-2: counted again, so what is approved is what is true.
       change: patch
         ? {
@@ -10423,8 +10420,6 @@ export class PostgresCustomizationService {
         parent,
         candidate,
       ),
-      workflow: null,
-      assistantHelped: false,
     };
   }
 

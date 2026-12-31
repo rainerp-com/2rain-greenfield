@@ -55,8 +55,8 @@ test('a sole owner takes the latest change back with their passkey, and what was
       const typed = await f.pool.query(
         `UPDATE north_star_module.${physicalNameFor('table', ITEM)}
             SET ${physicalNameFor('column', CRATES)}='Forty-one crates'
-          WHERE tenant_id=$1 RETURNING 1`,
-        [f.realm.tenantId],
+          WHERE record_id=$1 RETURNING 1`,
+        [item],
       );
       assert.equal(typed.rowCount, 1);
       const record = () =>
