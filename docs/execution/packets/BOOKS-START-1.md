@@ -13,7 +13,7 @@ Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: 
 **FOR THE OWNER, new beside the four points below**
 1. **`platform.ledger_start_rests`** (login `north_star_runtime`, reads): tells who may set up the books of a company what would keep the first day where it is if given openings went back: why, and at most three journal entries by number and day. No amount, no name. It changes nothing. Closed in the real sign-in with the page of sets.
 2. **`ledger_set_books_start`, LIVE, is said anew once more** with the same answers: its conditions moved into one inside function (`ledger_start_held`), which function 1 asks too, so that the two cannot part.
-3. Inside only, for sets: a guard (`ready_set_list_waits`) lets no new yes in while a list of the yes before is still coming in or going back. No new table, right, role or login.
+3. Inside only, for sets: a guard (`ready_set_list_waits`) lets no new yes in while a list of the yes before is still coming in or going back; and the robot of a workflow can stand in no column of a set that names a person (the general guard of 0245). No new table, right, role or login.
 
 | What was wrong | How it holds now | Test (`ready-set-lists-…`) | Control |
 |---|---|---|---|
@@ -37,7 +37,7 @@ Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: 
 | Balances in USD, given or typed, were agreed to and refused halfway | Refused before the yes, in 299's words; nothing is done | `ready-set-lists-home`, `bs3-another-currency-agreed-to` |
 | Papers in USD were in no comparison with balances in CAD, and booked at a rate nobody read | **Ruled: refused before the yes** in words that say the way: leave them and the balances out, bring them in on their own page, then the balances | the same |
 | On its own page a list of papers in USD did not show its rate either | The rate of each stands before the yes | the same, last case |
-| Names were looked up without the codes of partners | A list of a set finds a thing as the job does, and whose numbers a column holds is in the mark | the same, `bs3-a-partners-code-unknown` |
+| Names were looked up without the codes of partners, in a set, and in 299 also in every list whose rows have lines or a step | All find a thing by the code of the partner in the same row, and whose numbers a column holds is in the mark | the same, `bs3-a-partners-code-unknown` |
 | The made-up set of the tests asked the kind of an account as text | A choice, as since BOOKS-EASE-1 | all of `ready-set-lists` |
 
 ## Slice 3: old books, typed or as lists, under the one yes
@@ -171,11 +171,17 @@ No new right, role, login or table.
 3. "Read what it does", untick one, "Yes, do all of this". Then "Take it back": all of it goes. Start again, post one journal, and it stays, with the reason.
 
 ## Next
-The owner's yes to the four points of slice 3 and the three live changes of slice 2, before the join. Slice 4, the talk. For the joiner: the list at the end of `reviews/BOOKS-START-1-code-2.md` and section 10 of `reviews/BOOKS-IN-1-code-2.md`.
+A read of the difference since e58c827509: the cures, the merge, and what the join found. The owner's yes to the four points of slice 3 and the three live changes of slice 2, before the join. Slice 4, the talk. For the joiner: the list at the end of `reviews/BOOKS-START-1-code-2.md` and section 10 of `reviews/BOOKS-IN-1-code-2.md`.
 
 ## Gates
-**Of the cures and the merge**
-- See the last commit of this record.
+**Of the cures and the merge.** All on the merged tree unless it says otherwise; Node 22.22.2.
+- **PostgreSQL, green:** `ready-set-*` (12 files; `-lists-back`, `-told` and `-home` are new, 7, 6 and 5 parts), `books-start-clicks`, `moving-over*`, `opening-bills`, `open-item-carry-in*`, `batch-299-old-books`, `file-jobs*` (eight), `books-in-back`, `-entries`, `-papers`, `-twice`, `-told`, `ledger-books-by-hand`, `ledger-journal-core`, `staff-books-start`, `staff-open-kinds`, `books-parts`, `-three`, `-wall`, `books-ease-acts`, @@MORE@@`application-grants`, `engine-grants-explicit`, `migrations`.
+- **Red for what BATCH-299 brings, and not cured here:** `books-parts-older` (an older company cannot take the new version of "Books") and one case of `books-ease-written` (a bank line in USD in books in CAD), both run on 7d7ed48c22 too; and one case of `standing-authority`, now for three columns of CURRENCY-1 alone (`currency_exchanges`, `_month_ends`, `_setups`: `principal_id`). What it said of the sets is cured. All three are on the board. A third, `staff-review-kinds`, wanted one word (`apart`, how a sum of a report is told) in a list; it is there now, **for the reader**.
+- **Seen red on e58c827509 with these very tests:** all seven cases of `-back` and all six of `-told`. The own invoice between the yes and the first step shows the harm itself: the 5,000.00 and both papers are gone, and only the 99.99 stands. The last case of `-back` falls there only with those before it; the payment has its own control. `-home` is about the join: its controls bring the old answers back.
+- **Controls, red for the words they name:** the eight new ones, `bs3-back-in-part-is-back`, `bs1-other-than-agreed`, the five of the first day and `ledger-books-start-locked`, which follow the conditions to 0446; and two of the joined batches whose text moved (`b293-whose-numbers-in-a-workbook`, `b299-a-file-page-keeps-its-step`). All 9,329 name live text.
+- **Both type checks, lint and format** of all files that differ from 7d7ed48c22 are clean; `db/schema.snapshot.json` made anew; `regen-shared --check` current.
+- **Unit and architecture:** some 60 files, green. The words pins of `company-rule` were compared as text with 7d7ed48c22: only this packet's words differ, and they are taken again. Red as before, for want of a real Docker: `dependency-boundaries` (4), `repository-hygiene` (1), `tenant-completeness` (1); `preflight` (1) ran out of time beside others, and its check alone is current.
+- **Not checked:** the whole PostgreSQL suite; the other controls of the merged batches; `customization-upgrade` to its end (it ran out of time here); a real assistant; how long a list of thousands takes to be asked what stays; a begun bank statement and stock that moved under a set with lists (the first day asks both in one text, `ready-set-first-day`).
 
 **Of slice 3**
 - **PostgreSQL, green after the merge of 2022dd7b20:** `ready-set-*` (nine files, three of them new: 8, 7 and 6 parts), `books-start-clicks` (12), `moving-over*` (seven), `file-jobs*` (eight; `-assistant` was red once beside others and is green alone, as in `BOOKS-IN-1.md`), `file-import*`, `import-rows*`, `record-with-lines*`, `books-in-back`, `-entries`, `-papers`, `-twice`, `-told`, `books-parts*` (five), `bulk-*` (four), `opening-bills`, `open-item-carry-in*`, `ledger-books-by-hand`, `ledger-journal-core`, `staff-books-start`, `staff-open-*`, `starter-*` (eight), `sales-tax-clicks`, `migrations`. Before that merge only: `books-in-chat`, `-clicks`, `-tax`, `-many`, `bulk-stock-days`, `application-grants`, `engine-grants-explicit`.

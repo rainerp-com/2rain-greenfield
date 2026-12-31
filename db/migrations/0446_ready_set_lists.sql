@@ -132,3 +132,14 @@ LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ BEGIN
 REVOKE ALL ON FUNCTION north_star_internal.ready_set_list_waits() FROM PUBLIC;
 CREATE TRIGGER list_waits BEFORE INSERT ON platform.ready_set_versions FOR EACH ROW WHEN (NEW.state IN ('agreed','back'))
   EXECUTE FUNCTION north_star_internal.ready_set_list_waits();
+
+-- 0245's rule for whoever is recorded as the person: never the robot of a workflow. ready_set_go refuses one already; now no
+-- other way in could write one either: who began a set, who saved it or gave the yes, whose step stopped, who said "Not for me".
+CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF begun_by ON platform.ready_set_runs
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('begun_by');
+CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.ready_set_versions
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');
+CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.ready_set_stops
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');
+CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.ready_set_passed
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');

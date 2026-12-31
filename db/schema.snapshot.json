@@ -253619,6 +253619,15 @@
     },
     {
       "schema": "platform",
+      "relation": "ready_set_passed",
+      "name": "standing_never_a_person",
+      "definition": "CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.ready_set_passed FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
       "relation": "ready_set_runs",
       "name": "row_kept",
       "definition": "CREATE TRIGGER row_kept BEFORE DELETE OR UPDATE OR TRUNCATE ON platform.ready_set_runs FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.ready_set_row_kept()",
@@ -253628,9 +253637,27 @@
     },
     {
       "schema": "platform",
+      "relation": "ready_set_runs",
+      "name": "standing_never_a_person",
+      "definition": "CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF begun_by ON platform.ready_set_runs FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('begun_by')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
       "relation": "ready_set_stops",
       "name": "row_kept",
       "definition": "CREATE TRIGGER row_kept BEFORE DELETE OR UPDATE OR TRUNCATE ON platform.ready_set_stops FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.ready_set_row_kept()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
+      "relation": "ready_set_stops",
+      "name": "standing_never_a_person",
+      "definition": "CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.ready_set_stops FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id')",
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false
@@ -253649,6 +253676,15 @@
       "relation": "ready_set_versions",
       "name": "row_kept",
       "definition": "CREATE TRIGGER row_kept BEFORE DELETE OR UPDATE OR TRUNCATE ON platform.ready_set_versions FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.ready_set_row_kept()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
+      "relation": "ready_set_versions",
+      "name": "standing_never_a_person",
+      "definition": "CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.ready_set_versions FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id')",
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false
