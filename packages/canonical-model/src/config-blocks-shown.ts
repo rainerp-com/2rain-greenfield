@@ -444,7 +444,6 @@ for (const [place, because] of [
   ['documentCategories.maxCount', 'more files than this are refused'],
   ['documentCategories.maxBytes', 'a file larger than this is refused'],
   ['documentCategories.contentTypes', 'a file of another kind is refused'],
-  ['catalogPricing', 'which list a price is read from, and what if none fits'],
   ['documentTemplateRevisions.layout.empty=stop', 'EMPTY'],
   ['documentTemplateRevisions.layout.columns.empty=stop', 'EMPTY'],
 ] as const)

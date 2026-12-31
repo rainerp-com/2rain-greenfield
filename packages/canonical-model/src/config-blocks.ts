@@ -9,6 +9,7 @@
  * without a ring (`code-ring.ts`).
  */
 import './config-blocks-shown.js';
+import './config-blocks-found.js';
 import {
   CALENDAR,
   notKnownYet,
@@ -45,7 +46,7 @@ import type { LogicBlockDefinition } from './logic-block.js';
 import { guardRefusesState } from './document-posting.js';
 
 /** What is refused without it; on the own record, where nothing else is said. */
-const needOf = (
+export const needOf = (
   block: string,
   says: string,
   want: Want,
@@ -66,7 +67,7 @@ const indexes = new WeakMap<
   readonly Json[],
   { readonly size: number; readonly by: ReadonlyMap<string, Json> }
 >();
-const rowOf = (
+export const rowOf = (
   design: unknown,
   section: string,
   key: string,
@@ -85,11 +86,11 @@ const rowOf = (
   const found = known.by.get(id);
   return found && String(found[key]) === id ? found : undefined;
 };
-const live = (design: unknown, section: string) =>
+export const live = (design: unknown, section: string) =>
   rows(design, section).filter(active);
-const labelOf = (design: unknown, entityId: string) =>
+export const labelOf = (design: unknown, entityId: string) =>
   String(rowOf(design, 'entities', 'entityId', entityId)?.label ?? entityId);
-const fieldLabel = (design: unknown, id: string): string => {
+export const fieldLabel = (design: unknown, id: string): string => {
   const field = rowOf(design, 'fields', 'fieldId', id);
   if (field) return String(field.label);
   const link = rowOf(design, 'relations', 'relationId', id);
@@ -100,28 +101,28 @@ const entityOfValue = (design: unknown, id: string): string =>
     rowOf(design, 'fields', 'fieldId', id)?.entity ??
       rowOf(design, 'relations', 'relationId', id)?.sourceEntity,
   );
-const effectOf = (op: Json) => op.effect as Json;
-const entityOfOp = (design: unknown, op: Json): string =>
+export const effectOf = (op: Json) => op.effect as Json;
+export const entityOfOp = (design: unknown, op: Json): string =>
   target(effectOf(op).entity) ||
   target(
     rowOf(design, 'queries', 'queryId', target(op.readBack))?.sourceEntity,
   );
-const machineOf = (design: unknown, entityId: string) =>
+export const machineOf = (design: unknown, entityId: string) =>
   live(design, 'stateMachines').find((m) => target(m.entity) === entityId);
 /** A line table's link to the record its lines stand on. */
-const parentOf = (design: unknown, entityId: string) =>
+export const parentOf = (design: unknown, entityId: string) =>
   live(design, 'relations').find(
     (r) =>
       r.ownership === 'parentScopedChild' &&
       target(r.sourceEntity) === entityId,
   );
-const rightsOf = (
+export const rightsOf = (
   ...all: readonly (readonly [permissionId: string, to: ActRight['to']])[]
 ): ActRight[] =>
   all
     .filter(([id], at) => id && all.findIndex(([other]) => other === id) === at)
     .map(([permissionId, to]) => ({ permissionId, to }));
-const withRights = <T extends { readonly rights: readonly ActRight[] }>(
+export const withRights = <T extends { readonly rights: readonly ActRight[] }>(
   by: T,
   reads: readonly string[],
 ): T => ({
@@ -132,7 +133,7 @@ const withRights = <T extends { readonly rights: readonly ActRight[] }>(
   ),
 });
 /** The plain read of one record of a type. */
-const readOf = (design: unknown, entityId: string) =>
+export const readOf = (design: unknown, entityId: string) =>
   live(design, 'queries').find(
     (q) =>
       q.queryType === 'get' &&
@@ -156,7 +157,7 @@ const sharedOp = (design: unknown, op: Json): boolean => {
 };
 /** Whoever does something with a record has to be able to read it: the page
  * opens it first, and what came of the press is read back. */
-const person = (design: unknown, op: Json, narrowed: readonly Json[]) => ({
+export const person = (design: unknown, op: Json, narrowed: readonly Json[]) => ({
   kind: 'person' as const,
   ...ownOnly(design, op, narrowed),
   rights: rightsOf(
@@ -189,7 +190,7 @@ const ownOnly = (design: unknown, op: Json, narrowed: readonly Json[]) => {
     ? { ownOnly: { roles, makes: [target(maker?.permission)] } }
     : {};
 };
-const narrowings = (design: unknown) => rows(design, 'operationRoleNarrowings');
+export const narrowings = (design: unknown) => rows(design, 'operationRoleNarrowings');
 
 const archiveOf = (design: unknown, entityId: string) =>
   String(
@@ -213,7 +214,7 @@ const readBy = (design: unknown, expression: unknown): string => {
   return found.size ? ` from ${[...found].join(' and ')}` : '';
 };
 /** Values no person types, and what each says of what it may be. */
-function keptFields(design: unknown): ReadonlyMap<string, Gives> {
+export function keptFields(design: unknown): ReadonlyMap<string, Gives> {
   const kept = new Map<string, Gives>();
   const add = (id: unknown, how: string) =>
     id ? void kept.set(String(id), { kind: 'notFollowed', how }) : undefined;
@@ -370,7 +371,6 @@ registerConfigBlock({
     'fields.numbering.notCounted': 'which records get no number',
     'fields.tellsFieldId': 'who does not see that other value',
     'relations.recipientScope': 'which company’s records can be chosen',
-    'createOnlyFields.keepsSaved': 'what an edit may still do to it',
     'operations.effect:archiveRecordEffect.keeps.afterArchive':
       'a link that stays when its record is archived',
     'operations.effect:registeredCapabilityEffect.gatedWrites':
@@ -745,10 +745,8 @@ registerConfigBlock({
     },
   },
   open: {
-    resolvedValues: 'a value that is looked up: what helps when none is found',
     quantityEntries:
       'a unit that is changed into another: what if none is known',
-    'derivedDecimals.keepsSaved': 'when it is worked out again',
   },
   states: (design): Statement => {
     const needs: NonNullable<Statement['needs']>[number][] = [];
@@ -1097,7 +1095,7 @@ registerConfigBlock({
 });
 
 /** The operations that make this move, as acts of the walk. */
-const actsOfMove = (
+export const actsOfMove = (
   design: unknown,
   transitionId: string,
   by = movers(design),
@@ -1139,7 +1137,7 @@ const operationsWith = (
     .filter(test)
     .map((op) => String(op.operationId));
 /** Whatever makes, or writes, a record of a type. */
-const writersOf = (
+export const writersOf = (
   design: unknown,
   entityId: string,
   kinds = ['createRecordEffect', 'updateRecordEffect'],
@@ -1150,7 +1148,7 @@ const writersOf = (
       kinds.includes(String(effectOf(op).kind)) &&
       target(effectOf(op).entity) === entityId,
   );
-const stageNames = (design: unknown, stateIds: readonly string[]) =>
+export const stageNames = (design: unknown, stateIds: readonly string[]) =>
   stateIds
     .map((id) =>
       String(
@@ -1160,9 +1158,9 @@ const stageNames = (design: unknown, stateIds: readonly string[]) =>
       ),
     )
     .join(' or ');
-const linkTo = (design: unknown, relationId: string) =>
+export const linkTo = (design: unknown, relationId: string) =>
   target(rowOf(design, 'relations', 'relationId', relationId)?.targetEntity);
-const linkFrom = (design: unknown, relationId: string) =>
+export const linkFrom = (design: unknown, relationId: string) =>
   target(rowOf(design, 'relations', 'relationId', relationId)?.sourceEntity);
 const optionLabel = (design: unknown, optionId: string) =>
   String(
@@ -2611,7 +2609,6 @@ for (const [place, because] of [
   ['dueRules', 'engine: what makes something due again'],
   ['fileImports', 'which boxes a file fills in'],
   ['ledgerDimensions', 'engine: a name on an entry'],
-  ['lineFills', 'a button that fills in lines from another record'],
   ['meterReadings', 'engine: a reading needs its record, day and number'],
   ['monthlyBooks', 'which totals are booked each month'],
   ['openItemApplications', 'engine: what using a payment needs'],
@@ -2625,8 +2622,6 @@ for (const [place, because] of [
   ['ownCompanyBills', 'engine: a bill between two companies of one owner'],
   ['partnerCodes', 'a code that has to be known of a partner'],
   ['postingRules', 'engine: which values a posting needs'],
-  ['progressLinks', 'a count: a line may not take more than is left'],
-  ['progressMeasures', 'a count: what is left, and of what'],
   ['recordCopies', 'a button that copies a record: its required values'],
   ['recordFollowers', 'a record that moves when another one does'],
   ['roleReads', 'what a role does not see, and so cannot fill in'],
