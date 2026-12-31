@@ -8,7 +8,6 @@ import {
 } from '../../canonical-model/src/button-words.js';
 
 const WORDS: Readonly<Record<string, string>> = {
-  'ledger.booksNotStarted': `The books of this company have not started yet. Set that day with ${buttonNamed('setBooksStart')} first. ${whereButton('setBooksStart')}`,
   'ledger.cutoverSealed':
     'The start of the books is closed for opening amounts.',
   'openItemCarryIn.legacyNumberTaken':
@@ -20,6 +19,7 @@ const WORDS: Readonly<Record<string, string>> = {
   'openItemCarryIn.counterpartyUnavailable':
     'The name on it is archived or belongs to another company.',
   'openItemCarryIn.numberTooLong': 'Its number is longer than 120 characters.',
+  'openItemPost.forwardDate': 'Its date is after today.',
   'openItemPost.scaleExceedsCurrency':
     'Its amount has more decimals than its currency.',
   'ledger.unknownCurrency': 'This currency is not known here.',

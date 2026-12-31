@@ -631,6 +631,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'A line bills time that is not over on the document date. Date it later, or bill less time.',
   'openItemPost.voidBeforeBooks':
     'This was issued before the books started, so its void cannot be booked. Ask your bookkeeper how to correct it.',
+  'openItemPost.voidTaxBeforeBooks':
+    'This was issued before the books started and holds sales tax. Your accountant has to say how that tax is taken back, so it cannot be made void here yet.',
   'openItemCarryIn.amountMismatch':
     'The amounts of this open bill do not fit together. Check its total and what is left to pay.',
   'openItemCarryIn.alreadyCarried': 'This open bill was brought in already.',
@@ -649,7 +651,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'openItemAdopt.alreadyIn':
     'This document is in the books already. Look at the list again.',
   'openItemAdopt.datedInsideTheBooks':
-    'This document has a date on or after the first day of the books, so it is no older paper. While nothing is booked yet, the first day can be moved.',
+    'This document has a date on or after the first day of the books, so it is no older paper. While nothing is booked yet, the first day can be moved. Or make this document void and issue it again.',
   'openItemAdopt.groupSize':
     'More than 250 documents hold each other’s money, too many to enter in one go. Take an older use of a payment off, so that they come apart.',
   'openItemAdopt.listSize':

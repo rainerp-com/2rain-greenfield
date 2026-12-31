@@ -211,6 +211,10 @@ export const TAX_REPORT_REFUSALS: Readonly<
   unavailable:
     'This report is not available to you for this company. It is for people who may read the ledger reports of the company.',
   booksNotStarted: firstDayWords('firstDay.taxReport', { setsUp: true }),
+  booksToCome: firstDayWords('firstDay.taxReport', {
+    setsUp: true,
+    daySet: true,
+  }),
   notYet: firstDayWords('firstDay.taxReport', null),
   badDate: 'Enter each day as a full date, for example 2026-12-31.',
   wrongDays: 'Choose a first day that is not after the last day.',

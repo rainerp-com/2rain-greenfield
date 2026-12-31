@@ -501,8 +501,12 @@ test(
               const old = await draft('receipt', [['5', null]], {
                 company: second,
               });
+              const wrong = await draft('receipt', [['5', null]], {
+                company: second,
+              });
               try {
                 await ok(old.issue('5'));
+                await ok(wrong.issue('5'));
                 assert.deepEqual(await disp(old.recordId), [
                   { not_posted: 'booksNotStarted' },
                 ]);
@@ -512,10 +516,13 @@ test(
                   [second],
                 );
               }
-              assert.match(
-                await resultOf(old.withdraw()),
-                /openItemPost\.voidBeforeBooks/u,
-              );
+              // ADOPT-4: it is in no books, so its void writes no entry.
+              await ok(wrong.withdraw());
+              assert.deepEqual(await disp(wrong.recordId), [
+                { not_posted: 'booksNotStarted' },
+                { not_posted: 'booksNotStarted' },
+              ]);
+              assert.deepEqual(await journal(wrong.recordId), []);
               const target = await draft('fee_note', [['5', income]], {
                 company: second,
               });

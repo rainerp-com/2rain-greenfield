@@ -402,6 +402,36 @@ test(
           },
         );
 
+        await firstDay(w, '2999-01-01');
+        await t.test(
+          'a first day that is still to come says nothing of books, but to who sets them up',
+          async () => {
+            const bill = await l.bill(READY);
+            const paid = await l.payment(READY, '25');
+            const issue = [
+              ...(await l.pressed(BILL, bill.id, 'action_issue')),
+              ...(await l.pressed(PAYMENT, paid, 'action_issue')),
+            ];
+            assert.match(issue.at(-1)!, /25\.00 CAD/u);
+            silent('a page', issue);
+            silent('what is owed', [await main(owed)]);
+            const AWAITED =
+              /first day of this company's books is still to come/u;
+            assert.match(await main(report), AWAITED);
+            const job = await w.priced('custom_jobs', 'Harp', [
+              ['Strings', '40'],
+            ]);
+            const why = () => said(w.hold(paid, job.id, '10'));
+            assert.match(await why(), AWAITED);
+            await w.without(CONFIGURE, async () => {
+              assert.ok((await main(report)).includes(NOT_YET));
+              assert.equal(
+                await why(),
+                'This step cannot be done in this company yet. Ask who set it up.',
+              );
+            });
+          },
+        );
         await firstDay(w, '2020-01-01');
         await t.test(
           'once books stand, the accounts are told to who may read the journal',

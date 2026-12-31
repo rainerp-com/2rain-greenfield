@@ -1,7 +1,7 @@
 /**
- * BOOKS-WORDS-1: has this company a first day of its books, and may this person
- * set them up? Asked here and nowhere else (migration 0498), by everything that
- * would say a word about books. What is then said stands in `first-day-words.ts`.
+ * BOOKS-WORDS-1: have the books of this company begun, and may this person set
+ * them up? Asked here and nowhere else (`platform.books_first_day`), by
+ * everything that would say a word about books. What is then said stands in `first-day-words.ts`.
  */
 import type { PoolClient } from 'pg';
 
@@ -11,12 +11,23 @@ interface Row {
   readonly begun: boolean;
   readonly sets_up: boolean;
   readonly reads: boolean;
+  readonly day_set: boolean;
 }
 /** Who is nobody in the company is told what everybody was told before. */
-const UNTOLD: FirstDay = { begun: true, setsUp: false, readsJournal: false };
+const UNTOLD: FirstDay = {
+  begun: true,
+  setsUp: false,
+  readsJournal: false,
+  daySet: false,
+};
 const told = (row: Row | undefined): FirstDay =>
   row
-    ? { begun: row.begun, setsUp: row.sets_up, readsJournal: row.reads }
+    ? {
+        begun: row.begun,
+        setsUp: row.sets_up,
+        readsJournal: row.reads,
+        daySet: row.day_set,
+      }
     : UNTOLD;
 
 export const firstDayOf = async (
