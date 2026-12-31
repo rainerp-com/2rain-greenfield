@@ -38,7 +38,7 @@ export const PartShowSchema = z.enum([
 /** CHAT-BLOCK-1: an older reader refuses a part that shows a form. */
 export const FORM_PART_SURFACE_READER = 310;
 /** RECORD-TREE-3: and an older one than this refuses one that shows a tree. */
-export const TREE_PART_SURFACE_READER = 421;
+export const TREE_PART_SURFACE_READER = 423;
 
 export const RecordPartEntrySchema = z.strictObject({
   /** A source of `engine-sources.ts`. One that is gone is idle, never an error. */
