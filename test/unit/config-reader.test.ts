@@ -15,7 +15,10 @@ import {
   MAX_WAYS_INSIDE,
   type Finding,
 } from '../../packages/canonical-model/src/config-check.js';
-import { MAX_CONDITION_CASES } from '../../packages/canonical-model/src/config-condition.js';
+import {
+  conditionsCan,
+  MAX_CONDITION_CASES,
+} from '../../packages/canonical-model/src/config-condition.js';
 import {
   dropConfigBlock,
   registerConfigBlock,
@@ -578,4 +581,26 @@ test('a number that an action gives is not known only where something asks for i
   };
   assert.equal(asked('paper_number'), true);
   assert.equal(asked('paper_other'), false);
+});
+
+test('a stated answer with decimals beside a check on it is followed or not known, and never breaks the check', () => {
+  const can = (predicate: unknown) =>
+    conditionsCan([{ predicate, strict: true }], () => ({
+      ...{ empty: false, filled: true },
+      stated: { kind: 'between', least: 0, most: 250, places: 2 },
+    })).can;
+  // The first two broke: “2.50” was read as a whole number.
+  assert.equal(
+    can({ ...V, kind: 'required', operand: own('wick_length') }),
+    'surely',
+  );
+  assert.equal(can(above('wick_length', 9)), 'maybe');
+  const than = (value: string) =>
+    fixed({
+      ...{ kind: 'decimal', value, precision: 38, scale: 2 },
+      ...{ currency: null, unit: null },
+    });
+  const over = (value: string) =>
+    can(compare(own('wick_length'), 'greaterThan', than(value)));
+  assert.deepEqual([over('2.49'), over('2.50')], ['surely', 'never']);
 });
