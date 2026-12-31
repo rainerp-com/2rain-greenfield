@@ -1133,7 +1133,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
   }
   readonly #moreFiles = new Map<string, { open: boolean; at: number }>();
   #moreFilesOpen(view: RequestRuntimeView): Promise<boolean> {
-    return withTrustedRequestTransaction(
+    return withTrustedRequestRead(
       this.pool,
       trustedContextForRequestRuntimeView(view),
       async (client) =>
