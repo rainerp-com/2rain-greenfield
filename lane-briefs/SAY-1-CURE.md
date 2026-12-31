@@ -1,6 +1,6 @@
 # SAY-1-CURE: the six refusals that papers and stock left out
 
-Go on with `packet/SAY-1` at b4d65b8848 (another head: stop). Its read says REVISE: `reviews/SAY-1.md` with `reviews/SAY-1/` on `origin/claude/review-SAY-1`. Binding: that review; `lane-briefs/SAY-1.md` and `KIND-SAY-COMMON.md` on `origin/claude/fit-brief`, with all they name.
+Go on with `packet/SAY-1` at fee50bc4cb (CODE FINAL SAY-1, one small push after b4d65b8848, which is what was read; another head: stop). Its read says REVISE: `reviews/SAY-1.md` with `reviews/SAY-1/` on `origin/claude/review-SAY-1`. Binding: that review; `lane-briefs/SAY-1.md` and `KIND-SAY-COMMON.md` on `origin/claude/fit-brief`, with all they name.
 
 1. **B1 and B2** as the review says; **S1 to S5** too, and the switch for lot and serial numbers. The designs W1, LATER, W2, W3E, W4 with their right twins become tests, and are pressed.
 2. **As habits, not as cases:**
