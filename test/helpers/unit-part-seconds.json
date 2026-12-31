@@ -732,6 +732,7 @@
     "test/unit/bulk-change.test.ts": 8,
     "test/unit/entry-take-back-reasons.test.ts": 7,
     "test/unit/condition-words.test.ts": 9,
-    "test/unit/declare-no-bill-yet-customize.test.ts": 12
+    "test/unit/declare-no-bill-yet-customize.test.ts": 12,
+    "test/unit/record-tree-stays.test.ts": 3
   }
 }

@@ -1,0 +1,152 @@
+{
+  "version": 1,
+  "packet": "RECORD-TREE-4",
+  "entries": [
+    {
+      "name": "record-tree-past-unreadable-left-out",
+      "claim": "Rights 1, 2: what stood in a record is told only of records this person may read now.",
+      "file": "packages/postgres-provider/src/record-tree-stays-read.ts",
+      "original": "        if (row) {",
+      "replacement": "        if (row ?? one) {",
+      "test": {
+        "files": ["test/postgres/record-tree-past.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-past.test.ts",
+          "name": "a record a person may not read is not told of",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/record-tree-past.test.ts",
+          "name": "a page tells a page full, and says there is more",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/record-tree-past.test.ts",
+          "name": "what the read of a record does not answer is left out",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-past-hidden-link",
+      "claim": "A link that a tick does not show tells nobody where a record stood.",
+      "file": "packages/postgres-provider/src/record-tree-stays-read.ts",
+      "original": "return shown === null || shown.has(relationId);",
+      "replacement": "return shown === null || shown.size >= 0;",
+      "test": {
+        "files": ["test/postgres/record-tree-past.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-past.test.ts",
+          "name": "what the read of a record does not answer is left out",
+          "expected": "a link a tick does not show"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-past-other-company",
+      "claim": "Rights 9: under a record all share, each reads the companies they ask for alone.",
+      "file": "packages/postgres-provider/src/record-tree-stays-read.ts",
+      "original": "({ company }) => company === null || allowed.includes(company),",
+      "replacement": "({ company }) => company === null || allowed.length > 0,",
+      "test": {
+        "files": ["test/postgres/record-tree-past.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-past.test.ts",
+          "name": "another company and another tenant are never told",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-past-other-tenant",
+      "claim": "The function tells the trusted tenant alone.",
+      "file": "db/migrations/0448_record_tree_past.sql",
+      "original": "AND d.tenant_id = t AND",
+      "replacement": "AND t IS NOT NULL AND",
+      "test": {
+        "files": ["test/postgres/record-tree-past.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-past.test.ts",
+          "name": "another company and another tenant are never told",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-past-more-unseen",
+      "claim": "Rights 2: that there is more counts only what this person may see.",
+      "file": "packages/postgres-provider/src/record-tree-stays-read.ts",
+      "original": "more = seen.length > limit;",
+      "replacement": "more = candidates.length > limit;",
+      "test": {
+        "files": ["test/postgres/record-tree-past.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-past.test.ts",
+          "name": "a page tells a page full, and says there is more",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-past-place-id",
+      "claim": "Rights 2: a place this person may not open is told without its ID.",
+      "file": "apps/web/src/engine-answers/record-tree.ts",
+      "original": "stay.name === null ? 'unnamed' : stay.place",
+      "replacement": "stay.name === '' ? 'unnamed' : stay.place",
+      "test": {
+        "files": ["test/postgres/record-tree-past.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-past.test.ts",
+          "name": "a record a person may not read is not told of",
+          "expected": "The input was expected to not match"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-past-step-of-another-company",
+      "claim": "A change counts for the company of its record alone.",
+      "file": "packages/postgres-provider/src/record-tree-stays-read.ts",
+      "original": "step.company === one.company",
+      "replacement": "step.company.length > 0",
+      "test": {
+        "files": ["test/unit/record-tree-stays.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-tree-stays.test.ts",
+          "name": "a change counts for the company of its record alone",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-past-gap-guessed",
+      "claim": "A move that left no document is said not to be recorded.",
+      "file": "packages/canonical-model/src/record-tree-stays.ts",
+      "original": "if (at.place !== now) {",
+      "replacement": "if (at.place === null && now !== null) {",
+      "test": {
+        "files": ["test/unit/record-tree-stays.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-tree-stays.test.ts",
+          "name": "what no document tells is not known, and never guessed",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    }
+  ]
+}

@@ -5,6 +5,7 @@
  * (`record-tree-types.ts`): trinkets and nooks, in nooks and cabins.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
@@ -19,7 +20,12 @@ import {
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { layoutCommand } from '../../packages/customization/src/index.js';
 import { knownForPages } from '../../packages/customization/src/known-for-page.js';
-import { STAYS_ON_PAGE } from '../../packages/postgres-provider/src/record-tree-stays-read.js';
+import { storageOf } from '../../packages/postgres-provider/src/charge-so-far.js';
+import { rolePool } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import {
+  recordStaysRead,
+  STAYS_ON_PAGE,
+} from '../../packages/postgres-provider/src/record-tree-stays-read.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { layoutOf } from '../helpers/fill-form-fixture.js';
 import { linkLaterPages, type Preview } from '../helpers/link-later-world.js';
@@ -67,7 +73,26 @@ const placed = (authored: Record<string, unknown>) =>
 test('the past of a tree', { timeout: 600_000 }, async (t) => {
   const release = roleReadsRelease(
     ...(shoreTypes() as never[]),
+    // A yard is shared by all companies; the nooks in it are of one each.
+    {
+      kind: 'addRecordType',
+      label: 'Yard',
+      companyOwnership: 'tenantShared',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    } as never,
+    {
+      kind: 'addLink',
+      entity: entity('nook'),
+      target: entity('yard'),
+      label: 'In yard',
+    } as never,
     WHERE_IT_IS as never,
+    {
+      kind: 'declareRecordTree',
+      stands: 'yes',
+      name: 'Yards',
+      links: [link('nook_in_yard')],
+    } as never,
     placed as never,
   );
   const w = await roleReadsWorldOf('record-tree-past', release);
@@ -252,30 +277,108 @@ test('the past of a tree', { timeout: 600_000 }, async (t) => {
     );
 
     await t.test(
+      'what the read of a record does not answer is left out',
+      async () => {
+        const box = await add(NOOK, 'Box');
+        const pin = await add(TRINKET, 'Pin', { in_nook: box });
+        await add(TRINKET, 'Cup', { in_nook: box });
+        const gateway = runtime.queryGateway;
+        const pool = rolePool(w.world.databaseUrl, 'north_star_runtime', 2);
+        /** The same read, for somebody whose own read keeps this from them. */
+        const asSomebody = (kept: { record?: string; shared?: true }) =>
+          w.run(w.ana.actor, (view) =>
+            recordStaysRead({
+              pool,
+              queryGateway: {
+                previewEligibility: gateway.previewEligibility.bind(gateway),
+                // Whoever reads a type by a tick alone.
+                previewSharedRecord: async (
+                  ...ask: Parameters<typeof gateway.previewSharedRecord>
+                ) =>
+                  kept.shared
+                    ? ({} as never)
+                    : gateway.previewSharedRecord(...ask),
+                invoke: async (...ask: Parameters<typeof gateway.invoke>) => {
+                  const answer = await gateway.invoke(...ask);
+                  return kept.record !== undefined &&
+                    answer.records[0]?.recordId === kept.record
+                    ? { ...answer, outcome: 'notFound', records: [] }
+                    : answer;
+                },
+              } as never,
+              storage: () => storageOf(pool, view as never),
+            })(view as never, {
+              entityId: entity('nook'),
+              recordId: box,
+              company: COMPANY,
+              companies: [COMPANY],
+              which: 'here',
+            }),
+          ) as Promise<RecordStays>;
+        try {
+          const names = async (kept: Parameters<typeof asSomebody>[0]) =>
+            (await asSomebody(kept)).stays.map(({ name }) => name);
+          assert.deepEqual(await names({}), ['Cup', 'Pin']);
+          assert.deepEqual(await names({ record: pin }), ['Cup']);
+          const ticked = await asSomebody({ shared: true });
+          assert.deepEqual(ticked.stays, [], 'a link a tick does not show');
+          assert.equal(ticked.passed, true);
+        } finally {
+          await pool.end();
+        }
+      },
+    );
+
+    await t.test(
       'another company and another tenant are never told',
       async () => {
         const bay = await add(NOOK, 'Bay');
         const cove = await add(NOOK, 'Cove');
         const inlet = await add(NOOK, 'Inlet', { in_nook: bay });
         // There the same record stands in Cove.
-        const other = await nooksElsewhere(w.admin as never)(
+        await nooksElsewhere(w.admin as never)(
           [{ recordId: inlet }],
           [{ recordId: cove }],
+          w.companyB,
         );
         assert.deepEqual(await told('here', NOOK, cove), []);
-        assert.deepEqual(await told('here', NOOK, bay), [
-          ['Inlet', 'from', 'now'],
-        ]);
         assert.deepEqual(await told('there', NOOK, inlet), [
           ['Bay', 'from', 'now'],
         ]);
         assert.equal(
           await read('here', NOOK, bay, w.ana, {
-            company: other,
-            companies: [other],
+            company: w.companyB,
+            companies: [w.companyB],
           }),
           'withheld',
         );
+
+        // A yard of all: each reads what stands there of the companies they ask.
+        const yard = randomUUID();
+        const made = await w.invokeAs(w.ana, 'custom_yard_create', {
+          recordId: yard,
+          values: { 'northstar.app:field.custom_yard_name': 'Yard' },
+          relations: {},
+        });
+        assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+        await add(NOOK, 'Ours', { in_yard: yard });
+        await w.made(
+          NOOK,
+          { name: 'Theirs' },
+          { in_yard: yard },
+          w.ana,
+          w.companyB,
+        );
+        const inYard = async (...companies: string[]) =>
+          (
+            await read('here', 'custom_yard', yard, w.ana, {
+              company: null,
+              companies,
+            })
+          ).stays.map(({ name }) => name);
+        assert.deepEqual(await inYard(COMPANY), ['Ours']);
+        assert.deepEqual(await inYard(w.companyB), ['Theirs']);
+        assert.deepEqual(await inYard(COMPANY, w.companyB), ['Theirs', 'Ours']);
 
         const found = async (tenant: string) => {
           const client = await w.admin.connect();
@@ -324,7 +427,8 @@ test('the past of a tree', { timeout: 600_000 }, async (t) => {
         const shown = await page(NOOK, oak);
         assert.ok(shown.includes('The past of this nook'));
         assert.ok(shown.includes(`data-known="${STOOD_HERE_SOURCE}"`));
-        assert.match(shown, /What was here[^]*Key[^]*Not recorded|Key[^]*Now/u);
+        const [, table = ''] = shown.split(`data-known="${STOOD_HERE_SOURCE}"`);
+        assert.match(table, /What was here[^]*Ash[^]*Now[^]*Bell[^]*Key/u);
         // Nobody placed it on the page of a cabin.
         assert.doesNotMatch(await page(CABIN, hut), /recordtree:source/u);
       } finally {

@@ -52,13 +52,16 @@ export async function refusalOf(press: Promise<unknown>): Promise<string> {
  * `places`: rows written straight into the table. */
 export const nooksElsewhere =
   (pool: Pool) =>
-  async (nooks: readonly Placed[], places: readonly Placed[]) => {
+  async (
+    nooks: readonly Placed[],
+    places: readonly Placed[],
+    company: string = randomUUID(),
+  ) => {
     const table = `north_star_module."${physicalNameFor('table', entity('nook'))}"`;
     const inside = physicalNameFor(
       'column',
       `${link('nook_in_nook')}/target-record-id`,
     );
-    const company = randomUUID();
     // A column the database works out itself cannot be written.
     const { rows } = await pool.query<{ columns: string }>(
       `SELECT string_agg(quote_ident(column_name), ', ') AS columns
@@ -78,7 +81,6 @@ export const nooksElsewhere =
         [recordId, company, inside, places[at]!.recordId, COMPANY],
       );
     await pool.query('SET session_replication_role = origin');
-    return company;
   };
 
 export async function shoreWorld(

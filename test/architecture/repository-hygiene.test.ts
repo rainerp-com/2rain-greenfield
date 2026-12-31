@@ -567,6 +567,7 @@ const suiteDefinitions = [
       'test/unit/record-profitability-web.test.ts',
       'test/unit/record-read-query.test.ts',
       'test/unit/record-stays.test.ts',
+      'test/unit/record-tree-stays.test.ts',
       'test/unit/record-type-reuse.test.ts',
       'test/unit/record-wait-ring.test.ts',
       'test/unit/record-wait-truth.test.ts',
