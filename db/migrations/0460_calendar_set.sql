@@ -96,6 +96,20 @@ DO $do$ DECLARE one record; said text; BEGIN
       $a$  zone_name text := calendar->>'zone';$a$,
       $a$  zone_name text := CASE WHEN previous_agreement IS NULL OR entered->>'kind'='date' THEN calendar->>'zone'
     ELSE coalesce((SELECT c.time_zone FROM north_star_internal.tenant_calendar_at(north_star_internal.trusted_tenant_id(),decision) c),calendar->>'zone') END;$a$),
+    -- So does the check of working hours, days off and closed days of what is moved.
+    ('north_star_internal.booking_guard_plan()',1,
+      $a$NEW.calendar->>'zone'$a$,
+      $a$CASE WHEN NEW.entered_interval->>'kind'='date' THEN NEW.calendar->>'zone'
+      ELSE coalesce((SELECT c.time_zone FROM north_star_internal.tenant_calendar_at(NEW.tenant_id,decision) c),NEW.calendar->>'zone') END$a$),
+    -- And the hours that a thing is told to be booked for, where they were typed in another zone than that of now.
+    ('north_star_internal.booking_move_open(uuid,text,uuid,text,text,boolean,uuid,uuid,jsonb)',1,
+      $a$    FROM (SELECT o.entity_id, o.record_id, f.state, f.entered_interval, f.agreed_interval,$a$,
+      $a$    FROM (SELECT o.entity_id, o.record_id, f.state, (SELECT CASE WHEN f.entered_interval->>'kind' = 'date'
+                     OR (coalesce((f.entered_interval->>'start')::timestamp = lower(f.agreed_interval) AT TIME ZONE c.time_zone, true)
+                       AND coalesce((f.entered_interval->>'end')::timestamp = upper(f.agreed_interval) AT TIME ZONE c.time_zone, true)) THEN f.entered_interval
+                   ELSE jsonb_build_object('start', to_char(lower(f.agreed_interval) AT TIME ZONE c.time_zone, 'YYYY-MM-DD"T"HH24:MI'),
+                     'end', to_char(upper(f.agreed_interval) AT TIME ZONE c.time_zone, 'YYYY-MM-DD"T"HH24:MI')) END
+                 FROM north_star_internal.tenant_calendar_at(t, north_star_internal.booking_now()) c) AS entered_interval, f.agreed_interval,$a$),
     -- The one writer: a business may have a second version, now that nobody works by the frozen copy.
     ('north_star_internal.business_calendar_put(uuid,uuid,uuid,timestamptz,text,time,smallint,smallint)',1,
       $a$  IF FOUND AND requested_company_id IS NULL THEN

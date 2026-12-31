@@ -447,6 +447,33 @@ test('a booking keeps the calendar it was made in, and the next one has the new'
         ['America/Denver', '2030-02-11T17:00:00.000Z'],
         'BATCH-303 moved to other hours than were typed',
       );
+      // Whoever asks what the thing is booked for is told the hours of now, also of
+      // one that was typed in the old zone and never moved.
+      const told = async () =>
+        (
+          await issuer.query<{ booked: { start: string; end: string }[] }>(
+            `SELECT north_star_internal.booking_move_open($1,entity_id,record_id,'','',false,$2,NULL,'{}')->'booked' AS booked
+               FROM platform.booking_resources WHERE record_id=$3`,
+            [release, principal, fixtureId('resource1')],
+          )
+        ).rows[0]!.booked.map(({ start, end }) => [start, end]);
+      await issuer.query('RESET ROLE');
+      await issuer.query(
+        "SELECT set_config('north_star.tenant_id',$1,false),set_config('north_star.environment_id',$2,false),set_config('north_star.principal_id',$3,false)",
+        [tenant, environment, principal],
+      );
+      assert.deepEqual((await told())[0], [
+        '2030-02-11T18:00',
+        '2030-02-11T20:00',
+      ]);
+      await admin.query(
+        `UPDATE public.booking_test_clock SET instant='2030-02-04T18:00Z'`,
+      );
+      assert.deepEqual(
+        (await told())[0],
+        ['2030-02-11T10:00', '2030-02-11T12:00'],
+        'BATCH-303 the hours of a booking are told in another zone than that of now',
+      );
       // A report dates each moment by the calendar of that moment.
       const day = async (at: string) => {
         const { zone, businessDate } = await reportHorizon(

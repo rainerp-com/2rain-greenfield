@@ -120,6 +120,42 @@
           "expected": "BATCH-303 the notice denies the press below it"
         }
       ]
+    },
+    {
+      "name": "b303-moved-into-the-night",
+      "claim": "Bookings: what is moved after the company changed its time zone keeps to the working hours in the zone of now.",
+      "file": "db/migrations/0460_calendar_set.sql",
+      "original": "$a$CASE WHEN NEW.entered_interval->>'kind'='date' THEN",
+      "replacement": "$a$CASE WHEN true OR NEW.entered_interval->>'kind'='date' THEN",
+      "test": {
+        "files": ["test/postgres/resource-allocation-part-3.test.ts"],
+        "namePattern": "a calendar and a day off are checked again"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/resource-allocation-part-3.test.ts",
+          "name": "a calendar and a day off are checked again on Confirm and on Change hours",
+          "expected": "BATCH-303 a booking was moved into the night"
+        }
+      ]
+    },
+    {
+      "name": "b303-booked-hours-told-in-one-zone",
+      "claim": "Bookings: what a thing is booked for is told in the zone of now, also where it was typed in an older one.",
+      "file": "db/migrations/0460_calendar_set.sql",
+      "original": "(SELECT CASE WHEN f.entered_interval->>'kind' = 'date'",
+      "replacement": "(SELECT CASE WHEN true OR f.entered_interval->>'kind' = 'date'",
+      "test": {
+        "files": ["test/postgres/calendar-set-days.test.ts"],
+        "namePattern": "a booking keeps the calendar"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calendar-set-days.test.ts",
+          "name": "a booking keeps the calendar it was made in, and the next one has the new",
+          "expected": "BATCH-303 the hours of a booking are told in another zone than that of now"
+        }
+      ]
     }
   ]
 }
