@@ -517,7 +517,7 @@
       "name": "documents-renderer-page-bound",
       "claim": "The real renderer refuses before publishing a twenty-first page.",
       "file": "packages/postgres-provider/src/document-pdf-worker.ts",
-      "original": "if (++pages > ${sheet ? '50' : '20'}) throw new Error('PDF page limit');",
+      "original": "if (++pages > ${sheet ? '50' : String(20 * (input.papers?.length ?? 1))}) throw new Error('PDF page limit');",
       "replacement": "++pages;",
       "test": {
         "files": ["test/integration/document-pdf.test.ts"],

@@ -4,10 +4,10 @@
   "entries": [
     {
       "name": "refund-submit-own-signature",
-      "file": "packages/postgres-provider/src/staff-refund-draft.ts",
+      "file": "packages/postgres-provider/src/staff-draft-steps.ts",
       "claim": "Only the review token signed for this saved refund and this rebuilt preview submits it; a save token does not.",
-      "original": "Buffer.from(parts[2]!, 'hex'),\n                reviewSignature(patchId),",
-      "replacement": "reviewSignature(patchId),\n                reviewSignature(patchId),",
+      "original": "Buffer.from(parts[2]!, 'hex'),\n            reviewSignature(patchId),",
+      "replacement": "reviewSignature(patchId),\n            reviewSignature(patchId),",
       "test": {
         "files": ["test/postgres/staff-refund-draft.test.ts"],
         "namePattern": "a signed-in author saves a refund draft"

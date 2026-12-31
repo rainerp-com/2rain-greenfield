@@ -94,6 +94,7 @@ export async function withMonthlyBooks(
     | 'assistantRunsAtOnce'
     | 'formFill'
     | 'documentDemoScanner'
+    | 'paymentServices'
   > & {
     /** The same company on another base, as it is before its changes. */
     authored?: ReturnType<typeof booksAuthored>;
@@ -295,6 +296,8 @@ async function worldOf(
       memo: string,
       lines: Lines,
       company: string = COMPANY,
+      /** CURRENCY-1: another currency than that of the books. */
+      currency = 'CAD',
     ) {
       const recordId = randomUUID();
       const made = async (local: string, input: Json) => {
@@ -307,7 +310,7 @@ async function worldOf(
         relations: {},
         values: {
           [`${NS}:field.bookkeeping_draft_kind`]: `${NS}:option.bookkeeping_draft_kind_manual`,
-          [`${NS}:field.bookkeeping_draft_currency`]: 'CAD',
+          [`${NS}:field.bookkeeping_draft_currency`]: currency,
           [`${NS}:field.bookkeeping_draft_date`]: date,
           [`${NS}:field.bookkeeping_draft_memo`]: memo,
         },
@@ -371,6 +374,8 @@ async function worldOf(
       account?: string,
       company: string = COMPANY,
       actor = 'manager',
+      /** CURRENCY-1: what the bank shows on that account, in its own currency. */
+      moved?: string,
     ) {
       const operationId = `${NS}:operation.${type}_action_issue`;
       return app.runtime.entry.run(
@@ -384,6 +389,10 @@ async function worldOf(
               company,
               undefined,
               account,
+              true,
+              undefined,
+              undefined,
+              moved,
             );
           const done = await app.runtime.operationGateway.invoke(
             view,
@@ -397,6 +406,7 @@ async function worldOf(
             app.runtime.operationMediation.issueInvocation(view, 'UI'),
           );
           assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+          return review.summary;
         },
       );
     },
@@ -411,6 +421,8 @@ async function worldOf(
       code?: string,
       /** TICK-ACT-1: another type of bill of the same shape. */
       type = 'custom_office_bill',
+      /** CURRENCY-1: another currency than that of the books. */
+      currency = 'CAD',
     ) {
       const own = (local: string) => `${NS}:field.${type}_${local}`;
       const recordId = randomUUID();
@@ -423,7 +435,7 @@ async function worldOf(
         legalEntityId: company,
         values: {
           [own('name')]: name,
-          [own('currency')]: 'CAD',
+          [own('currency')]: currency,
           [own('document_date')]: date,
         },
         relations: { [`${NS}:relation.${type}_supplier`]: supplier },

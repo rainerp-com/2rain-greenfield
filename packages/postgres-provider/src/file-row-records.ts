@@ -12,7 +12,7 @@ import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gate
 import type { Target } from './record-file-import.js';
 import { importRecordReader } from './record-import-rehearsal.js';
 import { recordLabel, recordLabelFields } from './record-labels.js';
-import { takenIds } from './row-matches.js';
+import { recordsCalled, takenIds } from './row-matches.js';
 
 /** Of these archived records, those that went when an import was taken back,
  * and that nobody touched since. */
@@ -133,6 +133,91 @@ export async function recordsOfContent<Row>(
     open = next;
   }
   return answer;
+}
+
+/** So many are named, and so many looked at to find them. */
+const CALLED = { named: 5, looked: 200 };
+/** Rows that a list calls by a name of its own and that come in as new, where a
+ * record of that name is in from an earlier file with another day: a corrected
+ * day makes a second one, and nobody could know which was meant. */
+export async function inWithAnotherDay(
+  /** Each question is a read of its own: a signed-in person has one at a time,
+   * and `goneOf` asks too. */
+  read: <T>(ask: (client: PoolClient) => Promise<T>) => Promise<T>,
+  t: Target,
+  storage: StorageTargetPayloadV1,
+  rows: readonly {
+    readonly row: number;
+    /** What the row says for each column of the key. */
+    readonly key: Readonly<Record<string, string>>;
+  }[],
+  /** Those that were undone since. */
+  goneOf: (ids: readonly string[]) => Promise<ReadonlySet<string>>,
+): Promise<string | null> {
+  const { same, step, permissionId } = t.part;
+  const ask = step?.asks.find(
+    ({ column, before }) => before && same?.columns.includes(column),
+  );
+  const day = same?.columns
+    .map((column) => t.fields.find(({ fieldId }) => fieldId === column))
+    .find((field) => field?.kind === 'dateFieldType');
+  if (!ask?.before || !day || !rows.length) return null;
+  const called = (row: (typeof rows)[number]) => row.key[ask.column]!.trim();
+  const text = ask.before;
+  const found = await read((client) =>
+    recordsCalled(
+      client,
+      storage,
+      {
+        entityId: t.input.entityId,
+        company: t.owned ? t.input.company : null,
+        text,
+        beside: day.fieldId,
+      },
+      rows.map(called),
+    ),
+  );
+  const byName = new Map<string, (typeof found)[number][]>();
+  for (const one of found)
+    byName.set(one.called, [...(byName.get(one.called) ?? []), one]);
+  const said: string[] = [];
+  let looked = 0;
+  let more = false;
+  for (const row of rows) {
+    const others = (byName.get(called(row)) ?? []).filter(
+      ({ beside }) => beside !== row.key[day.fieldId],
+    );
+    if (!others.length) continue;
+    if (said.length >= CALLED.named || looked >= CALLED.looked) {
+      more = true;
+      break;
+    }
+    looked += others.length;
+    // Only one that a file brought in was called so by a list.
+    const { rows: came } = await read((client) =>
+      client.query<{ id: string }>(
+        `SELECT a.id::text AS id FROM unnest($4::uuid[]) a(id)
+          CROSS JOIN LATERAL platform.file_import_of($1, $2, $3, a.id) o
+          WHERE o.returned_at IS NULL`,
+        [
+          permissionId,
+          t.input.entityId,
+          t.input.company,
+          others.map(({ id }) => id),
+        ],
+      ),
+    );
+    const gone = await goneOf(came.map(({ id }) => id));
+    const stands = came.find(({ id }) => !gone.has(id));
+    const there = others.find(({ id }) => id === stands?.id);
+    if (there)
+      said.push(
+        `row ${String(row.row)}, ${ask.label} ${called(row)}: ${row.key[day.fieldId]!} here, ${there.beside ?? 'no day'} there`,
+      );
+  }
+  return said.length
+    ? `Some of the new ones are in already with another ${day.label}: ${said.join('; ')}${more ? '; and maybe more' : ''}. Both will be there. Where the day was only corrected, take the earlier one back first.`
+    : null;
 }
 
 /** What a page without a key says before the yes, once a file came in before:

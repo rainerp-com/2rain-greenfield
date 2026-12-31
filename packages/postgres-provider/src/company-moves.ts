@@ -63,6 +63,7 @@ import {
 } from './stock-serializer.js';
 import type { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
 import { minorText } from '../../canonical-model/src/money-text.js';
+import { WHOLE_ID } from '../../canonical-model/src/record-id.js';
 
 /**
  * INTERCO-STOCK-1: goods go from one of a person's own companies to another
@@ -211,8 +212,6 @@ export interface CompanyMoveGateway {
       }
   >;
 }
-
-const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 const QUANTITY = /^(?:0|[1-9]\d{0,17})(?:\.\d{1,18})?$/u;
 export const COMPANY_MOVE_LINES = 100;
 /** The ID the press with this key gives one of the things it makes. */
@@ -405,7 +404,7 @@ export function createCompanyMoveGateway(options: {
       to: id('to document'),
     };
     if ('undoes' in subject) {
-      const stored = UUID.test(subject.undoes)
+      const stored = WHOLE_ID.test(subject.undoes)
         ? await ask<StoredAnswer>(
             view,
             'platform.stock_company_move_read($1,$2,$3,$4,$5,$6,NULL)',
@@ -437,12 +436,12 @@ export function createCompanyMoveGateway(options: {
     }
     const { ask: a } = subject;
     if (
-      ![a.from, a.to, a.fromPlace, a.toPlace].every((v) => UUID.test(v)) ||
+      ![a.from, a.to, a.fromPlace, a.toPlace].every((v) => WHOLE_ID.test(v)) ||
       !a.lines.length ||
       a.lines.length > COMPANY_MOVE_LINES ||
       a.lines.some(
         (l) =>
-          !UUID.test(l.item) ||
+          !WHOLE_ID.test(l.item) ||
           !QUANTITY.test(l.quantity) ||
           /^0(?:\.0+)?$/u.test(l.quantity),
       )
@@ -774,7 +773,7 @@ export function createCompanyMoveGateway(options: {
       reason: 'notAllowed',
       sentence: 'This move does not exist, or you cannot open it.',
     };
-    if (!docs || !UUID.test(moveId)) return none;
+    if (!docs || !WHOLE_ID.test(moveId)) return none;
     const stored = await ask<StoredAnswer>(
       view,
       'platform.stock_company_move_read($1,$2,$3,$4,$5,$6,NULL)',
@@ -923,7 +922,7 @@ export function createCompanyMoveGateway(options: {
     lacks: async (view) =>
       (await withoutAction(view)) ? COMPANY_MOVE_NO_ACTION : null,
     async pressed(view, requestKey) {
-      if (!UUID.test(requestKey)) return null;
+      if (!WHOLE_ID.test(requestKey)) return null;
       const move = pressId(requestKey, 'move');
       return (await didMove(view, move)) ? shownOrWent(view, move) : null;
     },
@@ -1036,7 +1035,7 @@ export function createCompanyMoveGateway(options: {
     },
     async confirm(view, subject, yes) {
       const docs = documents(view);
-      if (!docs || !UUID.test(yes.requestKey))
+      if (!docs || !WHOLE_ID.test(yes.requestKey))
         return {
           kind: 'refused',
           reason: 'notAllowed',
@@ -1064,7 +1063,7 @@ export function createCompanyMoveGateway(options: {
     },
     async ofDocument(view, entityId, recordId) {
       const docs = documents(view);
-      if (!docs || entityId !== docs.entity || !UUID.test(recordId))
+      if (!docs || entityId !== docs.entity || !WHOLE_ID.test(recordId))
         return null;
       const stored = await ask<StoredAnswer>(
         view,

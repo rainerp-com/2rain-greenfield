@@ -172,7 +172,13 @@
         "bank_line_post",
         "bank_match",
         "bank_reopen",
-        "bank_statement"
+        "bank_statement",
+        "currency_setup",
+        "currency_rate",
+        "currency_account",
+        "currency_exchange",
+        "currency_exchange_void",
+        "currency_month_end"
       ],
       "nameScope": "engines-only",
       "businesses": [

@@ -5,9 +5,9 @@
     {
       "name": "t8-claimed-not-all",
       "claim": "Only the part of a supplier's tax that is claimed back is looked for in the books.",
-      "file": "db/migrations/0318_tax_report.sql",
-      "original": "WHEN 'output' THEN k.tax ELSE k.recoverable END AS booked_tax",
-      "replacement": "WHEN 'output' THEN k.tax ELSE k.tax END AS booked_tax",
+      "file": "db/migrations/0455_tax_boxes.sql",
+      "original": "CASE WHEN sides.collects THEN k.tax ELSE k.recoverable END AS booked_tax",
+      "replacement": "k.tax AS booked_tax",
       "test": {
         "files": ["test/postgres/tax-report.test.ts"]
       },
@@ -27,9 +27,9 @@
     {
       "name": "t8-hand-not-collected",
       "claim": "An entry by hand on a tax account is never tax collected.",
-      "file": "db/migrations/0318_tax_report.sql",
-      "original": "FROM lines WHERE origin='bills'\n      UNION ALL SELECT currency_code,tax_id,0,0,0,0,",
-      "replacement": "FROM lines\n      UNION ALL SELECT currency_code,tax_id,0,0,0,0,",
+      "file": "db/migrations/0455_tax_boxes.sql",
+      "original": "FROM lines LEFT JOIN bought b USING (entry_id) WHERE origin='bills'\n      UNION ALL SELECT currency_code,tax_id,0,0,0,0,0,",
+      "replacement": "FROM lines LEFT JOIN bought b USING (entry_id)\n      UNION ALL SELECT currency_code,tax_id,0,0,0,0,0,",
       "test": {
         "files": ["test/postgres/tax-report.test.ts"]
       },
@@ -44,7 +44,7 @@
     {
       "name": "t8-hand-stands-apart",
       "claim": "An entry by hand is not put among the bills.",
-      "file": "db/migrations/0318_tax_report.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "WHEN x.entry_kind IN ('posting','recognition') THEN 'bills' ELSE 'hand' END",
       "replacement": "WHEN x.entry_kind IN ('posting','recognition') THEN 'bills' ELSE 'bills' END",
       "test": {
@@ -61,7 +61,7 @@
     {
       "name": "t8-own-account",
       "claim": "A bill is tied on the account its own entry used, not on the one chosen today.",
-      "file": "db/migrations/0318_tax_report.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "coalesce(b.collects,s.collects) AS collects,b.account_id,",
       "replacement": "coalesce(b.collects,s.collects) AS collects,coalesce((SELECT z.account_id FROM platform.ledger_account_bindings z WHERE (z.tenant_id,z.environment_id,z.company_id,z.role_id,z.qualifier)=(t,e,company,'northstar.ledger:role.tax_payable',b.tax_id) AND b.collects LIMIT 1),b.account_id) AS account_id,",
       "test": {
@@ -78,7 +78,7 @@
     {
       "name": "t8-currencies-apart",
       "claim": "Amounts of two currencies are never added.",
-      "file": "db/migrations/0318_tax_report.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "l.currency_code,l.account_id,l.qualifier AS tax_id",
       "replacement": "'CAD'::text AS currency_code,l.account_id,l.qualifier AS tax_id",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "t8-void-is-a-minus",
       "claim": "The void of a bill takes its sale off again.",
-      "file": "db/migrations/0318_tax_report.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "CASE v.reason WHEN 'openItem.void' THEN -1 ELSE 1 END*CASE a.effect",
       "replacement": "CASE v.reason WHEN 'openItem.void' THEN 1 ELSE 1 END*CASE a.effect",
       "test": {
@@ -117,9 +117,9 @@
     {
       "name": "t8-credit-is-a-minus",
       "claim": "A credit takes its sale off.",
-      "file": "db/migrations/0318_tax_report.sql",
-      "original": "CASE a.effect WHEN 'charge' THEN 1 ELSE -1 END AS sign",
-      "replacement": "CASE a.effect WHEN 'charge' THEN 1 ELSE 1 END AS sign",
+      "file": "db/migrations/0455_tax_boxes.sql",
+      "original": "CASE v.reason WHEN 'openItem.void' THEN -1 ELSE 1 END*CASE a.effect WHEN 'charge' THEN 1 ELSE -1 END AS sign",
+      "replacement": "CASE v.reason WHEN 'openItem.void' THEN -1 ELSE 1 END*CASE a.effect WHEN 'charge' THEN 1 ELSE 1 END AS sign",
       "test": {
         "files": ["test/postgres/tax-report.test.ts"]
       },
@@ -134,7 +134,7 @@
     {
       "name": "t8-credit-from-before-tax",
       "claim": "A credit of an invoice from before tax is not a sale taken off here.",
-      "file": "db/migrations/0318_tax_report.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "AND EXISTS (SELECT FROM platform.document_tax_lines l WHERE (l.tenant_id,l.environment_id,l.assessment_id)=(t,e,d.assessment_id))",
       "replacement": "AND true",
       "test": {
@@ -168,7 +168,7 @@
     {
       "name": "t8-without-entry-named",
       "claim": "A bill with tax, or a void, without its entry is named.",
-      "file": "db/migrations/0318_tax_report.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "FROM compared WHERE stored<>amount",
       "replacement": "FROM compared WHERE stored<>amount AND entry_id IS NOT NULL",
       "test": {
@@ -190,7 +190,7 @@
     {
       "name": "t8-without-stored-tax-named",
       "claim": "A tax line of a document without that tax stored is named.",
-      "file": "db/migrations/0318_tax_report.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "FROM compared WHERE stored<>amount",
       "replacement": "FROM compared WHERE stored<>amount AND evidence",
       "test": {
@@ -207,7 +207,7 @@
     {
       "name": "t8-one-company",
       "claim": "No line of another company is added.",
-      "file": "db/migrations/0318_tax_report.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,company) AND x.accounting_date BETWEEN since_day AND through_day\n        AND a.kind_role_id",
       "replacement": "WHERE (x.tenant_id,x.environment_id)=(t,e) AND x.accounting_date BETWEEN since_day AND through_day\n        AND a.kind_role_id",
       "test": {
@@ -357,7 +357,7 @@
     {
       "name": "t8-name-withheld",
       "claim": "A document the reader may not open keeps its amount and loses its name.",
-      "file": "db/migrations/0318_tax_report.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "'type',visible->>'source_type_id','record',visible->>'record_id','amount'",
       "replacement": "'type',source_type_id,'record',record_id::text,'amount'",
       "test": {
@@ -374,7 +374,7 @@
     {
       "name": "t8-without-tax-settings",
       "claim": "Sales of a bill without tax settings stand on a line of their own.",
-      "file": "db/migrations/0318_tax_report.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "UNION ALL SELECT currency_code,0,net,document_entity_id,record_id FROM bare) f",
       "replacement": "UNION ALL SELECT currency_code,0,net,document_entity_id,record_id FROM bare WHERE false) f",
       "test": {
@@ -396,7 +396,7 @@
     {
       "name": "t8-never-a-part",
       "claim": "Past the limit no figure is shown, and the longest period that works is named.",
-      "file": "db/migrations/0318_tax_report.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "SELECT CASE WHEN (SELECT count(*) FROM lines)>most OR",
       "replacement": "SELECT CASE WHEN (SELECT count(*) FROM lines)>9*most OR",
       "test": {
@@ -413,7 +413,7 @@
     {
       "name": "t8-longest-that-works",
       "claim": "The longest period that is named really works.",
-      "file": "db/migrations/0318_tax_report.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "WHERE f.lines>most OR f.assessed>most",
       "replacement": "WHERE f.lines>2*most OR f.assessed>2*most",
       "test": {
@@ -452,7 +452,7 @@
     {
       "name": "t8-early-named",
       "claim": "A bill older than the books is named.",
-      "file": "db/migrations/0318_tax_report.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "'earlyCount',(SELECT count(*) FROM early)",
       "replacement": "'earlyCount',(SELECT count(*) FROM early WHERE false)",
       "test": {
@@ -531,8 +531,8 @@
       "name": "t8-accountant-decides",
       "claim": "The file says what the accountant decides, as the page does.",
       "file": "apps/web/src/tax-report.ts",
-      "original": "...TAX_COUNTING.points.map((point) => [point]),",
-      "replacement": "...TAX_COUNTING.points.slice(4).map((point) => [point]),",
+      "original": "...countingPoints(report).map((point) => [point]),",
+      "replacement": "...countingPoints(report).slice(4).map((point) => [point]),",
       "test": {
         "files": ["test/unit/tax-report-page.test.ts"]
       },
@@ -591,7 +591,7 @@
     {
       "name": "t8-longest-without-receipts",
       "claim": "Money received does not shorten the longest period that is named.",
-      "file": "db/migrations/0318_tax_report.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "original": "(r.role_id='northstar.ledger:role.deferred_revenue' OR r.role_class IN ('income','expense'))",
       "replacement": "true",
       "test": {

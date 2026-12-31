@@ -64,7 +64,11 @@ export async function openLinkStartShop(
     const { authored } = composeSteps(
       [CUSTOMER_FIELD, LINK_START_TYPES, ...design].map((change, at) => ({
         name: `Step ${String(at + 1)}`,
-        draft: () => change as Json,
+        // One that goes by the design so far is a function of it.
+        draft: (so) =>
+          typeof change === 'function'
+            ? (change as (so: Json) => Json)(so)
+            : (change as Json),
       })),
     );
     authored.package = (

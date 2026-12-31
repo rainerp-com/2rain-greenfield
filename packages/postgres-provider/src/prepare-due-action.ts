@@ -21,10 +21,10 @@ import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gate
 import { preparedBills, preparedRules } from './prepared-bills.js';
 import { readRecordLabels, UNTITLED_RECORD } from './record-labels.js';
 import type { StepEngine, StepThing } from './step-engines.js';
+import { WHOLE_ID } from '../../canonical-model/src/record-id.js';
 
 /** How long one part goes on before the page tells how far it came. */
 const PART_MS = 15_000;
-const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 const records = (n: number) => `${String(n)} ${n === 1 ? 'record' : 'records'}`;
 const counted = (value: string | undefined) =>
   /^\d{1,9}$/u.test(value ?? '') ? Number(value) : 0;
@@ -100,7 +100,7 @@ export function prepareDueEngine(
         locks: null,
         run: async ({ requestKey, carry }) => {
           const [at, after] = [counted(carry?.at), carry?.after ?? ''];
-          if (carry && (at >= presses.length || !UUID.test(after)))
+          if (carry && (at >= presses.length || !WHOLE_ID.test(after)))
             return { kind: 'refused', reason: 'changed' };
           const began = performance.now();
           let prepared = counted(carry?.prepared);

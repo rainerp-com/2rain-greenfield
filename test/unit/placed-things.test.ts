@@ -68,6 +68,24 @@ test('“Put account” alone brings neither journals nor statements', () => {
   assert.ok(closed.has(id('query', 'bookkeeping_trial_balance')));
 });
 
+test('a page that takes accounts from a file keeps what each row does, without a button of it', () => {
+  const page = (entity: string, operation: string) => ({
+    entityId: id('entity', entity),
+    step: { operationId: id('operation', operation) },
+  });
+  const closed = unplacedThings({
+    ...bare(),
+    fileImports: [
+      page('legal_entity', 'bookkeeping_account_put'),
+      page('bookkeeping_draft', 'bookkeeping_draft_post'),
+    ],
+  });
+  assert.ok(!closed.has(id('operation', 'bookkeeping_account_put')));
+  assert.ok(closed.has(id('operation', 'bookkeeping_chart_setup')));
+  // The page of the journals is not placed, so neither is a file of them.
+  assert.ok(closed.has(id('operation', 'bookkeeping_draft_post')));
+});
+
 test('a page that is placed brings its form, its lines and its acts, and no statement', () => {
   const closed = unplacedThings(
     bare([id('surface', 'bookkeeping_draft_list')]),

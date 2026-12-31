@@ -122,7 +122,7 @@
     },
     {
       "name": "role-shared-restriction-holds-database",
-      "file": "db/migrations/0401_role_shared_wall.sql",
+      "file": "db/migrations/0457_look_only.sql",
       "claim": "The database holds the same restriction, without the gateway.",
       "original": "          WHERE x->>'roleKey'=r.role_key AND NOT x ? 'own'",
       "replacement": "          WHERE false AND x->>'roleKey'=r.role_key AND NOT x ? 'own'",

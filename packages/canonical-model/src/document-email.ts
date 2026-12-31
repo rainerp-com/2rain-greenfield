@@ -209,6 +209,10 @@ export function bindDocumentEmails(
     };
     if (seen.has(entityId)) return no(`${type} already says how it is sent.`);
     seen.add(entityId);
+    if (template?.documentKind === 'reportRow')
+      return no(
+        'A paper for a row of a report is made by that report, not sent by a button. Choose another paper.',
+      );
     if (template?.documentKind === 'label')
       return no('A label is printed, never sent. Choose another paper.');
     if (template?.documentKind === 'customerStatement') {
@@ -450,6 +454,11 @@ export const DocumentEmailArguments = z.strictObject({
     .nullable(),
   /** Which sender the person was told of. */
   sender: z.string().regex(/^[a-zA-Z]{1,40}$/u),
+  /** MAIL-1: the company's mailbox as it was read, with its name, signature and
+   * limit; absent where it has none. */
+  mailbox: z
+    .strictObject({ connectionId: z.uuid(), revision: z.int().min(1) })
+    .optional(),
 });
 export type DocumentEmailArguments = z.infer<typeof DocumentEmailArguments>;
 
@@ -468,6 +477,12 @@ export const DocumentPaperEmailArguments = DocumentEmailArguments.extend({
 export type DocumentPaperEmailArguments = z.infer<
   typeof DocumentPaperEmailArguments
 >;
+/** What was read, as the input of the action: a member that is not there is left
+ * out, so an email without a mailbox reads as it always did. */
+export const emailInput = <T extends Pick<DocumentEmailArguments, 'mailbox'>>({
+  mailbox,
+  ...said
+}: T) => ({ ...said, ...(mailbox && { mailbox }) });
 
 /**
  * What the confirmation keeps for good instead of address, subject and words:
@@ -487,6 +502,7 @@ export const EMAIL_OUTCOMES = Object.freeze({
   lapsed: 'Not signed in time, nothing was sent',
   waiting: 'Waiting to be handed over',
   handing: 'Being handed over',
+  later: 'Not taken yet, it is tried again by itself',
   sent: 'Sent',
   notSent: 'Not sent',
   stopped: 'Stopped before it was handed over',
@@ -497,13 +513,20 @@ export type EmailOutcome = keyof typeof EMAIL_OUTCOMES;
 export const emailGone = ({ outcome }: { readonly outcome: EmailOutcome }) =>
   outcome === 'handing' || outcome === 'sent' || outcome === 'unknown';
 
+/** It can still go by itself, so another one waits for it. */
+export const emailOnItsWay = (outcome: EmailOutcome): boolean =>
+  outcome === 'waiting' || outcome === 'handing' || outcome === 'later';
+
+/** MAIL-1: no app starts the worker of the mailboxes, so what was said yes to
+ * stays. This goes with `MAIL_IS_CLOSED`, on the day sending is opened. */
+export const MAIL_NOT_RUNNING =
+  'No email leaves at the moment: the part that sends is not running.';
+
 /** Why an email was stopped, not sent or is unknown, for a person. */
 export const EMAIL_REASONS: Readonly<Record<string, string>> = Object.freeze({
   noMailService: 'Not sent: no mail service is set up.',
   refusedByService: 'The mail service refused it.',
   notSigned: 'It was not signed with a passkey.',
-  senderChanged:
-    'It was approved while another mail service, or none, was set up. Send it again if it should go now.',
   markedSent:
     'Somebody recorded that it was sent another way after this was approved.',
   earlierWent:
@@ -519,6 +542,30 @@ export const EMAIL_REASONS: Readonly<Record<string, string>> = Object.freeze({
   notPermitted: 'The person who said yes may no longer send this document.',
   notOffered: 'Sending this document by email was taken off first.',
   fileMissing: 'The attached file is no longer there.',
+  // MAIL-1: what a mail server said, and what the mailbox needs.
+  addressStopped: 'This address gets no more mail from your company.',
+  mailboxEnded: 'The mailbox it was to go from was ended first.',
+  withdrawn: 'Somebody took it back before it went.',
+  triedForADay: 'Not sent: it could not be handed over for a whole day.',
+  aPersonSaid: 'Somebody looked and wrote down what became of it.',
+  mailClosed: 'Not sent: sending real email is not open yet.',
+  cannotBeWritten: 'Not sent: this email cannot be written as one.',
+  keyNotReadable: 'The password of the mailbox could not be read.',
+  serverNotReached: 'The mail server could not be reached.',
+  serverNotSecure:
+    'The mail server could not prove who it is, so nothing was said to it.',
+  serverBusy: 'The mail server was too busy.',
+  serverBrokeOff: 'The mail server broke off before it had the whole email.',
+  appRefused:
+    'Microsoft does not accept this app’s own key. The people who run this app have to renew it; your mailbox needs nothing from you.',
+  signInRefused: 'The mail server did not accept the password of the mailbox.',
+  senderRefused:
+    'Not sent: the mail server does not let this mailbox send under its address.',
+  receiverRefused: 'Not sent: there is no such address at the receiver.',
+  receiverCannotNow:
+    'The receiver’s side did not take it, for a reason that is not the address.',
+  messageRefused: 'Not sent: the mail server refused this email.',
+  messageTooLarge: 'Not sent: the email is too large for the mail server.',
   interrupted:
     'The app stopped between handing it over and noting the answer. It may have been sent. Ask the customer or look in the mail service; the app will not send it again by itself.',
 });
@@ -530,6 +577,16 @@ export interface DocumentEmailRecord {
   /** The company's own day, or the UTC day and then it says so. */
   readonly approvedOn: string;
   readonly approvedBy: string | null;
+  /** MAIL-1: from which mailbox; null: none, so nothing left. */
+  readonly from?: string | null;
+  /** Why it was not taken the last time it was tried. */
+  readonly tried?: string | null;
+  /** What a person said became of it, and who; the service's own answer may
+   * have come after that, and then both are told. */
+  readonly settled?: {
+    readonly went: boolean;
+    readonly by: string | null;
+  } | null;
   /** Days after it was due; null: an ordinary email. */
   readonly reminder: number | null;
   readonly fileName: string;
@@ -581,6 +638,18 @@ export const DOCUMENT_EMAIL_REFUSALS: Readonly<Record<string, string>> =
       'Rights or the app changed after you read this paper. Start again and read it once more.',
     'openItem.emailLimit':
       'You approved five emails in the last 15 minutes. Wait a few minutes, then send the next one.',
+    'openItem.emailStopped':
+      'This address gets no more mail from your company: the receiver refused it, or somebody asked for that. Nothing was sent. The list of stopped addresses says since when and why.',
+    'openItem.emailMailboxChanged':
+      'The mailbox your company sends from changed after you opened this page. Nothing was sent. Start again and read it once more.',
+    'openItem.emailMailboxPaused':
+      'The mailbox your company sends from is paused. Nothing was sent. The owner of the company sees why in the list of mailboxes.',
+    'openItem.emailSenderNotSeen':
+      'The mailbox your company sends from is new, and nobody has said yet which sender stands on its emails. Nothing was sent. The owner of the company sends a test first, in the list of mailboxes.',
+    'openItem.emailDayLimit':
+      'This mailbox has sent, or has waiting, all the emails it may send today. Nothing was sent. Try again tomorrow, or ask the owner of the company for a higher limit.',
+    'openItem.emailFileTooLarge':
+      'This paper is too large for Outlook, which takes files under 2 MB from here. Nothing was sent. Download it and send it from Outlook yourself.',
     'openItem.emailPerson':
       'Only a person can say yes to an email, on the page that shows it.',
     'openItem.emailCustomerNotShown':

@@ -30,6 +30,7 @@ import {
   flowPast,
   flowResultProblem,
 } from '../../canonical-model/src/workflow-flow.js';
+import { paperToldProblem } from '../../canonical-model/src/paper-fill.js';
 import type { WorkflowTrigger } from '../../canonical-model/src/schemas.js';
 import { fixtureEventMatchesTrigger } from '../../canonical-model/src/workflow-trigger-events.js';
 
@@ -113,6 +114,17 @@ export async function verifyWorkflowBundle(
     )
   )
     throw new Error('Workflow fixture event does not match its trigger');
+  for (const { effects } of bundle.fixtures)
+    for (const [cursor, { call, result }] of effects.entries()) {
+      const problem =
+        (call as { readonly kind?: unknown }).kind === 'readPaper'
+          ? paperToldProblem(result)
+          : null;
+      if (problem)
+        throw new Error(
+          `Workflow example, call ${String(cursor + 1)}: ${problem}`,
+        );
+    }
   if (grants.proposes)
     for (const { effects } of bundle.fixtures) {
       effects.forEach(({ call, result }, cursor) => {

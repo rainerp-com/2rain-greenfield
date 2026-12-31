@@ -133,6 +133,7 @@ test(
           assert.ok(rows.length - 2 <= 5, JSON.stringify(rows));
         });
       },
+      undefined,
       [...RULES, oddList(ruled)] as never,
     );
   },

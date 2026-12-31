@@ -44,7 +44,15 @@ const NOT_A_PRESS: Readonly<Record<string, string>> = {
   // Machines that call this application, and workers.
   'connector-secrets.ts': 'connector worker',
   'connector-transport.ts': 'connector worker',
+  'guarded-connection.ts': 'mail worker',
+  'payment-listener.ts': 'the door a payment service knocks at',
+  'payment-service.ts': 'the same door, and the connector worker',
   'inventory-reconciliation-service.ts': 'operator command',
+  'mail-message.ts': 'mail worker',
+  'mail-outbox-work.ts': 'mail worker',
+  'mail-outlook.ts': 'mail worker',
+  'mail-server-reading.ts': 'mail reader',
+  'mail-server-transport.ts': 'mail worker',
   'outside-rows-work.ts': 'rows worker',
   'workflow-consumer.ts': 'workflow worker',
   // No act stands on it yet (SETUP-CHECK-1); the first that does takes this line

@@ -3,6 +3,7 @@ import {
   standingWords,
 } from '../../canonical-model/src/ready-before.js';
 import { readyBeforePress } from '../../runtime/src/ready-before-press.js';
+import { RULE_WORTH_SEEN } from '../../canonical-model/src/currency-words.js';
 import { reachWords } from '../../canonical-model/src/source-list.js';
 import { bulkStays } from '../../canonical-model/src/bulk-change.js';
 import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
@@ -763,6 +764,14 @@ const hostOwnedKeys = new Set([
   'idempotencyKey',
   'confirmationGrant',
 ]);
+
+const USE_ON_ITS_PAGE =
+  'A payment or credit is used on an invoice or a bill, or taken off it, on its own page: that shows what is open and, in another currency, what is gained or lost by it. Open the payment or the credit and press there.';
+/** A payment or credit is used on papers by it, or taken off them. */
+const usesPayment = (operation: RegisteredOperationDefinition): boolean =>
+  'openItem' in operation &&
+  (operation.openItem?.bindingVersion === 'openItem.apply/v1' ||
+    operation.openItem?.bindingVersion === 'openItem.unapply/v1');
 
 export class OperationsAgentSession {
   readonly #options: OperationsAgentSessionOptions;
@@ -3414,13 +3423,30 @@ export class OperationsAgentSession {
     return { noun: roleNoun(words, kinds) };
   }
 
+  /** CURRENCY-1: what a posting rule books on this step in another currency, with what
+   * the plan fills in; null in the money of the books. */
+  #ruleWorth(
+    view: RequestRuntimeView,
+    operation: RegisteredOperationDefinition,
+    recordId: string,
+    answers: unknown,
+  ): Promise<string | null> {
+    return this.#options.runtime.operationGateway.previewRuleWorth(
+      view,
+      operation.operationId,
+      recordId,
+      this.#options.companyId,
+      answers as never,
+    );
+  }
+
   /** The owner's warnings for one move now, under this person's own reads. */
   async #moveWarnings(
     view: RequestRuntimeView,
     operation: RegisteredOperationDefinition,
     recordId: string,
-    /** What the step is given beside its record: the day it is about. */
-    given?: unknown,
+    /** What the plan fills in for the step, such as the day it is about. */
+    answers?: unknown,
   ): Promise<readonly string[]> {
     const { operationGateway } = this.#options.runtime;
     const { companyId } = this.#options;
@@ -3429,6 +3455,8 @@ export class OperationsAgentSession {
       operation.operationId,
       recordId,
       companyId,
+      [],
+      answers as never,
     );
     // JOB-RIGHT-1: what the press would be refused for.
     const stop = companyId
@@ -3450,7 +3478,7 @@ export class OperationsAgentSession {
       operationId: operation.operationId,
       recordId,
       company: companyId,
-      input: { arguments: given },
+      input: { arguments: answers },
     });
     const open = (ready?.checks ?? []).flatMap(
       ({ label, standing, mayPass }) =>
@@ -3594,6 +3622,8 @@ export class OperationsAgentSession {
           ('billAgain' in operation && operation.billAgain)
         )
           throw new ToolInputError(VOID_ON_ITS_PAGE);
+        // CURRENCY-1: what is open, and what a use gains or loses at home, is read there.
+        if (usesPayment(operation)) throw new ToolInputError(USE_ON_ITS_PAGE);
         if (intent.lines !== undefined && intent.lines !== null) {
           if (intents.length > 1)
             throw new ToolInputError(
@@ -3781,24 +3811,35 @@ export class OperationsAgentSession {
       // AI-WARNS-1: so is one that the review of an Issue says.
       for (const [index, step] of steps.entries()) {
         const said = readByAPerson(step.issue?.review ?? {});
+        const known =
+          typeof step.recordId === 'string' ? step.recordId : undefined;
         // BULK-1: a record with a warning is left out of a job, with the words.
         const moves =
           !step.bulk &&
           (warnsBeforeMove(catalog.operations, step.operation) ||
             readyBeforePress(view, step.operation.operationId));
-        if (said || moves)
+        // CURRENCY-1: what a posting rule books in another currency; in the money
+        // of the books there is nothing to read.
+        const worth =
+          !step.bulk && known && catalog.postsByRule(step.operation)
+            ? await this.#ruleWorth(view, step.operation, known, step.arguments)
+            : null;
+        if (said || moves || worth !== null)
           steps[index] = {
             ...step,
             warnings: [
-              ...(said ?? []),
-              ...(moves && typeof step.recordId === 'string'
-                ? await this.#moveWarnings(
-                    view,
-                    step.operation,
-                    step.recordId,
-                    step.arguments,
-                  )
-                : []),
+              ...new Set([
+                ...(said ?? []),
+                ...(moves && known
+                  ? await this.#moveWarnings(
+                      view,
+                      step.operation,
+                      known,
+                      step.arguments,
+                    )
+                  : []),
+                ...(worth === null ? [] : [worth]),
+              ]),
             ],
           };
       }
@@ -5008,18 +5049,34 @@ export class OperationsAgentSession {
             }
           }
           // BOOKING-EDGES-1: a warning nobody has read stops the move.
-          if (
-            warnsBeforeMove(pinnedCatalog(view).operations, step.operation) ||
-            readyBeforePress(view, step.operation.operationId)
-          ) {
-            const unread = (
-              await this.#moveWarnings(
+          const now = pinnedCatalog(view);
+          // CURRENCY-1: the writer books at what was read here and nothing else.
+          const worth = now.postsByRule(step.operation)
+            ? await this.#ruleWorth(
                 view,
                 step.operation,
                 recordId,
                 step.arguments,
               )
-            ).filter((one) => !step.warnings?.includes(one));
+            : null;
+          if (worth !== null) operationInput[RULE_WORTH_SEEN] = worth;
+          const warns =
+            warnsBeforeMove(now.operations, step.operation) ||
+            readyBeforePress(view, step.operation.operationId);
+          if (warns || worth !== null) {
+            const unread = [
+              ...new Set([
+                ...(warns
+                  ? await this.#moveWarnings(
+                      view,
+                      step.operation,
+                      recordId,
+                      step.arguments,
+                    )
+                  : []),
+                ...(worth === null ? [] : [worth]),
+              ]),
+            ].filter((one) => !step.warnings?.includes(one));
             if (unread.length) {
               notWarned = `${unread.join(' ')} The person has not read this, so the step did not run. Plan again and ask them.`;
               return null;
@@ -5390,13 +5447,14 @@ export class OperationsAgentSession {
           undoOf && intent.turn === 'undo' ? undoOf : jobId,
         )
       ).job.jobId;
-    const { state, entityId, page, types } = await files.jobs.read(
+    const { state, entityId, page, types, act } = await files.jobs.read(
       view,
       companyId,
       jobId,
       0,
     );
     const { job } = state;
+    const { moves } = state.undo ?? state.review ?? {};
     const card = fileCard(
       state,
       businessWords(view, catalog).typeLabel(entityId),
@@ -5444,9 +5502,11 @@ export class OperationsAgentSession {
       file: {
         ...card,
         ...(offered && { href: `${offered.href}&importJob=${jobId}` }),
-        ...this.#fileActs(catalog, state, types, risk),
+        ...this.#fileActs(catalog, state, types, risk, act),
         types,
       },
+      // In several currencies nobody can say how much it is together.
+      ...(moves?.length === 1 ? { amount: moves[0]! } : {}),
       targetLabel: `every row of “${job.name}”`,
     };
   }
@@ -5457,7 +5517,22 @@ export class OperationsAgentSession {
     { undo, review }: FileJobState,
     types: readonly string[],
     risk: PlanStep['risk'],
+    /** What runs on each record beside that, or undoes it when it goes back. */
+    act: string | undefined,
   ): Pick<PlannedFile, 'kinds' | 'steps' | 'stepTypes'> {
+    const runs = act === undefined ? undefined : catalog.operation(act);
+    const own =
+      act === undefined
+        ? { kinds: [], steps: [], stepTypes: [] }
+        : {
+            // One that is not in the catalogue is of the riskiest kind.
+            kinds: [
+              runs ? confirmationClassOf(runs, risk) : ('moneyMoving' as const),
+            ],
+            steps: [act],
+            stepTypes: [runs ? catalog.operationEntity(runs) : types[0]!],
+          };
+    if (undo && act !== undefined) return own;
     const effects = undo
       ? ['archiveRecordEffect', 'updateRecordEffect']
       : [
@@ -5470,9 +5545,17 @@ export class OperationsAgentSession {
         effects.includes(effectKind(one)),
     );
     return {
-      kinds: [...new Set(acts.map((one) => confirmationClassOf(one, risk)))],
-      steps: acts.map(({ operationId }) => operationId),
-      stepTypes: acts.map((one) => catalog.operationEntity(one)),
+      kinds: [
+        ...new Set([
+          ...acts.map((one) => confirmationClassOf(one, risk)),
+          ...own.kinds,
+        ]),
+      ],
+      steps: [...acts.map(({ operationId }) => operationId), ...own.steps],
+      stepTypes: [
+        ...acts.map((one) => catalog.operationEntity(one)),
+        ...own.stepTypes,
+      ],
     };
   }
 

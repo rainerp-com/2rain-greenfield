@@ -45,7 +45,8 @@ const BY_HAND: Readonly<Record<string, readonly [number, string]>> = {
   'move-approval-service.ts earlier_steps': [1, APPROVALS],
   'move-approval.ts approval_steps': [1, APPROVALS],
   'odd-source-read.ts some_rules': [1, READS],
-  // Compared with, never sent: going back is let through when the time is up.
+  // It asks, on the press's own connection, whether a list is empty; the second
+  // names the start of such a statement, to let it through when time is up.
   'ready-before.ts SAVEPOINT': [1, READS],
   'ready-before.ts ready_list': [1, READS],
   'record-import-rehearsal.ts import_source_row': [1, OWN_ACTS],
@@ -64,6 +65,10 @@ const BY_HAND: Readonly<Record<string, readonly [number, string]>> = {
   'workflow-consumer.ts condition_row': [2, JOBS],
   'workflow-consumer.ts date_firing': [2, JOBS],
   'workflow-consumer.ts date_registration': [2, JOBS],
+  'workflow-papers.ts paper_file': [
+    1,
+    'a file is put on the record that was made just before; no limit counts files',
+  ],
 };
 
 const sources = globSync('{packages,apps}/*/src/**/*.{ts,tsx}')
@@ -107,6 +112,7 @@ test('the places where an act goes back and goes on use the helper', () => {
       'linked-step-runner.ts takenPart linked_move_optional',
       'module-runtime-interpreter.ts takenSavepoint starting_values',
       'record-writer-transaction.ts takenSavepoint record_writer_request',
+      'record-writer-transaction.ts takenSavepoint rehearsed_step',
     ],
   );
 });

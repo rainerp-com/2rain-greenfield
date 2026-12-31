@@ -425,9 +425,10 @@ export const withSeat = (
   slug: string,
   books: Books,
   run: (seat: Seat) => Promise<void>,
+  changes: readonly Json[] = companyChanges(),
   /** EXPLAIN-1: what a test adds to the company's own changes. */
   more: readonly Json[] = [],
 ) =>
-  withMonthlyBooks(slug, [...companyChanges(), ...more], async (w) =>
+  withMonthlyBooks(slug, [...changes, ...more], async (w) =>
     run(await seatOf(w, books)),
   );

@@ -58,6 +58,12 @@ const itselfId = (entityId: string) =>
   `${entityId.split(':')[0]!}${ITSELF}${local(entityId)}`;
 const ledToId = (via: readonly string[]) =>
   `${via[0]!.split(':')[0]!}${LED_TO}${via.map(local).join(TO)}`;
+/** The record a list is of, or the one its links lead to, as one column: two of
+ * one name stay two. */
+export const recordColumnId = (
+  entityId: string,
+  via: readonly string[] = [],
+): string => (via.length ? ledToId(via) : itselfId(entityId));
 /** The links a column of a record goes by; null for every other column. */
 export function recordColumnLinks(columnId: string): readonly string[] | null {
   if (columnId.includes(ITSELF)) return [];
