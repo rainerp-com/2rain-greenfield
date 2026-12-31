@@ -37,10 +37,14 @@ Branch `packet/RECORD-TREE-3` from `packet/RECORD-TREE-1`, with its ec702cbef me
 19,960 records in one job, in a table filled a moment before: the page with its first 50 takes 0.8 s, also where 19,900 of them are kept from the reader.
 
 ## Decisions taken, for the owner to see
-What is open stands in the address and is kept for nobody. A row says its type and the link it stands by. Archived records are left out until asked for, with their number. None of it needs new software or a cost.
+Under a hidden record a row does not name the link it stands by, for that tells what kind of record is hidden. What is open stands in the address and is kept for nobody. A row says its type and the link it stands by. Archived records are left out until asked for, with their number. None of it needs new software or a cost.
 
 ## Gates (Node 22.22.2, PostgreSQL 16)
-@@GATES@@
+- PostgreSQL, 0 failed: `record-tree-page` (rights, companies, 19,960 records), `record-tree-clicks` (a real browser, from placing the part in Customize to the lists), `record-tree-moves`, `record-tree`, `-lists`, `-rows`; neighbours `record-parts-budget`, `-rights`, `-rows`, `-clicks`, `-made-up`, `link-later`, `-follows`, `-clicks`, `-chain`, `customize-link-later`, `-item`, `structure`, `live-parts`, `step-buttons-clicks`.
+- Controls red for the reason they name, and restored: the nine of `RECORD-TREE-3.expected-red.json`; of slice 1 `record-tree-other-company-counted`, which follows its text, and `record-tree-two-places-unchecked`, which is held by a new record alone now: a move leaves the other place by itself, so one line of `record-tree.test.ts` expects that.
+- Both type checks, eslint and prettier on what changed, `regen-shared --check`, `check-expected-red.sh`; the 103 unit, integration and page files that name what changed here; 14 architecture files. In the golden pages only the name of the style sheet changed.
+- Red here alone, for want of a real Docker: `repository-hygiene` part 10 and `dependency-boundaries` parts 18 to 20.
+- NOT VERIFIED: the whole suites, `check-records.sh` (a commit it reads is not in this checkout), a live model that drafts the part, a phone.
 
 ## For the join
 - The source of a tree stands in `record-tree-level-source.ts`; RECORD-TREE-4 has `record-tree-source.ts` for its two.
