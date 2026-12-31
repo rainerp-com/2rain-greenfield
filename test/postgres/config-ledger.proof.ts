@@ -5,13 +5,15 @@
  */
 import assert from 'node:assert/strict';
 
-import { entity, operation } from '../helpers/config-made-up.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import { entity, operation, relation } from '../helpers/config-made-up.js';
 import {
   costs,
   guarded,
   ledgerDesign,
   pledges,
   splits,
+  wages,
 } from '../helpers/config-ledger.js';
 import {
   atTheLedger,
@@ -464,5 +466,82 @@ atTheLedger(
       await at('lamp_owed', '8'),
       'ledger.originClaimRequired',
     );
+  },
+);
+
+/** An amount for a job, on the record and on each of its lines. */
+atTheLedger(
+  'A rule that books for a job',
+  () => ledgerDesign(wages()),
+  async (desk) => {
+    const { books, does, make, note } = desk;
+    await books.start('2026-01-01');
+    for (const kind of ['expense', 'prepaid_expense']) await books.named(kind);
+    const job = (name: string) => make('lamp_job', { name });
+    const [one, other, gone] = [await job('A'), await job('B'), await job('C')];
+    const wage = async (links: Record<string, string>, line?: string) => {
+      const id = await make('lamp_wages', { ...HEAD, whole: '10' }, links);
+      await make(
+        'lamp_wages_lines',
+        { line_number: '1', amount: '3' },
+        { parent: id, ...(line ? { job: line } : {}) },
+      );
+      return id;
+    };
+    await does('no job at all', 'lamp_wages', 'book', await wage({}), null);
+    const full = await wage({ job: one }, other);
+    await does('a job on both', 'lamp_wages', 'book', full, null);
+    const marks = await books.trusted([
+      `SELECT s.members->0->>'recordId' AS job, l.amount::text AS amount FROM platform.ledger_lines l
+         JOIN platform.ledger_entries x USING (tenant_id, environment_id, entry_id)
+         JOIN platform.ledger_dimension_sets s ON s.set_id = l.dimension_set_id WHERE x.record_id = $1 ORDER BY 2`,
+      [full],
+    ]);
+    note(JSON.stringify(marks));
+    assert.deepEqual(marks, [
+      { job: one, amount: '1000' },
+      { job: other, amount: '300' },
+    ]);
+    const said = await desk.driver.setLink(
+      desk.driver.owner(),
+      entity('lamp_wages'),
+      relation('lamp_wages_job'),
+      full,
+      other,
+    );
+    note(`another job while it is booked: ${said}`);
+    assert.notEqual(said, 'succeeded');
+    // Put away while a record that is not booked names it: the link holds it.
+    const waits = await wage({ job: gone });
+    note(
+      await desk.tried('lamp_job', { name: 'D' }).then(async () => {
+        const { revision: at } = await desk.at.world.read(
+          'custom_lamp_job',
+          gone,
+        );
+        return desk.driver.invoke(
+          desk.driver.owner(),
+          operation('lamp_job_archive'),
+          { recordId: gone, expectedRevision: at },
+          false,
+        );
+      }),
+    );
+    await books.trusted(
+      ['SET LOCAL session_replication_role = replica', []],
+      [
+        `UPDATE north_star_module.${physicalNameFor('table', entity('lamp_job'))} SET archived_at = now() WHERE record_id = $1`,
+        [gone],
+      ],
+    );
+    await does(
+      'a job that was put away',
+      'lamp_wages',
+      'book',
+      waits,
+      'ledger.costObjectUnavailable|cost object or dimension this company cannot post to',
+    );
+    await does('taken back', 'lamp_wages', 'undo', full, null);
+    await desk.ways(bookkeeping(['expense', 'prepaid_expense']), 2);
   },
 );

@@ -38,6 +38,14 @@ const KIND = 'northstar.ledger:role.';
 const effectOf = (op: Json) => op.effect as Json;
 const nameOf = (design: unknown, id: string) =>
   `“${String(live(design, 'fields').find(({ fieldId }) => fieldId === id)?.label ?? id)}”`;
+const linkName = (design: unknown, id: string) =>
+  String(
+    live(design, 'relations').find(({ relationId }) => relationId === id)
+      ?.label ??
+      live(design, 'entities').find(
+        ({ entityId }) => entityId === linkedType(design, id),
+      )?.label,
+  );
 /** The operation that runs this act of the ledger; none: no page has it. */
 const operationOf = (design: unknown, act: string) =>
   live(design, 'operations').find(
@@ -78,7 +86,18 @@ interface Rule {
   readonly own: readonly string[];
   readonly lines: readonly string[];
   readonly roles: readonly string[];
+  /** The links to a record that an amount is booked for: a job. */
+  readonly marks: readonly {
+    readonly relationId: string;
+    readonly entityId: string;
+    readonly line: boolean;
+  }[];
 }
+const linkedType = (design: unknown, id: unknown) =>
+  target(
+    live(design, 'relations').find(({ relationId }) => relationId === id)
+      ?.targetEntity,
+  );
 const rulesOf = (design: unknown): readonly Rule[] =>
   rows(design, 'postingRules').flatMap((rule): Rule[] => {
     const entityId = String(rule.sourceTypeId);
@@ -112,6 +131,17 @@ const rulesOf = (design: unknown): readonly Rule[] =>
             ? undefined
             : String(rule.lineRelationId),
         roles: [...new Set(legs.map(({ roleId }) => String(roleId)))],
+        marks: legs.flatMap(({ dimensionRelationId, scope }) =>
+          dimensionRelationId === undefined
+            ? []
+            : [
+                {
+                  relationId: String(dimensionRelationId),
+                  entityId: linkedType(design, dimensionRelationId),
+                  line: scope === 'line',
+                },
+              ],
+        ),
       },
     ];
   });
@@ -129,6 +159,13 @@ const workedOut = (design: unknown, id: string): boolean =>
 /** Why this rule is not stated; null: it is. What stands in a key of its own is
  * `open` below. */
 const gapOf = (design: unknown, one: Rule): string | null => {
+  if (
+    one.marks.some(
+      ({ entityId }) =>
+        !rows(design, 'costObjects').some((job) => job.entityId === entityId),
+    )
+  )
+    return 'It books an amount for a shop or another mark of the company, and nobody has pressed what that asks.';
   const worked = [...one.own, ...one.lines].find((id) => workedOut(design, id));
   if (worked)
     return `${nameOf(design, worked)}, which it books, is worked out; what that is worked out from is held with it, and is not followed.`;
@@ -200,6 +237,18 @@ export function statedLedgerAct(
               label: String(op.label ?? 'Book it'),
             },
             ...{ always: [], ...onceBegun(design) },
+            // `ledger_cost_target_sql`: whoever books for a job may read it.
+            rights: found.marks.map(({ entityId }) => ({
+              permissionId: target(
+                live(design, 'queries').find(
+                  ({ sourceEntity, queryType, readModel }) =>
+                    queryType === 'get' &&
+                    !readModel &&
+                    target(sourceEntity) === entityId,
+                )?.permission,
+              ),
+              to: 'inside' as const,
+            })),
           },
           answers: [{ chosen: {} }],
         },
@@ -297,6 +346,12 @@ function needsOfPost(design: unknown, one: Rule, ask: Ask): void {
       'what the other amounts leave may not be below nothing',
       'Let them not be more than the whole.',
       ...own,
+    );
+  for (const { relationId } of one.marks)
+    keeps(
+      'ledger.costObjectUnavailable',
+      `what “${linkName(design, relationId)}” names may not be put away`,
+      'Bring it back, or name another one.',
     );
   for (const id of roles) {
     ask(
@@ -421,11 +476,16 @@ function needsWhileBooked(design: unknown, one: Rule, needs: Asked[]): void {
     ...new Set([
       ...[rule.dateFieldId, rule.currencyFieldId].map(String),
       ...one.own,
+      ...one.marks.flatMap(({ relationId, line }) => (line ? [] : relationId)),
     ]),
   ];
+  const said = (id: string) =>
+    one.marks.some(({ relationId }) => relationId === id)
+      ? `“${linkName(design, id)}”`
+      : nameOf(design, id);
   asking(needs, writesOf(design, entityId, 'updateRecordEffect'))(
     'postingRule.recordPosted',
-    `what is booked (${held.map((id) => nameOf(design, id)).join(', ')}) stays as it is`,
+    `what is booked (${held.map(said).join(', ')}) stays as it is`,
     { kind: 'limit', values: held, stays: true },
     back,
     { whileIn },
@@ -438,6 +498,18 @@ function needsWhileBooked(design: unknown, one: Rule, needs: Asked[]): void {
     writesOf(design, entityId, 'archiveRecordEffect'),
     'postingRule.recordPosted',
     'It is booked, and is not put away before that is taken back.',
+  );
+  // A link that is filled in later has an action of its own.
+  never(
+    live(design, 'operations')
+      .filter(
+        ({ effect }) =>
+          (effect as Json).kind === 'setRelationEffect' &&
+          held.includes(String((effect as Json).relationId)),
+      )
+      .map(({ operationId }) => String(operationId)),
+    'postingRule.recordPosted',
+    'It is booked for that one, and is not booked for another before it is taken back.',
   );
   for (const t of rows(machine, 'transitions'))
     if (target(t.fromState) === posted && t !== reverse)
@@ -485,7 +557,7 @@ registerConfigBlock({
   reads: {
     postingRules: `sourceTypeId lineRelationId postStepId reverseStepId
       dateFieldId currencyFieldId
-      legs(scope=header|line roleId amount(kind=balance|field|lineSum fieldId))`,
+      legs(scope=header|line roleId dimensionRelationId amount(kind=balance|field|lineSum fieldId))`,
     stateMachines: `entity@ref lifecycle=active|retired states(stateId)
       transitions(transitionId label fromState@ref toState@ref
         linkedSteps(operationKind=action|move))`,
@@ -494,9 +566,15 @@ registerConfigBlock({
       effect:updateRecordEffect(entity@ref)
       effect:createRecordEffect(entity@ref)
       effect:archiveRecordEffect(entity@ref)
+      effect:setRelationEffect(relationId)
       effect:registeredCapabilityEffect(capability@ref)`,
     logicBlocks: 'uses(sets(fieldId))',
-    relations: 'relationId sourceEntity@ref lifecycle=active|retired',
+    relations:
+      'relationId label sourceEntity@ref targetEntity@ref lifecycle=active|retired',
+    costObjects: 'entityId',
+    entities: 'entityId label lifecycle=active|retired',
+    queries: `queryType sourceEntity@ref permission@ref
+      lifecycle=active|retired`,
   },
   quiet: {
     'where it stands, and its version': {
@@ -509,8 +587,6 @@ registerConfigBlock({
   open: {
     'postingRules.retired':
       'engine: a rule that ended still holds what it booked',
-    'postingRules.legs.dimensionRelationId':
-      'engine: the record or shop that an amount is booked for',
   },
   states: (design): Statement => {
     const needs: Asked[] = [];

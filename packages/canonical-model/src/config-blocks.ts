@@ -2660,7 +2660,6 @@ for (const [place, because] of [
   ],
   ['companyBudget', 'which accounts a budget is read against'],
   ['connectorBindings', 'an outside service that fills an address'],
-  ['costObjects', 'engine: what a posting has to name'],
   ['customerLinks', 'a customer who answers over a link; it ends by itself'],
   ['documentFields', 'a file or a signature: who gives it, and in which stage'],
   ['documentTaxes', 'engine: the tax code of a line before it is issued'],

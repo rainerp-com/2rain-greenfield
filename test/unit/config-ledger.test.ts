@@ -26,6 +26,7 @@ import {
   pledges,
   repeating,
   splits,
+  wages,
 } from '../helpers/config-ledger.js';
 import { bookkeeping } from '../helpers/config-ledger-world.js';
 import { kindOfAccount } from '../helpers/config-papers.js';
@@ -70,6 +71,27 @@ test('A rule on money, on things that are kept and on costs to come holds too', 
   );
   for (const one of ['lamp_till', 'lamp_card', 'lamp_press', 'lamp_owed'])
     assert.equal(types.get(entity(one)), 'holds', one);
+});
+
+test('A rule that books for a job: it holds, and whoever books has to be able to read jobs', () => {
+  const design = ledgerDesign(wages());
+  const { types } = checkConfig(design, at(FULL));
+  for (const one of ['lamp_job', 'lamp_wages', 'lamp_wages_lines'])
+    assert.equal(types.get(entity(one)), 'holds', one);
+  const book = operation('lamp_wages_action_book');
+  const blind = changed((one) => {
+    const get = (one.queries as Row[]).find(
+      ({ sourceEntity, queryType }) =>
+        (sourceEntity as Row).targetId === entity('lamp_job') &&
+        queryType === 'get',
+    )!;
+    const { targetId } = get.permission as Row;
+    one.permissions = (one.permissions as Row[]).filter(
+      ({ permissionId }) => permissionId !== targetId,
+    );
+  }, design);
+  const [only] = told(blind, at(FULL), book);
+  assert.deepEqual([only?.answer, only?.question], ['doesNotHold', 'who']);
 });
 
 test('What nobody said of the company is “not known”, and no page is named for the account map', () => {
@@ -143,7 +165,7 @@ test('What was never pressed stays “not known”, by its own name', () => {
     [(one: Row) => (rule(one).retired = true), 'postingRules.retired'],
     [
       (one: Row) => ((rule(one).legs as Row[])[1]!.dimensionRelationId = 'any'),
-      'postingRules.legs.dimensionRelationId',
+      `rule ${entity('lamp_pledge')}`,
     ],
     [
       (one: Row) => {

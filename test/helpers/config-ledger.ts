@@ -16,6 +16,7 @@ import {
   field,
   id,
   lines,
+  link,
   relation,
   stages,
   type,
@@ -35,7 +36,7 @@ type Leg = readonly [
   side: 'debit' | 'credit',
   kind: string,
   amount: Row,
-  scope?: 'line',
+  scope?: 'line' | 'job' | 'line job',
 ];
 export const rule = (
   owner: string,
@@ -48,9 +49,17 @@ export const rule = (
   ...(reverse ? { reverseStep: step(`${owner}_${reverse}`) } : {}),
   dateField: field(`${owner}_day`),
   currencyField: field(`${owner}_currency`),
-  legs: legs.map(([side, kind, amount, scope = 'header'], n) => ({
-    ...{ legId: `leg_${String(n + 1)}`, side, scope, amount },
+  legs: legs.map(([side, kind, amount, at = 'header'], n) => ({
+    ...{ legId: `leg_${String(n + 1)}`, side, amount },
+    scope: at.startsWith('line') ? 'line' : 'header',
     roleId: kindOfAccount(kind),
+    ...(at.endsWith('job')
+      ? {
+          dimensionRelationId: relation(
+            `${owner}${at.startsWith('line') ? '_lines' : ''}_job`,
+          ),
+        }
+      : {}),
   })),
   ...more,
 });
@@ -119,6 +128,34 @@ export const splits = (): readonly unknown[] => [
       ['credit', 'revenue', own('lamp_split_part')],
       ['credit', 'other_income', { kind: 'balance' }],
     ],
+  ),
+];
+/** Wages for a job: the record names one, and each of its lines another. */
+export const wages = (): readonly unknown[] => [
+  type('Lamp job'),
+  { kind: 'declareJournalCostObject', entityId: entity('lamp_job') },
+  type('Lamp wages', [...HEAD, amount('Whole')]),
+  link('lamp_wages', 'Job', 'lamp_job'),
+  stages('lamp_wages', ['Open', 'Booked', 'Book'], ['Booked', 'Open', 'Undo']),
+  lines('lamp_wages', 'Lines', [
+    amount('Amount'),
+    { label: 'Words', type: 'text' },
+  ]),
+  link('lamp_wages_lines', 'Job', 'lamp_job'),
+  rule(
+    'lamp_wages',
+    ['book', 'undo'],
+    [
+      ['debit', 'expense', own('lamp_wages_whole'), 'job'],
+      ['credit', 'prepaid_expense', own('lamp_wages_whole')],
+      ['debit', 'expense', own('lamp_wages_lines_amount'), 'line job'],
+      [
+        'credit',
+        'prepaid_expense',
+        { kind: 'lineSum', fieldId: field('lamp_wages_lines_amount') },
+      ],
+    ],
+    { lineRelation: relation('lamp_wages_lines_parent') },
   ),
 ];
 /** One amount from one kind of account to another, and back again. */
