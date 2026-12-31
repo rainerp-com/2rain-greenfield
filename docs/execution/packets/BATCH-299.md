@@ -59,7 +59,7 @@ No new function, right or table. `currency_worth_read` asks the very right of th
 - The last kill of the control `moving-over-month-back-last-first` stands on the case before it; not changed.
 - Red on batch 295 itself at the commit this began from: two words in `bank-match-own-money` and `bank-match-papers`, `side-page`, two lists of `act-savepoints`, one of `books-readers` (cured here), and `bank-reconciliation` 29 (not cured).
 
-**Read:** `reviews/BATCH-299-join.md` on `claude/review-BATCH-299-join`: ACCEPT, no must; its should on the list for the owner is cured above. Since that commit only the reasons of controls and this record changed.
+**PIECES IN** at `4c8d158b2d`. **Read:** `reviews/BATCH-299-join.md` on `claude/review-BATCH-299-join`: ACCEPT, no must; its should on the list for the owner is cured above. Since that commit only the reasons of controls and this record changed.
 
 ## Checked in the lane (node 22.22.2, PostgreSQL here; nothing was started on GitHub)
 - **PostgreSQL, green in the last run of each.** For this join: `batch-299-old-books` (new), `moving-over-edges`, `-months`, `-clicks`, `-own-type`, `books-in-told`, `currency-said`, `bank-match-papers`, `-own-money`, `-pages`, `opening-bills`, `bulk-jobs`, `workflow-proposals`, `ready-before-doors`, `ready-set-*` (6 files), `books-start-clicks`, `own-pages-speed`; the other files of `currency-*`, `books-in-*`, `moving-over-*`, `file-import*` and those of the bank and the reports after the merge that touched them. That is more than the 25 the rules name: three pieces write one ledger, and seven of the faults above were found so.
