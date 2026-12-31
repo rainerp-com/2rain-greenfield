@@ -363,7 +363,7 @@ const NO_RECORD = [
     workflow_body_blobs workflow_deferred_starts workflow_definitions
     workflow_effect_outbox workflow_event_occurrences
     workflow_event_sources workflow_event_waits workflow_journal
-    workflow_owners workflow_pending_approvals
+    workflow_owners workflow_roles workflow_pending_approvals
     workflow_receipt_scan_positions
     workflow_record_dispositions workflow_record_start_skips
     workflow_retry_decisions workflow_runs workflow_timers
