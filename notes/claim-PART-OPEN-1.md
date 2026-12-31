@@ -1,3 +1,4 @@
-by M-3, 2026-12-31T03:16Z
+by M-3, 2026-12-31T03:50Z
 
-How `declareEnginePart` is opened in the real sign-in, prepared whole and shut: what a signed-in owner of an older company is shown when its new version waits for "Keep these buttons", the change set that only keeps acts, and the switch that opens the kind, off until the owner's yes. Branch packet/PART-OPEN-1 from main 19cfb859f3. Files: staff-review-kinds.ts, staff-customize.ts, a migration only if the closed kinds of the database have to know it.
+CODE FINAL at 60563345d060ee0a961a3af71ae8bf08e2ebdf33 on packet/PART-OPEN-1, from main 19cfb859f3; its read is asked for (READ-PART-OPEN-1). `declareEnginePart` can be opened by the installer's command, and is not. No migration, right or table.
+FOR THE JOINER: UPGRADE-REPAIR-1 slice 1 touches the same two places, `status` in apps/api/src/staff-customize.ts and `signedInOverview` in customize-screen.ts: keep both.
