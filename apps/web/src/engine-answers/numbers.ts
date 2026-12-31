@@ -305,8 +305,12 @@ async function notesOf(
       : !wants(MARKED_PLACE_SOURCE)
   )
     return [];
-  const source = thing ? HOW_FOLLOWED_SOURCE : MARKED_PLACE_SOURCE;
-  // Said once, for what this record is, and not for each part of the engine.
+  const source = !thing
+    ? MARKED_PLACE_SOURCE
+    : wants(HOW_FOLLOWED_SOURCE)
+      ? HOW_FOLLOWED_SOURCE
+      : NUMBER_MOVES_SOURCE;
+  // Said once, by a part that was asked for, and not by each of the engine.
   const note = await stockTracking
     ?.itemNote(view, record)
     .catch(() => 'unread' as const);

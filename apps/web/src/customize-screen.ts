@@ -24,6 +24,10 @@ import {
   PAGE_FIGURES,
 } from '../../../packages/canonical-model/src/page-entries.js';
 import {
+  COMES_BACK,
+  comesBack,
+} from '../../../packages/canonical-model/src/record-part-defaults.js';
+import {
   PAGE_MEMBER,
   pageMemberLabel,
   PartShowSchema,
@@ -7221,10 +7225,11 @@ function layoutEditor(target: LayoutTarget) {
     siblings: string[],
     standing?: RecordPart,
   ) => {
-    const stays = known?.sources.find(
-      (one) =>
-        one.stays && entries.some(({ source: its }) => its === one.sourceId),
-    )?.stays;
+    const stays =
+      known?.sources.find(
+        (one) =>
+          one.stays && entries.some(({ source: its }) => its === one.sourceId),
+      )?.stays ?? (comesBack(body, id) ? COMES_BACK : undefined);
     const more = (known?.sources ?? []).filter(
       ({ sourceId }) => !entries.some(({ source: one }) => one === sourceId),
     );

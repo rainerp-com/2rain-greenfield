@@ -15,6 +15,7 @@ import {
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
+import { arrangedBefore } from './arranged-before.js';
 import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
 import {
   repairOrderId,
@@ -66,10 +67,21 @@ const readCompiled = () =>
   readCompiledRelease('apps/web/release/app.compiled') as Row;
 
 let fixture: ReturnType<typeof nextPlatformRelease> | undefined;
-/** The compiled release with pay rates on Repair order. */
+/** The compiled release with pay rates on Repair order, whose page its company
+ * arranged before the pay rates of a page were a part. */
 export function labourCostRelease() {
   if (!fixture) {
-    const authored = labourCostAuthored(readApp());
+    const base = readApp();
+    const chain = labourCostChain(base);
+    const authored = labourCostAuthored(base, [
+      ...chain,
+      CustomizationPatchSchema.parse(
+        arrangedBefore(
+          labourCostAuthored(base, chain),
+          at('surface.custom_repair_order_detail'),
+        ),
+      ),
+    ]);
     fixture = nextPlatformRelease(
       readCompiled(),
       authored,

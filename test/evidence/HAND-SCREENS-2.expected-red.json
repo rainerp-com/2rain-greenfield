@@ -52,6 +52,40 @@
           "expected": "was expected to not match"
         }
       ]
+    },
+    {
+      "name": "hs-rates-lost-after-lines",
+      "claim": "On a page with lines, arranged before the pay rates were a part, they still follow the lines.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "layout.parts ? renderDefaultParts(context, 'afterTables') : ''",
+      "replacement": "''",
+      "test": {
+        "files": ["test/postgres/labour-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/labour-cost.test.ts",
+          "name": "pay rate list: a holder sees every rate of the company, nobody else any",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "hs-taken-off-comes-back",
+      "claim": "Customize does not offer to take off what would come back by itself.",
+      "file": "packages/customization/src/layout-revision.ts",
+      "original": "command.action === 'removePart' && comesBack(b, member)",
+      "replacement": "command.action === 'create' && comesBack(b, member)",
+      "test": {
+        "files": ["test/unit/record-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-parts.test.ts",
+          "name": "a page arranged while the notices were drawn by hand keeps them, each once",
+          "expected": "Missing expected exception"
+        }
+      ]
     }
   ]
 }

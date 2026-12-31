@@ -1051,6 +1051,29 @@ test('a page arranged while the notices were drawn by hand keeps them, each once
       }),
       all.filter((one) => one !== source),
     );
+  // Taken off, it would stand there again: that is said, and nothing is approved
+  // that changes nothing. What was a part from the start goes.
+  const page = targetIn(designed([old]));
+  const fixed = {
+    ...parts![0]!,
+    id: 'part/fixed',
+    entries: [{ ...tides(), source: RATES }],
+  };
+  page.body.parts = [...parts!, fixed];
+  page.body.order = [...order, fixed.id];
+  const off = (target: LayoutTarget, member: string) =>
+    layoutCommand(target, { action: 'removePart', member });
+  assert.throws(
+    () => off(page, fixed.id),
+    /come back by itself.*say when it shows/u,
+  );
+  assert.equal(off(page, parts![0]!.id).edits[0]!.kind, 'removePart');
+  const later = structuredClone(page.body);
+  later.order = later.order.filter((one) => one !== NOTICES_MEMBER);
+  assert.equal(
+    off({ ...page, body: later }, fixed.id).edits[0]!.kind,
+    'removePart',
+  );
   // Arranged from now on: what its company took off is off.
   assert.deepEqual(left({ parts }), []);
   // A page that is arranged from now on has each as a part, and no such member.

@@ -218,15 +218,20 @@ test('one read that fails speaks for its own part alone, and no company is not "
 
 test('what a way sends opens a page and never says the yes for a person', () => {
   const folder = 'apps/web/src/engine-answers/';
-  const sent = readdirSync(folder).flatMap((name) =>
-    [
-      ...readFileSync(folder + name, 'utf8').matchAll(
-        /\bsends: \{([\s\S]*?)\n\s*\},?\n/gu,
-      ),
-    ].flatMap(([, body]) =>
-      [...body!.matchAll(/^\s*(\w+)(?::|,$)/gmu)].map(([, key]) => key!),
+  const blocks = readdirSync(folder).flatMap((name) => [
+    ...readFileSync(folder + name, 'utf8').matchAll(
+      /\bsends: \{([\s\S]*?)\n\s*\},?\n/gu,
     ),
+  ]);
+  const sent = blocks.flatMap(([, body]) =>
+    [...body!.matchAll(/^\s*(\w+)(?::|,$)/gmu)].map(([, key]) => key!),
   );
+  // Each one is seen: one written on a single line, or taken from elsewhere, is
+  // not, and turns this red.
+  const written = readdirSync(folder).flatMap((name) => [
+    ...readFileSync(folder + name, 'utf8').matchAll(/\bsends\b/gu),
+  ]);
+  assert.equal(written.length, blocks.length);
   assert.ok(sent.length > 0);
   // The review of an operation, or the first page of a Task: each asks for a yes.
   // A stage, a digest or a grant is what a yes is sent with.
