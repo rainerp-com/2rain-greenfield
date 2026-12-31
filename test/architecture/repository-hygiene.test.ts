@@ -438,6 +438,7 @@ const suiteDefinitions = [
       'test/unit/list-display-state.test.ts',
       'test/unit/list-file.test.ts',
       'test/unit/lists-meet-holds.test.ts',
+      'test/unit/live-change.test.ts',
       'test/unit/live-parts.test.ts',
       'test/unit/location-definition.test.ts',
       'test/unit/lock-order.test.ts',

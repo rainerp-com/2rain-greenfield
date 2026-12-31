@@ -792,6 +792,7 @@ export const reachabilityProducers = [
     'test/unit/day-spans.test.ts',
     'test/unit/row-paper-share.test.ts',
     'test/unit/first-guess.test.ts',
+    'test/unit/live-change.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',
