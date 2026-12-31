@@ -119,19 +119,13 @@ test(
                 await client.query(
                   "SET LOCAL session_replication_role='replica'",
                 );
-                // The live release, as it is without this type and its acts.
-                await client.query(
-                  `UPDATE platform.release_artifact_blobs b
-                      SET canonical_bytes=x.now, byte_length=octet_length(x.now)
-                     FROM (SELECT k.content_hash, convert_to((w.was || jsonb_build_object('operations',(SELECT coalesce(jsonb_agg(o),'[]') FROM jsonb_array_elements(w.was->'operations') o WHERE NOT o::text LIKE '%custom\\_zarf%')))::text,'UTF8') AS now
-                             FROM platform.active_release_pointers p JOIN platform.tenant_release_projection_links l USING (tenant_id,environment_id,release_id)
-                             JOIN platform.tenant_release_chunk_links c USING (tenant_id,environment_id,release_id,projection_instance_id)
-                             JOIN platform.release_artifact_blobs k ON k.content_hash=c.chunk_hash
-                             CROSS JOIN LATERAL (SELECT convert_from(k.canonical_bytes,'UTF8')::jsonb AS was) w
-                            WHERE l.projection_family_id='northstar.compiler:projection-family.operation-catalog') x
-                    WHERE b.content_hash=x.content_hash`,
-                );
                 await client.query('DELETE FROM platform.standing_yes_checked');
+                // The live design, as it is without this type and its acts.
+                await client.query(
+                  `CREATE OR REPLACE FUNCTION north_star_internal.standing_design(t uuid, e uuid) RETURNS jsonb LANGUAGE sql STABLE AS $$
+                     SELECT d || jsonb_build_object('operations',(SELECT jsonb_agg(o) FROM jsonb_array_elements(d->'operations') o WHERE o::text NOT LIKE '%custom\\_zarf%'))
+                       FROM (SELECT platform.document_app(t,e,NULL) AS d) x $$`,
+                );
                 await client.query(
                   "SELECT set_config('north_star.tenant_id',$1,true), set_config('north_star.environment_id',$2,true), set_config('north_star.principal_id',$3,true)",
                   [w.tenantId, w.environmentId, w.owner.principalId],

@@ -3918,7 +3918,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         label: 'Which program, and what it may do',
         type: 'choice',
         required: true,
-        starts: 'empty',
+        starts: 'now',
       },
       {
         id: 'howMany',

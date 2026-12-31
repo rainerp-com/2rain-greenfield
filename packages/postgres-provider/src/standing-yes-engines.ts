@@ -16,6 +16,7 @@ import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
   withTrustedRequestRead,
   withTrustedRequestTransaction,
@@ -138,14 +139,21 @@ export function standingYesEngines({
   };
   const owns = async (view: RequestRuntimeView, company: string | null) =>
     company !== null &&
-    ((
-      await reading<{ owner: boolean }>(
-        view,
-        'SELECT owner FROM north_star_internal.program_app_rights($1)',
-        [company],
-      )
-    )[0]?.owner ??
-      false);
+    (await withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) =>
+        withModuleRuntimeRole(
+          client,
+          async () =>
+            (
+              await client.query<{ owner: boolean }>(
+                'SELECT owner FROM north_star_internal.program_app_rights($1)',
+                [company],
+              )
+            ).rows[0]?.owner ?? false,
+        ),
+    ));
   const yeses = (view: RequestRuntimeView, company: string) =>
     reading<Yes>(
       view,
@@ -313,7 +321,9 @@ export function standingYesEngines({
             kind: 'nothing',
             says: 'No program of your company prepares anything that could be signed for. A workflow has to propose it, or an app has to be allowed to ask for it.',
           };
-        const chosen = all.find(({ id }) => id === given.what);
+        // The only one stands there already, with what it offers below it.
+        const what = given.what || (all.length === 1 ? all[0]!.id : '');
+        const chosen = all.find(({ id }) => id === what);
         const filledIn = chosen
           ? termsOf(chosen.name, chosen.act, given)
           : { at: 'what', says: 'Choose the program and what it may do.' };
@@ -325,7 +335,7 @@ export function standingYesEngines({
                 'What stands on no yes here is asked of a person, every time. So is what is above your numbers.',
               ),
             ],
-            starts: {},
+            starts: { what },
             choices: {
               what: all.map(({ id, label }) => ({ id, label })),
               amount: (chosen?.act.amounts ?? []).map(({ fieldId, label }) => ({

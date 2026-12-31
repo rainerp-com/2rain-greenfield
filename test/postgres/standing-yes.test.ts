@@ -136,7 +136,24 @@ test(
             const both = [await agreed('10'), await agreed('10')];
             const leases = [await w.lease(), await w.lease()];
             assert.ok(leases[0] && leases[1]);
-            const ends = await Promise.all(leases.map((one) => w.answer(one!)));
+            // The counter is held until both have come to it, so that neither reads what
+            // the other one has counted.
+            const held = await pool.connect();
+            await held.query('BEGIN');
+            await held.query(
+              'SELECT 1 FROM platform.standing_yes_days FOR UPDATE',
+            );
+            const answers = Promise.all(leases.map((one) => w.answer(one!)));
+            for (let tries = 0; tries < 200; tries += 1) {
+              const { rows } = await pool.query<{ n: number }>(
+                "SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%standing_yes_count%'",
+              );
+              if (rows[0]!.n === 2) break;
+              await new Promise((wake) => setTimeout(wake, 25));
+            }
+            await held.query('COMMIT');
+            held.release();
+            const ends = await answers;
             assert.deepEqual(
               ends.map(({ kind }) => kind).sort(),
               ['done', 'waits'],

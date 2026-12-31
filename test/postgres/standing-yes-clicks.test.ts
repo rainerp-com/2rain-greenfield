@@ -33,6 +33,7 @@ const role = (names: readonly string[]) => ({
   },
 });
 const DESIGN = [
+  { kind: 'declareChangeHistory', entity: ZIBBET, show: true },
   {
     kind: 'addField',
     entity: ZIBBET,
@@ -162,11 +163,14 @@ test('the late fee of an app: signed for, done by itself, told in history, and s
       await at(yeses);
       await press('Let a program do something by itself');
       const form = page.locator('form[data-step-ask]');
-      const what = form.getByLabel(/Which program, and what it may do/u);
-      await what.selectOption({
-        label: 'Yard Planner: Settle, on Zibbet',
-      });
-      await press('Show what fits');
+      // The only program there is stands there already.
+      assert.match(
+        await form
+          .getByLabel(/Which program, and what it may do/u)
+          .locator('option:checked')
+          .innerText(),
+        /^Yard Planner: Settle, on Zibbet$/u,
+      );
       await form.getByLabel('How many a day').fill('20');
       await form
         .getByLabel(/Counted by which amount/u)

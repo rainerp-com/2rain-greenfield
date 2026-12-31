@@ -51,6 +51,11 @@
           "file": "test/postgres/standing-yes.test.ts",
           "name": "without a signature a person is asked",
           "expected": "1 !== 0"
+        },
+        {
+          "file": "test/postgres/standing-yes.test.ts",
+          "name": "85.00 is done, 340.00 waits and says why",
+          "expected": "\"state\""
         }
       ]
     },
@@ -68,6 +73,11 @@
           "file": "test/postgres/standing-yes.test.ts",
           "name": "no amount, one below nothing and another currency are a person’s",
           "expected": "done"
+        },
+        {
+          "file": "test/postgres/standing-yes.test.ts",
+          "name": "the sum of the day, and its number",
+          "expected": "strictly deep-equal"
         }
       ]
     },
@@ -118,7 +128,7 @@
         {
           "file": "test/postgres/standing-yes.test.ts",
           "name": "a field by its name is filled in, and any other one waits",
-          "expected": "Missing expected rejection"
+          "expected": "standingYes\\.crosses|Missing expected rejection"
         }
       ]
     },
