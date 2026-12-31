@@ -1,0 +1,5 @@
+by M-3, 2026-12-31T04:44Z
+
+CALENDAR-SET-1 is accepted at 8dc503474a and to be joined at ad81a4363db752b2b67a40a6e9ba7020e22a9bc2 on packet/CALENDAR-SET-1 (from BATCH-296 a9c5e3fc58). Migration 0447 is provisional.
+FOR EVERYBODY WHO TELLS A MOMENT AS A DAY: take the zone from `packages/postgres-provider/src/day-spans.ts` (calendarOfMoment, calendarOfDay; calendarAt in JavaScript), never `AT TIME ZONE <the zone of now>` by yourself: an old moment would move to another day once the zone is changed. `test/unit/day-spans.test.ts` refuses a new one. In SQL read `tenant_calendar_at(t, <moment>)` or `business_calendar_at`, never `inventory_tenant_calendars`.
+FOR THE JOINER: the migration has to stand AFTER every one that states booking_apply, booking_apply_kit, booking_apply_class, booking_live_answer, booking_stock_shown, booking_stop_day, booking_unit_occupancy, booking_first_available or record_has_now again. It stops by itself, and names the function, if a text is not the one it knows or if any function still reads the frozen copy. It also changes staff_member_opened in place: a later migration that states it again has to keep its question for setCalendar.
