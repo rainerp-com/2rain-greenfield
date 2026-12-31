@@ -30,7 +30,6 @@ import {
   BOOKS_ACTS,
   booksAct,
 } from '../../packages/canonical-model/src/books-acts.js';
-import { onlyKeepsActs } from '../../packages/customization/src/acts-that-go.js';
 import {
   popupCommand,
   popupOptionId,
@@ -383,30 +382,4 @@ test('the acts and statements looked at are all there are', () => {
     [...statements!(authoredBefore)].sort(),
     STATEMENTS.map((one) => `northstar.app:query.bookkeeping_${one}`).sort(),
   );
-});
-
-test('the one change that goes ahead of a new version is that one alone', () => {
-  const part = {
-    kind: 'declareEnginePart',
-    part: 'northstar.ledger:part.bank',
-    page: 'northstar.app:surface.legal_entity_detail',
-    show: true,
-  };
-  const off = {
-    kind: 'addPopupActionRevision',
-    status: 'retired',
-    surface: PAGE,
-  };
-  for (const one of [part, off, { kind: 'changeSet', patches: [off, part] }])
-    assert.ok(onlyKeepsActs(authoredBefore, one), JSON.stringify(one));
-  for (const other of [
-    { ...part, show: false },
-    { ...part, page: 'northstar.app:surface.item_detail' },
-    { ...off, status: 'active' },
-    { ...off, surface: 'northstar.app:surface.item_detail' },
-    { kind: 'changeSet', patches: [off, { ...off, status: 'active' }] },
-    { kind: 'changeSet', patches: [part, { kind: 'addField' }] },
-    { kind: 'changeSet', patches: [] },
-  ])
-    assert.ok(!onlyKeepsActs(authoredBefore, other), JSON.stringify(other));
 });

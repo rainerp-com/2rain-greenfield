@@ -1,4 +1,4 @@
-// postgres-suite: postgres-910 (estimate 240 s)
+// postgres-suite: postgres-910 (estimate 300 s)
 /**
  * UPGRADE-REPAIR-1, slice 1: while a new version of ours is refused, or waits
  * for a yes, a company goes on changing its design on the version it has. What
@@ -15,8 +15,19 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { layoutCommand } from '../../packages/customization/src/layout-revision.js';
+import {
+  popupCommand,
+  popupOptionId,
+} from '../../packages/customization/src/popup-revision.js';
+import {
+  defaultBoardChoices,
+  draftBoardRevision,
+} from '../../packages/customization/src/board-revision.js';
 import { ITEM, shippedVersion, withOurs } from '../helpers/shipped-version.js';
 
+/** Every version of ours says this number: which is newer, the store knows. */
+const SHIPPED = '1.0.0';
 const text = (label: string) => ({
   kind: 'addField',
   entity: ITEM,
@@ -48,13 +59,35 @@ test('a refused and a waiting platform upgrade stop no change of the company', a
           )
         ).rows[0]!.root;
 
-      const first = shippedVersion(withOurs([], '1.0.0'));
+      const first = shippedVersion(withOurs([], SHIPPED));
       const starts = { ...options, compiledApplication: first.envelope };
       const runtime = await openComposedApplicationRuntime(starts);
       const before = await openCustomizeService(starts);
       let oldBase: string;
       try {
         oldBase = await baseOf(await publish(before, text('Crate count')));
+        // A type with stages of its own, for a board.
+        await publish(before, {
+          kind: 'changeSet',
+          patches: [
+            {
+              kind: 'addRecordType',
+              label: 'Oven',
+              companyOwnership: 'entityOwned',
+              fields: [{ label: 'Name', type: 'text', required: true }],
+            },
+            {
+              kind: 'declareLifecycle',
+              entity: 'northstar.app:entity.custom_oven',
+              initial: 'Cold',
+              states: [
+                { label: 'Cold', role: 'inProgress' },
+                { label: 'Hot', role: 'success' },
+              ],
+              transitions: [{ from: 'Cold', to: 'Hot', label: 'Heat' }],
+            },
+          ],
+        });
       } finally {
         await before.close();
         await runtime.close();
@@ -62,7 +95,7 @@ test('a refused and a waiting platform upgrade stop no change of the company', a
 
       // Ours brings a field of the same name: refused, and nobody is stopped.
       const clash = shippedVersion(
-        withOurs([{ label: 'Crate count' }], '1.1.0'),
+        withOurs([{ label: 'Crate count' }], SHIPPED),
         first,
       );
       const refusedAt = { ...options, compiledApplication: clash.envelope };
@@ -77,7 +110,7 @@ test('a refused and a waiting platform upgrade stop no change of the company', a
         const shelf = await publish(during, text('Shelf'));
         assert.equal(await baseOf(shelf), oldBase, 'the base it stands on');
         const status = await during.service.status();
-        assert.equal(status.activeChain.length, 2);
+        assert.equal(status.activeChain.length, 3);
         assert.equal(
           status.upgradeRefusal?.code,
           'FIELD_COLLISION',
@@ -88,7 +121,7 @@ test('a refused and a waiting platform upgrade stop no change of the company', a
           status.activeReleaseId,
         );
         await during.service.rollback();
-        assert.equal((await during.service.status()).activeChain.length, 1);
+        assert.equal((await during.service.status()).activeChain.length, 2);
       } finally {
         await during.close();
         await second.close();
@@ -96,7 +129,7 @@ test('a refused and a waiting platform upgrade stop no change of the company', a
 
       // One that fits: it waits, a change goes live, and it is prepared again.
       const fits = shippedVersion(
-        withOurs([{ label: 'Dock note' }], '1.2.0'),
+        withOurs([{ label: 'Dock note' }], SHIPPED),
         first,
       );
       const waitsAt = { ...options, compiledApplication: fits.envelope };
@@ -108,8 +141,80 @@ test('a refused and a waiting platform upgrade stop no change of the company', a
         // Drafted while it waits, and live after it went: "draft it again".
         const late = await waiting.service.draft(text('Late'), 'visualBuilder');
         assert.ok(late.status === 'drafted');
+        // What binds itself to the page, the stages and the act it stands on.
+        const targets = await waiting.service.targets();
+        const part = await waiting.service.draft(
+          layoutCommand(
+            targets.layouts!.find(
+              ({ body }) =>
+                body.surfaceId === 'northstar.app:surface.item_detail' &&
+                body.mode === 'detail',
+            )!,
+            { action: 'create', label: 'Baking' },
+          ),
+          'visualBuilder',
+        );
+        const board = targets.boards!.find(({ retireOnly }) => !retireOnly)!;
+        const act = targets.popupActions!.find(
+          ({ fields, idle, target }) =>
+            !idle && target.kind === 'update' && fields.length,
+        )!;
+        // Approved, and not live yet when another change goes live before it.
+        await waiting.service.approve(prepared.upgradeId);
+        assert.deepEqual((await waiting.service.status()).upgradeStands, {
+          state: 'approved',
+          storage: true,
+        });
+        assert.ok(part.status === 'drafted', JSON.stringify(part));
+        await waiting.service.approve(part.patchId);
+        // What prepares it again fails: the change is live all the same.
+        await pool.query(
+          'ALTER TABLE platform.customization_upgrades ADD CONSTRAINT made_up CHECK (false) NOT VALID',
+        );
+        await waiting.service.activate(part.patchId);
+        const failed = await waiting.service.status();
+        assert.equal(failed.activeChain.at(-1)?.patchId, part.patchId);
+        assert.deepEqual(failed.upgradeStands, { state: 'preparing' });
+        await pool.query(
+          'ALTER TABLE platform.customization_upgrades DROP CONSTRAINT made_up',
+        );
+        await assert.rejects(waiting.service.activate(prepared.upgradeId));
+        const ready = async () =>
+          (await waiting.service.status()).upgrades.filter(
+            ({ state }) => state === 'drafted',
+          ).length;
+        // Not at every pass, and then again.
+        await waiting.service.stageDraftedUpgrades();
+        assert.equal(await ready(), 0);
+        await waiting.service.stageDraftedUpgrades({
+          now: () => performance.now() + 60_000,
+        });
+        assert.equal(await ready(), 1);
+        // This worker was given no login that may put it up.
+        assert.deepEqual((await waiting.service.status()).upgradeStands, {
+          state: 'notPutUp',
+        });
+        const own = [
+          part.patchId,
+          await publish(
+            waiting,
+            draftBoardRevision(board, 'Stages', defaultBoardChoices(board)),
+          ),
+          await publish(
+            waiting,
+            popupCommand([act], {
+              option: popupOptionId(act),
+              label: 'Change it',
+              inputs: act.fields.map(({ id }) => ({
+                binding: id,
+                source: 'entry',
+              })),
+            }),
+          ),
+        ];
         const bin = await publish(waiting, text('Bin'));
-        assert.equal(await baseOf(bin), oldBase);
+        for (const one of [...own, bin])
+          assert.equal(await baseOf(one), oldBase);
         const { upgrades } = await waiting.service.status();
         assert.equal(
           upgrades.find(({ upgradeId }) => upgradeId === prepared.upgradeId)
@@ -118,7 +223,8 @@ test('a refused and a waiting platform upgrade stop no change of the company', a
         );
         const again = upgrades.filter(({ state }) => state === 'drafted');
         assert.equal(again.length, 1);
-        assert.ok(again[0]!.patchIds.includes(bin as never));
+        for (const one of [...own, bin])
+          assert.ok(again[0]!.patchIds.includes(one as never));
         await assert.rejects(waiting.service.approve(prepared.upgradeId), {
           code: 'CUSTOMIZE_DRAFT_STALE',
         });
@@ -126,9 +232,10 @@ test('a refused and a waiting platform upgrade stop no change of the company', a
         await waiting.service.activate(again[0]!.upgradeId);
         const after = await waiting.service.status();
         assert.deepEqual(
-          after.activeChain.map(({ displayLabel }) => displayLabel),
-          ['Crate count', 'Bin'],
+          after.activeChain.slice(2).map(({ patchId }) => patchId),
+          [...own, bin],
         );
+        assert.equal(after.upgradeStands, undefined);
         await assert.rejects(waiting.service.approve(late.patchId), {
           code: 'CUSTOMIZE_DRAFT_STALE',
         });
@@ -139,15 +246,80 @@ test('a refused and a waiting platform upgrade stop no change of the company', a
         await third.close();
       }
 
-      // A server that is older than the live application changes nothing.
-      const old = await openCustomizeService(starts);
+      // One more, that only names a field otherwise, so that there is a way back.
+      const renamed = withOurs([{ label: 'Dock note' }], SHIPPED);
+      const later = shippedVersion(
+        {
+          ...renamed,
+          fields: (renamed.fields as Record<string, unknown>[]).map((field) =>
+            field.fieldId === 'northstar.app:field.item_name'
+              ? { ...field, label: 'Product' }
+              : field,
+          ),
+        },
+        fits,
+      );
+      const newest = { ...options, compiledApplication: later.envelope };
+      const fourth = await openComposedApplicationRuntime(newest);
+      const last = await openCustomizeService(newest);
+      try {
+        const prepared = fourth.customizationUpgrade;
+        assert.ok(prepared?.status === 'drafted', JSON.stringify(prepared));
+        await last.service.approve(prepared.upgradeId);
+        await last.service.activate(prepared.upgradeId);
+      } finally {
+        await last.close();
+        await fourth.close();
+      }
+
+      // The server before is started again. It has the same number, and this
+      // company was given it first: it changes nothing and goes back to nothing.
+      const versions = async () =>
+        (
+          await pool.query<{ rows: number }>(
+            'SELECT count(*)::int AS rows FROM platform.customization_upgrades',
+          )
+        ).rows[0]!.rows;
+      const old = await openCustomizeService(waitsAt);
+      const had = await versions();
       try {
         await assert.rejects(
           old.service.draft(text('Too old'), 'visualBuilder'),
           { code: 'CUSTOMIZE_BASE_MOVED', message: /older version/u },
         );
+        assert.deepEqual(await old.service.stageDraftedUpgrades(), []);
+        assert.equal(await versions(), had);
+        // A start of its own prepares the way back; no worker puts it up.
+        assert.equal((await old.service.prepareUpgrade()).status, 'drafted');
+        assert.deepEqual(
+          (await old.service.stageDraftedUpgrades()).map((one) =>
+            'code' in one ? one.code : one.status,
+          ),
+          ['CUSTOMIZE_UPGRADE_DOWNGRADE'],
+        );
+        assert.equal((await old.service.status()).upgradeStands, undefined);
       } finally {
         await old.close();
+      }
+
+      // One this company was never given, whatever its number: nothing either.
+      const never = shippedVersion(
+        withOurs([{ label: 'Dock note' }, { label: 'Oven note' }], '9.0.0'),
+        fits,
+      );
+      const unknown = await openCustomizeService({
+        ...options,
+        compiledApplication: never.envelope,
+      });
+      try {
+        await assert.rejects(
+          unknown.service.draft(text('Never seen'), 'visualBuilder'),
+          { code: 'CUSTOMIZE_BASE_MOVED', message: /never set up/u },
+        );
+        assert.deepEqual(await unknown.service.stageDraftedUpgrades(), []);
+        assert.equal((await unknown.service.status()).upgradeStands, undefined);
+      } finally {
+        await unknown.close();
       }
     },
     LINEAGE_INSTALL_VOLUME,
