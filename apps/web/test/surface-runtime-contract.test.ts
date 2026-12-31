@@ -5535,7 +5535,7 @@ test('the Builder offers stock only on eligible previews and preserves the expli
       assert.match(html, /Confirm each slip to take from stock/u);
       assert.match(html, /quantities only/u);
       assert.match(html, /never moves stock automatically/u);
-      assert.match(html, /No journal entry is created/u);
+      assert.doesNotMatch(html, /No journal entry is created/u);
       assert.doesNotMatch(html, /enable each issue and return action/u);
     };
     const selection = render('selection', selected);
@@ -5634,7 +5634,7 @@ test('the Builder offers stock only on eligible previews and preserves the expli
           ),
           'review omitted the manual planning step',
         );
-        assert.match(html, /No journal entry is created/u);
+        assert.doesNotMatch(html, /No journal entry is created/u);
         assert.doesNotMatch(html, /enable each issue and return action/u);
         assert.doesNotMatch(html, /does not reserve or move stock/u);
       }
@@ -5811,7 +5811,7 @@ test('the Builder keeps an unpriced receipt distinct from a plan or issue throug
           html.includes('Job &amp; project') &&
           html.includes('adds') &&
           html.includes('without a cost') &&
-          html.includes('No journal entry'),
+          !html.includes('No journal entry'),
         'the receipt hid the stock direction or absent cost',
       );
       assert.doesNotMatch(
@@ -5911,7 +5911,7 @@ test('the Builder carries a receipt against source lines through both signed dec
       assert.ok(
         html.includes('Confirm Receive stock') &&
           html.includes('without a cost') &&
-          html.includes('No journal entry'),
+          !html.includes('No journal entry'),
         'the matched receipt hid the final stock effect',
       );
     };
@@ -6007,7 +6007,7 @@ test('the Builder keeps reducing On order distinct from a quantity hold through 
           html.includes('The hold leaves On order unchanged') &&
           html.includes('Only a confirmed receipt reduces On order') &&
           html.includes('without a cost') &&
-          html.includes('No journal entry'),
+          !html.includes('No journal entry'),
         'the supply receipt omitted when On order changes or how the hold works',
       );
     };

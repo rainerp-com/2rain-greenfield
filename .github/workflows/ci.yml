@@ -1533,6 +1533,7 @@ jobs:
             885,
             873,
             905,
+            906,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30

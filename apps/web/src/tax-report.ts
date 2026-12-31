@@ -5,6 +5,7 @@ import type {
   TaxReportFigure,
   TaxReportGateway,
 } from '../../../packages/postgres-provider/src/tax-report.js';
+import { firstDayWords } from '../../../packages/canonical-model/src/first-day-words.js';
 import {
   dayCell,
   figureCell,
@@ -209,8 +210,8 @@ export const TAX_REPORT_REFUSALS: Readonly<
 > = {
   unavailable:
     'This report is not available to you for this company. It is for people who may read the ledger reports of the company.',
-  booksNotStarted:
-    'This company has not started its books, so there is nothing to compare its bills with. Set the day its books start first.',
+  booksNotStarted: firstDayWords('firstDay.taxReport', { setsUp: true }),
+  notYet: firstDayWords('firstDay.taxReport', null),
   badDate: 'Enter each day as a full date, for example 2026-12-31.',
   wrongDays: 'Choose a first day that is not after the last day.',
   tooManyRows:

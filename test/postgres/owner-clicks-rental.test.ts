@@ -354,7 +354,7 @@ test('an owner alone builds, prices and bills a booked record by clicking', asyn
         assert.deepEqual(
           [issued.summary, issued.rows],
           [
-            `Total CAD ${TOTAL}. Account map 0.`,
+            `Total CAD ${TOTAL}.`,
             [
               ['1100 Accounts receivable', 'receivable', '', TOTAL, ''],
               ['4000 Revenue', 'revenue', '', '', TOTAL],
