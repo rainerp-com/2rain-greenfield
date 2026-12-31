@@ -1642,7 +1642,8 @@ registerConfigBlock({
       otherwise: 'refuse',
       cure: 'Give the right to approve to a role that somebody else holds, name another approver, or let whoever asks approve as well.',
     });
-    /** A change in a stage where the plain edit is closed is proposed. */
+    /** A yes for a change opens no stage that is closed for editing: the
+     * program refuses to take the change at all (pressed). */
     const proposed = live(design, 'operations').flatMap((op): Act[] => {
       if (!op.changeApproval) return [];
       const entityId = target(effectOf(op).entity);
@@ -1665,7 +1666,17 @@ registerConfigBlock({
               by: person(design, op, narrowings(design)),
               from,
               ...{ shows: [], fills: [] },
-              needs: [need(op.changeApproval as Json, 'Changes')],
+              needs: [
+                needOf(
+                  'approval',
+                  `a change while it is ${stageNames(design, from)} needs a yes`,
+                  {
+                    kind: 'never',
+                    why: 'It is closed for editing there, and a yes does not open it.',
+                  },
+                  `Let ${labelOf(design, entityId)} be edited in that stage, or take the stage off the approval.`,
+                ),
+              ],
             },
           ]
         : [];

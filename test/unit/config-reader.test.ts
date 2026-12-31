@@ -112,7 +112,8 @@ const TOLD: Readonly<
   '23': ['doesNotHold who stage', 'pass_action_give'],
   '24': 'refused',
   '25': ['doesNotHold what rule', 'claim_repair_generate'],
-  '27': ['doesNotHold who approval', 'drawing_update'],
+  // Pressed since: a yes opens no closed stage, so both of them are wrong.
+  '27': ['doesNotHold what approval', 'drawing_update', 'drawing'],
   '28': ['doesNotHold who record', 'crate_lines_create'],
   '29': ['doesNotHold who stage', 'permit_action_use_up', 'permit'],
   // Both of the reader's own: 5 to 9 fails as well as under 5.
@@ -846,7 +847,8 @@ test('an approval of changes “while Agreed” is told of Agreed, and not of Dr
   )!.wrong();
   const { can, findings } = checkConfig(design, input);
   const told = findings.filter(
-    ({ entityId }) => entityId === entity('drawing'),
+    ({ entityId, block }) =>
+      entityId === entity('drawing') && block === 'approval',
   );
   assert.deepEqual(
     told.map(({ subject }) => subject),

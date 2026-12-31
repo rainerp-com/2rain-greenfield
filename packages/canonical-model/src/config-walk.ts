@@ -1128,13 +1128,7 @@ export class World {
       !other.from ||
       other.from.includes(stood) ||
       (own && other.from.includes(this.#stage(slot, start)));
-    if (
-      begins &&
-      other.needs.some(
-        ({ want, whileIn }) =>
-          want.kind === 'yes' && whileIn?.includes(stood) !== false,
-      )
-    )
+    if (begins && this.#needsYes(other, stood))
       this.yesOf.set(act, (this.yesOf.get(act) ?? new Set()).add(other));
     if (step.sets !== undefined) {
       if (!begins)
@@ -1472,13 +1466,7 @@ export class World {
         values: Object.fromEntries(
           values.filter(([id, value]) => value !== 'empty' && shows(act, id)),
         ),
-        ...ground.who(
-          act,
-          act.needs.some(
-            ({ want, whileIn }) =>
-              want.kind === 'yes' && whileIn?.includes(stage) !== false,
-          ),
-        ),
+        ...ground.who(act, this.#needsYes(act, stage)),
       };
       steps.push(one);
       return one;
@@ -1604,24 +1592,33 @@ export class World {
     if (more) press(more, this.reached[at]!.state);
     return steps;
   }
-  /** Ways on which every act of the record is done that can be done for sure. */
-  ways(): readonly (readonly WayStep[])[] {
-    const done = [...this.done].flatMap(([actId, by]) =>
-      [...by.values()]
-        .filter(({ sure }) => sure)
-        .sort((a, b) => a.at - b.at)
-        .slice(0, 1)
-        .map((first) => ({ actId, ...first })),
+  /** Whether an act needs a yes in this stage. */
+  #needsYes({ needs }: Act, stage: string | null): boolean {
+    return needs.some(
+      ({ want, whileIn }) =>
+        want.kind === 'yes' && whileIn?.includes(stage ?? '') !== false,
     );
+  }
+  /** Ways on which every act of the record is done that can be done for sure;
+   * where it needs a yes in some stages, with one and without. */
+  ways(): readonly (readonly WayStep[])[] {
+    const first = new Map<string, { at: number; edge: Edge }>();
+    for (const by of this.done.values())
+      for (const [stage, { at, edge, sure }] of by) {
+        const key = `${edge.act.actId} ${String(this.#needsYes(edge.act, stage))}`;
+        if (sure && !((first.get(key)?.at ?? Infinity) <= at))
+          first.set(key, { at, edge });
+      }
     const on = new Set<string>();
     // The farthest first: most of the others are done on the way there.
-    return done
-      .sort((a, b) => b.at - a.at)
-      .flatMap(({ actId, at, edge }) => {
-        if (on.has(actId)) return [];
+    return [...first]
+      .sort(([, a], [, b]) => b.at - a.at)
+      .flatMap(([key, { at, edge }]) => {
+        if (on.has(key)) return [];
         const way = this.way(at, edge);
-        for (const { act, entityId } of way)
-          if (entityId === this.entityId) on.add(act.actId);
+        for (const { act, yes, entityId } of way)
+          if (entityId === this.entityId)
+            on.add(`${act.actId} ${String(yes !== undefined)}`);
         return [way];
       });
   }

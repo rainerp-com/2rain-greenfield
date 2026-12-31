@@ -83,6 +83,7 @@ const THIRD: Readonly<Record<string, Told>> = {
   P02: { wrong: ['doesNotHold when rule', 'site_action_go_on'] },
   P03: { wrong: ['doesNotHold when stage', 'visit_action_finish'] },
   M01: { wrong: ['doesNotHold when kept while', 'job_part_generate'] },
+  M02: { wrong: ['doesNotHold who approval', 'drawing_update'] },
   ...{ R01: {}, R02: {}, R03: {}, R04: {}, R05: {}, R06: {} },
 };
 const ask = ([design, more]: Made, types: readonly string[]) => {

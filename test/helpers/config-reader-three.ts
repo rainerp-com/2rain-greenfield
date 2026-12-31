@@ -3,8 +3,7 @@
  * (`reviews/SETUP-CHECK-1-3.md`), as they wrote them. T01 to T20 were written
  * down BEFORE the check was run on any of them. Each wrong one stands beside a
  * right twin that differs in one thing. Invented small companies; `press` is
- * what people do there. M01 is of SETUP-CHECK-4: what a button makes is asked
- * for more than the checks on its values.
+ * what people do there. M01 and M02 are of SETUP-CHECK-4.
  */
 import type { CheckInput } from '../../packages/canonical-model/src/config-check.js';
 import type { Person } from '../../packages/canonical-model/src/config-contract.js';
@@ -772,6 +771,38 @@ const madeWhereKept = (at: string) =>
     },
   ]);
 
+/** Of SETUP-CHECK-4: an agreed drawing is changed with a yes; it is open there. */
+const changedWithYes = (stays: boolean): Made => [
+  designOf([
+    type('Drawing'),
+    stages(
+      'drawing',
+      ['Draft', 'Agreed', 'Agree'],
+      ['Agreed', 'Built', 'Build'],
+    ),
+    role('clerk', 'Clerk', [
+      ...rights('drawing'),
+      'drawing_action_agree',
+      'drawing_action_build',
+    ]),
+    role('keeper', 'Keeper', ['drawing_read', 'drawing_update']),
+    {
+      kind: 'requireApproval',
+      entity: entity('drawing'),
+      changes: true,
+      whileIn: ['Agreed'],
+      approver: { kind: 'role', roleKey: 'keeper' },
+    },
+    role('keeper', 'Keeper', [
+      'drawing_read',
+      'drawing_update',
+      'drawing_approve_changes',
+    ]),
+  ]),
+  {
+    people: [who('Lou', 'clerk'), ...(stays ? [who('Kim', 'keeper')] : [])],
+  },
+];
 /** Part 3, ordinary ones that work. A hairdresser. */
 const salon = () =>
   designOf([
@@ -1319,6 +1350,15 @@ export const DESIGNS: readonly Design[] = [
       ...(which === 'wrong' ? [{ press: 'agree', on: 'job' }] : []),
       { press: 'part_generate', on: 'job' },
     ],
+  },
+  {
+    key: 'M02 a change with a yes, and the keeper left',
+    meets: 'an agreed drawing is never changed',
+    types: ['drawing'],
+    wrong: () => changedWithYes(false),
+    right: () => changedWithYes(true),
+    // The yes itself is pressed on its way.
+    press: () => [{ by: 'Clerk', make: 'drawing' }],
   },
   // Part 3: they work, and none may be told as a fault.
   {
