@@ -1,9 +1,9 @@
 -- RECORD-TREE-4: which records ever stood in this one. Every change of a link has left its change document since the
 -- first day, but a document is found only by the record that changed (0097), never by the records it names. This index
--- finds it by those: every value before and after that is the ID of a record. It is built of the database's own
--- functions. No second table: the documents stay the only truth.
+-- finds it by those: every value before and after that is the ID of a record, but for the company a new record names.
+-- It is built of the database's own functions. No second table: the documents stay the only truth.
 CREATE INDEX trust_business_change_documents_named_idx ON platform.trust_business_change_documents USING gin
-  (jsonb_path_query_array(changes, '$[*].*.value ? (@ like_regex "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")'))
+  (jsonb_path_query_array(changes, '$[*] ? (@.fieldId != "legalEntityId").*.value ? (@ like_regex "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")'))
   WITH (fastupdate = off);
 
 -- The records of these types whose documents say that one of these links (as a document writes them) led to `named`, or
@@ -22,7 +22,7 @@ DECLARE
     RAISE EXCEPTION 'module.trustedScopeRequired'; END IF;
   RETURN QUERY SELECT d.record_type, d.record_id
     FROM platform.trust_business_change_documents d
-   WHERE jsonb_path_query_array(d.changes, '$[*].*.value ? (@ like_regex "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")')
+   WHERE jsonb_path_query_array(d.changes, '$[*] ? (@.fieldId != "legalEntityId").*.value ? (@ like_regex "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")')
          ? named::text
      AND d.tenant_id = t AND d.environment_id = e AND d.invocation_outcome = 'SUCCEEDED' AND d.record_type = ANY(types)
      AND EXISTS (SELECT FROM jsonb_array_elements(d.changes) c WHERE c->>'fieldId' = ANY(links)

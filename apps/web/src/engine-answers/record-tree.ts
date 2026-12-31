@@ -8,7 +8,7 @@ import {
 import type {
   RecordStays,
   Stay,
-} from '../../../../packages/canonical-model/src/record-stays.js';
+} from '../../../../packages/canonical-model/src/record-tree-stays.js';
 import type {
   PartCell,
   RecordPartAnswer,

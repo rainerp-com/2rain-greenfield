@@ -48,6 +48,39 @@ export async function refusalOf(press: Promise<unknown>): Promise<string> {
   }
 }
 
+/** The same nooks under the same IDs in another company, each in the one of
+ * `places`: rows written straight into the table. */
+export const nooksElsewhere =
+  (pool: Pool) =>
+  async (nooks: readonly Placed[], places: readonly Placed[]) => {
+    const table = `north_star_module."${physicalNameFor('table', entity('nook'))}"`;
+    const inside = physicalNameFor(
+      'column',
+      `${link('nook_in_nook')}/target-record-id`,
+    );
+    const company = randomUUID();
+    // A column the database works out itself cannot be written.
+    const { rows } = await pool.query<{ columns: string }>(
+      `SELECT string_agg(quote_ident(column_name), ', ') AS columns
+       FROM information_schema.columns
+      WHERE table_schema = 'north_star_module' AND table_name = $1
+        AND is_generated = 'NEVER'`,
+      [physicalNameFor('table', entity('nook'))],
+    );
+    const { columns } = rows[0]!;
+    await pool.query('SET session_replication_role = replica');
+    for (const [at, { recordId }] of nooks.entries())
+      await pool.query(
+        `INSERT INTO ${table} (${columns})
+       SELECT ${columns} FROM (
+         SELECT (jsonb_populate_record(n, jsonb_build_object('legal_entity_id', $2::text, $3::text, $4::text))).*
+           FROM ${table} n WHERE n.record_id = $1 AND n.legal_entity_id = $5) r`,
+        [recordId, company, inside, places[at]!.recordId, COMPANY],
+      );
+    await pool.query('SET session_replication_role = origin');
+    return company;
+  };
+
 export async function shoreWorld(
   connection: PoolConfig,
   pool: Pool,
@@ -207,35 +240,7 @@ export async function shoreWorld(
         recordId: one.recordId,
         expectedRevision: await revision(kind, one),
       }),
-    /** The same nooks under the same IDs in another company, each in the one of
-     * `places`: rows written straight into the table. */
-    elsewhere: async (nooks: readonly Placed[], places: readonly Placed[]) => {
-      const table = `north_star_module."${physicalNameFor('table', entity('nook'))}"`;
-      const inside = physicalNameFor(
-        'column',
-        `${link('nook_in_nook')}/target-record-id`,
-      );
-      const company = randomUUID();
-      // A column the database works out itself cannot be written.
-      const { rows } = await pool.query<{ columns: string }>(
-        `SELECT string_agg(quote_ident(column_name), ', ') AS columns
-           FROM information_schema.columns
-          WHERE table_schema = 'north_star_module' AND table_name = $1
-            AND is_generated = 'NEVER'`,
-        [physicalNameFor('table', entity('nook'))],
-      );
-      const { columns } = rows[0]!;
-      await pool.query('SET session_replication_role = replica');
-      for (const [at, { recordId }] of nooks.entries())
-        await pool.query(
-          `INSERT INTO ${table} (${columns})
-           SELECT ${columns} FROM (
-             SELECT (jsonb_populate_record(n, jsonb_build_object('legal_entity_id', $2::text, $3::text, $4::text))).*
-               FROM ${table} n WHERE n.record_id = $1 AND n.legal_entity_id = $5) r`,
-          [recordId, company, inside, places[at]!.recordId, COMPANY],
-        );
-      await pool.query('SET session_replication_role = origin');
-    },
+    elsewhere: nooksElsewhere(pool),
     /** What the record stands in, as it is stored. */
     place: async (kind: 'nook' | 'trinket' | 'shelf', one: Placed) => {
       const at = (kind === 'shelf' ? ['in_shelf'] : ['in_nook', 'in_cabin'])

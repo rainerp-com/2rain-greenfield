@@ -33,7 +33,7 @@ import type { OwnResultGateway } from './own-result-read.js';
 import type { OutsideDoorsGateway } from './outside-door.js';
 import type { OutsideRecordsGateway } from './outside-records-read.js';
 import type { RecordChangesGateway } from './record-changes-read.js';
-import type { RecordStaysGateway } from './record-stays-read.js';
+import type { RecordStaysGateway } from './record-tree-stays-read.js';
 import type { RecordCodesGateway } from '../../runtime/src/record-codes.js';
 import type { RecordWithLinesGateway } from '../../runtime/src/record-with-lines.js';
 import type { ReadyBeforeGateway } from '../../runtime/src/ready-before-press.js';

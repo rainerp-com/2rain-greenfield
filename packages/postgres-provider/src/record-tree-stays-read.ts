@@ -21,7 +21,7 @@ import {
   type LinkStep,
   type RecordStays,
   type ToldStay,
-} from '../../canonical-model/src/record-stays.js';
+} from '../../canonical-model/src/record-tree-stays.js';
 import { sharedRecordRelationIds } from '../../canonical-model/src/role-choices.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -143,7 +143,9 @@ async function linkSteps(
     Omit<StoredStep, 'at'> & { readonly at: Date }
   >(
     `SELECT d.record_type AS "recordType", d.record_id AS "recordId",
-            i.policy_inputs#>>'{legalEntityId,value}' AS company,
+            coalesce(i.policy_inputs#>>'{legalEntityId,value}',
+              (SELECT made#>>'{newState,value}' FROM jsonb_array_elements(d.changes) made
+                WHERE made->>'fieldId' = 'legalEntityId')) AS company,
             c->>'fieldId' AS link, d.recorded_at AS at,
             c#>>'{oldState,value}' AS "from", c#>>'{newState,value}' AS "to"
        FROM unnest($1::text[], $2::text[]) asked(record_type, record_id)

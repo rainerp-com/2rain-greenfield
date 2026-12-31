@@ -1,0 +1,337 @@
+// postgres-suite: postgres-912 (estimate 120 s)
+/**
+ * RECORD-TREE-4 on PostgreSQL: what stood in a record and when, and where a
+ * record has stood, as each person may read it. The types are a made-up shore's
+ * (`record-tree-types.ts`): trinkets and nooks, in nooks and cabins.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import { staysAnswer } from '../../apps/web/src/engine-answers/record-tree.js';
+import type { RecordStays } from '../../packages/canonical-model/src/record-tree-stays.js';
+import {
+  STOOD_HERE_COLUMNS,
+  STOOD_HERE_SOURCE,
+  WHERE_IT_WAS_COLUMNS,
+  WHERE_IT_WAS_SOURCE,
+} from '../../packages/canonical-model/src/record-tree-source.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import { layoutCommand } from '../../packages/customization/src/index.js';
+import { knownForPages } from '../../packages/customization/src/known-for-page.js';
+import { STAYS_ON_PAGE } from '../../packages/postgres-provider/src/record-tree-stays-read.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { layoutOf } from '../helpers/fill-form-fixture.js';
+import { linkLaterPages, type Preview } from '../helpers/link-later-world.js';
+import {
+  entity,
+  link,
+  shoreTypes,
+  WHERE_IT_IS,
+} from '../helpers/record-tree-types.js';
+import { nooksElsewhere } from '../helpers/record-tree-world.js';
+import { roleReadsRelease } from '../helpers/role-reads-fixture.js';
+import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
+
+const NOOK = 'custom_nook';
+const CABIN = 'custom_cabin';
+const TRINKET = 'custom_trinket';
+const PAGE = 'northstar.app:surface.custom_nook_detail';
+/** The company places both on the page of a nook, as its form sends it. */
+const placed = (authored: Record<string, unknown>) =>
+  layoutCommand(
+    {
+      ...layoutOf(authored, PAGE, 'detail'),
+      known: knownForPages(authored as never)(
+        (authored.surfaces as { surfaceId: string }[]).find(
+          ({ surfaceId }) => surfaceId === PAGE,
+        ) as never,
+      ),
+    },
+    {
+      action: 'addPart',
+      part: {
+        label: 'The past of this nook',
+        entries: [
+          [STOOD_HERE_SOURCE, STOOD_HERE_COLUMNS] as const,
+          [WHERE_IT_WAS_SOURCE, WHERE_IT_WAS_COLUMNS] as const,
+        ].map(([source, columns]) => ({
+          source,
+          show: 'table' as const,
+          columns: columns.map(({ columnId }) => ({ columnId })),
+        })),
+      },
+    },
+  );
+
+test('the past of a tree', { timeout: 600_000 }, async (t) => {
+  const release = roleReadsRelease(
+    ...(shoreTypes() as never[]),
+    WHERE_IT_IS as never,
+    placed as never,
+  );
+  const w = await roleReadsWorldOf('record-tree-past', release);
+  const { runtime } = w.world;
+  const pages = linkLaterPages({
+    run: w.run as never,
+    gateway: runtime.linkChanges,
+  });
+  const add = (
+    type: string,
+    name: string,
+    places: Record<string, string> = {},
+  ) => w.made(type, { name }, places);
+  const move = async (
+    type: string,
+    id: string,
+    at: string,
+    to: string | null,
+  ) => {
+    const ask = pages.ask(type, at, id, to);
+    const seen = await pages.look(ask, w.ana.actor as never);
+    assert.equal(seen.kind, 'preview', JSON.stringify(seen));
+    const done = await pages.yes(ask, seen as Preview, w.ana.actor as never);
+    assert.equal(done.kind, 'changed', JSON.stringify(done));
+  };
+  const read = (
+    which: 'here' | 'there',
+    type: string,
+    recordId: string,
+    who = w.ana,
+    more: object = {},
+  ) =>
+    w.run(who.actor, (view) =>
+      runtime.recordStays(view as never, {
+        entityId: `northstar.app:entity.${type}`,
+        recordId,
+        company: COMPANY,
+        companies: [COMPANY],
+        which,
+        ...more,
+      }),
+    ) as Promise<RecordStays>;
+  /** Name, and whether its beginning and its end are known. */
+  const told = async (...ask: Parameters<typeof read>) =>
+    (await read(...ask)).stays.map(({ name, from, until }) => [
+      name,
+      from === null ? 'not recorded' : 'from',
+      until === null ? 'not recorded' : until === 'now' ? 'now' : 'until',
+    ]);
+  const says = async (...ask: Parameters<typeof read>) =>
+    staysAnswer(
+      ask[0] === 'here' ? STOOD_HERE_SOURCE : WHERE_IT_WAS_SOURCE,
+      await read(...ask),
+      () => 'Thing',
+      false,
+    );
+  /** Past every program: no document is left. */
+  const behind = (type: string, id: string, at: string, to: string | null) =>
+    w.admin.query(
+      `UPDATE north_star_module."${physicalNameFor('table', `northstar.app:entity.${type}`)}"
+          SET "${physicalNameFor('column', `northstar.app:relation.${type}_${at}/target-record-id`)}" = $2
+        WHERE record_id = $1`,
+      [id, to],
+    );
+
+  try {
+    const oak = await add(NOOK, 'Oak');
+    const ash = await add(NOOK, 'Ash');
+    const hut = await add(CABIN, 'Hut');
+    const key = await add(TRINKET, 'Key', { in_nook: oak });
+
+    await t.test('what stood in it, and where it stood, meet', async () => {
+      const bell = await add(TRINKET, 'Bell', { in_nook: oak });
+      await move(TRINKET, key, 'in_nook', ash);
+      await move(TRINKET, key, 'in_nook', null);
+      await move(TRINKET, key, 'in_cabin', hut);
+      await move(NOOK, ash, 'in_nook', oak);
+      assert.deepEqual(await told('here', NOOK, oak), [
+        ['Ash', 'from', 'now'],
+        ['Bell', 'from', 'now'],
+        ['Key', 'from', 'until'],
+      ]);
+      assert.deepEqual(await told('here', NOOK, ash), [
+        ['Key', 'from', 'until'],
+      ]);
+      assert.deepEqual(await told('here', CABIN, hut), [
+        ['Key', 'from', 'now'],
+      ]);
+      const { stays } = await read('there', TRINKET, key);
+      assert.deepEqual(
+        stays.map(({ name }) => name),
+        ['Hut', 'Ash', 'Oak'],
+      );
+      // It left Oak at the very moment it came to Ash.
+      assert.equal(stays[2]!.until, stays[1]!.from);
+      assert.deepEqual(stays[0]!.trees, ['Where it is']);
+      assert.deepEqual(await told('there', TRINKET, bell), [
+        ['Oak', 'from', 'now'],
+      ]);
+      assert.deepEqual(await told('there', NOOK, oak), []);
+    });
+
+    await t.test('a move without a document is not recorded', async () => {
+      const elm = await add(NOOK, 'Elm');
+      const fir = await add(NOOK, 'Fir');
+      const drum = await add(TRINKET, 'Drum', { in_nook: elm });
+      await behind(TRINKET, drum, 'in_nook', fir);
+      assert.deepEqual(await told('here', NOOK, elm), [
+        ['Drum', 'from', 'not recorded'],
+      ]);
+      // No document names Fir: it is found where it stands.
+      assert.deepEqual(await told('here', NOOK, fir), [
+        ['Drum', 'not recorded', 'now'],
+      ]);
+      const cells = (await says('there', TRINKET, drum)).rows.map((row) =>
+        Object.values(row.cells).map(({ text }) => text),
+      );
+      assert.equal(cells[0]![2], 'Not recorded');
+      assert.equal(cells[0]![3], 'Now');
+      assert.equal(cells[1]![3], 'Not recorded');
+    });
+
+    await t.test('a record a person may not read is not told of', async () => {
+      const empty = await add(NOOK, 'Empty');
+      await w.holdsOnly(w.ben, {
+        key: 'technician',
+        may: (id) => !/custom_(?:trinket|cabin)_/u.test(id),
+      });
+      const seen = await read('here', NOOK, oak, w.ben);
+      assert.deepEqual(
+        seen.stays.map(({ name }) => name),
+        ['Ash'],
+      );
+      assert.doesNotMatch(JSON.stringify(seen), new RegExp(key, 'u'));
+      // Of a nook that held a trinket he reads what he reads of an empty one.
+      assert.deepEqual(
+        await says('here', NOOK, ash, w.ben),
+        await says('here', NOOK, empty, w.ben),
+      );
+      assert.match(
+        (await says('here', NOOK, ash, w.ben)).say.join(' '),
+        /There may be others you may not open\./u,
+      );
+      assert.match(
+        (await says('here', NOOK, oak)).say.join(' '),
+        /There may be others you may not open\./u,
+        'it is said to everybody',
+      );
+      assert.equal(await read('there', TRINKET, key, w.ben), 'withheld');
+
+      await w.holdsOnly(w.ben, {
+        key: 'technician',
+        may: (id) => !/custom_cabin_/u.test(id),
+      });
+      const [first, second] = (await says('there', TRINKET, key, w.ben)).rows;
+      const [place] = Object.values(first!.cells);
+      assert.deepEqual(place, { text: 'A record you may not open' });
+      assert.doesNotMatch(JSON.stringify(first), new RegExp(`${hut}|Hut`, 'u'));
+      assert.equal(Object.values(second!.cells)[0]!.text, 'Ash');
+    });
+
+    await t.test(
+      'a page tells a page full, and says there is more',
+      async () => {
+        const chest = await add(NOOK, 'Chest');
+        for (let at = 0; at <= STAYS_ON_PAGE; at += 1)
+          await add(TRINKET, `Coin ${String(at)}`, { in_nook: chest });
+        const some = await read('here', NOOK, chest);
+        assert.equal(some.stays.length, STAYS_ON_PAGE);
+        assert.equal(some.older, true);
+        assert.equal(some.stays[0]!.name, `Coin ${String(STAYS_ON_PAGE)}`);
+        const all = await read('here', NOOK, chest, w.ana, { all: true });
+        assert.equal(all.stays.length, STAYS_ON_PAGE + 1);
+        assert.equal(all.older, false);
+        // Who may open none of them is not told that there are so many.
+        await w.holdsOnly(w.ben, {
+          key: 'technician',
+          may: (id) => !/custom_trinket_/u.test(id),
+        });
+        assert.equal((await read('here', NOOK, chest, w.ben)).older, false);
+      },
+    );
+
+    await t.test(
+      'another company and another tenant are never told',
+      async () => {
+        const bay = await add(NOOK, 'Bay');
+        const cove = await add(NOOK, 'Cove');
+        const inlet = await add(NOOK, 'Inlet', { in_nook: bay });
+        // There the same record stands in Cove.
+        const other = await nooksElsewhere(w.admin as never)(
+          [{ recordId: inlet }],
+          [{ recordId: cove }],
+        );
+        assert.deepEqual(await told('here', NOOK, cove), []);
+        assert.deepEqual(await told('here', NOOK, bay), [
+          ['Inlet', 'from', 'now'],
+        ]);
+        assert.deepEqual(await told('there', NOOK, inlet), [
+          ['Bay', 'from', 'now'],
+        ]);
+        assert.equal(
+          await read('here', NOOK, bay, w.ana, {
+            company: other,
+            companies: [other],
+          }),
+          'withheld',
+        );
+
+        const found = async (tenant: string) => {
+          const client = await w.admin.connect();
+          try {
+            await client.query('BEGIN');
+            for (const [name, value] of [
+              ['tenant_id', tenant],
+              ['environment_id', w.environment],
+              ['principal_id', w.ana.principal],
+            ])
+              await client.query('SELECT set_config($1, $2, true)', [
+                `north_star.${name!}`,
+                value,
+              ]);
+            await client.query('SET LOCAL ROLE north_star_runtime');
+            const { rows } = await client.query<{ record_id: string }>(
+              'SELECT * FROM north_star_internal.records_once_linked($1, $2, $3, 10)',
+              [bay, [entity('nook')], [link('nook_in_nook').replace(':', '.')]],
+            );
+            return rows.map(({ record_id: id }) => id);
+          } finally {
+            await client.query('ROLLBACK');
+            client.release();
+          }
+        };
+        assert.deepEqual(await found(w.tenant), [inlet]);
+        assert.deepEqual(await found(COMPANY), []);
+      },
+    );
+
+    await t.test('the page of a nook shows it where it is placed', async () => {
+      const app = await startComposedApplication({
+        databaseUrl: w.world.databaseUrl,
+        port: 0,
+        tenantSlug: w.world.tenantSlug,
+        compiledApplication: release,
+      });
+      try {
+        const page = async (local: string, id: string) =>
+          (
+            await fetch(
+              `${app.baseUrl}/?surface=${encodeURIComponent(`northstar.app:surface.${local}_detail`)}&record=${id}&${encodeURIComponent(`northstar.app:parameter.${local}_get_legal_entity_scope`)}=${COMPANY}`,
+              { headers: { cookie: `northstar-demo-actor=${w.ana.actor}` } },
+            )
+          ).text();
+        const shown = await page(NOOK, oak);
+        assert.ok(shown.includes('The past of this nook'));
+        assert.ok(shown.includes(`data-known="${STOOD_HERE_SOURCE}"`));
+        assert.match(shown, /What was here[^]*Key[^]*Not recorded|Key[^]*Now/u);
+        // Nobody placed it on the page of a cabin.
+        assert.doesNotMatch(await page(CABIN, hut), /recordtree:source/u);
+      } finally {
+        await app.close();
+      }
+    });
+  } finally {
+    await w.close();
+  }
+});
