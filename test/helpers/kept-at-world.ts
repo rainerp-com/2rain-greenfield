@@ -54,7 +54,11 @@ export const CHANGE = id(
 );
 
 /** The drafts, one after the other; `changes` false: the place stays fixed. */
-export function keptAtDesign(changes = true) {
+export function keptAtDesign(
+  changes = true,
+  /** Changes of the design after those. */
+  more: readonly ((authored: Authored) => unknown)[] = [],
+) {
   const base = JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
   ) as Authored;
@@ -127,10 +131,14 @@ export function keptAtDesign(changes = true) {
   const next = apply(stocked);
   chain.splice(-stocked.length);
   app = apply(stocked.map((one) => withEngineButtons(one, app, next)));
+  for (const change of more) app = apply([change(app)]);
   return { ...app, package: base.package } as Authored;
 }
-export const keptAtRelease = (changes = true) => {
-  const authored = keptAtDesign(changes);
+export const keptAtRelease = (
+  changes = true,
+  more?: Parameters<typeof keptAtDesign>[1],
+) => {
+  const authored = keptAtDesign(changes, more);
   return nextPlatformRelease(
     readCompiledRelease('apps/web/release/app.compiled'),
     authored,
@@ -141,9 +149,10 @@ export const keptAtRelease = (changes = true) => {
 export async function withKeptAt(
   name: string,
   run: (w: Awaited<ReturnType<typeof keptAt>>) => Promise<void>,
+  more?: Parameters<typeof keptAtDesign>[1],
 ) {
   await withAgentWorlds(name, async (worlds) => {
-    const world = await worlds.fresh(name, keptAtRelease());
+    const world = await worlds.fresh(name, keptAtRelease(true, more));
     const admin = new pg.Pool({ connectionString: world.databaseUrl });
     try {
       await run(await keptAt(world, admin));

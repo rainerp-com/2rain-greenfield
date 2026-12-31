@@ -12,6 +12,7 @@ import test from 'node:test';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { entity, link } from '../helpers/record-tree-types.js';
 import { linkLaterPages } from '../helpers/link-later-world.js';
+import { engineGateway, placedButton } from '../helpers/engine-press.js';
 import { names } from '../helpers/role-reads-world.js';
 import {
   CABIN,
@@ -420,6 +421,37 @@ test('a person linked to nobody sees none; a new record is own where it stands i
   }
 });
 
+test('a record that waits to be made is told only to who will see it', async () => {
+  const w = await world();
+  await w.holdsOnly(w.ben, { key: WARDEN, may: custom });
+  const step = (relations: Record<string, string>) =>
+    w.run(w.ben.actor, (view) =>
+      w.world.runtime.recordApprovals.readStep!(view, {
+        operationId: `northstar.app:operation.${TRINKET}_create`,
+        companyId: COMPANY,
+        input: {
+          recordId: randomUUID(),
+          legalEntityId: COMPANY,
+          values: { [`northstar.app:field.${TRINKET}_name`]: 'New' },
+          relations,
+        },
+      }),
+    );
+  const at = (place: string) => link(`trinket_${place}`);
+  assert.ok(await step({ [at('in_nook')]: w.ids[NOOK].deeper }));
+  assert.ok(await step({ [at('in_cabin')]: w.ids[CABIN].kept }));
+  for (const elsewhere of [
+    { [at('in_nook')]: w.ids[NOOK]['in other'] },
+    { [at('in_cabin')]: w.ids[CABIN].other },
+    {},
+  ])
+    assert.equal(
+      await step(elsewhere),
+      null,
+      'a trinket for somebody else is told',
+    );
+});
+
 test('a move takes all that stands under it along, and the mover reads so first', async () => {
   const w = await world();
   await w.holdsOnly(w.ben, { key: WARDEN, may: custom });
@@ -466,6 +498,27 @@ test('a move takes all that stands under it along, and the mover reads so first'
   assert.deepEqual((between as { opensUnder: unknown }).opensUnder, [
     link('nook_in_cabin'),
   ]);
+  // What the page of the button says before the yes, in words.
+  const press = (id: string, to: string) =>
+    w.run(w.ana.actor, (view) =>
+      engineGateway(w.world.runtime).read(
+        view,
+        {
+          surfaceId: `northstar.app:surface.${NOOK}_detail`,
+          actionId: placedButton('changeLink', NOOK, 'detail'),
+          company: COMPANY,
+          recordId: id,
+          rowId: null,
+        },
+        { link: link('nook_in_cabin'), to },
+      ),
+    );
+  const read = await press(ids[NOOK]['in kept'], ids[CABIN].other);
+  assert.equal(read?.kind, 'review', JSON.stringify(read));
+  assert.match(
+    JSON.stringify(read),
+    /Who may open this nook, or what stands under it, goes by in cabin: whoever sees only their own records may lose them or get them with this change, and may do with them what their role lets them do with their own\. There may be others under it that you may not open\./u,
+  );
   // Ana moves it away: the nook, the nook in it and the trinket there are gone.
   const ask = pages.ask(
     NOOK,

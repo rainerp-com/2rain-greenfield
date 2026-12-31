@@ -188,6 +188,74 @@
           "expected": "strictly equal"
         }
       ]
+    },
+    {
+      "name": "role-tree-place-says-nothing",
+      "claim": "Rights 8: the place of a booked record says before the yes who may lose or get what stands under it.",
+      "file": "packages/postgres-provider/src/link-change-action.ts",
+      "original": "opensSentences(opens, lower(words.own)",
+      "replacement": "opensSentences({ ...opens, opensFor: [] }, lower(words.own)",
+      "test": {
+        "files": ["test/postgres/role-tree-place.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-tree-place.test.ts",
+          "name": "who changes the place of a booked record reads who may open what stands under it",
+          "expected": "Who may open this equipment"
+        }
+      ]
+    },
+    {
+      "name": "role-tree-move-says-nothing",
+      "claim": "Rights 8: so does a link that may change later.",
+      "file": "packages/postgres-provider/src/link-change-action.ts",
+      "original": "opensSentences(seen, own,",
+      "replacement": "opensSentences({ ...seen, opensFor: [] }, own,",
+      "test": {
+        "files": ["test/postgres/role-tree.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-tree.test.ts",
+          "name": "a move takes all that stands under it along, and the mover reads so first",
+          "expected": "Who may open this nook"
+        }
+      ]
+    },
+    {
+      "name": "role-tree-hidden-place-chosen",
+      "claim": "Rights 8: a place they may not open cannot be chosen.",
+      "file": "packages/postgres-provider/src/link-change-gateway.ts",
+      "original": "return said(CHOSE_HIDDEN);",
+      "replacement": "void CHOSE_HIDDEN;",
+      "test": {
+        "files": ["test/postgres/role-tree.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-tree.test.ts",
+          "name": "a move takes all that stands under it along, and the mover reads so first",
+          "expected": "strictly equal|refused"
+        }
+      ]
+    },
+    {
+      "name": "role-tree-waiting-record-told",
+      "claim": "A record that waits to be made in a place of somebody else is told to nobody who will not see it.",
+      "file": "packages/postgres-provider/src/serving-gateways.ts",
+      "original": "      if (!theirs) return false;",
+      "replacement": "      if (!theirs) continue;",
+      "test": {
+        "files": ["test/postgres/role-tree.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-tree.test.ts",
+          "name": "a record that waits to be made is told only to who will see it",
+          "expected": "a trinket for somebody else is told"
+        }
+      ]
     }
   ]
 }

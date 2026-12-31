@@ -10,7 +10,6 @@
  * decides who sees the record) is offered with it. The yes sets it by its own
  * operation, with its own right and its own line of history, in one commit.
  */
-import { NOT_VISIBLE_TO_YOU } from '../../canonical-model/src/role-reads.js';
 import type { Pool } from 'pg';
 
 import type { RecordChanges } from '../../canonical-model/src/change-history.js';
@@ -57,6 +56,13 @@ import {
   LINK_SET_REFUSALS,
   ModuleRuntimeInterpreterError,
 } from './module-runtime-interpreter.js';
+import {
+  CHOSE_HIDDEN,
+  linkOpens,
+  namesOthers,
+  passesDownBy,
+  STANDS_IN_HIDDEN,
+} from './link-change-rights.js';
 import { proposedChangesRead } from './record-changes-read.js';
 import {
   commitConfirmedSteps,
@@ -144,10 +150,9 @@ export type LinkChangeAnswer =
         readonly relationId: string;
         readonly now: Side;
       }[];
-      /** The links that change and say who may open this record. */
+      /** The links that change and say who may open this record; and those of
+       * them that also say it of what stands under it (`linkOpens`). */
       readonly opensFor: readonly string[];
-      /** RECORD-TREE-6: those of them that also decide who may open what
-       * stands under the record. */
       readonly opensUnder: readonly string[];
       /** What is done to the records that follow this one. */
       readonly followers: readonly string[];
@@ -239,11 +244,6 @@ type Naming = (
 ) => Promise<SemanticRecordDto | undefined>;
 /** The link itself and what is suggested with it. */
 const MOST_LINKS = 32;
-
-/** RECORD-TREE-6: whether the link names a record that is not this person's own.
- * It reads as null, and is not empty. */
-const namesOthers = (record: SemanticRecordDto, relationId: string): boolean =>
-  record.relationLabels?.[relationId]?.label === NOT_VISIBLE_TO_YOU;
 
 /** A link that names what this person may not open, before and after, would
  * only tell that the two are not the same. */
@@ -437,9 +437,7 @@ export function createLinkChangeGateway(options: {
     // place it may not open is none it can choose; and where what is own passes
     // down by the link, nobody takes a record out of one they may not open.
     const roles = roleReadsOfView(view);
-    const passes = roles.some(({ own }) =>
-      own?.tree?.links.some((one) => one.relationId === ask.relationId),
-    );
+    const passes = passesDownBy(view, ask.relationId);
     const hidden = (side: Side | null) => side?.label === UNOPENABLE_RECORD;
     const said = (sentence: string) => ({
       answer: {
@@ -451,9 +449,7 @@ export function createLinkChangeGateway(options: {
     });
     // A record that is not theirs reads as an empty link, so that is asked first.
     if (namesOthers(record, ask.relationId) || (passes && hidden(about.from)))
-      return said(
-        'It stands in a record that you may not open. Somebody who may open both places has to move it. Nothing was changed.',
-      );
+      return said(STANDS_IN_HIDDEN);
     if (
       typeof ask.to === 'string' &&
       (passes ||
@@ -462,9 +458,7 @@ export function createLinkChangeGateway(options: {
         )) &&
       hidden(await label(view, relation.targetEntityId, ask.to, ask.company))
     )
-      return said(
-        'You may not open the record you chose, or there is none. Choose another one. Nothing was changed.',
-      );
+      return said(CHOSE_HIDDEN);
     if (!open(view, action, record))
       return {
         answer: { kind: 'refused', reason: 'stage', about } as LinkChangeAnswer,
@@ -633,9 +627,10 @@ export function createLinkChangeGateway(options: {
     for (const rule of rules) {
       const one = found.find(({ relationId }) => relationId === rule.fieldId);
       if (!one) continue;
-      const from =
-        (await seen.naming([one.relationId]))?.relationLabels?.[one.relationId]
-          ?.recordId ?? null;
+      const record = await seen.naming([one.relationId]);
+      // A record that is not theirs is not empty: nothing is suggested there.
+      if (!record || namesOthers(record, one.relationId)) continue;
+      const from = record.relationLabels?.[one.relationId]?.recordId ?? null;
       if (from !== one.recordId)
         out.push({ relationId: one.relationId, from, to: one.recordId });
     }
@@ -805,18 +800,7 @@ export function createLinkChangeGateway(options: {
         ...takes.keys(),
         ...changed.map(({ fieldId }) => fieldId),
       ]),
-      opensFor: [...takes.keys()].filter((relationId) =>
-        roleReadsOfView(view).some((one) =>
-          JSON.stringify(one.own ?? null).includes(`"${relationId}"`),
-        ),
-      ),
-      opensUnder: [...takes.keys()].filter((relationId) =>
-        roleReadsOfView(view).some(({ own }) =>
-          [...(own?.tree?.links ?? []), ...(own?.tree?.own ?? [])].some(
-            (one) => one.relationId === relationId,
-          ),
-        ),
-      ),
+      ...linkOpens(view, [...takes.keys()]),
       followers: followers.flatMap((one) => one?.sentences ?? []),
       billed: action.effect.asks?.includes('billed') ?? false,
       confirmation: {

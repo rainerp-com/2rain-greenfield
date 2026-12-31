@@ -59,12 +59,12 @@ test('off by default; on, the rule holds the tree and the role’s own links abo
     entityId: entity('nook'),
     relationId: link('nook_minder'),
   });
-  const floors = (authored: Row) =>
-    postingOperationReaderFloors(normal(authored));
-  assert.ok(!floors(plain).includes(ROLE_TREE_OPERATION_READER));
-
   const on = made(cabins, trinkets);
-  assert.ok(floors(on).includes(ROLE_TREE_OPERATION_READER));
+  assert.ok(
+    postingOperationReaderFloors(normal(on)).includes(
+      ROLE_TREE_OPERATION_READER,
+    ),
+  );
   const plan = own(on, WARDEN, 'trinket');
   assert.equal(plan.relationId, undefined, 'a trinket names nobody');
   assert.equal(plan.tree!.treeId, TREE);
@@ -229,6 +229,68 @@ test('a link of such a tree is filled in by a person alone', () => {
   assert.match(
     linkIsMoreThanAName(made(cabins, trinkets), id)!,
     /it decides whose records a role sees/u,
+  );
+});
+
+test('an older runtime does not serve a record moved into one that is kept from who moves it', () => {
+  const asks = (...changes: readonly unknown[]) =>
+    postingOperationReaderFloors(normal(made(...changes))).includes(
+      ROLE_TREE_OPERATION_READER,
+    );
+  // A nook may be moved into another cabin, and a role sees only its own cabins.
+  assert.equal(asks(cabins), true);
+  // Nothing is moved into a trinket.
+  assert.equal(
+    asks({
+      kind: 'changeSet',
+      patches: [
+        {
+          kind: 'addLink',
+          entity: entity('trinket'),
+          target: 'northstar.app:entity.party',
+          label: 'Finder',
+          required: false,
+        },
+        keeps(WARDEN, 'trinket', { by: 'finder' }),
+      ],
+    }),
+    false,
+  );
+});
+
+test('a link to a kept type is not suggested from another record, so none goes along unseen', () => {
+  const { said } = shore(
+    cabins,
+    {
+      kind: 'changeSet',
+      patches: [
+        {
+          kind: 'addLink',
+          entity: entity('dune'),
+          target: 'northstar.app:entity.party',
+          label: 'Guide',
+          required: false,
+        },
+        {
+          kind: 'addLink',
+          entity: entity('trinket'),
+          target: entity('cabin'),
+          label: 'Seen to from',
+          required: false,
+        },
+      ],
+    },
+    {
+      kind: 'declareStartingValue',
+      entity: entity('trinket'),
+      fieldId: link('trinket_seen_to_from'),
+      from: `${link('trinket_in_nook')} ${link('nook_in_cabin')}`,
+      suggest: 'yes',
+    },
+  );
+  assert.match(
+    said!,
+    /“Warden” cannot be kept to its own records of Cabin: a price or value looked up on another record/u,
   );
 });
 

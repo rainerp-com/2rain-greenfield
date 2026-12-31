@@ -100,7 +100,7 @@
     {
       "name": "fat-closed-in-sign-in",
       "claim": "The word is closed in the real sign-in by the database, also for a change of one member.",
-      "file": "db/migrations/0448_role_tree.sql",
+      "file": "db/migrations/0445_explain_closed.sql",
       "original": "      ('addRatePlanVersion','$.**.orWith'),\n",
       "replacement": "",
       "test": {

@@ -117,4 +117,11 @@ export const keeps = (
   ...(under && { ownUnder: TREE }),
 });
 export const shore = (...changes: readonly unknown[]) =>
-  shopOf(SHORE, roleOf(WARDEN, 'Warden'), roleOf(PORTER, 'Porter'), ...changes);
+  shopOf(
+    [],
+    // As Save writes it, with the buttons it brings.
+    ...SHORE,
+    roleOf(WARDEN, 'Warden'),
+    roleOf(PORTER, 'Porter'),
+    ...changes,
+  );

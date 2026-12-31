@@ -1023,13 +1023,7 @@ function ownRecordsProblem(
     // RECORD-TREE-6: a person moves another record into or out of one of this
     // type. Only the page of the link does it, which names no record they may
     // not open and takes none for a new place (`link-change-gateway.ts`).
-    if (
-      path === 'operations[].effect.relationId' &&
-      isObject(row.effect) &&
-      row.effect.kind === 'setRelationEffect' &&
-      row.effect.later === true
-    )
-      continue;
+    if (path === 'operations[].effect.relationId' && movesLater(row)) continue;
     if (section === 'workflows' && !path.includes('.grants.operations'))
       return ownRefusal(definition, mention, type, role);
     const mine = types.has(homeOf(definition, section, row) ?? '');
@@ -1417,9 +1411,33 @@ export function ownPlace(
     : null;
 }
 
-/** Whether what is some role's own passes down a tree. */
-export const ownPassesDown = (definition: unknown): boolean =>
-  roleReadsOf(definition).some(({ ownTreeId }) => ownTreeId !== undefined);
+/** Whether what is some role's own passes down a tree; or a role sees only its
+ * own of a type into which another record may be moved later: an older runtime
+ * would let whoever moves it take it out of a place they may not open. */
+export const ownPassesDown = (definition: unknown): boolean => {
+  const kept = roleReadsOf(definition).filter(keptToOwn);
+  if (kept.some(({ ownTreeId }) => ownTreeId !== undefined)) return true;
+  if (!kept.length) return false;
+  const targets = new Map(
+    rowsOf(definition, 'relations').map((row) => [
+      String(row.relationId),
+      target(row.targetEntity),
+    ]),
+  );
+  return rowsOf(definition, 'operations').some((row) => {
+    if (!active(row) || !movesLater(row)) return false;
+    const { effect } = row as { readonly effect: Json };
+    const to = targets.get(String(effect.relationId));
+    return kept.some(
+      ({ entityId }) => entityId === to && target(effect.entity) !== entityId,
+    );
+  });
+};
+/** An action by which a person changes a link of a saved record. */
+const movesLater = (row: Json): boolean =>
+  isObject(row.effect) &&
+  row.effect.kind === 'setRelationEffect' &&
+  row.effect.later === true;
 
 /** What one role's choice reads of its tree; null when there is no such tree
  * or the type leads nowhere in it. */
