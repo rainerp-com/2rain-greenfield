@@ -158,10 +158,11 @@ const hold = (label: string, asks: readonly string[], more: Json[] = []) => {
     },
   ] as unknown as Json[];
 };
-const [BERTH, QUAY, CRANE] = [
+const [BERTH, QUAY, CRANE, DOCK] = [
   'custom_berth_hold',
   'custom_quay_hold',
   'custom_crane_hold',
+  'custom_dock_hold',
 ];
 
 test(
@@ -239,6 +240,12 @@ test(
         askOnce: [`${NS}:field.${QUAY}_kept_on`, `${NS}:field.${QUAY}_hours`],
       }),
     );
+    // One waits for the yes of a second person.
+    chain.push(...hold('Dock hold', []), {
+      kind: 'requireApproval',
+      entity: `${NS}:entity.${DOCK}`,
+      action: 'Keep',
+    } as unknown as Json);
     const offer = boardTargets(
       normalizeApplicationPackage(booksAuthored(chain)) as never,
     ).find(({ frame }) => frame.entityId === DEPOSIT)!;
@@ -606,6 +613,93 @@ test(
             await rate(day, '1.35');
           }
           await (await asked()).yes();
+          assert.equal(await last(), 'USD: 2300D4000=5400 4900C4000=5400');
+        },
+      );
+
+      await t.test(
+        'a step that a second person approved is pressed, and holds for the rate its page showed',
+        async () => {
+          const recordId = randomUUID();
+          const field = (name: string) => `${NS}:field.${DOCK}_${name}`;
+          await g.done(`${DOCK}_create`, {
+            recordId,
+            legalEntityId: COMPANY,
+            values: {
+              [field('name')]: 'Kept',
+              [field('currency')]: 'USD',
+              [field('kept_on')]: day,
+              [field('hours')]: '2',
+              [field('price')]: '20',
+            },
+            relations: {},
+          });
+          const keep = `${NS}:operation.${DOCK}_action_keep`;
+          const { entry, recordApprovals } = w.app.runtime;
+          const as = (actor: string) => ({
+            headers: { cookie: `northstar-demo-actor=${actor}` },
+          });
+          const approval = await entry.run(as('manager'), (view) =>
+            recordApprovals.submit(
+              view,
+              keep,
+              { recordId, expectedRevision: 1 },
+              COMPANY,
+            ),
+          );
+          const second = await entry.run(as('buyer'), (view) =>
+            Promise.resolve(view.principalId),
+          );
+          const role = randomUUID();
+          await w.pool.query(
+            `WITH at AS (SELECT DISTINCT tenant_id, environment_id FROM platform.current_policy_memberships WHERE principal_id=$2),
+                  made AS (INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key) SELECT tenant_id, environment_id, $1, 'second-yes' FROM at),
+                  may AS (INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
+                    SELECT tenant_id, environment_id, $1, permission, $4 FROM at, unnest($5::text[]) permission)
+             INSERT INTO platform.current_policy_memberships (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id)
+             SELECT tenant_id, environment_id, gen_random_uuid(), $2, $1, $3 FROM at`,
+            [
+              role,
+              second,
+              COMPANY,
+              `${NS}:entity.${DOCK}`,
+              ['approve_keep', 'read'].map(
+                (right) => `${NS}:permission.${DOCK}_${right}`,
+              ),
+            ],
+          );
+          assert.equal(
+            await entry.run(as('buyer'), (view) =>
+              recordApprovals.decide(view, approval, 'APPROVED', 'Checked'),
+            ),
+            'decided',
+          );
+          const at = await entries();
+          const asked = () => pressed(DOCK, recordId, `${DOCK}_action_keep`, 1);
+          const seen = await asked();
+          assert.match(
+            seen.read.text,
+            /Booked as USD 40\.00 at 1\.35 of [\d-]+: CAD 54\.00\./u,
+            seen.read.text.slice(0, 900),
+          );
+          await rate(day, '1.25');
+          try {
+            const late = await seen.yes();
+            assert.equal(await entries(), at, 'booked at a rate nobody read');
+            assert.match(
+              late.text,
+              /changed since you read it.*USD 40\.00 at 1\.25 of/u,
+              late.text.slice(0, 900),
+            );
+          } finally {
+            await rate(day, '1.35');
+          }
+          const done = await (await asked()).yes();
+          assert.equal(
+            await entries(),
+            at + 1,
+            `an approved step was not booked: ${done.text.slice(0, 900)}`,
+          );
           assert.equal(await last(), 'USD: 2300D4000=5400 4900C4000=5400');
         },
       );

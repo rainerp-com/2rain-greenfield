@@ -23,6 +23,7 @@
  * stale image, and no lock cycle. A staged change locks its own target row
  * (the prior read), then the header FOR UPDATE: line before header.
  */
+import { RULE_WORTH_SEEN } from '../../canonical-model/src/currency-words.js';
 import { WORDS_READ } from '../../canonical-model/src/words-agreed.js';
 import {
   postsItsRecord,
@@ -293,6 +294,9 @@ export function approvalArgumentsDigest(
                 // OUTSIDE-1-A4: what the presser agrees to is theirs, and is
                 // judged against the design by the press itself.
                 key !== WORDS_READ &&
+                // And what its page said it books at home: the press asks
+                // whether that still holds, and books nothing else.
+                key !== RULE_WORTH_SEEN &&
                 !(steps.length && key === 'linkedSteps')),
           ),
         )
