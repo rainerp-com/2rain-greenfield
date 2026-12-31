@@ -37,7 +37,8 @@ export function putAway(
   /** The stored form of the live design: only there stands the column a
    * record type keeps its stage in. */
   stored: Json,
-  /** CHANGE-1 (TRIAL): a must that is new was asked for, of new records. */
+  /** CHANGE-1: a must that is new was asked for, with a word on the records
+   * that are there. */
   mustAsked = false,
 ): PutAway {
   const ids: string[] = [];
@@ -48,7 +49,16 @@ export function putAway(
     ({ fieldId }) =>
       String(fieldId).includes(STAGE) && !machines.has(String(fieldId)),
   );
-  live = { ...live, fields: [...rows(live, 'fields'), ...stages] };
+  live = {
+    ...live,
+    fields: [
+      // Of a type that has its stages again it is made from them.
+      ...rows(live, 'fields').filter(
+        ({ fieldId }) => !machines.has(String(fieldId)),
+      ),
+      ...stages,
+    ],
+  };
   const has = new Map<string, Set<string>>(
     STORED.map(([table, key]) => [
       table,
@@ -62,27 +72,8 @@ export function putAway(
       if (has.get(table)!.has(id) || !isTenantId(id.replace(STAGE, ':')))
         continue;
       has.get(table)!.add(id);
-      const kept = retired(table, row, standing);
-      const siblings = rows(design, table).filter(
-        (one) => ownerOf(table, one) === ownerOf(table, row),
-      );
-      // The order says nothing of what nobody sees; it only must be its own.
-      if (
-        row.orderKey !== undefined &&
-        siblings.some((one) => one.orderKey === row.orderKey)
-      )
-        kept.orderKey =
-          Math.max(...siblings.map((one) => Number(one.orderKey) || 0)) + 10;
-      design[table] = [...rows(design, table), kept];
+      putBack(design, table, row, live, standing);
       if (table !== 'modules' && table !== 'storageMappings') ids.push(id);
-      if (table === 'fields')
-        for (const how of HOW_STORED)
-          for (const says of rows(live, how))
-            if (
-              says.fieldId === id &&
-              !rows(design, how).some((one) => one.fieldId === id)
-            )
-              design[how] = [...rows(design, how), structuredClone(says)];
     }
   // What may be empty in the live design may be empty in the records: it does
   // not become a must again because the change that let it be empty goes.
@@ -115,7 +106,79 @@ export function putAway(
       link.required = false;
   }
   ids.push(...keepChoices(design, live));
+  carryMarks(design, live);
   return { ids };
+}
+
+/** CHANGE-1: what was said about the records of before stands on a field of the
+ * live design. No recorded change holds it in this form, so it is carried over
+ * wherever a design is made again, for as long as the field is a must. */
+export function carryMarks(design: Json, live: Json): void {
+  const marked = new Set(
+    rows(live, 'fields')
+      .filter(({ askedOfOld }) => askedOfOld === true)
+      .map(({ fieldId }) => fieldId),
+  );
+  for (const field of rows(design, 'fields')) {
+    const must = field.presence === 'required' && field.lifecycle !== 'retired';
+    if (must && marked.has(field.fieldId)) field.askedOfOld = true;
+    else if (!must) delete field.askedOfOld;
+  }
+}
+
+/** One row of what is stored comes back into a design, as retired. */
+function putBack(
+  design: Json,
+  table: string,
+  row: Json,
+  from: Json,
+  standing: ReadonlySet<string>,
+): void {
+  const kept = retired(table, row, standing);
+  const siblings = rows(design, table).filter(
+    (one) => ownerOf(table, one) === ownerOf(table, row),
+  );
+  // The order says nothing of what nobody sees; it only must be its own.
+  if (
+    row.orderKey !== undefined &&
+    siblings.some((one) => one.orderKey === row.orderKey)
+  )
+    kept.orderKey =
+      Math.max(...siblings.map((one) => Number(one.orderKey) || 0)) + 10;
+  design[table] = [...rows(design, table), kept];
+  if (table === 'fields')
+    for (const how of HOW_STORED)
+      for (const says of rows(from, how))
+        if (
+          says.fieldId === row.fieldId &&
+          !rows(design, how).some((one) => one.fieldId === row.fieldId)
+        )
+          design[how] = [...rows(design, how), structuredClone(says)];
+}
+
+/**
+ * CHANGE-1: a change that ended is passed over where a chain is made again. The
+ * record types, links and fields that it made there, and that are in the design
+ * after it and not in the one before it, are put away at that place already:
+ * the live design had them when the later changes were made.
+ */
+export function putAwayHere(design: Json, after: Json, before: Json): void {
+  const standing = new Set(
+    rows(design, 'entities')
+      .filter(({ lifecycle }) => lifecycle !== 'retired')
+      .map(({ entityId }) => String(entityId)),
+  );
+  for (const [table, key] of STORED) {
+    const there = new Set(rows(design, table).map((row) => row[key]));
+    const stood = new Set(rows(before, table).map((row) => row[key]));
+    for (const row of rows(after, table))
+      if (
+        !there.has(row[key]) &&
+        !stood.has(row[key]) &&
+        isTenantId(String(row[key]))
+      )
+        putBack(design, table, row, after, standing);
+  }
 }
 
 /** The column a record type keeps its stage in is named after its machine. */

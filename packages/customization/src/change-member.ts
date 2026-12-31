@@ -227,7 +227,6 @@ const KIND_EFFECTS: Readonly<
  * compile here.
  */
 const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
-  declareLiveChange: 'Changes, or ends from today, an earlier change',
   guardMove: 'Adds a rule on an action',
   addPopupActionRevision: 'Adds a button',
   declareJournalCostObject: 'Posts a cost object to the journal',
@@ -388,6 +387,7 @@ const REFUSED_IN_SETS: Readonly<
   saveWorkflow: 'Makes or changes a workflow',
   saveLogicBlock: 'Makes or changes a program of your own',
   changeSet: 'Makes several changes together',
+  declareLiveChange: 'Changes, or ends from today, an earlier change',
   addCalculatedDisplayField: 'Adds a calculated display',
   addValidation: 'Adds a validation',
   narrowPermission: 'Restricts an action to a role',

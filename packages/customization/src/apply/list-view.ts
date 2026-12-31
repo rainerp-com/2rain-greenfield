@@ -163,7 +163,11 @@ export function arrangeLayout(
       );
   for (const field of source ? [] : list(authored, 'fields')) {
     const id = String(field.fieldId);
-    if ((field.entity as Json).targetId === entityId && !byField.has(id))
+    if (
+      (field.entity as Json).targetId === entityId &&
+      field.lifecycle !== 'retired' &&
+      !byField.has(id)
+    )
       byField.set(
         id,
         listColumn(

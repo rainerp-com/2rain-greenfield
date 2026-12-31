@@ -157,6 +157,8 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declarePartnerCodes',
   'declareOtherNames',
   'declareRecordTree',
+  // CHANGE-1: what ends is of any kind, those that are closed too.
+  'declareLiveChange',
   'declareNewBeside',
   'declareReadyBefore',
   'declareClockStages',

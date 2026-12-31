@@ -369,5 +369,9 @@ export {
   type SlotPeriodTarget,
 } from './booking-slot-period.js';
 
-export { endedAsAnswers, withLiveEdits } from './live-change.js';
-export { edits, onLive, type LiveEdit } from './live-edits.js';
+export {
+  playedFrom,
+  type LiveChangeInput,
+  type LiveChangeWorked,
+} from './live-change.js';
+export { standingMembers, whatStands, type LiveChange } from './what-stands.js';

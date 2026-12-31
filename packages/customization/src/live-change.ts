@@ -1,169 +1,431 @@
 /**
- * CHANGE-1 (TRIAL, not for release): what is written into a change that ends an
- * earlier one, or gives it another form, while it is drafted. The design before
- * the earlier change and the one after it are stored: their difference is what
- * it did, and no list of kinds is asked.
+ * CHANGE-1: an earlier change ends from today, or stands in another form from
+ * today. What that does to the live design is worked out here, once, when it is
+ * drafted: the changes that stand are played with it and without it, by the
+ * replay of the upgrade, and the difference is stored in the change. It names
+ * no kind: what a kind has to leave behind stands in `taken-off.ts`.
  */
 import {
-  applyCustomizationPatches,
-  type AppliedCustomization,
-} from './apply.js';
+  canonicalizeNormalized,
+  normalizeApplicationPackage,
+} from '@north-star/canonical-model';
+
+import { canonicalize } from '../../canonical-model/src/index.js';
 import type { Json } from './apply/shared.js';
 import { takenOffOf } from './change-kinds/index.js';
 import { changeMemberTitle } from './change-member.js';
-import { edits, onLive, type LiveEdit } from './live-edits.js';
+import { edits, namesOfGone, onLive } from './live-edits.js';
 import {
   parseCustomizationPatch,
   type CustomizationPatch,
   type SingleCustomizationPatch,
 } from './patch.js';
+import { putAway } from './put-away.js';
+import { plainWords, refusedWords } from './refused-words.js';
+import { authoredOfStored } from './stored-design.js';
 import { heldBy } from './taken-off.js';
 import { membersOf, type UpgradeAnswer } from './upgrade-answers.js';
-
-type LiveChange = Extract<
-  SingleCustomizationPatch,
-  { kind: 'declareLiveChange' }
->;
-const unasked = () => ({ status: 'bound' }) as never;
-
-/** For every later change an earlier one that ended is what one is that was
- * left out of a new version of ours: `answeredMembers` knows the rest. */
-export const endedAsAnswers = (
-  changes: readonly CustomizationPatch[],
-): readonly UpgradeAnswer[] =>
-  changes.flatMap((change, index) =>
-    membersOf(change).flatMap((one): UpgradeAnswer[] =>
-      one.kind === 'declareLiveChange'
-        ? [
-            {
-              patchId: one.of,
-              member: one.member ?? 0,
-              findings: [{ code: 'ENDED', subject: one.of }],
-              from: '0'.repeat(64),
-              changes: index,
-              answer: one.instead
-                ? { do: 'change', to: one.instead }
-                : { do: 'leaveOut', with: [] },
-            },
-          ]
-        : [],
-    ),
-  );
-
-const written = (was: unknown, now: unknown) =>
-  edits(was, now) as NonNullable<LiveChange['difference']>;
+import type { ReplayOrigin, UpgradeFinding } from './upgrade-diagnostics.js';
+import { replayCustomizationPatches } from './upgrade-replay.js';
+import { standingMembers, whatStands, type LiveChange } from './what-stands.js';
 
 const list = (design: Json, table: string) => (design[table] ?? []) as Json[];
+const same = (left: unknown, right: unknown) =>
+  canonicalize(left as never) === canonicalize(right as never);
+const NOT_THERE = 'That change is not in your live design any more.';
 
-export function withLiveEdits(
+/** What it holds that something can have happened with, on the live design. */
+export const holdsOnLive = (form: SingleCustomizationPatch): boolean => {
+  const stated = takenOffOf(form.kind);
+  return (
+    'cannot' in stated ||
+    (stated as { signed?: (patch: never) => boolean }).signed?.(
+      form as never,
+    ) === true ||
+    heldBy(stated, form).some((held) => held === 'money' || held === 'stock')
+  );
+};
+
+export interface LiveChangeInput {
+  /** Every recorded change behind the live design, oldest first. */
+  readonly chain: readonly CustomizationPatch[];
+  readonly origins: readonly ReplayOrigin[];
+  /** What the company answered to versions of ours. */
+  readonly answers: readonly UpgradeAnswer[];
+  /** The design before the first of them that is played, as stored; and how
+   * many come before it. */
+  readonly base: Json;
+  readonly held: number;
+  /** The design that is live now, as it is stored. */
+  readonly tip: Uint8Array;
+}
+
+/** From which change on the changes have to be played: the first one that an
+ * ending is about. All before it stand as they are stored. */
+export function playedFrom(
   patch: LiveChange,
-  recorded: {
-    /** The design before the earlier change, and after it, as stored. */
-    readonly before: Json;
-    readonly after: Json;
-    /** The design that is live now. */
-    readonly live: Json;
-    readonly change: CustomizationPatch;
-    /** The changes before it, for what one asks about another. */
-    readonly history: readonly CustomizationPatch[];
-    /** What was written since to give it another form, one after the other. */
-    readonly since?: readonly LiveChange[];
-  },
-): LiveChange | string {
-  const members = membersOf(recorded.change);
-  // Without a place in it, the whole change ends.
-  const whole = !patch.instead && patch.member === undefined;
-  const at = patch.member ?? 0;
-  const own = members[at];
-  if (!own) return 'There is no such part in that change.';
-  const parts = whole ? members : [own];
-  const needs = parts.filter(
-    (one) =>
-      'cannot' in takenOffOf(one.kind) ||
-      heldBy(takenOffOf(one.kind), one).some(
-        (held) => held === 'money' || held === 'stock',
-      ),
+  chain: readonly CustomizationPatch[],
+  patchIds: readonly (string | undefined)[],
+): number {
+  return Math.min(
+    ...[...chain, patch].flatMap((change) => {
+      const at =
+        change.kind === 'declareLiveChange' ? patchIds.indexOf(change.of) : -1;
+      return at < 0 ? [] : [at];
+    }),
+    chain.length,
   );
-  const endOf = (one: SingleCustomizationPatch) =>
-    (
-      takenOffOf(one.kind) as {
-        readonly ends?: (patch: never) => SingleCustomizationPatch;
-      }
-    ).ends?.(one as never);
-  const silent = needs.find((one) => patch.instead || !endOf(one));
-  if (silent)
-    return `“${changeMemberTitle(silent)}” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.`;
-  if (needs.length && parts.length > 1)
-    return 'End the parts of this change that hold money or stock one by one.';
-  const made = (
-    design: Json,
-    of: readonly SingleCustomizationPatch[],
-  ): AppliedCustomization | string => {
-    if (!of.length)
-      return { status: 'applied', authored: design, permissionBindings: [] };
-    const result = applyCustomizationPatches(
-      design,
-      [
-        ...recorded.history,
-        of.length === 1
-          ? of[0]!
-          : ({ kind: 'changeSet', patches: of } as CustomizationPatch),
-      ],
-      undefined,
-      false,
-      unasked,
-      undefined,
-      undefined,
-      true,
-      recorded.history.length,
-    );
-    return result.status === 'applied' ? result : result.message;
+}
+
+type Form = SingleCustomizationPatch;
+type Leaves = NonNullable<LiveChange['leaves']>;
+
+/** What a kind says ends this very change, where it has to leave something. */
+const endsOf = (form: Form, design: Json): Form | null => {
+  const { ends } = takenOffOf(form.kind) as {
+    readonly ends?: (patch: never, design: Json) => Form | null;
   };
-  const ending = needs.length ? endOf(own) : undefined;
-  if (ending) {
-    const ended = made(recorded.live, [ending]);
-    return typeof ended === 'string'
-      ? ended
-      : { ...patch, difference: written(recorded.live, ended.authored) };
-  }
-  // Of a set, only this member: the ones before it stand on both sides.
-  const before = made(recorded.before, whole ? [] : members.slice(0, at));
-  if (typeof before === 'string') return before;
-  let after: Json = recorded.after;
-  if (members.length > 1 && !whole) {
-    const one = made(recorded.before, members.slice(0, at + 1));
-    if (typeof one === 'string') return one;
-    after = one.authored as Json;
-  }
-  // Changed since: it stands in the form of the last of these.
-  for (const { difference: other = [] } of recorded.since ?? [])
-    after = onLive(after, other as LiveEdit[]).design;
-  const ends = edits(after, before.authored);
-  if (!patch.instead)
-    return { ...patch, difference: written(after, before.authored) };
-  const other = parseCustomizationPatch(patch.instead);
-  if (other.status !== 'parsed' || other.patch.kind !== own.kind)
-    return 'Another form of a change is a change of the same kind.';
-  // Both forms are made on the live design without the earlier change: the
-  // other one may name what came later. Only their difference is written, so
-  // what a later change wrote on it stands, and so do our words of then.
-  const without = onLive(recorded.live, ends).design;
-  const again = made(without, [own]);
-  if (typeof again === 'string') return again;
-  const instead = made(without, [other.patch as SingleCustomizationPatch]);
-  if (typeof instead === 'string') return instead;
-  const design = instead.authored as Json;
-  const asked = list(design, 'fields').filter(
-    ({ fieldId, presence }) =>
-      presence === 'required' &&
-      list(again.authored as Json, 'fields').some(
-        (one) => one.fieldId === fieldId && one.presence !== 'required',
-      ),
+  return ends?.(form as never, design) ?? null;
+};
+
+/** Whether it can be asked at all, before anything is played, and what it
+ * leaves behind; else the words. */
+function askable(
+  patch: LiveChange,
+  { chain, origins, answers }: LiveChangeInput,
+  live: Json,
+): { readonly leaves: Leaves } | string {
+  const patchIds = origins.map(({ patchId }) => patchId);
+  const at = patchIds.indexOf(patch.of);
+  if (at < 0) return NOT_THERE;
+  const standing = standingMembers(chain, patchIds, answers);
+  const all = standing[at]!;
+  if (patch.member !== undefined && patch.member >= all.length)
+    return 'There is no such part in that change.';
+  if (patch.instead && patch.member === undefined && all.length > 1)
+    return 'Say which part of that change stands in another form.';
+  const parts = all.flatMap((form, member) =>
+    form && (patch.member === undefined || patch.member === member)
+      ? [{ form, member }]
+      : [],
   );
-  if (asked.length && !patch.old)
-    return 'Records are there already that may have nothing in it. Say what is asked of them: nothing, or that it is filled in when one is edited next.';
-  // Asked of a new record by the must itself; of an old one by this word.
-  if (patch.old === 'whenEdited')
-    for (const field of asked) field.askedOfOld = true;
-  return { ...patch, difference: written(again.authored, design) };
+  if (!parts.length) return NOT_THERE;
+  const [first] = parts;
+  if (first!.form.kind === 'declareLiveChange') {
+    if (patch.instead)
+      return 'An ending has no other form. Change the change that it is about.';
+    const { leaves } = whatStands(chain, patchIds, answers).endings.get(at)!;
+    // What stands again by this is as good as added.
+    const again = membersOf(chain[patchIds.indexOf(first!.form.of)]!).filter(
+      (_, member) =>
+        [undefined, member].includes((first!.form as LiveChange).member),
+    );
+    return silent([...leaves, ...again].filter(holdsOnLive)) ?? { leaves: [] };
+  }
+  if (patch.instead) {
+    const other = parseCustomizationPatch(patch.instead);
+    if (other.status !== 'parsed' || other.patch.kind !== first!.form.kind)
+      return 'Another form of a change is a change of the same kind.';
+    return (
+      silent([first!.form, other.patch as Form].filter(holdsOnLive)) ?? {
+        leaves: [],
+      }
+    );
+  }
+  const leaves: Leaves = [];
+  for (const { form, member } of parts) {
+    const ends = endsOf(form, live);
+    if (!ends) {
+      const problem = silent([form].filter(holdsOnLive));
+      if (problem) return problem;
+      continue;
+    }
+    // It can name no more than a record type. Is it this one that it ends?
+    const alike = (other: Form | null | undefined) => {
+      const also = other && endsOf(other, live);
+      return also ? same(also, ends) : false;
+    };
+    const later = standing
+      .slice(at + 1)
+      .flat()
+      .findLast(alike);
+    if (later)
+      return `“${changeMemberTitle(later)}” came later and stands in the place of “${changeMemberTitle(form)}”. End that one.`;
+    // One that stood before it stands again, where nothing has to stay.
+    if (!holdsOnLive(form) && standing.slice(0, at).flat().some(alike))
+      continue;
+    leaves.push({ member, change: ends as unknown as Json });
+  }
+  if (parts.length > 1 && parts.some(({ form }) => holdsOnLive(form)))
+    return 'End the parts of this change that hold money or stock one by one.';
+  return { leaves };
+}
+const silent = ([one]: readonly Form[]): string | null =>
+  one
+    ? `“${changeMemberTitle(one)}” holds money, stock or a signature. What stays of it, for what happened with it, is not said yet, so it is not changed or ended here.`
+    : null;
+
+export type LiveChangeWorked =
+  | { readonly patch: LiveChange }
+  | {
+      readonly refused: string;
+      /** The replay stopped at a change that needs the design it was drafted on
+       * (`replayOnStoredParents`). */
+      readonly waits?: readonly UpgradeFinding[];
+    };
+type Refused = Extract<LiveChangeWorked, { refused: string }>;
+
+/** The change with its difference, or in words why it is not made. */
+export function workOutLiveChange(
+  patch: LiveChange,
+  input: LiveChangeInput,
+): LiveChangeWorked {
+  const live = authoredOfStored(input.tip);
+  const may = askable(patch, input, live);
+  if (typeof may === 'string') return { refused: may };
+  const { chain, origins, answers, base, held, tip } = input;
+  const plain = JSON.parse(new TextDecoder().decode(tip)) as Json;
+  const title = (index: number, member = 0) =>
+    changeMemberTitle(
+      standingMembers(
+        chain,
+        origins.map(({ patchId }) => patchId),
+        answers,
+      )[index]?.[member] ??
+        membersOf(chain[index]!)[member] ??
+        chain[index]!,
+    );
+  const from = (origin: ReplayOrigin, index: number) =>
+    index === held ? { ...origin, parent: base } : origin;
+  const play = (
+    changes: readonly CustomizationPatch[],
+    ending: boolean,
+  ): { readonly design: Json } | Refused => {
+    const made = replayCustomizationPatches(
+      base,
+      changes,
+      [
+        ...origins,
+        ...(ending
+          ? [{ patchId: ITSELF, differentBase: false, parent: live }]
+          : []),
+      ].map(from),
+      undefined,
+      { live: answers, all: answers, ending },
+      held,
+    );
+    if (made.status === 'applied') {
+      try {
+        // What holds values is put away, as when it goes live.
+        putAway(made.authored, live, plain, true);
+        return { design: stored(made.authored) };
+      } catch (error) {
+        const found = (error as { diagnostics?: readonly unknown[] })
+          .diagnostics;
+        return {
+          refused:
+            refusedWords(found ?? [], made.authored) ??
+            plainWords(String((error as Error).message), {
+              definition: made.authored,
+            }),
+        };
+      }
+    }
+    if (
+      made.findings.some(
+        ({ code }) => code === 'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE',
+      )
+    )
+      return {
+        refused:
+          'What was made since cannot be made again as it was, so this cannot be worked out.',
+        waits: made.findings,
+      };
+    const resting = [...made.findings, ...made.blocked]
+      .toSorted(
+        (left, right) => (right.patchIndex ?? 0) - (left.patchIndex ?? 0),
+      )
+      .find(({ patchIndex }) => patchIndex !== undefined);
+    const it =
+      resting && resting.patchIndex! < chain.length
+        ? `“${title(resting.patchIndex!, resting.memberIndex)}”`
+        : null;
+    return {
+      refused: !it
+        ? 'It cannot be made in this form on your live design.'
+        : ending
+          ? resting!.patchIndex === origins.findIndex(isIt)
+            ? `This form does not fit: ${plainWords(observedIn(made.findings), { definition: live })}`
+            : `${it} came later and stands on what this takes off. End that first.`
+          : `${it} cannot be made again as it was, so what stands on it cannot be worked out.`,
+    };
+  };
+  const isIt = ({ patchId }: ReplayOrigin) => patchId === patch.of;
+  const asked = {
+    ...patch,
+    ...(may.leaves.length && { leaves: may.leaves }),
+    difference: [],
+  };
+  const now = play(chain, false);
+  if ('refused' in now) return now;
+  const next = play([...chain, asked], true);
+  if ('refused' in next) return next;
+  const again = same(now.design, live)
+    ? next.design
+    : onLive(live, edits(now.design, next.design), true)!;
+
+  // A later change wrote over all of it: it ends, and that one stands. But what
+  // made no difference where it was made is not said to have ended.
+  const nothing = same(again, live) ? madeNothing(asked, input) : null;
+  if (nothing) return { refused: nothing };
+
+  const naming = namesOfGone(plain, plainOf(again));
+  if (naming.length)
+    return {
+      refused: `Something else still names what this takes off: ${[...new Set(naming.map(({ row, table }) => String(row.label ?? row.message ?? table)))].slice(0, 5).join(', ')}. Take that off first.`,
+    };
+  const old = patch.old ?? oldAnswer(asked, input);
+  const musts = newMusts(live, again);
+  if (musts.links.length)
+    return {
+      refused: `Records are there that may have nothing in ${musts.links.join(', ')}. A link that is live cannot become a must yet.`,
+    };
+  if (musts.fields.length && !old)
+    return {
+      refused: `Records are there already that may have nothing in ${musts.fields.map((row) => `“${String(row.label)}”`).join(', ')}. Say what is asked of them: nothing, or that it is filled in when one is edited next.`,
+    };
+  if (old === 'whenEdited')
+    for (const field of musts.fields) field.askedOfOld = true;
+
+  const difference = edits(live, again);
+  if (!same(onLive(live, difference), again))
+    throw new TypeError('the difference does not give the design back');
+  const { old: _old, ...rest } = patch;
+  void _old;
+  return {
+    patch: {
+      ...rest,
+      ...(may.leaves.length && { leaves: may.leaves }),
+      ...(musts.fields.length && old && { old }),
+      difference: difference as NonNullable<LiveChange['difference']>,
+    },
+  };
+}
+/** What the design said to it, where it said it in words. */
+const observedIn = (findings: readonly UpgradeFinding[]): string =>
+  (findings
+    .map(({ observed }) => observed)
+    .find((one) => typeof one === 'string' && one.includes(' ')) as
+    string | undefined) ??
+  'it makes other parts than the ones that hold what is saved, or one that is there already.';
+const ITSELF = '00000000-0000-4000-8000-000000000000';
+
+/** A design as it is stored, and as the next change is made on it. */
+const bytesOf = (design: Json) =>
+  canonicalizeNormalized(normalizeApplicationPackage(design));
+const stored = (design: Json): Json =>
+  authoredOfStored(new TextEncoder().encode(bytesOf(design)));
+const plainOf = (design: Json) => JSON.parse(bytesOf(design)) as Json;
+
+/** In words, where what it is about is no other thing at its own place. */
+function madeNothing(
+  asked: LiveChange,
+  { chain, origins, answers, base, held }: LiveChangeInput,
+): string | null {
+  const patchIds = [...origins.map(({ patchId }) => patchId), ITSELF];
+  const with_ = [...chain, asked];
+  const [now, next] = [chain, with_].map((of) =>
+    standingMembers(of, patchIds, answers),
+  ) as [ReturnType<typeof standingMembers>, ReturnType<typeof standingMembers>];
+  const at = now.findIndex(
+    (of, index) =>
+      chain[index]!.kind !== 'declareLiveChange' && !same(of, next[index]),
+  );
+  if (at < 0)
+    return 'What this is about ended by another change since, so nothing changes by this.';
+  // Both are made up to there, and not one change further.
+  const upTo = (stands: typeof now) => {
+    const made = replayCustomizationPatches(
+      base,
+      chain.slice(0, at + 1),
+      origins.map((origin, index) =>
+        index === held ? { ...origin, parent: base } : origin,
+      ),
+      undefined,
+      {
+        live: [],
+        all: stands.slice(0, at + 1).flatMap((of, index) =>
+          of.flatMap((one, member): UpgradeAnswer[] =>
+            same(one, membersOf(chain[index]!)[member])
+              ? []
+              : [
+                  {
+                    patchId: patchIds[index]!,
+                    member,
+                    findings: [{ code: 'ENDED', subject: patchIds[index]! }],
+                    from: '0'.repeat(64),
+                    answer: one
+                      ? { do: 'change', to: one as Json }
+                      : { do: 'leaveOut', with: [] },
+                  },
+                ],
+          ),
+        ),
+      },
+      held,
+    );
+    return made.status === 'applied' ? made.authored : null;
+  };
+  if (!same(upTo(now), upTo(next))) return null;
+  return asked.instead
+    ? 'In this form it does what it does today.'
+    : 'It wrote nothing into your design, so there is nothing of it to end here. Take it off where it was made.';
+}
+
+/** What was said about old records when the form that stands again was made. */
+function oldAnswer(
+  asked: LiveChange,
+  { chain, origins, answers }: LiveChangeInput,
+): LiveChange['old'] {
+  const { endings } = whatStands(
+    [...chain, asked],
+    [...origins.map(({ patchId }) => patchId), ITSELF],
+    answers,
+  );
+  return chain.findLast(
+    (one, index): one is LiveChange =>
+      one.kind === 'declareLiveChange' &&
+      one.old !== undefined &&
+      endings.get(index)?.stands === true,
+  )?.old;
+}
+
+/** The boxes and links that every record has to have from now on, and that a
+ * record of today may not have. */
+function newMusts(live: Json, next: Json) {
+  const standing = new Set(
+    list(live, 'entities')
+      .filter(({ lifecycle }) => lifecycle !== 'retired')
+      .map(({ entityId }) => entityId),
+  );
+  const owner = (row: Json) =>
+    ((row.entity ?? row.sourceEntity) as { targetId?: unknown }).targetId;
+  const more = (table: string, key: string, must: (row: Json) => boolean) =>
+    list(next, table).filter((row) => {
+      const was = list(live, table).find((one) => one[key] === row[key]);
+      return (
+        was &&
+        row.lifecycle !== 'retired' &&
+        must(row) &&
+        (was.lifecycle === 'retired' || !must(was)) &&
+        // Of a type that was put away no record was made without it.
+        standing.has(owner(row))
+      );
+    });
+  return {
+    fields: more('fields', 'fieldId', (row) => row.presence === 'required'),
+    links: more('relations', 'relationId', (row) => row.required === true).map(
+      (row) => `“${String(row.label ?? row.relationId)}”`,
+    ),
+  };
 }

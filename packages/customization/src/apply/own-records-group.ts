@@ -19,7 +19,10 @@ export const ownRecordsGroupId = (authored: Json): string =>
 export function ownRecordsGroup(authored: Json): string {
   const moduleId = ownRecordsGroupId(authored);
   const modules = list(authored, 'modules');
-  if (!modules.some((module) => module.moduleId === moduleId))
+  const group = modules.find((module) => module.moduleId === moduleId);
+  // CHANGE-1: it was put away with the last record type in it.
+  if (group?.lifecycle === 'retired') group.lifecycle = 'active';
+  if (!group)
     push(authored, 'modules', {
       composition: {
         kind: 'compositionSeam',

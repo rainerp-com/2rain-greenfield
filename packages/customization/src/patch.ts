@@ -1179,7 +1179,6 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   PlacePlanPatch,
   LoadLimitsPatch,
   RecordTreePatch,
-  LiveChangePatch,
   ReadySetPatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
@@ -1300,6 +1299,9 @@ const singlePatchKinds = [
   PresentationRevisionPatchSchema,
   PopupRevisionSchema.extend({ kind: z.literal('addPopupActionRevision') }),
   LayoutRevisionSchema,
+  // CHANGE-1: never in a set until slice 4: each difference is worked out by the
+  // server on the live design, and a set would change that under it.
+  LiveChangePatch,
   ...ChangeMemberSchema.options,
   z.strictObject({
     kind: z.literal('saveWorkflow'),
@@ -1690,6 +1692,11 @@ function unsupportedMember(
     return unsupported(
       'move rules in a grouped draft',
       'A rule on an action needs its own draft.',
+    );
+  if (memberKind === 'declareLiveChange')
+    return unsupported(
+      'endings in a grouped draft',
+      'To end or change an earlier change needs its own draft.',
     );
   if (memberKind === 'narrowPermission' || memberKind === 'unNarrowPermission')
     return unsupported(

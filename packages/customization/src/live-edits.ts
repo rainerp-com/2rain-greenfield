@@ -1,36 +1,39 @@
 /**
- * CHANGE-1 (TRIAL, not for release): what one change wrote into a design, and
- * the same taken out of the design that is live now, or written in another
- * form. It takes designs and nothing else: it knows no kind of change.
- *
- * `edits(after, before)` is what ends; `edits(after, other)` is what becomes
- * another. `onLive` puts either on the live design: what a later change wrote
- * at the same place stands, and is told. Nothing recorded is made again, so no
- * other word of the live design moves.
+ * CHANGE-1: the difference between two designs, small enough to be stored in a
+ * change, and the same put on a design again. It takes designs and nothing
+ * else: it knows no kind of change. What stood there before is only kept as a
+ * digest: a difference is put on the very design it was worked out on, or not
+ * at all.
  */
+import { createHash } from 'node:crypto';
+
 import { canonicalize } from '../../canonical-model/src/index.js';
 
 import type { Json } from './apply/shared.js';
 
 /** A key of an object, or the member of a list by what it is called there. */
 type Step = string | { readonly one: string };
-type Members = Map<string, { readonly one: unknown; readonly place: number }>;
 export interface LiveEdit {
   readonly at: readonly Step[];
-  /** Absent: it was not there, or is not there any more. */
-  readonly was?: unknown;
+  /** The digest of what stood there. Absent: nothing did. */
+  readonly was?: string;
+  /** What stands there now. Absent: nothing does. */
   readonly now?: unknown;
-  /** A member of a list that comes back: where it stood. */
+  /** A member that a list did not have: where it stands. */
   readonly place?: number;
 }
 
 const isObject = (value: unknown): value is Json =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+const text = (value: unknown) => canonicalize(value as never);
 const same = (left: unknown, right: unknown) =>
   left === right ||
-  (left !== undefined &&
-    right !== undefined &&
-    canonicalize(left as never) === canonicalize(right as never));
+  (left !== undefined && right !== undefined && text(left) === text(right));
+const digest = (value: unknown) =>
+  createHash('sha256').update(text(value)).digest('hex');
+/** A name of any length is kept short. */
+const short = (name: string) =>
+  name.length <= 200 ? name : `digest ${digest(name)}`;
 
 /** What a member of a list is called: its first ID, else all that it says. */
 const named = (value: unknown): string => {
@@ -38,44 +41,57 @@ const named = (value: unknown): string => {
     const key = Object.keys(value).find(
       (one) => /^(?:id|\w+Id)$/u.test(one) && typeof value[one] === 'string',
     );
-    if (key) return `${key} ${String(value[key])}`;
+    if (key) return short(`${key} ${String(value[key])}`);
   }
-  return canonicalize(value as never);
+  return short(text(value));
 };
-/** Two members of one name: each is called by all that it says. */
-const names = (list: readonly unknown[], other: readonly unknown[]) => {
-  const twice = [list, other].some(
-    (of) => new Set(of.map(named)).size !== of.length,
-  );
-  return twice ? (one: unknown) => canonicalize(one as never) : named;
-};
+const whole = (value: unknown) => short(text(value));
+/** How the members of two lists are called, so that each has a name of its own
+ * and stands in the same order; null where there is no such name. */
+function naming(
+  was: readonly unknown[],
+  now: readonly unknown[],
+): ((one: unknown) => string) | null {
+  for (const name of [named, whole]) {
+    const [then, later] = [was, now].map((of) => of.map(name)) as [
+      string[],
+      string[],
+    ];
+    const [has, had] = [new Set(later), new Set(then)];
+    if (had.size !== then.length || has.size !== later.length) continue;
+    const kept = later.filter((one) => had.has(one));
+    if (then.filter((one) => has.has(one)).every((one, at) => one === kept[at]))
+      return name;
+  }
+  return null;
+}
 
+/** What makes the second design of the first. */
 export function edits(
   was: unknown,
   now: unknown,
   at: readonly Step[] = [],
 ): LiveEdit[] {
   if (same(was, now)) return [];
-  // A list that is not there says as much as an empty one, and a later change
-  // may have put something of its own into it.
-  if (Array.isArray(was) && now === undefined)
-    return [...edits(was, [], at), { at, was: [] }];
-  if (Array.isArray(now) && was === undefined) return edits([], now, at);
   if (Array.isArray(was) && Array.isArray(now)) {
-    const name = names(was, now);
-    const [then, later] = [was, now].map(
-      (of) => new Map(of.map((one, place) => [name(one), { one, place }])),
-    ) as [Members, Members];
-    return [
-      ...[...then].flatMap(([key, { one }]) => {
-        const next = later.get(key);
-        const here = [...at, { one: key }];
-        return next ? edits(one, next.one, here) : [{ at: here, was: one }];
-      }),
-      ...[...later].flatMap(([key, { one, place }]) =>
-        then.has(key) ? [] : [{ at: [...at, { one: key }], now: one, place }],
-      ),
-    ];
+    const name = naming(was, now);
+    if (name) {
+      const then = new Map(was.map((one) => [name(one), one as unknown]));
+      const later = new Set(now.map(name));
+      return [
+        ...was.flatMap((one: unknown) =>
+          later.has(name(one))
+            ? []
+            : [{ at: [...at, { one: name(one) }], was: digest(one) }],
+        ),
+        ...now.flatMap((one: unknown, place): LiveEdit[] => {
+          const here = [...at, { one: name(one) }];
+          return then.has(name(one))
+            ? edits(then.get(name(one)), one, here)
+            : [{ at: here, now: one, place }];
+        }),
+      ];
+    }
   }
   if (isObject(was) && isObject(now))
     return [...new Set([...Object.keys(was), ...Object.keys(now)])].flatMap(
@@ -84,116 +100,101 @@ export function edits(
   return [
     {
       at,
-      ...(was !== undefined && { was }),
+      ...(was !== undefined && { was: digest(was) }),
       ...(now !== undefined && { now }),
     },
   ];
 }
 
-export interface OnLive {
-  readonly design: Json;
-  /** Where a later change wrote something else: that stands. */
-  readonly later: readonly LiveEdit[];
-  /** The IDs that are not in the design any more. */
-  readonly gone: readonly string[];
-}
+const memberOf = (list: unknown, name: string): unknown =>
+  Array.isArray(list)
+    ? list.find((one) => named(one) === name || whole(one) === name)
+    : undefined;
 
-export function onLive(live: Json, change: readonly LiveEdit[]): OnLive {
+/**
+ * The difference on a design. Null: the design is not the one it was worked
+ * out on. `whatever`: our own words may be older ones there, so what differs is
+ * written all the same; what is not there is passed over.
+ */
+export function onLive(
+  live: Json,
+  change: readonly LiveEdit[],
+  whatever = false,
+): Json | null {
   const design = structuredClone(live);
-  const later: LiveEdit[] = [];
-  const gone: string[] = [];
-  for (const edit of change) {
-    const steps = [...edit.at];
+  for (const { at, was, now, place } of change) {
+    const steps = [...at];
     const last = steps.pop()!;
     let holder: unknown = design;
-    for (const [index, step] of steps.entries()) {
-      const next: unknown =
-        typeof step === 'string'
-          ? (holder as Json | undefined)?.[step]
-          : memberOf(holder, step.one);
-      // The list goes with the last thing in it, and comes back with the first.
+    for (const step of steps)
       holder =
-        next === undefined &&
-        isObject(holder) &&
-        'now' in edit &&
-        index === steps.length - 1 &&
-        typeof last === 'object'
-          ? (holder[step as string] = [])
-          : next;
+        typeof step === 'string'
+          ? isObject(holder)
+            ? holder[step]
+            : undefined
+          : memberOf(holder, step.one);
+    const stands =
+      typeof last === 'string'
+        ? isObject(holder)
+          ? holder[last]
+          : undefined
+        : memberOf(holder, last.one);
+    if (typeof last === 'string' ? !isObject(holder) : !Array.isArray(holder)) {
+      if (whatever) continue;
+      return null;
     }
-    if (holder === undefined || holder === null) {
-      // It went with something that a later change took off already.
-      if ('now' in edit) later.push(edit);
-      continue;
-    }
+    if (
+      !whatever &&
+      (stands === undefined ? undefined : digest(stands)) !== was
+    )
+      return null;
     if (typeof last === 'string') {
       const row = holder as Json;
-      if (same(row[last], edit.was))
-        if ('now' in edit) row[last] = structuredClone(edit.now);
-        else delete row[last];
-      else if (!same(row[last], edit.now) && !same(edit.was, []))
-        later.push(edit);
+      if (now === undefined) delete row[last];
+      else row[last] = structuredClone(now);
       continue;
     }
     const list = holder as unknown[];
-    const stands = memberOf(list, last.one);
-    if ('was' in edit) {
-      if (stands === undefined) continue;
-      list.splice(list.indexOf(stands), 1);
-      // A reference to something is no thing of its own.
-      if (!/^(?:[{["]|targetId )/u.test(last.one))
-        gone.push(last.one.slice(last.one.indexOf(' ') + 1));
-      // More than the change wrote: a later one stands on it.
-      if (edits(edit.was, stands).some((one) => 'now' in one)) later.push(edit);
-    } else if (stands === undefined) {
-      const back = structuredClone(edit.now);
-      // Something else may have its place in the order by now.
-      const beside = list.filter(
-        (one): one is Json =>
-          isObject(one) && isObject(back) && same(one.entity, back.entity),
-      );
-      if (
-        isObject(back) &&
-        back.orderKey !== undefined &&
-        beside.some(({ orderKey }) => orderKey === back.orderKey)
-      )
-        back.orderKey =
-          Math.max(...beside.map(({ orderKey }) => Number(orderKey) || 0)) + 10;
-      list.splice(edit.place ?? list.length, 0, back);
-    }
+    if (stands !== undefined) list.splice(list.indexOf(stands), 1);
+    if (now !== undefined)
+      list.splice(place ?? list.length, 0, structuredClone(now));
   }
-  // A part can be called by the ID of what it is about, which stands on.
-  const stand = new Set(
-    Object.values(design).flatMap((rows) =>
-      Array.isArray(rows)
-        ? rows.map((row) => named(row).split(' ')[1] ?? '')
-        : [],
-    ),
-  );
-  return { design, later, gone: gone.filter((id) => !stand.has(id)) };
+  return design;
 }
-const memberOf = (list: unknown, name: string): unknown =>
-  Array.isArray(list)
-    ? list.find(
-        (one) => named(one) === name || canonicalize(one as never) === name,
-      )
-    : undefined;
 
-/** Who else names one of these IDs in a design: the row, by its table. */
-export function namesOf(
-  design: Json,
-  ids: readonly string[],
-): readonly {
-  readonly table: string;
-  readonly row: Json;
-  readonly id: string;
-}[] {
-  if (!ids.length) return [];
-  return Object.entries(design).flatMap(([table, rows]) =>
-    (Array.isArray(rows) ? (rows as Json[]) : []).flatMap((row) => {
-      const said = JSON.stringify(row);
-      const id = ids.find((one) => said.includes(JSON.stringify(one)));
-      return id === undefined ? [] : [{ table, row, id }];
-    }),
+/** The ID a row of a table is known by. */
+const rowId = (row: unknown): string | undefined => {
+  if (!isObject(row)) return undefined;
+  const key = Object.keys(row).find(
+    (one) => /^(?:id|\w+Id)$/u.test(one) && typeof row[one] === 'string',
   );
+  return key && String(row[key]);
+};
+const rowsOf = (design: Json) =>
+  Object.entries(design).flatMap(([table, rows]) =>
+    Array.isArray(rows)
+      ? (rows as unknown[]).filter(isObject).map((row) => ({ table, row }))
+      : [],
+  );
+
+/** What is named in the second design and is a thing of the first alone: by the
+ * rows that name it. A row can be known by the ID of what it is about. */
+export function namesOfGone(
+  before: Json,
+  after: Json,
+): readonly { readonly table: string; readonly row: Json }[] {
+  const there = new Set(rowsOf(after).map(({ row }) => rowId(row)));
+  const gone = rowsOf(before).flatMap(({ row }) => {
+    const id = rowId(row);
+    return id !== undefined && !there.has(id) ? [JSON.stringify(id)] : [];
+  });
+  if (!gone.length) return [];
+  const said = JSON.stringify(after);
+  const still = gone.filter((id) => said.includes(id));
+  return still.length
+    ? rowsOf(after).filter(({ row }) => {
+        const words = JSON.stringify(row);
+        return still.some((id) => words.includes(id));
+      })
+    : [];
 }

@@ -114,8 +114,10 @@ import {
 } from '@north-star/canonical-model';
 import {
   authoredOfStored,
-  endedAsAnswers,
-  withLiveEdits,
+  playedFrom,
+  standingMembers,
+  type LiveChange,
+  workOutInSandbox,
   compileInSandboxWithStepCache,
   createSandboxStepCache,
   type SandboxStepCache,
@@ -213,8 +215,6 @@ import {
   type StarterDefinition,
   type StarterNames,
   type StarterStepProgress,
-  answered,
-  answeredMembers,
   answerKept,
   answersNew,
   fitForm,
@@ -4000,9 +4000,12 @@ export class PostgresCustomizationService {
               }
             : null)),
       upgrades: Object.freeze(upgrades),
-      activeChain: active.upgrade?.answers.length
-        ? (await this.#history(context, active)).rows
-        : active.chain,
+      // CHANGE-1: what ended is none of them; the change that ended it is.
+      activeChain:
+        active.upgrade?.answers.length ||
+        active.chain.some(({ kind }) => kind === 'declareLiveChange')
+          ? (await this.#history(context, active)).rows
+          : active.chain,
       activeReleaseId: active.releaseId,
       activeReleaseRoot: active.releaseRoot,
       patches: Object.freeze(
@@ -5490,14 +5493,12 @@ export class PostgresCustomizationService {
         code: 'CUSTOMIZE_DRAFT_STALE',
         message: 'The application changed. Preview this change again.',
       };
-    const ends = await this.#liveEdits(context, active, parsed.patch);
-    if (typeof ends === 'string')
-      return {
-        status: 'refused',
-        code: 'CUSTOMIZE_LIVE_CHANGE_INVALID',
-        message: ends,
-      };
-    parsed = { ...parsed, patch: ends };
+    // CHANGE-1: read off the live design once, here, and copied ever after.
+    if (parsed.patch.kind === 'declareLiveChange') {
+      const made = await this.#liveChange(context, active, parsed.patch);
+      if (made.status !== 'worked') return made;
+      parsed = { ...parsed, patch: made.patch };
+    }
     // CREDIT-LIMIT-2: how many customers stand at 0, for whoever approves.
     parsed = {
       ...parsed,
@@ -9433,10 +9434,10 @@ export class PostgresCustomizationService {
     roles: readonly string[],
   ): boolean {
     const live = state.upgrade?.answers ?? [];
-    const standing = answeredMembers(
+    const standing = standingMembers(
       patches,
       state.chain.map(({ patchId }) => patchId),
-      answered(live),
+      live,
     );
     return answersNew(answers, live).every((one) => {
       const at = state.chain.findIndex(
@@ -10019,13 +10020,18 @@ export class PostgresCustomizationService {
     context: TrustedRequestContext,
     chain: readonly PatchRecord[],
     targetRoot: string,
+    /** Those before it are not made again. */
+    from = 0,
   ): Promise<ReplayOrigin[]> {
     const origins: ReplayOrigin[] = [];
     for (const [index, row] of chain.entries()) {
       const differentBase = row.baseReleaseRoot !== targetRoot;
       const needsParent =
-        chain[index - 1]?.resultingRevisionId !== row.parentRevisionId ||
-        (differentBase && row.kind === 'addLayoutRevision');
+        index >= from &&
+        (chain[index - 1]?.resultingRevisionId !== row.parentRevisionId ||
+          // CHANGE-1: without what had ended by then.
+          chain[index - 1]?.kind === 'declareLiveChange' ||
+          (differentBase && row.kind === 'addLayoutRevision'));
       origins.push({
         patchId: row.patchId,
         differentBase,
@@ -10131,46 +10137,89 @@ export class PostgresCustomizationService {
     readonly changes: readonly CustomizationPatch[];
   }> {
     const changes = await this.#readPatches(context, state.chain);
-    return asAnswered(state.chain, changes, [
-      ...(state.upgrade?.answers ?? []),
-      // CHANGE-1 (TRIAL): what ended from a day on, or has another form since.
-      ...endedAsAnswers(changes),
-    ]);
+    return asAnswered(state.chain, changes, state.upgrade?.answers ?? []);
   }
 
-  /** CHANGE-1 (TRIAL, not for release): the earlier change is looked up in the
-   * live design's own chain, and what it did is read off two stored designs. */
-  async #liveEdits(
+  /**
+   * CHANGE-1: what an ending, or another form of an earlier change, makes of the
+   * live design. The change it names is looked up in the live design's own
+   * chain, of this company. The changes from the first one that an ending is
+   * about are played on the design stored before it, in the isolated worker;
+   * where an upgrade lies between, all of them on the version it stands on.
+   */
+  async #liveChange(
     context: TrustedRequestContext,
-    state: ReleaseState,
-    change: CustomizationPatch,
-  ): Promise<CustomizationPatch | string> {
-    if (change.kind !== 'declareLiveChange') return change;
-    const { rows, changes } = await this.#history(context, state);
-    const at = rows.findIndex(({ patchId }) => patchId === change.of);
-    if (at < 0) return 'That change is not in your live design any more.';
-    const row = rows[at]!;
-    return withLiveEdits(
-      { ...change, difference: undefined },
-      {
-        before: await this.#authoredOn(context, row),
-        after: authoredOfStored(
-          await this.#desiredState(context, row.resultingRevisionId),
+    state: ActiveState,
+    patch: LiveChange,
+  ): Promise<
+    | { readonly status: 'worked'; readonly patch: LiveChange }
+    | Exclude<DraftOutcome, { status: 'drafted' }>
+  > {
+    const refuse = (message: string) => ({
+      status: 'refused' as const,
+      code: 'CUSTOMIZE_LIVE_CHANGE_INVALID',
+      message,
+    });
+    if (patch.difference || patch.leaves)
+      return refuse(
+        'What a change like this does is worked out here, never sent with it.',
+      );
+    let sent = patch;
+    if (patch.instead) {
+      // What stands in the place of a change is a new change: it is asked all
+      // that a draft is asked.
+      const form = parseCustomizationPatch(patch.instead);
+      if (form.status !== 'parsed')
+        return refuse('The other form of this change is not well formed.');
+      const admitted = await this.#admitChange(context, state, form.patch);
+      if (admitted.status !== 'admitted') return admitted;
+      sent = {
+        ...patch,
+        instead: admitted.change as unknown as Record<string, unknown>,
+      };
+    }
+    const chain = await this.#readPatches(context, state.chain);
+    const patchIds = state.chain.map(({ patchId }) => patchId);
+    const from = playedFrom(sent, chain, patchIds);
+    const before = state.upgrade?.patchIds.length ?? 0;
+    // Made on an older version of ours: they stand in the live design as the
+    // upgrade made them, and are made so again.
+    const again = from < before;
+    const held = again ? 0 : from;
+    const row = state.chain[held];
+    if (!row) return refuse('That change is not in your live design any more.');
+    const base = again
+      ? (canonicalAuthoredProjection(
+          parseNormalizedApplicationPackageJson(
+            (await this.#retainedBase(context, state))
+              .normalizedDefinitionBytes,
+          ),
+        ) as unknown as Record<string, unknown>)
+      : await this.#authoredOn(context, row);
+    const tip = serializeRelease(await this.#live(context, state));
+    const baseRoot = await this.#root(context, state.baseReleaseId);
+    const made = await replayOnStoredParents(
+      await this.#origins(context, state.chain, baseRoot, held),
+      (origins) =>
+        workOutInSandbox(
+          {
+            liveChange: sent,
+            tip,
+            input: {
+              chain,
+              origins,
+              answers: state.upgrade?.answers ?? [],
+              base,
+              held,
+            },
+          },
+          this.options.sandbox,
         ),
-        live: authoredOfStored(
-          (await this.#live(context, state)).normalizedDefinitionBytes,
-        ),
-        change: changes[at]!,
-        history: changes.slice(0, at),
-        since: changes.flatMap((one) =>
-          one.kind === 'declareLiveChange' &&
-          one.of === change.of &&
-          (one.member ?? 0) === (change.member ?? 0)
-            ? [one]
-            : [],
-        ),
-      },
+      (index) => this.#authoredOn(context, state.chain[index]!),
     );
+    return 'patch' in made
+      ? { status: 'worked', patch: made.patch }
+      : refuse(made.refused);
   }
 
   /** The live design's changes on a new first-party base, in one compile. */
@@ -11183,11 +11232,15 @@ function asAnswered(
   readonly rows: readonly PatchRecord[];
   readonly changes: readonly CustomizationPatch[];
 } {
-  if (!answers.length) return { rows: chain, changes };
-  const standing = answeredMembers(
+  if (
+    !answers.length &&
+    !changes.some(({ kind }) => kind === 'declareLiveChange')
+  )
+    return { rows: chain, changes };
+  const standing = standingMembers(
     changes,
     chain.map(({ patchId }) => patchId),
-    answered(answers),
+    answers,
   ).map((members) => asChain([members])[0]);
   return {
     rows: chain.filter((_, index) => standing[index]),

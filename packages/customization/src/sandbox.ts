@@ -14,6 +14,8 @@ import type { UpgradeAsk } from './upgrade-asks.js';
 import type { RenderedReleaseDiff } from './render.js';
 import type { ChangeSetPreview } from './change-set-preview.js';
 import type { SerializedRelease } from './release-envelope.js';
+import type { LiveChangeInput, LiveChangeWorked } from './live-change.js';
+import type { LiveChange } from './what-stands.js';
 
 /**
  * The untrusted-definition release gate's runner. Every tenant-authored
@@ -70,6 +72,15 @@ export interface SandboxRequest {
   readonly questions?: true;
   /** PUBLISH-SET-1: build the last step's change-set member sections. */
   readonly changeSetPreview?: boolean;
+}
+
+/** CHANGE-1: nothing is compiled; what an ending, or another form of an earlier
+ * change, makes of the live design is worked out. */
+export interface LiveChangeRequest {
+  readonly liveChange: LiveChange;
+  /** The live release. */
+  readonly tip: SerializedRelease;
+  readonly input: Omit<LiveChangeInput, 'tip'>;
 }
 
 export interface SandboxStep {
@@ -163,6 +174,18 @@ export async function compileInSandbox(
     (value) => value as SandboxResponse,
   );
 }
+
+export const workOutInSandbox = (
+  request: LiveChangeRequest,
+  options: SandboxRunnerOptions = {},
+): Promise<LiveChangeWorked> =>
+  runSandboxRequest(
+    'compile',
+    request,
+    options,
+    SANDBOX_DEFAULT_LIMITS,
+    (value) => value as LiveChangeWorked,
+  );
 
 /** A fresh fork and the same closed environment for every protocol request. */
 export function runSandboxRequest<T>(

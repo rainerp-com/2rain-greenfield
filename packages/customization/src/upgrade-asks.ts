@@ -29,8 +29,6 @@ import {
 import { editInWords } from './layout-revision.js';
 import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
 import {
-  answered,
-  answeredMembers,
   answersFindings,
   membersOf,
   placeKey,
@@ -48,6 +46,7 @@ import {
   replayCustomizationPatches,
   type ReplayAnswers,
 } from './upgrade-replay.js';
+import { standingMembers } from './what-stands.js';
 import { isAnswerable, leftOpen } from './upgrade-stands.js';
 
 type Design = Readonly<Record<string, unknown>>;
@@ -157,10 +156,10 @@ export function upgradeAsks(input: AskInput): readonly UpgradeAsk[] | null {
       answers(now),
     );
   // As it stands today: with what was put in its place in a version before.
-  const members = answeredMembers(
+  const members = standingMembers(
     input.chain,
     input.origins.map(({ patchId }) => patchId),
-    answered(input.live),
+    input.live,
   );
   const standing = (place: UpgradePlace) => {
     const index = input.origins.findIndex(
