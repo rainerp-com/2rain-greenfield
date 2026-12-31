@@ -173,7 +173,10 @@ test('so much is paid before it goes', { timeout: 900_000 }, (t) =>
       await t.test(
         'one payment does not carry the amount of two records',
         async () => {
-          const day = new Date().toISOString().slice(0, 10);
+          const near = (days: number) =>
+            new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+          // Earned already, also where the company's day is behind UTC.
+          const day = near(-2);
           const visit = async (name: string) => {
             const id = await w.create(
               VISIT,
@@ -184,8 +187,6 @@ test('so much is paid before it goes', { timeout: 900_000 }, (t) =>
             return id;
           };
           const [a, b] = [await visit('One'), await visit('Two')];
-          const near = (days: number) =>
-            new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
           const bill = await w.create(
             BILL,
             {
