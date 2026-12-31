@@ -244,13 +244,18 @@ export function compileCustomizationCandidate(input: {
       patchIndex: input.chain.length - 1,
     });
   // UPGRADE-REPAIR-1: what was left out and holds saved values is put away.
-  if (input.upgradeReplay && input.answers?.all.length)
+  // CHANGE-1 (TRIAL): and what an earlier change held that ends from today.
+  if (
+    (input.upgradeReplay && input.answers?.all.length) ||
+    last?.kind === 'declareLiveChange'
+  )
     putAway(
       applied.authored,
       authoredOfStored(input.parent.normalizedDefinitionBytes),
       JSON.parse(
         new TextDecoder().decode(input.parent.normalizedDefinitionBytes),
       ) as Record<string, unknown>,
+      last?.kind === 'declareLiveChange' && last.old !== undefined,
     );
   let normalizedDefinitionBytes: Uint8Array;
   try {

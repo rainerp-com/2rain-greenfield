@@ -1,0 +1,129 @@
+/**
+ * CHANGE-1 (TRIAL, not for release): what is written into a change that ends an
+ * earlier one, or gives it another form, while it is drafted. The design before
+ * the earlier change and the one after it are stored: their difference is what
+ * it did, and no list of kinds is asked.
+ */
+import {
+  applyCustomizationPatches,
+  type AppliedCustomization,
+} from './apply.js';
+import type { Json } from './apply/shared.js';
+import { edits, onLive, type LiveEdit } from './live-edits.js';
+import {
+  parseCustomizationPatch,
+  type CustomizationPatch,
+  type SingleCustomizationPatch,
+} from './patch.js';
+import { membersOf, type UpgradeAnswer } from './upgrade-answers.js';
+
+type LiveChange = Extract<
+  SingleCustomizationPatch,
+  { kind: 'declareLiveChange' }
+>;
+const unasked = () => ({ status: 'bound' }) as never;
+
+/** For every later change an earlier one that ended is what one is that was
+ * left out of a new version of ours: `answeredMembers` knows the rest. */
+export const endedAsAnswers = (
+  changes: readonly CustomizationPatch[],
+): readonly UpgradeAnswer[] =>
+  changes.flatMap((change, index) =>
+    membersOf(change).flatMap((one): UpgradeAnswer[] =>
+      one.kind === 'declareLiveChange'
+        ? [
+            {
+              patchId: one.of,
+              member: one.member ?? 0,
+              findings: [{ code: 'ENDED', subject: one.of }],
+              from: '0'.repeat(64),
+              changes: index,
+              answer: one.instead
+                ? { do: 'change', to: one.instead }
+                : { do: 'leaveOut', with: [] },
+            },
+          ]
+        : [],
+    ),
+  );
+
+const list = (design: Json, table: string) => (design[table] ?? []) as Json[];
+
+export function withLiveEdits(
+  patch: LiveChange,
+  recorded: {
+    /** The design before the earlier change, and after it, as stored. */
+    readonly before: Json;
+    readonly after: Json;
+    /** The design that is live now. */
+    readonly live: Json;
+    readonly change: CustomizationPatch;
+    /** The changes before it, for what one asks about another. */
+    readonly history: readonly CustomizationPatch[];
+  },
+): LiveChange | string {
+  const members = membersOf(recorded.change);
+  const at = patch.member ?? 0;
+  const own = members[at];
+  if (!own) return 'There is no such part in that change.';
+  const made = (
+    design: Json,
+    of: readonly SingleCustomizationPatch[],
+  ): AppliedCustomization | string => {
+    if (!of.length)
+      return { status: 'applied', authored: design, permissionBindings: [] };
+    const result = applyCustomizationPatches(
+      design,
+      [
+        ...recorded.history,
+        of.length === 1
+          ? of[0]!
+          : ({ kind: 'changeSet', patches: of } as CustomizationPatch),
+      ],
+      undefined,
+      false,
+      unasked,
+      undefined,
+      undefined,
+      true,
+      recorded.history.length,
+    );
+    return result.status === 'applied' ? result : result.message;
+  };
+  // Of a set, only this member: the ones before it stand on both sides.
+  const before = made(recorded.before, members.slice(0, at));
+  if (typeof before === 'string') return before;
+  let after: Json = recorded.after;
+  if (members.length > 1) {
+    const one = made(recorded.before, members.slice(0, at + 1));
+    if (typeof one === 'string') return one;
+    after = one.authored as Json;
+  }
+  const ends = edits(after, before.authored);
+  if (!patch.instead) return { ...patch, edits: ends };
+  const other = parseCustomizationPatch(patch.instead);
+  if (other.status !== 'parsed' || other.patch.kind !== own.kind)
+    return 'Another form of a change is a change of the same kind.';
+  // Both forms are made on the live design without the earlier change: the
+  // other one may name what came later. Only their difference is written, so
+  // what a later change wrote on it stands, and so do our words of then.
+  const without = onLive(recorded.live, ends).design;
+  const again = made(without, [own]);
+  if (typeof again === 'string') return again;
+  const instead = made(without, [other.patch as SingleCustomizationPatch]);
+  if (typeof instead === 'string') return instead;
+  const design = instead.authored as Json;
+  const asked = list(design, 'fields').filter(
+    ({ fieldId, presence }) =>
+      presence === 'required' &&
+      list(again.authored as Json, 'fields').some(
+        (one) => one.fieldId === fieldId && one.presence !== 'required',
+      ),
+  );
+  if (asked.length && !patch.old)
+    return 'Records are there already that may have nothing in it. Say what is asked of them: nothing, or that it is filled in when one is edited next.';
+  // Asked of a new record by the must itself; of an old one by this word.
+  if (patch.old === 'whenEdited')
+    for (const field of asked) field.askedOfOld = true;
+  return { ...patch, edits: edits(again.authored, design) as LiveEdit[] };
+}

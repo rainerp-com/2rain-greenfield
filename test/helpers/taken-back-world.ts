@@ -78,6 +78,29 @@ export async function twoCompanies(
   );
 }
 
+/** CHANGE-1: the same with one company, for what no other one can see. */
+export const oneCompany = (
+  name: string,
+  run: (a: Company, admin: pg.Pool) => Promise<void>,
+): Promise<void> =>
+  withEphemeralPostgres(
+    name,
+    async ({ connection, pool }) => {
+      const database = String(connection.database);
+      const a = await companyOf(
+        `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${database}`,
+        database,
+        name,
+      );
+      try {
+        await run(a, pool);
+      } finally {
+        await a.close();
+      }
+    },
+    LINEAGE_INSTALL_VOLUME,
+  );
+
 /** The same company opened by another version of the product. */
 export const openedBy = (company: Company, newer: unknown) =>
   companyOf(...company.at, newer);
@@ -202,6 +225,21 @@ async function companyOf(
         recordId,
         expectedRevision: (await read(recordId, type)).revision,
         patch: named(type, values),
+      }),
+    /** CHANGE-1: a new record, or what refuses it. */
+    tryAdd: (values: Values) =>
+      invoke('custom_zorble_create', {
+        recordId: randomUUID(),
+        legalEntityId: COMPANY,
+        values: named('zorble', values),
+        relations: {},
+      }),
+    /** An action with the values it asks for. */
+    press: async (recordId: string, action: string, values: Values) =>
+      invoke(act('zorble', action).split('operation.')[1]!, {
+        recordId,
+        expectedRevision: (await read(recordId)).revision,
+        arguments: named('zorble', values),
       }),
     move: async (recordId: string, action: string) =>
       invoke(act('zorble', action).split('operation.')[1]!, {

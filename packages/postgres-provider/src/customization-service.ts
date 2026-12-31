@@ -114,6 +114,8 @@ import {
 } from '@north-star/canonical-model';
 import {
   authoredOfStored,
+  endedAsAnswers,
+  withLiveEdits,
   compileInSandboxWithStepCache,
   createSandboxStepCache,
   type SandboxStepCache,
@@ -5488,6 +5490,14 @@ export class PostgresCustomizationService {
         code: 'CUSTOMIZE_DRAFT_STALE',
         message: 'The application changed. Preview this change again.',
       };
+    const ends = await this.#liveEdits(context, active, parsed.patch);
+    if (typeof ends === 'string')
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_LIVE_CHANGE_INVALID',
+        message: ends,
+      };
+    parsed = { ...parsed, patch: ends };
     // CREDIT-LIMIT-2: how many customers stand at 0, for whoever approves.
     parsed = {
       ...parsed,
@@ -10121,7 +10131,39 @@ export class PostgresCustomizationService {
     readonly changes: readonly CustomizationPatch[];
   }> {
     const changes = await this.#readPatches(context, state.chain);
-    return asAnswered(state.chain, changes, state.upgrade?.answers ?? []);
+    return asAnswered(state.chain, changes, [
+      ...(state.upgrade?.answers ?? []),
+      // CHANGE-1 (TRIAL): what ended from a day on, or has another form since.
+      ...endedAsAnswers(changes),
+    ]);
+  }
+
+  /** CHANGE-1 (TRIAL, not for release): the earlier change is looked up in the
+   * live design's own chain, and what it did is read off two stored designs. */
+  async #liveEdits(
+    context: TrustedRequestContext,
+    state: ReleaseState,
+    change: CustomizationPatch,
+  ): Promise<CustomizationPatch | string> {
+    if (change.kind !== 'declareLiveChange') return change;
+    const { rows, changes } = await this.#history(context, state);
+    const at = rows.findIndex(({ patchId }) => patchId === change.of);
+    if (at < 0) return 'That change is not in your live design any more.';
+    const row = rows[at]!;
+    return withLiveEdits(
+      { ...change, edits: undefined },
+      {
+        before: await this.#authoredOn(context, row),
+        after: authoredOfStored(
+          await this.#desiredState(context, row.resultingRevisionId),
+        ),
+        live: authoredOfStored(
+          (await this.#live(context, state)).normalizedDefinitionBytes,
+        ),
+        change: changes[at]!,
+        history: changes.slice(0, at),
+      },
+    );
   }
 
   /** The live design's changes on a new first-party base, in one compile. */

@@ -37,6 +37,8 @@ export function putAway(
   /** The stored form of the live design: only there stands the column a
    * record type keeps its stage in. */
   stored: Json,
+  /** CHANGE-1 (TRIAL): a must that is new was asked for, of new records. */
+  mustAsked = false,
 ): PutAway {
   const ids: string[] = [];
   const machines = new Set(
@@ -84,7 +86,7 @@ export function putAway(
     }
   // What may be empty in the live design may be empty in the records: it does
   // not become a must again because the change that let it be empty goes.
-  for (const field of rows(design, 'fields')) {
+  for (const field of mustAsked ? [] : rows(design, 'fields')) {
     const now = rows(live, 'fields').find(
       ({ fieldId }) => fieldId === field.fieldId,
     );
@@ -100,7 +102,7 @@ export function putAway(
       });
   }
   // A link that may be empty today, as an item that is chosen later, too.
-  for (const link of rows(design, 'relations')) {
+  for (const link of mustAsked ? [] : rows(design, 'relations')) {
     const now = rows(live, 'relations').find(
       ({ relationId }) => relationId === link.relationId,
     );
