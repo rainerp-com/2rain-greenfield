@@ -53,7 +53,7 @@ Take a photo of a type plate, add it to any record, and later type the serial nu
 - The pictures of the tests were made by a program. No real photo or scan of a customer was tried.
 
 ## Controls (`test/evidence/FILE-SEARCH-2.expected-red.json`)
-`file-pictures-never-sure`, `file-pictures-scans-before-photos`, `file-pictures-server-fault-not-counted`: the first two red for their reason and restored in the sandbox; the third is being run again after its test was put right.
+`file-pictures-never-sure`, `file-pictures-scans-before-photos`, `file-pictures-server-fault-not-counted`: all three red for their reason and restored in the sandbox.
 Rights and companies apart have their tests here and the controls of FILE-SEARCH-1; the room has those of CODE-ROOM-1.
 
 ## Gates (Node 22.24.0 here, not the pinned 22.22.2; PostgreSQL 16 through fake-docker), 0 failed unless said
