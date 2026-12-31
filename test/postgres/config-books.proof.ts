@@ -101,6 +101,49 @@ const post = async (
     },
     false,
   );
+type BackOn = readonly [
+  what: string,
+  recordId: string,
+  day: string,
+  code: string | null,
+];
+/** A posted journal turned back on a day, as its page does it. */
+const turnedBack = async (
+  desk: LedgerDesk,
+  ...[what, recordId, day, code]: BackOn
+) => {
+  const [plan] = await desk.books.trusted([
+    'SELECT digest FROM north_star_internal.ledger_turn_back_plan($1,$2,$3,$4::date)',
+    [COMPANY, id('entity.bookkeeping_draft'), recordId, day],
+  ]);
+  desk.met(
+    what,
+    `turnBack ${POST}`,
+    await post(desk, recordId, {
+      reversalDigest: String(plan!.digest),
+      reverseOn: day,
+    }),
+    code,
+  );
+};
+/** An account switched off on its own page, or on again. */
+const turned =
+  (active: 'yes' | 'no') =>
+  async ({ books, company }: LedgerDesk, code: string) => {
+    const [one] = await books.trusted([
+      `SELECT split_part(kind_role_id, 'role.', 2) AS kind, label FROM platform.ledger_accounts WHERE account_code = $1`,
+      [code],
+    ]);
+    const { kind, label } = one as { kind: string; label: string };
+    assert.equal(
+      await company('account_put', {
+        ...{ code, kind, label, active, expectedLabel: label },
+        expectedActive: active === 'yes' ? 'no' : 'yes',
+      }),
+      'succeeded',
+    );
+  };
+const [switchedOff, switchedOn] = [turned('no'), turned('yes')];
 const accounts = async (
   { books }: LedgerDesk,
   all: Readonly<Record<string, string>>,
@@ -176,6 +219,9 @@ atTheLedger('A journal by hand', hireBase, async (desk) => {
   await tried('its own opposite', 'ledger.reverseOnNeedsReview', PAIR, {
     reverse_on: '2026-07-01',
   });
+  await tried('its opposite that very day', 'ledger.reverseOnNotAfter', PAIR, {
+    reverse_on: DAY,
+  });
 
   await books.trusted([
     `INSERT INTO platform.tax_components(tenant_id,environment_id,component_id,jurisdiction_id,label)
@@ -191,27 +237,8 @@ atTheLedger('A journal by hand', hireBase, async (desk) => {
   await tried('the account of a tax', 'ledger.handTaxNoPlace', to('2200'));
 
   // Turned back on a day that somebody names.
-  const TURN = `turnBack ${POST}`;
-  const back = async (
-    what: string,
-    one: string,
-    day: string,
-    code: string | null,
-  ) => {
-    const [plan] = await books.trusted([
-      'SELECT digest FROM north_star_internal.ledger_turn_back_plan($1,$2,$3,$4::date)',
-      [COMPANY, id('entity.bookkeeping_draft'), one, day],
-    ]);
-    met(
-      what,
-      TURN,
-      await post(desk, one, {
-        reversalDigest: String(plan!.digest),
-        reverseOn: day,
-      }),
-      code,
-    );
-  };
+  const back = (...[what, one, day, code]: BackOn) =>
+    turnedBack(desk, what, one, day, code);
   await back(
     'a day before it',
     first,
@@ -222,6 +249,19 @@ atTheLedger('A journal by hand', hireBase, async (desk) => {
   await back('all there', first, '2026-06-02', null);
   await back('a second time', first, '2026-06-02', 'ledger.reversalPosted');
   const second = await tried('all there', null);
+  // Only a journal for a job says such a day itself; here it is written down.
+  const named = await tried('all there', null);
+  await books.trusted([
+    `INSERT INTO platform.ledger_scheduled_reversals (tenant_id, environment_id, company_id, original_entry_id, currency_code, reverse_on, state)
+     SELECT tenant_id, environment_id, company_id, entry_id, currency_code, '2026-06-20', 'due' FROM platform.ledger_entries WHERE record_id = $1`,
+    [named],
+  ]);
+  await back(
+    'a day is named already',
+    named,
+    '2026-06-10',
+    'ledger.reversalNamed',
+  );
   const third = await tried('all there', null);
   const late = await journal(desk);
   await books.close('2026-06-30');
@@ -512,6 +552,7 @@ atTheLedger(
         '6100': 'bank_fees',
       },
       ...{ '1001': 'cash', '1002': 'cash', '6900': 'other_expense' },
+      ...{ '1003': 'cash', '1004': 'cash' },
     });
     await books.named('undeposited_funds', '1050');
     await books.named('revenue', '4000');
@@ -573,6 +614,20 @@ atTheLedger(
       'bank.depositBeforeReceipt',
     );
     await act(
+      'a line that this entry does not have',
+      'bank_deposit',
+      deposit(`${one}:1, ${two}:9`, '40.00'),
+      'bank.receiptUnavailable',
+    );
+    await switchedOff(desk, '1050');
+    await act(
+      'the account where it waits is off',
+      'bank_deposit',
+      deposit(`${one}:1`, '40.00'),
+      'ledger.accountInactive',
+    );
+    await switchedOn(desk, '1050');
+    await act(
       'another total',
       'bank_deposit',
       deposit(`${one}:1`, '41.00'),
@@ -620,6 +675,14 @@ atTheLedger(
       undo(first, DAY),
       'bank.voidBeforeDeposit',
     );
+    await switchedOff(desk, '1050');
+    await act(
+      'the account where it waited is off',
+      'bank_deposit_void',
+      undo(first),
+      'bank.accountRetired',
+    );
+    await switchedOn(desk, '1050');
     await act('all there', 'bank_deposit_void', undo(first), null);
     await act(
       'void already',
@@ -726,6 +789,24 @@ atTheLedger(
       'bank.entryUnknown',
     );
     await act(
+      'an entry that is on no bank account',
+      'bank_match',
+      { ...ACCOUNT, pairs: `1=${costs}` },
+      'bank.entryUnavailable',
+    );
+    for (const [name, more] of [
+      ['bank_match', { pairs: `1=${stands}` }],
+      ['bank_complete', {}],
+      ['bank_reopen', { reason: 'x' }],
+      ['bank_discard', { reason: 'x' }],
+    ] as const)
+      await act(
+        'no such account',
+        name,
+        { bankAccountId: '9999', ...more },
+        'bank.accountUnknown',
+      );
+    await act(
       'a void deposit',
       'bank_match',
       { ...ACCOUNT, pairs: `1=${first}` },
@@ -813,6 +894,28 @@ atTheLedger(
       { ...FEE, statementLine: '2' },
       'bank.interestAccountRefused',
     );
+    await switchedOff(desk, '6100');
+    await act(
+      'the account of the fee is off',
+      'bank_line_post',
+      FEE,
+      'bank.feeAccountRefused',
+    );
+    await switchedOn(desk, '6100');
+    await switchedOff(desk, '1000');
+    await act(
+      'the bank account is off',
+      'bank_line_post',
+      FEE,
+      'bank.accountNotBank',
+    );
+    await act(
+      'the bank account is off',
+      'bank_complete',
+      ACCOUNT,
+      'bank.accountNotBank',
+    );
+    await switchedOn(desk, '1000');
     await act('all there', 'bank_line_post', FEE, null);
     await act(
       'booked already',
@@ -850,18 +953,45 @@ atTheLedger(
       { ...ACCOUNT, unmatch: '2,3' },
       'bank.onePostedLinePerStep',
     );
+    await switchedOff(desk, '6100');
+    await act(
+      'the account of the fee is off',
+      'bank_match',
+      { ...ACCOUNT, unmatch: '3' },
+      'ledger.accountInactive',
+    );
+    await switchedOn(desk, '6100');
+    // A journal by hand is a paper too that can stand on a line.
+    const beside = await journal(desk, [
+      ['1000', 'debit', '3'],
+      ['4000', 'credit', '3'],
+    ]);
+    await books.trusted([
+      `INSERT INTO platform.bank_line_papers (tenant_id, environment_id, company_id, line_id, entity_id, record_id, added_by, added_key)
+       SELECT l.tenant_id, l.environment_id, l.company_id, l.line_id, $1, $2, gen_random_uuid(), gen_random_uuid() FROM platform.bank_lines l
+        WHERE (l.tenant_id, l.environment_id) = (:scope) AND l.live AND l.amount = -25`,
+      [id('entity.bookkeeping_draft'), beside],
+    ]);
+    desk.met(
+      'on a line that is booked',
+      POST,
+      await post(desk, beside),
+      'bank.paperLineBooked',
+    );
     await act(
       'nobody read it',
       'bank_complete',
       ACCOUNT,
       'bank.outstandingConfirmationRequired',
     );
-    const finish = async () => {
+    const finish = async (account = '1000') => {
       const [read] = await books.trusted([
         `SELECT north_star_internal.bank_review_token(r, north_star_internal.bank_outstanding(r, '[]')) AS token,
               north_star_internal.bank_figures(r, north_star_internal.bank_outstanding(r, '[]')) AS figures
-         FROM platform.bank_reconciliations r WHERE r.state = 'open'`,
-        [],
+         FROM platform.bank_reconciliations r
+         JOIN platform.ledger_accounts a ON (a.company_id, a.account_id) = (r.company_id, r.bank_account_id)
+        WHERE r.state = 'open' AND a.account_code = $1`,
+        [account],
       ]);
       const figures = read!.figures as Record<string, unknown>;
       return {
@@ -952,6 +1082,69 @@ atTheLedger(
     );
     const THIRD = { ...OTHER, bankAccountId: '1002' };
     await act('all there', 'bank_statement', THIRD, null);
+
+    // A journal that a line of the bank shows, and that month finished.
+    const own = await journal(desk, [
+      ['1003', 'debit', '15'],
+      ['4900', 'credit', '15'],
+    ]);
+    assert.equal(await post(desk, own), 'succeeded');
+    const FOURTH = { bankAccountId: '1003' };
+    await act(
+      'all there',
+      'bank_statement',
+      {
+        ...{ ...STATEMENT, ...FOURTH, closingBalance: '15.00' },
+        statementCsv: 'Date,Amount,Description\n2026-06-03,15.00,Lamp\n',
+      },
+      null,
+    );
+    const [shown] = await books.numbersOf(own);
+    await act(
+      'all there',
+      'bank_match',
+      { ...FOURTH, pairs: `1=${shown!}` },
+      null,
+    );
+    await turnedBack(
+      desk,
+      'matched with the bank',
+      own,
+      '2026-07-01',
+      'bank.entryMatched',
+    );
+    await act(
+      'all there',
+      'bank_complete',
+      { ...(await finish('1003')), ...FOURTH },
+      null,
+    );
+    await turnedBack(
+      desk,
+      'in a finished bank month',
+      own,
+      '2026-06-30',
+      'bank.entryFinished',
+    );
+    await turnedBack(desk, 'after that month', own, '2026-07-01', null);
+    // The statement is taken without a word; its line cannot be booked then.
+    const EARLY = { bankAccountId: '1004' };
+    await act(
+      'it begins before the books',
+      'bank_statement',
+      {
+        ...{ ...STATEMENT, ...EARLY, closingBalance: '-0.25' },
+        ...{ periodStart: '2025-12-15', periodEnd: '2026-01-14' },
+        statementCsv: 'Date,Amount,Description\n2025-12-28,-0.25,Fee\n',
+      },
+      null,
+    );
+    await act(
+      'a fee from before the books',
+      'bank_line_post',
+      { ...FEE, ...EARLY, statementLine: '1' },
+      'ledger.beforeBooksStart',
+    );
     await books.close('2026-06-30');
     const closed = 'ledger.closedBooks';
     await act(
@@ -1026,6 +1219,7 @@ atTheLedger('Things that are kept', hireBase, async (desk) => {
     'fixedAsset.accountUnknown',
   );
   await accounts(desk, { '1590': 'accumulated_depreciation' });
+  const records = new Map<string, string>();
   const bought = async (amount: string, date = '2026-02-10') => {
     const one = await journal(
       desk,
@@ -1036,7 +1230,9 @@ atTheLedger('Things that are kept', hireBase, async (desk) => {
       { date },
     );
     assert.equal(await post(desk, one), 'succeeded');
-    return (await books.numbersOf(one))[0]!;
+    const number = (await books.numbersOf(one))[0]!;
+    records.set(number, one);
+    return number;
   };
   const press = await bought('1200');
   const TERMS = {
@@ -1103,7 +1299,24 @@ atTheLedger('Things that are kept', hireBase, async (desk) => {
     { ...TERMS, inService: '2026-02-01' },
     'fixedAsset.inServiceBeforeCost',
   );
+  for (const code of ['1500', '1590', '6000', '4900']) {
+    await switchedOff(desk, code);
+    await act(
+      `account ${code} is off`,
+      'fixed_asset_register',
+      TERMS,
+      'fixedAsset.accountRefused',
+    );
+    await switchedOn(desk, code);
+  }
   await act('all there', 'fixed_asset_register', TERMS, null);
+  await turnedBack(
+    desk,
+    'its cost stands in the register',
+    records.get(press)!,
+    '2026-06-01',
+    'fixedAsset.sourceCapitalized|registered as a fixed asset',
+  );
   await act(
     'there already',
     'fixed_asset_register',
@@ -1177,6 +1390,40 @@ atTheLedger('Things that are kept', hireBase, async (desk) => {
     GONE,
     'fixedAsset.periodSkipped',
   );
+  await act(
+    'one that was taken back is sold',
+    'fixed_asset_dispose',
+    { assetNumber: '1', date: '2026-02-20', expectedGain: '-1200.00' },
+    'fixedAsset.withdrawn',
+  );
+  for (const code of ['1590', '6000']) {
+    await switchedOff(desk, code);
+    await act(
+      `account ${code} is off`,
+      'fixed_asset_run',
+      await seen('2026-02'),
+      'fixedAsset.accountRefused',
+    );
+    await act(
+      `account ${code} is off, as a whole`,
+      'fixed_asset_run',
+      await seen('2026-02'),
+      'fixedAsset.runIncomplete',
+    );
+    await switchedOn(desk, code);
+  }
+  await act(
+    'a month of wear is half booked',
+    'books_close',
+    { date: '2026-02-28', expectedPrior: '', span: 'period' },
+    'ledger.closeDepreciationUnfinished',
+  );
+  await act(
+    'a month to come',
+    'fixed_asset_run',
+    await seen('2031-01'),
+    'fixedAsset.nothingDue',
+  );
   await act('all there', 'fixed_asset_run', await seen('2026-02'), null);
   await act(
     'its wear is booked',
@@ -1201,6 +1448,22 @@ atTheLedger('Things that are kept', hireBase, async (desk) => {
     await alone('2026-04'),
     'fixedAsset.notPosted',
   );
+  await act(
+    'no such thing',
+    'fixed_asset_run',
+    { ...(await seen('2026-03')), reverseAssetNumber: '99' },
+    'fixedAsset.assetUnknown',
+  );
+  // The opposite of an entry takes the accounts as they are.
+  await switchedOff(desk, '6000');
+  await act(
+    'undone while its account is off',
+    'fixed_asset_run',
+    await alone('2026-03'),
+    null,
+  );
+  await switchedOn(desk, '6000');
+  await act('and booked again', 'fixed_asset_run', await seen('2026-03'), null);
   await act(
     'undone for one thing',
     'fixed_asset_run',
@@ -1258,6 +1521,22 @@ atTheLedger('Things that are kept', hireBase, async (desk) => {
     },
     'fixedAsset.accountRefused',
   );
+  await act(
+    'money to an account nobody has',
+    'fixed_asset_dispose',
+    { ...GONE, proceeds: '500', proceedsAccountCode: '9999' },
+    'fixedAsset.accountUnknown',
+  );
+  for (const code of ['1500', '1590', '4900']) {
+    await switchedOff(desk, code);
+    await act(
+      `account ${code} is off`,
+      'fixed_asset_dispose',
+      GONE,
+      'fixedAsset.accountRefused',
+    );
+    await switchedOn(desk, code);
+  }
   await books.close('2026-04-30');
   await act(
     'a closed month',
@@ -1300,6 +1579,19 @@ atTheLedger('Things that are kept', hireBase, async (desk) => {
     'gone already',
     'fixed_asset_dispose',
     { assetNumber: '3', date: '2026-05-20', expectedGain: '-600.00' },
+    'fixedAsset.disposed',
+  );
+  await turnedBack(
+    desk,
+    'what it brought is sold',
+    records.get(lamp)!,
+    '2026-06-01',
+    'fixedAsset.sourceDisposed|since sold or scrapped',
+  );
+  await act(
+    'the wear of one that is gone is undone',
+    'fixed_asset_run',
+    { ...(await seen('2026-05')), reverseAssetNumber: '3' },
     'fixedAsset.disposed',
   );
   await act(
@@ -1404,6 +1696,15 @@ atTheLedger('A journal that repeats', repeating, async (desk) => {
     'XYZ',
   );
 
+  // The same one, read and changed.
+  const kept = { source: rent.source, repeatId: rent.repeatId };
+  await put('another version than was read', 'ledger.repeatChanged', {
+    ...{ ...kept, expected: 7 },
+  });
+  await put('from before its first month', 'ledger.repeatBeforeFirst', {
+    ...{ ...kept, expected: 1, from: '2026-02-01' },
+  });
+
   // The ledger gave the month, and the draft waits for the application's own
   // connection: that it is made is pressed in `repeating-journals.test.ts`.
   const GIVEN = 'Record writer transaction belongs to a different request';
@@ -1431,6 +1732,17 @@ atTheLedger('A journal that repeats', repeating, async (desk) => {
   };
   await make('all there', rent, '2026-03-01', null);
   await make('the same month again', rent, '2026-03-01', null);
+  const took = await put('all there', null);
+  await books.trusted([
+    `INSERT INTO platform.ledger_journal_repeat_drafts (tenant_id, environment_id, company_id, repeat_id, month, version, record_id, principal_id)
+     SELECT tenant_id, environment_id, company_id, repeat_id, '2026-04-01', version, gen_random_uuid(), principal_id
+       FROM platform.ledger_journal_repeats WHERE repeat_id = $1`,
+    [took.repeatId],
+  ]);
+  await put('a month whose draft was made', 'ledger.repeatMonthMade', {
+    ...{ source: took.source, repeatId: took.repeatId, expected: 1 },
+    from: '2026-04-01',
+  });
   await make(
     'another version than was read',
     rent,

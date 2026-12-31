@@ -21,6 +21,10 @@ import {
   bookkeeping,
   type LedgerDesk,
 } from '../helpers/config-ledger-world.js';
+import {
+  DESIGNS as READER,
+  KINDS as READER_KINDS,
+} from '../helpers/config-ledger-reader.js';
 
 const HEAD = { name: 'Lamp', currency: 'CAD', day: '2026-06-01' };
 /** What a person reads where the engine turns the code into a sentence. */
@@ -404,6 +408,17 @@ atTheLedger(
       thing,
       'fixedAsset.sourceCapitalized|registered as a fixed asset',
     );
+    await done('fixed_asset_dispose', {
+      ...{ assetNumber: '1', date: '2026-06-02', proceeds: '' },
+      ...{ proceedsAccountCode: '', expectedGain: '-1200.00' },
+    });
+    await does(
+      'what it brought is sold',
+      'lamp_press',
+      'undo',
+      thing,
+      'fixedAsset.sourceDisposed|since sold or scrapped',
+    );
 
     await does(
       'all there',
@@ -645,3 +660,67 @@ atTheLedger(
     );
   },
 );
+
+/** The reader's four designs (`config-ledger-reader.ts`), by the people they name. */
+const BENCH = { name: 'Bench', currency: 'CAD', day: '2026-06-01' };
+const bench = (name: string, work: (desk: LedgerDesk) => Promise<void>) =>
+  atTheLedger(`The reader's design ${name}`, READER[name]!, async (desk) => {
+    await desk.books.start('2026-01-01');
+    await desk.books.home('CAD');
+    for (const [n, kind] of READER_KINDS[name]!.entries())
+      await desk.books.named(kind, String(7000 + n));
+    await work(desk);
+  });
+/** Pressed by somebody at the desk. */
+const atDesk = async (
+  { driver, at }: LedgerDesk,
+  does: string,
+  recordId: string,
+) =>
+  driver.invoke(
+    at.people.get('somebody with the role “Desk”')!,
+    operation(`bench_hours_action_${does}`),
+    {
+      recordId,
+      expectedRevision: (await at.world.read('custom_bench_hours', recordId))
+        .revision,
+    },
+    false,
+  );
+const hoursFor = async (desk: LedgerDesk) => {
+  const job = await desk.make('bench_repair', { name: 'A lamp' });
+  const values = { ...BENCH, amount: '12' };
+  return [
+    await desk.make('bench_hours', values, { job }),
+    await desk.make('bench_hours', values),
+  ] as const;
+};
+bench('R1', (desk) => desk.ways(bookkeeping(READER_KINDS.R1!), 1));
+bench('R2', async (desk) => {
+  await desk.ways(bookkeeping(READER_KINDS.R2!), 3);
+  const [hours] = await hoursFor(desk);
+  for (const does of ['book_it', 'undo_it'])
+    assert.equal(await atDesk(desk, does, hours), 'succeeded', does);
+});
+bench('W1', async ({ make, does, tried, note }) => {
+  note(await tried('bench_refund', { ...BENCH, amount: '5' }));
+  for (const amount of ['-5', '-0.01'])
+    await does(
+      'money back with a minus',
+      'bench_refund',
+      'give_it',
+      await make('bench_refund', { ...BENCH, amount }),
+      'postingRule.negativeAmount|is negative',
+    );
+});
+bench('W2', async (desk) => {
+  const [hours, alone] = await hoursFor(desk);
+  desk.met(
+    'Desk, a repair is named',
+    operation('bench_hours_action_book_it'),
+    await atDesk(desk, 'book_it', hours),
+    'ledger.costObjectUnavailable|cost object or dimension this company cannot post to',
+  );
+  assert.equal(await atDesk(desk, 'book_it', alone), 'succeeded');
+  await desk.does('the owner', 'bench_hours', 'book_it', hours, null);
+});

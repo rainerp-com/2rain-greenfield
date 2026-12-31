@@ -10,7 +10,15 @@
  * with a part that was not is “not known”, and `gapOf` says which part.
  */
 import { ACCOUNT_KINDS } from './account-kinds.js';
-import { onceBegun, statedBooksAct } from './config-blocks-books.js';
+import { keptTo } from './config-blocks-bills.js';
+import {
+  MATCHED,
+  onceBegun,
+  PAPER_LINE,
+  REGISTERED,
+  statedBooksAct,
+  switchedOff,
+} from './config-blocks-books.js';
 import type { StatedAct } from './config-blocks-papers.js';
 import {
   CALENDAR,
@@ -22,6 +30,7 @@ import {
   type Want,
   type Where,
 } from './config-contract.js';
+import { VALIDATION_NODE_VERSION } from './formula-validation.js';
 import { guardRefusesState } from './document-posting.js';
 import { mergedSteps, stepsOfMove } from './merged-steps.js';
 import {
@@ -174,6 +183,16 @@ const gapOf = (design: unknown, one: Rule): string | null => {
     )
   )
     return 'It books an amount for a shop or another mark of the company, and nobody has pressed what that asks.';
+  // `stock_finish_held_guard`, on `ledger_lines`: what was booked for a job may
+  // be in the cost of goods already (stockFinish.costInStock).
+  if (
+    one.marks.length &&
+    live(design, 'operations').some(
+      ({ documentPosting }) =>
+        (documentPosting as Json | undefined)?.gathers !== undefined,
+    )
+  )
+    return 'It books an amount for a job, and what is made there goes into stock at its cost; what is in stock already cannot be taken from the job any more (stockFinish.costInStock), and nobody has pressed that.';
   const worked = [...one.own, ...one.lines].find((id) => workedOut(design, id));
   if (worked)
     return `${nameOf(design, worked)}, which it books, is worked out; what that is worked out from is held with it, and is not followed.`;
@@ -194,6 +213,20 @@ const gapOf = (design: unknown, one: Rule): string | null => {
     return 'Its action does something with an engine as well, and only one of them may book in one press.';
   return null;
 };
+const NODE = { schemaVersion: VALIDATION_NODE_VERSION } as const;
+/** “This box is not below nothing”, as a check of a company would say it. */
+const notBelowNothing = (fieldId: string) => ({
+  ...{ ...NODE, kind: 'comparison' },
+  operator: 'greaterThanOrEqual',
+  left: { ...NODE, kind: 'field', fieldId, select: 'value' },
+  right: {
+    ...{ ...NODE, kind: 'literal' },
+    scalar: {
+      ...{ kind: 'decimal', value: '0', precision: 18, scale: 2 },
+      ...{ currency: null, unit: null },
+    },
+  },
+});
 /** The lines of a rule can be changed while it is booked: only where a company
  * opened that stage for editing, for the lines go with it. Then what is booked of
  * a line stays, and the rest does not. */
@@ -304,7 +337,8 @@ function needsOfPost(design: unknown, one: Rule, ask: Ask): void {
     says: string,
     cure: string,
     ...values: readonly string[]
-  ) => ask(refusal, says, { kind: 'limit', values }, cure);
+  ) =>
+    ask(refusal, says, keptTo(design, values, { kind: 'limit', values }), cure);
   // `ledger_business_day`, before anything is planned.
   ask(
     'calendar.undeclared',
@@ -320,11 +354,16 @@ function needsOfPost(design: unknown, one: Rule, ask: Ask): void {
       { kind: 'filled', value: id },
       `Make ${name} a must on the form.`,
     );
-    keeps(
+    // Beside a check of the company it is held against that check: together
+    // they may leave no amount at all. An empty one is refused as well.
+    const limit: Want = { kind: 'limit', values: [id] };
+    ask(
       'postingRule.negativeAmount',
       `${name} may not be below nothing`,
+      keptTo(design, [id], limit) === limit
+        ? limit
+        : { kind: 'holds', predicate: notBelowNothing(id), strict: true },
       'Type an amount of nothing or more.',
-      id,
     );
     keeps(
       'postingRule.fractionalMinorUnit',
@@ -351,7 +390,13 @@ function needsOfPost(design: unknown, one: Rule, ask: Ask): void {
         'Type it in whole cents.',
       ],
     ] as const)
-      keeps(`postingRule.${refusal}`, `${name} ${says}`, cure);
+      // What is typed on a line is not looked up there, only who has a say in it.
+      ask(
+        `postingRule.${refusal}`,
+        `${name} ${says}`,
+        keptTo(design, [id], { kind: 'limit', values: [] }),
+        cure,
+      );
   }
   if (
     rows(rule, 'legs').some(({ amount }) => (amount as Json).kind === 'balance')
@@ -363,9 +408,10 @@ function needsOfPost(design: unknown, one: Rule, ask: Ask): void {
       ...own,
     );
   for (const { relationId } of one.marks)
-    keeps(
+    ask(
       'ledger.costObjectUnavailable',
       `what “${linkName(design, relationId)}” names may not be put away`,
+      keptTo(design, [relationId], { kind: 'limit', values: [] }),
       'Bring it back, or name another one.',
     );
   for (const id of roles) {
@@ -376,9 +422,10 @@ function needsOfPost(design: unknown, one: Rule, ask: Ask): void {
       'Have an account named for that kind before anybody works there.',
     );
     keeps(
-      'ledger.accountInactive',
-      `the account that is named for ${kindName(id)} has to be in use`,
-      'Put the account back in use.',
+      ...switchedOff(
+        'ledger.accountInactive',
+        `the account that is named for ${kindName(id)}`,
+      ),
     );
   }
   // Writer: the account that stock in the books posts to takes nothing else.
@@ -389,11 +436,7 @@ function needsOfPost(design: unknown, one: Rule, ask: Ask): void {
       'Have another account named for that kind.',
     );
   // `bank_post_beside_line`: of whatever record is put on a line of the bank.
-  keeps(
-    'bank.paperLineBooked',
-    'it may not stand on a line of the bank that something else booked already',
-    'Take it off that line, or undo the match of the line.',
-  );
+  keeps(...PAPER_LINE);
   for (const [refusal, says, cure] of [
     ['postingRule.forwardDate', 'may not be a day to come', 'Type today.'],
     [
@@ -481,11 +524,7 @@ function needsOfReverse({ roles }: Rule, ask: Ask): void {
       'Make the deposit void first.',
     );
   if (MONEY.some((id) => roles.includes(id))) {
-    keeps(
-      'bank.entryMatched',
-      'it may not be matched with a line of the bank',
-      'Take that match back first.',
-    );
+    keeps(...MATCHED);
     keeps(
       'bank.entryFinishedReopen',
       'the bank month that shows it may not be finished',
@@ -493,11 +532,7 @@ function needsOfReverse({ roles }: Rule, ask: Ask): void {
     );
   }
   if (roles.includes(`${KIND}fixed_asset`))
-    keeps(
-      'fixedAsset.sourceCapitalized',
-      'what it brought may not stand in the register of fixed assets, in use or sold',
-      'Take it out of the register first, where it was put there by mistake.',
-    );
+    for (const line of REGISTERED) keeps(...line);
 }
 
 /** What it books stays as it is until the action that takes it back: P,
@@ -629,6 +664,11 @@ registerConfigBlock({
     entities: 'entityId label lifecycle=active|retired',
     queries: `queryType sourceEntity@ref permission@ref
       lifecycle=active|retired`,
+  },
+  // Read here only to see that it is there (`gapOf`).
+  open: {
+    'operations.documentPosting.gathers':
+      'engine: goods that are made go into stock at the cost of the record they were made on',
   },
   quiet: {
     'where it stands, and its version': {

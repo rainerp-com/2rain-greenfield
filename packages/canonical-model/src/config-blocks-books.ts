@@ -18,6 +18,7 @@ import {
   type StatedAct,
 } from './config-blocks-papers.js';
 import { ACCOUNT_KINDS } from './account-kinds.js';
+import { keptTo } from './config-blocks-bills.js';
 import {
   CALENDAR,
   OWN,
@@ -100,16 +101,38 @@ interface Stated {
   /** What is refused where a box is left empty, if it is not the plain one. */
   readonly empty?: Readonly<Record<string, string>>;
   readonly lines: readonly Line[];
+  /** What it takes without a word and another act then refuses: told as a hint. */
+  readonly later?: readonly (readonly [says: string, cure: string])[];
   /** What can refuse it as well, and nobody has pressed. */
   readonly unpressed?: string;
 }
 const PLAIN = 'ledger.invalidOperation';
 /** Of a day that is left empty: `ledger_civil_date`. */
 const NO_DAY = 'ledger.invalidEntry';
+/** An account that was chosen, named or booked on, and switched off since: one
+ * need of every act that books on it, by the code that this act gives. Only what
+ * writes the exact opposite of an entry does not ask it (`ledger_write_entry`). */
+export const switchedOff = (refusal: string, whose: string): Line => [
+  refusal,
+  `${whose} has to be in use still`,
+  'Put the account back in use.',
+];
 const CLOSED: Line = [
   'ledger.closedBooks',
   'the day may not be in a month that is closed',
   'Name a later day, or open that month again.',
+];
+/** `bank_post_beside_line`: whatever books and can be put on a line of the bank. */
+export const PAPER_LINE: Line = [
+  'bank.paperLineBooked',
+  'it may not stand on a line of the bank that something else booked already',
+  'Take it off that line, or undo the match of the line.',
+];
+/** bank_resolve: an account is named by its number. */
+const NO_ACCOUNT: Line = [
+  'bank.accountUnknown',
+  'the bank account has to be there',
+  'Choose one that is offered.',
 ];
 const REASON: Line = [
   'bank.reasonRequired',
@@ -150,7 +173,7 @@ const ACTS: Readonly<Record<string, Stated>> = {
   ledger_account_put: {
     begun: 'ledger.booksNotStarted',
     unpressed:
-      'the account of a sales tax (ledger.taxAccount…, ledger.taxUnknown)',
+      'the account of a sales tax (ledger.taxAccountKind, ledger.taxAccountInactive, ledger.taxAccountChanged, ledger.taxUnknown)',
     lines: [
       [
         'ledger.priorChanged',
@@ -190,8 +213,14 @@ const ACTS: Readonly<Record<string, Stated>> = {
     empty: { date: NO_DAY },
     calendar: true,
     unpressed:
-      'a journal that is still to be reversed by then, months with very many entries or papers, and a company whose papers cannot be counted (ledger.closeReversalDue, closeExceptionsTooMany, closeCheckTooLarge, closeCoverageUnknown, closeProjectionMismatch, calendarUnavailable)',
+      'a journal that is still to be reversed by then, income or cost that is still to be spread, money in another currency that is still to be valued, months with very many entries or papers, and a company whose papers cannot be counted (ledger.closeReversalDue, closeRecognitionDue, closeCurrencyDue, closeExceptionsTooMany, closeCheckTooLarge, closeCoverageUnknown, closeProjectionMismatch, calendarUnavailable)',
     lines: [
+      // fixed_asset_close_guard, on `ledger_companies`.
+      [
+        'ledger.closeDepreciationUnfinished',
+        'no wear of these months may be booked for some things and refused for others',
+        'Book the wear of that month again.',
+      ],
       [
         'ledger.closePriorChanged',
         'the day through which they are closed now has to be named with it',
@@ -257,7 +286,7 @@ const ACTS: Readonly<Record<string, Stated>> = {
       permanent: 'stockSetup.permanenceNotConfirmed',
     },
     unpressed:
-      'stock that moved before, or was booked by hand and taken back (stockAccounting.liveEntry, stockAccounting.incomplete), an assistant that presses it (stockSetup.personOnly), and all that a stock action which is enabled with it asks',
+      'stock that moved before, may go below nothing, or was booked by hand and taken back (stockAccounting.liveEntry, stockAccounting.nonEmpty, stockAccounting.incomplete, stockAccounting.negativePolicy), an assistant that presses it (stockSetup.personOnly), and all that a stock action which is enabled with it asks',
     lines: [
       [
         'stockSetup.openingNotOpen',
@@ -331,6 +360,15 @@ const ACTS: Readonly<Record<string, Stated>> = {
         'the total has to be that of the money that is chosen',
         'Type the total of what is chosen.',
       ],
+      [
+        'bank.receiptUnavailable',
+        'each entry has to have the line that is named',
+        'Choose among those that are offered.',
+      ],
+      switchedOff(
+        'ledger.accountInactive',
+        'the account where the money waits',
+      ),
       CLOSED,
     ],
   },
@@ -352,11 +390,7 @@ const ACTS: Readonly<Record<string, Stated>> = {
         'it may not be matched with a line of the bank',
         'Take that match back first.',
       ],
-      [
-        'bank.accountRetired',
-        'the bank account has to be in use',
-        'Put the account back in use.',
-      ],
+      switchedOff('bank.accountRetired', 'each account of the deposit'),
       [
         'bank.voidBeforeDeposit',
         'the day may not be before the deposit',
@@ -368,6 +402,13 @@ const ACTS: Readonly<Record<string, Stated>> = {
   bank_statement: {
     accounts: [['bank.accountUnknown', 'cash']],
     empty: { statementCsv: 'bank.statementDoesNotAddUp' },
+    // bank_apply_line_post: ledger.beforeBooksStart. The statement asks nothing.
+    later: [
+      [
+        'a fee or interest that is to be booked from its lines has to be of the first day of the books or later',
+        'Begin the statement on that day, or name an earlier first day of the books before it is there.',
+      ],
+    ],
     unpressed:
       'an account that takes no more statements, and lines of an earlier month that came late (bank.accountTakesNoLines, bank.lateLines, bank.lateLineRefused)',
     lines: [
@@ -411,7 +452,7 @@ const ACTS: Readonly<Record<string, Stated>> = {
   // bank_match_make behind it.
   bank_match: {
     unpressed:
-      'an account with statements in several currencies, an entry in another one, an entry that was turned back, and somebody who may take back only their own matches (bank.reconciliationAmbiguous, bank.currencyMismatch, bank.entryReversed, bank.notYourMatch)',
+      'an account with statements in several currencies, an entry in another one, an entry that was turned back, somebody who may take back only their own matches, a line that a rule of the bank booked, and one with a paper that is booked elsewhere (bank.reconciliationAmbiguous, bank.currencyMismatch, bank.entryReversed, bank.notYourMatch, bank.lineBooked, bank.countsTwice)',
     lines: [
       NO_STATEMENT,
       [
@@ -432,6 +473,12 @@ const ACTS: Readonly<Record<string, Stated>> = {
       [
         'bank.entryUnknown',
         'the entry has to be in the books',
+        'Choose one that is offered.',
+      ],
+      NO_ACCOUNT,
+      [
+        'bank.entryUnavailable',
+        'the entry has to be one on that bank account',
         'Choose one that is offered.',
       ],
       [
@@ -464,13 +511,18 @@ const ACTS: Readonly<Record<string, Stated>> = {
         'only what is matched can be taken back',
         'Choose a line that is matched.',
       ],
-      // Of a line whose fee was booked, the entry goes back on its own day.
+      // Of a line whose fee was booked, the entry goes back on its own day
+      // (bank_reverse_post): by new lines, so its accounts are asked again.
+      switchedOff(
+        'ledger.accountInactive',
+        'where a fee or interest is taken back, each account it was booked on',
+      ),
       CLOSED,
     ],
   },
   bank_line_post: {
     unpressed:
-      'a statement in another currency than the books (ledger.rateMissing, ledger.accountCurrency)',
+      'a statement in another currency than the books, and a line with a paper that is booked elsewhere (ledger.rateMissing, ledger.accountCurrency, bank.countsTwice)',
     accounts: [
       [
         'bank.accountUnknown',
@@ -491,20 +543,29 @@ const ACTS: Readonly<Record<string, Stated>> = {
       ],
       [
         'bank.feeAccountRefused',
-        'money that left is booked as a cost',
+        'money that left is booked as a cost, on an account that is in use',
         'Choose an account for bank fees or other costs.',
       ],
       [
         'bank.interestAccountRefused',
-        'money that came is booked as other income',
+        'money that came is booked as other income, on an account that is in use',
         'Choose an account for other income.',
+      ],
+      switchedOff('bank.accountNotBank', 'the bank account'),
+      [
+        'ledger.beforeBooksStart',
+        'the line may not be of a day before the first day of the books',
+        'Throw the statement away, and bring in one that begins on that day.',
       ],
       CLOSED,
     ],
   },
   bank_complete: {
+    unpressed:
+      'an entry that is said to be on its way and is not (bank.outstandingRefused)',
     lines: [
       NO_STATEMENT,
+      NO_ACCOUNT,
       [
         'bank.statementLinesUnmatched',
         'every line has to be matched',
@@ -515,6 +576,7 @@ const ACTS: Readonly<Record<string, Stated>> = {
         'the statement and what is still on its way have to come to the books',
         'Look for the entry that is missing or twice there.',
       ],
+      switchedOff('bank.accountNotBank', 'the bank account'),
       [
         'bank.outstandingConfirmationRequired',
         'whoever presses it reads first what is still on its way',
@@ -525,6 +587,7 @@ const ACTS: Readonly<Record<string, Stated>> = {
   bank_reopen: {
     empty: { reason: REASON[0] },
     lines: [
+      NO_ACCOUNT,
       [
         'bank.reconciliationUnavailable',
         'the account needs a bank month that is finished',
@@ -538,9 +601,12 @@ const ACTS: Readonly<Record<string, Stated>> = {
     ],
   },
   bank_discard: {
+    unpressed:
+      'a line that a rule of the bank made something of (bank.lineBooked, bank.lineMatched)',
     empty: { reason: REASON[0] },
     lines: [
       NO_STATEMENT,
+      NO_ACCOUNT,
       [
         'bank.postedLinesBound',
         'no fee or interest of its lines may stand in the books',
@@ -564,7 +630,7 @@ const ACTS: Readonly<Record<string, Stated>> = {
     lines: [
       [
         'fixedAsset.accountRefused',
-        'each account has to be of the kind that is asked for, in use, and the last two not the same',
+        'each account has to be of the kind that is asked for, in use, none that stock posts to, and the last two not the same',
         'Choose among those that are offered.',
       ],
     ],
@@ -579,6 +645,10 @@ const ACTS: Readonly<Record<string, Stated>> = {
         'the accounts of things that are kept have to be chosen',
         'Choose the accounts of things you keep first.',
       ],
+      switchedOff(
+        'fixedAsset.accountRefused',
+        'the account of what it cost, and each that was chosen for things that are kept,',
+      ),
       [
         'fixedAsset.invalidTerms',
         'the first day, the months, what it is and what it is worth at the end have to fit',
@@ -639,6 +709,16 @@ const ACTS: Readonly<Record<string, Stated>> = {
         'Open the page and press it there.',
       ],
       [
+        'fixedAsset.assetUnknown',
+        'one whose month is undone has to be in the register',
+        'Choose one that is there.',
+      ],
+      [
+        'fixedAsset.disposed',
+        'no month is undone of one that is sold or gone',
+        'Leave it as it is.',
+      ],
+      [
         'fixedAsset.nothingDue',
         'something has to be due in that month',
         'Name a month in which something is used.',
@@ -652,6 +732,16 @@ const ACTS: Readonly<Record<string, Stated>> = {
         'fixedAsset.laterPeriodPosted',
         'no later month of that thing may be booked',
         'Undo the last month first.',
+      ],
+      switchedOff(
+        'fixedAsset.accountRefused',
+        'each account that a thing was registered with',
+      ),
+      // postFixedAssetRun: each thing by itself; `ledger.close…` waits for all.
+      [
+        'fixedAsset.runIncomplete',
+        'nothing that is due may be refused, or the others are booked without it and the month cannot be closed',
+        'Do what is said there for each thing, and book the month again.',
       ],
       [
         'ledger.closedBooks',
@@ -683,6 +773,16 @@ const ACTS: Readonly<Record<string, Stated>> = {
         'Choose one that is there.',
       ],
       [
+        'fixedAsset.withdrawn',
+        'it may not have been taken back from the register',
+        'Choose another one.',
+      ],
+      [
+        'fixedAsset.accountUnknown',
+        'the account that money for it goes to has to be there',
+        'Choose one that is offered.',
+      ],
+      [
         'fixedAsset.disposed',
         'it may not be gone already',
         'Choose another one.',
@@ -697,6 +797,10 @@ const ACTS: Readonly<Record<string, Stated>> = {
         'money for it goes to an account for cash and bank, or for money that waits',
         'Choose such an account.',
       ],
+      switchedOff(
+        'fixedAsset.accountRefused',
+        'each account that the thing was registered with',
+      ),
       [
         'fixedAsset.periodSkipped',
         'the wear of every month before has to be booked',
@@ -770,6 +874,13 @@ function companyAct(
     want: { kind: 'limit', values: [] },
     otherwise: 'refuse',
   }));
+  // Nothing refuses it here, so it carries no code.
+  for (const [says, cure] of stated.later ?? [])
+    needs.push({
+      ...{ block: 'act of the books', says, cure, where: OWN },
+      want: { kind: 'limit', values: [] },
+      otherwise: 'refuse',
+    });
   if (stated.calendar)
     needs.unshift({
       ...{ block: 'act of the books', where: OWN, otherwise: 'refuse' },
@@ -861,7 +972,8 @@ function journalPost(design: unknown, op: Json): StatedAct | undefined {
     says: string,
     cure: string,
     ...values: readonly string[]
-  ) => ask(refusal, says, { kind: 'limit', values }, cure);
+  ) =>
+    ask(refusal, says, keptTo(design, values, { kind: 'limit', values }), cure);
   ask(
     'ledger.openingNotYet',
     `${nameOf(design, roles.kind!)} has to be a journal typed by hand: an opening is brought in from a list`,
@@ -902,11 +1014,7 @@ function journalPost(design: unknown, op: Json): StatedAct | undefined {
       'the account of every line has to be there',
       'Type the number of an account that is there.',
     ],
-    [
-      'ledger.accountInactive',
-      'the account of every line has to be in use',
-      'Choose another one, or put it back in use.',
-    ],
+    switchedOff('ledger.accountInactive', 'the account of every line'),
     [
       'ledger.controlRoleRefused',
       'no line may be booked on what customers owe, or what is owed to suppliers',
@@ -934,6 +1042,7 @@ function journalPost(design: unknown, op: Json): StatedAct | undefined {
       'Type that day or a later one.',
       day,
     ],
+    PAPER_LINE,
     [
       'ledger.unknownCurrency',
       `${nameOf(design, roles.currency!)} has to be a currency that the books know`,
@@ -951,13 +1060,20 @@ function journalPost(design: unknown, op: Json): StatedAct | undefined {
   // Its opposite by itself needs a review that names the day, and only a journal
   // with a job or a shop on its lines has one. Whoever is refused can empty the
   // box again, so it is told as a hint.
-  if (roles.reverseOn !== undefined)
+  if (roles.reverseOn !== undefined) {
+    keeps(
+      'ledger.reverseOnNotAfter',
+      `${nameOf(design, roles.reverseOn)} may not be the day of the journal or one before it`,
+      'Leave it empty.',
+      roles.reverseOn,
+    );
     keeps(
       'ledger.reverseOnNeedsReview',
       `${nameOf(design, roles.reverseOn)} has to stay empty: a journal without a job on its lines is never reversed by itself`,
       'Leave it empty, and turn the journal back on that day.',
       roles.reverseOn,
     );
+  }
   return {
     block: 'journal',
     act: {
@@ -988,6 +1104,27 @@ export const statedBooksAct = (
 };
 /** The acts of the books that are stated, for whoever presses them. */
 export const statedBooksActs = (): readonly string[] => Object.keys(ACTS);
+
+/** What an entry that is taken back meets, whatever booked it: the bank
+ * (`bank_receipt_void_guard`) and the register (`fixed_asset_source_guard`). */
+export const MATCHED: Line = [
+  'bank.entryMatched',
+  'it may not be matched with a line of the bank',
+  'Take that match back first.',
+];
+export const REGISTERED: readonly Line[] = [
+  [
+    'fixedAsset.sourceCapitalized',
+    'what it brought may not stand in the register of fixed assets',
+    'Take it out of the register first, where it was put there by mistake.',
+  ],
+  [
+    'fixedAsset.sourceDisposed',
+    'what it brought may not be sold or gone from the register of fixed assets',
+    'Leave it, and correct the rest with another journal.',
+  ],
+];
+const ENTRY_GOES_BACK: readonly Line[] = [MATCHED, ...REGISTERED];
 
 /** A posted journal turned back on a day that somebody names: the exact opposite,
  * once (`ledger_apply_turn_back`). It takes the right to post one. */
@@ -1045,6 +1182,20 @@ function turnBack(design: unknown, op: Json): Act {
         'the day may not be in a month that is closed',
         'Name a later day, or open that month again.',
       ),
+      keeps(
+        'ledger.reversalNamed',
+        'it may not have a day already on which it is turned back by itself',
+        'Wait for that day.',
+      ),
+      // The guards on `ledger_entries`. Two more stand there that a journal by
+      // hand never meets: a tax return and a cost of stock are other entries
+      // (`tax_return_file`, `stock_cost_sources`).
+      ...ENTRY_GOES_BACK.map((line) => keeps(...line)),
+      keeps(
+        'bank.entryFinished',
+        'the day may not be in a bank month that is finished and shows it',
+        'Name a day after that month, or open the bank month again.',
+      ),
     ],
   };
 }
@@ -1100,9 +1251,7 @@ function repeated(design: unknown, op: Json): readonly Act[] {
   const keeps = (refusal: string, says: string, cure: string) =>
     need(refusal, says, { kind: 'limit', values: [] }, cure);
   const account = keeps(
-    'ledger.repeatAccount',
-    'the account of every line has to be there and in use',
-    'Correct the account on the journal, or put it back in use.',
+    ...switchedOff('ledger.repeatAccount', 'the account of every line'),
   );
   const both = { entityId, by, block: 'journal that repeats', fills: [] };
   const days = ['first', 'last'].map((one) => `${setUp} ${one}`);
@@ -1146,6 +1295,21 @@ function repeated(design: unknown, op: Json): readonly Act[] {
               'ledger.repeatAmount',
               'every amount has to be above nothing, and in whole cents',
               'Correct the amount.',
+            ],
+            [
+              'ledger.repeatChanged',
+              'one that is changed has to be as it was read',
+              'Read the page again.',
+            ],
+            [
+              'ledger.repeatBeforeFirst',
+              'one that is changed may not begin before its first month',
+              'Name that month or a later one.',
+            ],
+            [
+              'ledger.repeatMonthMade',
+              'it is changed from a month on whose draft is not made yet',
+              'Name a later month.',
             ],
             [
               'ledger.unknownCurrency',
@@ -1330,6 +1494,11 @@ registerConfigBlock({
           ...{ block: 'journal', subject: 'journal in another currency' },
           entityId: String(((documentPosting as Json).header as Json).entity),
           why: 'A journal in another currency than the books can be refused for more than was pressed: its rate, how old it is, whether somebody read it, and the accounts that take that currency (ledger.rateMissing, ledger.rateStale, ledger.currencyNeedsReview, ledger.currencyKept, ledger.currencyTax, ledger.accountCurrency, ledger.homeAmountZero).',
+        })),
+        ...repeatedOf(design).map(({ documentPosting }) => ({
+          ...{ block: 'journal', subject: 'drafts of the daily run' },
+          entityId: String(((documentPosting as Json).header as Json).entity),
+          why: 'The daily run makes the draft of a month only while whoever asked for it may still make one, and from the month they named on; nobody has pressed what it does otherwise (ledger.repeatRunRight, ledger.repeatRunOff, ledger.repeatRunEarlier).',
         })),
         ...[
           ...OTHER_DOORS,

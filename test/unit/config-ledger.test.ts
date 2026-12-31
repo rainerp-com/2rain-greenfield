@@ -22,7 +22,15 @@ import {
   hireBase,
   type Row,
 } from '../helpers/company-rule-fixture.js';
-import { entity, field, operation } from '../helpers/config-made-up.js';
+import {
+  check,
+  compare,
+  entity,
+  field,
+  fixed,
+  operation,
+  own,
+} from '../helpers/config-made-up.js';
 import {
   costs,
   guarded,
@@ -33,6 +41,10 @@ import {
   wages,
 } from '../helpers/config-ledger.js';
 import { bookkeeping } from '../helpers/config-ledger-world.js';
+import {
+  DESIGNS as READER,
+  KINDS as READER_KINDS,
+} from '../helpers/config-ledger-reader.js';
 import { kindOfAccount } from '../helpers/config-papers.js';
 import { accountFor } from '../../packages/canonical-model/src/config-blocks-papers.js';
 
@@ -96,6 +108,109 @@ test('A rule that books for a job: it holds, and whoever books has to be able to
   }, design);
   const [only] = told(blind, at(FULL), book);
   assert.deepEqual([only?.answer, only?.question], ['doesNotHold', 'who']);
+});
+
+const ofReader = (name: string) =>
+  checkConfig(
+    READER[name]!(),
+    at(bookkeeping(READER_KINDS[name]!, { name: 'north' })),
+  );
+test('The two designs of the reader that are right: nothing is found, and Desk books', () => {
+  for (const [name, types] of [
+    ['R1', ['bench_deposit']],
+    ['R2', ['bench_spent', 'bench_spent_lines', 'bench_hours']],
+  ] as const) {
+    const report = ofReader(name);
+    for (const one of types)
+      assert.equal(report.types.get(entity(one)), 'holds', one);
+  }
+  const { can } = ofReader('R2');
+  const by = can.find(
+    ({ act }) => act.actId === operation('bench_hours_action_book_it'),
+  )!.by;
+  assert.ok(by.includes('somebody with the role “Desk”'));
+});
+
+test('W1: a rule that can never book beside a check of the company is a fault, by its name', () => {
+  const report = ofReader('W1');
+  const give = operation('bench_refund_action_give_it');
+  const [fault, ...more] = report.findings.filter(
+    ({ subject, answer }) => subject === give && answer === 'doesNotHold',
+  );
+  assert.deepEqual([fault?.question, more.length], ['what', 0]);
+  assert.match(
+    fault!.story,
+    /“Amount” may not be below nothing. Two checks can never both pass/u,
+  );
+  assert.equal(report.types.get(entity('bench_refund')), 'doesNotHold');
+  assert.equal(report.types.get(entity('bench_deposit')), 'holds');
+});
+
+test('W2: whoever may not read repairs cannot book hours for one', () => {
+  const [book] = ofReader('W2').can.filter(
+    ({ act }) => act.actId === operation('bench_hours_action_book_it'),
+  );
+  assert.ok(book!.by.includes('the owner'));
+  assert.ok(!book!.by.includes('somebody with the role “Desk”'));
+});
+
+/** Costs with a line for each, and a check of the company on one box. */
+const zero = fixed({
+  ...{ kind: 'decimal', value: '0', precision: 18, scale: 2 },
+  ...{ currency: null, unit: null },
+});
+test('Beside a check of the company no limit counts as met: of a line as well, whose amount has a name', () => {
+  const book = operation('lamp_costs_action_book');
+  const above = ledgerDesign(costs(), [
+    check(
+      'lamp_costs_lines',
+      'above_nothing',
+      compare(own('lamp_costs_lines_amount'), 'greaterThan', zero),
+    ),
+  ]);
+  const findings = told(above, at(FULL), book);
+  assert.ok(findings.length > 0);
+  for (const { answer, story } of findings) {
+    assert.equal(answer, 'notKnown');
+    assert.match(story, /has a say in “Amount” too/u);
+  }
+});
+
+test('What may not be below nothing is held against the check of the company, whichever way it leans', () => {
+  for (const [operator, leaves] of [
+    ['greaterThan', true],
+    ['greaterThanOrEqual', true],
+    ['lessThanOrEqual', true],
+    ['lessThan', false],
+  ] as const) {
+    const design = ledgerDesign(pledges(), [
+      check(
+        'lamp_pledge',
+        'a_side',
+        compare(own('lamp_pledge_kept'), operator, zero),
+      ),
+    ]);
+    const below = told(design, at(FULL)).filter(({ story }) =>
+      /below nothing/u.test(story),
+    );
+    assert.deepEqual(
+      below.map(({ answer }) => answer),
+      leaves ? [] : ['doesNotHold'],
+      operator,
+    );
+  }
+});
+
+test('A rule that books for a job is not known where what is made there goes into stock', () => {
+  const design = changed((one) => {
+    (one.operations as Row[]).push({
+      ...{ operationId: 'made', lifecycle: 'active', effect: {} },
+      documentPosting: { gathers: {} },
+    });
+  }, ledgerDesign(wages()));
+  const [gap] = told(design, at(FULL), `rule ${entity('lamp_wages')}`);
+  assert.equal(gap?.answer, 'notKnown');
+  assert.match(gap.story, /stockFinish\.costInStock/u);
 });
 
 test('What nobody said of the company is “not known”, and no page is named for the account map', () => {
@@ -288,6 +403,39 @@ test('An act of the books with a button: nothing is found with all there, and ea
     act('books_close'),
   );
   assert.deepEqual([who?.answer, who?.question], ['doesNotHold', 'who']);
+});
+
+test('A bank statement that begins before the books: told where it is brought in, and where its line is booked', () => {
+  const { hints } = checkConfig(hireBase(), at(bookkeeping([])));
+  for (const [name, words] of [
+    ['bank_statement', /has to be of the first day of the books or later/u],
+    [
+      'bank_line_post',
+      /may not be of a day before the first day of the books/u,
+    ],
+  ] as const)
+    assert.ok(
+      hints.some(
+        ({ subject, story }) => subject === act(name) && words.test(story),
+      ),
+      name,
+    );
+});
+
+test('An account that was switched off since is one sentence, in every act that books on it', () => {
+  const { hints } = checkConfig(hireBase(), at(bookkeeping([])));
+  for (const name of [
+    ...['bank_deposit', 'bank_deposit_void', 'bank_match', 'bank_line_post'],
+    ...['bank_complete', 'fixed_asset_register', 'fixed_asset_run'],
+    ...['fixed_asset_dispose', 'draft_post'],
+  ])
+    assert.ok(
+      hints.some(
+        ({ subject, story }) =>
+          subject === act(name) && /has to be in use still/u.test(story),
+      ),
+      name,
+    );
 });
 
 test('What can refuse an act of the books and was never pressed is told by its name', () => {
