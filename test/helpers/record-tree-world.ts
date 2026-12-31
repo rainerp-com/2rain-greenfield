@@ -73,7 +73,18 @@ export async function shoreWorld(
     const activated = await activate(await approved(change));
     assert.equal(activated.status, 'activated', JSON.stringify(activated));
   };
-  await ship({ kind: 'changeSet', patches: [...shoreTypes(), ...more] });
+  const close = async () => {
+    await opened.close();
+    await app.close();
+  };
+  // A server left open would keep a failed test from ending.
+  await ship({
+    kind: 'changeSet',
+    patches: [...shoreTypes(), ...more],
+  }).catch(async (error: unknown) => {
+    await close();
+    throw error;
+  });
 
   const invoke = (local: string, input: Record<string, unknown>) =>
     app.runtime.entry.run(MANAGER, (view) => {
@@ -241,9 +252,6 @@ export async function shoreWorld(
       );
       return rows[0]!.place;
     },
-    async close() {
-      await opened.close();
-      await app.close();
-    },
+    close,
   };
 }
