@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "CALENDAR-SET-1",
+  "entries": [
+    {
+      "name": "calendar-set-owner-alone",
+      "claim": "Only an owner of the business sets the calendar; the database asks it at the write.",
+      "file": "db/migrations/0447_calendar_set.sql",
+      "original": "DECLARE who uuid:=north_star_internal.agent_limit_owner(c); t uuid",
+      "replacement": "DECLARE who uuid:=north_star_internal.agent_caller(c); t uuid",
+      "test": { "files": ["test/postgres/calendar-set-button.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/calendar-set-button.test.ts",
+          "name": "the database holds it, whoever asks",
+          "expected": "'agent.limitsByOwner'"
+        }
+      ]
+    },
+    {
+      "name": "calendar-set-one-form-once",
+      "claim": "Two changes at one moment do not both go in: the second is told that it was changed.",
+      "file": "db/migrations/0447_calendar_set.sql",
+      "original": "  IF prior.version<>seen THEN",
+      "replacement": "  IF false AND prior.version<>seen THEN",
+      "test": { "files": ["test/postgres/calendar-set-button.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/calendar-set-button.test.ts",
+          "name": "one yes sets it once, and it is told",
+          "expected": "AssertionError"
+        }
+      ]
+    },
+    {
+      "name": "calendar-set-shared-place",
+      "claim": "A business with a second place, such as one to try things out, does not change both from one.",
+      "file": "db/migrations/0447_calendar_set.sql",
+      "original": "  IF (standing->>'shared')::boolean THEN",
+      "replacement": "  IF false AND (standing->>'shared')::boolean THEN",
+      "test": { "files": ["test/postgres/calendar-set-button.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/calendar-set-button.test.ts",
+          "name": "a second place of the business, or a calendar of the company alone, stops it",
+          "expected": "calendar.sharedPlace"
+        }
+      ]
+    },
+    {
+      "name": "calendar-set-booking-of-its-moment",
+      "claim": "A booking goes by the calendar that holds when it is made, not by the first one.",
+      "file": "db/migrations/0447_calendar_set.sql",
+      "original": "    ('north_star_internal.booking_apply(uuid,bigint,text,uuid,jsonb,jsonb)',3,\n      'FROM platform.inventory_tenant_calendars WHERE tenant_id=t','FROM north_star_internal.tenant_calendar_at(t,decision)'),",
+      "replacement": "    ('north_star_internal.booking_apply(uuid,bigint,text,uuid,jsonb,jsonb)',3,\n      'FROM platform.inventory_tenant_calendars WHERE tenant_id=t','FROM north_star_internal.tenant_calendar_at(t,''-infinity'')'),",
+      "test": { "files": ["test/postgres/calendar-set-days.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/calendar-set-days.test.ts",
+          "name": "a booking keeps the calendar it was made in, and the next one has the new",
+          "expected": "a booking after the change was made in the old time zone"
+        }
+      ]
+    },
+    {
+      "name": "calendar-set-day-begins-by-its-version",
+      "claim": "A day begins where the calendar of that day says, also after the calendar changed.",
+      "file": "db/migrations/0447_calendar_set.sql",
+      "original": "FROM north_star_internal.calendar_for_civil_day(t,NULL,NULL,at) c $$;",
+      "replacement": "FROM north_star_internal.calendar_for_civil_day(t,NULL,NULL,'2000-01-01') c $$;",
+      "test": { "files": ["test/postgres/calendar-set-days.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/calendar-set-days.test.ts",
+          "name": "a second calendar moves no day that was, and each day begins once",
+          "expected": "a day begins somewhere else than bookings say"
+        }
+      ]
+    },
+    {
+      "name": "calendar-set-report-of-its-moment",
+      "claim": "A report dates a moment by the calendar that held then.",
+      "file": "packages/postgres-provider/src/grouped-report.ts",
+      "original": "      LATERAL platform.business_calendar_of(clock.at)",
+      "replacement": "      LATERAL platform.business_calendar_of('-infinity')",
+      "test": { "files": ["test/postgres/calendar-set-days.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/calendar-set-days.test.ts",
+          "name": "a booking keeps the calendar it was made in, and the next one has the new",
+          "expected": "a report still reads the old calendar"
+        }
+      ]
+    }
+  ]
+}
