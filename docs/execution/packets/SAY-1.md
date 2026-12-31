@@ -9,7 +9,7 @@ CI tier: pull request
 - **What would move it:** those three types stated gives 45 of 108; the buttons in a page's menu as well (`surfaces.popupActions`) gives 52.
 - **Two faults of today, found while pressing.** A bill issued before the books begin can afterwards neither be made void nor be paid with later money. "Take goods in again" can never be done in a company whose stock is outside its books, and our drafter offers it there.
 
-Branch `packet/SAY-1`, cut from f1171c9661; `packet/SETUP-CHECK-1` as it stands (83ece7b12, SETUP-CHECK-5 still at work, main with batch 298) is merged in, and every number below is of that tree. Grants, migration, table: none; `package.json` only by `regen-shared`. No file of an engine or a page is changed.
+Branch `packet/SAY-1`, cut from f1171c9661; `packet/SETUP-CHECK-1` as it stands (66d1d6bc9, SETUP-CHECK-5 still at work, main with batch 298) is merged in, and every number below is of that tree. Grants, migration, table: none; `package.json` only by `regen-shared`. No file of an engine or a page is changed.
 **RULE ZERO. Which blocks make this?** None is made: it states what the engines ask, reads only what a design declares, and names no trade, record type or field. Its tests stand on made-up types (oil, wicks) that ordinary changes of Customize make.
 
 ## What is stated, and the minutes it took (reading, stating, pressing)
@@ -31,8 +31,8 @@ Branch `packet/SAY-1`, cut from f1171c9661; `packet/SETUP-CHECK-1` as it stands 
 - **248 presses:** 91 with all there, which go, and 157 with one thing missing or wrong, each refused by the code that is stated for that act. And 99 ways that the check itself gave, pressed step by step: none refused.
 - **Planted faults** (`config-papers.test.ts`, 20): no account, nobody may, no box, no calendar, a paper that is never issued, whom to bill left empty. Each is told by its right name.
 - **What pressing corrected:** three codes of lot and serial numbers that I had read in the wrong layer, the date before which a billed line may not be booked, and the words a billed line needs.
-- **The machine:** 300 new worlds (50000 to 50299), 45,563 presses, held against the check without and with my statements: the same count of every answer and of every find. The maps were made before the merge.
-- **Time:** the largest design takes 1.2 s; without my statements 0.9.
+- **The machine:** 300 new worlds (50000 to 50299), 45,563 presses, held against the check without and with my statements: the same count of every answer and of every find. The maps of the program were made before the merge. The 248 presses ran on 83ece7b12; the last step after it changes no answer and no way of these designs.
+- **Time:** the largest design takes 1.2 to 1.5 s; without my statements 0.9.
 - **Gates:** both type checks, eslint, prettier, `regen-shared --check`, the expected-red names, all green. `test/architecture`: 571 green, 11 red in this sandbox and none by this piece: 8 want Docker, the full history or a user who is not root, 1 ran out of time and is green alone, and 2 about locks name `code-ring.test.ts`, which reached the database helper on f1171c9661 already.
 
 ## Before and after
