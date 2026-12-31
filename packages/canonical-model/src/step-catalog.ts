@@ -258,7 +258,7 @@ export interface ActNature {
   readonly money: ByNature;
   readonly stock: ByNature;
   /** It lets somebody do or see what they could not before. */
-  readonly givesRight: boolean;
+  readonly givesRight: ByNature;
   /** All of it, and the mark that it was done, in one transaction; else why not. */
   readonly whole: true | string;
   /** Where the figure comes from that a person reads and a limit counts:
@@ -1974,6 +1974,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     ],
     nature: nature('record', {
       ...BY_DESIGN,
+      givesRight: 'design',
       takenBack: 'The opposite move.',
     }),
   },
@@ -1991,6 +1992,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     workflowMayPrepare: true,
     nature: nature('record', {
       ...BY_DESIGN,
+      givesRight: 'design',
       takenBack: 'The value of before.',
     }),
   },
@@ -2112,7 +2114,12 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       says: 'Each row is issued into the books and gets its number. Nothing is sent.',
     },
     workflowMayPrepare: true,
-    nature: nature('review', { money: true, takenBack: 'Void.' }),
+    // The price of a supplier's bill may follow the goods into stock (0348).
+    nature: nature('review', {
+      money: true,
+      stock: 'design',
+      takenBack: 'Void.',
+    }),
   },
   // Its button is a page of rows: a document that was open when the books
   // start comes in with its old number and what is left of it.
@@ -2549,7 +2556,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   }),
   changeLink: engine('changeLink', ['record', 'value', 'figures'], {
     workflowMayPrepare: true,
-    nature: nature('none', BY_DESIGN),
+    nature: nature('none', { ...BY_DESIGN, givesRight: 'design' }),
     notAStep: 'a person reads what follows from it before it changes',
     button: {
       version: 1,
@@ -2618,7 +2625,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   }),
   fillLines: engine('fillLines', ['record', 'value', 'figures'], {
     workflowMayPrepare: true,
-    nature: nature('none'),
+    nature: nature('record', BY_DESIGN),
     notAStep: 'a person reads the lines before they are added',
     button: {
       version: 1,

@@ -68,12 +68,16 @@ export const addressSource = (
   customer: string,
   /** It was filled in on the button that was pressed. */
   byButton = false,
+  /** A program stated it, and the person left it as it was. */
+  stated = false,
 ): string =>
   field
     ? `From “${field}” of ${customer}.`
-    : byButton
-      ? `Filled in on this button, not the address of ${customer}.`
-      : `Typed by you, not the address of ${customer}.`;
+    : stated
+      ? `Stated by the program, not the address of ${customer}.`
+      : byButton
+        ? `Filled in on this button, not the address of ${customer}.`
+        : `Typed by you, not the address of ${customer}.`;
 
 /** What became of an email, in one or two sentences. */
 export const emailOutcome = ({

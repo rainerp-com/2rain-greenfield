@@ -40,8 +40,8 @@
       "name": "code-flow-approval-not-prepared",
       "claim": "An act that needs an approval cannot be proposed (point 5a): a workflow's own words would stand where an approver has to.",
       "file": "packages/canonical-model/src/workflow-rests.ts",
-      "original": "  if (move?.approval !== undefined || operation.changeApproval !== undefined)",
-      "replacement": "  if (operation.changeApproval === null)",
+      "original": "    move?.approval !== undefined ||\n    operation.changeApproval !== undefined\n",
+      "replacement": "    operation.changeApproval === null\n",
       "test": {
         "files": ["test/integration/workflow-flow.test.ts"]
       },

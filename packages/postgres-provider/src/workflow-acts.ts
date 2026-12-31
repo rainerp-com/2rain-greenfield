@@ -24,7 +24,11 @@ import { canonicalize } from '@north-star/canonical-model';
 import { isEngineAct } from '../../canonical-model/src/prepared-acts.js';
 import { entryOfActId } from '../../canonical-model/src/step-catalog.js';
 import { askedValues } from './act-asks.js';
-import type { PreparedActGateway } from './prepared-act-gateway.js';
+import type {
+  PreparedActGateway,
+  PreparedStated,
+} from './prepared-act-gateway.js';
+import { CASH_ASK } from './workflow-answers.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
@@ -332,7 +336,7 @@ export function workflowEngines(
   const linesOf = (
     view: RequestRuntimeView,
     names: FlowNames | undefined,
-    { recordTypeId, relationId, rows }: FlowLines,
+    { recordTypeId, relationId, rows, more }: FlowLines,
   ): StepPart => {
     const words = designWords(view, recordTypeId);
     const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))]
@@ -341,7 +345,9 @@ export function workflowEngines(
       .filter((id) => words.shows(relationId, id) !== false);
     return {
       kind: 'table',
-      title: `Its lines: ${String(rows.length)}`,
+      title: more
+        ? `Its lines: more than ${String(rows.length)}. These are the first of them.`
+        : `Its lines: ${String(rows.length)}`,
       columns: columns.map((id) => ({ label: words.column(relationId, id) })),
       rows: rows.map((row) =>
         columns.map((id) => {
@@ -433,6 +439,37 @@ export function workflowEngines(
     const found = await answers.read(view, thing.rowId!);
     return found?.status === 'engine' ? found : null;
   };
+  /** What the program filled in and nobody changed, and what it had no say in. */
+  const statedBy = (
+    { app }: FlowProposalShown,
+    { stated, dropped }: PreparedStated,
+  ): StepPart[] => {
+    const who = app ? app.name : 'the workflow';
+    return [
+      ...(stated.length
+        ? [
+            {
+              kind: 'facts' as const,
+              rows: stated.map(({ label, value }) => ({
+                label: `Stated by ${who}: ${label}`,
+                value,
+              })),
+            },
+          ]
+        : []),
+      ...(dropped.length
+        ? [
+            {
+              kind: 'follows' as const,
+              sentences: dropped.map(
+                (label) =>
+                  `${who.charAt(0).toUpperCase()}${who.slice(1)} had stated another value for “${label}”. That is not filled in here, so it was left out.`,
+              ),
+            },
+          ]
+        : []),
+    ];
+  };
   const readEngine = async (
     view: RequestRuntimeView,
     { answers: given, digest, moved, proposal }: FlowEngineAct,
@@ -451,7 +488,11 @@ export function workflowEngines(
       requestKey: proposal.proposalId,
     });
     if (seen.kind === 'refused' || seen.kind === 'nothing') return seen;
-    const parts = [...(await before(view, proposal, moved)), ...seen.parts];
+    const parts = [
+      ...(await before(view, proposal, moved)),
+      ...statedBy(proposal, seen),
+      ...seen.parts,
+    ];
     if (seen.kind === 'ask') return { ...seen, parts };
     const agreed = canonicalize({ agreed: seen.agreed } as never);
     return {
@@ -531,11 +572,16 @@ export function workflowEngines(
       const told = asks.length ? await proposalOf(view, thing) : null;
       // It was there a moment ago: a right went away, or it was taken back.
       if (asks.length && !told) return refused('notFound');
-      const given = askedValues(
-        told ? definitionOfAct(view, told.shown.act) : undefined,
-        asks,
-        typed,
-      );
+      const account = asks.find(({ fieldId }) => fieldId === CASH_ASK);
+      const cash = account && (typed[CASH_ASK] ?? '');
+      const given =
+        filled && account && !account.choices?.some(({ id }) => id === cash)
+          ? { at: CASH_ASK, says: 'Choose the cash account it moves.' }
+          : askedValues(
+              told ? definitionOfAct(view, told.shown.act) : undefined,
+              asks.filter((one) => one !== account),
+              typed,
+            );
       if (told && (!filled || 'says' in given)) {
         const { shown: proposal } = told;
         return {
@@ -558,14 +604,14 @@ export function workflowEngines(
             ),
           ),
           hints: [
-            `The act asks this of whoever does it. No ${proposal.app ? 'app' : 'workflow'} fills it in.`,
+            `The act asks this of whoever does it. ${proposal.app ? 'The app' : 'The workflow'} did not fill it in.`,
           ],
           problem: filled && 'says' in given ? given.says : null,
           ...(filled && 'says' in given && { problemAt: given.at }),
         };
       }
       const values = 'values' in given ? given.values : {};
-      const found = await answers.read(view, thing.rowId ?? '', values);
+      const found = await answers.read(view, thing.rowId ?? '', values, cash);
       const stop = await standing(view, found);
       if (stop || found?.status !== 'review') return stop!;
       const { proposal, does, moved, digest } = found;
@@ -609,6 +655,16 @@ export function workflowEngines(
         parts,
         // The act's own reading, its entry's contract and what it rests on.
         agreed: { digest },
+        ...(proposal.record &&
+          !proposal.isNew &&
+          !proposal.asked && {
+            ordinary: {
+              operationId: proposal.act,
+              entityId: proposal.record.recordTypeId,
+              recordId: proposal.record.recordId,
+              company: proposal.company,
+            },
+          }),
         // The run and the proposal first, then what the act itself locks: they
         // are taken by the act's own transaction, which nobody else joins.
         locks: null,
@@ -618,6 +674,7 @@ export function workflowEngines(
             proposal.proposalId,
             digest,
             values,
+            cash,
           );
           if (
             said?.status === 'answered' &&

@@ -29,14 +29,28 @@ import {
   type StepThing,
 } from './step-engines.js';
 
+/** Kinds whose answer is an ID: a person reads its name. */
+const NAMED: ReadonlySet<string> = new Set(['choice', 'record', 'company']);
+
 interface Found {
   readonly entry: StepButtonEntry;
   readonly engine: StepEngine;
   readonly offer: PreparedOffer['offer'];
 }
+/** What a program stated and what became of it, for whoever says yes. */
+export interface PreparedStated {
+  /** The asks that still hold it, as a person reads them. */
+  readonly stated: readonly {
+    readonly label: string;
+    readonly value: string;
+  }[];
+  /** It had stated another value for these, which are not this person's to fill
+   * in: that value is dropped. */
+  readonly dropped: readonly string[];
+}
 export type PreparedRead =
-  | (StepReading & { readonly answers: StepAnswers })
-  | StepAsking
+  | (StepReading & PreparedStated & { readonly answers: StepAnswers })
+  | (StepAsking & PreparedStated)
   | StepRefused
   | StepNothing;
 
@@ -144,10 +158,66 @@ export function preparedActGateway(options: {
           typed[id] === undefined ? [] : [[id, typed[id]]],
         ),
       );
-      const answers = inCompany(entry, thing, { ...stated, ...typedHere });
+      let kept: StepAnswers = stated;
+      let answers = inCompany(entry, thing, { ...kept, ...typedHere });
       if (!(await maySay(view, found, thing, answers)))
         return { kind: 'refused', reason: 'notAllowed' };
-      const seen = await engine.read(view, thing, answers, at);
+      const stillStated = () =>
+        Object.keys(kept).filter((id) => answers[id] === kept[id]);
+      const look = () =>
+        engine.read(view, thing, answers, { ...at, stated: stillStated() });
+      let seen = await look();
+      const form = async () =>
+        engine.read(view, thing, inCompany(entry, thing, {}), {
+          filled: false,
+          search: {},
+        });
+      // Closed to this person: what stands there is not a program's to say.
+      const dropped: string[] = [];
+      if (Object.keys(kept).length && seen.kind !== 'review') {
+        const open = seen.kind === 'ask' ? seen : await form();
+        const shut = Object.keys(
+          (open.kind === 'ask' && open.closed) || {},
+        ).filter((id) => id in kept);
+        if (shut.length) {
+          dropped.push(
+            ...own.flatMap((ask) => (shut.includes(ask.id) ? [ask.label] : [])),
+          );
+          kept = Object.fromEntries(
+            Object.entries(kept).filter(([id]) => !shut.includes(id)),
+          );
+          answers = inCompany(entry, thing, {
+            ...kept,
+            ...Object.fromEntries(
+              Object.entries(typedHere).filter(([id]) => !shut.includes(id)),
+            ),
+          });
+          seen = await look();
+        }
+      }
+      /** A choice by what the form calls it. */
+      const told = async (): Promise<PreparedStated> => {
+        const ids = stillStated();
+        const asks = own.filter(({ id }) => ids.includes(id));
+        const named = asks.some(({ type }) => NAMED.has(type))
+          ? seen.kind === 'ask'
+            ? seen
+            : await form()
+          : null;
+        return {
+          dropped,
+          stated: asks.map((ask) => ({
+            label: ask.label,
+            value: !NAMED.has(ask.type)
+              ? answers[ask.id]!
+              : ((named?.kind === 'ask'
+                  ? named.choices?.[ask.id]?.find(
+                      ({ id }) => id === answers[ask.id],
+                    )?.label
+                  : undefined) ?? 'One that is not on your list'),
+          })),
+        };
+      };
       switch (seen.kind) {
         case 'review': {
           // A list that has to be ready first is gone past on the record's page.
@@ -159,11 +229,15 @@ export function preparedActGateway(options: {
                 sentence:
                   'Something has to be ready before this. Do it on the page of its record. Nothing was done.',
               }
-            : { ...seen, answers };
+            : { ...seen, ...(await told()), answers };
         }
         case 'ask':
           return own.length || !at.filled
-            ? { ...seen, starts: { ...seen.starts, ...stated } }
+            ? {
+                ...seen,
+                ...(await told()),
+                starts: { ...seen.starts, ...kept },
+              }
             : {
                 kind: 'refused',
                 reason: 'refused',

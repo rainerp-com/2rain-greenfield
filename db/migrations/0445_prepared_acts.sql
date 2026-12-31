@@ -1,7 +1,7 @@
 -- STANDING-YES-1, slice 1: a workflow may prepare acts of engines too (`northstar.steps:act.…`,
 -- STEP_CATALOG `workflowMayPrepare`), for a person who does them by their own press, and acts of the design that bill, book or move
 -- stock. Nothing here lets anybody do more: no table, login or right is new. Two functions are, of the
--- inside alone, and three of 0394 are changed at one place each.
+-- inside alone; three of 0394 and one of the program door are changed at one place or two.
 
 -- What this packet lets the code of a company do is closed in a signed-in store, each part by a word of
 -- its own. A word is opened here alone, by a migration, once the owner has said so. A word that is not
@@ -49,7 +49,19 @@ DO $$ DECLARE x record; said text; BEGIN
       'IF answer <> ''taken'' THEN RETURN NEXT; RETURN; END IF;',
       'IF answer = ''taken'' AND NOT north_star_internal.code_open(''preparesMore'') AND north_star_internal.workflow_prepares_more(t,e,
       (SELECT p.act FROM platform.workflow_proposals p WHERE (p.tenant_id,p.environment_id,p.proposal_id)=(t,e,proposal))) THEN answer := ''closed''; END IF;
-  IF answer <> ''taken'' THEN RETURN NEXT; RETURN; END IF;')
+  IF answer <> ''taken'' THEN RETURN NEXT; RETURN; END IF;'),
+    -- Nor is one put on a list that the last press would then call closed.
+    ('platform.workflow_open_proposal(uuid,integer,uuid,text,jsonb)',
+      'OR NOT pg_input_is_valid(coalesce(request #>> ''{input,recordId}'',''-''),''uuid'') THEN RETURN false; END IF;',
+      'OR NOT pg_input_is_valid(coalesce(request #>> ''{input,recordId}'',''-''),''uuid'')
+     OR (NOT north_star_internal.code_open(''preparesMore'') AND north_star_internal.workflow_prepares_more(t,e,request->>''act'')) THEN RETURN false; END IF;'),
+    ('platform.program_ask_open(text,uuid,uuid,bigint,jsonb,jsonb,text)',
+      'IF north_star_internal.program_act_line(c, live, operation) IS NULL THEN',
+      'IF north_star_internal.program_act_line(c, live, operation) IS NULL
+    OR (NOT north_star_internal.code_open(''preparesMore'') AND north_star_internal.workflow_prepares_more(c.tenant_id, c.environment_id, operation)) THEN'),
+    -- A slip is asked for on the record whose lines it takes, as the application says (`actedElsewhere`).
+    ('platform.program_ask_open(text,uuid,uuid,bigint,jsonb,jsonb,text)',
+      'type := coalesce(o #>> ''{effect,entity,targetId}'', ', 'type := coalesce(o #>> ''{effect,entity,targetId}'', o #>> ''{lineStock,host,entity}'', ')
   ) AS v(routine, was, becomes) LOOP
     said := pg_catalog.pg_get_functiondef(x.routine::regprocedure);
     IF length(said) - length(replace(said, x.was, '')) IS DISTINCT FROM length(x.was) THEN

@@ -36,6 +36,7 @@ import {
   stageFieldOf,
 } from '../../runtime/src/bill-stages.js';
 import {
+  type CashAccountChoice,
   parsePinnedOperationCatalog,
   requiresIssueReview,
   SEMANTIC_OPERATION_REQUEST_VERSION,
@@ -67,7 +68,7 @@ import {
   withRecordWrite,
 } from './record-writer-transaction.js';
 import { withTrustedRequestTransaction } from './request-context.js';
-import { recordLines } from './record-lines-read.js';
+import { MOST_LINES, recordLines } from './record-lines-read.js';
 import { readStepDraft } from './step-draft.js';
 import { billingPlansIn } from './billing-quote.js';
 import type {
@@ -201,6 +202,8 @@ export interface FlowLines {
   readonly recordTypeId: string;
   /** The link by which a line belongs to its record. */
   readonly relationId: string;
+  /** There are more than these. */
+  readonly more?: true;
   /** What each holds and what it is linked to. */
   readonly rows: readonly Values[];
 }
@@ -234,6 +237,8 @@ const draftsAs = (
         : 'makeRecord',
   };
 };
+/** The one ask that is no field of the record: an account of the books. */
+export const CASH_ASK = 'cashAccount';
 /** What came of a press of one. */
 export type FlowEngineDone =
   | { readonly status: 'pressed'; readonly done: StepDone }
@@ -1181,9 +1186,48 @@ export function createWorkflowAnswers(options: {
       !actedElsewhere(definition) && { expectedRevision: revision }),
   });
 
+  /** MONEY-TO-BANK-1: which cash account it moves, where the company has several.
+   * None is ever picked for a person. */
+  const cashAsk = async (
+    view: RequestRuntimeView,
+    definition: RegisteredOperationDefinition | undefined,
+    company: string,
+  ): Promise<ActAsk | null> => {
+    if (!definition || !('openItem' in definition) || !definition.openItem)
+      return null;
+    const [row] = await call<{ choices: readonly CashAccountChoice[] | null }>(
+      view,
+      'SELECT platform.open_item_cash_choices($1,$2,$3) AS choices',
+      [view.release.releaseId, definition.operationId, company],
+    );
+    const choices = row?.choices ?? [];
+    return choices.length < 2
+      ? null
+      : {
+          fieldId: CASH_ASK,
+          ask: {
+            id: CASH_ASK,
+            label: 'Which cash account',
+            type: 'choice',
+            required: true,
+            starts: 'empty',
+          },
+          choices: choices.map(({ accountId, code, label }) => ({
+            id: accountId,
+            label: `${code} ${label}`,
+          })),
+        };
+  };
+
   /** The act once, inside the transaction of its caller; what it does is read
    * in there, through the person's own reads. */
-  const pressed = async (view: RequestRuntimeView, row: Row, given: Values) => {
+  const pressed = async (
+    view: RequestRuntimeView,
+    row: Row,
+    given: Values,
+    /** Which of several cash accounts it moves, as the person picked it. */
+    cash?: string,
+  ) => {
     const own = view as OwnView;
     const definition = definitionOf(view, row.act);
     const at = { recordTypeId: row.record_type, recordId: row.record_id };
@@ -1202,7 +1246,7 @@ export function createWorkflowAnswers(options: {
             row.record_id,
             row.company_id,
             undefined,
-            undefined,
+            cash,
             // The person's one yes covers it: no token of its own leaves here.
             'within',
           )
@@ -1308,7 +1352,7 @@ export function createWorkflowAnswers(options: {
         if (!rows) throw new Unseen();
         if (!rows.length) continue;
         const held: Values[] = [];
-        for (const one of rows)
+        for (const one of rows.slice(0, MOST_LINES))
           held.push({
             ...(await linksOf(
               view,
@@ -1318,7 +1362,12 @@ export function createWorkflowAnswers(options: {
             ...(one.values as Values),
           });
         const { entityId, relationId } = kind;
-        lines.push({ recordTypeId: entityId, relationId, rows: held });
+        lines.push({
+          recordTypeId: entityId,
+          relationId,
+          rows: held,
+          ...(rows.length > MOST_LINES && { more: true as const }),
+        });
         madeNames.push(await namesIn(view, entityId, row.company_id, held));
       }
       makes.push({ ...made, values, links, lines });
@@ -1667,12 +1716,13 @@ export function createWorkflowAnswers(options: {
       const row =
         (await rowsOf(view, only, 1))[0] ?? (await asksOf(view, only, 1))[0];
       const definition = row && definitionOf(view, row.act);
-      if (!askedFields(definition).length) return [];
+      const cash = row ? await cashAsk(view, definition, row.company_id) : null;
+      if (!askedFields(definition).length && !cash) return [];
       const found = await one(view, proposalId);
-      return !found ||
-        (await stopped(view, found.row, found.shown, found.rests))
-        ? []
-        : actAsks(view, definition);
+      if (!found || (await stopped(view, found.row, found.shown, found.rests)))
+        return [];
+      const asks = actAsks(view, definition);
+      return asks && cash ? [...asks, cash] : asks;
     },
 
     /** Null: there is no such proposal for this person. */
@@ -1681,6 +1731,7 @@ export function createWorkflowAnswers(options: {
       proposalId: string,
       /** What they filled in for the act, by its field. */
       given: Values = {},
+      cash?: string,
     ): Promise<FlowReview | FlowEngineAct | null> {
       if (isAsked(proposalId)) return asked.read(view, proposalId);
       const found = await one(view, proposalId);
@@ -1702,7 +1753,7 @@ export function createWorkflowAnswers(options: {
           pool,
           trustedContextForRequestRuntimeView(view),
           randomUUID(),
-          () => pressed(view, row, given),
+          () => pressed(view, row, given, cash),
         );
         return {
           status: 'review',
@@ -1722,6 +1773,7 @@ export function createWorkflowAnswers(options: {
       proposalId: string,
       digest: string,
       given: Values = {},
+      cash?: string,
     ): Promise<FlowOutcome | null> {
       if (isAsked(proposalId))
         return asked.decide(view, proposalId, 'APPROVED', digest);
@@ -1732,7 +1784,7 @@ export function createWorkflowAnswers(options: {
       if (stop) return stop;
       try {
         const does = await taking(view, row, async (seen) => {
-          const done = await pressed(view, row, given);
+          const done = await pressed(view, row, given, cash);
           if (digestOf(view, row, seen, done.agreed) !== digest)
             throw new FiguresChanged();
           return done.does;

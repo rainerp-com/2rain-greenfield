@@ -725,6 +725,7 @@ export const reachabilityProducers = [
     'test/unit/entry-take-back-reasons.test.ts',
     'test/unit/trail-black-out.test.ts',
     'test/unit/site-limits.test.ts',
+    'test/unit/prepared-closed-box.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',

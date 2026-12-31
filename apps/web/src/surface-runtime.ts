@@ -129,6 +129,7 @@ import {
   stepPage,
   type StepButtonGateway,
 } from './step-button.js';
+import type { StepOrdinary } from '../../../packages/postgres-provider/src/step-engines.js';
 import { linkTurn, OPENED_BY } from './ask-fields.js';
 import { isSourceForm } from '../../../packages/canonical-model/src/source-forms.js';
 import { tellSide, type LiveSources, type SidePart } from './side-place.js';
@@ -11997,54 +11998,23 @@ async function submitSurfaceRuntimeIntentInContext(
     : null;
   // BILL-LINES-STAGE-1: the records a draft bills that are not billed in the
   // stage they are in now, asked before its Issue and when that is refused.
-  const stoppedOfDraft = async (
+  const stoppedOfDraft = (
     company: string | undefined,
     refused = false,
     told = false,
-  ) => {
-    const issued = parsePinnedOperationCatalog(
-      view.projections.operation.payload,
-    ).find((o) => o.operationId === operation.operationId);
-    const item = issued && 'openItem' in issued ? issued.openItem : undefined;
-    if (!isOpenItemIssue(item) || !company || !submission.recordId)
-      return undefined;
-    const invoice = {
-      entityId: item.item.entityId,
-      recordId: submission.recordId,
-    };
-    const drafted = await gateways.unbilledLines
-      ?.sources(view, company, invoice, refused)
-      .catch(() => undefined);
-    if (!drafted?.records.length) return undefined;
-    // Named only when this person may open it.
-    const raised = await gateways
-      .raisedFrom?.(view, company, invoice)
-      .catch(() => undefined);
-    const records = await Promise.all(
-      drafted.records.map(async (source) => ({
-        ...source,
-        name: raised?.records.some(
-          ({ record }) => record?.recordId === source.recordId,
-        )
-          ? await recordDisplayName(
-              view,
-              selection.surfaces,
-              gateways,
-              source.entityId,
-              source.recordId,
-              company,
-            ).then((name) => name ?? 'A record this bills')
-          : null,
-      })),
-    );
-    return stoppedSources(
+  ) =>
+    stoppedDraftWords(
       view,
-      invoice.entityId,
-      { ...drafted, records },
+      gateways,
+      selection.surfaces,
+      {
+        operationId: operation.operationId,
+        recordId: submission.recordId,
+        company,
+      },
       refused,
       told,
     );
-  };
   /**
    * LOST-UNIT-2: somebody did this, or something else, between the page the
    * person had and their press. Null: nothing is known of it.
@@ -14929,7 +14899,12 @@ async function submitStepButton(
     });
   }
   await loadShellMenu(view, gateways);
+  const ordinary =
+    answer.kind === 'review' && answer.ordinary
+      ? await ordinaryWords(view, gateways, selection.surfaces, answer.ordinary)
+      : [];
   const { title, html, status } = stepPage(answer, asked, {
+    ordinary,
     url: url.pathname + url.search,
     link: (entityId, recordId, own, archived) =>
       mergeRecordLink(view, selection.surfaces, own ?? company)(
@@ -18341,6 +18316,106 @@ export function heldMoneyWarning(
   return booked
     ? `Still booked as held for this record and owed back: ${booked}. If this closes or cancels it, first ${first}. You can still confirm.`
     : undefined;
+}
+
+/** What a draft bills that is not in a stage its bills are for, on its own page
+ * before the Issue and beside a yes to one that a program prepared. */
+async function stoppedDraftWords(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  {
+    operationId,
+    recordId,
+    company,
+  }: {
+    readonly operationId: string;
+    readonly recordId: string | undefined;
+    readonly company: string | undefined;
+  },
+  refused = false,
+  told = false,
+) {
+  const issued = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((o) => o.operationId === operationId);
+  const item = issued && 'openItem' in issued ? issued.openItem : undefined;
+  if (!isOpenItemIssue(item) || !company || !recordId) return undefined;
+  const invoice = {
+    entityId: item.item.entityId,
+    recordId: recordId,
+  };
+  const drafted = await gateways.unbilledLines
+    ?.sources(view, company, invoice, refused)
+    .catch(() => undefined);
+  if (!drafted?.records.length) return undefined;
+  // Named only when this person may open it.
+  const raised = await gateways
+    .raisedFrom?.(view, company, invoice)
+    .catch(() => undefined);
+  const records = await Promise.all(
+    drafted.records.map(async (source) => ({
+      ...source,
+      name: raised?.records.some(
+        ({ record }) => record?.recordId === source.recordId,
+      )
+        ? await recordDisplayName(
+            view,
+            surfaces,
+            gateways,
+            source.entityId,
+            source.recordId,
+            company,
+          ).then((name) => name ?? 'A record this bills')
+        : null,
+    })),
+  );
+  return stoppedSources(
+    view,
+    invoice.entityId,
+    { ...drafted, records },
+    refused,
+    told,
+  );
+}
+
+/** STANDING-YES-1: what the own page of an act says before its press, for the page
+ * where a person says yes to it: the same words from the same place. */
+export async function ordinaryWords(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  { operationId, entityId, recordId, company }: StepOrdinary,
+): Promise<readonly string[]> {
+  const lots = gateways.dailyStock
+    ? await gateways.dailyStock.arriving(view as never, company, {
+        operationIds: [operationId],
+        recordId,
+        typed: [],
+      })
+    : [];
+  const stopped = await stoppedDraftWords(view, gateways, surfaces, {
+    operationId,
+    recordId,
+    company,
+  });
+  return [
+    ...(await wordsBeforeMove(view, gateways, surfaces, {
+      operationId,
+      pressed: operationId,
+      entityId,
+      recordId,
+      revision: Number.NaN,
+      company,
+      heldMoney: undefined,
+    })),
+    ...(stopped ? [stopped] : []),
+    ...lots.map(({ item, lot, expires }) =>
+      expires === null
+        ? `${item}, lot ${lot}, comes in without a last day. It can be entered on the page of the item.`
+        : `${item}, lot ${lot}, is good to ${expires}.`,
+    ),
+  ];
 }
 
 /** What a person has to read before one move of one record, whichever page asks

@@ -24,6 +24,7 @@ import {
   nudgeDesign,
   nudges,
   sayYesOn,
+  STATED_ADDRESS,
 } from '../helpers/workflow-prepared-world.js';
 import { field } from '../helpers/workflow-flow-world.js';
 import { flowDesk } from '../helpers/workflow-flow-desk.js';
@@ -280,6 +281,51 @@ test(
             assert.equal(await waiting(), 1);
           });
 
+          await t.test(
+            'what the program stated is told as stated, until somebody changes it',
+            async () => {
+              const id = await draft('45');
+              const issue = press(id, (await prepared('issue', id)).proposalId);
+              const first = review(
+                await as((view) => buttons.read(view, issue, null)),
+              );
+              await as((view) => buttons.agree(view, issue, {}, first));
+              const at = press(id, (await prepared('mailto', id)).proposalId);
+              const form = await as((view) => buttons.read(view, at, null));
+              assert.ok(form?.kind === 'ask', J(form));
+              const told =
+                /Stated by the workflow: [^"]+","value":"someone@else\.test"/u;
+              assert.match(J(form.parts), told);
+              const left = Object.fromEntries(
+                form.asks.flatMap((ask) =>
+                  ask.type === 'lines' ? [] : [[ask.id, ask.value]],
+                ),
+              );
+              assert.equal(left.address, STATED_ADDRESS);
+              const seen = J(
+                review(await as((view) => buttons.read(view, at, left))).parts,
+              );
+              assert.match(seen, told);
+              assert.match(
+                seen,
+                /Stated by the program, not the address of Ona/u,
+              );
+              assert.doesNotMatch(seen, /Typed by you/u);
+              const own = J(
+                review(
+                  await as((view) =>
+                    buttons.read(view, at, {
+                      ...left,
+                      address: 'desk@harbour.test',
+                    }),
+                  ),
+                ).parts,
+              );
+              assert.doesNotMatch(own, /Stated by/u);
+              assert.match(own, /Typed by you/u);
+            },
+          );
+
           await t.test('a refusal inside leaves nothing', async () => {
             const id = await draft('30');
             // It is not issued, so there is nothing to mark as sent.
@@ -318,10 +364,19 @@ test(
               assert.ok(said?.kind === 'refused', J(said));
               assert.equal(said.reason, 'closed');
               assert.equal(await issuedTimes(id), 0);
+              // Nor is another one put on the list.
+              const late = await draft('61');
+              await world.create('custom_nudge', { name: `issue ${late}` });
+              await desk.work();
+              const { rows: listed } = await pool.query(
+                'SELECT 1 FROM platform.workflow_proposals WHERE record_id=$1',
+                [late],
+              );
+              assert.equal(listed.length, 0);
               const more = async (act: string) =>
                 (
                   await pool.query<{ more: boolean }>(
-                    `SELECT north_star_internal.workflow_prepares_more($1,$2,$3) AS more
+                    `SELECT north_star_internal.workflow_prepares_more($1::uuid,$2::uuid,$3) AS more
                        FROM set_config('north_star.tenant_id',$1::text,true) t, set_config('north_star.environment_id',$2::text,true) e`,
                     [desk.tenantId, desk.environmentId, act],
                   )

@@ -26,6 +26,8 @@ export const J = JSON.stringify;
 export const ISSUE = ISSUE_NOTE;
 export const MARK = 'northstar.steps:act.mark_sent';
 export const UNMARK = 'northstar.steps:act.take_back_sent';
+/** An address that the program chose and no record holds. */
+export const STATED_ADDRESS = 'someone@else.test';
 export const EMAIL = 'northstar.steps:act.email_paper';
 /** A nudge says in its name what to prepare, and on which record. */
 export const NUDGE = {
@@ -140,6 +142,7 @@ export const nudges = nudgesFor({
   },
   mail: { act: EMAIL, of: NOTE },
   unmark: { act: UNMARK, of: NOTE },
+  mailto: { act: EMAIL, of: NOTE, answers: { address: STATED_ADDRESS } },
 });
 
 /** The list "Waits for you" with its yes, on the page of a type. */

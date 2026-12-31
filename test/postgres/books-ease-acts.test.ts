@@ -29,7 +29,7 @@ import {
   NS,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
-import { thrownAway } from '../helpers/engine-joined.js';
+import { joinedOnce } from '../helpers/engine-joined.js';
 import { boxOf, pick, ticksIn, wordsOf } from '../helpers/ask-boxes.js';
 
 const KINDS = [
@@ -113,25 +113,12 @@ test(
         g.at(LOG, record, actionOf.get(kind)!, more);
       const first = firstOf(-1);
       const last = dayBefore(firstOf(0));
-      /** STANDING-YES-1: whole inside one transaction of another, and thrown
-       * away with it; then the same is really done, as below. */
-      const undone = (
-        kind: 'disposeOfAsset' | 'postBankLine',
-        answers: Readonly<Record<string, string>>,
-      ) =>
-        thrownAway(
-          {
-            runtime: w.app.runtime,
-            kind,
-            thing: {
-              entityId: `${NS}:entity.${LOG}`,
-              recordId: record,
-              company: COMPANY,
-            },
-            answers: { company: COMPANY, ...answers },
-          },
-          g.entries,
-        );
+      /** STANDING-YES-1: what the acts done inside one transaction stand on. */
+      const thing = {
+        entityId: `${NS}:entity.${LOG}`,
+        recordId: record,
+        company: COMPANY,
+      };
       /** What a form would send, by the ask. */
       const plain = (sent: Readonly<Record<string, string>>) =>
         Object.fromEntries(
@@ -237,8 +224,8 @@ test(
             'ask:periodStart': first,
             'ask:periodEnd': last,
             'ask:openingBalance': '1000.00',
-            'ask:closingBalance': '145.00',
-            'ask:statementCsv': `Date,Amount,Description\n${first},-850.00,Harbour rent\n${last},-5.00,Fee of the month\n`,
+            'ask:closingBalance': '143.00',
+            'ask:statementCsv': `Date,Amount,Description\n${first},-850.00,Harbour rent\n${last},-5.00,Fee of the month\n${last},-2.00,Stamps\n`,
           }),
         );
 
@@ -261,11 +248,18 @@ test(
         );
 
         const fee = await open('postBankLine');
-        await undone('postBankLine', {
-          bankAccountId: bank,
-          ...plain(pick(fee.html, 'statementLine', /Fee of/u)),
-          ...plain(pick(fee.html, 'accountId', /Bank fees/u)),
-        });
+        await joinedOnce(
+          w.app.runtime,
+          'postBankLine',
+          thing,
+          {
+            company: COMPANY,
+            bankAccountId: bank,
+            ...plain(pick(fee.html, 'statementLine', /Stamps/u)),
+            ...plain(pick(fee.html, 'accountId', /Bank fees/u)),
+          },
+          async () => (await g.entries()).length,
+        );
         await done(
           'postBankLine',
           await at('postBankLine').send({
@@ -543,7 +537,19 @@ test(
           wordsOf(gone.html, 'assetNumber')[0]!,
           /2 Skiff, 590\.00 CAD, in service/u,
         );
-        await undone('disposeOfAsset', { assetNumber: '2', date: firstOf(0) });
+        await joinedOnce(
+          w.app.runtime,
+          'disposeOfAsset',
+          thing,
+          { company: COMPANY, assetNumber: '2', date: firstOf(0) },
+          async () => (await g.entries()).length,
+        );
+        const books = Object.values(await w.books()).map(BigInt);
+        assert.equal(
+          books.reduce((sum, one) => sum + one, 0n),
+          0n,
+          'the books do not balance',
+        );
       });
 
       await t.test('no books yet is not the same as no right', async () => {

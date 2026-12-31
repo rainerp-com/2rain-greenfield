@@ -6,19 +6,12 @@
  * what the program prepared can say another figure.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { canonicalizeAndHash } from '../../packages/canonical-model/src/index.js';
 import {
   customPermissionBindings,
   deriveLineStockIds,
 } from '../../packages/customization/src/index.js';
-import type {
-  StepAnswers,
-  StepThing,
-} from '../../packages/postgres-provider/src/step-engines.js';
-import { COMPANY } from '../agent/agent-world.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
 import {
   ownEquipmentDesign,
@@ -36,6 +29,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { preparedPress } from '../helpers/prepared-press.js';
 import { deskOver } from '../helpers/workflow-flow-desk.js';
 import { J, NUDGE, nudgesFor } from '../helpers/workflow-prepared-world.js';
 
@@ -77,6 +71,11 @@ test(
               "SELECT (now() AT TIME ZONE 'America/Edmonton')::date::text AS day",
             )
           ).rows[0]!.day;
+          const equipment = (
+            await pool.query<{ id: string }>(
+              "SELECT account_id::text AS id FROM platform.ledger_accounts WHERE account_code='1500'",
+            )
+          ).rows[0]!.id;
           const made = nudgesFor({
             draft: { act: STOCK.takeOperationId },
             slip: { act: STOCK.issueOperationId },
@@ -84,86 +83,17 @@ test(
             become: {
               act: BECOME,
               of: UNITS,
-              answers: { months: '45', ready: today },
+              answers: {
+                months: '45',
+                ready: today,
+                account: equipment,
+                residual: '30',
+              },
             },
             back: { act: BACK, of: UNITS },
           });
           await desk.automate(made);
-          // The other test (workflow-prepared-acts) presses the button on its
-          // page; here the engine behind that button is asked by itself, as every
-          // publication of this large design takes a minute.
-          const engine = desk.engines.of('sayYes')!;
-          const prepared = async (
-            what: string,
-            entityId: string,
-            recordId: string,
-          ): Promise<StepThing> => {
-            await desk.world.create('custom_nudge', {
-              name: `${what} ${recordId}`,
-            });
-            await desk.work();
-            const row = (
-              await desk.as('manager', (answers, view) =>
-                answers.open(view, { record: recordId }),
-              )
-            ).rows.at(-1);
-            assert.ok(
-              row,
-              J(
-                (
-                  await pool.query(
-                    "SELECT status,reason FROM platform.workflow_runs WHERE status<>'COMPLETED'",
-                  )
-                ).rows,
-              ),
-            );
-            return {
-              entityId,
-              recordId,
-              company: COMPANY,
-              rowId: row.proposalId,
-            };
-          };
-          const read = (thing: StepThing, typed: StepAnswers | null) =>
-            desk.as('manager', async (_, view) => {
-              assert.ok(await engine.may(view, thing, typed ?? {}));
-              return engine.read(view, thing, typed ?? {}, {
-                filled: typed !== null,
-                search: {},
-              });
-            });
-          const review = (answer: Awaited<ReturnType<typeof read>>) => {
-            assert.ok(answer.kind === 'review', J(answer));
-            return answer;
-          };
-          /** The yes to what was read, twice at once and then once more. */
-          const agree = async (
-            thing: StepThing,
-            typed: StepAnswers,
-            seen: { readonly agreed: unknown },
-          ) => {
-            const shown = canonicalizeAndHash(seen.agreed);
-            const once = async () => {
-              const now = await read(thing, typed);
-              return now.kind !== 'review'
-                ? now
-                : desk.as('manager', () =>
-                    now.run({
-                      requestKey: randomUUID(),
-                      proof: now.proof?.() ?? null,
-                      stillAgreed: (again) =>
-                        J(canonicalizeAndHash(again)) === J(shown),
-                      carry: null,
-                    }),
-                  );
-            };
-            const both = await Promise.all([once(), once()]);
-            assert.ok(
-              both.some(({ kind }) => kind === 'done'),
-              J(both),
-            );
-            await once();
-          };
+          const { prepared, read, review, agree } = preparedPress(desk);
           const nothingApart = async () =>
             assert.deepEqual(await w.reconciled(), [
               { difference: '0', first: null },
@@ -250,8 +180,16 @@ test(
               assert.ok(form?.kind === 'ask', J(form));
               const typed = form.starts;
               assert.equal(typed.months, '45', 'what the program stated');
+              const told = [
+                /Stated by the workflow: [^"]*","value":"1500 Equipment"/u,
+                /Stated by the workflow: [^"]*","value":"30"/u,
+              ];
+              for (const one of told) assert.match(J(form.parts), one);
               const seen = review(await read(at, typed));
               assert.match(J(seen.parts), /450\.00/u);
+              for (const one of told) assert.match(J(seen.parts), one);
+              const other = review(await read(at, { ...typed, residual: '0' }));
+              assert.doesNotMatch(J(other.parts), told[1]!);
               assert.equal(Number((await w.held(cart))[0]), 1);
               await agree(at, typed, seen);
               assert.equal((await w.register(unit)).length, 1);

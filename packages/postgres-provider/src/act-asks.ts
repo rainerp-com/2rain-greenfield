@@ -72,7 +72,7 @@ const TYPE: Readonly<Record<AskedKind, StepAsk['type']>> = {
   quantityFieldType: 'text',
 };
 
-/** In the order of their names. `null`: one of them has no box here. */
+/** In the order the company gave them. `null`: one of them has no box here. */
 export function actAsks(
   view: Pick<RequestRuntimeView, 'projections'>,
   definition: RegisteredOperationDefinition | undefined,
@@ -106,12 +106,10 @@ export function actAsks(
       ...(choices && { choices }),
     });
   }
-  return found
-    .sort((a, b) => (a.ask.label < b.ask.label ? -1 : 1))
-    .map((one, at) => ({
-      ...one,
-      ask: { ...one.ask, id: `value${String(at + 1)}` },
-    }));
+  return found.map((one, at) => ({
+    ...one,
+    ask: { ...one.ask, id: `value${String(at + 1)}` },
+  }));
 }
 
 /** More than the figures, the zeros, the sign and the point of any number here. */

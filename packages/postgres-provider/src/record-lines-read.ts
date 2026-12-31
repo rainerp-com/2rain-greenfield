@@ -1,6 +1,7 @@
 /**
- * The lines of one record as a person reads them: every one of them, through
- * their own reads. It knows no type of record.
+ * The lines of one record as a person reads them, through their own reads: every
+ * one of them, or one more than `MOST_LINES`, for whoever says that there are
+ * more. It knows no type of record.
  */
 import {
   requireSharedListResult,
@@ -17,6 +18,8 @@ import {
 import { surfacesOf } from './page-labels.js';
 
 /** The lines of one kind, in their own order; null: not theirs to read. */
+export const MOST_LINES = RECORD_WITH_LINES_LIMITS.lines;
+
 export async function recordLines(
   queryGateway: Pick<SemanticQueryGateway, 'invoke'>,
   view: RequestRuntimeView,
@@ -103,7 +106,7 @@ export async function recordLines(
       found.push(...some);
       cursor = listCoverage.nextCursor;
       // One too many is enough for the writer to say so.
-    } while (cursor && found.length <= RECORD_WITH_LINES_LIMITS.lines);
+    } while (cursor && found.length <= MOST_LINES);
   } catch (error) {
     if (error instanceof SemanticQueryPolicyDeniedError) return null;
     throw error;

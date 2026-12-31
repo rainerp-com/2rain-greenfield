@@ -22,7 +22,7 @@ import {
   type Who,
 } from '../helpers/role-shared-world.js';
 import { formWith } from '../helpers/page-form.js';
-import { thrownAway } from '../helpers/engine-joined.js';
+import { joinedOnce, thrownAway } from '../helpers/engine-joined.js';
 import { pageText } from '../helpers/visible-text.js';
 
 const DENIED = 'SEMANTIC_OPERATION_POLICY_DENIED';
@@ -708,6 +708,25 @@ test('a role books the due costs and prepares the bank of its own company', asyn
         assert.doesNotMatch(hers, /1440|12 months|2098/u);
         // The owner is asked which cost to end early, as before.
         assert.match(await press(NORA), /1440\.00 left, 12 months/u);
+      },
+    );
+
+    await t.test(
+      'STANDING-YES-1: the months and their way back, each once inside one transaction',
+      async () => {
+        const thing = {
+          entityId: `${NS}entity.legal_entity`,
+          recordId: south,
+          company: south,
+        };
+        const stand = () =>
+          Promise.all(['6000', '1400'].map((code) => balance(south, code)));
+        const before = await stand();
+        for (const kind of ['recognizeOverTime', 'reverseRecognized'] as const)
+          await joinedOnce(w.app, kind, thing, { company: south }, () =>
+            entries(south),
+          );
+        assert.deepEqual(await stand(), before);
       },
     );
   });

@@ -18,6 +18,7 @@ import {
 } from './engine-sources.js';
 import { linkableAction } from './linked-step.js';
 import { mergedSteps, stepsOfMove } from './merged-steps.js';
+import { issueOperations } from './move-approval.js';
 import { keptFromRole } from './role-reads.js';
 import { isEngineAct, preparedEntry, preparedOffers } from './prepared-acts.js';
 import {
@@ -84,7 +85,26 @@ export function proposalProblem(
       ({ transitionId }) =>
         transitionId === operation.effect.transition?.targetId,
     );
-  if (move?.approval !== undefined || operation.changeApproval !== undefined)
+  // An Issue makes its move itself, and the approval stands on that move.
+  const issues = [...issueOperations(revision as object)].flatMap(
+    ([transitionId, act]) => (act === operationId ? [transitionId] : []),
+  );
+  const waits =
+    issues.length > 0 &&
+    (
+      (merged as { readonly stateMachines?: readonly Row[] }).stateMachines ??
+      []
+    )
+      .flatMap(({ transitions }) => transitions as readonly Row[])
+      .some(
+        ({ transitionId, approval }) =>
+          approval !== undefined && issues.includes(String(transitionId)),
+      );
+  if (
+    waits ||
+    move?.approval !== undefined ||
+    operation.changeApproval !== undefined
+  )
     return `${act} needs an approval of its own, so a workflow cannot propose it: a person asks for it on the record.`;
   if (
     (move && stepsOfMove(merged, move as never).length > 0) ||

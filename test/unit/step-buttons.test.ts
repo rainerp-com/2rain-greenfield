@@ -818,7 +818,7 @@ test('STANDING-YES-1: what may be prepared says what it is, is whole, gives no r
     }
     assert.ok(nature, `${one.kind} says nothing, so it counts as everything`);
     assert.equal(nature.whole, true, one.kind);
-    assert.equal(nature.givesRight, false, one.kind);
+    assert.notEqual(nature.givesRight, true, one.kind);
     // What the platform's own words say of it already is said here as well.
     if (one.posts || ['pays', 'posts'].includes(one.onlyByYes ?? ''))
       assert.ok(nature.money, one.kind);
@@ -830,8 +830,17 @@ test('STANDING-YES-1: what may be prepared says what it is, is whole, gives no r
       assert.ok(nature.takenBack, `${one.kind} says how it is taken back`);
       continue;
     }
-    const { asks, compared, inParts, on, onward, opens, ownerOnly, readsOnly } =
-      one.button;
+    const {
+      asks,
+      company,
+      compared,
+      inParts,
+      on,
+      onward,
+      opens,
+      ownerOnly,
+      readsOnly,
+    } = one.button;
     assert.equal(compared, 'underLocks', one.kind);
     assert.equal(on, 'record', one.kind);
     assert.ok(
@@ -852,9 +861,7 @@ test('STANDING-YES-1: what may be prepared says what it is, is whole, gives no r
     assert.deepEqual(
       askedOfCode(one as StepButtonEntry).map(({ id }) => id),
       asks.flatMap((ask) =>
-        ask.type !== 'lines' &&
-        ask.said === 'states' &&
-        ask.id !== one.button.company?.ask
+        ask.type !== 'lines' && ask.said === 'states' && ask.id !== company?.ask
           ? [ask.id]
           : [],
       ),

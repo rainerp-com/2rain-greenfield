@@ -130,3 +130,25 @@ export async function joinedOnce(
   await press(true);
   assert.equal(await count(), before + 1, `${kind} was not done once`);
 }
+
+/** What the form of an act starts with, for who presses it as it opens. */
+export const startsOf = (
+  runtime: Joined['runtime'],
+  kind: Act,
+  thing: Joined['thing'],
+): Promise<StepAnswers> =>
+  runtime.entry.run(
+    { headers: { cookie: 'northstar-demo-actor=manager' } },
+    async (view) => {
+      const form = await runtime.engines
+        .of(kind)!
+        .read(
+          view,
+          { ...thing, rowId: null },
+          {},
+          { filled: false, search: {} },
+        );
+      assert.ok(form.kind === 'ask', JSON.stringify(form).slice(0, 900));
+      return form.starts;
+    },
+  );

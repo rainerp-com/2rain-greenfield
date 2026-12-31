@@ -33,7 +33,7 @@
         {
           "file": "test/postgres/workflow-prepared-acts.test.ts",
           "name": "closed in a signed-in store by a word of its own",
-          "expected": "refused"
+          "expected": "\"kind\":\"done\""
         }
       ]
     }

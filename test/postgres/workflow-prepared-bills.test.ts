@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
+import { ordinaryWords } from '../../apps/web/src/surface-runtime.js';
 import { canonicalizeAndHash } from '../../packages/canonical-model/src/index.js';
 import type { StepThing } from '../../packages/postgres-provider/src/step-engines.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
@@ -104,4 +106,25 @@ test('hours and lines are billed by a person’s yes to what code prepared, once
     assert.notEqual((await press()).kind, 'review');
   }
   assert.equal(await bills(), was + 1, 'not one draft for one job');
+
+  // Whoever says yes to an Issue is told what its own page tells: that what the
+  // draft bills is not in a stage it is billed in any more.
+  const [bill] = await desk.world.list(`${NS}:query.${BILL}_list`);
+  const words = () =>
+    desk.as('manager', (_, view) =>
+      ordinaryWords(
+        view,
+        runtime as never,
+        readCompiledSurfaceManifest(view).surfaces,
+        {
+          operationId: `${NS}:operation.${BILL}_action_issue`,
+          entityId: `${NS}:entity.${BILL}`,
+          recordId: bill!.recordId,
+          company: COMPANY,
+        },
+      ),
+    );
+  assert.deepEqual(await words(), []);
+  await s.move(JOB, job, 'withdraw_approval');
+  assert.match(J(await words()), /Prepared/u);
 });
