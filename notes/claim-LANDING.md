@@ -1,3 +1,3 @@
-by DESK, 2026-12-31T07:37Z
+by DESK, 2026-12-31T12:34Z
 
-Batch 296 is on main (3360be61f1). Now: BATCH-301 (981f10969d): early check, second read, then its pull request. Order: agreement-landing-order.
+Batch 298 (with 297) is on main: 3f4df9ca5b6d7947b47d53861657b741b1d0d64d, 12:33Z. NOW THE WAY IS FREE FOR 303 (M-1, note open-for-M-1-the-way-is-free); 304 is being joined on top of 303. Order: agreement-landing-order.
