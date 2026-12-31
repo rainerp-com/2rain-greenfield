@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { pagePartKey, pagePartSchemas } from './page-parts.js';
 
 import { formedSources, standsAnywhere } from './engine-sources.js';
-import { isLiveForm, LIVE_FORMS } from './source-forms.js';
+import { isLiveForm, type LIVE_FORMS } from './source-forms.js';
 
 /**
  * FIRST-PAGE-1: what each role of the company meets first, in the company's

@@ -15,7 +15,7 @@ import {
   TREE_KEPT,
   TREE_MAY_BE_MORE,
 } from '../../apps/web/src/engine-answers/trees.js';
-import { treeSourceId } from '../../packages/canonical-model/src/record-tree-source.js';
+import { treeSourceId } from '../../packages/canonical-model/src/record-tree-level-source.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import type { LinkChangeAnswer } from '../../packages/postgres-provider/src/link-change-gateway.js';
 import { linkLaterPages } from '../helpers/link-later-world.js';
@@ -164,9 +164,9 @@ test('a tree on a page', async (t) => {
         assert.deepEqual(rows, [
           `Plain ${J} Machine`,
           TREE_KEPT,
-          `  Mid ${J} Part of`,
+          `  Mid ${J}`,
           `    ${TREE_KEPT}`,
-          `      Lowest ${J} Part of`,
+          `      Lowest ${J}`,
         ]);
         for (const told of ['Secret', top, low])
           assert.ok(!html.includes(told), `${told} was told`);

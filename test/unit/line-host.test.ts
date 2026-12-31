@@ -75,7 +75,10 @@ import {
   OWN_PAGE_SURFACE_READER,
   SIDE_PAGE_SURFACE_READER,
 } from '../../packages/canonical-model/src/own-page.js';
-import { FORM_PART_SURFACE_READER } from '../../packages/canonical-model/src/record-parts.js';
+import {
+  FORM_PART_SURFACE_READER,
+  TREE_PART_SURFACE_READER,
+} from '../../packages/canonical-model/src/record-parts.js';
 import { RECORD_TREE_OPERATION_READER } from '../../packages/canonical-model/src/record-tree.js';
 import { MENU_COUNT_SURFACE_READER } from '../../packages/canonical-model/src/menu-count.js';
 import { LAYOUT_SHOW_WHEN_SURFACE_READER } from '../../packages/canonical-model/src/layout.js';
@@ -638,6 +641,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     SIDE_PAGE_SURFACE_READER,
     // RECORD-TREE-1.
     RECORD_TREE_OPERATION_READER,
+    // RECORD-TREE-3, in the family of pages.
+    TREE_PART_SURFACE_READER,
     // MENU-COUNT-1, in the family of pages.
     MENU_COUNT_SURFACE_READER,
     // ACCRUE-1: what is expected and not here.

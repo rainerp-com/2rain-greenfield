@@ -43,6 +43,7 @@ What is open stands in the address and is kept for nobody. A row says its type a
 @@GATES@@
 
 ## For the join
+- The source of a tree stands in `record-tree-level-source.ts`; RECORD-TREE-4 has `record-tree-source.ts` for its two.
 - Suites 913 and 914 and reader 325 are provisional.
 - RECORD-TREE-4 has the same line for arranged pages in `link-set-dependents.ts`; RECORD-TREE-5 and -6 change `record-tree-walk.ts` too: one step down stands once here, `stepBelow`, and `walkBelow` goes by it.
 - RECORD-TREE-6 changes `link-change-gateway.ts`: the words on who sees a moved branch go beside `trees`.

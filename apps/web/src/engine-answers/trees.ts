@@ -4,7 +4,7 @@ import {
   TREE_PROVIDER,
   TREE_WAYS,
   treeSourceId,
-} from '../../../../packages/canonical-model/src/record-tree-source.js';
+} from '../../../../packages/canonical-model/src/record-tree-level-source.js';
 import {
   pinnedRecordTrees,
   type BoundRecordTree,
@@ -187,6 +187,8 @@ export async function treeAnswer(
   const told = async (
     { record: one, relationId, company }: TreeRecord,
     level: number,
+    /** It stands in one that is kept from them: by what link says of which kind. */
+    inKept = false,
   ) => {
     const placed = {
       entityId: one.entityId,
@@ -208,7 +210,7 @@ export async function treeAnswer(
             record: { entityId: one.entityId, recordId: one.recordId },
           },
           page.typeLabel(one.entityId),
-          names.link(relationId) ?? null,
+          inKept ? null : (names.link(relationId) ?? null),
         ],
         one.archived ? ['Archived'] : [],
       ),
@@ -307,7 +309,7 @@ export async function treeAnswer(
       const titled = found.behind.rows
         .map((next) => ({ next, title: names.title(next.record) }))
         .sort((a, b) => a.title.localeCompare(b.title, 'en'));
-      for (const { next } of titled) await told(next, level + 1);
+      for (const { next } of titled) await told(next, level + 1, true);
       if (found.behind.more)
         line(
           `kept-more:${one.recordId}`,

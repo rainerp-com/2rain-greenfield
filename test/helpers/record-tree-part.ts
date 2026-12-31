@@ -5,7 +5,7 @@
 import {
   TREE_COLUMNS,
   treeSourceId,
-} from '../../packages/canonical-model/src/record-tree-source.js';
+} from '../../packages/canonical-model/src/record-tree-level-source.js';
 import {
   customizationTargets,
   layoutCommand,

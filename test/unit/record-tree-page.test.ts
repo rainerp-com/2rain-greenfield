@@ -13,7 +13,7 @@ import {
 import {
   isTreeSource,
   treeSourceId,
-} from '../../packages/canonical-model/src/record-tree-source.js';
+} from '../../packages/canonical-model/src/record-tree-level-source.js';
 import '../../packages/canonical-model/src/index.js';
 import {
   holdsFormParts,
@@ -153,7 +153,11 @@ test('a built-in type stands in its own kind, within its own company', () => {
       entityId: `${N}entity.${local}`,
       ...(companyOwnership && { companyOwnership }),
     };
-    return resolveLegalEntityRelationSemantics(`${N}package.app`, one, one);
+    return resolveLegalEntityRelationSemantics(
+      `${N}package.app`,
+      one as never,
+      one as never,
+    );
   };
   assert.deepEqual(
     ['item', 'party', 'sales_order', 'purchase_order'].map((one) => own(one)),
