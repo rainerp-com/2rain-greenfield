@@ -428,6 +428,11 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
         `This ${w.owner} takes one ${w.role} only, because it has no lines. Ask for one here, or ask on the lines of a record, one line for each.`,
       returnsToEntry: true,
     },
+    'booking.kindBesideName': {
+      sentence: (w) =>
+        `This ${w.owner} takes one ${w.role} only, because it has no lines, and it has one already: booked by its name, or asked for by kind. Say which one that is, wait until it is back, or cancel it first. Nothing was held.`,
+      returnsToEntry: true,
+    },
     'booking.classFullyAssigned': {
       sentence: () => 'Nothing more is asked for by kind here.',
       returnsToEntry: false,
@@ -581,6 +586,17 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
     'booking.correctionMeterReadings': {
       sentence: (w) =>
         `This ${w.owner} is billed by meter readings too, and those were written for what is recorded now. Nothing was changed. Correct the bill by hand: change the draft, or give a credit or an invoice for the difference.`,
+      returnsToEntry: false,
+    },
+    // ROUTES-3B: a role of a set books what the record's own link names.
+    'booking.setLinkEmpty': {
+      sentence: (w) =>
+        `This ${w.owner} does not say yet what to book: fill in every link that has to be booked with it. Nothing was changed.`,
+      returnsToEntry: false,
+    },
+    'booking.setLinkDiffers': {
+      sentence: (w) =>
+        `What is booked is not what this ${w.owner} names now. Nothing was changed. Put the link back, or cancel the booking and hold it again for what is named.`,
       returnsToEntry: false,
     },
     // HIRE-CORRECT-1: the dates of a booking and of the record that made it.

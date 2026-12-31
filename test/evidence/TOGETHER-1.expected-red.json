@@ -305,8 +305,8 @@
       "kills": [
         {
           "file": "test/postgres/together-reports.test.ts",
-          "name": "who may read two of three gets the two, and never the name of the third",
-          "expected": "The input did not match the regular expression"
+          "name": "a company whose list they may read and whose books they may not is out of it, and it is said",
+          "expected": "two may be read"
         }
       ]
     },

@@ -12,6 +12,12 @@ import {
   fillsOf,
   type FormerCosts,
 } from './outside-costs.js';
+import {
+  outsideFormNeeds,
+  outsideFormSays,
+  outsideFormSigned,
+  outsideFormsOf,
+} from './outside-form.js';
 import { outsidePagesOf } from './outside-page.js';
 import {
   addressesShown,
@@ -43,7 +49,9 @@ export interface OutsideItem {
     | 'choice'
     | 'picture'
     | 'linked'
-    | 'lines';
+    | 'lines'
+    | 'asks'
+    | 'form';
   readonly label: string;
   readonly digest: string;
   /** The item it stands on: it goes out only with that one. */
@@ -52,6 +60,8 @@ export interface OutsideItem {
   /** The view a page shows here, which goes out only while such a page does;
    * or the page a button leads to: the button goes out only while that does. */
   readonly opens?: string;
+  /** Of a form: all it asks and does, in the words an owner signs. */
+  readonly says?: string;
   /** Of a button to a page for the other people: by whose door that goes out. */
   readonly through?: OutsideAudience;
   /** Of a page: the last word of its web address, and whether a visit begins
@@ -219,6 +229,12 @@ const once = <T extends OutsideRight>(all: readonly T[]): readonly T[] => [
   ...new Map(all.map((one) => [one.join(' '), one])).values(),
 ];
 
+const ASKS = {
+  form: 'the form',
+  dates: 'the dates of the form',
+  basket: 'what was kept for the form',
+} as const;
+
 /** A part nobody said here how an owner signs it: no note is written, and
  * without one every site stays dark. */
 function unknownPart(kind: never): never {
@@ -231,6 +247,7 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
   const items: Record<string, OutsideItem> = {};
   const pages = outsidePagesOf(def).filter((one) => one.audience === audience);
   const shown = new Set<string>();
+  const asked = new Set<string>();
   for (const [place, page] of pages.entries()) {
     const above = `page ${page.pageId}`;
     items[above] = {
@@ -288,6 +305,25 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
           };
           break;
         }
+        // OUTSIDE-1-C6: a form, or a part of one. The part goes out also while
+        // its form waits, as `records` does: who draws it asks for the form.
+        case 'form':
+        case 'dates':
+        case 'basket': {
+          asked.add(part.formId);
+          const title =
+            outsideFormsOf(def).find(({ formId }) => formId === part.formId)
+              ?.title ?? part.formId;
+          items[`${above} ${pagePartKey(part)}`] = {
+            kind: 'asks',
+            label: `${ASKS[kind]} “${title}”`,
+            digest: digestOf([part, title]),
+            above,
+            opens: `form ${part.formId}`,
+            stands: [at],
+          };
+          break;
+        }
         default:
           unknownPart(kind);
       }
@@ -296,6 +332,20 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
 
   const types = new Map(outsideTypes(def).map((one) => [one.entityId, one]));
   const made = madeOf(def);
+  // Signed whole: what differs in any of it waits, and no site does for it.
+  for (const form of outsideFormsOf(def)) {
+    if (!asked.has(form.formId)) continue;
+    const { signs, fieldIds } = outsideFormSigned(def, form);
+    const says = outsideFormSays(def, form);
+    items[`form ${form.formId}`] = {
+      kind: 'form',
+      label: form.title,
+      digest: digestOf([signs, fieldIds.map((id) => [id, made(id)])]),
+      entityId: form.entityId,
+      says,
+      needs: outsideFormNeeds(def, form),
+    };
+  }
   const typeNames = new Map(
     rows(def, 'entities').map((one) => [one.entityId, String(one.label)]),
   );

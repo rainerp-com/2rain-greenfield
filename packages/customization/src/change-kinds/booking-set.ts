@@ -1,8 +1,12 @@
 import { declareBookingSet } from '../apply/booking-set.js';
 import {
+  bookingSetAct,
   BookingSetDraft,
+  bookingSetSays,
   bookingSetTargets,
   draftBookingSet,
+  revisedBookingSet,
+  type BookingSetTarget,
 } from '../booking-set.js';
 import { defineChangeKind } from './descriptor.js';
 
@@ -15,7 +19,7 @@ export const bookingSet = defineChangeKind({
     code: 'CUSTOMIZE_BOOKING_SET_CONFLICT',
     repairable: true,
     rules: [
-      'A booking set books 2 to 20 declared scheduled roles of one company-owned record type together, with a resource-row calendar that shows every role. A set name is permanent; a revision only appends roles; a retired set keeps Cancel and cannot be revised.',
+      'A booking set books 2 to 20 declared scheduled roles of one company-owned record type together, with a resource-row calendar that shows every role. A set name is permanent; a revision only appends roles; a retired set keeps Cancel and cannot be revised. It may say that its times can be changed, and which link of the record names what a role books.',
     ],
   },
   targets: {
@@ -29,18 +33,36 @@ export const bookingSet = defineChangeKind({
   drafter: {
     input: BookingSetDraft,
     guidance:
-      'Hold, Confirm and Cancel several scheduled roles of one owner record together, all or none (a delivery needs a truck and a technician). Choose 2-20 declared named roles of the same owner, in the order the dispatcher fills them. A role that is handed over and returned (tracked) cannot join a set; book it on its own. The owner needs a resource-row calendar showing those roles; add or revise one earlier in the same change set if needed. Each of Hold, Confirm and Cancel gets its own permission; a person confirms every set action. A set name is permanent; addRoles appends roles at the end and a set never loses a role; retire stops new holds and keeps Cancel.',
-    toMembers: ({ input, definitionAfter, prior }) => [
-      draftBookingSet(
-        definitionAfter?.(prior) ??
-          (() => {
-            throw new Error(
-              'A booking set is drafted against the published app.',
-            );
-          })(),
-        input,
-      ),
+      'Hold, Confirm and Cancel several scheduled roles of one owner record together, all or none (a delivery needs a truck and a technician). Choose 2-20 declared named roles of the same owner, in the order the dispatcher fills them. A role that is handed over and returned (tracked) cannot join a set; book it on its own. The owner needs a resource-row calendar showing those roles; add or revise one earlier in the same change set if needed. Each of Hold, Confirm and Cancel gets its own permission; a person confirms every set action. A set name is permanent; addRoles appends roles at the end and a set never loses a role; retire stops new holds and keeps Cancel. changeTimes (allowed true or false): all that is booked together can be moved to other times at once; its permission is given by name. followLink: a listed role books what a listed link of the record names; mayBeEmpty true leaves the role out while the link is empty; relationId null: chosen by hand again.',
+    hidden: ['say'],
+    // The two acts of the form need the offers only; the others the design.
+    toMembers: ({ input, definitionAfter, prior, local }) => [
+      revisedBookingSet(local().bookingSets ?? [], bookingSetAct(input)) ??
+        draftBookingSet(
+          definitionAfter?.(prior) ??
+            (() => {
+              throw new Error(
+                'A booking set is drafted against the published app.',
+              );
+            })(),
+          input,
+        ),
     ],
   },
-  builder: { reviewLabel: () => 'Booking set' },
+  builder: {
+    reviewLabel: () => 'Booking set',
+    fields: [
+      {
+        name: 'say',
+        label: 'What to change about what is booked together',
+        control: 'select',
+        required: true,
+        options: (offer) => bookingSetSays(offer as BookingSetTarget),
+      },
+    ],
+    offerLabel: (offer) =>
+      `${(offer as BookingSetTarget).ownerLabel}: what it books together`,
+    listed: true,
+    offered: (offer) => bookingSetSays(offer as BookingSetTarget).length > 0,
+  },
 });

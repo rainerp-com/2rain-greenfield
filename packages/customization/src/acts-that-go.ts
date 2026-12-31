@@ -99,26 +99,3 @@ export function actsThatGoSentence(
   const parts = [...new Set(gone.map(({ part }) => `“${part.label}”`))];
   return `In the new version the buttons of ${parts.join(', ')} on ${pages.join(', ')} are parts that a company adds itself. So that no button is lost, the version you have goes on with every button until you have added them: open Customize, press “Keep these buttons”, and have the change approved. After that the new version can be taken.`;
 }
-
-/** Whether a change does this and nothing else: the one change that can be made
- * while a new version waits for it. Taking buttons off such a page is part of it:
- * a full page has no room for the parts before. */
-export function onlyKeepsActs(design: unknown, change: unknown): boolean {
-  const { kind, patches } = change as Row;
-  const members = kind === 'changeSet' ? (patches as readonly Row[]) : [change];
-  const waiting = partsInTasks(design);
-  return (
-    members.length > 0 &&
-    (members as readonly Row[]).every(
-      (one) =>
-        (one.kind === 'declareEnginePart' &&
-          one.show === true &&
-          waiting.some(
-            ({ part, page }) => part.partId === one.part && page === one.page,
-          )) ||
-        (one.kind === 'addPopupActionRevision' &&
-          one.status === 'retired' &&
-          waiting.some(({ page }) => page === one.surface)),
-    )
-  );
-}

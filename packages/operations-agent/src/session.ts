@@ -4,6 +4,10 @@ import {
   standingWords,
 } from '../../canonical-model/src/ready-before.js';
 import { readyBeforePress } from '../../runtime/src/ready-before-press.js';
+import { wordsElsewhere } from '../../canonical-model/src/words-agreed.js';
+import { pinnedRecordTrees } from '../../canonical-model/src/record-tree.js';
+import { askedUnder, treeMap } from './tree-words.js';
+import { selectionProblem } from './bulk-selection.js';
 import { RULE_WORTH_SEEN } from '../../canonical-model/src/currency-words.js';
 import { reachWords } from '../../canonical-model/src/source-list.js';
 import { bulkStays } from '../../canonical-model/src/bulk-change.js';
@@ -67,6 +71,8 @@ import {
   type RecordWithLinesReady,
   type RecordWithLinesRequest,
 } from '../../runtime/src/record-with-lines.js';
+import { normalizeSearchText } from '../../canonical-model/src/search-key.js';
+import { foundByName, recordsCalled } from '../../runtime/src/other-names.js';
 import {
   partnerCodesNamed,
   thingsOf,
@@ -378,9 +384,11 @@ export interface PlanForApproval {
 /**
  * BATCH-298: what a host opens or closes of the books as a whole. `answers`:
  * figures of reports and lists; `moneyOnPapers`: a payment put on bills, and
- * taken off again; `moneyAccount`: the bank account a payment goes through.
+ * taken off again; `moneyAccount`: the bank account a payment goes through;
+ * `findAnything`: lists that answer typed words, as the search over everything.
  */
-export type AssistantPart = 'answers' | 'moneyOnPapers' | 'moneyAccount';
+export type AssistantPart =
+  'answers' | 'moneyOnPapers' | 'moneyAccount' | 'findAnything';
 
 /** AI-BASE-1: what the limits of a company are asked about one step. */
 export interface DeedFacts {
@@ -851,6 +859,8 @@ interface ListAsk {
   view?: string;
   filters?: readonly ImmutableJsonValue[];
   parent?: Record<string, ImmutableJsonValue>;
+  /** RECORD-TREE-1: the record of a tree they stand under. */
+  under?: Record<string, ImmutableJsonValue>;
   scope?: 'parentScope' | 'referenceScope';
   /** The archived ones too, each marked: to find one to bring back. */
   archived?: true;
@@ -868,6 +878,8 @@ interface ListedPage {
   before: number;
   total: number | null;
   presentationFields?: readonly string[];
+  /** OTHER-NAMES-1: words of the company that were looked for as well. */
+  searchedAlso?: readonly string[];
 }
 /** A record as a mark is held against it. */
 const heldRow = ({ recordId, revision }: SemanticRecordDto) => [
@@ -1580,6 +1592,13 @@ export class OperationsAgentSession {
           acts: await this.#acts(view),
         }),
         askableMap(await this.#askable(view)),
+        treeMap(
+          pinnedRecordTrees(view.projections.surface.payload),
+          (entityId) => {
+            const queryId = wholeListOf(catalog, entityId);
+            return queryId && usable.queries.has(queryId) ? queryId : undefined;
+          },
+        ),
       ]
         .filter(Boolean)
         .join('\n');
@@ -3266,7 +3285,8 @@ export class OperationsAgentSession {
             query?.queryId ?? id,
             this.#options.companyId,
           );
-          if (found) sources.set(id, found);
+          if (found && !(await this.#shut(view, String(found.queryId))))
+            sources.set(id, found);
         }
         const contracts: ImmutableJsonValue[] = await Promise.all(
           ids.map(async (id) => {
@@ -3394,8 +3414,28 @@ export class OperationsAgentSession {
               ).codes,
             )
           : [];
-        if (byCode.length) {
-          const known = new Set(byCode.map(({ thing }) => thing.recordId));
+        // OTHER-NAMES-1: what else people here call it, each by which name.
+        const byName = type
+          ? (
+              await recordsCalled(
+                {
+                  view,
+                  company: this.#options.companyId,
+                  queries: this.#options.runtime.queryGateway,
+                },
+                text,
+                type,
+              )
+            ).called.filter(
+              ({ record }) =>
+                !byCode.some(({ thing }) => thing.recordId === record.recordId),
+            )
+          : [];
+        if (byCode.length || byName.length) {
+          const known = new Set([
+            ...byCode.map(({ thing }) => thing.recordId),
+            ...byName.map(({ record }) => record.recordId),
+          ]);
           const own = query
             ? (
                 await this.#options.runtime.queryGateway.invoke(view, {
@@ -3411,16 +3451,26 @@ export class OperationsAgentSession {
             : [];
           for (const { thing } of byCode)
             this.#noteCandidate(type!, thing.recordId);
-          this.#learn(type!, own.slice(0, limit));
+          this.#learn(type!, [
+            ...byName.map(({ record }) => record),
+            ...own.slice(0, limit),
+          ]);
           return {
             mode,
             queryId: (query ?? list)!.queryId,
-            outcome: byCode.length + own.length === 1 ? 'exact' : 'ambiguous',
+            outcome: known.size + own.length === 1 ? 'exact' : 'ambiguous',
             candidates: [
               ...byCode.map(({ thing, said }) => ({
                 recordId: thing.recordId,
                 ...(thing.label ? { name: thing.label } : {}),
                 partnerCode: said,
+              })),
+              ...byName.map(({ record, by }) => ({
+                ...(compactRecord(record) as Record<
+                  string,
+                  ImmutableJsonValue
+                >),
+                otherName: by.name,
               })),
               ...own.map((record) => compactRecord(record)),
             ].slice(0, limit),
@@ -3457,6 +3507,9 @@ export class OperationsAgentSession {
             return content;
           }
         }
+        // OTHER-NAMES-1: part of another name, or a word that means the same, is
+        // a reason to ask and never the record itself.
+        let inferred = false;
         const { content, records } = await this.#listed(
           view,
           list!,
@@ -3469,10 +3522,47 @@ export class OperationsAgentSession {
             mode,
             queryId: list!.queryId,
             outcome:
-              total === 0 ? 'not-found' : total === 1 ? 'exact' : 'ambiguous',
+              total === 0
+                ? 'not-found'
+                : total === 1 && !inferred
+                  ? 'exact'
+                  : 'ambiguous',
             candidates: rows,
             ...more,
           }),
+          async (found, searchedAlso) => {
+            const typed = normalizeSearchText(text);
+            const shown = found.map((record) => ({
+              recordId: record.recordId,
+              texts: [
+                ...Object.values(record.values),
+                ...Object.values(record.relationLabels ?? {}).map(
+                  ({ label }) => label,
+                ),
+              ],
+            }));
+            const byOther = await foundByName(
+              {
+                view,
+                company: this.#options.companyId,
+                queries: this.#options.runtime.queryGateway,
+              },
+              list!.sourceEntityId,
+              text,
+              shown,
+            );
+            const [only] = shown;
+            inferred =
+              byOther.size > 0 ||
+              (searchedAlso !== undefined &&
+                only !== undefined &&
+                !only.texts.some(
+                  (one) =>
+                    typeof one === 'string' &&
+                    normalizeSearchText(one).includes(typed),
+                ));
+            return byOther;
+          },
         );
         this.#learn(list!.sourceEntityId, records);
         return content;
@@ -3498,6 +3588,13 @@ export class OperationsAgentSession {
   #open(part: AssistantPart): boolean {
     return this.#options.parts?.[part] !== false;
   }
+  /** FILE-SEARCH-1: the lists that answer typed words, where those are closed. */
+  #typed: ReadonlySet<string> = new Set();
+  async #shut(view: RequestRuntimeView, sourceId: string): Promise<boolean> {
+    if (this.#open('findAnything')) return false;
+    await this.#askable(view);
+    return this.#typed.has(sourceId);
+  }
   async #askable(view: RequestRuntimeView): Promise<AskableSources> {
     const company = this.#options.companyId;
     const key = `${view.principalId}|${company}|${view.entryPolicyVersion}|${view.release.releaseId}`;
@@ -3507,6 +3604,14 @@ export class OperationsAgentSession {
         view as never,
         company,
       )) ?? { open: [], kept: [] };
+      if (!this.#open('findAnything')) {
+        const [shut, open] = [
+          known.open.filter(({ typed }) => typed),
+          known.open.filter(({ typed }) => !typed),
+        ];
+        this.#typed = new Set(shut.map(({ id }) => id));
+        known = { ...known, open };
+      }
       this.#asks.clear();
       this.#asks.set(key, known);
     }
@@ -3533,6 +3638,7 @@ export class OperationsAgentSession {
         queryId,
         company: this.#options.companyId,
         words,
+        ...(!this.#open('findAnything') && { typed: false }),
         offset: 0,
         mark: readMark(cursor),
         most: limit,
@@ -3605,6 +3711,11 @@ export class OperationsAgentSession {
       more: Record<string, ImmutableJsonValue>,
       total: number,
     ) => Record<string, ImmutableJsonValue>,
+    /** By which other name each of them was found. */
+    otherNames?: (
+      found: readonly SemanticRecordDto[],
+      searchedAlso: readonly string[] | undefined,
+    ) => Promise<ReadonlyMap<string, string>>,
   ): Promise<{
     content: Record<string, ImmutableJsonValue>;
     records: readonly SemanticRecordDto[];
@@ -3641,12 +3752,16 @@ export class OperationsAgentSession {
       const same = () =>
         givenSoFar(question, [...before, ...records.map(heldRow)]);
       const total = listed.total ?? passed + records.length;
-      const rows = records.map((record) =>
-        compactRecord(record, selection ?? listed.presentationFields ?? null, {
-          links: true,
-          named: names.fields,
-        }),
-      );
+      const called = await otherNames?.(records, listed.searchedAlso);
+      const rows = records.map((record) => {
+        const row = compactRecord(
+          record,
+          selection ?? listed.presentationFields ?? null,
+          { links: true, named: names.fields },
+        );
+        const otherName = called?.get(record.recordId);
+        return otherName === undefined ? row : { ...row, otherName };
+      });
       const parted = nextCursor !== null || passed > 0;
       const goesOn = (count: number) =>
         count < rows.length
@@ -3669,6 +3784,8 @@ export class OperationsAgentSession {
             }),
             ...(next !== undefined && { nextCursor: next }),
             ...(own && { onlyTheirOwn: ONLY_THEIR_OWN }),
+            ...(otherNames &&
+              listed.searchedAlso && { searchedAlso: listed.searchedAlso }),
             ...keptBack(records, selection, names.kept),
           },
           total,
@@ -3973,7 +4090,7 @@ export class OperationsAgentSession {
       SOURCE_WORDS.some((word) => Object.hasOwn(args, word)) &&
       !Object.hasOwn(args, 'metric')
     ) {
-      const { search, view: listed, filters, parent, ...words } = args;
+      const { search, view: listed, filters, parent, under, ...words } = args;
       const instead = Object.entries({
         search,
         view: listed,
@@ -3984,6 +4101,11 @@ export class OperationsAgentSession {
         .map(
           ([word]) =>
             `arguments.${word} (with "by", "figures" or "rows" say it in "conditions")`,
+        );
+      // RECORD-TREE-1: no condition says what stands under a record.
+      if (under !== undefined)
+        instead.push(
+          'arguments.under (it goes with a list alone, without "by", "figures" or "rows")',
         );
       if (outside.length || instead.length)
         throw new WrongShape(
@@ -4103,6 +4225,7 @@ export class OperationsAgentSession {
           ...(typeof args.view === 'string' ? { view: args.view } : {}),
           ...(Array.isArray(args.filters) ? { filters: args.filters } : {}),
           ...(isRecord(args.parent) ? { parent: args.parent } : {}),
+          ...(isRecord(args.under) ? { under: args.under } : {}),
           ...(args.archived === true ? { archived: true } : {}),
         },
         input.cursor,
@@ -4426,6 +4549,29 @@ export class OperationsAgentSession {
       request,
       catalog,
     );
+    const usable = request.under && (await this.#usableIds(view, catalog));
+    const treeScope =
+      request.under &&
+      askedUnder(
+        pinnedRecordTrees(view.projections.surface.payload),
+        (entityId) => {
+          const queryId = wholeListOf(catalog, entityId);
+          return queryId && usable!.queries.has(queryId) ? queryId : undefined;
+        },
+        {
+          entityId: query.sourceEntityId,
+          links: catalog.relationLabels(query.queryId).flatMap((label) => {
+            const to = catalog.queries.find(
+              ({ queryId }) => queryId === label.queryId,
+            )?.sourceEntityId;
+            return to ? [{ relationId: label.relationId, to }] : [];
+          }),
+        },
+        request.under,
+      );
+    if (typeof treeScope === 'string') throw new ToolInputError(treeScope);
+    // What stands under a record tells of that record: its list is read too.
+    if (treeScope) this.#note(treeScope.queryId);
     const savedView = presetView?.columns !== undefined;
     const references =
       request.names?.references ??
@@ -4494,6 +4640,7 @@ export class OperationsAgentSession {
                   : {}),
                 ...(filters.length > 0 ? { fieldFilters: filters } : {}),
                 ...(parent ? { [request.scope ?? 'parentScope']: parent } : {}),
+                ...(treeScope ? { treeScope: { ...treeScope } } : {}),
               },
             },
             this.#options.companyId,
@@ -4567,6 +4714,9 @@ export class OperationsAgentSession {
       nextCursor: result.listCoverage?.nextCursor ?? null,
       before: result.listCoverage?.pageOffset ?? 0,
       total: result.listCoverage?.totalCount ?? null,
+      ...(result.listCoverage?.searchedAlso && {
+        searchedAlso: result.listCoverage.searchedAlso,
+      }),
       ...(presetView?.columns
         ? { presentationFields: presetView.columns }
         : {}),
@@ -4738,6 +4888,15 @@ export class OperationsAgentSession {
           companyId,
         )
       : null;
+    const words = wordsElsewhere(
+      operation.label ?? 'This action',
+      await operationGateway.previewWords(
+        view,
+        operation.operationId,
+        recordId,
+        companyId,
+      ),
+    );
     const unposted = unpostedMoveSentence(
       view.projections.query.payload,
       view.projections.operation.payload,
@@ -4773,6 +4932,7 @@ export class OperationsAgentSession {
           ]
         : []),
       ...(stop ? [stop] : []),
+      ...(words ? [words.sentence] : []),
       ...(unposted ? [unposted] : []),
       ...looked,
     ];
@@ -8549,6 +8709,9 @@ export class OperationsAgentSession {
       const { selection, change } = intent;
       if (!isRecord(selection))
         throw new ToolInputError('selection says which records of a list');
+      // Nothing it says may be left out in silence: each word narrows.
+      const wrong = selectionProblem(selection);
+      if (wrong !== null) throw new ToolInputError(wrong);
       const list = catalog.query(
         requiredText(selection.queryId, 'selection.queryId'),
       );
@@ -9260,6 +9423,17 @@ const notUsedWords = (words: readonly ImmutableJsonValue[]) => ({
 /** A statement that takes days and more under one word. */
 const takesInquiry = (query: QueryCatalogEntry): boolean =>
   query.readModel?.queries?.inquiryOwner !== undefined;
+/** The type's own whole list. */
+const wholeListOf = (
+  catalog: PinnedCatalog,
+  entityId: string,
+): string | undefined =>
+  catalog.queries.find(
+    ({ queryId, queryType, sourceEntityId }) =>
+      queryType === 'list' &&
+      sourceEntityId === entityId &&
+      queryId === `${entityId.replace(':entity.', ':query.')}_list`,
+  )?.queryId;
 /** Arguments that this query has no use for, or cannot read. */
 function unusedArguments(
   query: QueryCatalogEntry,
@@ -9273,6 +9447,7 @@ function unusedArguments(
           view: text,
           filters: Array.isArray,
           parent: isRecord,
+          under: isRecord,
           metric: text,
           archived: (value) => typeof value === 'boolean',
         }

@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "packet": "QUERY-FIGURES-1",
+  "entries": [
+    {
+      "name": "qf1-figure-not-in-use",
+      "claim": "A figure that only a company query reads is in use, so its reader finds it and the query answers.",
+      "file": "packages/canonical-model/src/engines-in-use.ts",
+      "original": "      for (const { figureId } of read.figures) figures.add(figureId);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/company-query-design.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-query-design.test.ts",
+          "name": "a query reads an engine’s rows and figures as declared, and never another query",
+          "expected": "the figure a query reads is not in use"
+        }
+      ]
+    },
+    {
+      "name": "qf1-rows-not-in-use",
+      "claim": "Rows that only a company query reads are in use.",
+      "file": "packages/canonical-model/src/engines-in-use.ts",
+      "original": "      if (read.source) sources.add(read.source.sourceId);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/company-query-design.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-query-design.test.ts",
+          "name": "a query reads an engine’s rows and figures as declared, and never another query",
+          "expected": "the rows a query reads are not in use"
+        }
+      ]
+    }
+  ]
+}

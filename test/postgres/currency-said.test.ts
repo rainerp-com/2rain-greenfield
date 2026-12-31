@@ -1155,10 +1155,9 @@ test(
           const digest = 'a'.repeat(64);
           const proposalId = randomUUID();
           const act = `${NS}:operation.${BERTH}_action_keep`;
-          const input = {
-            recordId,
-            arguments: { [`${NS}:field.${BERTH}_kept_on`]: day },
-          };
+          // A workflow never fills in what the act asks of whoever does it.
+          const input = { recordId };
+          const given = { [`${NS}:field.${BERTH}_kept_on`]: day };
           // Only what the database holds of the workflow is made up, for this test alone.
           const row = {
             proposal_id: proposalId,
@@ -1205,7 +1204,9 @@ test(
                 (view) => work(view as never),
               );
             const read = async () => {
-              const seen = await as((view) => answers.read(view, proposalId));
+              const seen = await as((view) =>
+                answers.read(view, proposalId, given),
+              );
               assert.ok(
                 seen?.status === 'review',
                 `${String(seen?.status)} ${String((seen as { error?: unknown })?.error)}`,
@@ -1218,25 +1219,28 @@ test(
               `Booked as USD 40.00 at 1.35 of ${day}: CAD 54.00.`,
             );
             // The page says it.
-            const page = await as((view) =>
-              w.app.runtime.engines.of('sayYes')!.read(
+            const page = await as(async (view) => {
+              const engine = w.app.runtime.engines.of('sayYes')!;
+              const thing = {
+                entityId: null,
+                recordId: null,
+                rowId: proposalId,
+                company: COMPANY,
+              };
+              const [ask] = await engine.asks!(view, thing);
+              return engine.read(
                 view,
-                {
-                  entityId: null,
-                  recordId: null,
-                  rowId: proposalId,
-                  company: COMPANY,
-                },
-                {},
+                thing,
+                { [ask!.id]: day },
                 { filled: true, search: {} },
-              ),
-            );
+              );
+            });
             assert.match(JSON.stringify(page), /at 1\.35 of [\d-]+: CAD 54/u);
             assert.equal(await entries(), at, 'the look left something');
             await rate(day, '1.25');
             try {
               const late = await as((view) =>
-                answers.yes(view, proposalId, seen.digest),
+                answers.yes(view, proposalId, seen.digest, given),
               );
               assert.equal(await entries(), at, 'booked at a rate nobody read');
               assert.equal(late?.status, 'changed');
@@ -1245,7 +1249,7 @@ test(
             }
             const { digest: again } = await read();
             const done = await as((view) =>
-              answers.yes(view, proposalId, again),
+              answers.yes(view, proposalId, again, given),
             );
             assert.equal(done?.status, 'answered');
             assert.equal(await entries(), at + 1);

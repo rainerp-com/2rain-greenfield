@@ -388,15 +388,20 @@ test(
           term,
         );
       assert.deepEqual(await items('OFF-100-DUP'), [scenario.duplicate]);
-      // A picker's search finds it the same way, and only with the children
-      // it declares: without them the barcode names nothing.
+      // A picker's search finds it the same way, also one that names no
+      // children (OTHER-NAMES-1: an alias is another name in every search).
       assert.deepEqual(
         (await pickerSearch(fixture, '0012345678905', ALIAS_SEARCH)).map(
           (record) => record.recordId,
         ),
         [scenario.notebook],
       );
-      assert.deepEqual(await pickerSearch(fixture, '0012345678905'), []);
+      assert.deepEqual(
+        (await pickerSearch(fixture, '0012345678905')).map(
+          (record) => record.recordId,
+        ),
+        [scenario.notebook],
+      );
 
       // An alias names one item across the business, whatever its case.
       await assert.rejects(

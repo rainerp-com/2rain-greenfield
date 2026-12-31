@@ -10,7 +10,9 @@ import { showWhenAnswers } from '../../canonical-model/src/layout.js';
 import type { PopupOption } from '../../canonical-model/src/popup-actions.js';
 import { workPlanChoices } from './work-plan-revision.js';
 import { offeredBillsPaid } from './bills-paid-draft.js';
+import type { PaidAmountRequirement } from './paid-amount-draft.js';
 import { offeredCreditLimit } from './credit-limit-draft.js';
+import { listedNamers } from './linked-has-draft.js';
 import { draftedRecordFact, offeredRecordFacts } from './record-fact-draft.js';
 import { draftCustomerLinkFromInput } from './customer-link.js';
 import { changeKindDescriptor } from './change-kinds/index.js';
@@ -642,6 +644,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
             }) =>
               `- ${entityId} — ${label}${booked ? ` (booked by other records: notBooked and nobodyHas are possible. ${holders ?? ''})` : ''}${stocked ? ' (stock: stockLeaves is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken and partsBack are possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${partsBill ? ' (a button bills what was taken: partsBilled is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}"${t.stays ? ' (stays is possible)' : ''}: yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}${offeredRecordFacts(facts)}${offeredFacts(whenThen)}${offeredCreditLimit(creditLimit)}${offeredBillsPaid(billsPaid)}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}${files?.length ? `. Files fields an action can need a file in (filesGiven is possible) ${files.map((f) => `${f.fieldId} "${f.label}"`).join(', ')}` : ''}`,
           ),
+          ...[listedNamers(targets.guardMoves)].filter(Boolean),
         ]
       : []),
     ...(targets.journalCostObjectTargets?.length
@@ -908,6 +911,13 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Live buttons that copy a choice (declareDocumentGeneration with kind, the listed label and buttonAnswers: {button, to, map: [{from, to}]}, one pair for every listed answer; an answer without now was added since and has no partner yet):',
           ...targets.answerButtons.map((t) => JSON.stringify(t)),
+        ]
+      : []),
+    // OUTSIDE-1-A6: which files go along.
+    ...(targets.fileButtons?.length
+      ? [
+          'Live buttons that can take files along (declareDocumentGeneration with kind, the listed label and buttonFiles: {button, files: [{from: {field, kind?}, to: {field, kind?}}], whenLeft?}; from a listed place, to one of its into; every place not said stops going, none takes all off; whenLeft stop, the default, makes nothing when a file may not be opened or added or is not checked yet, goOn makes the record without it; one taken off or refused by the check never stops):',
+          ...targets.fileButtons.map((t) => JSON.stringify(t)),
         ]
       : []),
     // STAGE-BILLS-1: what the lines of a live billing button are.
@@ -2643,9 +2653,17 @@ interface DraftContext {
  * was not offered.
  */
 function guardMoveMember(
-  req: Record<string, unknown>,
+  { askedWhen, ...req }: Record<string, unknown>,
   targets: CustomizationTargets,
 ): unknown {
+  const member = guardMoveRequirement(req, targets);
+  // OUTSIDE-1-A1: the same member as the form writes, whatever it asks.
+  return askedWhen === undefined ? member : { ...member, askedWhen };
+}
+function guardMoveRequirement(
+  req: Record<string, unknown>,
+  targets: CustomizationTargets,
+): Record<string, unknown> {
   const target = targets.guardMoves?.find((t) => t.entityId === req.entity);
   const move = target?.moves.find((m) => m.operationId === req.action);
   const otherwise =
@@ -2667,6 +2685,7 @@ function guardMoveMember(
   if (req.billsPaid !== undefined) {
     const { letThrough, ...wanted } = req.billsPaid as {
       share?: string;
+      amount?: PaidAmountRequirement;
       held?: string[];
       atOut?: true;
       letThrough?: { action: string; reason: string };

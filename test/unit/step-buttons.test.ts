@@ -25,6 +25,13 @@ import { readyList } from '../helpers/source-lists.js';
 import { PROGRAM_SOURCES } from '../../packages/canonical-model/src/program-source-ids.js';
 import assert from 'node:assert/strict';
 import { madeCostDesign } from '../helpers/made-cost-designs.js';
+import { MADE_UP, placed, placeTypes } from '../helpers/place-plan-fixture.js';
+import {
+  bookedSet,
+  changeTimes,
+  fittedPlan,
+} from '../helpers/place-plan-bookings.js';
+
 import { repairAuthored } from '../helpers/clocks-fixture.js';
 import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -342,6 +349,13 @@ const DESIGNS = [
       along: [`${N}field.${KILN}_name`],
       starts: 'asTheyWere',
     },
+  ]),
+  // Trips of a made-up type that book, and stops that are put into them later.
+  placed(kilns, [
+    ...placeTypes(MADE_UP),
+    ...bookedSet,
+    changeTimes(true),
+    ...fittedPlan,
   ]),
   mailedAuthored() as Row,
 ];

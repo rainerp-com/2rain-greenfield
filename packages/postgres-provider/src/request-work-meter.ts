@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHash } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 
 import type pg from 'pg';
@@ -107,7 +108,15 @@ let unserializable = 0;
 function parameterKey(values: unknown): string {
   if (values === undefined || values === null) return '';
   try {
-    return JSON.stringify(values, (_key, value: unknown) =>
+    // FILE-ROOM-1: bytes by their digest. As JSON a file of 100 MB is 4 GB.
+    const told = Array.isArray(values)
+      ? values.map((value: unknown) =>
+          value instanceof Uint8Array
+            ? `bytes:${String(value.length)}:${createHash('sha256').update(value).digest('hex')}`
+            : value,
+        )
+      : values;
+    return JSON.stringify(told, (_key, value: unknown) =>
       typeof value === 'bigint' ? `${value.toString()}n` : value,
     );
   } catch {

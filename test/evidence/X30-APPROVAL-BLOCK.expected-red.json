@@ -299,8 +299,8 @@
       "name": "x30-adr-locked-source",
       "claim": "Move guards evaluate the locked source before any argument changes.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "      { ...input, patch: {} },\n      guards,",
-      "replacement": "      input,\n      guards,",
+      "original": "      { ...input, patch: {} },\n      asked,",
+      "replacement": "      input,\n      asked,",
       "test": {
         "files": ["test/postgres/x30-approval-block.test.ts"]
       },
@@ -415,9 +415,9 @@
     {
       "name": "x30-company-pending-change",
       "claim": "Identical record IDs in two companies can each have their own pending amendment.",
-      "file": "db/migrations/0119_record_move_approvals.sql",
-      "original": "(tenant_id, environment_id, record_type, legal_entity_id, record_id) NULLS NOT DISTINCT\n  WHERE approval_kind",
-      "replacement": "(tenant_id, environment_id, record_type, record_id)\n  WHERE approval_kind",
+      "file": "db/migrations/0480_under_way_kept.sql",
+      "original": "(tenant_id,environment_id,record_type,legal_entity_id,record_id) NULLS NOT DISTINCT\n  WHERE approval_kind",
+      "replacement": "(tenant_id,environment_id,record_type,record_id)\n  WHERE approval_kind",
       "test": {
         "files": ["test/postgres/x30-approval-block.test.ts"]
       },

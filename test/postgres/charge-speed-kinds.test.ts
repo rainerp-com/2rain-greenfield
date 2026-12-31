@@ -1,4 +1,4 @@
-// postgres-suite: postgres-894 (estimate 100 s)
+// postgres-suite: postgres-864 (estimate 98 s)
 /**
  * CHARGE-SPEED-1 on PostgreSQL: the kinds of order `charge-speed.test.ts` has
  * not, on pages: one that is back in part, one with rooms by the calendar month,

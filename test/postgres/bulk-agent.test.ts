@@ -1,4 +1,4 @@
-// postgres-suite: postgres-881 (estimate 300 s)
+// postgres-suite: postgres-696 (estimate 119 s)
 // BULK-1: the AI changes many records with one plan: the kept runs of the AI,
 // the real gateway and the real database. The model is scripted.
 import assert from 'node:assert/strict';

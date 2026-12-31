@@ -1,4 +1,6 @@
 import {
+  SAVED_PRICES_COLUMNS,
+  SAVED_PRICES_SOURCE,
   FILE_COLUMNS,
   FILE_SOURCE,
   NOT_CHARGED_COLUMNS,
@@ -8,20 +10,73 @@ import {
   TAX_CODES_COLUMNS,
   TAX_CODES_SOURCE,
 } from '../../../../packages/canonical-model/src/paper-facts-source.js';
+import type { ChargeSourceValues } from '../../../../packages/canonical-model/src/record-members.js';
+import type { RecordPartAnswer } from '../../../../packages/canonical-model/src/record-parts.js';
 import { taxReasonRows } from '../../../../packages/canonical-model/src/tax-answer-words.js';
 import { displayInstant } from '../date-time-field.js';
+import { canonicalStoredDecimal } from '../stored-decimal.js';
+import { savedChargeDifferences } from '../saved-charge-differences.js';
+import { chargeLineOf } from '../charge-line.js';
 import { PROOF_WORDS } from '../tax-settings.js';
 import { registerEngineSourceReader } from '../../../../packages/postgres-provider/src/engine-source-reads.js';
 import { composed } from './composed.js';
 import { named, row, toldOr } from './rows.js';
 
+/** The chosen line and the one it was received on, as they were saved. */
+export function savedPricesAnswer(
+  sources: ChargeSourceValues,
+): RecordPartAnswer {
+  const amount = ({ quantity, unit }: ChargeSourceValues['order']) =>
+    `${canonicalStoredDecimal(quantity)} ${unit}`;
+  const line = (label: string, one: ChargeSourceValues['receipt']) =>
+    row(SAVED_PRICES_COLUMNS, label, [
+      label,
+      amount(one),
+      `${one.currency} ${canonicalStoredDecimal(one.price)}`,
+    ]);
+  return {
+    source: SAVED_PRICES_SOURCE,
+    columns: named(SAVED_PRICES_COLUMNS),
+    caption: 'Linked lines',
+    rows: [line('Receipt', sources.receipt), line('Charge', sources.charge)],
+    say: [
+      `Requested quantity for this line is ${amount(sources.order)}.`,
+      ...savedChargeDifferences(sources),
+      'These saved values do not confirm posting, remaining quantity or approval.',
+    ],
+  };
+}
+
 registerEngineSourceReader({
   provider: 'northstar.origin',
-  recordSources: [RAISED_FROM_SOURCE, FILE_SOURCE],
+  recordSources: [RAISED_FROM_SOURCE, FILE_SOURCE, SAVED_PRICES_SOURCE],
   record: async (at, wants) => {
     const { view, record, company, companies, working, names } = at;
-    const { raisedFrom, fileImport } = composed(at);
+    const { raisedFrom, fileImport, chargeSources } = composed(at);
+    const line = chargeLineOf(
+      at.beside.lines,
+      at.beside.selections,
+      record,
+      at.query,
+    );
     const answers = await Promise.all([
+      wants(SAVED_PRICES_SOURCE) && company && chargeSources && line
+        ? toldOr(SAVED_PRICES_SOURCE, async () => {
+            const found = await chargeSources(
+              view,
+              company,
+              record,
+              line.chosen,
+              line.all,
+            ).catch((error: unknown) => {
+              // Another kind of line, or one this person may not follow to its
+              // receipt: said only where the company placed the part.
+              if (at.placed.has(SAVED_PRICES_SOURCE)) throw error;
+              return null;
+            });
+            return found && savedPricesAnswer(found);
+          })
+        : null,
       wants(RAISED_FROM_SOURCE) && company && raisedFrom
         ? toldOr(RAISED_FROM_SOURCE, async () => {
             const found = await raisedFrom(view, company, record);

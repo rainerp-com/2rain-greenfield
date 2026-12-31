@@ -20,6 +20,7 @@ const OWN_ACTS =
 const JOBS = 'a job of the platform, which writes its own rows and no record';
 /** Each savepoint gone back to by hand: how often, and why it may be. */
 const BY_HAND: Readonly<Record<string, readonly [number, string]>> = {
+  'booking-capability-executor.ts either_slot': [1, READS],
   'companies-together.ts goods': [1, READS],
   'document-attachments.ts contact_notices': [1, READS],
   'document-stock-finish.ts stock_finish_read': [1, READS],

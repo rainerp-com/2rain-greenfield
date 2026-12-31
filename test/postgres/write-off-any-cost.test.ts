@@ -1,4 +1,4 @@
-// postgres-suite: postgres-716 (estimate 110 s)
+// postgres-suite: postgres-716 (estimate 46 s)
 /**
  * MADE-COST-1, part 5, on PostgreSQL: a harbour keeps what its members never pay
  * on an account of the kind Expense, beside gifts on one of the kind Other

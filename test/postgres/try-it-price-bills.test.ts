@@ -1,4 +1,4 @@
-// postgres-suite: postgres-925 (estimate 150 s)
+// postgres-suite: postgres-141 (estimate 259 s)
 /**
  * OUTSIDE-1-B2, the money: what “Try it” says the time of something comes to
  * that nobody saved is what the bills of the same thing add up to once it is

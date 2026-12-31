@@ -6,19 +6,36 @@
 import type { GuardMoveTarget } from '../../../packages/customization/src/guard-move.js';
 import { MOST_DAYS_UNCHANGED } from '../../../packages/canonical-model/src/move-condition.js';
 import { agreeKey } from '../../../packages/canonical-model/src/linked-record-facts.js';
+import { linkedHasForm, linkedHasSubmission } from './linked-has-forms.js';
 import {
   agreeWords,
   NUMBER_GIVEN_WORDS,
+  PLAN_HOLDS_WORDS,
   TEXT_GIVEN_WORDS,
   UNCHANGED_WORDS,
   type RecordFactRequirement,
 } from '../../../packages/customization/src/record-fact-draft.js';
 
+import {
+  WORDS_AGREED_WORDS,
+  wordsRequirement,
+  type WordsAgreedRequirement,
+} from '../../../packages/customization/src/words-agreed-draft.js';
+import { CONSENT_LOCALES } from '../../../packages/customization/src/signature-slot-draft.js';
+
 /** What was chosen on one of the forms, or null when it is not on offer. */
 export function recordFactSubmission(
   target: GuardMoveTarget,
   form: Readonly<Record<string, unknown>>,
-): RecordFactRequirement | null {
+): RecordFactRequirement | WordsAgreedRequirement | null {
+  // OUTSIDE-1-A4: throws the sentence that says what is wrong with the words.
+  if (form.requires === 'wordsAgreed')
+    return wordsRequirement({
+      title: form.wordsTitle,
+      text: form.wordsText,
+      locale: form.wordsLocale,
+    });
+  if (form.requires === 'linkedHas') return linkedHasSubmission(target, form);
   if (form.requires === 'countedInFull') {
     const count = target.counts?.find((one) => one.measureId === form.count);
     return count ? { kind: 'countedInFull', count: count.measureId } : null;
@@ -109,6 +126,10 @@ export function recordFactSubmission(
     const list = target.lists?.find((one) => one.relationId === form.list);
     return list ? { kind: 'hasLine', lines: list.relationId } : null;
   }
+  if (form.requires === 'planHolds') {
+    const plan = target.plans?.find((one) => one.entityId === form.plan);
+    return plan ? { kind: 'planHolds', plan: plan.entityId } : null;
+  }
   const from =
     form.requires === 'linkedHereIn'
       ? target.linkedHere?.find((one) => one.relationId === form.linkedHere)
@@ -136,8 +157,10 @@ export const staysLabel = (type: string, linked: string) =>
 export interface RecordFactForm {
   readonly legend: string;
   readonly about: string;
-  readonly requires: RecordFactRequirement['kind'];
+  readonly requires: RecordFactRequirement['kind'] | 'wordsAgreed';
   readonly given: readonly [name: string, value: string];
+  /** OUTSIDE-1-A4: a text of the design that is typed here. */
+  readonly words?: { readonly languages: readonly string[] };
   /** What is ticked, after the sentence that asks for it. */
   readonly ask?: string;
   /** Asked by its one action, never by the others into the same stage, and
@@ -172,6 +195,7 @@ export interface RecordFactForm {
 }
 export function recordFactForms(target: GuardMoveTarget): RecordFactForm[] {
   return [
+    ...linkedHasForm(target),
     ...(target.linkedHere ?? []).map((from): RecordFactForm => ({
       legend: `${target.label} waits for every ${from.label} record`,
       about: `Before an action on ${target.label}, every ${from.label} record that links to it is looked at. The ones in another stage are named only to a person who may read them.`,
@@ -309,11 +333,32 @@ export function recordFactForms(target: GuardMoveTarget): RecordFactForm[] {
       },
       boxes: [],
     })),
+    // Not of an act by which the books issue a document: there nobody asks it.
+    ...(target.askedBy
+      ? [
+          {
+            legend: `an action on ${target.label} asks to agree to your words`,
+            about: `For example your terms. ${WORDS_AGREED_WORDS} To change the words, give the same title again with the new text.`,
+            requires: 'wordsAgreed',
+            given: ['words', 'yes'],
+            alone: true,
+            words: { languages: CONSENT_LOCALES },
+            boxes: [],
+          } satisfies RecordFactForm,
+        ]
+      : []),
     ...(target.lists ?? []).map((list): RecordFactForm => ({
       legend: `an action on ${target.label} needs a line under “${list.label}”`,
       about: `Before an action on ${target.label}, it is looked at whether “${list.label}” has at least one line that is not archived.`,
       requires: 'hasLine',
       given: ['list', list.relationId],
+      boxes: [],
+    })),
+    ...(target.plans ?? []).map((plan): RecordFactForm => ({
+      legend: `an action on ${target.label} waits until “${plan.label}” holds`,
+      about: `Before an action on ${target.label}, it is worked out whether every ${plan.label} can be done in its order, in time and within what fits. ${PLAN_HOLDS_WORDS}`,
+      requires: 'planHolds',
+      given: ['plan', plan.entityId],
       boxes: [],
     })),
   ];

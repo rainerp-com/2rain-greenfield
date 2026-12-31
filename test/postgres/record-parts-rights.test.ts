@@ -1,4 +1,4 @@
-// postgres-suite: postgres-649 (estimate 230 s)
+// postgres-suite: postgres-649 (estimate 89 s)
 /**
  * RECORD-PARTS-1 on PostgreSQL: on a part its company placed, a missing right is
  * said, never told as nothing. A repair with 120.00 of parts and 150.00 of

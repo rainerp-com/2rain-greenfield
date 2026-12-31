@@ -12,6 +12,11 @@ import {
   type OutsideShown,
 } from './outside-parts.js';
 import type { OutsideAsked } from './outside-seek.js';
+import {
+  drawOutsideForm,
+  OUTSIDE_FORM_STYLES,
+  type OutsideFormShown,
+} from './outside-form-parts.js';
 import { escapeHtml as h } from './html.js';
 import { registerStaticAsset } from './surface-assets.js';
 import { SURFACE_CLIENT_SCRIPT } from './surface-client.js';
@@ -55,7 +60,10 @@ export interface OutsideRecordsPageGateway {
 
 /** A part of the page, and what staff read beside it: which lines do not go
  * out. The page itself does not say it. */
-export type OutsidePreviewed = OutsideShown & { readonly note?: string };
+export type OutsidePreviewed =
+  (OutsideShown & { readonly note?: string }) | OutsideFormShown;
+const isForm = (part: OutsidePreviewed): part is OutsideFormShown =>
+  'form' in part;
 
 export interface OutsidePreview {
   readonly note: string;
@@ -98,7 +106,7 @@ const PREVIEW_STYLESHEET_HREF = registerStaticAsset(
   'outside-preview',
   'css',
   'text/css; charset=utf-8',
-  Buffer.from(STYLES, 'utf8'),
+  Buffer.from(STYLES + OUTSIDE_FORM_STYLES, 'utf8'),
   true,
 );
 
@@ -109,9 +117,19 @@ export function outsideDocument(
   parts: readonly OutsidePreviewed[],
   preview: OutsidePreview,
 ): string {
-  const drawn = drawOutsidePage({ ...page, company, parts });
+  const drawn = drawOutsidePage({
+    ...page,
+    company,
+    parts: parts.map((part) =>
+      isForm(part) ? { kind: 'words' as const, text: '' } : part,
+    ),
+  });
   const sections = drawn.sections.map((section, at) => {
-    const note = parts[at]!.note;
+    const part = parts[at]!;
+    // OUTSIDE-1-C6: a form is no part of the public site's program yet, for
+    // nothing can be sent there. The preview alone draws it.
+    if (isForm(part)) return drawOutsideForm(h, part, at);
+    const { note } = part;
     return note
       ? `${section}<aside class="outside-quiet outside-beside" aria-label="For staff only">For staff only: ${h(note)}</aside>`
       : section;

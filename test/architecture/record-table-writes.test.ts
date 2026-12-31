@@ -88,11 +88,11 @@ const IN_DATABASE: Readonly<Record<string, readonly [number, string]>> = {
     'a customer answers and the stage moves: `keptByPeople` refuses a limit that counts by it',
   ],
   'platform.ledger_apply_document_post': [1, ENGINE],
-  'platform.ledger_apply_opening': [1, ENGINE],
   'platform.program_act_write': [
     2,
-    'an app does alone only what no such limit is about (`app-alone.ts`, `rule.taken`): for the rest it asks a person, whose press asks the limit',
+    'what an app writes by itself: no type and no act that a limit reads is offered to it (`app-alone.ts`)',
   ],
+  'platform.ledger_apply_opening': [1, ENGINE],
 };
 
 test('no other function of the database writes the table of a record', () => {
@@ -152,4 +152,35 @@ test('each writer of the interpreter asks the limit before and after', () => {
     ['transitionRecordState', true, true],
     ['setArchiveState', true, true],
   ]);
+});
+
+test('each writer of the interpreter that writes a link asks for its place in a tree', () => {
+  const source = readFileSync(INTERPRETER, 'utf8');
+  // RECORD-TREE-1. A tree is made of declared links alone, each in a column of
+  // its own: an edit of fields reaches none. The statements of the engines
+  // above and the functions of the database know no link that a company added,
+  // and none of them names the link a location has to the one it is in.
+  const NO_LINK: Readonly<Record<string, string>> = {
+    executeLineFill: 'counts the header on; its lines go by `insertRecord`',
+    transitionRecordState: 'a move of stage writes fields and a stage',
+  };
+  const asks = [...source.matchAll(WRITE)].map(({ index }) => {
+    const start = Math.max(
+      source.lastIndexOf('\nasync function ', index),
+      source.lastIndexOf('\n  async ', index),
+    );
+    const name = /(?:function|async) (#?\w+)\(/u.exec(source.slice(start))![1]!;
+    const after = source.slice(index, source.indexOf('\n}\n', index));
+    return [name, after.includes('await requireTreePlace(')];
+  });
+  assert.deepEqual(
+    asks.filter(([, asked]) => !asked).map(([name]) => name),
+    Object.keys(NO_LINK),
+  );
+  assert.equal(asks.length, 6);
+  for (const file of [
+    ...globSync(`${PROVIDER}**/*.ts`),
+    ...globSync('db/migrations/*.sql'),
+  ])
+    assert.doesNotMatch(readFileSync(file, 'utf8'), /location_parent/u, file);
 });

@@ -158,13 +158,16 @@ export const ofKettles = (authored: Json, label: string) => {
   );
 };
 
-/** The whole application over the same company, its pages with it. */
+/** The whole application over the same company, its pages with it. Its worker
+ * takes no chat: it looks every five seconds, and would go on with one that a
+ * test had just ended by hand. */
 export const opened = (w: MarksWorld, tenantSlug: string) =>
   startComposedApplication({
     databaseUrl: w.databaseUrl,
     port: 0,
     tenantSlug,
     compiledApplication: w.compiled as never,
+    assistantRunsAtOnce: 0,
   });
 export type Opened = Awaited<ReturnType<typeof opened>>;
 

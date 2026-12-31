@@ -328,6 +328,67 @@ test('only what empties a basket, and its snapshot, may delete what a guest of a
   }
 });
 
+test('the words of one stored file go when it goes or is read again, and nothing else is deleted', () => {
+  const body = [
+    'DELETE FROM platform.file_text_reads x WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (OLD.tenant_id, OLD.environment_id, OLD.owner_scope, OLD.digest);',
+    'DELETE FROM platform.file_texts x WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (r.tenant_id, r.environment_id, r.owner_scope, r.digest);',
+    'DELETE FROM platform.file_texts;',
+    'DELETE FROM platform.file_text_reads x WHERE true;',
+    'DELETE FROM platform.document_blobs;',
+    'DELETE FROM platform.file_texts x WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (r.tenant_id, r.environment_id, r.owner_scope, r.digest) OR true;',
+  ].join('\n');
+  const approved = [
+    'db/migrations/0485_file_texts.sql',
+    'db/schema.snapshot.json',
+  ];
+  const elsewhere = 'db/migrations/0206_other.sql';
+  const root = createArchitectureFixture({
+    'package.json': packageManifest('fixture'),
+    ...Object.fromEntries([...approved, elsewhere].map((path) => [path, body])),
+  });
+  try {
+    const deletes = checkArchitecture(root).violations.filter(
+      (v) => v.ruleId === 'AUTH006_HARD_DELETE',
+    );
+    const lines = (path: string) =>
+      deletes.filter((v) => v.file === path).map((v) => v.line);
+    for (const path of approved) assert.deepEqual(lines(path), [3, 4, 5, 6]);
+    assert.deepEqual(lines(elsewhere), [1, 2, 3, 4, 5, 6]);
+  } finally {
+    removeArchitectureFixture(root);
+  }
+});
+
+test('only the two statements that keep the list of what is due may take a row off it', () => {
+  const body = [
+    'DELETE FROM platform.erasing_list l WHERE (l.tenant_id, l.environment_id, l.rule_id) = (t, e, rule);',
+    "DELETE FROM platform.erasing_list l WHERE (l.tenant_id, l.environment_id, l.rule_id, l.kind, l.entity_id) = (t, e, r.rule_id, 'record', v->>'entityId') AND NOT EXISTS (SELECT FROM found f WHERE f.item = l.item_id);",
+    'DELETE FROM platform.erasing_list;',
+    'DELETE FROM platform.erasing_holds;',
+    'DELETE FROM platform.document_versions;',
+  ].join('\n');
+  const approved = [
+    'db/migrations/0486_erasing_rules.sql',
+    'db/schema.snapshot.json',
+  ];
+  const elsewhere = 'db/migrations/0206_other.sql';
+  const root = createArchitectureFixture({
+    'package.json': packageManifest('fixture'),
+    ...Object.fromEntries([...approved, elsewhere].map((path) => [path, body])),
+  });
+  try {
+    const deletes = checkArchitecture(root).violations.filter(
+      (v) => v.ruleId === 'AUTH006_HARD_DELETE',
+    );
+    const lines = (path: string) =>
+      deletes.filter((v) => v.file === path).map((v) => v.line);
+    for (const path of approved) assert.deepEqual(lines(path), [3, 4, 5]);
+    assert.deepEqual(lines(elsewhere), [1, 2, 3, 4, 5]);
+  } finally {
+    removeArchitectureFixture(root);
+  }
+});
+
 test('inventory append ownership follows the consolidated domain module path', () => {
   const root = createArchitectureFixture({
     'package.json': packageManifest('fixture'),

@@ -19,8 +19,11 @@ import { barrelOrders } from './barrel-orders.js';
 
 export function aiLimitButtons(authored: unknown) {
   const offered = allPopupOptions(authored as LayoutDefinition).filter(
-    // BULK-1 has a third act for an owner alone (`bulk-stop-button.ts`).
-    ({ engine }) => engine?.button.ownerOnly && engine.kind !== 'stopBulkJob',
+    // Two other acts are an owner's alone: BULK-1's (`bulk-stop-button.ts`) and
+    // CALENDAR-SET-1's (`calendar-set-button`).
+    ({ engine }) =>
+      engine?.button.ownerOnly &&
+      !['stopBulkJob', 'setCalendar'].includes(engine.kind),
   );
   assert.deepEqual(
     offered.map(({ surface, engine }) => [surface, engine!.kind]),

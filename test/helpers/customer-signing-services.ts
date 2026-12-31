@@ -13,6 +13,7 @@ import { connect, createServer } from 'node:net';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type pg from 'pg';
+import { scannerProbe } from '../../apps/api/src/scanner-limits.js';
 import type { StaffRealm } from '../../apps/api/src/staff-protocol.js';
 import {
   fixtureGrantsSigningPermissions,
@@ -64,6 +65,8 @@ export interface CustomerSigning {
 const HOST = 'contact.customer.test';
 const POLICY = 'hosted-proof';
 
+/** What clamd says of a file it did not look at whole. */
+const LEFT_OUT = 'stream: Heuristics.Limits.Exceeded.MaxFileSize FOUND\0';
 /** Speaks clamd's INSTREAM on a local socket and finds every file clean. */
 async function virusScannerStandIn(path: string, inspected: string[]) {
   const daemon = createServer((socket) => {
@@ -79,12 +82,12 @@ async function virusScannerStandIn(path: string, inspected: string[]) {
         frame.readUInt32BE(14 + length) !== 0
       )
         return void socket.destroy();
-      inspected.push(
-        createHash('sha256')
-          .update(frame.subarray(14, 14 + length))
-          .digest('hex'),
-      );
-      socket.end('stream: OK\0');
+      const asked = frame.subarray(14, 14 + length);
+      void scannerProbe().then((probe) => {
+        if (asked.equals(probe)) return socket.end(LEFT_OUT);
+        inspected.push(createHash('sha256').update(asked).digest('hex'));
+        socket.end('stream: OK\0');
+      });
     });
   });
   await new Promise<void>((resolve, reject) =>

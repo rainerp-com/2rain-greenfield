@@ -56,6 +56,10 @@ const COMMITS: Listed = {
     1,
     'The verifier login, when a release is published.',
   ],
+  [`${PROVIDER}/erasing-copy.ts`]: [
+    1,
+    'The clean-up login, which carries the lines of holds and rules to the copy outside. No request, no person.',
+  ],
   [`${PROVIDER}/payment-worker.ts`]: [
     1,
     'The connection worker’s login: it asks a payment service and writes what it said, no request.',
@@ -76,6 +80,10 @@ const COMMITS: Listed = {
     1,
     'The administrative login, when an application is installed.',
   ],
+  [`${PROVIDER}/customization-service.ts`]: [
+    1,
+    'The administrative login of the worker, when a prepared upgrade steps aside for a company’s own change.',
+  ],
   [`${PROVIDER}/migrations.ts`]: [1, 'Migrations.'],
   'apps/api/src/staff-identity.ts': [
     1,
@@ -85,7 +93,11 @@ const COMMITS: Listed = {
     1,
     'The installer’s own login: it opens or closes a kind of change.',
   ],
-  'apps/api/src/staged-scanner-worker.ts': [1, 'The scanner login.'],
+  'apps/api/src/staff-file-room.ts': [
+    1,
+    'The installer’s own login: how much a company, or the server, may keep in files.',
+  ],
+  'apps/api/src/staged-scanner-worker.ts': [2, 'The scanner login.'],
 };
 
 const NEEDS_A_PERSON =
@@ -110,6 +122,10 @@ const ALONE: Listed = {
   [`${PROVIDER}/document-stock-executor.ts`]: [1, NEEDS_A_PERSON],
   [`${PROVIDER}/ledger-capability-executor.ts`]: [1, NEEDS_A_PERSON],
   [`${PROVIDER}/document-send.ts`]: [1, NEEDS_A_PERSON],
+  [`${PROVIDER}/file-text-work.ts`]: [
+    4,
+    'The file reader’s own login. It sets no person, robot or authority; its functions decide.',
+  ],
   [`${PROVIDER}/payment-listener.ts`]: [
     3,
     'The listener’s own login: a message from outside, no request and no person.',
@@ -150,6 +166,7 @@ const ALONE: Listed = {
   'apps/api/src/staff-publisher.ts': [3, 'The publisher’s own login.'],
   'apps/api/src/staged-scanner-worker.ts': [1, 'The scanner login.'],
   'apps/api/src/receipt-sealer.ts': [6, 'The sealer’s own login.'],
+  'apps/api/src/staff-erasing.ts': [4, 'The installer’s own login.'],
   'apps/api/src/staff-protocol.ts': [2, 'A person signs in.'],
   'apps/api/src/staff-erp-transport.ts': [1, 'A person signs in.'],
   'apps/api/src/staff-identity.ts': [2, 'A person signs in.'],

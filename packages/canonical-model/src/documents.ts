@@ -100,10 +100,60 @@ export const DOCUMENT_ATTACH_CAPABILITY =
 export const DOCUMENTS_PAYLOAD_VERSION =
   'northstar.documents-payload/v1' as const;
 
-export const DOCUMENT_BLOB_MAX_BYTES = 20 * 1024 * 1024;
-export const DOCUMENT_STAGING_MAX_BYTES = 40 * 1024 * 1024;
-export const DOCUMENT_TENANT_MAX_BYTES = 100 * 1024 * 1024;
+/** FILE-ROOM-1: one file. What a company may keep stands in `platform.file_room`. */
+export const DOCUMENT_BLOB_MAX_BYTES = 100 * 1024 * 1024;
+export const DOCUMENT_STAGING_MAX_BYTES = 400 * 1024 * 1024;
+/** What a file of a record may be; every place that takes any file takes these. */
+export const DOCUMENT_CONTENT_TYPES = [
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'text/plain',
+  'text/csv',
+] as const;
+/** An older reader refuses a category that names one of the four newer kinds, or
+ * more than the 20 MiB of before. */
+export const FILE_KINDS_SURFACE_READER = 420;
+const FIRST_KINDS: readonly string[] = DOCUMENT_CONTENT_TYPES.slice(0, 3);
+export const takesNewerFiles = (category: {
+  readonly contentTypes: readonly string[];
+  readonly maxBytes: number;
+}): boolean =>
+  category.maxBytes > 20 * 1024 * 1024 ||
+  category.contentTypes.some((type) => !FIRST_KINDS.includes(type));
+/** What a place takes where the newer kinds and sizes are closed (`moreFiles`):
+ * what every place took before. The database holds the same line. */
+export const filesTakenHere = (
+  place: {
+    readonly contentTypes: readonly string[];
+    readonly maxBytes: number;
+  },
+  more: boolean,
+): { readonly contentTypes: readonly string[]; readonly maxBytes: number } =>
+  more
+    ? place
+    : {
+        contentTypes: place.contentTypes.filter((type) =>
+          FIRST_KINDS.includes(type),
+        ),
+        maxBytes: Math.min(place.maxBytes, 20 * 1024 * 1024),
+      };
+export const EVERY_FILE = Object.freeze({
+  contentTypes: DOCUMENT_CONTENT_TYPES,
+  maxBytes: DOCUMENT_BLOB_MAX_BYTES,
+});
+/** What a photo may have as it arrives; it is stored smaller. */
+export const DOCUMENT_PHOTO_MAX_BYTES = 40 * 1024 * 1024;
 export const DOCUMENT_RESPONSE_MILLISECONDS = 30_000;
+/** How much longer a file may be under way: a second for each MiB, so 8 Mbit/s
+ * are enough. Every clock on the way in, through the check and out adds it. */
+export const transferMilliseconds = (bytes: number): number =>
+  Math.ceil(Math.min(bytes, DOCUMENT_BLOB_MAX_BYTES) / (1024 * 1024)) * 1000;
+/** What is this large has a place of its own on the way in, one at a time, so
+ * that slow lines never stop the photos of others. */
+export const DOCUMENT_LARGE_BYTES = 20 * 1024 * 1024;
 
 export const DOCUMENT_DEMO_SCANNER_LABEL =
   'Demo only — malware scanning disabled';

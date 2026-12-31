@@ -170,7 +170,7 @@ test('a landing that ran only its scans is no red, and does not end an older one
 
 test('main-evidence.yml runs the changed controls on every push to main, read-only', () => {
   const wf = readFileSync('.github/workflows/main-evidence.yml', 'utf8');
-  assert.match(wf, /^ {6}fail-fast: false\n {6}max-parallel: 8$/mu);
+  assert.match(wf, /^ {6}fail-fast: false\n {6}max-parallel: 4$/mu);
   assert.match(
     wf,
     /^on:\n {2}push:\n {4}branches:\n {6}- main\n\npermissions:\n {2}contents: read$/mu,
@@ -182,6 +182,8 @@ test('main-evidence.yml runs the changed controls on every push to main, read-on
   assert.match(wf, /expected-red-on-demand\.mjs outcome/u);
   assert.match(wf, /if: needs\.select-controls\.outputs\.names_a != '\[\]'/u);
   assert.match(wf, /if: needs\.select-controls\.outputs\.names_b != '\[\]'/u);
+  assert.match(wf, /if: needs\.select-controls\.outputs\.names_c != '\[\]'/u);
+  assert.match(wf, /if: needs\.select-controls\.outputs\.names_d != '\[\]'/u);
   for (const [, ref] of wf.matchAll(/uses: [^@\s]+@(\S+)/gu))
     assert.match(ref ?? '', /^[0-9a-f]{40}$/u);
   for (const m of wf.matchAll(

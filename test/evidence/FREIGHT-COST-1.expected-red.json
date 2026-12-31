@@ -775,7 +775,7 @@
     {
       "name": "late-cost-undo-waits",
       "claim": "A cost is not taken out while goods that brought it back wait for the books.",
-      "file": "db/migrations/0348_bill_price.sql",
+      "file": "db/migrations/0299_stock_differences.sql",
       "original": "IF north_star_internal.stock_cost_waiting(c,ARRAY(SELECT s.item_id FROM",
       "replacement": "IF false AND north_star_internal.stock_cost_waiting(c,ARRAY(SELECT s.item_id FROM",
       "test": {

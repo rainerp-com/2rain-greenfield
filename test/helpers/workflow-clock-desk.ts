@@ -547,6 +547,12 @@ export async function clockDesk(
         await desk.gateway.loadView(await approver()),
         COMPANY,
       ))!.day,
+    /** What the clocks of the company show now. */
+    time: async () =>
+      (await clocks.today(
+        await desk.gateway.loadView(await approver()),
+        COMPANY,
+      ))!.time,
     /** The clock that a workflow has now. */
     shown: async (person: TrustedRequestContext, workflowId: string) =>
       (

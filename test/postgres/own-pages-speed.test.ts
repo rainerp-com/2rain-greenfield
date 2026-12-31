@@ -1,4 +1,4 @@
-// postgres-suite: postgres-877 (estimate 230 s)
+// postgres-suite: postgres-364 (estimate 66 s)
 /**
  * PAGES-1: what a page of four tiles, two charts and two lists costs over
  * 10,000 records, beside the list's own page, and the fullest page there can

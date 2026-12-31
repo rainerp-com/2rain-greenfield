@@ -93,6 +93,10 @@ const TAX = {
   person: 'A person reads every box of a return, and what is booked',
 };
 const DOOR = { person: 'It lets rows from outside in, by a key they hold' };
+const TRIP = {
+  person:
+    'A person reads who goes along, in what order and what is booked anew, and says yes to that',
+};
 const THEIR_ANSWER = { person: 'It is the answer that a person is asked for' };
 
 export const STEP_ANSWERS: Readonly<Record<StepKind, Answer>> = {
@@ -185,9 +189,13 @@ export const STEP_ANSWERS: Readonly<Record<StepKind, Answer>> = {
   answerRow: THEIR_ANSWER,
   forgetChoice: { person: 'It is what they themselves let be remembered' },
   addAiLimit: OWNER,
+  setCalendar: OWNER,
   liftAiLimit: OWNER,
   stopBulkJob: OWNER,
   customerAccess: { person: 'It gives somebody access' },
+  fitIn: TRIP,
+  bookNewTimes: TRIP,
+  planDay: TRIP,
   openLabels: ITS_VIEW,
   goTo: ITS_VIEW,
   countLine: ITS_VIEW,

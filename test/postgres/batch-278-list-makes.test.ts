@@ -1,4 +1,4 @@
-// postgres-suite: postgres-618 (estimate 260 s)
+// postgres-suite: postgres-618 (estimate 162 s)
 /**
  * BATCH-278: LINK-SET-LATER-S3 with LOST-SAYS-1. A button that makes a record
  * holds the record it makes it from, so that its customer stays the one that

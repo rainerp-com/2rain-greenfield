@@ -671,36 +671,22 @@ function approvalDeclaration(operation: RegisteredOperationDefinition): string {
  * Never the revision, the company or the grant: whoever says yes does so to
  * the record as it stands then. A new record is not among them: one is made by
  * a button of the record it belongs to, which makes it once, or by the run
- * itself (`requestApproval`). `arguments` may be given in part; what is
- * missing is said to the body's author when the act cannot do without it.
+ * itself (`requestApproval`). Nor what a move asks of whoever does it, a
+ * reason for example: the person who says yes fills it in (STANDING-YES-1A).
  */
 const PROPOSED_INPUT = Object.freeze({
   updateRecordEffect: ['patch', 'recordId'],
-  transitionStateEffect: ['arguments', 'recordId'],
+  transitionStateEffect: ['recordId'],
   archiveRecordEffect: ['recordId'],
   restoreRecordEffect: ['recordId'],
   registeredCapabilityEffect: ['recordId'],
 } as const satisfies Record<string, readonly string[]>);
 type ProposedEffect = keyof typeof PROPOSED_INPUT;
 
-/** The fields a move of its own asks for; none for most. */
-const asksFields = (operation: RegisteredOperationDefinition) =>
-  operation.effect.kind === 'transitionStateEffect' &&
-  operation.inputContract!.fields.length > 0;
-
 function proposeDeclaration(operation: RegisteredOperationDefinition): string {
   const declarations = operationArgumentDeclarations(operation);
-  const effect = operation.effect.kind as ProposedEffect;
-  const fields = operation.inputContract!.fields.map(
-    ({ fieldId, enumOptionIds, fieldKind }) =>
-      `${JSON.stringify(fieldId)}?: ${enumOptionIds.length ? enumOptionIds.map((id) => JSON.stringify(id)).join(' | ') : scalarType(fieldKind)}`,
-  );
-  const keys = PROPOSED_INPUT[effect].flatMap((key): string[] =>
-    key === 'arguments'
-      ? asksFields(operation)
-        ? [`arguments?: ${objectType(fields)}`]
-        : []
-      : [declarations.get(key)!],
+  const keys = PROPOSED_INPUT[operation.effect.kind as ProposedEffect].map(
+    (key) => declarations.get(key)!,
   );
   return `propose(act: ${JSON.stringify(operation.operationId)}, input: ${objectType(keys)}, says: string): number;`;
 }
@@ -711,35 +697,18 @@ function assertProposedInput(
   view: RequestRuntimeView,
 ): void {
   const effect = operation.effect.kind as ProposedEffect;
-  const allowed = PROPOSED_INPUT[effect].filter(
-    (key) => key !== 'arguments' || asksFields(operation),
-  );
-  assertKeys(
-    input,
-    allowed.filter((key) => key !== 'arguments' || Object.hasOwn(input, key)),
-  );
+  assertKeys(input, PROPOSED_INPUT[effect]);
   requiredUuid(input.recordId, 'recordId');
   if (operation.tier !== 'o0') return;
-  // The rest of a move's fields is the person's to fill in: only what is given
-  // is held against the contract.
-  const given = input.arguments;
-  const contract =
-    given === undefined || !isRecord(given)
-      ? operation.inputContract!
-      : {
-          ...operation.inputContract!,
-          fields: operation.inputContract!.fields.map((field) => ({
-            ...field,
-            required: field.required && Object.hasOwn(given, field.fieldId),
-          })),
-        };
-  if (effect === 'transitionStateEffect' && given === undefined) return;
-  if (effect === 'archiveRecordEffect' || effect === 'restoreRecordEffect')
+  // What a move asks is the person's to fill in.
+  if (
+    effect === 'transitionStateEffect' ||
+    effect === 'archiveRecordEffect' ||
+    effect === 'restoreRecordEffect'
+  )
     return;
   parseMutationInput(
-    { ...operation, inputContract: contract } as Parameters<
-      typeof parseMutationInput
-    >[0],
+    operation as Parameters<typeof parseMutationInput>[0],
     { ...input, expectedRevision: 1 },
     view.projections.surface.payload,
     view.projections.operation.payload,

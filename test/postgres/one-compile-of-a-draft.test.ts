@@ -1,4 +1,4 @@
-// postgres-suite: postgres-743 (estimate 150 s)
+// postgres-suite: postgres-743 (estimate 45 s)
 /**
  * BUTTON-ACTS-2: a money document brings its buttons "Mark as sent" and "Not
  * sent after all" with it, written into the change while it is drafted. They are

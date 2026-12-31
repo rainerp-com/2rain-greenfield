@@ -196,6 +196,11 @@
           "file": "test/postgres/books-proof.test.ts",
           "name": "two of one name are told apart",
           "expected": "a figure of another record of the same name stands as “now”"
+        },
+        {
+          "file": "test/postgres/books-proof.test.ts",
+          "name": "a report that asks something else now gives no difference",
+          "expected": "another sum stands as if the records had changed"
         }
       ]
     },

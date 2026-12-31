@@ -1,0 +1,10 @@
+{
+  "packet": "OTHER-NAMES-1",
+  "rationale": {
+    "unobserved": "OTHER-NAMES-1 adds otherNames, the record types whose rows are other names of a record, or words that mean the same. No first-party package declares it, so the coverage packages do not observe it: the aliases of an item say the same through searchChildren. otherNameRefusal is its one check, called by Customize apply and the compiler; test/unit/declare-other-names-customize.test.ts observes it present, absent, with and without a link, taken off and refused, and test/postgres/other-names.test.ts and other-names-rights.test.ts what it does on PostgreSQL."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.otherNames.$presence",
+    "authoredLanguage:$.otherNames[].thingRelationId.$presence"
+  ]
+}

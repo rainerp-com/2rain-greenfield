@@ -1,4 +1,4 @@
-// postgres-suite: postgres-779 (estimate 520 s)
+// postgres-suite: postgres-779 (estimate 307 s)
 /**
  * READ-LINK-90-1, by clicking: the company fills in 14 days to answer and 90 to
  * read, the approver reads what that means, the customer opens the same link on

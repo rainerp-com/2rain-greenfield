@@ -32,6 +32,7 @@ import {
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import { calendarOfMoment, daySpans } from './day-spans.js';
 import { bookingPlacesRead, placedRoles } from './booking-places.js';
 import { NAME_KEPT } from './engine-read-common.js';
 import { dueStorage } from './meter-readings.js';
@@ -128,13 +129,20 @@ async function beganOn(
   view: RequestRuntimeView,
   rule: BoundStepDeadline,
   recordIds: readonly string[],
+  company: string,
   calendar: { readonly zone: string; readonly boundary: string },
 ): Promise<ReadonlyMap<string, string>> {
+  const began =
+    'CASE WHEN moved.state = $5 THEN moved.at WHEN moved.at IS NULL AND $9 THEN made.at END';
+  const its = calendarOfMoment(
+    began,
+    await daySpans(client, company),
+    '$6::text',
+    '$7::time',
+  );
   const { rows } = await client.query<{ id: string; day: string | null }>(
     `SELECT asked.id,
-            to_char(((CASE WHEN moved.state = $5 THEN moved.at
-                           WHEN moved.at IS NULL AND $9 THEN made.at END)
-                     AT TIME ZONE $6 - $7::time)::date, 'YYYY-MM-DD') AS day
+            to_char(((${began}) AT TIME ZONE ${its.zone} - ${its.boundary})::date, 'YYYY-MM-DD') AS day
        FROM unnest($4::text[]) asked(id)
        LEFT JOIN LATERAL (
          SELECT d.recorded_at AS at, c#>>'{newState,value}' AS state
@@ -209,6 +217,7 @@ async function stepRows(
               view,
               rule,
               waiting.map(({ id }) => id),
+              company,
               calendar,
             ),
           );
