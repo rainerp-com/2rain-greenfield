@@ -96,6 +96,8 @@ const PASS_MS = 10_000;
 export const MOST_TRIES = 10;
 /** Whose clock began a run may not do any more what it needs. */
 export const CLOCK_NO_RIGHT = 'clock-person-no-right';
+/** WAIT-DAY-1: it waits for a day, and nobody can say which day it is there. */
+export const NO_CALENDAR = 'WAITS_FOR_DAY_NO_CALENDAR';
 const LONGEST_PAUSE_S = 900;
 const TRY_FAILED = 'try-failed';
 /** Of the run `r`: the failed tries since its last step, or since a person let it
@@ -751,7 +753,11 @@ export class PostgresWorkflowExecution {
       }),
     );
     if (!met) {
-      await setStatus(client, run, 'WAITING', null);
+      // A day that nobody can name never comes. Where something else is waited
+      // for too, that still can: such a run waits on, and can be answered.
+      if (began.today === null && call.branches.every((one) => 'day' in one))
+        await setStatus(client, run, 'SUSPENDED', NO_CALENDAR);
+      else await setStatus(client, run, 'WAITING', null);
       return;
     }
     await answer(met);

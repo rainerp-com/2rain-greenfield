@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "packet": "WAIT-DAY-1",
+  "entries": [
+    {
+      "name": "wait-day-1-stops-without-a-calendar",
+      "claim": "A run that waits for nothing but a day, in a company nobody can name the day of, stops and is told. Without the rule it stands on WAITING for ever and is in no list of what failed.",
+      "file": "packages/postgres-provider/src/workflow-execution.ts",
+      "original": "      if (began.today === null && call.branches.every((one) => 'day' in one))\n",
+      "replacement": "      if (began.today === '' && call.branches.every((one) => 'day' in one))\n",
+      "test": {
+        "files": ["test/postgres/workflow-wait-day.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-wait-day.test.ts",
+          "name": "without a calendar it stops at once, and is told among what failed",
+          "expected": "WAITS_FOR_DAY_NO_CALENDAR"
+        },
+        {
+          "file": "test/postgres/workflow-wait-day.test.ts",
+          "name": "let go on without a calendar it stops again, with the same words",
+          "expected": "false !== true"
+        },
+        {
+          "file": "test/postgres/workflow-wait-day.test.ts",
+          "name": "without a calendar an answer, or time, still ends a wait that names a day too",
+          "expected": "WAITS_FOR_DAY_NO_CALENDAR"
+        },
+        {
+          "file": "test/postgres/workflow-wait-day.test.ts",
+          "name": "with a calendar it waits for that same day, and ends",
+          "expected": "WAITS_FOR_DAY_NO_CALENDAR"
+        }
+      ]
+    }
+  ]
+}
