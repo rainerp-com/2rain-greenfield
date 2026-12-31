@@ -41,7 +41,14 @@ export function stagedScannerClient(
                 ? resolve(true)
                 : res.statusCode === 422
                   ? resolve(false)
-                  : unavailable(),
+                  : res.statusCode === 409
+                    ? reject(
+                        new DocumentRequestError(
+                          409,
+                          'This file is no longer waiting. Add it again.',
+                        ),
+                      )
+                    : unavailable(),
             );
             res.once('error', unavailable);
           },

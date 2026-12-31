@@ -77,7 +77,7 @@ export async function startDocumentScanner(
           ).rows[0]!;
           // FILE-ROOM-1: a large file is looked at for a minute and more, and
           // nobody who changes a design or a right waits for that. All is
-          // asked again afterwards; of two tries at once the first one counts.
+          // asked again afterwards.
           await client.query('COMMIT');
           const verdict = await scanner.scan({
             bytes: stage.bytes,
@@ -92,7 +92,8 @@ export async function startDocumentScanner(
           await client.query('BEGIN');
           await client.query("SET LOCAL statement_timeout='25s'");
           clean = await verdictNow();
-          if (clean === null) {
+          // Of two tries at once the bad answer counts, whichever came first.
+          if (clean === null || (clean && !verdict.clean)) {
             clean = verdict.clean;
             await client.query(
               'SELECT platform.record_document_scan($1,$2,$3,$4,$5,$6,$7)',
@@ -102,7 +103,7 @@ export async function startDocumentScanner(
         }
         await client.query('COMMIT');
         res.statusCode = clean ? 204 : 422;
-      } catch {
+      } catch (error) {
         if (client) {
           try {
             await client.query('ROLLBACK');
@@ -111,7 +112,10 @@ export async function startDocumentScanner(
             client = undefined;
           }
         }
-        res.statusCode = 503;
+        // The file was replaced, taken back or its design changed: the scanner
+        // itself is well.
+        res.statusCode =
+          (error as { code?: string }).code === 'D0409' ? 409 : 503;
       } finally {
         client?.release();
         res.end();

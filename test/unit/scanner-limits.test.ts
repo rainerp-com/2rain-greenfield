@@ -14,18 +14,18 @@ import type { DocumentScanner } from '../../packages/postgres-provider/src/docum
 
 const MiB = 1024 * 1024;
 
-test('what a scanner is asked with is small, and its bad part lies in one file of more than 100 MiB', async () => {
+test('what a scanner is asked with is small, and its bad part lies in one file of more than our own check lets through', async () => {
   const probe = await scannerProbe();
-  assert.ok(probe.length < MiB);
+  assert.ok(probe.length < 4 * MiB);
   assert.equal(probe.readUInt16LE(8), 8, 'the outer file is packed');
   const size = probe.readUInt32LE(22);
-  assert.ok(size > 100 * MiB);
+  assert.ok(size > 512 * MiB);
   const name = probe.readUInt16LE(26);
   const inner = inflateRawSync(
     probe.subarray(30 + name, 30 + name + probe.readUInt32LE(18)),
   );
   assert.equal(inner.length, size);
-  assert.ok(inner.indexOf('ANTIVIRUS-TEST-FILE') > 100 * MiB);
+  assert.ok(inner.indexOf('ANTIVIRUS-TEST-FILE') > 512 * MiB);
   assert.equal(await scannerProbe(), probe);
 });
 

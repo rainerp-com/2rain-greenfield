@@ -65,7 +65,7 @@ Which blocks make this, and can a company build the same without us? The files f
 The virus check, as above. All six shoulds are done: a large file on its way out has a place of its own; `staff file-room` takes its locks as an upload does; no small copy is kept after its file went; what older categories take is said above; nobody who changes a design or a right waits for a scan; of a PNG only what its picture needs is kept.
 
 ## For the join
-- `0447` changes eight texts in place, so it comes after every migration that states one of them whole.
+- `0447` changes seven texts in place, so it comes after every migration that states one of them whole.
 - `0447` and reader 324 are provisional. `carry_record_files` (0448 of BATCH-302) holds the old number: `taken > north_star_internal.file_room_left(...)` instead of its sums. The migration refuses until then.
 - Once `program_guard_tables` stands before it, the last lines of `0447` become a plain call. OUTSIDE-1-E1 needs answers for `file_room`, `file_room_server`, `file_small_pictures`.
 - `file_room_server` joins the governed list of tables without a tenant, as `workflow_start_limits` did: one line, one number.

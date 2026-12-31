@@ -6,12 +6,13 @@ import { DocumentRequestError } from '../../../packages/runtime/src/document-gat
 /**
  * FILE-ROOM-1: ClamAV leaves out what is over its limits and still answers
  * "OK", unless its settings say `AlertExceedsMax yes`. So it is asked once with
- * a small ZIP that holds one file of 150 MiB, itself a ZIP: 150 MiB of nothing
+ * a small ZIP that holds one file of 520 MiB, itself a ZIP: 520 MiB of nothing,
+ * more than our own check lets a packed file hold (document-office-worker.mjs),
  * and, behind it, the harmless text every virus scanner is tried with. Who
  * leaves that one file out has not seen the text, and who then answers "OK" is
  * trusted with no file at all.
  */
-const NOTHING = 150;
+const NOTHING = 520;
 /** The test text of EICAR, put together here so that no scanner of a developer
  * takes this file for one. */
 const TRIED_WITH = [
@@ -30,7 +31,7 @@ interface Part {
 }
 const lengthOf = (stretches: readonly Buffer[]) =>
   stretches.reduce((sum, one) => sum + one.length, 0);
-/** The ZIP in stretches, so that nobody holds the 150 MiB. */
+/** The ZIP in stretches, so that nobody holds the 520 MiB. */
 function zip(parts: readonly Part[]): readonly Buffer[] {
   const files: Buffer[] = [];
   const directory: Buffer[] = [];

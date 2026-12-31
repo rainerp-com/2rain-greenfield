@@ -682,30 +682,19 @@ test(
           assert.ok(pending);
           const staged = await stage(s, key, photo, bytes);
           assert.ok(staged);
-          let release!: () => void;
-          f.scan.hold = new Promise<void>((resolve) => (release = resolve));
-          try {
-            const inspected = f.scan.inspected;
-            const verdict = scan(staged, bytes);
-            while (
-              f.scan.inspected === inspected ||
-              !(await scanWaiting(f.pool))
-            )
-              await new Promise((resolve) => setTimeout(resolve, 50));
-            await f.staffAction(
+          // Found clean, and its row held by another hand while the request is
+          // taken back: so its bytes stay, and only the live grant refuses it.
+          assert.equal(await scan(staged, bytes), true);
+          await rowHeld(f.pool, staged.upload, () =>
+            f.staffAction(
               'revoke',
               target.recordId,
               null,
               s.grant,
               company,
               definition,
-            );
-            release();
-            assert.equal(await verdict, true);
-          } finally {
-            f.scan.hold = undefined;
-            release();
-          }
+            ),
+          );
           assert.equal(
             await publish(s, key),
             null,
@@ -717,8 +706,8 @@ test(
             'Revocation during scan published a version',
           );
           assert.equal(await submissions(s.grant), 0);
-          // Revocation freed the grant's unpublished stage (the one under the
-          // running scan was skipped and expires with the grant).
+          // Revocation freed the grant's unpublished stage (the one that was held
+          // was skipped and expires with the grant).
           assert.equal(
             (
               await f.pool.query(
@@ -732,6 +721,52 @@ test(
           assert.ok((await f.events(s.grant, 'refuse')) >= 1);
           // A retry after revocation reads no receipt either.
           assert.deepEqual(await status(s), []);
+        },
+      );
+
+      await verify(
+        'FILE-ROOM-1: while a file is scanned the scanner holds nothing, and a request taken back meanwhile publishes nothing',
+        async () => {
+          const target = await createStop(f.morgan);
+          const s = await open(target);
+          const key = randomUUID(),
+            bytes = png();
+          const staged = await stage(s, key, photo, bytes);
+          assert.ok(staged);
+          let release!: () => void;
+          f.scan.hold = new Promise<void>((resolve) => (release = resolve));
+          try {
+            const inspected = f.scan.inspected;
+            const verdict = scan(staged, bytes).then(
+              (clean) => (clean ? 'clean' : 'refused'),
+              (error: Error) => error.message,
+            );
+            while (f.scan.inspected === inspected)
+              await new Promise((resolve) => setTimeout(resolve, 50));
+            assert.equal(
+              await scanWaiting(f.pool),
+              false,
+              'a scan held a transaction open',
+            );
+            await f.staffAction(
+              'revoke',
+              target.recordId,
+              null,
+              s.grant,
+              company,
+              definition,
+            );
+            release();
+            assert.equal(
+              await verdict,
+              'This file is no longer waiting. Add it again.',
+            );
+          } finally {
+            f.scan.hold = undefined;
+            release();
+          }
+          assert.equal(await publish(s, key), null);
+          assert.equal(await versions(target), 0);
         },
       );
 
@@ -755,48 +790,27 @@ test(
           1,
           'a replaced stage kept its bytes',
         );
-        // A stage held by its running scan is not retired, so a second upload
-        // for the same slot stages beside it and both scan clean.
+        // A stage whose row somebody holds is not retired, so a second upload
+        // for the same slot stages beside it and both are found clean.
         const secondKey = randomUUID(),
           secondBytes = png();
-        let second: Awaited<ReturnType<typeof stage>>;
-        let release!: () => void;
-        f.scan.hold = new Promise<void>((resolve) => (release = resolve));
-        try {
-          const inspected = f.scan.inspected;
-          const verdict = scan(first, firstBytes);
-          while (f.scan.inspected === inspected || !(await scanWaiting(f.pool)))
-            await new Promise((resolve) => setTimeout(resolve, 50));
-          second = await stage(s, secondKey, photo, secondBytes);
-          release();
-          assert.equal(await verdict, true);
-        } finally {
-          f.scan.hold = undefined;
-          release();
-        }
-        assert.ok(second, 'a second upload stages while the first is scanned');
-        // The first fills the slot while the second's scan still holds its
-        // stage, so publication cannot retire it; only the slot check stands
-        // between the second clean verdict and a second submission.
+        assert.equal(await scan(first, firstBytes), true);
+        const second = await rowHeld(f.pool, first.upload, () =>
+          stage(s, secondKey, photo, secondBytes),
+        );
+        assert.ok(second, 'a second upload stages while the first is held');
+        assert.equal(await scan(second, secondBytes), true);
+        // The first fills the slot while the second's row is held, so
+        // publication cannot retire it; only the slot check stands between the
+        // second clean verdict and a second submission.
         const settle = (key: string) =>
           publish(s, key).then(
             (receipt) => (receipt ? 'published' : 'refused'),
             (error: Error) => 'failed: ' + error.message,
           );
-        const outcomes: string[] = [];
-        f.scan.hold = new Promise<void>((resolve) => (release = resolve));
-        try {
-          const inspected = f.scan.inspected;
-          const verdict = scan(second, secondBytes);
-          while (f.scan.inspected === inspected || !(await scanWaiting(f.pool)))
-            await new Promise((resolve) => setTimeout(resolve, 50));
-          outcomes.push(await settle(firstKey));
-          release();
-          assert.equal(await verdict, true);
-        } finally {
-          f.scan.hold = undefined;
-          release();
-        }
+        const outcomes: string[] = [
+          await rowHeld(f.pool, second.upload, () => settle(firstKey)),
+        ];
         outcomes.push(await settle(secondKey));
         assert.deepEqual(
           outcomes.sort(),
@@ -1366,6 +1380,23 @@ test(
 
 function createDigest(bytes: Buffer) {
   return createHash('sha256').update(bytes).digest('hex');
+}
+
+/** While somebody else holds the row of a waiting file. */
+async function rowHeld<T>(pool: Pool, upload: string, work: () => Promise<T>) {
+  const holder = await pool.connect();
+  try {
+    await holder.query('BEGIN');
+    const { rowCount } = await holder.query(
+      'SELECT FROM platform.document_upload_staging WHERE upload_id=$1 FOR UPDATE',
+      [upload],
+    );
+    assert.equal(rowCount, 1);
+    return await work();
+  } finally {
+    await holder.query('ROLLBACK');
+    holder.release();
+  }
 }
 
 async function scanWaiting(pool: Pool) {
