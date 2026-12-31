@@ -185,7 +185,7 @@
         {
           "file": "test/postgres/collect-says.test.ts",
           "name": "BATCH-296: nothing of another company is told, with a customer or without",
-          "expected": "."
+          "expected": "\\+ .*"
         }
       ]
     },
