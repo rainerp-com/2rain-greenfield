@@ -11,6 +11,7 @@ import {
   popupCommand,
   popupOptionId,
 } from '../../packages/customization/src/popup-revision.js';
+import { NO_OTHER_CURRENCIES } from './books-design.js';
 import { ADD_LIMIT, COMPANY_PAGE, LIFT_LIMIT } from './not-an-owner.js';
 import { rentalApplication } from './line-totals-fixture.js';
 import { booksAuthored, type Json } from './monthly-books-designs.js';
@@ -45,6 +46,7 @@ export function aiLimitButtons(authored: unknown) {
  * made itself, for a demo to start with. */
 export function applicationWithAiLimits() {
   const authored = booksAuthored([
+    NO_OTHER_CURRENCIES,
     ...aiLimitButtons(booksAuthored([])),
     ...(barrelOrders as unknown as readonly Json[]),
   ]);

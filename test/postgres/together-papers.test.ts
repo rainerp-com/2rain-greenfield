@@ -6,8 +6,10 @@
  * does not come to the same is told with its amount. Two currencies are refused in words.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { useOtherCurrencies } from '../helpers/other-currency.js';
 import { ownBillsDesign } from '../helpers/own-company-bills-design.js';
 import {
   BILL,
@@ -193,10 +195,18 @@ test('papers between companies as one', { timeout: 900_000 }, async (t) => {
       });
 
       await t.test('two currencies are refused before any figure', async () => {
+        const dollars = randomUUID();
+        await useOtherCurrencies(
+          w.pool,
+          w.rental,
+          { USD: [[today(), '1.35']] },
+          { accounts: { '1020': [dollars, 'USD'] } },
+        );
+        w.accounts.set(`${w.rental} 1020`, dollars);
         await h.entry(
           w.rental,
           [
-            ['1010', 'D', 55_55],
+            ['1020', 'D', 55_55],
             ['4500', 'C', 55_55],
           ],
           'USD',

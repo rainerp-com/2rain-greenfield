@@ -317,7 +317,7 @@ DECLARE home text; whole numeric; owed bigint; credited record; p record; x plat
   IF NOT EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' IN
       ('northstar.ledger:role.cash', 'northstar.ledger:role.undeposited_funds', 'northstar.ledger:role.currency_clearing')) THEN
     SELECT * INTO credited FROM north_star_internal.currency_credited(company, entity, record, false);
-    IF credited.of_record IS NOT NULL THEN SELECT * INTO p FROM north_star_internal.currency_paper(company, credited.of_entity, credited.of_record); 
+    IF credited.of_record IS NOT NULL THEN SELECT * INTO p FROM north_star_internal.currency_paper(company, credited.of_entity, credited.of_record);
       IF p.entry IS NOT NULL AND p.currency = currency_paper_worth.currency THEN
         SELECT * INTO STRICT x FROM platform.ledger_entries y WHERE (y.tenant_id, y.environment_id, y.entry_id)
           = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), p.entry);

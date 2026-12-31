@@ -24,6 +24,7 @@ import {
   type RequestRuntimeView,
 } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { NO_OTHER_CURRENCIES } from '../helpers/books-design.js';
 import { stopChangeButton, STOP_CHANGE } from '../helpers/bulk-stop-button.js';
 import { engineForm, engineHttp } from '../helpers/engine-press.js';
 import {
@@ -102,6 +103,7 @@ const types: readonly Json[] = [
 const chain = (): readonly Json[] => {
   const authored = booksAuthored(types);
   return [
+    NO_OTHER_CURRENCIES as unknown as Json,
     ...types,
     tickedButton(authored, {
       list: at('surface', `${CRATE}_list`),
