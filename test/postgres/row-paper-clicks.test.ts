@@ -1,4 +1,4 @@
-// postgres-suite: postgres-743 (estimate 120 s)
+// postgres-suite: postgres-907 (estimate 120 s)
 /**
  * YEAR-SLIPS-1, part B, clicked in a real browser: on types made up for the
  * test the owner makes a layout for the rows of a report in Customize, names it

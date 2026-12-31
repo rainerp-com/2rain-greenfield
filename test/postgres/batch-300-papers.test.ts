@@ -1,4 +1,4 @@
-// postgres-suite: postgres-1000 (estimate 40 s)
+// postgres-suite: postgres-904 (estimate 90 s)
 /**
  * BATCH-300: papers for the rows of a report (YEAR-SLIPS-1) by a layout that says
  * what an empty field does (PAPERS-GAPS-1). A needed field that is empty makes no
