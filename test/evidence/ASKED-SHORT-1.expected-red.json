@@ -9,7 +9,9 @@
       "original": "fieldIds: worths.flatMap(({ worth: { id, currency } }) => [",
       "replacement": "fieldIds: worths.slice(0, 0).flatMap(({ worth: { id, currency } }) => [",
       "test": {
-        "files": ["test/postgres/asked-short-rights.test.ts"]
+        "files": [
+          "test/postgres/asked-short-rights.test.ts"
+        ]
       },
       "kills": [
         {
@@ -21,23 +23,20 @@
     },
     {
       "name": "as1-counted-twice",
-      "claim": "The same ask by the same person for the same customer within a day is one. Without it every press is another amount not earned.",
+      "claim": "The same ask by the same person for the same customer within a day is one. Without it every press is another ask.",
       "file": "db/migrations/0466_asked_short.sql",
       "original": "AND a.asked_at > now_at - interval '1 day' AND (a.asking_type, a.thing_type, a.thing_id) =",
       "replacement": "AND a.asked_at > now_at AND (a.asking_type, a.thing_type, a.thing_id) =",
       "test": {
-        "files": ["test/postgres/asked-short.test.ts"]
+        "files": [
+          "test/postgres/asked-short.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/postgres/asked-short.test.ts",
           "name": "fourteen groups, four Tuesdays: 1,120.00",
           "expected": "15 !== 14"
-        },
-        {
-          "file": "test/postgres/asked-short.test.ts",
-          "name": "a person reads it on the page, with its sum",
-          "expected": "The input did not match the regular expression"
         },
         {
           "file": "test/postgres/asked-short.test.ts",
@@ -53,7 +52,9 @@
       "original": "SELECT count(*) >= 60 FROM",
       "replacement": "SELECT count(*) >= 60000 FROM",
       "test": {
-        "files": ["test/postgres/asked-short.test.ts"]
+        "files": [
+          "test/postgres/asked-short.test.ts"
+        ]
       },
       "kills": [
         {
@@ -70,7 +71,9 @@
       "original": "const asks = heard.said.filter(({ words }) => why.includes(words));",
       "replacement": "const asks = heard.said.filter(({ words }) => why !== words);",
       "test": {
-        "files": ["test/unit/asked-short.test.ts"]
+        "files": [
+          "test/unit/asked-short.test.ts"
+        ]
       },
       "kills": [
         {
@@ -97,7 +100,9 @@
       "original": "      // What was asked for is a help; the refusal is what the person needs.",
       "replacement": "      throw new Error('the ask could not be kept');",
       "test": {
-        "files": ["test/unit/asked-short.test.ts"]
+        "files": [
+          "test/unit/asked-short.test.ts"
+        ]
       },
       "kills": [
         {
@@ -114,7 +119,9 @@
       "original": "carries(one, 'of=askedShort')",
       "replacement": "carries(one, 'of=nothingOfTheKind')",
       "test": {
-        "files": ["test/unit/asked-short.test.ts"]
+        "files": [
+          "test/unit/asked-short.test.ts"
+        ]
       },
       "kills": [
         {
@@ -131,7 +138,9 @@
       "original": "AND a.worth IS NOT NULL AND a.ask_id IS DISTINCT FROM was.ask_id",
       "replacement": "AND a.worth IS NULL AND a.ask_id IS DISTINCT FROM was.ask_id",
       "test": {
-        "files": ["test/postgres/asked-short.test.ts"]
+        "files": [
+          "test/postgres/asked-short.test.ts"
+        ]
       },
       "kills": [
         {
@@ -148,7 +157,9 @@
       "original": "...wholeLists(lists.flatMap(({ list }) => list ?? [])),",
       "replacement": "...wholeLists(lists.flatMap(({ list }) => list ?? []).slice(0, 0)),",
       "test": {
-        "files": ["test/postgres/asked-short-rights.test.ts"]
+        "files": [
+          "test/postgres/asked-short-rights.test.ts"
+        ]
       },
       "kills": [
         {
@@ -165,7 +176,9 @@
       "original": "              // Checked before: it is the unit the item is counted in.\n              unit: identity.unitId,",
       "replacement": "              // Nothing says what it is counted in.",
       "test": {
-        "files": ["test/postgres/asked-short-stock.test.ts"]
+        "files": [
+          "test/postgres/asked-short-stock.test.ts"
+        ]
       },
       "kills": [
         {
@@ -182,7 +195,9 @@
       "original": "  if (taking.length) {",
       "replacement": "  if (taking.length > 1_000) {",
       "test": {
-        "files": ["test/unit/asked-short.test.ts"]
+        "files": [
+          "test/unit/asked-short.test.ts"
+        ]
       },
       "kills": [
         {
