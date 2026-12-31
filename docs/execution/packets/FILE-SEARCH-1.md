@@ -27,6 +27,17 @@ Reading scans and photos needs a program (Tesseract, free, on our server): board
 - **Finding** (`file-text-find.ts`): `E47`, `e-47` and `E 47` are the same; `E470` and `the 47` are not it. All words must stand on one page; where none has all, the codes among them alone are looked for ("error code E47").
 - **Whose** (0447): the search asks the same functions as the list of a record's files, then reads each record through its type's own list as the person. "More" is never said of a type of which a person sees only their own records.
 
+## Measured in the sandbox (4 cores, PostgreSQL 16)
+| What | Result |
+|---|---|
+| Reading a PDF of 1,000 pages in the closed process | 17 s, in the background |
+| Saving a file, the added row | 0.8 ms |
+| 1,000 manuals of 100 pages kept | 240 MB, of it 56 MB to search by |
+| A code on one page of the 100,000; nothing found | 52 ms; 3 ms |
+| A word that stands on every page | 0.35 s |
+
+The words of the 100,000 pages were made by a program; the page around the search was not measured with them.
+
 ## Decided here, for the owner to change
 - Papers our own program makes from records are not read: they may show figures that the reader of the record may not see, and what is on them stands in the records.
 - To find a file by its words takes the right to open it, not only to see its name.
@@ -43,3 +54,10 @@ Reading scans and photos needs a program (Tesseract, free, on our server): board
 ## Meets others
 - FILE-ROOM-1: both have a 0447 and a trigger on `document_versions`. Its `file_piece` may take the place of the read in `file_text_bytes`. When E1 is joined, the two tables need their answer in its list of what goes.
 - `sources-answer.ts`, `semantic-query-gateway.ts`: a source that answers typed words can be asked by the assistant, for every such source.
+
+## Controls (`test/evidence/FILE-SEARCH-1.expected-red.json`)
+`file-search-needs-the-right-to-open`, `-needs-the-right-to-see-files`, `-no-paper-made-here`, `-not-when-taken-off`, `-words-go-with-the-bytes`. CONTROLS_RESULT
+Companies apart has no control: the tables' key, the function and the list of the type each hold it alone, so no single change turns it red. It has its test, page against page.
+
+## Gates (Node 22.24.0 here, not the pinned 22.22.2; PostgreSQL 16 through fake-docker)
+GATES

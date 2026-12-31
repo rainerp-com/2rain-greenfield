@@ -68,8 +68,7 @@ CREATE TRIGGER document_versions_text_wanted AFTER INSERT ON platform.document_v
 -- Erasing keeps the row of a file and takes out its bytes (ADR-0078): the words go at that moment.
 CREATE FUNCTION north_star_internal.file_text_goes() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
-  DELETE FROM platform.file_text_reads x
-    WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (OLD.tenant_id, OLD.environment_id, OLD.owner_scope, OLD.digest);
+  DELETE FROM platform.file_text_reads x WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (OLD.tenant_id, OLD.environment_id, OLD.owner_scope, OLD.digest);
   RETURN NULL; END $$;
 CREATE TRIGGER document_blobs_text_goes AFTER UPDATE OF bytes ON platform.document_blobs
   FOR EACH ROW WHEN (NEW.bytes IS DISTINCT FROM OLD.bytes) EXECUTE FUNCTION north_star_internal.file_text_goes();
@@ -124,8 +123,7 @@ DECLARE r platform.file_text_reads; BEGIN
   SELECT * INTO r FROM platform.file_text_reads x
     WHERE x.ticket = of_ticket AND x.taken_until > clock_timestamp() FOR UPDATE;
   IF NOT FOUND THEN RETURN false; END IF;
-  DELETE FROM platform.file_texts x
-    WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (r.tenant_id, r.environment_id, r.owner_scope, r.digest);
+  DELETE FROM platform.file_texts x WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (r.tenant_id, r.environment_id, r.owner_scope, r.digest);
   INSERT INTO platform.file_texts
     SELECT r.tenant_id, r.environment_id, r.owner_scope, r.digest, one.at::integer,
         (p->>'page')::integer, p->>'sheet', p->>'heading', (p->>'line')::integer, (p->>'sure')::boolean, p->>'said',

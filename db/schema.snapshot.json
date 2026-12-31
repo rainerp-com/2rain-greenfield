@@ -178096,6 +178096,25 @@
     },
     {
       "schema": "north_star_internal",
+      "name": "file_text_goes",
+      "identity_arguments": "",
+      "kind": "f",
+      "language": "plpgsql",
+      "owner": "postgres",
+      "result_type": "trigger",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.file_text_goes()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$ BEGIN\n  DELETE FROM platform.file_text_reads x WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (OLD.tenant_id, OLD.environment_id, OLD.owner_scope, OLD.digest);\n  RETURN NULL; END $function$\n",
+      "security_definer": true,
+      "leakproof": false,
+      "strict": false,
+      "returns_set": false,
+      "volatility": "v",
+      "parallel_safety": "u",
+      "cost": 100,
+      "estimated_rows": 0,
+      "configuration": ["search_path=pg_catalog, pg_temp"]
+    },
+    {
+      "schema": "north_star_internal",
       "name": "file_text_wanted",
       "identity_arguments": "",
       "kind": "f",
@@ -205929,7 +205948,7 @@
       "language": "plpgsql",
       "owner": "postgres",
       "result_type": "boolean",
-      "definition": "CREATE OR REPLACE FUNCTION platform.file_text_keep(of_ticket uuid, this_reader integer, answer jsonb)\n RETURNS boolean\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE r platform.file_text_reads; BEGIN\n  PERFORM north_star_internal.file_reader_only();\n  SELECT * INTO r FROM platform.file_text_reads x\n    WHERE x.ticket = of_ticket AND x.taken_until > clock_timestamp() FOR UPDATE;\n  IF NOT FOUND THEN RETURN false; END IF;\n  DELETE FROM platform.file_texts x\n    WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (r.tenant_id, r.environment_id, r.owner_scope, r.digest);\n  INSERT INTO platform.file_texts\n    SELECT r.tenant_id, r.environment_id, r.owner_scope, r.digest, one.at::integer,\n        (p->>'page')::integer, p->>'sheet', p->>'heading', (p->>'line')::integer, (p->>'sure')::boolean, p->>'said',\n        array_to_tsvector(ARRAY(SELECT DISTINCT w FROM jsonb_array_elements_text(p->'words') w WHERE w <> ''))\n      FROM jsonb_array_elements(coalesce(answer->'pieces', '[]')) WITH ORDINALITY one(p, at);\n  UPDATE platform.file_text_reads x SET reader = this_reader, tries = 0, ticket = NULL, taken_until = NULL,\n      read_at = clock_timestamp(), why = answer->>'why',\n      unseen_pages = ARRAY(SELECT n::integer FROM jsonb_array_elements_text(coalesce(answer->'unseenPages', '[]')) n),\n      hidden = coalesce((answer->>'hidden')::boolean, false), cut = coalesce((answer->>'cut')::boolean, false)\n    WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (r.tenant_id, r.environment_id, r.owner_scope, r.digest);\n  RETURN true; END $function$\n",
+      "definition": "CREATE OR REPLACE FUNCTION platform.file_text_keep(of_ticket uuid, this_reader integer, answer jsonb)\n RETURNS boolean\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE r platform.file_text_reads; BEGIN\n  PERFORM north_star_internal.file_reader_only();\n  SELECT * INTO r FROM platform.file_text_reads x\n    WHERE x.ticket = of_ticket AND x.taken_until > clock_timestamp() FOR UPDATE;\n  IF NOT FOUND THEN RETURN false; END IF;\n  DELETE FROM platform.file_texts x WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (r.tenant_id, r.environment_id, r.owner_scope, r.digest);\n  INSERT INTO platform.file_texts\n    SELECT r.tenant_id, r.environment_id, r.owner_scope, r.digest, one.at::integer,\n        (p->>'page')::integer, p->>'sheet', p->>'heading', (p->>'line')::integer, (p->>'sure')::boolean, p->>'said',\n        array_to_tsvector(ARRAY(SELECT DISTINCT w FROM jsonb_array_elements_text(p->'words') w WHERE w <> ''))\n      FROM jsonb_array_elements(coalesce(answer->'pieces', '[]')) WITH ORDINALITY one(p, at);\n  UPDATE platform.file_text_reads x SET reader = this_reader, tries = 0, ticket = NULL, taken_until = NULL,\n      read_at = clock_timestamp(), why = answer->>'why',\n      unseen_pages = ARRAY(SELECT n::integer FROM jsonb_array_elements_text(coalesce(answer->'unseenPages', '[]')) n),\n      hidden = coalesce((answer->>'hidden')::boolean, false), cut = coalesce((answer->>'cut')::boolean, false)\n    WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (r.tenant_id, r.environment_id, r.owner_scope, r.digest);\n  RETURN true; END $function$\n",
       "security_definer": true,
       "leakproof": false,
       "strict": false,
@@ -221179,6 +221198,15 @@
     {
       "schema": "north_star_internal",
       "name": "file_reader_only",
+      "identity_arguments": "",
+      "grantor": "postgres",
+      "grantee": "postgres",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
+      "name": "file_text_goes",
       "identity_arguments": "",
       "grantor": "postgres",
       "grantee": "postgres",
@@ -251214,6 +251242,15 @@
       "relation": "document_attachment_audit",
       "name": "document_audit_immutable",
       "definition": "CREATE TRIGGER document_audit_immutable BEFORE DELETE OR UPDATE OR TRUNCATE ON platform.document_attachment_audit FOR EACH STATEMENT EXECUTE FUNCTION platform.reject_document_mutation()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
+      "relation": "document_blobs",
+      "name": "document_blobs_text_goes",
+      "definition": "CREATE TRIGGER document_blobs_text_goes AFTER UPDATE OF bytes ON platform.document_blobs FOR EACH ROW WHEN (new.bytes IS DISTINCT FROM old.bytes) EXECUTE FUNCTION north_star_internal.file_text_goes()",
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false

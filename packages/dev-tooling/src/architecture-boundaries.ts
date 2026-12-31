@@ -454,6 +454,12 @@ function scanPlainAuthorityViolations(
   const copyRetention =
     /^db\/migrations\/\d{4}_outside_pictures\.sql$/u.test(repoPath) ||
     repoPath === 'db/schema.snapshot.json';
+  // FILE-SEARCH-1: the words of a file are read from it anew at any time. They go
+  // when its bytes go, and when it is read again; only these two statements, each
+  // of one stored content, and their generated schema definition may delete them.
+  const wordsRetention =
+    /^db\/migrations\/\d{4}_file_texts\.sql$/u.test(repoPath) ||
+    repoPath === 'db/schema.snapshot.json';
   const ordinaryDeletes =
     /\b(?:hardDeleteBusinessRecord|physicalDeleteBusinessRecord|purgeBusinessData)\b|\bDELETE\s+FROM\b/gi;
   for (const match of source.matchAll(ordinaryDeletes)) {
@@ -495,6 +501,18 @@ function scanPlainAuthorityViolations(
         'DELETE FROM platform.outside_pictures p WHERE p.record_id = ANY(taken) AND (p.tenant_id, p.environment_id, p.company_id) = (tenant, environment, company)',
         match.index,
       )
+    )
+      continue;
+    if (
+      wordsRetention &&
+      (source.startsWith(
+        'DELETE FROM platform.file_text_reads x WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (OLD.tenant_id, OLD.environment_id, OLD.owner_scope, OLD.digest)',
+        match.index,
+      ) ||
+        source.startsWith(
+          'DELETE FROM platform.file_texts x WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (r.tenant_id, r.environment_id, r.owner_scope, r.digest)',
+          match.index,
+        ))
     )
       continue;
     addViolation(
