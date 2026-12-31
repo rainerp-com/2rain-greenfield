@@ -1,6 +1,6 @@
 # STOP-CALL-2: what the read of STOP-CALL-1 left over
 
-Status: BUILT
+Status: BUILT, CODE FINAL
 CI tier: pending
 Branch `packet/STOP-CALL-2` from `packet/STOP-CALL-1` 322fb33361. No migration, function, right, login, table, page, setting or package. Nothing is opened.
 **RULE ZERO.** No page, list or button is touched; this is the platform's own worker for chats. No type, trade or company is named.
@@ -17,10 +17,13 @@ Branch `packet/STOP-CALL-2` from `packet/STOP-CALL-1` 322fb33361. No migration, 
 - `run-worker.ts`: `discard` puts the amount of the queue beside before it talks to the database.
 
 ## Controls (`test/evidence/STOP-CALL-2.expected-red.json`, 4)
-`sc2-unasked-is-charged`, `sc2-two-undos`, `sc2-paid-and-forgotten`, `sc2-counted-twice`; and `sc1-stop-while-reserving` follows its new text. CONTROLS
+`sc2-unasked-is-charged`, `sc2-two-undos`, `sc2-paid-and-forgotten`, `sc2-counted-twice`; and `sc1-stop-while-reserving` follows its new text. Each run red for the reason it names, and restored, here.
 
 ## Gates (this sandbox: PostgreSQL 16, Node 22.22.2)
-GATES
+- PostgreSQL, 0 failed: `agent-run-worker` 27 (one new; two parts say more), `agent-run-store` 13, `staff-assistant-spending`, `staff-customize-page` 3.
+- Seen red before the cure: two Undos (both 200), the charge for what was not asked, the paid answer that was forgotten.
+- Unit: `openai-model` 5 (one new), `agent-run-state` 21, `agent-run-talk` 11, `connector-secrets` 15. Both type checks, eslint, prettier, `regen-shared`, `check-expected-red.sh`, `expected-red-live-target`: clean.
+- Not run: the whole suites, a real AI service.
 
 ## Not covered
 - If the connection is lost in the very moment the amount is committed, it can be written a second time: too much for the chat's own limit, never for the company's money, which is settled apart.
