@@ -5,6 +5,7 @@ import {
   engineTotals,
   type EngineFigurePlan,
 } from './engine-figures.js';
+import { SourceListRefusal } from './engine-read-common.js';
 import {
   isReservation,
   isStockBalance,
@@ -33870,10 +33871,12 @@ function providerBoundaryFailure(
   error: unknown,
   subjectId: string,
   providerErrorMappings: readonly ModuleProviderErrorMapping[],
-): ModuleRuntimeInterpreterError | SharedListContractError {
+): ModuleRuntimeInterpreterError | SharedListContractError | SourceListRefusal {
   if (
     error instanceof ModuleRuntimeInterpreterError ||
-    error instanceof SharedListContractError
+    error instanceof SharedListContractError ||
+    // A figure beside the rows that is not told: the page says why.
+    error instanceof SourceListRefusal
   ) {
     return error;
   }

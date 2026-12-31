@@ -1,0 +1,311 @@
+// postgres-suite: postgres-914 (estimate 150 s)
+/**
+ * RECORD-TREE-5 on PostgreSQL: sums from below over companies, currencies and
+ * many records. Every company shares the sites; a crate stands on one, or in a
+ * crate, and has a cost in a currency of its own.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import {
+  UNDER_LIMIT,
+  underBeside,
+  underFigureId,
+} from '../../packages/canonical-model/src/record-under-source.js';
+import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import { layoutCommand } from '../../packages/customization/src/index.js';
+import { knownForPages } from '../../packages/customization/src/known-for-page.js';
+import { NOT_ONE_CURRENCY } from '../../packages/postgres-provider/src/record-under-read.js';
+import { NS } from '../agent/agent-world.js';
+import { layoutOf } from '../helpers/fill-form-fixture.js';
+import { entity, field, relation } from '../helpers/role-reads-fixture.js';
+import { COMPANY, roleReadsWorld } from '../helpers/role-reads-world.js';
+
+const SITE = 'custom_site';
+const CRATE = 'custom_crate';
+const TREE = `${NS}:record_tree.custom_belongs_to`;
+const under = (type: string, fieldId: string) =>
+  underFigureId(TREE, entity(type), fieldId);
+const COST = under(CRATE, field(`${CRATE}_cost`));
+const WEIGHT = under(CRATE, field(`${CRATE}_weight`));
+const SITE_COST = under(SITE, field(`${CRATE}_cost`));
+const SITE_WEIGHT = under(SITE, field(`${CRATE}_weight`));
+const SITE_AREA = under(SITE, field(`${SITE}_area`));
+
+const type = (label: string, companyOwnership: string, fields: unknown[]) => ({
+  kind: 'addRecordType',
+  label,
+  companyOwnership,
+  fields: [{ label: 'Name', type: 'text', required: true }, ...fields],
+});
+const link = (of: string, target: string, label: string) => ({
+  kind: 'addLink',
+  entity: entity(of),
+  target: entity(target),
+  label,
+});
+/** The page of a site shows the three in one part, as a company places them. */
+const placed = (authored: Record<string, unknown>) => {
+  const page = `${NS}:surface.${SITE}_detail`;
+  const known = knownForPages(
+    authored,
+    engineCatalogue(authored),
+  )(
+    (authored.surfaces as Record<string, unknown>[]).find(
+      (one) => one.surfaceId === page,
+    )!,
+  );
+  return layoutCommand(
+    { ...layoutOf(authored, page, 'detail'), known },
+    {
+      action: 'addPart',
+      part: {
+        label: 'All of it',
+        entries: [
+          {
+            source: 'page:figures',
+            show: 'figures',
+            columns: [SITE_COST, SITE_WEIGHT, SITE_AREA].map((columnId) => ({
+              columnId,
+            })),
+          },
+        ],
+      },
+    },
+  );
+};
+
+test('sums from below, for each company its own', async (t) => {
+  const w = await roleReadsWorld(
+    'record-under-companies',
+    type('Site', 'tenantShared', [
+      { label: 'Area', type: 'decimal', scale: 2 },
+    ]),
+    type('Crate', 'entityOwned', [
+      { label: 'Currency', type: 'currency' },
+      {
+        label: 'Cost',
+        type: 'money',
+        currency: { kind: 'stored', fieldLabel: 'Currency' },
+      },
+      { label: 'Weight', type: 'decimal', scale: 3 },
+    ]),
+    link(SITE, SITE, 'Inside'),
+    link(CRATE, SITE, 'On site'),
+    link(CRATE, CRATE, 'In crate'),
+    {
+      kind: 'declareRecordTree',
+      stands: 'yes',
+      name: 'Belongs to',
+      links: [
+        relation(`${SITE}_inside`),
+        relation(`${CRATE}_on_site`),
+        relation(`${CRATE}_in_crate`),
+      ],
+    },
+    {
+      kind: 'saveListView',
+      surface: `${NS}:surface.${CRATE}_list`,
+      label: 'With all in it',
+      columns: [`${NS}:list_column.${CRATE}_list_name`, COST, WEIGHT],
+      sort: [],
+      filters: [],
+    },
+    placed,
+  );
+  try {
+    const add = async (
+      local: string,
+      values: Record<string, string>,
+      links: Record<string, string>,
+      company: string | null,
+      recordId: string = randomUUID(),
+    ) => {
+      const result = await w.invokeAs(w.ana, `${local}_create`, {
+        recordId,
+        ...(company && { legalEntityId: company }),
+        values: Object.fromEntries(
+          Object.entries(values).map(([k, v]) => [field(`${local}_${k}`), v]),
+        ),
+        relations: Object.fromEntries(
+          Object.entries(links).map(([k, v]) => [relation(`${local}_${k}`), v]),
+        ),
+      });
+      assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+      return recordId;
+    };
+    const site = (name: string, area: string, inside?: string) =>
+      add(SITE, { name, area }, inside ? { inside } : {}, null);
+    const crate = (
+      name: string,
+      [cost, currency, weight]: readonly [string, string, string],
+      at: Record<string, string>,
+      company: string = COMPANY,
+      id?: string,
+    ) =>
+      add(
+        CRATE,
+        { name, weight, ...(cost && { cost }), ...(currency && { currency }) },
+        at,
+        company,
+        id,
+      );
+    const north = await site('North', '10');
+    const pier = await site('Pier', '2.5', north);
+    const big = await crate('Big', ['10', 'CAD', '1'], { on_site: pier });
+    const box = await crate('Box', ['5.25', 'CAD', '0.125'], { in_crate: big });
+    // The other company has the same crate under the same ID, with its own in it.
+    const there = w.companyB;
+    await crate('Big', ['700', 'USD', '70'], { on_site: pier }, there, big);
+    await crate('Bin', ['33', 'USD', '3'], { in_crate: big }, there);
+
+    const page = (company: string, recordId: string, ...ids: string[]) =>
+      w.run(w.ana.actor, async (view) =>
+        (
+          await w.world.runtime.figuresOfRecord(view as never, {
+            company,
+            recordId,
+            figureIds: ids,
+          })
+        ).map(({ figure: { figureId }, state, values }) => [
+          state ?? values[figureId],
+          values[underBeside(figureId).currency] ?? null,
+          values[underBeside(figureId).note] ?? null,
+        ]),
+      );
+    const list = async (company: string, figureId: string) =>
+      Object.fromEntries(
+        (
+          await w.list(w.ana, CRATE, { engine: [figureId] }, company)
+        ).records.map(({ values }) => [
+          values[field(`${CRATE}_name`)],
+          [
+            values[figureId],
+            values[underBeside(figureId).currency],
+            values[underBeside(figureId).note],
+          ]
+            .filter(Boolean)
+            .join(' '),
+        ]),
+      );
+
+    await t.test('one company never counts what is another’s', async () => {
+      assert.deepEqual(await list(COMPANY, COST), {
+        Big: '15.25 CAD',
+        Box: '5.25 CAD',
+      });
+      assert.deepEqual(await list(there, COST), {
+        Big: '733 USD',
+        Bin: '33 USD',
+      });
+      const all = [SITE_COST, SITE_WEIGHT, SITE_AREA];
+      // The sites are everybody's; what stands on them is each company's own.
+      assert.deepEqual(await page(COMPANY, north, ...all), [
+        ['15.25', 'CAD', null],
+        ['1.125', null, null],
+        ['12.5', null, null],
+      ]);
+      assert.deepEqual(await page(there, north, ...all), [
+        ['733', 'USD', null],
+        ['73', null, null],
+        ['12.5', null, null],
+      ]);
+    });
+
+    await t.test(
+      'two currencies are not added up, and it says so',
+      async () => {
+        const mixed = await crate('Mixed', ['1', 'CAD', '1'], {
+          on_site: north,
+        });
+        await crate('Abroad', ['2', 'USD', '1'], { in_crate: mixed });
+        const free = await crate('Free', ['', '', '1'], { in_crate: box });
+        const costs = await list(COMPANY, COST);
+        assert.equal(costs.Mixed, NOT_ONE_CURRENCY);
+        assert.equal(costs.Abroad, '2 USD');
+        // A record without an amount says nothing of the currency.
+        assert.equal(costs.Big, '15.25 CAD');
+        assert.equal(costs.Free, '');
+        assert.deepEqual(await page(COMPANY, north, SITE_COST), [
+          [null, null, NOT_ONE_CURRENCY],
+        ]);
+        assert.deepEqual(await page(COMPANY, free, COST), [[null, null, null]]);
+        assert.equal((await list(COMPANY, WEIGHT)).Mixed, '2');
+      },
+    );
+
+    await t.test('many records, and one too many', async () => {
+      const table = `north_star_module."${physicalNameFor('table', entity(CRATE))}"`;
+      const at = (local: string) =>
+        physicalNameFor('column', `${relation(local)}/target-record-id`);
+      const { rows } = await w.admin.query<{ columns: string }>(
+        `SELECT string_agg(quote_ident(column_name), ', ') AS columns
+           FROM information_schema.columns
+          WHERE table_schema = 'north_star_module' AND table_name = $1
+            AND is_generated = 'NEVER'`,
+        [physicalNameFor('table', entity(CRATE))],
+      );
+      const { columns } = rows[0]!;
+      const made = (n: string) => `md5('crate ' || (${n})::text)::uuid`;
+      /** Each stands in the one of a tenth of its number: six deep. */
+      const many = async (from: number, to: number) => {
+        const client = await w.admin.connect();
+        try {
+          await client.query('SET session_replication_role = replica');
+          await client.query(
+            `INSERT INTO ${table} (${columns})
+             SELECT ${columns} FROM (
+               SELECT (jsonb_populate_record(c, jsonb_build_object(
+                        'record_id', ${made('n')}, $3::text, NULL,
+                        $4::text, CASE WHEN n < 10 THEN $1::uuid ELSE ${made('n / 10')} END))).*
+                 FROM ${table} c, generate_series($5::int, $6::int) n
+                WHERE c.record_id = $1::uuid AND c.legal_entity_id = $2::uuid) made`,
+            [
+              box,
+              COMPANY,
+              at(`${CRATE}_on_site`),
+              at(`${CRATE}_in_crate`),
+              from,
+              to,
+            ],
+          );
+        } finally {
+          await client.query('RESET session_replication_role');
+          client.release();
+        }
+      };
+      // Eight records stand in these types already.
+      const { count } = (
+        await w.admin.query<{ count: number }>(
+          `SELECT count(*)::int AS count FROM ${table} WHERE legal_entity_id = $1`,
+          [COMPANY],
+        )
+      ).rows[0]!;
+      const timed = async <T>(what: string, work: () => Promise<T>) => {
+        const before = performance.now();
+        const answer = await work();
+        const took = Math.round(performance.now() - before);
+        t.diagnostic(`${what}: ${String(took)} ms`);
+        return { answer, took };
+      };
+      const asked = { engine: [WEIGHT], search: 'Big' };
+      const weight = async () =>
+        (await w.list(w.ana, CRATE, asked)).records[0]!.values[WEIGHT];
+      await many(1, 99_999);
+      const first = await timed('100,000 records', weight);
+      // Big and Free weigh 1 each, Box and 99,999 like it 0.125.
+      assert.equal(first.answer, '12502');
+      const [one] = await page(COMPANY, box, WEIGHT);
+      assert.equal(one![0], '12501');
+      await many(100_000, UNDER_LIMIT - count);
+      const full = await timed('200,000 records', weight);
+      assert.ok(full.took < 5_000, `it took ${String(full.took)} ms`);
+      await many(UNDER_LIMIT - count + 1, UNDER_LIMIT - count + 1);
+      assert.match(await w.said(weight()), /SOURCE_LIST_TOO_MANY/u);
+    });
+  } finally {
+    await w.close();
+  }
+});
