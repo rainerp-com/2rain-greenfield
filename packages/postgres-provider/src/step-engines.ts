@@ -2287,7 +2287,6 @@ export function createStepButtonGateway(options: {
         };
       }
       // The engine asks nothing of this person: the button opens on its review.
-      // Before the next one, or its yes would be compared with other answers.
       if (
         !filled &&
         typed === null &&
@@ -2324,10 +2323,9 @@ export function createStepButtonGateway(options: {
       ) {
         nothingLeft = filled = true;
         closed = { ...seen.closed };
-        // A look and its yes are one, whatever a form sent for what is not asked.
-        answers = Object.fromEntries(
-          Object.entries(answers).filter(([id]) => !Object.hasOwn(closed, id)),
-        );
+        // A look and its yes are one, whatever a form sent for what is not asked:
+        // the same answers as the rule before this one leaves.
+        answers = { ...answers, ...taken(button, {}) };
         continue;
       }
       // What this person is not asked is no answer that is missing.
