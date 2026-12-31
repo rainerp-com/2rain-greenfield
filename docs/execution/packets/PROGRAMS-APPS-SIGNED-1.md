@@ -58,7 +58,7 @@ Branch `packet/PROGRAMS-APPS-SIGNED-1` from `packet/PROGRAMS-SIGNED-1` at 956a64
 - Turning an app off lapses what it asked; switching the word off does not.
 
 ## For the joiner
-- Migration 0500 and the suites 900 and 901 are provisional; 0500 comes after 0499 and stops by itself where `connection_key_live` asks in another way.
+- Migration 0500 and the suites 901 and 902 are provisional; 0500 comes after 0499 and stops by itself where `connection_key_live` asks in another way.
 - `staff-main.ts` and `staff-services.ts` also get `staff programs` from PROGRAMS-SIGNED-1: keep both.
 - `CLASSIFIED` falls to 3292 by 0499 (956a647538), not by this. Three controls of 0499 still want a line in `PINNED_UNCLASSIFIED`: `code-flow-signed-in-rows-closed`, `workflow-yes-closed-not-listed`, `workflow-yes-ships-closed`.
 

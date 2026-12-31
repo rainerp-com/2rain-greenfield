@@ -1,4 +1,4 @@
-// postgres-suite: postgres-901 (estimate 240 s)
+// postgres-suite: postgres-902 (estimate 240 s)
 /**
  * PROGRAMS-APPS-SIGNED-1, by clicking, in the deployed processes and the real
  * sign-in, with the word `programs` on in this test alone: the owner makes a role
@@ -197,11 +197,12 @@ test('an app of others works in the real sign-in, and one word shuts it', async 
             ).rows;
 
           // Shut, as it is installed: said in words, and nothing is written.
-          assert.match(await connect(), /not open yet\. Nothing was changed/u);
-          // Its page has the status of what is not open here, and no other has.
-          const shut = o.problems();
-          assert.ok(shut.length > 0);
-          for (const one of shut) assert.match(one, / 404 /u);
+          await o.sidebar('Connected apps');
+          assert.match(
+            await o.text(),
+            /Workflows and apps of your company are not open here yet\./u,
+          );
+          assert.equal(await o.offers('Connect an app'), false);
           assert.deepEqual(await apps(), []);
           clock.mark('shut');
 
@@ -376,7 +377,7 @@ test('an app of others works in the real sign-in, and one word shuts it', async 
           assert.deepEqual(await apps(), [{ id: address, status: 'revoked' }]);
           assert.doesNotMatch(programs.said(), /FAILED|Error/u);
           assert.ok(!programs.said().includes(key));
-          assert.deepEqual(o.problems(), shut);
+          o.assertClean('for the owner');
           w.assertClean('for the second person');
           clock.mark('paused, ended, shut');
         },

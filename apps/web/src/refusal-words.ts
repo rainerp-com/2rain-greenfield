@@ -1759,6 +1759,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Too many days were missed to catch up. Start it again from today.',
   'schedule.notActive':
     'This is stopped, so it does nothing now. Start it again first.',
+  'programs.closed':
+    'Workflows and apps of your company are not open here yet. Nothing was done.',
   'schedule.startRefused':
     'A clock cannot start this: the live version has no such workflow, or it starts by something else.',
   'schedule.holderGone':

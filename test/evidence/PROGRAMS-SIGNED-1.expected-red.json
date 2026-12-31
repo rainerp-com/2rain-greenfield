@@ -1,0 +1,176 @@
+{
+  "version": 1,
+  "packet": "PROGRAMS-SIGNED-1",
+  "entries": [
+    {
+      "name": "ps1-the-word-is-off",
+      "claim": "In a store with the real sign-in a company's programs are closed as it is shipped: the one word says no.",
+      "file": "db/migrations/0499_programs_word.sql",
+      "original": "    WHEN ''programs'' THEN NOT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode=''pilot'')'),",
+      "replacement": "    WHEN ''programs'' THEN true'),",
+      "test": {
+        "files": ["test/postgres/programs-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/programs-signed.test.ts",
+          "name": "shut: it is drafted, and cannot be sent",
+          "expected": "STAFF_PROGRAMS_OPEN"
+        }
+      ]
+    },
+    {
+      "name": "ps1-no-run-begins",
+      "claim": "While programs are closed no run begins, whoever holds the worker's login and claims it past the application.",
+      "file": "db/migrations/0499_programs_word.sql",
+      "original": "  IF NOT north_star_internal.code_open('programs') THEN RAISE EXCEPTION 'programs.closed' USING ERRCODE = '42501'; END IF;",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/programs-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/programs-signed.test.ts",
+          "name": "shut again: nothing starts, goes on, or is answered, also past the application, and the page says so",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "ps1-no-answer-is-taken",
+      "claim": "While programs are closed no yes is taken, past the application too.",
+      "file": "db/migrations/0499_programs_word.sql",
+      "original": "    ('north_star_internal.workflow_answerable(uuid,text)',\n      'EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode=''pilot'')', 'NOT north_star_internal.code_open(''programs'')'),",
+      "replacement": "    ('north_star_internal.workflow_answerable(uuid,text)',\n      'EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode=''pilot'')', 'false'),",
+      "test": {
+        "files": ["test/postgres/programs-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/programs-signed.test.ts",
+          "name": "shut again: nothing starts, goes on, or is answered, also past the application, and the page says so",
+          "expected": "answer: 'taken'"
+        }
+      ]
+    },
+    {
+      "name": "ps1-no-run-is-stopped-from-outside",
+      "claim": "While programs are closed nobody stops a run by a way that the pages do not offer.",
+      "file": "db/migrations/0499_programs_word.sql",
+      "original": "    ('platform.workflow_stop_run(uuid)',\n      'EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode=''pilot'')', 'NOT north_star_internal.code_open(''programs'')'),",
+      "replacement": "    ('platform.workflow_stop_run(uuid)',\n      'EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode=''pilot'')', 'false'),",
+      "test": {
+        "files": ["test/postgres/programs-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/programs-signed.test.ts",
+          "name": "shut again: nothing starts, goes on, or is answered, also past the application, and the page says so",
+          "expected": "stops: true"
+        }
+      ]
+    },
+    {
+      "name": "ps1-the-program-is-read-before-it-is-signed",
+      "claim": "Whoever approves a program reads its whole text in the terms they sign. Without it a person signs for code that nobody showed them.",
+      "file": "db/migrations/0499_programs_word.sql",
+      "original": "    'whatItsProgramsDo',north_star_internal.workflow_words_to_sign(r.tenant_id,r.environment_id,r.verification_evidence_id,r.release_id,a.release_id),$now$); END $$;",
+      "replacement": "    'whatItsProgramsDo',NULL::text,$now$); END $$;",
+      "test": {
+        "files": ["test/postgres/programs-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/programs-signed.test.ts",
+          "name": "the sole owner reads on Decisions what the program does, and signs with their passkey",
+          "expected": "whatItsProgramsDo|Proposes Needs service"
+        }
+      ]
+    },
+    {
+      "name": "ps1-going-on-is-signed",
+      "claim": "In a store with the real sign-in a run that stood still goes on by a signed Retry alone, not by a press of the pages' login.",
+      "file": "db/migrations/0499_programs_word.sql",
+      "original": "    ('workflow_try_again', 'IF NOT north_star_internal.code_open(''programs'') THEN', 'IF NOT north_star_internal.code_open(''programs'') OR north_star_internal.programs_signed() THEN')",
+      "replacement": "    ('workflow_try_again', 'IF NOT north_star_internal.code_open(''programs'') THEN', 'IF NOT north_star_internal.code_open(''programs'')  THEN')",
+      "test": {
+        "files": ["test/postgres/programs-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/programs-signed.test.ts",
+          "name": "a run that lost a right stands still, and goes on once an owner signs that it may",
+          "expected": "requires its current staff Retry decision"
+        }
+      ]
+    },
+    {
+      "name": "ps1-second-connection-in-a-press",
+      "claim": "What a press reads of its release it reads on its own connection. On another one it waits for itself, and nobody signed in can answer a program.",
+      "file": "packages/postgres-provider/src/release-payload.ts",
+      "original": "  const joins = mayJoinRecordWrite(pool, context);\n",
+      "replacement": "  const joins = false as boolean;\n",
+      "test": {
+        "files": ["test/postgres/programs-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/programs-signed.test.ts",
+          "name": "a record starts it; the owner reads what it asks and says yes by clicking; it is done once",
+          "expected": "Your app is not available"
+        }
+      ]
+    },
+    {
+      "name": "ps1-no-clock-is-set",
+      "claim": "With the real sign-in no clock is set for a workflow while programs are closed.",
+      "file": "db/migrations/0499_programs_word.sql",
+      "original": "    ('north_star_internal.workflow_clock_set()',\n      'EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode = ''pilot'')', 'NOT north_star_internal.code_open(''programs'')'),",
+      "replacement": "    ('north_star_internal.workflow_clock_set()',\n      'EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode = ''pilot'')', 'false'),",
+      "test": {
+        "files": ["test/postgres/workflow-clock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-clock.test.ts",
+          "name": "PROGRAMS-SIGNED-1: with the real sign-in no clock is set and none starts anything; with the word on it does",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "ps1-no-start-by-mail-is-chosen",
+      "claim": "With the real sign-in no mailbox starts a workflow while programs are closed.",
+      "file": "db/migrations/0499_programs_word.sql",
+      "original": "    ('north_star_internal.mail_start_set()',\n      'EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode = ''pilot'')', 'NOT north_star_internal.code_open(''programs'')'),",
+      "replacement": "    ('north_star_internal.mail_start_set()',\n      'EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode = ''pilot'')', 'false'),",
+      "test": {
+        "files": ["test/postgres/workflow-mail.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-mail.test.ts",
+          "name": "PROGRAMS-SIGNED-1: with the real sign-in an email starts nothing until the word is on",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "ps1-only-in-a-room",
+      "claim": "The process that runs a company's workflows holds two logins, so it never runs their text itself: without a room it does not start.",
+      "file": "apps/api/src/staff-programs.ts",
+      "original": "  if (typeof companyCodePlace() === 'string')",
+      "replacement": "  if (companyCodePlace() === 'nowhere')",
+      "test": {
+        "files": ["test/unit/staff-programs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-programs.test.ts",
+          "name": "without a room it does not start, and opens no connection: not here, and not nowhere",
+          "expected": "validation function is expected to return"
+        }
+      ]
+    }
+  ]
+}

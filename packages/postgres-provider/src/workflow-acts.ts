@@ -28,7 +28,13 @@ import type {
   PreparedActGateway,
   PreparedStated,
 } from './prepared-act-gateway.js';
+import {
+  GOES_ON_SIGNED,
+  GOING_ON_SIGNED,
+  PROGRAMS_SIGNED,
+} from './programs-here.js';
 import { CASH_ASK } from './workflow-answers.js';
+import { isAsked } from './workflow-asked.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
@@ -566,6 +572,17 @@ export function workflowEngines(
   const asksOf = async (view: RequestRuntimeView, thing: StepThing) =>
     UUID.test(thing.rowId ?? '') ? answers.asks(view, thing.rowId!) : [];
 
+  /** A step that a workflow does itself, where that takes a passkey. */
+  const decidedElsewhere = async (
+    view: RequestRuntimeView,
+    thing: StepThing,
+  ) =>
+    isAsked(thing.rowId ?? '') &&
+    (await answers.here(view)).signs &&
+    (await proposalOf(view, thing))?.answered === null
+      ? refused('refused', { sentence: PROGRAMS_SIGNED })
+      : null;
+
   const sayYes: StepEngine = {
     kind: 'sayYes',
     // Without a row yet: whoever is told of a row holds its right.
@@ -581,6 +598,8 @@ export function workflowEngines(
     },
     async read(view, thing, typed, at) {
       const { filled } = at;
+      const signed = await decidedElsewhere(view, thing);
+      if (signed) return signed;
       const engine = await engineOf(view, thing);
       if (engine) return readEngine(view, engine, typed, at);
       const asks = await asksOf(view, thing);
@@ -740,6 +759,8 @@ export function workflowEngines(
     may: sayYes.may,
     did: didOf('declined'),
     async read(view, thing, given, { filled }) {
+      const signed = await decidedElsewhere(view, thing);
+      if (signed) return signed;
       const told = await proposalOf(view, thing);
       if (!told) return refused('notFound');
       if (told.answered)
@@ -889,6 +910,8 @@ export function workflowEngines(
       const run = await runOf(view, thing);
       if (!run) return refused('notFound');
       if (!there(run)) return { kind: 'nothing', says: nothing };
+      if (kind === 'tryAgain' && (await answers.here(view)).signs)
+        return refused('refused', { sentence: GOING_ON_SIGNED });
       return {
         kind: 'review',
         parts: await runParts(view, run),
@@ -927,7 +950,12 @@ export function workflowEngines(
         { id: 'putAway', label: 'Put it away: it goes on no more' },
       ];
       const what = can.find(({ id }) => id === given.what)?.id;
-      const parts = await runParts(view, run);
+      const parts = [
+        ...(await runParts(view, run)),
+        ...(run.goesOnSigned
+          ? [{ kind: 'follows' as const, sentences: [GOES_ON_SIGNED] }]
+          : []),
+      ];
       if (!filled || !what)
         return {
           kind: 'ask',

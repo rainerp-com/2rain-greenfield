@@ -44,6 +44,7 @@ import type {
   WorkflowClocks,
 } from './workflow-clocks.js';
 import type { Pool } from 'pg';
+import { PROGRAMS_CLOSED_LIST, programsHereOf } from './programs-here.js';
 
 const byPool = new WeakMap<Pool, WorkflowClocks>();
 /** The reading half of a source is registered once for a process, which may hold
@@ -266,6 +267,7 @@ registerEngineSourceReader({
   async prepare({ pool, view, company, only }) {
     const clocks = byPool.get(pool);
     if (!clocks) throw new Error('The clocks are not set up on this server');
+    if (!(await programsHereOf(pool)(view)).open) return PROGRAMS_CLOSED_LIST;
     const standing = await clocks.standing(view, company);
     const today = standing.some(({ clock, mail }) => clock && !mail)
       ? await clocks.today(view, company)

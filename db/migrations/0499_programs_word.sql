@@ -137,3 +137,99 @@ DO $$ DECLARE said text; was constant text := 'sdk_digest,'; BEGIN
   said := pg_catalog.pg_get_functiondef('north_star_internal.standing_program_digest(uuid,uuid,uuid,text)'::regprocedure);
   IF length(said) - length(replace(said, was, '')) IS DISTINCT FROM length(was) THEN RAISE EXCEPTION 'programs: the digest of a program is built in another way'; END IF;
   EXECUTE replace(said, was, was || 'sdk_words,'); END $$;
+
+-- What an approval is bound to, of each workflow of a release: one place, for the terms a person signs and for
+-- the row of the approval. The terms of 0055 had another, shorter list: of a workflow that a record, a clock or a
+-- file starts the two never agreed, so no approval was recorded in a store with the real sign-in, of that release
+-- and of every one after it.
+CREATE FUNCTION north_star_internal.workflow_approval_bindings(t uuid, e uuid, evidence uuid, release uuid, root text) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT jsonb_object_agg(d.workflow_id, jsonb_build_object('digest', v.binding_digest, 'eventType', d.event_type, 'unattendedOperations', v.unattended_operations)
+      || CASE WHEN d.record_type IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('recordType', d.record_type) END
+      || CASE WHEN d.to_state IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('toState', d.to_state)
+           || CASE WHEN d.from_state IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('fromState', d.from_state) END END
+      || CASE WHEN d.fact_id IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('factId', d.fact_id) END
+      || CASE WHEN d.field_id IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('fieldId', d.field_id, 'schedule', d.schedule) END
+      || CASE WHEN d.condition IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('condition', d.condition) END
+      || CASE WHEN d.clock IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('clock', d.clock) END
+      || CASE WHEN d.mail IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('mail', d.mail) END)
+    FROM platform.workflow_verification_evidence v
+    JOIN platform.workflow_definitions d ON (d.tenant_id, d.environment_id, d.release_id, d.workflow_id)
+        = (v.tenant_id, v.environment_id, v.verified_release_id, v.workflow_id) AND v.binding_digest = platform.workflow_definition_digest(d)
+    JOIN platform.tenant_releases r ON (r.tenant_id, r.environment_id, r.release_id, r.verification_evidence_id, r.content_hash)
+        = (v.tenant_id, v.environment_id, v.verified_release_id, v.verification_evidence_id, v.verified_release_root)
+   WHERE (v.tenant_id, v.environment_id, v.verification_evidence_id, v.verified_release_id, v.verified_release_root) = (t, e, evidence, release, root) $$;
+
+CREATE OR REPLACE FUNCTION platform.workflow_bind_release_approval() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  NEW.workflow_definition_bindings := north_star_internal.workflow_approval_bindings(NEW.tenant_id, NEW.environment_id,
+    NEW.verification_evidence_id, NEW.target_release_id, encode(NEW.target_manifest_root, 'hex'));
+  RETURN NEW; END $$;
+
+-- What a program does, its sample runs and its whole text, as they were made from this release by whoever verified
+-- it. No login of the application writes that row. In the demo nobody approves a workflow without it; what a person
+-- signed on Decisions named the workflow alone. Only what is new, or another than in the live release, is told.
+ALTER TABLE platform.workflow_verification_evidence ADD COLUMN review_words text;
+INSERT INTO north_star_internal.erasing_columns(schema_name,table_name,column_name,answer) VALUES ('platform','workflow_verification_evidence','review_words','none');
+CREATE FUNCTION north_star_internal.workflow_words_to_sign(t uuid, e uuid, evidence uuid, release uuid, live uuid) RETURNS text
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT string_agg('The workflow ' || d.workflow_id || E'\n\n' || coalesce(v.review_words,
+      (SELECT convert_from(b.bundle, 'UTF8')::jsonb->>'body' FROM platform.workflow_body_blobs b WHERE (b.tenant_id, b.environment_id, b.body_digest) = (t, e, d.body_digest))),
+      E'\n\n' ORDER BY d.workflow_id)
+    FROM platform.workflow_verification_evidence v
+    JOIN platform.workflow_definitions d ON (d.tenant_id, d.environment_id, d.release_id, d.workflow_id) = (v.tenant_id, v.environment_id, v.verified_release_id, v.workflow_id)
+    LEFT JOIN platform.workflow_definitions was ON (was.tenant_id, was.environment_id, was.release_id, was.workflow_id) = (t, e, live, d.workflow_id)
+   WHERE (v.tenant_id, v.environment_id, v.verification_evidence_id, v.verified_release_id) = (t, e, evidence, release)
+     AND (was.workflow_id IS NULL OR to_jsonb(d) - '{release_id,executable,executable_digest,sdk_digest,sdk_words,engine_build,host_version,sdk_version,drawn}'::text[]
+       IS DISTINCT FROM to_jsonb(was) - '{release_id,executable,executable_digest,sdk_digest,sdk_words,engine_build,host_version,sdk_version,drawn}'::text[]) $$;
+REVOKE ALL ON FUNCTION north_star_internal.workflow_approval_bindings(uuid,uuid,uuid,uuid,text), north_star_internal.workflow_words_to_sign(uuid,uuid,uuid,uuid,uuid) FROM PUBLIC;
+DO $$ DECLARE said text; was constant text := $was$'workflowDefinitions',(SELECT jsonb_object_agg(d.workflow_id, jsonb_build_object('digest',we.binding_digest,
+      'eventType',d.event_type,'unattendedOperations',we.unattended_operations)) FROM platform.workflow_verification_evidence we
+      JOIN platform.workflow_definitions d ON (d.tenant_id,d.environment_id,d.release_id,d.workflow_id) =
+        (we.tenant_id,we.environment_id,we.verified_release_id,we.workflow_id) AND we.binding_digest=platform.workflow_definition_digest(d)
+      WHERE (we.tenant_id,we.environment_id,we.verification_evidence_id,we.verified_release_id,we.verified_release_root) =
+        (r.tenant_id,r.environment_id,r.verification_evidence_id,r.release_id,r.content_hash)),$was$; BEGIN
+  said := pg_catalog.pg_get_functiondef((SELECT p.oid FROM pg_proc p WHERE p.pronamespace = 'north_star_internal'::regnamespace AND p.proname = 'staff_release_terms'));
+  IF length(said) - length(replace(said, was, '')) IS DISTINCT FROM length(was) THEN RAISE EXCEPTION 'programs: the terms of a release are built in another way'; END IF;
+  EXECUTE replace(said, was, $now$'workflowDefinitions',north_star_internal.workflow_approval_bindings(r.tenant_id,r.environment_id,r.verification_evidence_id,r.release_id,r.content_hash),
+    'whatItsProgramsDo',north_star_internal.workflow_words_to_sign(r.tenant_id,r.environment_id,r.verification_evidence_id,r.release_id,a.release_id),$now$); END $$;
+
+-- A run that failed (a right that was lost, a lost connection) goes on where it stood once somebody says so. In a
+-- store with the real sign-in that could not happen at all: the guard of 0055 asks for a signed Retry, and a
+-- Retry was of a new version alone. Now a Retry is of such a run too, in words of its own, and there is no other
+-- way there: the press on a page is for a store without passkeys.
+CREATE FUNCTION north_star_internal.workflow_goes_on(run uuid, person uuid) RETURNS boolean
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); r platform.workflow_runs; i platform.workflow_instances; BEGIN
+  SELECT x.* INTO r FROM platform.workflow_runs x WHERE (x.tenant_id,x.environment_id,x.run_id)=(t,e,run) FOR UPDATE;
+  SELECT x.* INTO i FROM platform.workflow_instances x WHERE (x.tenant_id,x.environment_id,x.instance_id)=(t,e,r.instance_id);
+  IF r.run_id IS NULL OR NOT north_star_internal.workflow_may_go_on(r.status,r.reason) OR NOT north_star_internal.workflow_run_stands(r)
+     OR north_star_internal.workflow_begun_for_gone(i) OR NOT platform.workflow_may_stop() THEN RETURN false; END IF;
+  INSERT INTO platform.workflow_journal (tenant_id,environment_id,run_id,cursor,kind,canonical_bytes) VALUES (t,e,run,0,'CONTROL',
+    convert_to(format('{"fence":"%s","operator":"%s","reason":"goes-on"}',r.execution_fence,person),'UTF8'));
+  UPDATE platform.workflow_runs x SET status='RUNNABLE', reason=NULL WHERE (x.tenant_id,x.environment_id,x.run_id)=(t,e,run);
+  RETURN true; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.workflow_goes_on(uuid,uuid) FROM PUBLIC;
+DROP TRIGGER staff_workflow_retry ON platform.workflow_runs;
+CREATE TRIGGER staff_workflow_retry BEFORE UPDATE OF execution_fence, status ON platform.workflow_runs FOR EACH ROW
+  WHEN (OLD.execution_fence <> NEW.execution_fence OR (OLD.status IN ('SUSPENDED','QUARANTINED') AND NEW.status = 'RUNNABLE'))
+  EXECUTE FUNCTION north_star_internal.staff_guard_workflow_retry();
+DO $$ DECLARE x record; said text; BEGIN
+  FOR x IN SELECT * FROM (VALUES
+    ('staff_retry_terms', 'SELECT jsonb_build_object(''run'',r.run_id', 'SELECT CASE WHEN p.fence=r.execution_fence THEN jsonb_build_object(''stoodStillFor'',r.reason,
+      ''whatHappens'',''It goes on where it stood. What it did before is not done again. Every further step asks the rights of today.'') ELSE ''{}''::jsonb END || jsonb_build_object(''run'',r.run_id'),
+    ('staff_retry_terms', 'AND r.status=''SUSPENDED'' AND r.reason=''stale-release-pin'' AND p.fence>r.execution_fence', 'AND (r.status=''SUSPENDED'' AND r.reason=''stale-release-pin'' AND p.fence>r.execution_fence
+      OR north_star_internal.workflow_may_go_on(r.status,r.reason) AND p.fence=r.execution_fence AND NOT north_star_internal.workflow_begun_for_gone(i) AND north_star_internal.code_open(''programs''))'),
+    ('staff_retry_choices', 'AND r.status=''SUSPENDED''', 'AND (r.status=''SUSPENDED'' OR north_star_internal.workflow_may_go_on(r.status,r.reason))'),
+    ('staff_consume_retry', 'IF NOT platform.workflow_apply_remedy(', 'IF target->>''previousFence''=target->>''fence'' THEN
+      IF NOT north_star_internal.workflow_goes_on((target->>''run'')::uuid,proof.principal_id) THEN RAISE EXCEPTION ''reviewed workflow Retry is unavailable''; END IF;
+      CONTINUE; END IF;
+    IF NOT platform.workflow_apply_remedy('),
+    ('staff_guard_workflow_retry', 'AND OLD.status=''SUSPENDED'' AND NEW.status=''RUNNABLE'' AND NEW.execution_fence>OLD.execution_fence)', 'AND NEW.status=''RUNNABLE'' AND (OLD.status=''SUSPENDED'' AND NEW.execution_fence>OLD.execution_fence
+        OR NEW.execution_fence=OLD.execution_fence AND north_star_internal.workflow_may_go_on(OLD.status,OLD.reason)))'),
+    ('workflow_try_again', 'IF NOT north_star_internal.code_open(''programs'') THEN', 'IF NOT north_star_internal.code_open(''programs'') OR north_star_internal.programs_signed() THEN')
+  ) AS v(routine, was, becomes) LOOP
+    said := pg_catalog.pg_get_functiondef((SELECT p.oid FROM pg_proc p WHERE p.pronamespace IN ('platform'::regnamespace,'north_star_internal'::regnamespace) AND p.proname = x.routine));
+    IF length(said) - length(replace(said, x.was, '')) IS DISTINCT FROM length(x.was) THEN
+      RAISE EXCEPTION 'programs: % no longer asks what is exchanged here', x.routine; END IF;
+    EXECUTE replace(said, x.was, x.becomes); END LOOP; END $$;

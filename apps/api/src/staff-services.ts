@@ -36,6 +36,12 @@ export const SERVICE_DATABASE_SETTINGS = Object.freeze({
     // TASKS-SURVIVE-3: the retention sweeps' login (north_star_workflow_worker).
     'STAFF_WORKFLOW_WORKER_DATABASE_URL',
   ],
+  // PROGRAMS-SIGNED-1: starts and carries on a company's workflows. It answers
+  // nobody and holds no login that can change a design or a right.
+  programs: [
+    'STAFF_PROGRAMS_WORKER_DATABASE_URL',
+    'STAFF_PROGRAMS_RUNTIME_DATABASE_URL',
+  ],
   contact: ['CONTACT_READER_DATABASE_URL'],
   scanner: ['DOCUMENT_SCANNER_DATABASE_URL'],
   // CODE-ROOM-1: where a company's programs run. It never has a login.

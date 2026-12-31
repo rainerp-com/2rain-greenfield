@@ -86,23 +86,6 @@
           "expected": "strictly deep-equal"
         }
       ]
-    },
-    {
-      "name": "pas1-yes-waits-for-itself",
-      "claim": "A signed-in person's yes to a new record or a move, of an app or a workflow, is worked out in the press that holds their session, and never waits for itself.",
-      "file": "packages/postgres-provider/src/release-payload.ts",
-      "original": "  const joins = mayJoinRecordWrite(pool, context);\n",
-      "replacement": "  const joins = false as boolean;\n",
-      "test": {
-        "files": ["test/postgres/program-apps-signed-clicks.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/program-apps-signed-clicks.test.ts",
-          "name": "an app of others works in the real sign-in, and one word shuts it",
-          "expected": "Your app could not be opened just now"
-        }
-      ]
     }
   ]
 }

@@ -2,7 +2,10 @@ import {
   workflowTrace,
   type WorkflowTrace,
 } from '../../canonical-model/src/workflow-picture.js';
-import { canonicalize } from '@north-star/canonical-model';
+import {
+  canonicalize,
+  parseNormalizedApplicationPackageJson,
+} from '@north-star/canonical-model';
 import type { CompileSuccess } from '@north-star/compiler';
 import type { MintedUuid } from '@north-star/platform-runtime';
 import {
@@ -23,7 +26,12 @@ import {
   WORKFLOW_HOST_VERSION,
   WORKFLOW_SDK_VERSION,
 } from './workflow-execution.js';
-import { recordVerifiedWorkflow } from './workflow-verification.js';
+import { workflowLabels } from './workflow-labels.js';
+import { renderWorkflowReview } from './workflow-review.js';
+import {
+  compileWorkflowUnattendedOperations,
+  recordVerifiedWorkflow,
+} from './workflow-verification.js';
 
 /**
  * Verification alone may assume the evidence writer. Ordinary request
@@ -104,12 +112,46 @@ export function workflowAutomationPrincipal(
   return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-4${digest.slice(13, 16)}-8${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
 }
 
+/** PROGRAMS-SIGNED-1: the review of a program, as Customize shows it to its author,
+ * made again from the candidate itself: whoever signs reads this text. */
+function programWords(release: CompileSuccess) {
+  if (!release.normalizedDefinitionBytes) return undefined;
+  const definition = parseNormalizedApplicationPackageJson(
+    release.normalizedDefinitionBytes,
+  );
+  return (
+    binding: WorkflowBinding,
+    body: string,
+    verified: Awaited<ReturnType<typeof verifyWorkflowBundle>>,
+  ): string =>
+    renderWorkflowReview(
+      binding,
+      body,
+      verified,
+      workflowLabels(definition, [binding]),
+      new Set(
+        Object.keys(
+          compileWorkflowUnattendedOperations(
+            {
+              release: { contentHash: release.releaseRoot },
+              artifacts: release.bundle.artifacts,
+            },
+            binding.grants,
+          ),
+        ),
+      ),
+    ).text;
+}
+
 export async function verifyWorkflowDefinitions(
   client: PoolClient,
   context: TrustedRequestContext,
   view: RequestRuntimeView,
   bindings: readonly WorkflowBinding[],
+  /** The candidate: what it calls things, for the words a person signs. */
+  release?: CompileSuccess,
 ) {
+  const words = release && programWords(release);
   const verified: VerifiedDefinition[] = [];
   for (const binding of bindings) {
     const bundle = await readWorkflowBundle(
@@ -148,6 +190,7 @@ export async function verifyWorkflowDefinitions(
       executable: Buffer.from(compiled.executable),
       sdkWords: compiled.sdk.declarations,
       drawn: workflowTrace(compiled),
+      review: words?.(binding, bundle.body, compiled) ?? null,
     });
   }
   return verified;
@@ -185,6 +228,8 @@ type VerifiedDefinition =
       readonly sdkWords: string;
       /** For its picture; null: too large for one. */
       readonly drawn: WorkflowTrace | null;
+      /** What it does and its whole text, as whoever approves reads it. */
+      readonly review: string | null;
     };
 
 export async function persistWorkflowDefinitions(
@@ -201,6 +246,7 @@ export async function persistWorkflowDefinitions(
   const record = async (
     workflow: { id: string; digest: string; grants: WorkflowBinding['grants'] },
     result: Buffer,
+    review: string | null = null,
   ) => {
     await client.query('SET LOCAL ROLE north_star_workflow_verifier');
     await recordVerifiedWorkflow(
@@ -217,6 +263,7 @@ export async function persistWorkflowDefinitions(
       },
       workflow,
       result,
+      review,
     );
     await client.query('SET LOCAL ROLE north_star_runtime');
   };
@@ -334,6 +381,7 @@ export async function persistWorkflowDefinitions(
     await record(
       { id: binding.workflowId, digest: bindingDigest, grants: binding.grants },
       workflowEvidenceBytes(binding, executableDigest, sdkDeclarationDigest),
+      one.review,
     );
   }
 }

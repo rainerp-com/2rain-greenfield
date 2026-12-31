@@ -17,6 +17,7 @@ import { CLOCK_LANES, registerWorkflowClocks } from './workflow-clock.js';
 import { PostgresWorkflowGateway } from './workflow-gateway.js';
 import { startByFile, startByMail } from './workflow-mail.js';
 import { WorkflowPapers, type PaperReaderServices } from './workflow-papers.js';
+import { readProgramsHere } from './programs-here.js';
 import type { ModuleWriteInvariantProvider } from './module-write-invariants.js';
 
 /** One scheduler pass. Separate pools keep enumeration off the request role. */
@@ -64,6 +65,9 @@ export class PostgresWorkflowWorker {
   }
 
   async poll(): Promise<void> {
+    // PROGRAMS-SIGNED-1: asked at each pass, so that the word stops what runs.
+    // The database refuses a start and a write by itself where it is shut.
+    if (!(await readProgramsHere(this.workerPool)).open) return;
     const failures: unknown[] = [];
     const scopes = await this.#consumer.scopes();
     // START-1: what a clock starts, goes on in the same pass; what takes long
