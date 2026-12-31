@@ -9,6 +9,9 @@ import { recordCodesOf } from './record-codes.js';
 
 /** An older reader would refuse the sheet, or leave the code out unsaid. */
 export const PAPER_CODE_SURFACE_READER = 291;
+/** YEAR-SLIPS-1: an older reader would refuse the layout of a paper for the row
+ * of a report, or show no button on the report. */
+export const ROW_PAPER_SURFACE_READER = 322;
 
 /** Width and height in millimetres, as the rolls are sold. */
 export const LABEL_SIZES = Object.freeze({

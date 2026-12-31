@@ -5,9 +5,11 @@ import {
   type ConditionValue,
 } from './condition.js';
 import { listConditionValues } from './list-conditions.js';
-import { PAPER_CODE_SURFACE_READER } from './label-paper.js';
+import {
+  PAPER_CODE_SURFACE_READER,
+  ROW_PAPER_SURFACE_READER,
+} from './label-paper.js';
 import { PART_ID } from './record-parts.js';
-import { ROW_PAPER_SURFACE_READER } from './row-papers.js';
 import {
   baseLayout,
   layoutDigest,
