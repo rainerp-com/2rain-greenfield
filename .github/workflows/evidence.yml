@@ -523,7 +523,11 @@ jobs:
             export CI_FILES="$(node -p 'JSON.stringify([process.env.TEST_FILE])')"
             command=(corepack pnpm exec playwright test --config apps/web/playwright.quick.config.ts --reporter=list)
           else
-            command=(node --import tsx --test --test-concurrency=1 --test-reporter=spec "$TEST_FILE")
+            command=(node --import tsx)
+            # As run-postgres-suite.ts loads it, or a file is red here alone.
+            books=./test/helpers/use-books-design.ts
+            if [[ "$TEST_FILE" == test/postgres/* && -f "$books" ]]; then command+=(--import "$books"); fi
+            command+=(--test --test-concurrency=1 --test-reporter=spec "$TEST_FILE")
           fi
           "${command[@]}" 2>&1 |
             tee "$RUNNER_TEMP/out/output.log"
