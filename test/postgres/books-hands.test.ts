@@ -20,6 +20,7 @@ import {
   priceChanges,
   PUT,
 } from '../helpers/books-hands-world.js';
+import { typeRate, useOtherCurrencies } from '../helpers/other-currency.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   NS,
@@ -473,4 +474,99 @@ test('the assistant books on made-up papers what a person books, to the cent', a
       assert.ok(!other.session.used().includes(ledger));
     },
   );
+});
+
+test('BATCH-298: money in another currency: what a use gains or loses is read on the page of the payment, never booked by the assistant', async () => {
+  await withMonthlyBooks('books-hands-abroad', handsChanges(), async (w) => {
+    const hand = byHand(w);
+    const supplier = await w.supplier('Slate Hollow');
+    // The money of the books, by their first entry; then dollars beside it.
+    await hand.docket(supplier, 'First', ['10']);
+    const dollars = randomUUID();
+    await useOtherCurrencies(
+      w.pool,
+      COMPANY,
+      { USD: [[today(), '1.30']] },
+      { accounts: { '1020': [dollars, 'USD'] } },
+    );
+    w.accounts.set(`${COMPANY} 1020`, dollars);
+    const abroad = { currency: 'USD' };
+    const early = await hand.docket(supplier, 'At 1.30', ['100'], abroad);
+    const client = await w.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `SELECT set_config('north_star.tenant_id',tenant_id::text,true),set_config('north_star.environment_id',environment_id::text,true)
+           FROM platform.ledger_companies WHERE company_id=$1`,
+        [COMPANY],
+      );
+      await typeRate(client, COMPANY, 'USD', today(), '1.40');
+      await client.query('COMMIT');
+    } finally {
+      client.release();
+    }
+    const late = await hand.docket(supplier, 'At 1.40', ['50'], abroad);
+    const paid = await hand.payment(supplier, '150', '1020', abroad);
+    const use = (target: string, amount: string): Json => ({
+      operationId: op(`${PUT}_create`),
+      target: paid,
+      arguments: { lines: [{ target, amount }] },
+    });
+    const settled = async () =>
+      (
+        await w.pool.query<{ n: number }>(
+          'SELECT count(*)::int AS n FROM platform.open_item_settlements',
+        )
+      ).rows[0]!.n;
+    const ready = async (a: ReturnType<typeof assistantOf>) => {
+      await a.look(PAID, paid);
+      for (const id of [early, late]) await a.look(DOCKET, id);
+      return a;
+    };
+    const a = await ready(assistantOf(w));
+    const before = await settled();
+    assert.match(
+      await a.refused(use(early, '100')),
+      /also books a gain or a loss.*page of the payment/u,
+    );
+    // It came after the card: the step does not run either.
+    let asked = 0;
+    const { runtime } = w.app;
+    const later = await ready(
+      assistantOf({
+        app: {
+          ...w.app,
+          runtime: {
+            ...runtime,
+            operationGateway: new Proxy(runtime.operationGateway, {
+              get(gateway, name) {
+                if (name === 'reviewUse')
+                  return (...given: Parameters<typeof gateway.reviewUse>) =>
+                    (asked += 1) === 1 ? '' : gateway.reviewUse(...given);
+                const own: unknown = Reflect.get(gateway, name, gateway);
+                return typeof own === 'function' ? own.bind(gateway) : own;
+              },
+            }),
+          },
+        },
+      }),
+    );
+    const { planId } = await later.plan(use(early, '100'));
+    assert.equal(typeof planId, 'string');
+    const ran = await later.call('erp_execute', {
+      planId,
+      executionIdempotencyKey: 'abroad',
+    });
+    assert.match(JSON.stringify(ran), /also books a gain or a loss/u);
+    assert.equal(await settled(), before);
+    // At one rate there is nothing to read, and it is done as in CAD.
+    await a.does(use(late, '50'));
+    const { rows } = await w.pool.query(
+      `SELECT target_id AS paper, source_home::int AS gives, target_home::int AS takes, result_account_id AS result
+         FROM platform.open_item_settlements`,
+    );
+    assert.deepEqual(rows, [
+      { paper: late, gives: 70_00, takes: 70_00, result: null },
+    ]);
+  });
 });
