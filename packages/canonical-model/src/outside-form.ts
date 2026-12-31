@@ -98,20 +98,15 @@ export interface OutsideFormType {
   readonly moments: readonly OutsideFormChoice[];
 }
 
-const ACTIVE = (row: Json) => active(row);
 const own = (def: unknown, section: string, entityId: string): Json[] =>
   rows(def, section).filter(
     (one) =>
-      ACTIVE(one) &&
+      active(one) &&
       (one.entity ? target(one.entity) : String(one.entityId)) === entityId,
   );
 const kindOf = (field: Json): string =>
   String((field.fieldType as Json | undefined)?.kind);
 
-const NUMBERS: ReadonlySet<string> = new Set([
-  'integerFieldType',
-  'quantityFieldType',
-]);
 const BOXES: Readonly<Record<string, OutsideBox>> = {
   textFieldType: 'text',
   integerFieldType: 'number',
@@ -128,10 +123,12 @@ const BOXES: Readonly<Record<string, OutsideBox>> = {
  * Never an amount, for a number with decimals can be a price; never what says
  * what an amount is in, how it is taxed or where it is booked; never what the
  * platform or the design writes. */
-function boxesOf(def: unknown, entityId: string): readonly OutsideFormBox[] {
+function boxesIn(
+  def: unknown,
+): (entityId: string) => readonly OutsideFormBox[] {
   const settable = new Set(
-    allSettableFields(def).flatMap((one) =>
-      one.entityId === entityId ? [one.field.fieldId] : [],
+    allSettableFields(def).map(
+      ({ entityId, field }) => `${entityId} ${field.fieldId}`,
     ),
   );
   const kept = new Set<unknown>([
@@ -140,12 +137,9 @@ function boxesOf(def: unknown, entityId: string): readonly OutsideFormBox[] {
       fields: rows(def, 'fields'),
       surfaces: rows(def, 'surfaces'),
     } as unknown as Parameters<typeof recordNumberFieldIds>[0]),
-    ...[
-      'derivedDecimals',
-      'derivedTotals',
-      'rollups',
-      'documentFields',
-    ].flatMap((section) => rows(def, section).map(({ fieldId }) => fieldId)),
+    ...['derivedDecimals', 'derivedTotals', 'rollups'].flatMap((section) =>
+      rows(def, section).map(({ fieldId }) => fieldId),
+    ),
     ...writtenByRules(def),
     ...rows(def, 'stateMachines').map(
       (one) => (one.stateField as Json | undefined)?.fieldId,
@@ -164,7 +158,7 @@ function boxesOf(def: unknown, entityId: string): readonly OutsideFormBox[] {
       id: String(one.optionId),
       label: String(one.label),
     }));
-  return [
+  return (entityId) => [
     ...own(def, 'fields', entityId).flatMap((field): OutsideFormBox[] => {
       const id = String(field.fieldId);
       const box = BOXES[kindOf(field)];
@@ -175,7 +169,8 @@ function boxesOf(def: unknown, entityId: string): readonly OutsideFormBox[] {
         kept.has(id) ||
         // In what another field is counted or paid.
         others.includes(`"${id}"`) ||
-        (['text', 'date', 'choice', 'yesNo'].includes(box) && !settable.has(id))
+        (['text', 'date', 'choice', 'yesNo'].includes(box) &&
+          !settable.has(`${entityId} ${id}`))
       )
         return [];
       return [
@@ -190,7 +185,7 @@ function boxesOf(def: unknown, entityId: string): readonly OutsideFormBox[] {
     ...rows(def, 'documentFields')
       .filter(
         (one) =>
-          ACTIVE(one) && one.entityId === entityId && one.type === 'files',
+          active(one) && one.entityId === entityId && one.type === 'files',
       )
       .map((one) => ({
         id: String(one.fieldId),
@@ -267,7 +262,11 @@ function gatesOf(def: unknown): ReadonlySet<string> {
       return { ...move, approvalConditions: [amount, by, lines, inOrder] };
     }),
   }));
-  return gateIds({ ...(def as object), stateMachines: machines });
+  return new Set([
+    ...gateIds({ ...(def as object), stateMachines: machines }),
+    // Whoever says yes here puts the record on a page for people outside.
+    ...outsideViewsOf(def).flatMap(({ only }) => (only ? [only.fieldId] : [])),
+  ]);
 }
 
 /** One thing the named step asks. */
@@ -304,7 +303,7 @@ function namesIn(value: unknown): readonly string[] {
 
 const moveOf = (def: unknown, form: OutsideForm) => {
   const operation = rows(def, 'operations').find(
-    (one) => ACTIVE(one) && one.operationId === form.step,
+    (one) => active(one) && one.operationId === form.step,
   );
   const id = target((operation?.effect as Json | undefined)?.transition);
   const machine = own(def, 'stateMachines', form.entityId)[0];
@@ -363,7 +362,7 @@ function askedBy(def: unknown, form: OutsideForm): readonly Asked[] {
     }),
     ...rows(def, 'formulaRules').flatMap((rule): Asked[] => {
       if (
-        !ACTIVE(rule) ||
+        !active(rule) ||
         !((rule.boundOperationIds ?? []) as readonly unknown[]).includes(
           form.step,
         )
@@ -446,10 +445,12 @@ interface Judged {
   /** What this step asks a stranger for. */
   readonly brings: ReadonlySet<string>;
 }
-function judged(def: unknown, form: OutsideForm): Judged {
-  const boxes = new Map(
-    boxesOf(def, form.entityId).map((one) => [one.id, one.box]),
-  );
+function judged(
+  def: unknown,
+  form: OutsideForm,
+  boxesOf = boxesIn(def),
+): Judged {
+  const boxes = new Map(boxesOf(form.entityId).map((one) => [one.id, one.box]));
   const asked = askedBy(def, form);
   let mine = asked.filter(({ brought, about }) => {
     const box = boxes.get(about ?? '');
@@ -531,7 +532,13 @@ export function outsideStanding(
 }
 
 /** Every record type a form can make, and what can be chosen of it. */
-export function outsideFormTypes(def: unknown): readonly OutsideFormType[] {
+export function outsideFormTypes(
+  def: unknown,
+  /** Only these types. */
+  wanted?: ReadonlySet<string>,
+): readonly OutsideFormType[] {
+  const boxesOf = boxesIn(def);
+  const written = writtenByDesign(def);
   const makes = askableActs(def);
   const made = new Set(
     rows(def, 'operations').flatMap((one) => {
@@ -542,7 +549,7 @@ export function outsideFormTypes(def: unknown): readonly OutsideFormType[] {
         : [];
     }),
   );
-  const relations = rows(def, 'relations').filter(ACTIVE);
+  const relations = rows(def, 'relations').filter(active);
   const lineTypes = new Set(
     relations
       .filter(({ ownership }) => ownership === 'parentScopedChild')
@@ -550,7 +557,7 @@ export function outsideFormTypes(def: unknown): readonly OutsideFormType[] {
   );
   const types = new Map(
     rows(def, 'entities')
-      .filter(ACTIVE)
+      .filter(active)
       .map((one) => [String(one.entityId), one]),
   );
   const labels = fieldLabels(def);
@@ -558,7 +565,7 @@ export function outsideFormTypes(def: unknown): readonly OutsideFormType[] {
   const moves = new Map(
     rows(def, 'operations').flatMap((one) => {
       const effect = one.effect as Json | undefined;
-      return ACTIVE(one) && effect?.kind === 'transitionStateEffect'
+      return active(one) && effect?.kind === 'transitionStateEffect'
         ? [[target(effect.transition), String(one.operationId)] as const]
         : [];
     }),
@@ -568,6 +575,7 @@ export function outsideFormTypes(def: unknown): readonly OutsideFormType[] {
   );
   return [...types].flatMap(([entityId, type]) => {
     if (
+      (wanted && !wanted.has(entityId)) ||
       lineTypes.has(entityId) ||
       !made.has(entityId) ||
       type.companyOwnership !== 'entityOwned' ||
@@ -604,7 +612,7 @@ export function outsideFormTypes(def: unknown): readonly OutsideFormType[] {
       {
         entityId,
         label: String(type.label),
-        fields: free(boxesOf(def, entityId)),
+        fields: free(boxesOf(entityId)),
         lines: relations.flatMap((link) => {
           const line = target(link.sourceEntity);
           if (
@@ -614,7 +622,7 @@ export function outsideFormTypes(def: unknown): readonly OutsideFormType[] {
             !types.has(line)
           )
             return [];
-          const all = boxesOf(def, line).filter(
+          const all = boxesOf(line).filter(
             ({ id, box }) => box !== 'file' && !gates.has(id),
           );
           return [
@@ -649,26 +657,36 @@ export function outsideFormTypes(def: unknown): readonly OutsideFormType[] {
         steps,
         amounts: named(
           plain.filter(
-            (one) => kindOf(one) === 'moneyFieldType' && !writes(def, one),
+            (one) =>
+              (kindOf(one) === 'moneyFieldType' ||
+                // An amount a company made, by what it is counted in.
+                rows(type.reportSource, 'amounts').some(
+                  ({ fieldId }) => fieldId === one.fieldId,
+                )) &&
+              !written(one),
           ),
         ),
         moments: named(
           plain.filter(
-            (one) => kindOf(one) === 'dateTimeFieldType' && !writes(def, one),
+            (one) => kindOf(one) === 'dateTimeFieldType' && !written(one),
           ),
         ),
       },
     ];
   });
 }
-/** Whether the design writes this field itself. */
-const writes = (def: unknown, { fieldId, numbering }: Json): boolean =>
-  numbering !== undefined ||
-  ['derivedDecimals', 'derivedTotals', 'rollups'].some((section) =>
-    rows(def, section).some((one) => one.fieldId === fieldId),
-  ) ||
-  writtenByRules(def).includes(String(fieldId)) ||
-  startsByItself(def).has(String(fieldId));
+/** Whether the design writes a field itself. */
+function writtenByDesign(def: unknown): (field: Json) => boolean {
+  const ids = new Set<unknown>([
+    ...['derivedDecimals', 'derivedTotals', 'rollups'].flatMap((section) =>
+      rows(def, section).map(({ fieldId }) => fieldId),
+    ),
+    ...writtenByRules(def),
+    ...startsByItself(def),
+  ]);
+  return ({ fieldId, numbering }) =>
+    numbering !== undefined || ids.has(fieldId);
+}
 
 export interface OutsideFormProblem {
   readonly subject: string;
@@ -679,8 +697,11 @@ export interface OutsideFormProblem {
 export function outsideFormProblem(def: unknown): OutsideFormProblem | null {
   const forms = outsideFormsOf(def);
   if (!forms.length) return null;
+  const boxesOf = boxesIn(def);
   const types = new Map(
-    outsideFormTypes(def).map((one) => [one.entityId, one]),
+    outsideFormTypes(def, new Set(forms.map(({ entityId }) => entityId))).map(
+      (one) => [one.entityId, one],
+    ),
   );
   const costs = costsAndWhatTellsThem(def);
   const labels = fieldLabels(def);
@@ -695,7 +716,7 @@ export function outsideFormProblem(def: unknown): OutsideFormProblem | null {
         form.entityId,
         'no form can make a record of this type. It makes one of a type that belongs to one company, with a page of its own and a plain way to add one.',
       );
-    const { gates, asks, brings } = judged(def, form);
+    const { gates, asks, brings } = judged(def, form, boxesOf);
     const nameOf = (id: string) => `“${labels.get(id) ?? id}”`;
     /** Why this field is not one a stranger fills in. */
     const wrong = (
@@ -725,7 +746,7 @@ export function outsideFormProblem(def: unknown): OutsideFormProblem | null {
         ),
         ...rows(def, 'relations').filter(
           (one) =>
-            ACTIVE(one) &&
+            active(one) &&
             one.required === true &&
             one.ownership !== 'parentScopedChild' &&
             target(one.sourceEntity) === entityId,
@@ -739,7 +760,7 @@ export function outsideFormProblem(def: unknown): OutsideFormProblem | null {
         id,
         `every ${what} needs ${labels.has(id) ? nameOf(id) : `the link “${relationLinkLabel(def as Json, id)}”`}, and the form does not ask it. Put it on the form, or let the ${what} be saved without it.`,
       );
-    const boxes = boxesOf(def, form.entityId);
+    const boxes = boxesOf(form.entityId);
     for (const field of form.fields) {
       const rule = wrong(field, boxes);
       if (rule) return no(field.fieldId, rule);
@@ -748,6 +769,22 @@ export function outsideFormProblem(def: unknown): OutsideFormProblem | null {
       return no(
         form.step,
         'choose an action that a new record can take, from its first stage.',
+      );
+    // What a stranger wrote never stands before everyone unread.
+    const first = target(
+      own(def, 'stateMachines', form.entityId)[0]?.initialState,
+    );
+    const open = outsideViewsOf(def).find(
+      ({ audience, entityId, only, stateIds }) =>
+        audience.kind === 'everyone' &&
+        entityId === form.entityId &&
+        !only &&
+        stateIds?.includes(first),
+    );
+    if (open)
+      return no(
+        open.viewId,
+        `“${open.title}” shows everyone these records from their first stage on, so what a stranger sends would stand there unread. Leave that stage out of the view, or show only records that say yes in a field.`,
       );
     const missing = unfilled(
       form.entityId,
@@ -803,7 +840,7 @@ export function outsideFormProblem(def: unknown): OutsideFormProblem | null {
           lines.relationId,
           'say from which view a line is chosen, or what is filled in on it.',
         );
-      const open = unfilled(
+      const empty = unfilled(
         table.entityId,
         new Set([
           ...lines.fields.map(({ fieldId }) => fieldId),
@@ -812,7 +849,7 @@ export function outsideFormProblem(def: unknown): OutsideFormProblem | null {
         ]),
         [lines.relationId, ...(chosen ? [chosen.relationId] : [])],
       );
-      if (open) return needed(open, table.label);
+      if (empty) return needed(empty, table.label);
     }
     if (form.dates) {
       const { from, until } = form.dates;
@@ -933,13 +970,17 @@ export function bindOutsideForms(def: unknown): readonly BoundOutsideForm[] {
   const views = new Map(
     outsideViewsOf(def).map(({ viewId, title }) => [viewId, title]),
   );
+  const boxesOf = boxesIn(def);
   const types = new Map(
-    outsideFormTypes(def).map((one) => [one.entityId, one]),
+    outsideFormTypes(
+      def,
+      new Set(outsideFormsOf(def).map(({ entityId }) => entityId)),
+    ).map((one) => [one.entityId, one]),
   );
   return outsideFormsOf(def).map((form): BoundOutsideForm => {
     const type = types.get(form.entityId)!;
-    const asks = outsideAsks(def, form);
-    const boxes = boxesOf(def, form.entityId);
+    const { asks } = judged(def, form, boxesOf);
+    const boxes = boxesOf(form.entityId);
     const bound = (
       fields: readonly OutsideFormField[],
       from: readonly OutsideFormBox[],
@@ -1076,7 +1117,7 @@ export function outsideFormSays(def: unknown, form: OutsideForm): string {
   );
   return [
     `“${one!.title}” lets people nobody knows send one new ${one!.typeLabel}${stage ? `, in the stage “${String(stage.label)}”` : ''}`,
-    ...(one!.intro ? [`Above it stands: ${one!.intro}`] : []),
+    ...(one!.intro ? [`Above it stands “${one!.intro}”`] : []),
     `They fill in: ${said(fields) || 'nothing of the record itself'}`,
     ...(lines
       ? [
@@ -1091,7 +1132,7 @@ export function outsideFormSays(def: unknown, form: OutsideForm): string {
       : []),
     ...words.map(
       ({ title, text, only }) =>
-        `They agree to “${title}”${only ? `, asked only of some: ${only}` : ''}: ${text}`,
+        `They agree to “${title}”${only ? `, asked only of some: ${only}` : ''}, which says “${text}”`,
     ),
     ...(step
       ? [
@@ -1109,7 +1150,7 @@ export function outsideFormSays(def: unknown, form: OutsideForm): string {
         ]
       : []),
     `What was sent is meant to be kept ${String(one!.keepDays)} days when nothing comes of it`,
-    `Then they read: ${one!.after}`,
+    `Then they read “${one!.after}”`,
   ].join('. ');
 }
 
@@ -1124,9 +1165,8 @@ export function outsideFormSigned(
   readonly fieldIds: readonly string[];
 } {
   const at = moveOf(def, form);
-  const type = outsideFormTypes(def).find(
-    ({ entityId }) => entityId === form.entityId,
-  )!;
+  const [type] = outsideFormTypes(def, new Set([form.entityId]));
+  const { gates, asks } = judged(def, form);
   const fieldIds = [
     ...new Set([
       ...form.fields.map(({ fieldId }) => fieldId),
@@ -1135,18 +1175,17 @@ export function outsideFormSigned(
       ...(form.lines ? [form.lines.relationId] : []),
       ...(form.lines?.chosen ? [form.lines.chosen.relationId] : []),
       ...(form.said ? Object.values(form.said) : []),
-      ...outsideAsks(def, form).flatMap(({ brought, about }) =>
+      ...asks.flatMap(({ brought, about }) =>
         brought && about ? [about] : [],
       ),
     ]),
   ].sort();
-  const { gates } = judged(def, form);
   return {
     fieldIds,
     signs: [
       form,
       outsideFormSays(def, form),
-      type.label,
+      type!.label,
       own(def, 'stateMachines', form.entityId).map(({ initialState }) =>
         target(initialState),
       ),
@@ -1158,13 +1197,13 @@ export function outsideFormSigned(
         at.move.conditions ?? null,
         rows(def, 'formulaRules').filter(
           (rule) =>
-            ACTIVE(rule) &&
+            active(rule) &&
             ((rule.boundOperationIds ?? []) as readonly unknown[]).includes(
               form.step,
             ),
         ),
       ],
-      outsideAsks(def, form),
+      asks,
       fieldIds.filter((id) => gates.has(id)),
     ],
   };
@@ -1193,7 +1232,7 @@ export function outsideFormNeeds(
         rows(def, 'operations').find((one) => {
           const effect = one.effect as Json | undefined;
           return (
-            ACTIVE(one) &&
+            active(one) &&
             effect?.kind === 'createRecordEffect' &&
             target(effect.entity) === entityId
           );
