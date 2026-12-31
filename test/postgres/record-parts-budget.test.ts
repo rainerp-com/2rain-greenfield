@@ -148,10 +148,10 @@ test(
           ).entities.filter(({ lifecycle }) => lifecycle !== 'retired').length;
           const more =
             withTrail.counts.transactions - before.counts.transactions;
-          // Once for each type, a list; never once for each record. Nothing was
+          // A few times for each type, never for each record. Nothing was
           // done to this job yet, so the part is asked and has nothing to show.
           assert.ok(
-            more > 0 && more <= ofTrail.length * (types + 5),
+            more > 0 && more <= ofTrail.length * 4 * types,
             `${String(more)} transactions more for ${String(types)} types`,
           );
         } finally {

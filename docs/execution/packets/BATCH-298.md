@@ -47,12 +47,14 @@ Readers: operations 324, pages 322. 296 gets one more commit after `a9c5e3fc58` 
 - **Eight closed parts of 296 would have opened:** 297 states the list of closed parts from an older text. 0451 has them all; test and control.
 - **A company without the books could not publish a page with the list of what the assistant did** (or one over lines of the bank): the release tried out a journal that nothing there can make. In 296 as well; `untriedOf`, test and control.
 - Red at the heads of others, green here: 297 `design-writes`, `role-shared-tables`, `record-names`, `part-pairs`; 296 `standing-authority`, `books-ask`, `record-parts-budget`.
+- From the board's list of traps, cured as in 296's own cure (`check/BATCH-296-cure`, not merged: its number is not named yet): the recorded pages have the script of CARD-1, 41 unit files their time, a design that is null asks for no words. The site's process now loads one more plain text helper (`linear-text.ts`, by 296's `money-text.ts`), named in its list.
+- **For 296:** its cure of `record-parts-budget` places the two lists of the proof too; at `a9c5e3fc58` that is refused at publishing, and once published costs 211 transactions. It needs `untriedOf` and the separate budget from here.
 - The warnings of 296 are read before a plan of the assistant in every way a paper is made; a price an app gives is marked "Typed over".
 
 ## Checked in the lane (no GitHub run was started)
 - Both type projects, declarations, eslint, prettier, boundaries, names of documents, `regen-shared --check`, the quoted lines of all controls, shipped release, lineage, demo, the picture of the database made anew and compared with 296 and 297: nothing lost.
-- **PostgreSQL, green on the last tree:** the suites of what the join touched, @@PG@@ files, among them `staff-chat` (both ways of a payment), `books-hands-walk`, `books-ask`, `person-tell`, `books-proof`, `standing-authority`, `program-door`, `outside-door`, `batch-296-joined`, `batch-297-closed`, `row-make`, `together-reports`, `own-pages-speed`.
-- **Controls run red and restored:** all `b298-…`, and those of others whose lines moved.
+- **PostgreSQL, green:** 43 files, what the merge of 296 touches again after it, among them `staff-chat` (both ways of a payment), `books-hands-walk`, `books-ask`, `person-tell`, `books-proof`, `standing-authority`, `program-door`, `outside-door`, `batch-296-joined`, `batch-297-closed`, `row-make`, `together-reports`, `own-pages-speed`.
+- **Controls run red and restored:** all `b298-…` (ten of them in the first part of this lane, not again), and those of others whose lines moved.
 - **Not run here, for GitHub:** the whole PostgreSQL, unit, agent, browser and architecture suites, and the other controls. Red here only for want of a real Docker or of history: `repository-hygiene`, `dependency-boundaries`, `g16-linked-reads-s2`, `check-records.sh`.
 
 ## Open

@@ -886,6 +886,7 @@ test('the process of the site loads what is on this list and nothing else', () =
     'node:zlib',
     'packages/canonical-model/src/brand-colour.ts',
     'packages/canonical-model/src/company-look.ts',
+    'packages/canonical-model/src/linear-text.ts',
     'packages/canonical-model/src/money-text.ts',
     'packages/postgres-provider/src/pool-client-errors.ts',
     'pg',
