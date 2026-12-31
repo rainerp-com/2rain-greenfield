@@ -1669,7 +1669,8 @@ export class World {
     }
     const moves = isMove(other);
     if (!other.beside && moves && !own && stood === other.to) return undefined;
-    if (moves && moved.has(to))
+    // What was just made is moved step by step, each from where it is by then.
+    if (moves && !fresh && moved.has(to))
       return no(' on a record that an earlier step has moved already.');
     // Whoever has it lets it go, or goes on with it, wherever it stands.
     if (!begins && step.holds) {

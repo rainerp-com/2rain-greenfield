@@ -21,14 +21,14 @@ for (const told of [true, false])
       timeout: 500_000,
     },
     async (t) => {
-      const design = mill(told);
+      const design = mill(told, settled);
       const report = checkConfig(design);
       const ways = ['sack', 'slip'].flatMap(
         (one) => report.ways.get(entity(one)) ?? [],
       );
       const grind = ways.find((way) => way.at(-1)!.act.actId === GRIND)!;
       await withConfigWorld(
-        `later-${String(told)}`,
+        `later-${String(told)}-${String(settled)}`,
         design,
         hireRelease(design),
         async (at) => {

@@ -46,3 +46,16 @@ Not one type differs from KIND-1. Against SAY-1 one turned into a fault, "Sized 
 - **Its list of guards stayed green, and that was wrong.** Batch 304 let "Set books start" raise what another function answers (`ledger_start_held`), and the list saw three refusals no more, without a word. It reads such an answer now, and a new one in it is red. No guard and no other code is new on what the acts of the books reach; the first day also counts an old paper that was brought in, and the statement says so (READ, not pressed).
 - One test planted a button in a shape that no design has; it has the true one now, and a button that was taken off counts as none.
 - **Pressed on PostgreSQL with batch 304:** `config-ledger.proof` 9 of 9 and `config-books.proof` 6 of 6, 20 ways of the check among them, none refused. Unit: 440 in 15 files, all pass.
+
+## Part 2, a to f: what the contract could not say. Each was "not known" before, and is pressed now
+| | What can be said | Pressed on PostgreSQL (made-up types) |
+|---|---|---|
+| a | A record has a row of stages for each role that books or clocks, beside its own (`Stages.row`, `Act.beside`, `Want` `stage` with `row`) | an outing with stages that lends a sled, in two kinds: 12 ways, 39 steps, none refused; 16 presses that a row shuts, each refused |
+| b | A ready-made button is read by what it looks at in such a row (`reads`), on the record and on its lines; a button that is there only while a box is filled asks nobody for it; a box on the lines that a check keeps filled is no fault (B2, B3 of `SAY-FLOW.md`) | a clock on an errand and on its stops: 5 ways, 3 refused; tasks out of the stops of a round: 4 ways |
+| c | What a step does with what the same press made is walked; a record can begin in a later stage (`Makes.stage`); `made` by this press; a `line` at `here`; `needs` of a run; `tells`, a hint that refuses nothing | a slip that is written and sent off in one press: 10 ways; without the value it needs, the whole press is refused |
+| d | A limit says what it takes (`passes`) and is held against the checks at the save | a job and a payment whose check asks for a minus: both refused, and both a fault by name now (W3E, W4) |
+| e | What only one answer of an untold setting needs is open (`untold`) | Issue in a company that never said whether its books have begun: it goes there without an account; it was told as a fault |
+| f | Speed, below | |
+- **What pressing corrected in mine:** a record leaves its stage while something is held, unless the limit says "release first"; and it does not end while something is out or a clock runs (`record-finish.ts`).
+- **What the walk had wrong:** a way for (c) did not say that a value has to be filled in, because what a button copies was asked only once. Cured.
+- **The bound of 1,500 states stays.** Beside three stages, three things lent at once fit (649 states); with a fourth the type is "not known", by the check's own words.

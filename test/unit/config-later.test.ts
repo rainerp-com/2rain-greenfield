@@ -69,6 +69,18 @@ test('made and sent off in one press: what the second step asks is asked of what
   assert.match(only?.story ?? '', /“Goes to” has to be filled in/u);
 });
 
+test('two moves one after another on what the same press made', () => {
+  const { types, findings, ways } = checkConfig(mill(true, true));
+  assert.deepEqual(
+    findings.filter(({ subject }) => subject === GRIND),
+    [],
+  );
+  assert.equal(types.get(entity('sack')), 'holds');
+  assert.ok(
+    ways.get(entity('sack'))!.some((way) => way.at(-1)!.act.actId === GRIND),
+  );
+});
+
 /** The reel stands in this stage when the loom's button makes it. */
 const madeIn = (stage: string | undefined) => (acts: readonly Act[]) => ({
   acts: acts

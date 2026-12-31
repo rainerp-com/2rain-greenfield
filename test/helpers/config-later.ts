@@ -24,8 +24,9 @@ const step = (does: string, more: Row = {}): Row => ({
 });
 /** `told`: a sack says where its flour goes from the first day. Otherwise that
  * may stay empty, and once it is weighed nobody can fill it in: the slip that is
- * made then cannot be sent, and the whole press is refused. */
-export const mill = (told = true): Row =>
+ * made then cannot be sent, and the whole press is refused. `settled`: the same
+ * press settles the slip too, a third step on what it made. */
+export const mill = (told = true, settled = false): Row =>
   designOf([
     type('Slip', [{ label: 'Goes to', type: 'text' }]),
     stages('slip', ['Written', 'Sent', 'Send'], ['Sent', 'Settled', 'Settle']),
@@ -49,7 +50,9 @@ export const mill = (told = true): Row =>
       ['goes_to', 'goes_to'],
     ]),
     step('sack_slip_generate'),
-    step('slip_action_send', { madeBy: operation('sack_slip_generate') }),
+    ...['send', ...(settled ? ['settle'] : [])].map((one) =>
+      step(`slip_action_${one}`, { madeBy: operation('sack_slip_generate') }),
+    ),
   ]);
 /** Reels that a loom gets set up, or that somebody makes by hand; and marks that
  * people put on a reel. */
