@@ -1,5 +1,6 @@
 import { compiledRoleReads } from '../../canonical-model/src/role-reads.js';
 import { quantityEntries } from '../../canonical-model/src/quantity-entry.js';
+import { workedArrivalField } from '../../canonical-model/src/worked-arrival.js';
 import { KERNEL_MOVED_MACHINES } from './workflows.js';
 import { physicalNameFor, postgresqlTypeFor } from './storage.js';
 import { orderStockLinesMatch } from './order-stock-lines.js';
@@ -688,9 +689,11 @@ export function documentPostingReleaseProblem(
         const column = columns[0];
         // INVENTORY-FOR-CUSTOM-APPS-1: only the conversion writes a measured
         // line's cost per stock unit; the stock read refuses it while empty.
-        const converted = quantityEntries(revision).some(
-          (e) => e.entityId === owner && e.price?.fieldId === id,
-        );
+        // GOODS-ODD-1: and so for one that a formula of the line fills.
+        const converted =
+          quantityEntries(revision).some(
+            (e) => e.entityId === owner && e.price?.fieldId === id,
+          ) || workedArrivalField(revision, 'unitCost', owner, id!);
         if (
           source.length !== 1 ||
           source[0]?.physicalTableName !== physicalNameFor('table', owner) ||

@@ -1,6 +1,7 @@
 import { kindsNameTheirMembers } from './booking-kind.js';
 import { inspectPredicateForExecution } from './predicate-kernel.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
+import { workedArrivalField } from './worked-arrival.js';
 
 /**
  * The general document-posting binding (DOCUMENT-POSTING slice 1). An
@@ -656,7 +657,12 @@ export function documentPostingDeclarationProblem(
           )) ||
         (role.required &&
           field.presence !== 'required' &&
-          !convertedOutput(pkg, key, lineEntityId, field.fieldId)) ||
+          !convertedOutput(pkg, key, lineEntityId, field.fieldId) &&
+          // GOODS-ODD-1: what is refused is taken off by a formula of the line.
+          !(
+            b.bindingVersion === 'documentStock/v5' &&
+            workedArrivalField(pkg, key, lineEntityId, field.fieldId)
+          )) ||
         boundSources.has(field.fieldId) ||
         ('state' in b && field.fieldId === b.state.field)
       )
