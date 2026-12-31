@@ -31,6 +31,7 @@ import { knownForPages } from '../../packages/customization/src/known-for-page.j
 import { shownPage } from '../../packages/customization/src/layout-revision.js';
 import { layoutOf } from '../helpers/fill-form-fixture.js';
 import { answersOfRecord } from '../../packages/postgres-provider/src/engine-source-reads.js';
+import { TAKES_FROM_STOCK_SOURCE } from '../../packages/canonical-model/src/numbers-source.js';
 import type { StockNumberTrace } from '../../packages/postgres-provider/src/stock-number-trace.js';
 
 const HOME = 'company-home';
@@ -214,6 +215,54 @@ test('one read that fails speaks for its own part alone, and no company is not "
       [NUMBER_MOVES_SOURCE, 'unread'],
     ],
   );
+});
+
+test('which records take from stock is told to an owner alone, in the words of the pages', async () => {
+  const JOB = 'reed:entity.custom_job';
+  const chosen = {
+    entityId: JOB,
+    stages: ['reed:state.custom_job_open'],
+    dayField: null,
+    unitPlaces: {},
+  };
+  const told = (owner: boolean, sources: () => Promise<readonly object[]>) =>
+    answersOfRecord(
+      {
+        view: { projections: { surface: { payload: {} } } },
+        company: HOME,
+        companies: [HOME],
+        working: HOME,
+        placed: new Set(),
+        beside: {},
+        names: {},
+        record: {
+          entityId: 'reed:entity.legal_entity',
+          recordId: HOME,
+          values: {},
+        },
+        query: new URLSearchParams(),
+        engines: {
+          dailyStock: {
+            shown: () => Promise.resolve({ pickList: true, owner }),
+            sheet: { sources, offers: () => Promise.resolve([]) },
+          },
+        },
+        page: {},
+      } as never,
+      new Set([TAKES_FROM_STOCK_SOURCE]),
+    );
+  const one = () => Promise.resolve([chosen]);
+  assert.deepEqual(await told(false, one), []);
+  const [mine] = await told(true, one);
+  assert.deepEqual(
+    Object.values(mine!.rows[0]!.cells).map((cell) => cell.text),
+    ['Job', 'Open', 'No date: every open one, on any day', ''],
+  );
+  const [none] = await told(true, () => Promise.resolve([]));
+  assert.match(none!.say.join(), /No kind of record takes goods/u);
+  // Not to be read just now is not "none".
+  const [failed] = await told(true, () => Promise.reject(new Error('gone')));
+  assert.equal(failed!.state, 'unread');
 });
 
 test('what a way sends opens a page and never says the yes for a person', () => {

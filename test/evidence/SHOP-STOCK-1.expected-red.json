@@ -243,10 +243,10 @@
     },
     {
       "name": "ss1-choice-page-for-a-colleague",
-      "claim": "Which records take from stock is the owner’s choice, and its page opens to nobody else. The mutant shows it.",
-      "file": "apps/web/src/daily-stock.ts",
-      "original": "  if (!shown.owner) return { kind: 'absent' };",
-      "replacement": "  if (false as boolean) return { kind: 'absent' };",
+      "claim": "Which records take from stock is the owner’s choice, and nobody else finds its button. The mutant shows it.",
+      "file": "packages/postgres-provider/src/pick-source-action.ts",
+      "original": "    may: owner,\n",
+      "replacement": "    may: () => Promise.resolve(true),\n",
       "test": {
         "files": ["test/postgres/shop-stock-pick.test.ts"]
       },
@@ -254,7 +254,7 @@
         {
           "file": "test/postgres/shop-stock-pick.test.ts",
           "name": "nothing is there until it is opened and the owner says what counts",
-          "expected": "a colleague opened the owner’s page"
+          "expected": "a colleague found the owner’s button"
         }
       ]
     },

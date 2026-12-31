@@ -322,11 +322,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // the clock on a job, once it was asked.
     // BOOKS-REPORT-1: the buttons of the pick list and of the list of lots left
     // with those pages, and HAND-SCREENS-1: Find on "Where did this number go"
-    // and the two saves on the page of the lots.
-    '<button type="submit">': 3,
-    // PICK-LIST-1: the owner puts a kind of record on the list, or off it.
-    '<button type="submit" class="primary-action">': 1,
-    '<button type="submit" class="secondary-action">': 1,
+    // and the two saves on the page of the lots. HAND-SCREENS-3: the choice of
+    // a company there, and the two buttons of what takes from stock.
+    '<button type="submit">': 2,
     // TIME-RULES-1: ends a running break in the top bar where the company took
     // breaks off meanwhile.
     '<button type="submit" name="breakOnly" value="yes">': 1,

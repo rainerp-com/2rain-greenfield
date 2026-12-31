@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "packet": "HAND-SCREENS-3",
+  "entries": [
+    {
+      "name": "hs3-form-of-a-colleague",
+      "claim": "A form of somebody who is no owner is refused before anything is read.",
+      "file": "packages/postgres-provider/src/pick-source-action.ts",
+      "original": "      if (!(await owner(view)))\n",
+      "replacement": "      if (false as boolean)\n",
+      "test": {
+        "files": ["test/unit/shop-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/shop-stock.test.ts",
+          "name": "HAND-SCREENS-3 what takes from stock: an owner alone, one place for each unit, and what is gone can only go",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "hs3-two-places-for-one-unit",
+      "claim": "One kind of unit has one place: two ticks are said, and nothing is guessed.",
+      "file": "packages/postgres-provider/src/pick-source-action.ts",
+      "original": ".size < ticked.length)",
+      "replacement": ".size < 0)",
+      "test": {
+        "files": ["test/unit/shop-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/shop-stock.test.ts",
+          "name": "HAND-SCREENS-3 what takes from stock: an owner alone, one place for each unit, and what is gone can only go",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "hs3-part-for-a-colleague",
+      "claim": "What a company takes from stock stands on its page for an owner alone.",
+      "file": "apps/web/src/engine-answers/numbers.ts",
+      "original": "!shown?.pickList || !shown.owner)",
+      "replacement": "!shown?.pickList)",
+      "test": {
+        "files": ["test/unit/hand-screens-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/hand-screens-parts.test.ts",
+          "name": "which records take from stock is told to an owner alone, in the words of the pages",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    }
+  ]
+}

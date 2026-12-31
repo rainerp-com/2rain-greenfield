@@ -50,7 +50,6 @@
     },
     "apps/web/src/surface-composition.ts": {
       "${cell(header.title)}": 1,
-      "${h(page.title)}": 1,
       "${h(taskLabel(session.action, renderData))}": 1
     },
     "apps/web/src/surface-runtime.ts": {
@@ -153,10 +152,6 @@
     "READY_TO_BILL": {
       "page": "Ready to bill",
       "replacedBy": "SMART-LIST-1"
-    },
-    "PICK_LIST_PARAMETER": {
-      "page": "What the pick list is made of",
-      "replacedBy": "after BOOKS-REPORT-1"
     },
     "OPEN_ACCOUNTS_PARAMETER": {
       "page": "Who owes us, What we owe",
