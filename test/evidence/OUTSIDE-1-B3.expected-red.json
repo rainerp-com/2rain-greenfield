@@ -15,7 +15,7 @@
         {
           "file": "test/postgres/try-it-price-things.test.ts",
           "name": "the thing of another company, one that may not be read and one that is not there: one answer, no price",
-          "expected": "Missing expected rejection"
+          "expected": "a kind of another company is priced"
         }
       ]
     },
@@ -32,7 +32,7 @@
         {
           "file": "test/postgres/try-it-price-things.test.ts",
           "name": "the database gives a thing the prices its record gets, and none of another customer",
-          "expected": "deep-equal"
+          "expected": "tables of a thing are not those of its record"
         }
       ]
     },
@@ -67,6 +67,11 @@
           "file": "test/postgres/try-it-price-things.test.ts",
           "name": "the closest price, worked out by hand; the fee beside it prices by nothing",
           "expected": "CAD 220.00"
+        },
+        {
+          "file": "test/postgres/try-it-price-things.test.ts",
+          "name": "the database gives a thing the prices its record gets, and none of another customer",
+          "expected": "tables of a thing are not those of its record"
         }
       ]
     },
@@ -100,7 +105,7 @@
         {
           "file": "test/postgres/try-it-price.test.ts",
           "name": "25 lines of five years: others are served between two lines, and what is not begun in time says so",
-          "expected": "strictly equal"
+          "expected": "lines worked out in one round"
         }
       ]
     }

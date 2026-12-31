@@ -176,6 +176,24 @@ test(
               terms([seven, randomUUID()]),
               /BILLING_PRICED_ITEM_INVALID/u,
             );
+            // Of a rule by a kind alone nothing else would find it out.
+            const work = await world.invoke('custom_work_create', {
+              recordId: randomUUID(),
+              legalEntityId: other,
+              relations: {},
+              values: { [`${N}field.custom_work_name`]: 'Of company B' },
+            });
+            assert.equal(work.outcome, 'succeeded', JSON.stringify(work));
+            await assert.rejects(
+              terms(
+                [work.readBack!.recordId],
+                own,
+                'billing_quote_terms_of',
+                'visits',
+              ),
+              /BILLING_PRICED_ITEM_INVALID/u,
+              'a kind of another company is priced',
+            );
           },
         );
 
@@ -184,6 +202,7 @@ test(
           ids: readonly string[],
           customer: string = own,
           read = 'billing_quote_terms_of',
+          type = 'cavils',
         ) {
           return app.runtime.entry.run(manager, (view) =>
             withTrustedRequestRead(
@@ -194,8 +213,7 @@ test(
                   view.projections.surface.payload,
                 ).find(
                   ({ bindings }) =>
-                    bindings?.quoteQueryId.includes('cavils') &&
-                    bindings.pricedBy,
+                    bindings?.quoteQueryId.includes(type) && bindings.pricedBy,
                 )!;
                 return (
                   await client.query<{
@@ -242,7 +260,11 @@ test(
                 'item',
                 'item_group',
               ] as const)
-                assert.deepEqual(byThing![part], byRecord![part], part);
+                assert.deepEqual(
+                  byThing![part],
+                  byRecord![part],
+                  `${part} of a thing are not those of its record`,
+                );
               for (const { selector } of byThing!.tables)
                 assert.ok(
                   selector.customerId === undefined ||

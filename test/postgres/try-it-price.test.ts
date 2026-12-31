@@ -452,7 +452,11 @@ test(
               await answer([1, 2, 3, 4, 5, 6], () => rounds.push(round) * 0);
               counting = false;
               assert.equal(rounds.length, 6);
-              assert.equal(new Set(rounds.slice(1)).size, 5, rounds.join());
+              assert.equal(
+                new Set(rounds.slice(1)).size,
+                5,
+                `lines worked out in one round: ${rounds.join()}`,
+              );
             } finally {
               await runtime.end();
             }
