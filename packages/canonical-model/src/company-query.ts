@@ -523,6 +523,8 @@ function planRead(
     }
     const figure = types.engines().figures.get(column.of);
     if (figure?.ofTypeId === typeId) {
+      if (figure.overlaps)
+        return `${key} reads “${figure.label}”, which says beside a record what is in it and why it may be missing; a query is not handed that yet`;
       if (!figureReadsWhole(figure))
         return `${key} reads “${figure.label}”, which asks for a day, or is known for the records of one page only; a query cannot read it yet`;
       const planned = engineColumn(column, type, figure, read.columns);

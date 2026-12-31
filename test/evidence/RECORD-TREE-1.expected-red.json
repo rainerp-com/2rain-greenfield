@@ -130,7 +130,7 @@
       "name": "record-tree-hidden-top-told",
       "claim": "Rights 1: a list under a record that is kept from this person answers as if there were none.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    ...(list.treeTop.own ?? []).map((plan) =>",
+      "original": "    ...(top.own ?? []).map((plan) =>",
       "replacement": "    ...[].map((plan) =>",
       "test": {
         "files": ["test/postgres/record-tree-lists.test.ts"]
@@ -152,8 +152,8 @@
       "name": "record-tree-hidden-place-told",
       "claim": "Rights 1: a record that names a hidden one does not tell where that one stands.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "  if (link && met.length && list.treeTop.linkedOwn) {",
-      "replacement": "  if (link && met.length < 0 && list.treeTop.linkedOwn) {",
+      "original": "    if (met.length && own?.length) {",
+      "replacement": "    if (met.length < 0 && own?.length) {",
       "test": {
         "files": ["test/postgres/record-tree-lists.test.ts"]
       },
@@ -247,6 +247,133 @@
           "file": "test/postgres/record-tree-lists.test.ts",
           "name": "the assistant asks for it, with the same rights",
           "expected": "a change to many left a word out"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-rows-not-kept",
+      "claim": "Rows of an engine are kept to what stands under the record, in a list.",
+      "file": "packages/postgres-provider/src/engine-source-list.ts",
+      "original": "    ...(there\n      ? [namedUnderSql(there,",
+      "replacement": "    ...(there && allowed.length < 0\n      ? [namedUnderSql(there,",
+      "test": {
+        "files": ["test/postgres/record-tree-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-rows.test.ts",
+          "name": "at any depth, with the time of the record itself",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/record-tree-rows.test.ts",
+          "name": "who sees only their own is told of that alone",
+          "expected": "what stands under a hidden job was told"
+        },
+        {
+          "file": "test/postgres/record-tree-rows.test.ts",
+          "name": "a name of the machine tells no place",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-sum-not-kept",
+      "claim": "A figure over an engine's rows is kept to what stands under the record.",
+      "file": "packages/postgres-provider/src/source-report-sql.ts",
+      "original": "    ...(under ? [",
+      "replacement": "    ...(under && under.names.length < 0 ? [",
+      "test": {
+        "files": ["test/postgres/record-tree-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-rows.test.ts",
+          "name": "the assistant adds up what stands under it",
+          "expected": "time beside the tree was added up"
+        },
+        {
+          "file": "test/postgres/record-tree-rows.test.ts",
+          "name": "who sees only their own is told of that alone",
+          "expected": "time under a hidden job was added up"
+        },
+        {
+          "file": "test/postgres/record-tree-rows.test.ts",
+          "name": "a report over the source keeps to it as well",
+          "expected": "a report told time beside the tree"
+        },
+        {
+          "file": "test/postgres/record-tree-rows.test.ts",
+          "name": "a visit to an archived job still counts",
+          "expected": "a figure left out a row that the list shows"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-rows-own-records",
+      "claim": "Rights 1: rows that name a record kept from this person are left out, and nothing is told under one.",
+      "file": "packages/runtime/src/tree-asked.ts",
+      "original": "  return may && (may.own.get(queryId) ?? []);",
+      "replacement": "  return may && [];",
+      "test": {
+        "files": ["test/postgres/record-tree-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-rows.test.ts",
+          "name": "who sees only their own is told of that alone",
+          "expected": "what stands under a hidden job was told"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-word-in-filter-dropped",
+      "claim": "A change to many records refuses a word inside a filter that it does not read.",
+      "file": "packages/operations-agent/src/bulk-selection.ts",
+      "original": "    if (extra !== undefined)",
+      "replacement": "    if (extra === '')",
+      "test": {
+        "files": ["test/unit/bulk-selection.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bulk-selection.test.ts",
+          "name": "nor may one inside a filter, or beside the selection",
+          "expected": "a word inside a filter was dropped"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-figure-by-tick",
+      "claim": "Rights: a figure by place takes the full right to the list all companies share, as the list does; a tick or a right in one company is not enough.",
+      "file": "packages/runtime/src/tree-asked.ts",
+      "original": "sharedQueryIds: [queryId]",
+      "replacement": "readQueryIds: [queryId]",
+      "test": {
+        "files": ["test/postgres/record-tree-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-lists.test.ts",
+          "name": "a name or a tick of a record tells no place",
+          "expected": "told a figure by place"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-archived-link-dropped",
+      "claim": "A figure by a link counts the rows a list by that link shows, also where the linked record is archived.",
+      "file": "packages/canonical-model/src/record-sources.ts",
+      "original": "  return columnId.includes(LED_TO)",
+      "replacement": "  return columnId === LED_TO",
+      "test": {
+        "files": ["test/postgres/record-tree-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-rows.test.ts",
+          "name": "a visit to an archived job still counts",
+          "expected": "a figure left out a row that the list shows"
         }
       ]
     }

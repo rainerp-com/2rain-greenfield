@@ -48,8 +48,18 @@ export interface SourceTaking {
   readonly spans?: ReadonlyMap<string, SourceSpan>;
   /** What the text of a column holds, or which record it names. */
   readonly holds?: readonly SourceHolds[];
+  /** RECORD-TREE-1: only the rows that name what stands under one record. */
+  readonly under?: SourceUnder;
   /** The single rows in place of sums. */
   readonly rows?: { readonly offset: number; readonly most: number };
+}
+/** The record at the top, the tree, and the column that names what is in it. */
+export interface SourceUnder {
+  readonly columnId: string;
+  readonly treeId: string;
+  /** The whole list of the type of the record at the top. */
+  readonly queryId: string;
+  readonly recordId: string;
 }
 export type SourceSpan = 'month' | 'year';
 export interface SourceHolds {
@@ -65,13 +75,14 @@ export const textMark = (text: string): string =>
 /** The columns that decide which rows are taken: one kept from the person would
  * be told by the rows that stand. */
 export const takingColumns = (
-  { line, holds }: SourceTaking,
+  { line, holds, under }: SourceTaking,
   columnsOf: (condition: BoundCondition) => readonly string[],
 ): readonly string[] => [
   ...(line?.lines ?? []).flatMap((one) =>
     one.kind === 'sorted' ? columnsOf(one.when) : [],
   ),
   ...(holds ?? []).map(({ columnId }) => columnId),
+  ...(under ? [under.columnId] : []),
 ];
 
 /** What was asked cannot be answered; the words say what there is. */
@@ -394,6 +405,7 @@ export function askSource(
   words: Words,
   base: SourceReportChoices | null,
   page: { readonly offset: number; readonly most: number },
+  under?: SourceUnder,
 ): SourceAsked {
   const columns = reportColumns(source);
   const known = columns.map(({ columnId }) => local(columnId));
@@ -680,7 +692,7 @@ export function askSource(
 
   const asItStands =
     base !== null && !by.length && !single && line === undefined;
-  const rest = asked.length > 0 || wanted.length > 0;
+  const rest = asked.length > 0 || wanted.length > 0 || under !== undefined;
   const choices: SourceReportChoices = {
     sourceId: source.sourceId,
     ...(chosen.size && {
@@ -725,6 +737,7 @@ export function askSource(
       ...(line && { line }),
       ...(spans.size && { spans }),
       ...(holds.length && { holds }),
+      ...(under && { under }),
       ...(single && { rows: page }),
     },
     parameters,

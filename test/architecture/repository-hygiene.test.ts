@@ -610,6 +610,7 @@ const suiteDefinitions = [
       'test/unit/record-stays.test.ts',
       'test/unit/record-tree-stays.test.ts',
       'test/unit/record-type-reuse.test.ts',
+      'test/unit/record-under.test.ts',
       'test/unit/record-wait-ring.test.ts',
       'test/unit/record-wait-truth.test.ts',
       'test/unit/record-writer-request-key.test.ts',

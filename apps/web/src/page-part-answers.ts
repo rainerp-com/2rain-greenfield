@@ -87,6 +87,11 @@ export interface PageReads {
     fieldIds: readonly string[],
     relationIds: readonly string[],
   ) => Promise<ReadonlyMap<string, SemanticRecordDto> | 'withheld'>;
+  /** RECORD-TREE-5: the companies this person may open, for the page of a record
+   * that is of none. */
+  readonly companies?: () => Promise<
+    readonly { readonly recordId: string; readonly label: string }[]
+  >;
   readonly isTotal: (fieldId: string) => boolean;
   /** The record type whose total this is. */
   readonly typeOfTotal: (fieldId: string) => string | undefined;
@@ -285,23 +290,48 @@ async function totalCells(
   return cells;
 }
 
+/** BOOKS-GAPS-1: on the page of one of our companies it is that company, not the
+ * one the person works in. */
+const companyOf = (record: SemanticRecordDto, company: string | null) =>
+  record.entityId.endsWith(':entity.legal_entity') ? record.recordId : company;
+
+/** RECORD-TREE-5: the most companies one page tells figures of. */
+export const PAGE_COMPANIES = 10;
+/**
+ * The figures engines declare of the record. One is worked out in one company: on
+ * the page of a record that all companies share there is a row for each company
+ * this person may open, and each says whose it is. They are never added up.
+ */
 async function figures(
-  { view, record, company }: PagePartAt,
+  { view, record, company, page }: PagePartAt,
   gateways: PagePartGateways,
   figureIds: readonly string[],
 ): Promise<RecordPartAnswer | null> {
-  if (!gateways.figuresOfRecord) return null;
-  if (!company)
+  const { figuresOfRecord } = gateways;
+  if (!figuresOfRecord) return null;
+  const one = companyOf(record, company);
+  const all = one
+    ? [{ recordId: one, label: null }]
+    : ((await page.companies?.()) ?? []);
+  if (!all.length)
     return {
       ...notTold(PAGE_FIGURES, 'unread'),
-      say: ['Choose a company to see these figures.'],
+      say: [
+        'These figures are worked out in a company, and there is none here that you may open.',
+      ],
     };
-  const found = await gateways.figuresOfRecord(view, {
-    company,
-    recordId: record.recordId,
-    revision: record.revision,
-    figureIds,
-  });
+  const answers = await Promise.all(
+    all.slice(0, PAGE_COMPANIES).map(async (of) => ({
+      of,
+      found: await figuresOfRecord(view, {
+        company: of.recordId,
+        recordId: record.recordId,
+        revision: record.revision,
+        figureIds,
+      }),
+    })),
+  );
+  const found = answers[0]!.found;
   return found.length
     ? {
         source: PAGE_FIGURES,
@@ -309,30 +339,46 @@ async function figures(
           columnId: figureId,
           label,
         })),
-        rows: [
-          {
-            rowId: record.recordId,
-            cells: Object.fromEntries(
-              found.map(({ figure: { figureId, value }, state, values }) => {
-                const raw = values[figureId];
-                return [
-                  figureId,
-                  state === 'withheld'
-                    ? CELL_NOT_SHOWN
-                    : state === 'unread'
-                      ? { text: 'Could not be read just now' }
-                      : raw
-                        ? { text: valueText(value, raw, values), value: raw }
-                        : { text: '—' },
-                ];
-              }),
-            ),
-          },
-        ],
-        say: [],
+        rows: answers.map((answer) => ({
+          rowId: one ? record.recordId : answer.of.recordId,
+          cells: figureCells(answer.found),
+          ...(answer.of.label !== null && { whose: `In ${answer.of.label}` }),
+        })),
+        say:
+          all.length > PAGE_COMPANIES
+            ? [
+                `The first ${String(PAGE_COMPANIES)} companies are shown, of ${String(all.length)}.`,
+              ]
+            : [],
       }
     : null;
 }
+const figureCells = (
+  found: Awaited<ReturnType<FiguresOfRecord>>,
+): Record<string, PartCell> =>
+  Object.fromEntries(
+    found.map(({ figure, state, values }) => {
+      const { figureId, value, note } = figure;
+      const raw = values[figureId];
+      // As in a list: the note stands under a value, or in its place.
+      const said = note && values[note.columnId];
+      return [
+        figureId,
+        state === 'withheld'
+          ? CELL_NOT_SHOWN
+          : state === 'unread'
+            ? { text: 'Could not be read just now' }
+            : raw
+              ? {
+                  text: [valueText(value, raw, values), said]
+                    .filter(Boolean)
+                    .join(' · '),
+                  value: raw,
+                }
+              : { text: said || '—' },
+      ];
+    }),
+  );
 
 async function rows(
   at: PagePartAt,
@@ -402,11 +448,7 @@ async function engineRows(
   gateways: PagePartGateways,
   source: string,
 ): Promise<RecordPartAnswer | null> {
-  // BOOKS-GAPS-1: on the page of one of our companies it is that company, not
-  // the one the person works in.
-  const of = record.entityId.endsWith(':entity.legal_entity')
-    ? record.recordId
-    : company;
+  const of = companyOf(record, company);
   if (!gateways.rowsOfRecord || !of) return null;
   // CODE-FLOW-1: no engine of this version gives it, or none of its rows can be
   // about a record of this type any more (the last workflow was taken off):

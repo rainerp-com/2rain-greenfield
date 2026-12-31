@@ -16,6 +16,7 @@ import {
   type SourceReport,
 } from './declared-report.js';
 import { restsAsker, type RestsAsker } from './engine-rests.js';
+import { openTreeLists } from './tree-asked.js';
 import { linkedReadsOf } from '../../canonical-model/src/list-conditions.js';
 import { pinnedRecordTrees } from '../../canonical-model/src/record-tree.js';
 import { OPEN_ITEM_AGING_PROFILE } from '../../canonical-model/src/open-item-detail.js';
@@ -2115,6 +2116,7 @@ export class SemanticQueryGateway {
         ).catch(() => null);
         return !!report && report.linkLists.every(({ hidden }) => !hidden);
       },
+      treeLists: () => openTreeLists(this.askRests(view, company), view),
       readable,
       typed: async (one, text) => {
         const query = parseSharedListArguments(

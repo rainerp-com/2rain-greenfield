@@ -2424,6 +2424,7 @@ export function pageReadsOf(
         fieldIds,
         relationIds,
       ),
+    companies: () => openAccountsCompanies(view, gateways.queryGateway),
     isTotal: (fieldId) => isTotal(view, fieldId),
     typeOfTotal: (fieldId) => typeOfTotal(view, fieldId),
     opens: (of, fieldId) => totalLinks(view, of.entityId, company)(of, fieldId),

@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "packet": "BATCH-304",
+  "entries": [
+    {
+      "name": "b304-costs-under-at-home",
+      "claim": "Where the books have a home currency, the cost of everything under a record is told in it, line by line, as the page of the record tells it: never as two currencies, nor in the other one.",
+      "file": "db/migrations/0489_record_costs.sql",
+      "original": "CASE WHEN home IS NULL THEN l.amount ELSE l.home_amount END AS signed",
+      "replacement": "l.amount AS signed",
+      "test": {
+        "files": ["test/postgres/record-under-costs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-under-costs.test.ts",
+          "name": "another currency counts at home, as on the page",
+          "expected": "a sum told another amount than the page of the record"
+        }
+      ]
+    },
+    {
+      "name": "b304-rows-under-by-the-record-itself",
+      "claim": "Single rows of a list are kept to what stands under a record by the record itself, never read over all of them, and not refused.",
+      "file": "packages/canonical-model/src/source-report-body.ts",
+      "original": "                columnId === taking.under?.columnId),",
+      "replacement": "                taking.under === null),",
+      "test": {
+        "files": ["test/postgres/record-tree-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-lists.test.ts",
+          "name": "the assistant asks for it, with the same rights",
+          "expected": "BATCH-303 under a record was left out of a sum"
+        }
+      ]
+    }
+  ]
+}

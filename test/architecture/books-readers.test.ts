@@ -27,6 +27,7 @@ const READERS: Readonly<Record<Way, string>> = {
   atHome: `
     currency_entry_checked currency_exchange_whole currency_month_end_due
     currency_source_month_ends currency_source_papers ledger_close_findings
+    ledger_costs_of
     ledger_file_accounts ledger_file_lines ledger_own_result_lines
     ledger_read_consolidated_trial_balance ledger_read_cost_object_pl ledger_record_pl
     ledger_report_page ledger_result_entries ledger_result_page ledger_source_balances

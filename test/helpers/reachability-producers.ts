@@ -474,6 +474,7 @@ export const reachabilityProducers = [
     'test/unit/declare-expected-need-customize.test.ts',
     'test/unit/approval-steps.test.ts',
     'test/unit/file-text.test.ts',
+    'test/unit/record-under.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',

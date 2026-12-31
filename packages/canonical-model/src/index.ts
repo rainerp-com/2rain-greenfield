@@ -438,6 +438,7 @@ export * from './ready-source.js';
 export * from './time-source.js';
 export * from './online-payment-source.js';
 export * from './online-payment-types.js';
+export * from './record-under-source.js';
 export * from './paper-source.js';
 export * from './mail-source.js';
 export * from './row-paper-source.js';

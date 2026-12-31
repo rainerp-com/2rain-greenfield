@@ -268,19 +268,19 @@ test('a list keeps to what stands under a record', async (t) => {
           await told(ana, JOB, { type: 'party', recordId: top }),
           /no tree has records of party/u,
         );
-        // Added up, no condition says it: refused, and not summed over all.
-        assert.match(
-          JSON.stringify(
-            await session(ana).call('erp_query', {
-              queryId: `${N}query.${JOB}_list`,
-              arguments: {
-                rows: true,
-                under: { type: MACHINE, recordId: loader },
-              },
-            } as never),
-          ),
-          /arguments\.under \(it goes with a list alone/u,
-          'BATCH-303 under a record was left out of a sum',
+        // Its single rows are kept to the same records, never read over all.
+        const single = JSON.stringify(
+          await session(ana).call('erp_query', {
+            queryId: `${N}query.${JOB}_list`,
+            arguments: {
+              rows: true,
+              under: { type: MACHINE, recordId: loader },
+            },
+          } as never),
+        );
+        assert.ok(
+          single.includes('"Low"') && !single.includes('"Apart"'),
+          `BATCH-303 under a record was left out of a sum: ${single}`,
         );
         // A change to many never leaves out in silence what narrows it.
         assert.match(
@@ -364,6 +364,46 @@ test('a list keeps to what stands under a record', async (t) => {
         );
       };
       const denied = /denied/iu;
+      /** The same asked as a figure: how many visits, and how many locations. */
+      const figures = async (who: typeof w.ana, under?: object) =>
+        w.run(who.actor, async (view) => {
+          const told: string[] = [];
+          for (const queryId of [
+            `${N}query.${VISIT}_list`,
+            `${N}query.location_list`,
+          ]) {
+            const answer = await w.world.runtime.queryGateway.invokeSource(
+              view as never,
+              {
+                queryId,
+                company: COMPANY,
+                words: { figures: ['rows'], ...(under && { under }) },
+                offset: 0,
+                most: 25,
+                letters: 15_000,
+              },
+            );
+            told.push(
+              `${String(answer!.content.outcome)} ${String(answer!.content.reason ?? '')}`,
+            );
+          }
+          return told;
+        });
+      const inZone = { type: SITE, recordId: north, tree: ZONES };
+      for (const one of await figures(w.ana, inZone))
+        assert.match(one, /^(?:exact|nothing-there)/u);
+      const keptBack = async (words: string) => {
+        // What he may count without the tree is not told by a place in it.
+        const plain = await figures(w.ben);
+        const kept = await figures(w.ben, inZone);
+        assert.match(plain[0]!, /^exact/u);
+        for (const [at, one] of kept.entries())
+          assert.match(
+            one,
+            /^refused no tree has records of/u,
+            `${words}: ${plain[at]!} then ${one}`,
+          );
+      };
       // The mark counts in a role that reads locations in one company alone.
       await holds(
         SHARED_NAMES_PERMISSION_ID,
@@ -376,6 +416,7 @@ test('a list keeps to what stands under a record', async (t) => {
         denied,
         'a name told where the record stands',
       );
+      await keptBack('a right in one company told a figure by place');
       await holds(sharedRecordPermissionId(LOCATION)!, LOCATION);
       await w.list(w.ben, VISIT, label);
       await locations(w.ben, {});
@@ -389,6 +430,7 @@ test('a list keeps to what stands under a record', async (t) => {
         denied,
         'a tick told a link the company added',
       );
+      await keptBack('a tick told a figure by place');
     });
 
     await t.test('without the right to the type at the top', async () => {
@@ -428,6 +470,50 @@ test('a list keeps to what stands under a record', async (t) => {
         names(await w.list(w.ana, JOB, under(SITE, north), w.companyB), JOB),
         ['Abroad'],
       );
+    });
+
+    await t.test('two companies with a job of the same ID', async () => {
+      // There a job has the ID of Top and is on a machine of no site.
+      const spare = await w.made(
+        MACHINE,
+        { name: 'Spare' },
+        {},
+        w.ana,
+        w.companyB,
+      );
+      const twin = await w.invokeAs(w.ana, `${JOB}_create`, {
+        recordId: top,
+        legalEntityId: w.companyB,
+        values: {
+          [`${N}field.${JOB}_name`]: 'Twin',
+          [`${N}field.${JOB}_value`]: '1',
+        },
+        relations: { [relation(`${JOB}_machine`)]: spare },
+      });
+      assert.equal(twin.outcome, 'succeeded', JSON.stringify(twin));
+      for (const [name, on] of [
+        ['Visit Twin', top],
+        ['Visit Abroad', abroad],
+      ] as const)
+        await w.made(VISIT, { name }, { job: on }, w.ana, w.companyB);
+      // The list of a type is of one company at a time.
+      for (const [company, theirs] of [
+        [COMPANY, ['Low', 'Mid', 'Top']],
+        [w.companyB, ['Abroad']],
+      ] as const) {
+        const at = under(SITE, north);
+        assert.deepEqual(
+          names(await w.list(w.ana, JOB, at, company), JOB),
+          theirs,
+          'a record of another company was listed by its ID alone',
+        );
+        const byJob = under(SITE, north, BY_JOB);
+        assert.deepEqual(
+          names(await w.list(w.ana, VISIT, byJob, company), VISIT),
+          theirs.map((name) => `Visit ${name}`),
+          'a visit to a job of another company was listed by its ID alone',
+        );
+      }
     });
 
     await t.test('only a tree and a link of the design', async () => {

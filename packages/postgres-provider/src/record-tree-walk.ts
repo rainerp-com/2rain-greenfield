@@ -265,3 +265,69 @@ export async function recordsUnder(
   }
   return { company, byType: under };
 }
+
+/** One record with the place it stands in, for a read that goes through a whole
+ * tree at once, and two values of its own, as text. */
+export interface RecordPlace {
+  readonly id: string;
+  /** The type (its place in `types`) and the ID of the one above; null: a top of
+   * these types. */
+  readonly above: { readonly t: number; readonly id: string } | null;
+  readonly archived: boolean;
+  readonly value: string | null;
+  readonly beside: string | null;
+}
+/**
+ * RECORD-TREE-5: the records of one type of a tree, archived ones too: those of a
+ * company, or those every company shares. One scan of one table and no join, so
+ * it takes as long where PostgreSQL knows nothing of the table yet. `ids`: these
+ * alone. It gives one more than `atMost` where there are more. Null: a record is
+ * stored in two places, and no sum over it would be right.
+ */
+export async function placesOf(
+  client: PoolClient,
+  type: TreeType,
+  company: string,
+  read: {
+    readonly archived: string;
+    /** Columns of the table, or none. */
+    readonly value?: string;
+    readonly beside?: string;
+    readonly ids?: readonly string[];
+    readonly atMost: number;
+  },
+): Promise<readonly RecordPlace[] | null> {
+  const values: unknown[] = [];
+  const bind = (value: unknown) => `$${String(values.push(value))}`;
+  const text = (column: string | undefined) =>
+    column === undefined ? 'NULL::text' : `c.${q(column)}::text`;
+  const where = [
+    HERE,
+    ...(type.company === null
+      ? []
+      : [`${companyOf(type)} = ${bind(company)}::uuid`]),
+    ...(read.ids ? [`c.${q(type.id)} = ANY(${bind(read.ids)}::uuid[])`] : []),
+  ];
+  const { rows } = await client.query<{
+    id: string;
+    above: (string | null)[];
+    archived: boolean;
+    value: string | null;
+    beside: string | null;
+  }>(
+    `SELECT c.${q(type.id)}::text AS id, ARRAY[${type.links.map(({ column }) => text(column)).join(', ')}]::text[] AS above,
+            c.${q(read.archived)} IS NOT NULL AS archived, ${text(read.value)} AS value, ${text(read.beside)} AS beside
+       FROM ${table(type)} WHERE ${where.join(' AND ')} LIMIT ${String(read.atMost + 1)}`,
+    values,
+  );
+  const places: RecordPlace[] = [];
+  for (const { above, ...row } of rows) {
+    const at = above.findIndex((id) => id !== null);
+    if (at !== above.findLastIndex((id) => id !== null)) return null;
+    places.push({
+      ...row,
+      above: at < 0 ? null : { t: type.links[at]!.to, id: above[at]! },
+    });
+  }
+  return places;
+}
