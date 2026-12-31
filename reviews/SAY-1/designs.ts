@@ -144,6 +144,17 @@ export const DESIGNS: Readonly<Record<string, () => Row>> = {
       says('wick_money', 'CAD'),
     ]);
   },
+  W3C: () =>
+    designOf([
+      ...wickPapers(),
+      role('checker', 'Checker', ['wick_bills_read', 'wick_bills_lines_read']),
+      {
+        kind: 'requireApproval',
+        entity: entity('wick_bills'),
+        action: 'Issue',
+        approver: { kind: 'role', roleKey: 'checker' },
+      },
+    ]),
   W4: () =>
     designOf([
       ...oilPapers(),

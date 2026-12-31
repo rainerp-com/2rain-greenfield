@@ -18,3 +18,9 @@ The company: calendar set, books begun, an account for every kind asked, stock o
 | Design                                                                                                   | Engines            | Right?    | What the engine does                                                 | What the check ought to say      | What I think it says                      |
 | -------------------------------------------------------------------------------------------------------- | ------------------ | --------- | -------------------------------------------------------------------- | -------------------------------- | ----------------------------------------- |
 | W3B invoices that a check holds to US dollars, money that a check holds to Canadian dollars, and its use | issue, use, checks | **wrong** | no money can ever be used on an invoice, `openItem.currencyMismatch` | a fault at the use, or not known | **nothing found**: that need is a "limit" |
+
+**W3B neither:** the compiler takes no check that holds a currency to one word (`COMPILER_TYPE_INVALID`). The check said "nothing found" of it, as I thought, but no company can have it. W3C, pushed before its check ran:
+
+| Design                                                                                                   | Engines              | Right?    | What the engine does                                  | What the check ought to say         | What I think it says |
+| -------------------------------------------------------------------------------------------------------- | -------------------- | --------- | ----------------------------------------------------- | ----------------------------------- | -------------------- |
+| W3C invoices whose Issue needs a yes of the role Checker, and that role may only read; money and its use | issue, approval, use | **wrong** | nobody can give the yes, so no invoice is ever issued | a fault at Issue: who gives the yes | a fault              |

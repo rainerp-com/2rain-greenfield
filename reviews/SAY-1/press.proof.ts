@@ -227,26 +227,32 @@ at('R4', DESIGNS.R4!, async (desk) => {
     await desk.papers.press('wick_bills', 'issue', bill),
   );
 });
-at('W3B', DESIGNS.W3B!, async (desk) => {
-  const { papers, say } = desk;
+at('W3C', DESIGNS.W3C!, async (desk) => {
+  const { papers, say, world, driver } = desk;
   await desk.begin();
-  const dollars = { ...BILL, values: { ...BILL.values, currency: 'USD' } };
-  // Until the first entry the books have no currency, so both can be issued.
-  const bill = await papers.paper('wick_bills', dollars);
-  say('a bill in dollars', await papers.press('wick_bills', 'issue', bill));
-  const money = await papers
-    .paper('wick_money', {
-      values: { ...PAID.values, currency: 'USD' },
-    })
-    .then(
-      () => 'made',
-      () => 'money in dollars is refused by its own check',
+  const bill = await papers.paper('wick_bills', BILL);
+  say('Issue without a yes', await papers.press('wick_bills', 'issue', bill));
+  const { revision } = await world.world.read('custom_wick_bills', bill);
+  const { recordApprovals } = world.runtime;
+  const actId = operation('wick_bills_action_issue');
+  const asked = await driver
+    .owner()((view) =>
+      recordApprovals.submit(
+        view,
+        actId,
+        { recordId: bill, expectedRevision: revision },
+        COMPANY,
+      ),
+    )
+    .catch((error: unknown) => `not asked: ${(error as Error).message}`);
+  say('a yes is asked for', asked);
+  for (const who of ['the owner', 'somebody with the role “Checker”'])
+    say(
+      `the yes of ${who}`,
+      await world.people.get(who)!((view) =>
+        recordApprovals.decide(view, asked, 'APPROVED', 'I looked at it'),
+      ).catch((error: unknown) => (error as Error).message),
     );
-  say('money in dollars', money);
-  const home = await papers.paper('wick_money', PAID);
-  say('money at home', await papers.press('wick_money', 'issue', home));
-  say('it is used', (await papers.use('wick_uses', home, bill, '1')).said);
-  await desk.ways();
 });
 at('W4', DESIGNS.W4!, async (desk) => {
   const { papers, say } = desk;
@@ -467,7 +473,13 @@ at(
       'Void of money that is matched to the bank statement',
       await papers.press('wick_bank', 'void', home),
     );
-    await books.close(TODAY());
+    await books.trusted(
+      ['SET LOCAL session_replication_role = replica', []],
+      [
+        'UPDATE platform.ledger_companies SET closed_through=$2 WHERE company_id=$1',
+        [COMPANY, TODAY()],
+      ],
+    );
     say(
       'money in dollars is taken off, the books closed through today',
       await papers.takeOff('wick_uses', money, recordId),
