@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+import { RULE_WORTH_SEEN } from '../../packages/canonical-model/src/currency-words.js';
+import { bookButton, booksGaps, LOG, logType } from '../helpers/books-gaps-world.js';
+import { NS, supplierTypes, withMonthlyBooks, today, type Json } from '../helpers/monthly-books-world.js';
+import { DAY, ruleAccountWorld } from '../helpers/rule-account-world.js';
+
+import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+const L = 'custom_orchard_lease', K = 'custom_kiln_batch', T = 'custom_tide_share', R = 'custom_rope_splice', J = 'custom_slipway';
+const role = (n: string) => `northstar.ledger:role.${n}`;
+const money = (label: string) => ({ label, type: 'money', currency: { kind: 'stored', fieldLabel: 'Currency' }, required: true });
+const type = (label: string, t: string, amounts: string[], extra: Json[], legs: Json[], line?: string): Json[] => [
+  { kind: 'addRecordType', label, companyOwnership: 'entityOwned', fields: [
+    { label: 'Name', type: 'text', required: true }, { label: 'Currency', type: 'currency', required: true },
+    { label: 'Day', type: 'date', required: true }, ...amounts.map(money)] },
+  { kind: 'declareLifecycle', entity: `${NS}:entity.${t}`, initial: 'Open', states: [{ label: 'Open' }, { label: 'Booked' }],
+    transitions: [{ label: 'Book', from: 'Open', to: 'Booked' }, { label: 'Turn back', from: 'Booked', to: 'Open' }] },
+  ...extra,
+  { kind: 'addPostingRule', schemaVersion: 'v6', entity: `${NS}:entity.${t}`, ...(line && { lineRelation: line }),
+    postStep: `${NS}:transition.${t}_book`, reverseStep: `${NS}:transition.${t}_turn_back`,
+    dateField: `${NS}:field.${t}_day`, currencyField: `${NS}:field.${t}_currency`, legs },
+];
+const leg = (legId: string, side: string, r: string, amount: Json, more: Json = {}) => ({ legId, side, roleId: role(r), scope: 'header', amount, ...more });
+const f = (t: string, n: string) => ({ kind: 'field', fieldId: `${NS}:field.${t}_${n}` });
+const own: Json[] = [
+  ...type('Orchard lease', L, ['Amount'], [], [leg('a', 'debit', 'prepaid_expense', f(L, 'amount')), leg('b', 'credit', 'other_current_liability', f(L, 'amount'))]),
+  ...type('Kiln batch', K, [], [{ kind: 'addLineTable', entity: `${NS}:entity.${K}`, label: 'Lines', fields: [{ label: 'Note', type: 'text' }, money('Amount')] }],
+    [leg('a', 'debit', 'expense', f(`${K}_lines`, 'amount'), { scope: 'line' }), leg('b', 'credit', 'accrued_liability', { kind: 'lineSum', fieldId: `${NS}:field.${K}_lines_amount` })],
+    `${NS}:relation.${K}_lines_parent`),
+  ...type('Tide share', T, ['Gross', 'Fee'], [], [leg('a', 'debit', 'expense', f(T, 'gross')), leg('b', 'debit', 'bank_fees', f(T, 'fee')), leg('c', 'credit', 'cash', { kind: 'balance' })]),
+  { kind: 'addRecordType', label: 'Slipway', companyOwnership: 'entityOwned', fields: [{ label: 'Name', type: 'text', required: true }] },
+  { kind: 'declareJournalCostObject', entityId: `${NS}:entity.${J}` },
+  ...type('Rope splice', R, ['Amount'], [{ kind: 'addLink', entity: `${NS}:entity.${R}`, label: 'Slipway', target: `${NS}:entity.${J}`, required: true }],
+    [leg('a', 'debit', 'expense', f(R, 'amount'), { dimensionRelationId: `${NS}:relation.${R}_slipway` }), leg('b', 'credit', 'other_current_liability', f(R, 'amount'))]),
+  supplierTypes(), logType,
+];
+const ALL = [['1000', 'cash'], ['1400', 'prepaid_expense'], ['2300', 'other_current_liability'], ['2400', 'accrued_liability'], ['6000', 'expense'], ['6800', 'bank_fees']] as const;
+
+test('own', { timeout: 900_000 }, async (t) => {
+  const say = bookButton(own, LOG, 'nameAccount', 'Which account');
+  await withMonthlyBooks('read-pay', [...own, say.button], async (w) => {
+    const r = ruleAccountWorld(w), g = booksGaps(w);
+    const opened = async (code: string, accounts: readonly (readonly [string, string])[] = ALL) => {
+      const c = await r.company(code);
+      await c.begins();
+      for (const [n, k] of accounts) await c.account(n, k);
+      const log = await g.log('x', c.companyId);
+      const at = g.at(LOG, log, say.actionId, { company: c.companyId });
+      const review = (accountId: string, currency = '') => at.review({ company: c.companyId, accountId, currency });
+      const make = async (type: string, values: Json, relations: Json = {}, lines: string[] = [], currency = 'CAD', day = DAY) => {
+        const recordId = randomUUID();
+        const o = (x: Json) => Object.fromEntries(Object.entries(x).map(([k, v]) => [`${NS}:field.${type}_${k}`, v]));
+        await r.done(`${type}_create`, { recordId, legalEntityId: c.companyId, relations, values: o(type === J ? { name: 'S' } : { name: 'N', currency, day, ...values }) } as never);
+        for (const amount of lines)
+          await r.done(`${type}_lines_create`, { recordId: randomUUID(), legalEntityId: c.companyId, relations: { [`${NS}:relation.${type}_lines_parent`]: recordId }, values: { [`${NS}:field.${type}_lines_note`]: 'n', [`${NS}:field.${type}_lines_line_number`]: String(lines.indexOf(amount) + 1), [`${NS}:field.${type}_lines_amount`]: amount } } as never);
+        return recordId;
+      };
+      const job = await make(J, {});
+      const entry = async (id: string) => (await w.asOwner<{ one: string }>(
+        `SELECT x.entry_number||'|'||x.accounting_date||'|'||a.account_code||' '||l.side||' '||l.amount||' '||l.currency_code
+            ||coalesce(' ='||(to_jsonb(l)->>'home_amount'),'')||CASE WHEN s.members::text LIKE '%'||$3||'%' THEN ' JOB' ELSE '' END AS one
+           FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id)
+           JOIN platform.ledger_accounts a ON (a.tenant_id,a.environment_id,a.company_id,a.account_id)=(l.tenant_id,l.environment_id,l.company_id,l.account_id)
+           LEFT JOIN platform.ledger_dimension_sets s ON (s.tenant_id,s.environment_id,s.company_id,s.set_id)=(l.tenant_id,l.environment_id,l.company_id,l.dimension_set_id)
+          WHERE x.company_id=$1 AND x.record_id=$2 ORDER BY x.entry_number,l.side DESC,a.account_code,l.amount`, [c.companyId, id, job])).map(({ one }) => one);
+      const plain = async (id: string) => (await entry(id)).map((x) => x.split('|')[2]!.replace(/ =\d+/u, ''));
+      return { ...c, review, entry, plain,
+        name: async (code: string, currency = '') => { const seen = await review(code, currency); const done = await at.yes(seen); return { text: seen.text, done: /Done/u.test(done.text), after: done.text }; },
+        lease: (a = '125.5', cur = 'CAD', day = DAY) => make(L, { amount: a }, {}, [], cur, day),
+        kiln: () => make(K, {}, {}, ['10.01', '20.02', '0.07']),
+        tide: (cur = 'CAD') => make(T, { gross: '100', fee: '2.35' }, {}, [], cur),
+        splice: () => make(R, { amount: '77.77' }, { [`${NS}:relation.${R}_slipway`]: job }) };
+    };
+    const abroad = async (c: Awaited<ReturnType<typeof opened>>) => {
+      await c.account('7100', 'exchange_gain'); await c.account('7200', 'exchange_loss');
+      await c.acted('currency_setup', { homeCurrency: 'CAD', currencies: 'USD', rateDays: '', gainAccount: '7100', lossAccount: '7200', monthGainAccount: '', monthLossAccount: '', expectedSetup: '' });
+      await c.acted('currency_rate', { currency: 'USD', date: DAY, rate: '1.4', sure: '' });
+    };
+    const ok = 'succeeded';
+    const KILN = (c: string) => [`${c} D 7 CAD`, `${c} D 1001 CAD`, `${c} D 2002 CAD`, '2400 C 3010 CAD'];
+    const TIDE = (c: string) => [`${c} D 10000 CAD`, '6800 D 235 CAD', '1000 C 10235 CAD'];
+
+    await t.test('9 payables', async () => {
+      const c = await opened('A9', [...ALL, ['2000', 'payable']]);
+      const sup = await w.supplier('Net loft');
+      const bill = await c.bill(sup, '40'); assert.ok(bill.id, bill.refused);
+      console.log('BILL', JSON.stringify(await c.plain(bill.id)));
+      await c.account('2010', 'payable');
+      const n = await c.name('2010'); console.log('NAME2010', n.done, n.text.slice(-700));
+      const P = 'custom_office_payment', id = randomUUID();
+      const o = (x: Json) => Object.fromEntries(Object.entries(x).map(([k, v]) => [`${NS}:field.${P}_${k}`, v]));
+      await r.done(`${P}_create`, { recordId: id, legalEntityId: c.companyId, values: o({ name: 'P', currency: 'CAD', document_date: today(), amount: '40' }), relations: { [`${NS}:relation.${P}_supplier`]: sup } } as never);
+      const sum = await w.issue(P, id, undefined, c.companyId); console.log('PAYREVIEW', JSON.stringify(sum).slice(0, 1500));
+      console.log('PAY', JSON.stringify(await c.plain(id)));
+      console.log('USE', await r.press('custom_office_allocation_create', { recordId: id, expectedRevision: 2, arguments: { lines: [{ applicationId: randomUUID(), target: bill.id, amount: '40' }] } } as never));
+      const jr = await w.journal(DAY, 'move', [['2000', 'D', '40'], ['2010', 'C', '40']], c.companyId);
+      console.log('JOURNAL', await r.press('bookkeeping_draft_ready', { recordId: jr, expectedRevision: 1 }), await r.press('bookkeeping_draft_post', { recordId: jr, expectedRevision: 2 }));
+      console.log('BOOKS9', JSON.stringify(await w.books(c.companyId)));
+    });
+    void [KILN, TIDE, abroad, ok, RULE_WORTH_SEEN, trustedContextForRequestRuntimeView];
+
+  });
+});

@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+import { changesInPlace } from '../helpers/last-function-text.js';
+import { supplierTypes, withMonthlyBooks } from '../helpers/monthly-books-world.js';
+const A = 'north_star_internal.open_item_post_account_plan', RP = 'north_star_internal.open_item_post_role_plan';
+let seed = 11; const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+const pick = <X>(x: readonly X[]) => x[rnd(x.length)]!;
+test('plans', { timeout: 900_000 }, async () => {
+  await withMonthlyBooks('read-plans', [supplierTypes()], async (w) => {
+    const db = await w.pool.connect(); const seen: Record<string, number> = {}; const feats: Record<string, number> = {}; let n = 0; const diffs: string[] = [];
+    try {
+      await db.query('BEGIN');
+      await db.query("SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)", [w.tenantId, w.environmentId]);
+      const def = async (name: string) => (await db.query<{ d: string }>(`SELECT pg_get_functiondef('${name}(jsonb,uuid,uuid,jsonb,jsonb)'::regprocedure) d`)).rows[0]!.d;
+      const [[was, now]] = changesInPlace(A, readFileSync('db/migrations/0498_rule_account.sql', 'utf8')) as never as [[string, string]];
+      const a = await def(A); assert.equal(a.split(now).length, 2);
+      await db.query(a.replace(now, () => was).replace(A, `${A}_before`));
+      const rp = await def(RP); assert.equal(rp.split(A).length, 2);
+      await db.query(rp.replace(A, `${A}_before`).replace(RP, `${RP}_before`));
+      await db.query("CREATE TEMP TABLE said(x int)");
+      const T = [w.tenantId, w.environmentId];
+      const co = async (id: string, home: string | null, start: string | null) => db.query('INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start,home_currency) VALUES ($1,$2,$3,$4,$5)', [...T, id, start, home]);
+      const comps = (await db.query<{ c: string }>('SELECT component_id c FROM platform.tax_components WHERE tenant_id=$1 LIMIT 2', [w.tenantId])).rows.map((x) => x.c);
+      console.log('TAXES', comps.length);
+      await db.query("INSERT INTO platform.tax_jurisdictions SELECT * FROM platform.tax_jurisdictions WHERE false");
+      const j = (await db.query<{ i: string }>('SELECT jurisdiction_id i FROM platform.tax_jurisdictions LIMIT 1')).rows[0]!.i;
+      for (const c of ['rd-one', 'rd-two']) { await db.query('INSERT INTO platform.tax_components VALUES ($1,$2,$3,$4,$3)', [...T, c, j]); comps.push(c); }
+      const until = Date.now() + 60_000;
+      for (; n < 4000 && Date.now() < until; n += 1) {
+        await db.query('SAVEPOINT s');
+        try {
+          const c = randomUUID(), o = randomUUID();
+          const home = pick(['CAD', 'CAD', 'CAD', 'USD', null]), start = pick(['2026-01-01', '2026-01-01', '2026-01-01', '2026-06-01', null]);
+          await co(c, home, start); await co(o, 'CAD', '2026-01-01');
+          const dir = pick(['payable', 'receivable']), kinds = [pick(['cash', 'expense', 'loan', 'undeposited_funds', 'revenue', 'accrued_liability']), pick(['expense', 'other_expense', 'cash'])];
+          const control = dir;
+          const ids: Record<string, string[]> = {}; let code = 1000;
+          const put = async (company: string, k: string, active: boolean, takes: string | null) => { const id = randomUUID(); code += 1 + rnd(3); await db.query("INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label,takes_currency) VALUES ($1,$2,$3,$4,$5,$6,$7,'x',$8)", [...T, company, id, String(code), `northstar.ledger:role.${k}`, active, takes]); return id; };
+          const f: string[] = [`home:${String(home)}`, `start:${String(start)}`];
+          for (const k of new Set([...kinds, control])) {
+            ids[k] = [];
+            const many = k === control ? pick([1, 1, 1, 2, 0]) : pick([0, 1, 1, 2, 3]);
+            for (let i = 0; i < many; i += 1) ids[k].push(await put(c, k, rnd(4) > 0, ['cash', 'loan', 'undeposited_funds'].includes(k) ? pick([null, null, 'CAD', 'USD', 'EUR']) : null));
+            { const oid = await put(o, k, true, null); if (rnd(2)) await db.query('INSERT INTO platform.ledger_account_bindings(tenant_id,environment_id,company_id,role_id,currency_code,account_id) VALUES ($1,$2,$3,$4,$5,$6)', [...T, o, `northstar.ledger:role.${k}`, pick([null, 'CAD']), oid]); }
+            const used = new Set<string | null>();
+            for (let i = rnd(4); i > 0 && many; i -= 1) { const cur = pick([null, 'CAD', 'USD', 'EUR']); if (used.has(cur)) continue; used.add(cur); await db.query('INSERT INTO platform.ledger_account_bindings(tenant_id,environment_id,company_id,role_id,currency_code,account_id) VALUES ($1,$2,$3,$4,$5,$6)', [...T, c, `northstar.ledger:role.${k}`, cur, pick(ids[k])]); }
+            if (used.has(null) && used.size > 1) f.push('nameForOneAndAll'); else if (used.size) f.push('named');
+          }
+          const all = [...new Set(Object.values(ids).flat())];
+          if (all.length > 1 && rnd(4) === 0) { const [x, y] = [all[0]!, all[all.length - 1]!];
+            await db.query('SAVEPOINT i');
+            try { await db.query('INSERT INTO platform.ledger_intercompany_accounts(tenant_id,environment_id,company_id,counterparty_company_id,due_from_account_id,due_to_account_id,designated_by,invocation_id) VALUES ($1,$2,$3,$4,$5,$6,gen_random_uuid(),gen_random_uuid())', [...T, c, o, x, y]); f.push('setAside'); await db.query('RELEASE SAVEPOINT i'); }
+            catch (e) { await db.query('ROLLBACK TO SAVEPOINT i'); seen['asideError ' + (e as Error).message.slice(0, 80)] = 1; } }
+          const currency = pick(['CAD', 'CAD', 'USD', 'EUR']);
+          const said = rnd(5) === 0 && ids[kinds[0]!]!.length ? pick(ids[kinds[0]!]!) : null; if (said) f.push('lineSays');
+          const lines = kinds.map((k, i) => ({ lineId: String(i), role: `northstar.ledger:role.${k}`, base: String(10 + i), ...(i === 0 && said && { account: said }) }));
+          const comp = comps.length && rnd(3) === 0 ? pick(comps) : null; let taxes: object[] = [], alloc: object[] = [];
+          if (comp) { const tr = dir === 'payable' ? 'tax_recoverable' : 'tax_payable'; const id = await put(c, tr, rnd(5) > 0, null); if (rnd(4)) await db.query('INSERT INTO platform.ledger_account_bindings(tenant_id,environment_id,company_id,role_id,qualifier,account_id) VALUES ($1,$2,$3,$4,$5,$6)', [...T, c, `northstar.ledger:role.${tr}`, comp, id]);
+            taxes = [{ componentId: comp, tax: '1', recoverable: '1' }]; alloc = [{ componentId: comp, lineId: '0', nonRecoverable: '0' }]; f.push('tax'); }
+          const binding = JSON.stringify({ item: { direction: dir, side: 'debit', scale: 2, entityId: 'a:entity.b', posting: { counterRole: { allowedRoleIds: lines.map((l) => l.role) } } }, ...(comp && { tax: {} }) });
+          const facts = JSON.stringify({ currency, day: '2026-07-01', lines, allocations: alloc });
+          const ask = async (name: string) => { await db.query('SAVEPOINT q'); try { const x = JSON.stringify((await db.query(`SELECT ${name}($1,$2,'00000000-0000-4000-8000-00000000000a',$3,$4) p`, [binding, c, facts, JSON.stringify(taxes)])).rows[0].p); await db.query('RELEASE SAVEPOINT q'); return x; } catch (e) { await db.query('ROLLBACK TO SAVEPOINT q'); return (e as Error).message; } };
+          for (const [was2, is] of [[`${A}_before`, A], [`${RP}_before`, RP]] as const) {
+            const [x, y] = [await ask(was2), await ask(is)];
+            if (x !== y) diffs.push(JSON.stringify({ f, x, y }));
+            const key = (is === RP ? 'role ' : 'account ') + (y.startsWith('{') ? JSON.parse(y).disposition : y.replace(/[:0-9].*/su, '')); seen[key] = (seen[key] ?? 0) + 1;
+            if (is === RP) for (const z of f) feats[`${z} ${y.startsWith('{') ? 'plan' : 'refused'}`] = (feats[`${z} ${y.startsWith('{') ? 'plan' : 'refused'}`] ?? 0) + 1;
+          }
+        } finally { await db.query('ROLLBACK TO SAVEPOINT s'); await db.query('RELEASE SAVEPOINT s'); }
+      }
+      console.log('STATES', n, 'DIFFS', diffs.length, diffs[0] ?? ''); console.log('SEEN', JSON.stringify(seen, null, 1)); console.log('FEATS', JSON.stringify(feats, null, 1));
+      assert.equal(diffs.length, 0);
+    } finally { await db.query('ROLLBACK'); db.release(); }
+  });
+});

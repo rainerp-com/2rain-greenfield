@@ -1,0 +1,20 @@
+import test from 'node:test';
+import { supplierTypes, withMonthlyBooks } from '../helpers/monthly-books-world.js';
+import { ruleAccountWorld, TOLLS } from '../helpers/rule-account-world.js';
+import { holdsClosedPart } from '../../packages/postgres-provider/src/staff-review-kinds.js';
+test('before', { timeout: 900_000 }, async () => {
+  await withMonthlyBooks('read-before', [...TOLLS, supplierTypes()], async (w) => {
+    const r = ruleAccountWorld(w); const c = await r.company('ONE'); await c.begins();
+    for (const [n, k] of [['6000', 'expense'], ['2300', 'other_current_liability'], ['2000', 'payable']] as const) await c.account(n, k);
+    const sup = await w.supplier('Rope works');
+    const t = await c.toll('40'); console.log('ONE rule', await c.step(t), await c.stage(t)); const b = await c.bill(sup, '40'); console.log('ONE bill', JSON.stringify(b.id ? await c.lines(b.id) : b));
+    await c.account('6010', 'expense'); console.log('TWO rule', await c.step(t), 'bill', JSON.stringify(await c.bill(sup, '40')), await c.entries());
+    // the older way to the same split of what is owed: the old account switched off
+    await c.switched('6010', 'expense', 'no'); await c.account('2010', 'payable'); await c.switched('2000', 'payable', 'no');
+    await c.account('1000', 'cash');
+    console.log('CLOSED', holdsClosedPart({ kind: 'declareEnginePart', part: 'northstar.ledger:part.which_account' } as never));
+    const m = (x: object) => w.pool.query('SELECT north_star_internal.staff_member_closed_part($1) c', [JSON.stringify(x)]).then((y) => y.rows[0].c);
+    console.log('DB button', await m({ kind: 'addPopupActionRevision', target: { kind: 'engineAction', action: 'nameAccount' } }), 'DB part', await m({ kind: 'declareEnginePart', part: 'northstar.ledger:part.which_account' }));
+    console.log('DB opened, kind not opened', (await w.pool.query("SELECT north_star_internal.staff_member_opened($1,$2) c", [['addField'], JSON.stringify({ kind: 'declareEnginePart', part: 'x' })])).rows[0].c, 'rule', (await w.pool.query("SELECT north_star_internal.staff_member_opened($1,$2) c", [['addField'], JSON.stringify({ kind: 'addPostingRule' })])).rows[0].c);
+  });
+});
