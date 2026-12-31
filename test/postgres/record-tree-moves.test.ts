@@ -128,7 +128,11 @@ test('moves in a tree', { timeout: 1_200_000 }, async (t) => {
           // Where a person may change the place itself, the page leaves it as
           // it is when it cannot follow, and changes the chosen link alone.
           await w.move('nook', a, 'chart', showsB);
-          assert.equal(await w.place('nook', a), free.recordId);
+          assert.equal(
+            await w.place('nook', a),
+            free.recordId,
+            'no loop is stored',
+          );
           // A shelf's place is written by the system alone, in the same write.
           // What cannot follow stays as it was and holds back nothing else.
           const outer = await w.add('shelf', 'Outer');
