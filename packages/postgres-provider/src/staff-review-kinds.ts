@@ -389,6 +389,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=whenThen',
       // OUTSIDE-1-A1: of which records an action asks something at all.
       'askedWhen',
+      // OUTSIDE-1-A3: a record of another type that has to name it.
+      'kind=linkedHas',
       'nobodyHas',
       'stockLeaves',
     ],
@@ -667,10 +669,10 @@ const CLOSED_FOR_GOOD_IN_SETS: readonly string[] = [
  * or an invoice's income spread over months, a customer link that stays open for
  * days, the list of what is ready to bill (SMALL-GAPS-275), a credit that lowers
  * the account each of its lines was billed to (BATCH-276), a rule on an action
- * that is asked only of some records (OUTSIDE-1-A1). No name opens them inside a
- * set. A part closed for a kind on `STAFF_FORM_KINDS` belongs here and in
- * `staff_part_waits` too, or on the short list of `closed-parts-kept.test.ts`
- * with its reason (OUTSIDE-1-A5).
+ * that is asked only of some records (OUTSIDE-1-A1) or needs a record that names
+ * it (OUTSIDE-1-A3). No name opens them inside a set. A part closed for a kind on
+ * `STAFF_FORM_KINDS` belongs here and in `staff_part_waits` too, or on the short
+ * list of `closed-parts-kept.test.ts` with its reason (OUTSIDE-1-A5).
  */
 const onNoForm = (change: unknown): boolean => {
   const { patches } = change as { patches?: unknown };
@@ -725,6 +727,8 @@ const onNoForm = (change: unknown): boolean => {
           ].some((part) => carries(one, part))) ||
         // OUTSIDE-1-A1: of which records an action asks something at all.
         (one.kind === 'guardMove' && carries(one, 'askedWhen')) ||
+        // OUTSIDE-1-A3: a record of another type that has to name it.
+        (one.kind === 'guardMove' && carries(one, 'kind=linkedHas')) ||
         (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
         ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&
           (carries(one, 'within') || carries(one, 'rhythm'))) ||

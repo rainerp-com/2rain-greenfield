@@ -21302,6 +21302,7 @@ const askedHere = <
   recordId: string,
   company: string | null,
   rules: readonly T[],
+  holds?: true,
 ) => {
   const { effect } = definition;
   if (effect.kind !== 'transitionStateEffect')
@@ -21310,7 +21311,12 @@ const askedHere = <
   return rulesAsked(
     client,
     storage,
-    { entityId, company },
+    {
+      entityId,
+      company,
+      releaseId: view.release.releaseId,
+      ...(holds && { holds }),
+    },
     recordId,
     rules,
     totalsOf(client, storage, view, entityId, company),
@@ -21445,6 +21451,7 @@ async function requireConditionsMet(
       recordId,
       company,
       rules,
+      true,
     );
     for (const one of asked) if ('refusal' in one) throw one.refusal;
     const met = asked.flatMap((one) => ('refusal' in one ? [] : [one]));

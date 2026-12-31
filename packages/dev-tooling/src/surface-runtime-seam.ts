@@ -720,6 +720,9 @@ function scanForBypass(
     // SMART-LIST-1's rows of a condition, moved out of customize-screen.ts so
     // that this form asks in the same ones; imported by those two alone.
     'apps/web/src/customize-condition.ts',
+    // OUTSIDE-1-A3's questions on a rule form, imported only by
+    // customize-screen.ts and its rule forms (record-fact-forms.ts); the same.
+    'apps/web/src/linked-has-forms.ts',
     // START-UNDO-1's form, imported only by customize-screen.ts; the same.
     'apps/web/src/customize-press-undo-form.ts',
     // STARTER-2's panel of the starter app, imported only by

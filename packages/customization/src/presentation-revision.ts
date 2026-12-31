@@ -398,6 +398,7 @@ function lookCondition(
   ): Condition => {
     switch (one.kind) {
       case 'required':
+      case 'linkedHas':
         return one;
       // What a page looks like is kept in the narrower language of its reader.
       case 'hasWords':

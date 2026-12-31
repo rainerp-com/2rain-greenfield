@@ -403,6 +403,7 @@ const suiteDefinitions = [
       'test/unit/link-set-later.test.ts',
       'test/unit/link-start.test.ts',
       'test/unit/linked-document-options.test.ts',
+      'test/unit/linked-has.test.ts',
       'test/unit/linked-move-approval.test.ts',
       'test/unit/linked-paper.test.ts',
       'test/unit/linked-step-move.test.ts',

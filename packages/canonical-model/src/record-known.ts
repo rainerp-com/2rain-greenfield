@@ -23,6 +23,7 @@ import {
   type ConditionValue,
 } from './condition.js';
 import type { Truth, ValidationScalar } from './formula-validation.js';
+import { linkedHasKey } from './linked-has-schema.js';
 import { oneLinksOf } from './linked-record-facts.js';
 import { listConditionValues } from './list-conditions.js';
 import { active, rows, stateFieldIdOf, target } from './record-fact.js';
@@ -331,6 +332,8 @@ function askedOfUnread(
 export type RowNow = ReadonlyMap<string, KnownNow>;
 /** The lines of each list of the record, by the link to the record. */
 export type LinesNow = ReadonlyMap<string, readonly RowNow[]>;
+/** OUTSIDE-1-A3: whether a record names this one, by the question. */
+export type NamersNow = ReadonlyMap<string, Truth>;
 
 /**
  * Whether a condition holds, as the values are now. What could not be read is
@@ -347,6 +350,7 @@ export function knownTruth(
       ReadonlyMap<string, Pick<CompiledLineKnown, 'kind'>>
     >;
     readonly now: LinesNow;
+    readonly namers?: NamersNow;
   },
 ): Truth {
   const at = (key: string): KnownNow =>
@@ -374,5 +378,6 @@ export function knownTruth(
           )
         : 'unknown';
     },
+    (question) => lines?.namers?.get(linkedHasKey(question)) ?? 'unknown',
   );
 }

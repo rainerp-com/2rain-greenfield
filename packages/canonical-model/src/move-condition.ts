@@ -41,6 +41,8 @@ export {
  *   by a yes/no field, has one of the named answers in a choice field;
  * - `partsTaken` (GREEN-TAG-1): what the lines ask for was taken from stock;
  * - `clocksStopped` (GREEN-TAG-1): nobody is clocked in on this record;
+ * - `linkedHas` (OUTSIDE-1-A3): at least one record of a type names the linked
+ *   record, or this one, in one of the named states and valid long enough;
  * - `linkedHereIn` (FACTS-1): every record that links to this one is in one of
  *   the named states;
  * - `partsBack` (JOB-RIGHT-1): nothing its slips took is still out;
@@ -244,29 +246,31 @@ export function moveConditionProblem(
         conditions.length > MAX_MOVE_CONDITIONS ||
         new Set(
           conditions.map((c) =>
-            c.kind === 'linkedIn' || c.kind === 'linkedHereIn'
-              ? `${c.kind === 'linkedIn' ? '' : 'here:'}${c.relationId}:${c.otherwise}`
-              : c.kind === 'linkedActive'
-                ? `active:${c.relationId}`
-                : c.kind === 'linksAgree'
-                  ? `agree:${c.relationId}:${c.theirRelationId}:${c.ownRelationId}`
-                  : c.kind === 'linesIn'
-                    ? `${c.relationId}:${c.fieldId}`
-                    : c.kind === 'countedInFull'
-                      ? c.measureId
-                      : c.kind === 'textGiven'
-                        ? c.fieldId
-                        : c.kind === 'hasLine'
-                          ? `any:${c.relationId}`
-                          : c.kind === 'bankMatched'
-                            ? `bank:${c.relationId}`
-                            : c.kind === 'unchangedFor'
-                              ? `changed:${c.relationId ?? ''}:${c.fieldId}`
-                              : // OUTSIDE-1-A1: "nothing has it" of some
-                                // records beside "not booked" of every one.
-                                c.kind === 'notBooked' && c.nobodyHas
-                                ? 'nobodyHas'
-                                : c.kind,
+            c.kind === 'linkedHas'
+              ? `has:${c.throughRelationId ?? ''}:${c.relationId}`
+              : c.kind === 'linkedIn' || c.kind === 'linkedHereIn'
+                ? `${c.kind === 'linkedIn' ? '' : 'here:'}${c.relationId}:${c.otherwise}`
+                : c.kind === 'linkedActive'
+                  ? `active:${c.relationId}`
+                  : c.kind === 'linksAgree'
+                    ? `agree:${c.relationId}:${c.theirRelationId}:${c.ownRelationId}`
+                    : c.kind === 'linesIn'
+                      ? `${c.relationId}:${c.fieldId}`
+                      : c.kind === 'countedInFull'
+                        ? c.measureId
+                        : c.kind === 'textGiven'
+                          ? c.fieldId
+                          : c.kind === 'hasLine'
+                            ? `any:${c.relationId}`
+                            : c.kind === 'bankMatched'
+                              ? `bank:${c.relationId}`
+                              : c.kind === 'unchangedFor'
+                                ? `changed:${c.relationId ?? ''}:${c.fieldId}`
+                                : // OUTSIDE-1-A1: "nothing has it" of some
+                                  // records beside "not booked" of every one.
+                                  c.kind === 'notBooked' && c.nobodyHas
+                                  ? 'nobodyHas'
+                                  : c.kind,
           ),
         ).size !== conditions.length
       )
@@ -414,6 +418,7 @@ export function compiledMoveConditions(
     const compiled = RECORD_FACTS[c.kind].compile(
       [
         'linkedHereIn',
+        'linkedHas',
         'countedInFull',
         'partsBack',
         'partsBilled',

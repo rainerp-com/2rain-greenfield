@@ -18,10 +18,13 @@ import {
   conditionReads,
   conditionWords,
   lineQuestions,
+  namerQuestions,
   operandKey,
   type Condition,
   type ConditionValue,
 } from './condition.js';
+import { linkedHasKey } from './linked-has-schema.js';
+import { compiledLinkedHas, linkedHasOffers } from './linked-has.js';
 import type { MoveConditionDefinition } from './move-condition-schema.js';
 import { active, rows, target } from './record-fact.js';
 import {
@@ -30,6 +33,7 @@ import {
   offeredValues,
   ownStageIds,
   type LinesNow,
+  type NamersNow,
   type RowNow,
 } from './record-known.js';
 
@@ -48,6 +52,18 @@ export const askedWhenValues = (
   entityId: string,
 ): readonly ConditionValue[] =>
   offeredValues(design, entityId, { whole: true }).map(({ value }) => value);
+
+/** OUTSIDE-1-A3: and what can be asked to name the record, for its words. */
+export const askedWhenWords = (
+  design: unknown,
+  entityId: string,
+  when: Condition,
+): string =>
+  conditionWords(
+    when,
+    askedWhenValues(design, entityId),
+    namerQuestions(when).length ? linkedHasOffers(design, entityId) : [],
+  );
 
 /** The condition as a release carries it, or why it cannot stand, in words. */
 export function compiledAskedWhen(
@@ -69,7 +85,14 @@ export function compiledAskedWhen(
     rows(design, 'entities').find((one) => one.entityId === entityId)?.label ??
       entityId,
   );
-  const problem = conditionProblem(when, values, { rowLabel, ofCompany });
+  // OUTSIDE-1-A3: worked out only where it is asked.
+  const questions = namerQuestions(when);
+  const namers = questions.length ? linkedHasOffers(design, entityId) : [];
+  const problem = conditionProblem(when, values, {
+    rowLabel,
+    ofCompany,
+    namers,
+  });
   if (problem) return { rule: problem };
   let dated = asksToday(when);
   /** What these questions read of one row: the record, or one of its lines. */
@@ -92,8 +115,8 @@ export function compiledAskedWhen(
     [when],
     offer.filter(({ value }) => !value.line),
   ) as CompiledKnown[];
-  const questions = lineQuestions(when);
-  const lines = [...new Set(questions.map((one) => one.relationId))]
+  const ofLines = lineQuestions(when);
+  const lines = [...new Set(ofLines.map((one) => one.relationId))]
     .sort()
     .map((relationId) => ({
       relationId,
@@ -102,7 +125,7 @@ export function compiledAskedWhen(
           ?.sourceEntity,
       ),
       known: knownOf(
-        questions
+        ofLines
           .filter((one) => one.relationId === relationId)
           .map(({ term }) => term),
         offer.filter(({ value }) => value.line?.relationId === relationId),
@@ -114,11 +137,19 @@ export function compiledAskedWhen(
     };
   return {
     when,
-    words: conditionWords(when, values),
+    words: conditionWords(when, values, namers),
     ofCompany,
     ...(dated && { dated: true as const }),
     known,
     ...(lines.length && { lines }),
+    ...(questions.length && {
+      namers: [
+        ...new Map(questions.map((one) => [linkedHasKey(one), one])),
+      ].map(([key, { kind, schemaVersion, ...one }]) => {
+        void [kind, schemaVersion];
+        return { key, ...compiledLinkedHas(design, entityId, one)! };
+      }),
+    }),
   };
 }
 
@@ -128,6 +159,7 @@ export function askedNow(
   now: RowNow,
   lines: LinesNow,
   today: string | null,
+  namers?: NamersNow,
 ): boolean {
   const byKey = <T extends { readonly key: string }>(known: readonly T[]) =>
     new Map(known.map((one) => [one.key, one]));
@@ -137,6 +169,7 @@ export function askedNow(
         (asked.lines ?? []).map((one) => [one.relationId, byKey(one.known)]),
       ),
       now: lines,
+      ...(namers && { namers }),
     }) !== 'false'
   );
 }

@@ -15,6 +15,11 @@ import {
 } from './credit-limit.js';
 import { bankedLinksOf, neverBooks } from './bank-matched.js';
 import { billsPaidProblem, compileBillsPaid } from './bills-paid.js';
+import {
+  compiledLinkedHas,
+  linkedHasReads,
+  linkedHasWrong,
+} from './linked-has.js';
 import { recordReadQuery } from './record-read-query.js';
 import { PROGRESS_REMAINING_CAPABILITY } from './progress-reader.js';
 import { isStartingValue } from './starting-value-schema.js';
@@ -336,6 +341,9 @@ export function linkedHereOf(
   revision: unknown,
   entityId: string,
   through?: boolean,
+  /** OUTSIDE-1-A3: `shared`: whoever asks looks at the company of what links
+   * here itself, so this one may belong to every company. */
+  { shared = false }: { readonly shared?: boolean } = {},
 ): LinkedHere[] {
   const owned = (of: string) => {
     const entity = rows(revision, 'entities').find((e) => e.entityId === of);
@@ -345,7 +353,7 @@ export function linkedHereOf(
     rows(revision, 'stateMachines').find(
       (m) => active(m) && target(m.entity) === of,
     );
-  if (!owned(entityId)) return [];
+  if (!shared && !owned(entityId)) return [];
   return rows(revision, 'relations').flatMap((r) => {
     if (
       !active(r) ||
@@ -1053,6 +1061,15 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
         : null;
     },
     reads: (c) => [{ of: c.sourceEntityId, queryId: c.readQueryId }],
+  },
+  /** OUTSIDE-1-A3: at least one record of a type names it, in time. */
+  linkedHas: {
+    problem: (revision, entityId, c) => linkedHasWrong(revision, entityId, c),
+    compile: (revision, entityId, { kind, otherwise, ...asked }) => {
+      const made = compiledLinkedHas(revision, entityId, asked);
+      return made && { kind, ...made, otherwise };
+    },
+    reads: (c) => linkedHasReads(c),
   },
   /** Nothing is left of what a count of the record's lines measures. */
   countedInFull: {

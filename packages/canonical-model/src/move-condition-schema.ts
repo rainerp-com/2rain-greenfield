@@ -9,6 +9,11 @@ import {
   AskedWhenSchema,
   CompiledAskedWhenSchema,
 } from './asked-when-schema.js';
+import {
+  compiledLinkedHasParts,
+  linkedHasParts,
+  LinkedNameSchema as linkedName,
+} from './linked-has-schema.js';
 
 // The language schemas import this file, so it declares its own ID shape.
 const id = z
@@ -52,6 +57,13 @@ export const MoveConditionDefinition = z.discriminatedUnion('kind', [
     otherwise,
   }),
   z.strictObject({ ...notBookedParts, ...asked }),
+  /** OUTSIDE-1-A3: at least one record of a type names it (`linked-has.ts`). */
+  z.strictObject({
+    kind: z.literal('linkedHas'),
+    ...asked,
+    ...linkedHasParts(id),
+    otherwise,
+  }),
   z.strictObject({
     kind: z.literal('linesIn'),
     ...asked,
@@ -212,15 +224,6 @@ const creditCurrency = z.union([
   z.strictObject({ code: z.string().regex(/^[A-Z]{3}$/u) }),
   z.strictObject({ fieldId: id }),
 ]);
-/** SMALL-GAPS-275: one link, what it is called, and what names its record: who
- * may read it through `readQueryId` may be told. */
-const linkedName = z.strictObject({
-  relationId: id,
-  entityId: id,
-  words: z.string().min(1).max(200),
-  nameFieldId: id.optional(),
-  readQueryId: id,
-});
 export type LinkedName = z.infer<typeof linkedName>;
 /** The compiled condition a move's catalog effect carries. */
 export const CompiledMoveCondition = z.discriminatedUnion('kind', [
@@ -236,6 +239,12 @@ export const CompiledMoveCondition = z.discriminatedUnion('kind', [
     otherwise,
   }),
   z.strictObject({ ...notBookedParts, ...compiledAsked }),
+  z.strictObject({
+    kind: z.literal('linkedHas'),
+    ...compiledAsked,
+    ...compiledLinkedHasParts,
+    otherwise,
+  }),
   z.strictObject({
     kind: z.literal('linesIn'),
     ...compiledAsked,

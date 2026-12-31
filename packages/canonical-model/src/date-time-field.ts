@@ -604,6 +604,8 @@ export function dateTimeConsumerRefusal(
       if (path.startsWith('derivedDecimals.')) return;
       // SMART-LIST-1: a condition compares the day it falls on for the company.
       if (path.startsWith('surfaces.list.views.conditions.')) return;
+      // OUTSIDE-1-A3: "valid until" compares the days, as such a condition does.
+      if (ancestors.at(-2)?.kind === 'linkedHas') return;
       // LINK-START-1: a moment starts as the same kind of moment of a linked
       // record; its binder asks that both keep time the same way.
       if (

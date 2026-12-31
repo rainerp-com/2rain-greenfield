@@ -102,6 +102,7 @@ const OF_LANES: Readonly<Record<string, readonly string[]>> = {
   ],
   'TOGETHER-1': ['declareDocumentGeneration $.**.eachCustomer'],
   'OUTSIDE-1-A1': ['guardMove $.**.askedWhen'],
+  'OUTSIDE-1-A3': ['guardMove $.**.kind ? (@ == "linkedHas")'],
   'OUTSIDE-1-A6': [
     'declareDocumentGeneration $.**.files',
     'declareDocumentGeneration $.**.kind ? (@ == "files")',

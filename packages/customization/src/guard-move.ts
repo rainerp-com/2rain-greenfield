@@ -20,13 +20,13 @@ import { canonicalize } from '@north-star/canonical-model';
 import {
   askedProblem,
   askedWhenValues,
+  askedWhenWords,
   AskedWhenSchema,
   compiledAskedWhen,
 } from '../../canonical-model/src/asked-when.js';
-import {
-  conditionWords,
-  type Condition,
-  type ConditionValue,
+import type {
+  Condition,
+  ConditionValue,
 } from '../../canonical-model/src/condition.js';
 import {
   mergedSteps,
@@ -90,6 +90,8 @@ import {
   billsPaidSentence,
   BillsPaidRequirement,
 } from './bills-paid-draft.js';
+import type { LinkedHasSeen } from '../../canonical-model/src/linked-has.js';
+import { LinkedHasRequirement } from './linked-has-draft.js';
 import { settleEditLimits } from './apply/document.js';
 import {
   issuesOf,
@@ -216,6 +218,8 @@ const guardMoveParts = {
     /** BILL-FIRST-1: no other record of the type says the same. */
     NoOtherRequirement,
     UnchangedRequirement,
+    /** OUTSIDE-1-A3: at least one record of a type names it, in time. */
+    LinkedHasRequirement,
     filesRequirement,
     /** FACTS-OF-DATES-1: "when “For” is “Customer”, “Customer” is filled in". */
     WhenThen.extend({ kind: z.literal('whenThen') }),
@@ -627,6 +631,7 @@ function issueTarget(source: Source, entity: Row): GuardMoveTarget[] {
 /** Note §2.4: the catalog the screen form and the drafter choose from. */
 export function guardMoveTargets(source: Source): GuardMoveTarget[] {
   let label: ReturnType<typeof relationLabels> | undefined;
+  const seen: LinkedHasSeen = new Map();
   return source.entities.flatMap((entity) => {
     if (entity.lifecycle === 'retired') return [];
     const entityId = String(entity.entityId);
@@ -649,7 +654,12 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
     const credit = moves.length ? creditLimitOffer(source, entityId) : null;
     const billsPaid = moves.length ? billsPaidOffer(source, entityId) : null;
     const facts = moves.length
-      ? recordFactOffers(source, entityId, (type) => canStay(source, type))
+      ? recordFactOffers(
+          source,
+          entityId,
+          (type) => canStay(source, type),
+          seen,
+        )
       : {};
     const asked = moves.length
       ? factOffers(source, entityId, (label ??= relationLabels(source)))
@@ -889,7 +899,7 @@ export const askedWords = (
   { askedWhen }: { readonly askedWhen?: Condition | undefined },
 ): string =>
   askedWhen
-    ? ` It is asked only when ${conditionWords(askedWhen, askedWhenValues(source, entityId))}. Where that cannot be told, it is asked.`
+    ? ` It is asked only when ${askedWhenWords(source, entityId, askedWhen)}. Where that cannot be told, it is asked.`
     : '';
 
 /**
@@ -1391,6 +1401,7 @@ function ownCondition(
     case 'bankMatched':
     case 'noOther':
     case 'unchangedFor':
+    case 'linkedHas':
       return recordFactCondition(
         source,
         entityId,
@@ -1487,17 +1498,19 @@ export function signedGuardField(rule: {
 
 /** Which link or count a condition asks about, where it names one. */
 const askedOf = (one: MoveConditionDefinition) =>
-  one.kind === 'unchangedFor'
-    ? `${one.relationId ?? ''}|${one.fieldId}`
-    : one.kind === 'linksAgree'
-      ? [one.relationId, one.theirRelationId, one.ownRelationId].join('|')
-      : 'relationId' in one
-        ? one.relationId
-        : one.kind === 'countedInFull'
-          ? one.measureId
-          : one.kind === 'textGiven'
-            ? one.fieldId
-            : '';
+  one.kind === 'linkedHas'
+    ? `${one.throughRelationId ?? ''}|${one.relationId}`
+    : one.kind === 'unchangedFor'
+      ? `${one.relationId ?? ''}|${one.fieldId}`
+      : one.kind === 'linksAgree'
+        ? [one.relationId, one.theirRelationId, one.ownRelationId].join('|')
+        : 'relationId' in one
+          ? one.relationId
+          : one.kind === 'countedInFull'
+            ? one.measureId
+            : one.kind === 'textGiven'
+              ? one.fieldId
+              : '';
 
 const isNobodyHas = (one: MoveConditionDefinition) =>
   one.kind === 'notBooked' && one.nobodyHas === true;
@@ -1723,7 +1736,8 @@ function wholeConditionSentence(
     condition.kind === 'hasLine' ||
     condition.kind === 'bankMatched' ||
     condition.kind === 'noOther' ||
-    condition.kind === 'unchangedFor'
+    condition.kind === 'unchangedFor' ||
+    condition.kind === 'linkedHas'
   )
     return recordFactSentence(source, entityId, type, moves, condition);
   if (condition.kind === 'notBooked') {
@@ -1804,7 +1818,7 @@ const askedChange = (
   JSON.stringify(was.askedWhen) === JSON.stringify(now.askedWhen)
     ? ''
     : was.askedWhen
-      ? ` Until now it was asked only when ${conditionWords(was.askedWhen, askedWhenValues(source, entityId))}${now.askedWhen ? '' : '; now it is asked of every record'}.`
+      ? ` Until now it was asked only when ${askedWhenWords(source, entityId, was.askedWhen)}${now.askedWhen ? '' : '; now it is asked of every record'}.`
       : ' Until now it was asked of every record.';
 
 /** The guard rules of which the records they are asked of change (render.ts). */

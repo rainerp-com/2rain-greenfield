@@ -67,7 +67,7 @@ import { asRuntime } from './record-facts.js';
 import { rulesAsked } from './asked-when-read.js';
 import { totalsOf } from './module-runtime-interpreter.js';
 
-type View = Pick<RequestRuntimeView, 'projections'>;
+type View = Pick<RequestRuntimeView, 'projections' | 'release'>;
 type Entity = StorageTargetPayloadV1['entities'][number];
 export interface StandsScope {
   readonly client: PoolClient;
@@ -240,6 +240,7 @@ async function bookOfRecord<Book extends StageBook>(
   const of = {
     entityId,
     company: entityOf(storage, entityId).legalEntity ? company : null,
+    releaseId: view.release.releaseId,
   };
   const { left } = await rulesAsked(
     client,

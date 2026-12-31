@@ -1,3 +1,5 @@
+import { declaresLinkedHas } from './linked-has.js';
+import { LINKED_HAS_OPERATION_READER } from './linked-has-schema.js';
 import {
   AMOUNT_MATCHING_OPERATION_READER,
   declaresAmountMatching,
@@ -603,6 +605,8 @@ export function postingOperationReaderFloors(
   if (declaresAskedWhen(revision) || declaresManyConditions(revision))
     declared.push(ASKED_WHEN_OPERATION_READER);
   if (declaresHasLine(revision)) declared.push(HAS_LINE_OPERATION_READER);
+  // OUTSIDE-1-A3: a lower runtime would refuse the catalogue as malformed.
+  if (declaresLinkedHas(revision)) declared.push(LINKED_HAS_OPERATION_READER);
   // BILL-FIRST-1: a runtime below rung 285 would let the same paper in twice.
   if (declaresNoOther(revision)) declared.push(NO_OTHER_OPERATION_READER);
   // PAY-FILE-1: a lower runtime would pay without naming what was changed.

@@ -22,7 +22,9 @@
  *
  * OUTSIDE-1-A1: and one node, `someLine`: at least one line of a list of the
  * record for which all of `term` holds, on that same line. Only a rule on an
- * action takes it (`conditionSchema`, `lines`).
+ * action takes it (`conditionSchema`, `lines`). OUTSIDE-1-A3: and another for
+ * such a rule alone, `linkedHas`: at least one record of a type names the record
+ * or what it links to (`linked-has-schema.ts`).
  *
  * Whoever asks a condition says what it can be asked of (`ConditionValue`), and
  * answers it here (`conditionTruth`) or in its own statement
@@ -49,6 +51,13 @@ import {
   validationLeaves,
   type CanonicalValidationScalars,
 } from './formula-validation-schema.js';
+import {
+  linkedHasParts,
+  linkedHasProblem,
+  linkedHasWords,
+  type LinkedHasNode,
+  type LinkedHasOffer,
+} from './linked-has-schema.js';
 
 /** An older runtime does not know the two leaves of BANK-RULES-1 (provisional). */
 export const CONDITION_WORDS_OPERATION_READER = 321;
@@ -107,8 +116,10 @@ export type Condition = Node &
         /** Asked of one line; it reads that line, never the record. */
         readonly term: Condition;
       }
+    | ({ readonly kind: 'linkedHas' } & LinkedHasNode)
   );
 export type SomeLine = Extract<Condition, { readonly kind: 'someLine' }>;
+export type HasNamer = Extract<Condition, { readonly kind: 'linkedHas' }>;
 
 /** How deep it nests, and how many terms stand beside each other. */
 export const CONDITION_DEPTH = 3;
@@ -120,7 +131,7 @@ export const MAXIMUM_DAYS_MOVED = 3_660;
 
 export function conditionSchema(
   scalars: CanonicalValidationScalars,
-  /** Whether it may ask of the lines of the record. */
+  /** Whether it may ask of the lines of the record, and of what names it. */
   { lines = false }: { readonly lines?: boolean } = {},
 ): z.ZodType<Condition> {
   const schemaVersion = z.literal(VALIDATION_NODE_VERSION);
@@ -161,8 +172,13 @@ export function conditionSchema(
       relationId: scalars.canonicalId,
       term,
     });
+  const linkedHas = z.strictObject({
+    kind: z.literal('linkedHas'),
+    schemaVersion,
+    ...linkedHasParts(scalars.canonicalId),
+  });
   const at = (depth: number, ofLine?: z.ZodType): z.ZodType => {
-    const widened = ofLine ? [someLine(ofLine)] : [];
+    const widened = ofLine ? ([someLine(ofLine), linkedHas] as const) : [];
     if (depth === CONDITION_DEPTH)
       return z.discriminatedUnion('kind', [...leaves, ...widened]);
     const child = at(depth + 1, ofLine);
@@ -257,6 +273,21 @@ export function lineQuestions(condition: Condition): readonly SomeLine[] {
   }
 }
 
+/** What a condition asks of the records that name this one. */
+export function namerQuestions(condition: Condition): readonly HasNamer[] {
+  switch (condition.kind) {
+    case 'linkedHas':
+      return [condition];
+    case 'not':
+      return namerQuestions(condition.term);
+    case 'all':
+    case 'any':
+      return condition.terms.flatMap(namerQuestions);
+    default:
+      return [];
+  }
+}
+
 /** Every operand of a condition that reads the row, in order; what it reads of
  * a line is no value of the row (`lineQuestions`). */
 export function conditionReads(
@@ -273,6 +304,7 @@ export function conditionReads(
       case 'not':
         return operands(one.term);
       case 'someLine':
+      case 'linkedHas':
         return [];
       default:
         return one.terms.flatMap(operands);
@@ -297,6 +329,8 @@ const some = (
     case 'not':
     case 'someLine':
       return some(condition.term, test);
+    case 'linkedHas':
+      return false;
     default:
       return condition.terms.some((term) => some(term, test));
   }
@@ -480,6 +514,8 @@ export function conditionTruth(
   today: string | null,
   /** The answer over the lines; without it nobody can tell. */
   ofLines: (question: SomeLine) => Truth = () => 'unknown',
+  /** The same over what names the record. */
+  ofNamers: (question: HasNamer) => Truth = () => 'unknown',
 ): Truth {
   const value = (
     operand: Exclude<ConditionOperand, { kind: 'literal' }>,
@@ -503,6 +539,7 @@ export function conditionTruth(
     if (one.kind === 'all' || one.kind === 'any')
       return joinedTruth(one.kind, one.terms.map(walk));
     if (one.kind === 'someLine') return ofLines(one);
+    if (one.kind === 'linkedHas') return ofNamers(one);
     if (one.kind === 'hasWords' || one.kind === 'dayOfMonth') {
       if (one.operand.kind === 'literal') return 'unknown';
       const found = value(one.operand);
@@ -581,6 +618,8 @@ export function conditionProblem(
     readonly rowLabel: string;
     /** Whether each row belongs to a company, which has a day of its own. */
     readonly ofCompany: boolean;
+    /** What can name the row; without it nobody asks that here. */
+    readonly namers?: readonly LinkedHasOffer[] | undefined;
   },
 ): string | null {
   const known = ownValues(values);
@@ -689,9 +728,14 @@ export function conditionProblem(
           ? conditionProblem(one.term, [first, ...rest], {
               ...at,
               rowLabel: `A line of ${first.list}`,
+              namers: undefined,
             })
           : `${at.rowLabel} has no such lines to go by.`;
       }
+      case 'linkedHas':
+        return at.namers
+          ? linkedHasProblem(one, at.namers, at.rowLabel)
+          : missing;
       default: {
         const said = one.terms.map((term) => JSON.stringify(term));
         return new Set(said).size === said.length
@@ -753,6 +797,7 @@ const COUNTED: Readonly<Record<ConditionOperator, string>> = {
 export function conditionWords(
   condition: Condition,
   values: readonly ConditionValue[],
+  namers: readonly LinkedHasOffer[] = [],
 ): string {
   const known = ownValues(values);
   const label = (operand: ConditionOperand) =>
@@ -862,11 +907,19 @@ export function conditionWords(
       case 'not':
         return one.term.kind === 'required'
           ? `${label(one.term.operand)} is empty`
-          : `it is not so that ${walk(one.term, true)}`;
+          : one.term.kind === 'linkedHas'
+            ? ((text) => (inside ? `(${text})` : text))(
+                `there is no ${linkedHasWords(one.term, namers)}`,
+              )
+            : `it is not so that ${walk(one.term, true)}`;
       case 'someLine': {
         const of = lineValues(values, one.relationId);
         const text = `on at least one line of “${of[0]?.list ?? 'its lines'}” ${conditionWords(one.term, of)}`;
         return inside && one.term.kind !== 'comparison' ? `(${text})` : text;
+      }
+      case 'linkedHas': {
+        const text = `there is a ${linkedHasWords(one, namers)}`;
+        return inside ? `(${text})` : text;
       }
       default: {
         const short =
