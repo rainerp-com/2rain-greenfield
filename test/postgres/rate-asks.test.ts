@@ -281,18 +281,32 @@ test('the page asks what a rate is for and lists it in words', async () => {
   const one = await load(w, 'Lids');
   // One for everybody and all work, of its own: no other test has to stand.
   assert.equal(await tryRate(w, one, '20', { [KILN_LINK]: '' }), 'succeeded');
-  const { html } = await w.run('manager', (view) =>
-    renderSurfaceRuntimeWithData(
-      view,
-      '/?' +
-        new URLSearchParams({
-          surface: `${NS}:surface.${LOAD}_detail`,
-          record: one,
-          [SCOPE(LOAD)]: COMPANY,
-        }).toString(),
-      w.world.runtime as never,
-    ),
+  const pageOf = async (actor: 'manager' | 'buyer') =>
+    (
+      await w.run(actor, (view) =>
+        renderSurfaceRuntimeWithData(
+          view,
+          '/?' +
+            new URLSearchParams({
+              surface: `${NS}:surface.${LOAD}_detail`,
+              record: one,
+              [SCOPE(LOAD)]: COMPANY,
+            }).toString(),
+          w.world.runtime as never,
+        ),
+      )
+    ).html;
+  const html = await pageOf('manager');
+  // Its company arranged this page before the rates were a part. They stand
+  // there all the same, once, closed; who may not read them is told nothing.
+  assert.equal(
+    html.match(/data-known="northstar\.time:source\.pay_rates"/gu)?.length,
+    1,
   );
+  assert.match(html, /source\.pay_rates"><details><summary>Show /u);
+  const other = await pageOf('buyer');
+  assert.match(other, /Lids/u);
+  assert.doesNotMatch(other, /pay_rates|Pay rates|Whoever does it/u);
   const list =
     /data-known="northstar\.time:source\.pay_rates"[\s\S]*?<\/section>/u.exec(
       html,

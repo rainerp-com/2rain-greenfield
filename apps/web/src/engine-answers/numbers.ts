@@ -23,7 +23,7 @@ import type {
 } from '../../../../packages/postgres-provider/src/stock-number-trace.js';
 import { lotExpiryWith } from '../daily-stock.js';
 import { composed } from './composed.js';
-import { named, row, toldOr } from './rows.js';
+import { named, notTold, row, toldOr } from './rows.js';
 
 const said = (source: string, words: string): RecordPartAnswer => ({
   source,
@@ -151,19 +151,33 @@ registerEngineSourceReader({
     const { stockTracking, stockNumbers } = composed(at);
     const thing = STOCK_PART.thing.is(record.entityId);
     const place = STOCK_PART.place.is(record.entityId);
-    const [note, kept] = await Promise.all([
-      (thing && wants(HOW_FOLLOWED_SOURCE, NUMBER_MOVES_SOURCE)) ||
-      (place && wants(MARKED_PLACE_SOURCE))
-        ? stockTracking?.itemNote(view, record)
-        : null,
-      company && !thing && !place && wants(KEPT_ON_HOLD_SOURCE)
-        ? stockNumbers
-            ?.heldFor?.(view, company, record.entityId, [record.recordId])
-            .then((held) => held.get(record.recordId)?.long)
-        : null,
-    ]);
-    if (kept) return [said(KEPT_ON_HOLD_SOURCE, kept)];
+    if (!thing && !place)
+      return wants(KEPT_ON_HOLD_SOURCE)
+        ? [
+            await toldOr(KEPT_ON_HOLD_SOURCE, async () => {
+              const held =
+                company &&
+                (await stockNumbers?.heldFor?.(view, company, record.entityId, [
+                  record.recordId,
+                ]));
+              const words = held && held.get(record.recordId)?.long;
+              return words ? said(KEPT_ON_HOLD_SOURCE, words) : null;
+            }),
+          ].flatMap((one) => one ?? [])
+        : [];
+    if (
+      thing
+        ? !wants(HOW_FOLLOWED_SOURCE, NUMBER_MOVES_SOURCE)
+        : !wants(MARKED_PLACE_SOURCE)
+    )
+      return [];
+    const source = thing ? HOW_FOLLOWED_SOURCE : MARKED_PLACE_SOURCE;
+    // Said once, for what this record is, and not for each part of the engine.
+    const note = await stockTracking
+      ?.itemNote(view, record)
+      .catch(() => 'unread' as const);
     if (!note) return [];
+    if (note === 'unread') return [notTold(source, note)];
     if (place) return [said(MARKED_PLACE_SOURCE, note)];
     const followed = Object.entries(record.values).flatMap(([field, value]) =>
       field.endsWith(':field.item_tracking')
@@ -193,13 +207,16 @@ registerEngineSourceReader({
             );
             return numberMovesAnswer(
               asked,
-              asked
-                ? await trace(view, {
-                    number: asked,
-                    itemId: record.recordId,
-                    companies: [...companies.keys()],
-                  }).catch(() => 'unread' as const)
-                : null,
+              // No company at all: they could not be read, which is not "none".
+              asked && !companies.size
+                ? 'unread'
+                : asked
+                  ? await trace(view, {
+                      number: asked,
+                      itemId: record.recordId,
+                      companies: [...companies.keys()],
+                    }).catch(() => 'unread' as const)
+                  : null,
               companies,
               query,
             );
