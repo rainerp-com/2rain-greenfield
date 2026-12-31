@@ -13,7 +13,10 @@ import type {
   ImmutableJsonValue,
   RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
-import type { RegisteredOperationDefinition } from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  askedLinksOf,
+  type RegisteredOperationDefinition,
+} from '../../runtime/src/semantic-operation-gateway.js';
 import { fieldLabel, optionLabel } from './page-labels.js';
 import type { StepAnswers, StepChoice } from './step-engines.js';
 
@@ -56,6 +59,13 @@ export function actAsks(
   definition: RegisteredOperationDefinition | undefined,
 ): readonly ActAsk[] | null {
   const found: ActAsk[] = [];
+  // CHANGE-ACT: a link that has to be filled in is filled in on the record.
+  if (
+    askedLinksOf(definition?.effect).some(
+      ({ otherwise }) => otherwise === 'refuse',
+    )
+  )
+    return null;
   const must = mustFillOf(definition?.effect);
   for (const field of askedFields(definition)) {
     const { allowedTexts, bounds, enumOptionIds, fieldId, fieldKind } = field;

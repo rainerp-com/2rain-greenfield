@@ -172,6 +172,8 @@ import { slotKindChangeSentences } from './booking-slot-kind.js';
 import { slotPauseChangeSentences } from './booking-slot-pause.js';
 import { slotMomentsChangeSentences } from './booking-slot-moments.js';
 import { slotStopChangeSentences } from './booking-slot-stop.js';
+import { tickActionsOf } from '../../canonical-model/src/tick-actions.js';
+import { tickedButtonOffers } from './ticked-button.js';
 import { relationLabels } from './relation-labels.js';
 import { factOffers, factWords, whenThenSentence } from './when-then.js';
 import { RETURN_CREDIT_SENTENCE } from './return-credit-draft.js';
@@ -5590,6 +5592,40 @@ function slotCorrectionsSentences(from: DiffDefinition, to: DiffDefinition) {
   ];
 }
 
+/** CHANGE-ACT: a button for ticked rows was agreed to with what its action asked
+ * for then, so it rests until somebody saves it again. */
+function restingButtons(
+  from: DiffDefinition,
+  to: DiffDefinition,
+  transitionId: string,
+): string {
+  const operationId = (to.operations ?? []).find(
+    (op) =>
+      op.lifecycle !== 'retired' &&
+      ((op.effect as Json | undefined)?.transition as Json | undefined)
+        ?.targetId === transitionId,
+  )?.operationId;
+  const buttons = (def: DiffDefinition, resting: boolean) =>
+    tickedButtonOffers(def).flatMap(({ page, existing }) =>
+      existing.flatMap(({ revision: { label, target }, idle }) =>
+        target.kind === 'tickedRows' &&
+        target.operationId === operationId &&
+        (idle !== null) === resting
+          ? [`“${label.text}” on “${page}”`]
+          : [],
+      ),
+    );
+  if (
+    !tickActionsOf(from).some((one) => one.target.operationId === operationId)
+  )
+    return '';
+  const worked = new Set(buttons(from, false));
+  const now = buttons(to, true).filter((one) => worked.has(one));
+  return now.length
+    ? ` The button for ticked rows ${now.join(' and ')} rests from then on: open it in Customize and save it again, and it asks for this too.`
+    : '';
+}
+
 /** LOST-UNIT-1B: an added action that asks for fields, or that shares a right
  * instead of getting its own: who may press it is named authority. An action
  * with neither reads as it always did. */
@@ -5631,9 +5667,10 @@ function askingActionSentences(from: DiffDefinition, to: DiffDefinition) {
           askingOf(t),
           Boolean(was.approval && t.approval),
         );
+        const rest = said ? restingButtons(from, to, id) : '';
         // An approval that comes, goes or asks for values says it itself.
         return said && Boolean(was.approval) === Boolean(t.approval)
-          ? [said]
+          ? [said + rest]
           : [];
       }
       if (t.approval) return [];

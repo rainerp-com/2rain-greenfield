@@ -37,6 +37,7 @@ import {
   stageFieldOf,
 } from '../../runtime/src/bill-stages.js';
 import {
+  askedLinksOf,
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   SemanticOperationPolicyDeniedError,
@@ -1519,7 +1520,11 @@ export function createWorkflowAnswers(options: {
         (await rowsOf(view, { proposal: proposalId }, 1))[0] ??
         (await asksOf(view, { proposal: proposalId }, 1))[0];
       const definition = row && definitionOf(view, row.act);
-      if (!askedFields(definition).length) return [];
+      if (
+        !askedFields(definition).length &&
+        !askedLinksOf(definition?.effect).length
+      )
+        return [];
       const found = await one(view, proposalId);
       return !found ||
         (await stopped(view, found.row, found.shown, found.rests))

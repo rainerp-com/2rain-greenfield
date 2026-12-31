@@ -170,6 +170,7 @@ import { fillLinesEngine } from './line-fill-action.js';
 import { copyRecordEngine } from './record-copy-action.js';
 import { changeLinkEngine } from './link-change-action.js';
 import { placePlanEngines } from './place-plan-engines.js';
+import { fillAskedLink } from './link-change.js';
 import { createLinkChangeGateway } from './link-change-gateway.js';
 import { companyMoveEngines } from './company-move-step.js';
 import { createCompanyMoveGateway } from './company-moves.js';
@@ -499,6 +500,8 @@ export function composeServingGateways(
         }),
       },
     );
+  // CHANGE-ACT: a link that an action asks for.
+  Object.assign(interpreter, { fillAskedLink });
   // G13 fix round 4 (B3): this composition is the interpreter's read ingress.
   // It states only the narrowing its configuration gives: never "none" by
   // default, so a composition given none (the terminal agent beside a server

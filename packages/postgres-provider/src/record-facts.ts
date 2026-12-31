@@ -1057,6 +1057,8 @@ const textFact: Answer<'textGiven'> = async ({
   given,
   condition,
 }) => {
+  // A link that is asked for and may stay empty.
+  if (condition.otherwise === 'warn') return null;
   const own = storage.entities.find((e) => e.entityId === given.entityId);
   const column = condition.link
     ? storage.relations.find((one) => one.relationId === condition.fieldId)
