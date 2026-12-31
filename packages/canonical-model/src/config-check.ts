@@ -1500,6 +1500,12 @@ export class Walk {
     const copy = made?.copies?.find(({ to }) => to === id);
     return !copy || this.#isMust(copy.from);
   }
+  /** The acts that change this value on a record, wherever it stands. */
+  #changersOf(entityId: string, value: string): readonly Act[] {
+    return (this.#givers.get(value) ?? []).filter(
+      (one) => one.entityId === entityId && !one.makes,
+    );
+  }
   /** The acts that change this value on a record that stands in this stage. */
   #changers(entityId: string, value: string, stage: string | null) {
     return (this.#givers.get(value) ?? []).filter(
@@ -1701,6 +1707,30 @@ export class Walk {
         ? this.#there(entityId, want.value)
         : notKnown(`What is asked of ${words} there is not followed.`);
   }
+  /** A check of the company at every save asks for it: whatever its box says,
+   * no such record is without it. */
+  #keptFilled(entityId: string, id: string): boolean {
+    const maker = this.#makerOf(entityId);
+    const edits = this.#changersOf(entityId, id);
+    return [maker, ...edits].every((act) => {
+      const rules = act ? this.conditionsOf(act) : [];
+      return (
+        rules.length > 0 &&
+        this.ask(act!, null, rules, new Map([[id, { status: 'absent' }]]))
+          .can === 'never'
+      );
+    });
+  }
+  /** Whether the act is there only while this value is filled in: then it asks
+   * nobody for it (B2 of `reviews/SAY-FLOW.md`). */
+  thereOnlyWith(act: Act, stage: string | null, id: string): boolean {
+    const rules = this.conditionsOf(act).filter(({ want }) => want.there);
+    return (
+      rules.length > 0 &&
+      this.ask(act, stage, rules, new Map([[id, { status: 'absent' }]])).can ===
+        'never'
+    );
+  }
   /** Where a needed value is typed, if no box there says that it is a must:
    * on the act itself, on its own record, or on the one it looks at. */
   unmarked(act: Act, need: Need): Told<Act> {
@@ -1737,6 +1767,8 @@ export class Walk {
           )
         )
           return met('must');
+        // Nor does it stay empty where no save of that record takes it so.
+        if (!own && this.#keptFilled(entityId, id)) return met('values');
         // With no box at all `meets` says what is wrong.
         return whereAsked(
           boxes,
@@ -3242,6 +3274,11 @@ function walked(
     /** Boxes that say nothing, where a record comes there without the value: an
      * act before this one may have needed it already. */
     const silent = (what: Act, need: Need): readonly Act[] => {
+      if (
+        need.where.at === 'own' &&
+        real.thereOnlyWith(what, stage, valueOf(need.want))
+      )
+        return [];
       const boxes = each(real.unmarked(what, need), need);
       if (!boxes.length || stage === null) return boxes;
       if (world(act.entityId).lacks(stage, valueOf(need.want))) return boxes;

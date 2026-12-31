@@ -15,8 +15,15 @@ import {
   type Act,
 } from '../../packages/canonical-model/src/config-contract.js';
 import type { Row } from '../helpers/company-rule-fixture.js';
-import { entity, id, operation } from '../helpers/config-made-up.js';
-import { outing, roleOf, withRows } from '../helpers/config-rows.js';
+import { entity, field, id, operation } from '../helpers/config-made-up.js';
+import {
+  benchJob,
+  errand,
+  outing,
+  roleOf,
+  windowRound,
+  withRows,
+} from '../helpers/config-rows.js';
 
 const OUTING = entity('outing');
 const SLED = roleOf('outing', 'sled');
@@ -160,3 +167,68 @@ test('a row that an act names and nobody states is “not known”', () =>
       report.findings.some(({ story }) => /stated by nobody/u.test(story)),
     );
   }));
+
+test('the button of a clock looks at “my” clock: a row too, on the record and on its lines', async () => {
+  const design = errand();
+  const types = ['errand', 'errand_lines'].map((one) => entity(one));
+  const before = checkConfig(design);
+  assert.ok(types.every((one) => before.types.get(one) === 'notKnown'));
+  await withRows(() => {
+    const report = checkConfig(design);
+    for (const one of types) {
+      assert.equal(report.types.get(one), 'holds');
+      assert.ok(
+        report.ways
+          .get(one)!
+          .some((way) => way.at(-1)!.act.label === 'Clock out'),
+      );
+    }
+  });
+});
+
+test('a box on the lines that a check of every save keeps filled is no fault; without the check it is one', () => {
+  const HAND_OUT = operation('round_task_generate');
+  const right = checkConfig(windowRound());
+  assert.deepEqual(wrong(right), []);
+  assert.equal(right.types.get(entity('round')), 'holds');
+  const [only, ...more] = wrong(checkConfig(windowRound(false)));
+  assert.deepEqual(
+    [only?.[0], only?.[1], more.length],
+    ['marked', HAND_OUT, 0],
+  );
+});
+
+test('a button that is there only while a box is filled in asks nobody for it', () => {
+  const WRITE = operation('bench_slip_generate');
+  const told = (design: Row) => {
+    // What a later kind of button needs of the record, as it would state it.
+    registerConfigBlock({
+      block: 'changed',
+      reads: { entities: 'entityId' },
+      states: () => ({
+        needs: [
+          {
+            actId: WRITE,
+            need: {
+              ...{ block: 'changed', where: { at: 'own' } },
+              says: '“Wood” has to be filled in, because a line is made of it',
+              want: { kind: 'filled', value: field('bench_wood') },
+              otherwise: 'refuse',
+              cure: 'Make “Wood” a must.',
+            },
+          },
+        ],
+      }),
+    });
+    try {
+      const { findings, hints } = checkConfig(design);
+      return [...findings, ...hints].filter(
+        (one) => one.subject === WRITE && /may stay empty/u.test(one.story),
+      ).length;
+    } finally {
+      dropConfigBlock('changed');
+    }
+  };
+  assert.equal(told(benchJob(false)), 1);
+  assert.equal(told(benchJob()), 0);
+});

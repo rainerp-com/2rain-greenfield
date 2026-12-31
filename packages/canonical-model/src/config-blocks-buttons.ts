@@ -16,6 +16,7 @@ import {
   rowOf,
 } from './config-blocks.js';
 import {
+  CLOCK_ROW,
   registerConfigBlock,
   type Act,
   type Gives,
@@ -187,6 +188,18 @@ const heldBy = (
     ? same('equal')
     : { ...NODE, kind: 'any', terms: [not, same('notEqual')] };
 };
+/** The row beside the stages that a condition looks at; null: none. */
+const rowOfCondition = ({ value, operator, compare }: Json): string | null => {
+  const { source, slotId } = value as Json;
+  return ['equals', 'notEquals'].includes(text(operator)) &&
+    (compare === null || typeof compare === 'string')
+    ? source === 'booking'
+      ? text(slotId)
+      : source === 'timeClock'
+        ? CLOCK_ROW
+        : null
+    : null;
+};
 const joined = (kind: 'all' | 'any', terms: readonly unknown[]) =>
   terms.length === 1 ? terms[0] : { ...NODE, kind, terms };
 
@@ -202,7 +215,7 @@ registerConfigBlock({
     surfaces: `dataSource@ref surfaceRole=form|list|record
       lifecycle=active|retired composition(actions(
         conditions(value:record(field) value:selected(field)
-          value:booking(slotId field)
+          value:booking(slotId field) value:timeClock(field)
           operator=equals|notEquals compare)
         inputs(label eligibility(queryId))
         steps(operation@ref each)))`,
@@ -238,12 +251,9 @@ registerConfigBlock({
     [`${ACTIONS}.conditions.operator=positive`]:
       'a button that is there while a figure is above zero',
     ...Object.fromEntries(
-      [
-        ...['literal', 'input', 'step', 'generated', 'viewer'],
-        'timeClock',
-      ].map((source) => [
+      ['literal', 'input', 'step', 'generated', 'viewer'].map((source) => [
         `${ACTIONS}.conditions.value:${source}`,
-        'a button that is there for some people, or while something is booked',
+        'a button that is there for some people alone',
       ]),
     ),
   },
@@ -309,6 +319,44 @@ registerConfigBlock({
         if (pages.has(target(entity))) continue;
       const label = text(op.label) || actId;
       const own = target(entity);
+      // Where what is booked, or a clock, stands is a row beside the stages of
+      // the record, and whoever books or clocks states it. With several buttons
+      // it is read where nothing else decides about any of them.
+      const conditions = (all as { conditions: Json[] }[]).map(
+        (one) => one.conditions,
+      );
+      const beside = new Set(conditions.flat().map(rowOfCondition));
+      if (all.length === 1 || (beside.size === 1 && !beside.has(null))) {
+        for (const row of beside)
+          if (row !== null)
+            needs.push({
+              actId,
+              need: needOf(
+                'task of a page',
+                'the button for it is there only when its own condition holds',
+                {
+                  ...{ kind: 'reads', row },
+                  any: conditions.map((some) =>
+                    some
+                      .filter((one) => rowOfCondition(one) === row)
+                      .map(({ value, operator, compare }) => ({
+                        name: text((value as Json).field),
+                        is: operator === 'equals',
+                        value: compare as string | null,
+                      })),
+                  ),
+                },
+                'Change when the button is there.',
+              ),
+            });
+        if (!beside.has(null)) continue;
+        all[0] = {
+          ...all[0]!,
+          conditions: conditions[0]!.filter(
+            (one) => rowOfCondition(one) === null,
+          ),
+        };
+      }
       const some = (all as Json[]).map(({ page, conditions }) =>
         (conditions as Json[]).map((one) => {
           const { value } = one as { value: Json };
@@ -321,41 +369,6 @@ registerConfigBlock({
             : null;
         }),
       );
-      // Where what is booked stands decides, and nothing else does: that is a
-      // row beside the stages of the record, and whoever books states it.
-      const roles = new Set(
-        (all as Json[]).flatMap(({ conditions }) =>
-          (conditions as Json[]).map(({ value, operator, compare }) =>
-            text((value as Json).source) === 'booking' &&
-            ['equals', 'notEquals'].includes(text(operator)) &&
-            (compare === null || typeof compare === 'string')
-              ? text((value as Json).slotId)
-              : '',
-          ),
-        ),
-      );
-      const [role] = roles;
-      if (role && roles.size === 1) {
-        needs.push({
-          actId,
-          need: needOf(
-            'task of a page',
-            `the button for it is there only when its own condition holds`,
-            {
-              ...{ kind: 'reads', row: role },
-              any: (all as Json[]).map(({ conditions }) =>
-                (conditions as Json[]).map(({ value, operator, compare }) => ({
-                  name: text((value as Json).field),
-                  is: operator === 'equals',
-                  value: compare as string | null,
-                })),
-              ),
-            },
-            'Change when the button is there.',
-          ),
-        });
-        continue;
-      }
       const needOn = (entityId: string): Need =>
         needOf(
           'task of a page',

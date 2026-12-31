@@ -462,6 +462,9 @@ export interface Stages {
   }[];
 }
 
+/** The row that a clock on a record states beside its stages, for whoever looks
+ * at the page: what a condition reads of “my” clock it finds there. */
+export const CLOCK_ROW = 'timeClock';
 /** It brings its record on, in its stages or in a row beside them: no edit. */
 export const isMove = ({ to, beside }: Pick<Act, 'to' | 'beside'>): boolean =>
   to !== undefined || beside !== undefined;

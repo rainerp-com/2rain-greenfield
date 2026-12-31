@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 
 import '../../packages/canonical-model/src/config-blocks.js';
 import {
+  CLOCK_ROW,
   configBlocks,
   dropConfigBlock,
   registerConfigBlock,
@@ -16,6 +17,7 @@ import {
   type ActRight,
   type Need,
   type Stages,
+  type Statement,
 } from '../../packages/canonical-model/src/config-contract.js';
 import {
   rows,
@@ -32,11 +34,25 @@ import {
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import { hireBase, type Row } from './company-rule-fixture.js';
-import { entity, id, stages, type } from './config-made-up.js';
+import { timeEntriesChange } from '../../packages/customization/src/time-clock.js';
+import {
+  check,
+  entity,
+  field,
+  id,
+  lines,
+  link,
+  operation,
+  own,
+  relation,
+  stages,
+  type,
+  V,
+} from './config-made-up.js';
 
 /** Changes, one after another; one that needs to see the design is a function. */
 type Change = Row | ((design: Row) => unknown);
-function lentDesign(changes: readonly Change[]): Row {
+export function rowsDesign(changes: readonly Change[]): Row {
   const base = hireBase();
   let design = base;
   const all: CustomizationPatch[] = [];
@@ -100,7 +116,7 @@ export const outing = (
   only: readonly string[] = ['Agreed'],
   release = true,
 ): Row =>
-  lentDesign([
+  rowsDesign([
     ...[type('Sled'), type('Outing')],
     stages('outing', ['Planned', 'Agreed', 'Agree'], ['Agreed', 'Over', 'End']),
     lends('outing', 'sled'),
@@ -128,6 +144,7 @@ const MOVES: Readonly<Record<string, readonly [readonly Stand[], Stand?]>> = {
   changeInterval: [['held', 'confirmed', 'out']],
 };
 const bookingOf = (op: Row) => op.booking as Row | undefined;
+const clockOf = (op: Row) => op.timeClock as Row | undefined;
 /** The stages of the record that a booking act is kept to (0141). */
 function keptTo(design: Row, { precondition, booking }: Row) {
   const named = new Set(
@@ -141,12 +158,109 @@ function keptTo(design: Row, { precondition, booking }: Row) {
     ? [...named]
     : undefined;
 }
-/** While this runs, a booking states its row, and its engine is not “not
- * known” for the rest. */
+const RUNS = { from: 'idle', to: 'running' } as const;
+function clocksOf(given: unknown): Statement {
+  const design = given as Row;
+  const clocks = rows(design, 'operations').filter(
+    (op) =>
+      op.lifecycle !== 'retired' &&
+      ['clockIn', 'clockOut'].includes(String(clockOf(op)?.operation)),
+  );
+  const types = [...new Set(clocks.map((op) => String(clockOf(op)!.entityId)))];
+  const at = (of: string, one: string) => `${of} clock ${one}`;
+  return {
+    stages: types.map((entityId): Stages => ({
+      ...{ row: CLOCK_ROW, label: 'the clock', entityId },
+      initial: at(entityId, RUNS.from),
+      states: [
+        {
+          ...{ stateId: at(entityId, RUNS.from), label: 'stopped', end: true },
+          reads: { myOpenEntryId: null },
+        },
+        {
+          ...{ stateId: at(entityId, RUNS.to), label: 'running' },
+          reads: { myOpenEntryId: 'its entry' },
+        },
+      ],
+    })),
+    acts: clocks.map((op): Act => {
+      const { entityId, operation } = clockOf(op) as Record<string, string>;
+      const [from, to] =
+        operation === 'clockIn' ? [RUNS.from, RUNS.to] : [RUNS.to, RUNS.from];
+      return {
+        ...{ actId: String(op.operationId), block: 'clocked' },
+        ...{ label: String(op.label), entityId: entityId! },
+        by: {
+          kind: 'person',
+          rights: [{ permissionId: target(op.permission), to: 'press' }],
+        },
+        beside: [
+          {
+            ...{ row: CLOCK_ROW, from: [at(entityId!, from)] },
+            to: at(entityId!, to),
+          },
+        ],
+        ...{ shows: [], fills: [], needs: [] },
+      };
+    }),
+    // `record-finish.ts`: it does not end while a clock runs on it.
+    needs: rows(design, 'stateMachines').flatMap((machine) => {
+      const of = target(machine.entity);
+      const all = rows(machine, 'transitions');
+      return !types.includes(of)
+        ? []
+        : all
+            .filter(
+              ({ toState }) =>
+                !all.some((one) => target(one.fromState) === target(toState)),
+            )
+            .map(({ transitionId }) => ({
+              actId: String(
+                rows(design, 'operations').find(
+                  ({ effect }) =>
+                    target((effect as Row).transition) === transitionId,
+                )!.operationId,
+              ),
+              need: {
+                ...{ block: 'clocked', where: { at: 'own' as const } },
+                says: 'nobody may be clocked in on it any more',
+                want: {
+                  ...{ kind: 'stage' as const, row: CLOCK_ROW },
+                  stateIds: [at(of, RUNS.from)],
+                },
+                ...{ otherwise: 'refuse' as const, cure: 'Clock out first.' },
+              },
+            }));
+    }),
+  };
+}
+/** An errand with stages and with stops on it, and a clock on each. */
+export const errand = (): Row => {
+  const clocksOn =
+    (one: string): Change =>
+    (design) =>
+      timeEntriesChange(design as never, { entityId: entity(one) });
+  return rowsDesign([
+    type('Errand'),
+    stages(
+      'errand',
+      ['Asked', 'Going', 'Begin'],
+      ['Going', 'Home', 'Come home'],
+    ),
+    lines('errand', 'Stops', [{ label: 'Street', type: 'text' }]),
+    ...[clocksOn('errand'), clocksOn('errand_lines')],
+  ]);
+};
+/** While this runs, a booking and a clock state their rows, and their engines are not
+ * “not known” for the rest. */
 export async function withRows<T>(work: () => T | Promise<T>): Promise<T> {
   const engine = configBlocks().find(({ block }) => block === 'engine act')!;
-  const { 'operations.booking': ours, ...open } = engine.open!;
-  assert.ok(ours);
+  const {
+    'operations.booking': lending,
+    'operations.timeClock': clocking,
+    ...open
+  } = engine.open!;
+  assert.ok(lending && clocking);
   dropConfigBlock(engine.block);
   registerConfigBlock({
     ...engine,
@@ -154,7 +268,9 @@ export async function withRows<T>(work: () => T | Promise<T>): Promise<T> {
     states: (design) =>
       engine.states({
         ...(design as Row),
-        operations: rows(design, 'operations').filter((op) => !bookingOf(op)),
+        operations: rows(design, 'operations').filter(
+          (op) => !bookingOf(op) && !clockOf(op),
+        ),
       }),
   });
   registerConfigBlock({
@@ -278,11 +394,84 @@ export async function withRows<T>(work: () => T | Promise<T>): Promise<T> {
       };
     },
   });
+  // A clock: whose it is, is whoever looks at the page.
+  const rules = configBlocks().find(({ block }) => block === 'timeClockRules')!;
+  dropConfigBlock(rules.block);
+  registerConfigBlock({
+    block: 'clocked',
+    reads: { operations: 'timeClock@any', timeClockRules: '@any' },
+    states: clocksOf,
+  });
   try {
     return await work();
   } finally {
+    dropConfigBlock('clocked');
+    registerConfigBlock(rules);
     dropConfigBlock('lent');
     dropConfigBlock(engine.block);
     registerConfigBlock(engine);
   }
 }
+
+/** A round of windows: its stops become tasks. The street of a stop has a box
+ * that may stay empty by its form; `kept`: a check of the company asks for it at
+ * every save, so it never does. */
+export const windowRound = (kept = true): Row =>
+  rowsDesign([
+    type('Round'),
+    lines('round', 'Stops', [{ label: 'Street', type: 'text' }]),
+    ...(kept
+      ? [
+          check('round_lines', 'street', {
+            ...{ ...V, kind: 'required', operand: own('round_lines_street') },
+          }),
+        ]
+      : []),
+    type('Task', [{ label: 'Street', type: 'text', required: true }]),
+    link('task', 'Round', 'round'),
+    {
+      ...{ kind: 'declareDocumentGeneration', ...V, label: 'Hand out' },
+      source: entity('round'),
+      target: {
+        ...{ kind: 'create', entity: entity('task'), repeat: 'once' },
+        backLink: relation('task_round'),
+        perLine: { relation: relation('round_lines_parent') },
+        header: [
+          { from: field('round_name'), to: field('task_name') },
+          { from: field('round_lines_street'), to: field('task_street') },
+        ],
+      },
+    },
+  ]);
+/** A bench job that may be made without its wood; `asked`: the button for its
+ * slip is there only on one that says it. */
+export const benchJob = (asked = true): Row =>
+  rowsDesign([
+    type('Bench', [{ label: 'Wood', type: 'text' }]),
+    type('Slip'),
+    link('slip', 'Bench', 'bench'),
+    {
+      ...{ kind: 'declareDocumentGeneration', ...V, label: 'Write it' },
+      source: entity('bench'),
+      target: {
+        ...{ kind: 'create', entity: entity('slip'), repeat: 'once' },
+        backLink: relation('slip_bench'),
+        header: [{ from: field('bench_name'), to: field('slip_name') }],
+      },
+    },
+    ...(asked
+      ? [
+          {
+            ...{ kind: 'declareDocumentGeneration', ...V, label: 'Write it' },
+            source: entity('bench'),
+            target: {
+              kind: 'condition',
+              button: operation('bench_slip_generate'),
+              facts: [
+                { kind: 'field', field: field('bench_wood'), is: 'filled' },
+              ],
+            },
+          },
+        ]
+      : []),
+  ]);

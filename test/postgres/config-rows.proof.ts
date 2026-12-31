@@ -12,10 +12,27 @@ import type { WayStep } from '../../packages/canonical-model/src/config-walk.js'
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { hireRelease } from '../helpers/company-rule-fixture.js';
-import { entity, field, operation } from '../helpers/config-made-up.js';
-import { outing, roleOf, withRows } from '../helpers/config-rows.js';
-import { sayWay } from '../helpers/config-ways.js';
-import { ConfigDriver, withConfigWorld } from '../helpers/config-world.js';
+import {
+  entity,
+  field,
+  id,
+  operation,
+  relation,
+} from '../helpers/config-made-up.js';
+import { booksOf } from '../helpers/config-papers-world.js';
+import {
+  errand,
+  outing,
+  roleOf,
+  windowRound,
+  withRows,
+} from '../helpers/config-rows.js';
+import { pressWay, sayWay } from '../helpers/config-ways.js';
+import {
+  ConfigDriver,
+  withConfigWorld,
+  type ConfigWorld,
+} from '../helpers/config-world.js';
 
 type Values = Record<string, ImmutableJsonValue>;
 const hour = (days: number) =>
@@ -157,3 +174,200 @@ for (const [name, only, release] of [
       );
     });
   });
+
+/** The owner is a worker from now on, and was one all year. */
+async function works(at: ConfigWorld, driver: ConfigDriver): Promise<void> {
+  const make = async (type: string, values: Values, relations: Values) => {
+    const recordId = randomUUID();
+    const named = (all: Values, kind: string) =>
+      Object.fromEntries(
+        Object.entries(all).map(([key, one]) => [
+          id(`${kind}.${type}_${key}`),
+          one,
+        ]),
+      );
+    const said = await driver.invoke(
+      driver.owner(),
+      id(`operation.${type}_create`),
+      {
+        ...{ recordId, values: named(values, 'field') },
+        relations: named(relations, 'relation'),
+      },
+      false,
+    );
+    assert.equal(said, 'succeeded', type);
+    return recordId;
+  };
+  const party = await make('party', { number: 'W-1', name: 'Ada' }, {});
+  await make(
+    'party_role',
+    { kind: id('option.worker'), status: id('option.active') },
+    { party },
+  );
+  const owner = await driver.owner()((view) =>
+    Promise.resolve(view.principalId as string),
+  );
+  await booksOf(at).trusted(
+    ['SET LOCAL session_replication_role = replica', []],
+    [
+      `INSERT INTO platform.staff_record_links(tenant_id,environment_id,principal_id,entity_id,record_id,linked_by,linked_at)
+       VALUES (:scope,$1,$2,$3,$1,'2026-01-01T00:00:00Z')`,
+      [owner, id('entity.party'), party],
+    ],
+  );
+}
+test(
+  'a clock on a record with stages, and on its lines',
+  {
+    timeout: 500_000,
+  },
+  async (t) => {
+    const design = errand();
+    await withRows(async () => {
+      const report = checkConfig(design);
+      const ways = ['errand', 'errand_lines'].flatMap(
+        (one) => report.ways.get(entity(one)) ?? [],
+      );
+      assert.ok(ways.length >= 4, 'nothing is found, with its ways');
+      await withConfigWorld(
+        'rows-clock',
+        design,
+        hireRelease(design),
+        async (at) => {
+          const driver = new ConfigDriver(at, design, report, true);
+          await works(at, driver);
+          const press = async (does: string, recordId: string) => {
+            if (does.endsWith('_clock_in'))
+              return driver.invoke(driver.owner(), does, { recordId }, false);
+            if (does.endsWith('_clock_out')) {
+              const { rows } = await at.pool.query<{ id: string; r: number }>(
+                `SELECT entry_id::text AS id, revision AS r FROM platform.time_entry_heads
+                WHERE state = 'open'`,
+              );
+              const [mine] = rows;
+              return driver.invoke(
+                driver.owner(),
+                does,
+                {
+                  recordId,
+                  arguments: {
+                    entryId: mine?.id ?? randomUUID(),
+                    entryRevision: mine?.r ?? 1,
+                  },
+                },
+                false,
+              );
+            }
+            const type = does.split('custom_')[1]!.split('_')[0]!;
+            const { revision } = await at.world.read(
+              `custom_${type}`,
+              recordId,
+            );
+            return driver.invoke(
+              driver.owner(),
+              does,
+              { recordId, expectedRevision: revision },
+              false,
+            );
+          };
+          const make = async (type: string, parent?: string) => {
+            const recordId = randomUUID();
+            const said = await driver.invoke(
+              driver.owner(),
+              operation(`${type}_create`),
+              {
+                ...{ recordId, legalEntityId: COMPANY },
+                values: parent
+                  ? { [field(`${type}_line_number`)]: '1' }
+                  : { [field(`${type}_name`)]: 'One' },
+                relations: parent
+                  ? { [relation(`${type}_parent`)]: parent }
+                  : {},
+              },
+              false,
+            );
+            assert.equal(said, 'succeeded', type);
+            return recordId;
+          };
+          const no: string[] = [];
+          let steps = 0;
+          for (const way of ways) {
+            const records = new Map<string, string>();
+            for (const { act, record, entityId, links } of way) {
+              // An edit is pressed by `config-ways`; here the rows are.
+              if (act.shows.length && !act.makes) continue;
+              steps += 1;
+              const type = entityId.split('custom_')[1]!;
+              if (act.makes) {
+                const [parent] = Object.values(links);
+                records.set(
+                  record,
+                  await make(type, parent && records.get(parent)),
+                );
+                continue;
+              }
+              const said = await press(act.actId, records.get(record)!);
+              if (said !== 'succeeded')
+                no.push(`${sayWay(way)}\n    “${act.label}”: ${said}`);
+            }
+          }
+          t.diagnostic(
+            `${String(ways.length)} ways, ${String(steps)} steps, ${String(no.length)} refused`,
+          );
+          const one = await make('errand');
+          const refused = async (what: string, does: string) => {
+            const said = await press(operation(does), one);
+            t.diagnostic(`${what}: ${said.slice(0, 160)}`);
+            if (said === 'succeeded') no.push(`${what}: it went`);
+          };
+          const goes = async (does: string) => {
+            const said = await press(operation(does), one);
+            if (said !== 'succeeded') no.push(`${does}: ${said}`);
+          };
+          await refused('clocked out, and never in', 'errand_clock_out');
+          await goes('errand_action_begin');
+          await goes('errand_clock_in');
+          await refused('clocked in twice', 'errand_clock_in');
+          await refused('home, while it runs', 'errand_action_come_home');
+          await goes('errand_clock_out');
+          await goes('errand_action_come_home');
+          assert.deepEqual(no, []);
+        },
+      );
+    });
+  },
+);
+
+test(
+  'tasks of the stops of a round, whose street a check keeps filled',
+  {
+    timeout: 500_000,
+  },
+  async (t) => {
+    const design = windowRound();
+    const report = checkConfig(design);
+    const ways = [...report.ways].flatMap(([of, all]) =>
+      of.includes('custom_') ? all : [],
+    );
+    assert.ok(
+      ways.some((way) => way.some(({ act }) => act.block === 'button')),
+    );
+    await withConfigWorld(
+      'rows-round',
+      design,
+      hireRelease(design),
+      async (at) => {
+        const driver = new ConfigDriver(at, design, report, true);
+        const no: string[] = [];
+        for (const way of ways) {
+          const said = await pressWay(at, driver, way);
+          if (said) no.push(`${sayWay(way)}\n    ${said}`);
+        }
+        t.diagnostic(
+          `${String(ways.length)} ways, ${String(ways.flat().length)} steps, ${String(no.length)} refused`,
+        );
+        assert.deepEqual(no, []);
+      },
+    );
+  },
+);

@@ -36,6 +36,7 @@ import { ALONE, everyStart } from '../helpers/config-alone.js';
 import { ORDINARY, withButtons } from '../helpers/config-ordinary.js';
 import { PAIRS } from '../helpers/config-reader.js';
 import { namedBy, watched } from '../helpers/config-reading.js';
+import { errand, outing } from '../helpers/config-rows.js';
 import { silentIn, sweep } from '../helpers/config-sweep.js';
 import {
   ended,
@@ -576,6 +577,8 @@ test('what is read is named, and what is named as read is read', () => {
       designOf(wrong.patches()),
     ),
     everyStart(),
+    // CHECK-JOIN-1: buttons that look at what is lent, and at a clock.
+    ...[outing(), errand()],
   ]) {
     const { design: seen, reading } = watched(design, tree);
     // The walk reads too: whatever a block hands on, and what is its own.
