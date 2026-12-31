@@ -1,3 +1,3 @@
-by READ-RECORD-TREE-1-rows, 2026-12-31T08:20Z
+by READ-RECORD-TREE-1-rows, 2026-12-31T08:39Z
 
-Done: read RECORD-TREE-1 at ec702cbef5abc93d759d70ad70f7f38aa5f870f8, only the difference from 73e84c9821: REVISE, two musts (a tick counts as the full right; a figure silently leaves out rows of an archived linked record). Review at d4f2f28979 on claude/review-RECORD-TREE-1-rows. RECORD-TREE-1 is woken; the cure needs a read of that difference alone.
+Done: second read of RECORD-TREE-1, the rows of an engine, the difference from ec702cbef5: ACCEPT at ded98e257ad8f7e2fe4154e763e86bedc0adef4a, no musts, three shoulds. Review: reviews/RECORD-TREE-1-rows-2.md on claude/review-RECORD-TREE-1-rows-2 (181bfa698e). The finding and open-next-batch are put right, RECORD-TREE-1 is woken, the desk's old note to it about the two musts is taken off, for they are cured.
