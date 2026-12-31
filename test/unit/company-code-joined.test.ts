@@ -462,7 +462,13 @@ test('a query hands on every member of what stands under it', () => {
     ...every,
     queryIds: ['q:list', 'q:other'],
   });
-  assert.deepEqual(listsTold(every), ['q:list', 'q:read', 'q:name', 'q:link']);
+  assert.deepEqual(listsTold(every), [
+    'q:list',
+    'q:read',
+    'q:shared',
+    'q:name',
+    'q:link',
+  ]);
   // Customers that every company shares are read through, not listed.
   const { authored } = flowRelease([
     supplierTypes(),
