@@ -273,6 +273,27 @@ async function main() {
     );
     return;
   }
+  if (mode === 'programs') {
+    // PROGRAMS-SIGNED-1: a company's workflows, closed until the database says
+    // otherwise (`code_open('programs')`). No setting here opens them.
+    const { openStaffPrograms } = await import('./staff-programs.js');
+    const programs = await openStaffPrograms({
+      realm,
+      workerDatabaseUrl: await databaseSetting(
+        'STAFF_PROGRAMS_WORKER_DATABASE_URL',
+      ),
+      runtimeDatabaseUrl: await databaseSetting(
+        'STAFF_PROGRAMS_RUNTIME_DATABASE_URL',
+      ),
+      report: (line) => process.stderr.write(line + '\n'),
+    });
+    await new Promise<void>((resolve) => {
+      for (const signal of ['SIGINT', 'SIGTERM'] as const)
+        process.once(signal, () => resolve());
+    });
+    await programs.close();
+    return;
+  }
   if (mode === 'decisions' || mode === 'activate') {
     const pool = new pg.Pool({
       connectionString: await databaseSetting('STAFF_ACTIVATION_DATABASE_URL'),

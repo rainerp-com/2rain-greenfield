@@ -70,6 +70,7 @@ import {
   rehearseConfirmedSteps,
   withRecordWrite,
 } from './record-writer-transaction.js';
+import { programsHereOf } from './programs-here.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import { MOST_LINES, recordLines } from './record-lines-read.js';
 import { readStepDraft } from './step-draft.js';
@@ -1735,7 +1736,10 @@ export function createWorkflowAnswers(options: {
       )[0]!.decided,
   });
 
+  const here = programsHereOf(pool);
   const answers = Object.freeze({
+    /** Whether programs are open in this store, and what takes a passkey. */
+    here,
     /** The open proposals this person may be told of, oldest first. `more`: the
      * look ended at its limit; nothing is ever said of the ones left out. */
     async open(
@@ -2013,6 +2017,7 @@ export function createWorkflowAnswers(options: {
       readonly more: boolean;
     }> {
       const nobody = await unanswerable(view, only.company);
+      const { signs } = await here(view);
       const { rows, mayStop } = await withTrustedRequestTransaction(
         pool,
         trustedContextForRequestRuntimeView(view),
@@ -2061,7 +2066,10 @@ export function createWorkflowAnswers(options: {
         byFile: beganByFile(row),
         mine: row.mine === true,
         ownerName: row.owner_name,
-        mayGoOn: row.may_go_on === true,
+        // PROGRAMS-SIGNED-1: with the real sign-in a run that stood still goes on
+        // by a signed Retry alone, which there is for a new version only.
+        mayGoOn:
+          row.may_go_on === true && !(signs && row.status === 'SUSPENDED'),
         gone: row.gone ? (row.gone_name ?? '') : null,
         status: row.status,
         reason: row.reason,
