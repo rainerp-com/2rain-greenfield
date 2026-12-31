@@ -264,6 +264,16 @@
           "file": "test/postgres/record-tree-rows.test.ts",
           "name": "at any depth, with the time of the record itself",
           "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/record-tree-rows.test.ts",
+          "name": "who sees only their own is told of that alone",
+          "expected": "what stands under a hidden job was told"
+        },
+        {
+          "file": "test/postgres/record-tree-rows.test.ts",
+          "name": "a name of the machine tells no place",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -281,6 +291,11 @@
           "file": "test/postgres/record-tree-rows.test.ts",
           "name": "the assistant adds up what stands under it",
           "expected": "time beside the tree was added up"
+        },
+        {
+          "file": "test/postgres/record-tree-rows.test.ts",
+          "name": "who sees only their own is told of that alone",
+          "expected": "time under a hidden job was added up"
         }
       ]
     },

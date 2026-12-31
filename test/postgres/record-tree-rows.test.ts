@@ -283,7 +283,7 @@ test('the rows of an engine keep to what stands under a record', async (t) => {
         figures: [TIME.hours],
       }),
     );
-    assert.match(his, /nothing-there/u, his);
+    assert.match(his, /nothing-there/u, 'time under a hidden job was added up');
   });
 
   await t.test('a name of the machine tells no place', async () => {
