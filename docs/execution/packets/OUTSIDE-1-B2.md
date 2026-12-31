@@ -1,6 +1,6 @@
 # OUTSIDE-1-B2 — "Try it" also answers what the time comes to
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/OUTSIDE-1-B2` from `packet/OUTSIDE-1-B1` at `11e59466a6`. Design: `OUTSIDE-1-SITE.md`, section 16 (row B2); `OUTSIDE-1-PRICE.md`, sections 3 to 8 and row 4c.
 **RULE ZERO.** Which blocks make this, and can a company build the same without us? B1's part "Try it" on the company's own page, with one more row in the list of questions. Yes, by hand and by talking. No page of ours, and no shipped code names a type.
@@ -40,7 +40,7 @@ A page of four questions, not asked: 49, 51 ms; with two lines asked: 61, 64 ms.
 ## What ran on this tree
 - **PostgreSQL, 44 files, all green, at most three at once:** the three new ones (32 tests); `try-it`, `-count`, `-clicks`; six `price-of-time*`; four `charge-so-far*`; `price-kind`, `lost-unit-bare`, `-dates`, `engine-role-binding`, `hire-corrections-bills`, `-owed`, `batch-268-corrected`, `billing-binding-possession`, `several-units`, `-bills`, `-joined`, `-kind`, `rent-stops-bills`, `price-of-new-dates`, `billing-rhythm`, `fee-with-time`, `-rhythms`, `credit-ahead-press`, `cancelled-charges`, `bill-at-cap`; four `own-pages*`, `first-page`, `outside-door`, `staff-open-kinds`, `staff-open-sets`.
 - **Unit, integration, compiler:** the 47 files that name what changed, 753 tests, green. Both type projects, eslint, prettier, `regen-shared --check`, `check-expected-red.sh`, preflight.
-- **Architecture, whole:** green but for four cases of `dependency-boundaries` and `repository-hygiene` ("matrix ...") that want a real Docker.
+- **Architecture, whole:** green but for six cases this sandbox cannot run: four "matrix ..." in `dependency-boundaries` and `repository-hygiene` (a real Docker), and two "cannot record its (own) lease" in `test-lock-observability`, which B1 traced to this sandbox working as root.
 - Not run: grants, migrations, trust-substrate and the files about logins, for there is no migration; the full run is GitHub's.
 
 ## Limits, and for whoever opens or joins it
