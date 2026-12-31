@@ -57,7 +57,6 @@ CREATE TABLE platform.standing_yes_terms (
   waiting text NOT NULL DEFAULT 'person' CHECK (waiting IN ('person','too')),
   -- What the signer fixed, and what they wrote themselves for a reason only a person may give.
   fixed jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(fixed) = 'object' AND octet_length(fixed::text) <= 8000),
-  tells uuid,
   program_digest text NOT NULL CHECK (program_digest ~ '^[0-9a-f]{64}$'),
   act_contract text NOT NULL CHECK (act_contract ~ '^[0-9a-f]{64}$'),
   act_line text NOT NULL CHECK (act_line ~ '^[0-9a-f]{64}$'),
@@ -65,7 +64,6 @@ CREATE TABLE platform.standing_yes_terms (
   words jsonb NOT NULL CHECK (jsonb_typeof(words) = 'object' AND words ?& ARRAY['program','act','type'] AND octet_length(words::text) <= 8000),
   PRIMARY KEY (tenant_id, environment_id, authority_id),
   FOREIGN KEY (tenant_id, environment_id, authority_id) REFERENCES platform.standing_authorities,
-  FOREIGN KEY (tenant_id, environment_id, tells) REFERENCES platform.staff_accounts,
   CHECK (CASE measure WHEN 'none' THEN num_nonnulls(most_one, most_day, measure_field, currency, currency_field, unit, unit_scale) = 0
     WHEN 'field' THEN num_nonnulls(most_one, most_day, measure_field) = 3 AND num_nonnulls(unit, unit_scale) = 0 AND (currency_field IS NULL OR currency IS NOT NULL)
     WHEN 'total' THEN num_nonnulls(most_one, most_day, currency) = 3 AND num_nonnulls(measure_field, currency_field, unit, unit_scale) = 0
@@ -458,7 +456,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   INSERT INTO platform.standing_authorities (tenant_id,environment_id,company_id,asker,act,record_type,robot_principal_id,holder_principal_id,allowed)
     VALUES (t,e,c,standing_yes_prepare.asker,standing_yes_prepare.act,type,robot,p,(SELECT jsonb_agg(DISTINCT x) FROM jsonb_array_elements(listed) x)) RETURNING * INTO a;
   IF north_star_internal.standing_holder_lapse(a) IS NOT NULL THEN RAISE EXCEPTION 'standing.notHeld'; END IF;
-  y.tenant_id := t; y.environment_id := e; y.company_id := c; y.authority_id := a.authority_id; y.tells := coalesce(y.tells,p);
+  y.tenant_id := t; y.environment_id := e; y.company_id := c; y.authority_id := a.authority_id;
   y.program_digest := program; y.act_contract := contract; y.act_line := line;
   IF north_star_internal.standing_yes_crosses(a,y) THEN RAISE EXCEPTION 'standingYes.crosses'; END IF;
   INSERT INTO platform.standing_yes_terms SELECT y.*;
@@ -748,30 +746,41 @@ DECLARE q platform.standing_yes_asks; y platform.standing_yes_terms; p platform.
 CREATE CONSTRAINT TRIGGER standing_yes_kept AFTER UPDATE ON platform.workflow_proposals DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW WHEN (NEW.status = 'done' AND NEW.answered_by IS NOT NULL) EXECUTE FUNCTION north_star_internal.standing_yes_kept();
 
--- For the owners of a company: each yes, what was signed, how it stands and what it did today.
-CREATE FUNCTION platform.standing_yes_list(c uuid) RETURNS TABLE (authority_id uuid, asker text, act text, record_type text, holder_principal_id uuid, holder text, state text,
-  granted_at timestamptz, stopped_at timestamptz, stop_reason text, terms jsonb, words jsonb, today date, used integer, used_sum bigint, ordinary integer, waiting integer, stands text, all_stopped timestamptz)
+-- For the owners of a company: each yes, what was signed, how it stands and what it did today. `needs`: it
+-- ended by itself, or it does far more today than on its ordinary day (as DOOR-2 says it of an app), so every
+-- owner is told on every page until they look after it.
+CREATE FUNCTION platform.standing_yes_list(c uuid) RETURNS TABLE (authority_id uuid, asker text, act text, record_type text, program text, may_do text, counts text, holder text, stands text,
+  signed_at timestamptz, last_day date, used integer, used_sum text, ordinary integer, waiting integer, needs boolean, prepared_at timestamptz)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT a.authority_id,a.asker,a.act,a.record_type,a.holder_principal_id,h.display_name,a.state,a.granted_at,a.stopped_at,a.stop_reason,
-      to_jsonb(y)-'{tenant_id,environment_id,company_id,authority_id,words}'::text[],y.words,day.d,coalesce(u.n,0),
-      (SELECT coalesce(max(x.sum),0) FROM platform.standing_yes_sums x WHERE (x.tenant_id,x.environment_id,x.company_id,x.asker,x.act,x.record_type,x.day,x.counted_in)
-        =(a.tenant_id,a.environment_id,a.company_id,a.asker,a.act,a.record_type,day.d,y.measure||' '||coalesce(y.currency,y.unit,y.measure_field))),
+  WITH d AS MATERIALIZED (SELECT north_star_internal.standing_yes_day(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c) AS today),
+  live AS MATERIALIZED (SELECT x.release_id, CASE WHEN EXISTS (SELECT FROM platform.standing_authorities a WHERE (a.tenant_id,a.environment_id,a.company_id,a.state)=(x.tenant_id,x.environment_id,c,'live') AND a.asker IS NOT NULL
+      AND NOT EXISTS (SELECT FROM platform.standing_yes_checked k WHERE (k.tenant_id,k.environment_id,k.authority_id,k.release_id)=(x.tenant_id,x.environment_id,a.authority_id,x.release_id)))
+      THEN north_star_internal.standing_design(x.tenant_id,x.environment_id) END AS design
+    FROM platform.active_release_pointers x WHERE (x.tenant_id,x.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())),
+  told AS (SELECT a.*,y.words,y.last_day,north_star_internal.standing_yes_limits(y) AS counts,h.display_name,coalesce(u.n,0) AS n,
+      CASE WHEN y.measure<>'none' THEN north_star_internal.standing_yes_money((SELECT coalesce(max(x.sum),0)::bigint FROM platform.standing_yes_sums x WHERE (x.tenant_id,x.environment_id,x.company_id,x.asker,x.act,x.record_type,x.day,x.counted_in)
+        =(a.tenant_id,a.environment_id,a.company_id,a.asker,a.act,a.record_type,d.today,y.measure||' '||coalesce(y.currency,y.unit,y.measure_field))),y.currency) END AS sum_words,
       (SELECT coalesce(percentile_disc(0.5) WITHIN GROUP (ORDER BY o.n),0) FROM platform.standing_yes_days o WHERE (o.tenant_id,o.environment_id,o.company_id,o.asker,o.act,o.record_type)
-        =(a.tenant_id,a.environment_id,a.company_id,a.asker,a.act,a.record_type) AND o.day<day.d AND o.day>=day.d-28),
+        =(a.tenant_id,a.environment_id,a.company_id,a.asker,a.act,a.record_type) AND o.day<d.today AND o.day>=d.today-28) AS ordinary,
       (SELECT count(*)::int FROM platform.standing_yes_asks q JOIN platform.workflow_proposals p USING (tenant_id,environment_id,proposal_id)
-        WHERE (q.tenant_id,q.environment_id,q.authority_id,q.state,p.status)=(a.tenant_id,a.environment_id,a.authority_id,'waits','open')),
-      CASE WHEN a.state<>'live' THEN NULL WHEN north_star_internal.standing_program_digest(a.tenant_id,a.environment_id,a.company_id,a.asker) IS DISTINCT FROM y.program_digest THEN 'program'
-        WHEN NOT EXISTS (SELECT FROM platform.standing_yes_checked k JOIN platform.active_release_pointers l USING (tenant_id,environment_id,release_id) WHERE (k.tenant_id,k.environment_id,k.authority_id)=(a.tenant_id,a.environment_id,a.authority_id))
-            AND north_star_internal.standing_act_contract(north_star_internal.standing_design(a.tenant_id,a.environment_id),a.act,north_star_internal.standing_yes_named(y)) IS DISTINCT FROM y.act_contract THEN 'act'
-        WHEN y.last_day<day.d THEN 'lastDay' WHEN day.d IS NULL THEN 'calendar' END,
-      (SELECT s.stopped_at FROM platform.standing_stops s WHERE (s.tenant_id,s.environment_id,s.company_id)=(a.tenant_id,a.environment_id,a.company_id))
+        WHERE (q.tenant_id,q.environment_id,q.authority_id)=(a.tenant_id,a.environment_id,a.authority_id) AND q.state IN ('waits','full') AND p.status='open') AS waiting,
+      CASE a.state WHEN 'prepared' THEN 'unsigned' WHEN 'ended' THEN 'ended' WHEN 'suspended' THEN 'suspended'
+        ELSE CASE WHEN EXISTS (SELECT FROM platform.standing_stops s WHERE (s.tenant_id,s.environment_id,s.company_id)=(a.tenant_id,a.environment_id,a.company_id) AND s.stopped_at IS NOT NULL) THEN 'stopped'
+          WHEN north_star_internal.standing_program_digest(a.tenant_id,a.environment_id,a.company_id,a.asker) IS DISTINCT FROM y.program_digest THEN 'program'
+          WHEN NOT EXISTS (SELECT FROM platform.standing_yes_checked k WHERE (k.tenant_id,k.environment_id,k.authority_id,k.release_id)=(a.tenant_id,a.environment_id,a.authority_id,live.release_id))
+            AND north_star_internal.standing_act_contract(live.design,a.act,north_star_internal.standing_yes_named(y)) IS DISTINCT FROM y.act_contract THEN 'act'
+          WHEN d.today IS NULL THEN 'calendar' WHEN y.last_day<d.today THEN 'over' ELSE 'on' END END AS stands
     FROM platform.standing_authorities a JOIN platform.standing_yes_terms y USING (tenant_id,environment_id,authority_id)
-    JOIN platform.staff_accounts h ON (h.tenant_id,h.environment_id,h.principal_id)=(a.tenant_id,a.environment_id,a.holder_principal_id)
-    CROSS JOIN LATERAL (SELECT north_star_internal.standing_yes_day(a.tenant_id,a.environment_id,a.company_id) AS d) day
-    LEFT JOIN platform.standing_yes_days u ON (u.tenant_id,u.environment_id,u.company_id,u.asker,u.act,u.record_type,u.day)=(a.tenant_id,a.environment_id,a.company_id,a.asker,a.act,a.record_type,day.d)
+    JOIN platform.staff_accounts h ON (h.tenant_id,h.environment_id,h.principal_id)=(a.tenant_id,a.environment_id,a.holder_principal_id) CROSS JOIN d CROSS JOIN live
+    LEFT JOIN platform.standing_yes_days u ON (u.tenant_id,u.environment_id,u.company_id,u.asker,u.act,u.record_type,u.day)=(a.tenant_id,a.environment_id,a.company_id,a.asker,a.act,a.record_type,d.today)
    WHERE (a.tenant_id,a.environment_id,a.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c)
      AND north_star_internal.standing_is_owner(a.tenant_id,a.environment_id,north_star_internal.address_principal())
-   ORDER BY a.prepared_at,a.authority_id
+     -- Of one that was only written down, the newest; one that another took the place of says nothing more.
+     AND NOT (a.state IN ('prepared','ended','suspended') AND EXISTS (SELECT FROM platform.standing_authorities b WHERE (b.tenant_id,b.environment_id,b.company_id,b.asker,b.act,b.record_type)
+       =(a.tenant_id,a.environment_id,a.company_id,a.asker,a.act,a.record_type) AND b.prepared_at>a.prepared_at)))
+  SELECT t.authority_id,t.asker,t.act,t.record_type,t.words->>'program',(t.words->>'act')||', on '||(t.words->>'type'),t.counts,t.display_name,t.stands,t.granted_at,t.last_day,t.n,t.sum_words,t.ordinary,t.waiting,
+      t.stands IN ('suspended','program','act','calendar') OR (t.stands='on' AND t.n>greatest(50,5*t.ordinary)),t.prepared_at
+    FROM told t ORDER BY t.prepared_at DESC,t.authority_id
 $$;
 
 -- Beside documents that this reader was given already: which of them a program did by itself, under whose yes.
@@ -799,5 +808,80 @@ DO $$ DECLARE fn regprocedure; BEGIN
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC',fn); END LOOP; END $$;
 GRANT EXECUTE ON FUNCTION platform.standing_yes_prepare(uuid,text,text,text,jsonb,jsonb,text),platform.standing_yes_stop_all(uuid),platform.standing_yes_row(uuid),
   platform.standing_yes_take(uuid,text,text),platform.standing_yes_count(uuid),platform.standing_yes_list(uuid),platform.standing_yes_told(uuid[]),platform.standing_yes_why(uuid[]) TO north_star_runtime;
+-- Who may ask for what, for the form of an owner: a workflow by what it proposes, an app by what its role lets
+-- it ask a person for.
+CREATE FUNCTION platform.standing_yes_askers(c uuid) RETURNS TABLE (asker text, name text, acts text[])
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT 'workflow:'||d.workflow_id,replace(d.workflow_id,'_',' '),ARRAY(SELECT jsonb_array_elements_text(d.grants->'proposes'))
+    FROM platform.active_release_pointers p JOIN platform.workflow_definitions d USING (tenant_id,environment_id,release_id)
+   WHERE (p.tenant_id,p.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) AND jsonb_typeof(d.grants->'proposes')='array'
+     AND north_star_internal.standing_is_owner(p.tenant_id,p.environment_id,north_star_internal.address_principal()) AND north_star_internal.schedule_member(c)
+  UNION ALL
+  SELECT 'app:'||k.connection_id::text,x.name,ARRAY(SELECT o->>'operationId' FROM jsonb_array_elements(north_star_internal.workflow_release_projection(p.tenant_id,p.environment_id,p.release_id,'operation-catalog')->'operations') o
+        WHERE o->>'lifecycle'='active' AND north_star_internal.program_act_line(k,p.release_id,o->>'operationId') IS NOT NULL)
+    FROM platform.active_release_pointers p JOIN platform.connections k USING (tenant_id,environment_id) JOIN platform.connection_programs x USING (connection_id)
+   WHERE (p.tenant_id,p.environment_id,k.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c) AND k.status='active'
+     AND north_star_internal.standing_is_owner(p.tenant_id,p.environment_id,north_star_internal.address_principal()) AND north_star_internal.schedule_member(c)
+$$;
+REVOKE ALL ON FUNCTION platform.standing_yes_askers(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.standing_yes_askers(uuid) TO north_star_runtime;
+
+-- DOOR-2's two lists take in what an app did under a standing yes.
+CREATE OR REPLACE FUNCTION north_star_internal.program_did_read(company uuid, only_these uuid[], since timestamptz, most integer)
+RETURNS TABLE (act_id uuid, connection_id uuid, name text, done_at timestamptz, operation text, makes boolean, record_type text, record_id text, revision bigint, changes jsonb)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT * FROM (
+    SELECT a.act_id, a.connection_id, x.name, a.opened_at, a.operation, a.makes, a.record_type, a.record_id::text, d.revision, d.changes
+    FROM north_star_internal.program_app_rights(company) may
+    CROSS JOIN LATERAL (SELECT * FROM platform.connection_acts y
+        WHERE (y.tenant_id, y.environment_id, y.company_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company) AND y.stands = 'done'
+          AND (only_these IS NULL OR y.act_id = ANY (only_these)) AND y.opened_at >= greatest(since, clock_timestamp() - interval '90 days')
+        ORDER BY y.opened_at DESC, y.act_id LIMIT most) a
+    JOIN platform.connection_programs x USING (connection_id)
+    JOIN platform.trust_business_change_documents d ON (d.tenant_id, d.environment_id, d.invocation_id) = (a.tenant_id, a.environment_id, a.invocation_id)
+   WHERE may.owner
+   UNION ALL
+   SELECT p.proposal_id, p.connection_id, x.name || ', under a standing yes', p.answered_at, p.act, (p.made_type, p.made_id) IS DISTINCT FROM (p.record_type, p.record_id), d.record_type, d.record_id, d.revision, d.changes
+    FROM north_star_internal.program_app_rights(company) may
+    CROSS JOIN LATERAL (SELECT q.* FROM platform.workflow_proposals q JOIN platform.standing_yes_asks k USING (tenant_id, environment_id, proposal_id)
+        WHERE (q.tenant_id, q.environment_id, q.company_id, q.asked_by, k.state) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, 'app', 'done')
+          AND (only_these IS NULL OR q.proposal_id = ANY (only_these)) AND q.answered_at >= greatest(since, clock_timestamp() - interval '90 days')
+        ORDER BY q.answered_at DESC, q.proposal_id LIMIT most) p
+    JOIN platform.connection_programs x USING (connection_id)
+    JOIN platform.trust_business_change_documents d ON (d.tenant_id, d.environment_id, d.change_document_id) = (p.tenant_id, p.environment_id, p.change_document_id)
+   WHERE may.owner) every(act_id, connection_id, name, done_at, operation, makes, record_type, record_id, revision, changes)
+  ORDER BY done_at DESC, act_id LIMIT most
+$$;
+CREATE OR REPLACE FUNCTION north_star_internal.program_unusual_read(company uuid)
+RETURNS TABLE (connection_id uuid, revision bigint, name text, today integer, ordinary integer)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  WITH days AS (
+    SELECT y.connection_id, y.day, y.done FROM platform.connection_act_days y JOIN platform.connections c USING (connection_id)
+      WHERE (c.tenant_id, c.environment_id, c.company_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company)
+    UNION ALL SELECT substr(y.asker, 5)::uuid, y.day, y.n FROM platform.standing_yes_days y
+      WHERE (y.tenant_id, y.environment_id, y.company_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company) AND y.asker LIKE 'app:%'),
+  each AS (SELECT x.connection_id, x.day, sum(x.done)::int AS done FROM days x GROUP BY x.connection_id, x.day)
+  SELECT c.connection_id, c.revision, x.name, d.done, coalesce(o.ordinary, 0)
+    FROM north_star_internal.program_app_rights(company) may
+    JOIN platform.connections c ON (c.tenant_id, c.environment_id, c.company_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company) AND c.status = 'active'
+    JOIN platform.connection_programs x USING (connection_id)
+    JOIN each d ON d.connection_id = c.connection_id AND d.day = north_star_internal.program_day(c)
+    CROSS JOIN LATERAL (SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY y.done) AS ordinary FROM each y
+        WHERE y.connection_id = c.connection_id AND y.day < d.day AND y.day >= d.day - 28) o
+   WHERE (may.owner OR may.manages) AND d.done > greatest(50, 5 * coalesce(o.ordinary, 0))
+$$;
+
 GRANT EXECUTE ON FUNCTION platform.standing_yes_offered(uuid,uuid) TO north_star_identity;
 GRANT EXECUTE ON FUNCTION platform.standing_yes_claim(),platform.standing_yes_waits(uuid,uuid,text,boolean),platform.standing_yes_identity(uuid,uuid) TO north_star_workflow_worker;
+
+-- What each new table and column holds, for whoever erases words of a person (0467).
+SELECT north_star_internal.erasing_answer(x.named, NULL, false, x.why, x.goes, '', '', x.wordless) FROM (VALUES
+  ('standing_yes_terms','who may do what, and how they sign in','','measure measure_field currency currency_field unit fields last_day full_day waiting untouched_field fixed program_digest act_contract act_line words'),
+  ('standing_yes_days','that it was done, and how often; no value of a record','','asker act record_type day'),
+  ('standing_yes_sums','that it was done, and what it came to in all','','asker act record_type day counted_in'),
+  ('standing_yes_asks','that it was looked at, and how that ended','why','state pairs day full_on'),
+  ('standing_yes_checked','a design, a release or how it is stored','',''),
+  ('standing_stops','who may do what, and how they sign in','','')
+) x(named,why,goes,wordless);
+INSERT INTO north_star_internal.erasing_columns (schema_name,table_name,column_name,answer)
+  VALUES ('platform','standing_robots','asker','none'),('platform','standing_authorities','asker','none'),('platform','standing_authorities','act','none'),('platform','standing_authorities','record_type','none');

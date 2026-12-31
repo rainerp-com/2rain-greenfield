@@ -70,6 +70,35 @@ export const NO_MEANS = {
   says: `${P}:column.no_says`,
   means: `${P}:column.no_means`,
 } as const;
+/** STANDING-YES-1: what a program may do by itself, and what it did today. */
+export const YES = {
+  program: `${P}:column.yes_program`,
+  mayDo: `${P}:column.yes_may_do`,
+  upTo: `${P}:column.yes_up_to`,
+  stands: `${P}:column.yes_stands`,
+  used: `${P}:column.yes_used`,
+  cameTo: `${P}:column.yes_came_to`,
+  ordinary: `${P}:column.yes_ordinary`,
+  waiting: `${P}:column.yes_waiting`,
+  signedBy: `${P}:column.yes_signed_by`,
+  signedAt: `${P}:column.yes_signed_at`,
+  lastDay: `${P}:column.yes_last_day`,
+} as const;
+/** How a standing yes stands, by the word of the database. */
+export const YES_STANDS = {
+  on: 'On',
+  unsigned: 'It waits for your passkey',
+  program: 'Stopped: the program changed. Sign it again',
+  act: 'Stopped: the act changed. Sign it again',
+  suspended: 'Stopped: whoever signed it lost the right',
+  calendar: 'Stopped: the company has no calendar',
+  stopped: 'Stopped with all programs',
+  over: 'Its last day is over',
+  ended: 'Ended',
+} as const;
+export type YesStands = keyof typeof YES_STANDS;
+export const yesState = (stands: YesStands): string =>
+  `${P}:yes_stands.${stands.toLowerCase()}`;
 /** How an app stands, by the word of the database. */
 export const APP_STANDS = {
   needsPasskey: 'It waits for the owner’s passkey',
@@ -396,6 +425,72 @@ registerEngineSourceProvider({
           },
         ],
       },
+      ...[PROGRAM_SOURCES.yeses, PROGRAM_SOURCES.yesesNeed].map((sourceId) => {
+        const all = sourceId === PROGRAM_SOURCES.yeses;
+        const label = all
+          ? 'What programs do by themselves'
+          : 'Programs that need you';
+        return {
+          ...base,
+          sourceId,
+          label,
+          row: all
+            ? 'One thing that one program of your company may do by itself, up to a limit that an owner signed.'
+            : 'One standing yes that stopped by itself, or by which a program does far more than usual.',
+          explains: all
+            ? 'Without a yes here a person is asked, every time. What is above the limit waits for a person as well. Only owners see it and sign it. “Stop all of them” stops every program of the company that acts by itself; to let them go on is signed in Decisions.'
+            : 'A yes stops when its program or its act changes, or when whoever signed it loses the seat, the right or the account. Then everything waits for people until an owner signs again or ends it, in “What programs do by themselves”. It stands here also while a program did more than 50 today and more than five times its ordinary day (the middle one of the last four weeks). Only owners see it.',
+          columns: [
+            column(YES.program, 'Program', TEXT),
+            column(YES.mayDo, 'What it does', TEXT),
+            column(YES.upTo, 'Up to', TEXT),
+            column(YES.stands, 'How it stands', options(YES_STANDS, yesState)),
+            column(YES.used, 'Done today', { kind: 'count', unit: '' }),
+            column(YES.cameTo, 'What that came to', TEXT, true),
+            column(YES.ordinary, 'On an ordinary day', {
+              kind: 'count',
+              unit: '',
+            }),
+            column(YES.waiting, 'Waits for a person', {
+              kind: 'count',
+              unit: '',
+            }),
+            column(YES.signedBy, 'Who answers for it', TEXT),
+            column(YES.signedAt, 'Signed', INSTANT, true),
+            column(YES.lastDay, 'Last day', { kind: 'date' }, true),
+          ],
+          ...(!all && { calls: true as const }),
+          limits: { rows: 1_000 },
+          order: newest(YES.signedAt).order,
+          ready: [
+            {
+              label,
+              views: [
+                {
+                  label: 'All',
+                  columns: Object.values(YES),
+                  sort: newest(YES.signedAt).sort,
+                },
+              ],
+              buttons: [
+                ...(all
+                  ? [
+                      {
+                        label: 'Let a program do something by itself',
+                        does: 'letProgramAct' as const,
+                      },
+                      {
+                        label: 'Stop all of them',
+                        does: 'stopPrograms' as const,
+                      },
+                      { label: 'End it', does: 'endStandingYes' as const },
+                    ]
+                  : []),
+              ],
+            },
+          ],
+        };
+      }),
     ];
   },
 });

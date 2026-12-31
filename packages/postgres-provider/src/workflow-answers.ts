@@ -1776,6 +1776,21 @@ export function createWorkflowAnswers(options: {
       return asks && cash ? [...asks, cash] : asks;
     },
 
+    /** STANDING-YES-1: why a person is asked although an owner signed for such an
+     * act; null: nobody did, or it was not looked at yet. For who reads the row. */
+    async whyAsked(
+      view: RequestRuntimeView,
+      proposalId: string,
+    ): Promise<string | null> {
+      if (!UUID.test(proposalId)) return null;
+      const [found] = await call<{ why: string }>(
+        view,
+        'SELECT why FROM platform.standing_yes_why($1)',
+        [[proposalId]],
+      );
+      return found?.why ?? null;
+    },
+
     /** Null: there is no such proposal for this person. */
     async read(
       view: RequestRuntimeView,

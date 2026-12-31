@@ -410,7 +410,7 @@ export async function standingYesWorld(
         UPDATE platform.standing_yes_asks SET day=day-1, full_on=full_on-1; COMMIT;`),
     end: (actId: string) =>
       asOwner(
-        "SELECT platform.standing_authority_end(authority_id) FROM platform.standing_yes_list($1) WHERE act=$2 AND state='live'",
+        "SELECT platform.standing_authority_end(authority_id) FROM platform.standing_yes_list($1) WHERE act=$2 AND stands NOT IN ('ended','unsigned')",
         [COMPANY, actId],
       ),
     /** Everything that waits, as the worker looks at it. */

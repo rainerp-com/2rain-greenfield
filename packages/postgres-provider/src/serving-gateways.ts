@@ -78,6 +78,7 @@ import { programAppEngines } from './program-app-acts.js';
 import { appUndoEngine } from './program-app-did.js';
 import { standingActs } from '../../canonical-model/src/standing-acts.js';
 import type { StandingYesHost } from './standing-yes.js';
+import { standingYesEngines } from './standing-yes-engines.js';
 import type { SignableActs } from './standing-yes-terms.js';
 import { createWorkflowAnswers } from './workflow-answers.js';
 import { answerAskEngine, personAsks } from './person-asks.js';
@@ -1493,6 +1494,11 @@ export function composeServingGateways(
       ? [sendEngine({ pool: runtimePool, queryGateway, actorIssuer })]
       : []),
     ...programAppEngines({ pool: runtimePool }),
+    ...standingYesEngines({
+      pool: runtimePool,
+      signable: async (releaseId) =>
+        (await servingFor(releaseId)).standingActs(),
+    }),
     appUndoEngine({ ...acting, pool: runtimePool, queryGateway }),
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     mergeDuplicateEngine({ merges: recordMerges, queryGateway, receipts }),
