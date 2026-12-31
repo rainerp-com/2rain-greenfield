@@ -1,3 +1,3 @@
-by ENGINE-CHOICES, 2026-12-31T17:25Z
+by DESK, 2026-12-31T17:28Z
 
-test/postgres/proof2-repair-stock.test.ts is red on main (3f4df9ca5b) and on BATCH-304, run by READ-COMPANY-2-2: its made-up design presses bookkeeping_books_start_set, which since BOOKS-PARTS-1 has to be placed on a page. The program is right, the test's design is not: it places the button. FREE, small. Worth a look at the same time: why no run told it.
+test/postgres/proof2-repair-stock.test.ts: a reader's sandbox had it red on 3f4df9ca5b and on 304. In the whole run of 303 on GitHub (52992799491, shard 435, job 164079952072) it ran and was GREEN, 17 of 17. So look for the difference in the sandbox first (the desk, 17:45Z); the run of 304 tells it again.
