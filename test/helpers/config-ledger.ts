@@ -3,7 +3,13 @@
  * a posting rule of their own. No code names their types; every part is a change
  * of Customize. They are pressed with `config-ledger-world.ts`.
  */
-import type { Row } from './company-rule-fixture.js';
+import assert from 'node:assert/strict';
+
+import {
+  applyCustomizationPatches,
+  CustomizationPatchSchema,
+} from '../../packages/customization/src/index.js';
+import { hireBase, type Row } from './company-rule-fixture.js';
 import {
   designOf,
   entity,
@@ -142,3 +148,14 @@ export const guarded = (): readonly unknown[] => [
 ];
 export const ledgerDesign = (...parts: readonly (readonly unknown[])[]): Row =>
   designOf(parts.flat());
+/** The application with the part that lets a journal repeat each month. */
+export const repeating = (): Row => {
+  const made = applyCustomizationPatches(hireBase(), [
+    CustomizationPatchSchema.parse({
+      ...{ kind: 'declareMonthlyBooks', part: 'repeatingJournal', show: true },
+      entity: id('entity.bookkeeping_draft'),
+    }),
+  ]);
+  assert.equal(made.status, 'applied', JSON.stringify(made).slice(0, 400));
+  return (made as unknown as { authored: Row }).authored;
+};

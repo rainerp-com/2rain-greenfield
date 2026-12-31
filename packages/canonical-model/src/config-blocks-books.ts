@@ -24,6 +24,7 @@ import {
   registerConfigBlock,
   type Act,
   type Need,
+  type Runs,
   type Statement,
   type Value,
   type Want,
@@ -992,6 +993,192 @@ function turnBack(design: unknown, op: Json): Act {
   };
 }
 
+/** What a person or the daily run does for a journal that stands ready again each
+ * month (`declareMonthlyBooks`): `ledger_repeat_put`, and `ledger_repeat_take`
+ * for the draft of one month. Nothing is posted by either. */
+function repeated(design: unknown, op: Json): readonly Act[] {
+  const posting = op.documentPosting as Json;
+  const roles = posting.roles as Readonly<Record<string, string>>;
+  const entityId = String((posting.header as Json).entity);
+  const relationId = String((posting.lines as Json).relation);
+  const line = target(
+    live(design, 'relations').find((one) => one.relationId === relationId)
+      ?.sourceEntity,
+  );
+  const makerOf = (type: string) =>
+    live(design, 'operations').find(
+      ({ effect }) =>
+        (effect as Json).kind === 'createRecordEffect' &&
+        target((effect as Json).entity) === type,
+    );
+  const reads = [entityId, line].map((type) =>
+    live(design, 'queries').find(
+      ({ sourceEntity, queryType, readModel }) =>
+        queryType === 'get' && !readModel && target(sourceEntity) === type,
+    ),
+  );
+  const by: Act['by'] = {
+    kind: 'person',
+    rights: [
+      ...[entityId, line].map((type) => ({
+        permissionId: target(makerOf(type)?.permission),
+        to: 'press' as const,
+      })),
+      ...reads.map((one) => ({
+        permissionId: target(one?.permission),
+        to: 'read' as const,
+      })),
+    ],
+  };
+  const setUp = `repeat ${entityId}`;
+  const need = (
+    refusal: string,
+    says: string,
+    want: Want,
+    cure: string,
+    where: Where = OWN,
+  ): Need => ({
+    ...{ block: 'journal that repeats', says, cure, refusal, where, want },
+    otherwise: 'refuse',
+  });
+  const keeps = (refusal: string, says: string, cure: string) =>
+    need(refusal, says, { kind: 'limit', values: [] }, cure);
+  const account = keeps(
+    'ledger.repeatAccount',
+    'the account of every line has to be there and in use',
+    'Correct the account on the journal, or put it back in use.',
+  );
+  const both = { entityId, by, block: 'journal that repeats', fills: [] };
+  const days = ['first', 'last'].map((one) => `${setUp} ${one}`);
+  return [
+    {
+      ...both,
+      ...{ actId: setUp, label: 'Repeat this journal' },
+      shows: days.map((value) => ({ value, must: true })),
+      needs: [
+        need(
+          'ledger.repeatInvalid',
+          'it needs its lines, at least two and at most 100',
+          { kind: 'some' },
+          'Add the lines first.',
+          { at: 'here', relationId },
+        ),
+        ...(
+          [
+            [
+              'ledger.repeatInvalid',
+              'it needs at least two lines, and at most 100',
+              'Add the other line.',
+            ],
+            // The form says it in words before the table does.
+            [
+              'ledger_journal_repeats_check',
+              'its last day has to be after its first',
+              'Name a later last day.',
+            ],
+            [
+              'ledger.repeatTwice',
+              'it may not repeat already',
+              'Change the one that stands, or say yes to a second one.',
+            ],
+            [
+              'ledger.repeatUnbalanced',
+              'both sides have to come to the same',
+              'Correct an amount or a side.',
+            ],
+            [
+              'ledger.repeatAmount',
+              'every amount has to be above nothing, and in whole cents',
+              'Correct the amount.',
+            ],
+            [
+              'ledger.unknownCurrency',
+              'its currency has to be one that the books know',
+              'Type its three letters, such as CAD.',
+            ],
+          ] as const
+        ).map(([refusal, says, cure]) => keeps(refusal, says, cure)),
+        account,
+      ],
+    },
+    {
+      ...both,
+      ...{ actId: `${setUp} month`, label: 'Make the draft of a month' },
+      unattended: true,
+      shows: [],
+      needs: [
+        need(
+          'ledger.repeatChanged',
+          'the journal has to be one that repeats, as it was read',
+          { kind: 'settled', by: [setUp] },
+          'Let it repeat first.',
+        ),
+        need(
+          'calendar.undeclared',
+          'the business calendar of the company says which day it is',
+          { kind: 'filled', value: CALENDAR.id },
+          'Have the business calendar of the company set up before anybody works there.',
+        ),
+        ...(
+          [
+            [
+              'ledger.repeatNotDue',
+              'the day of that month has to have come',
+              'Wait for that day.',
+            ],
+            [
+              'ledger.closedBooks',
+              'that month may not be closed',
+              'Open that month again.',
+            ],
+            [
+              'ledger.beforeBooksStart',
+              'that month may not be before the first day of the books',
+              'Let it repeat from a later month on.',
+            ],
+          ] as const
+        ).map(([refusal, says, cure]) => keeps(refusal, says, cure)),
+        account,
+      ],
+      // It puts in what a journal is made of, and nothing else of its form.
+      alsoMakes: [
+        {
+          entityId,
+          copies: [],
+          gives: ['kind', 'currency', 'date', 'memo'].flatMap((key) =>
+            roles[key] === undefined ? [] : [{ to: roles[key] }],
+          ),
+        },
+        {
+          entityId: line,
+          copies: [],
+          gives: [
+            ...['number', 'account', 'side', 'amount'].flatMap((key) =>
+              roles[key] === undefined ? [] : [{ to: roles[key] }],
+            ),
+            { to: relationId },
+          ],
+        },
+      ],
+      inside: {
+        contract: {
+          ...{ act: 'journal.repeat', label: 'Make the draft of a month' },
+          ...{ always: [], ...onceBegun(design) },
+        },
+        answers: [{ chosen: {} }],
+      },
+    },
+  ];
+}
+const repeatedOf = (design: unknown) =>
+  journalsOf(design).filter(({ documentPosting }) =>
+    rows(design, 'monthlyBooks').some(
+      ({ part, entityId }) =>
+        part === 'repeatingJournal' &&
+        entityId === ((documentPosting as Json).header as Json).entity,
+    ),
+  );
+
 const journalsOf = (design: unknown) =>
   live(design, 'operations').filter(
     ({ documentPosting }) =>
@@ -1007,13 +1194,19 @@ registerConfigBlock({
   reads: {
     operations: `operationId label permission@ref readBack@ref
       effect:registeredCapabilityEffect(capability@ref)
+      effect:createRecordEffect(entity@ref)
       documentPosting(engine header(entity) lines(relation) state(from to)
         roles(kind currency date reverseOn) options(manual))`,
-    queries: 'queryId permission@ref sourceEntity@ref lifecycle=active|retired',
+    queries:
+      'queryId permission@ref sourceEntity@ref queryType lifecycle=active|retired',
     relations: 'relationId sourceEntity@ref lifecycle=active|retired',
     fields: 'fieldId label lifecycle=active|retired',
+    monthlyBooks: 'part=repeatingJournal entityId',
   },
   quiet: {
+    'it does nothing any more, and is only taken off': {
+      monthlyBooks: 'part=cashFlow|paymentRun',
+    },
     'a must of its form, and what is written there is only read': {
       operations: `documentPosting(roles(memo number account side amount)
         options(opening debit credit))`,
@@ -1050,8 +1243,31 @@ registerConfigBlock({
           id: `${String(operationId)} day`,
           ...{ label: '“On which day”', is: 'inAct' },
         })),
+        ...repeatedOf(design).flatMap(({ documentPosting }) =>
+          (
+            [
+              ['first', '“First day it repeats on”'],
+              ['last', '“Not after this day”'],
+            ] as const
+          ).map(([key, label]): Value => ({
+            id: `repeat ${String(((documentPosting as Json).header as Json).entity)} ${key}`,
+            ...{ label, is: 'inAct' },
+          })),
+        ),
       ],
-      acts: journalsOf(design).map((op) => turnBack(design, op)),
+      acts: [
+        ...journalsOf(design).map((op) => turnBack(design, op)),
+        ...repeatedOf(design).flatMap((op) => repeated(design, op)),
+      ],
+      runs: repeatedOf(design).map(({ documentPosting }): Runs => {
+        const setUp = `repeat ${String(((documentPosting as Json).header as Json).entity)}`;
+        return {
+          runId: `${setUp} each day`,
+          ...{ block: 'journal that repeats', label: 'Journals that repeat' },
+          startedBy: { other: 'each day, where a person asked for it' },
+          ...{ does: [`${setUp} month`], proposes: [], decides: false },
+        };
+      }),
       // The same operations have other doors: what those ask is not said.
       open: [
         ...OTHER_DOORS,

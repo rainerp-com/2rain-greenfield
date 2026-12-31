@@ -2669,7 +2669,6 @@ for (const [place, because] of [
   ['ledgerDimensions', 'engine: a name on an entry'],
   ['lineFills', 'a button that fills in lines from another record'],
   ['meterReadings', 'engine: a reading needs its record, day and number'],
-  ['monthlyBooks', 'which totals are booked each month'],
   ['operations.opens', 'a step that opens a record: its required values'],
   ['operations.workLog', 'engine: what a log entry needs'],
   ['orderedCosts', 'shows a figure of two documents'],

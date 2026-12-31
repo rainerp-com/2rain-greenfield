@@ -24,6 +24,7 @@ import {
   guarded,
   ledgerDesign,
   pledges,
+  repeating,
   splits,
 } from '../helpers/config-ledger.js';
 import { bookkeeping } from '../helpers/config-ledger-world.js';
@@ -255,6 +256,22 @@ test('A journal by hand: its own day to be reversed on is a box that nobody can 
     without,
     at({ ...bookkeeping([]), settings: { books: 'notBegun' } }),
     post,
+  );
+  assert.deepEqual([begin?.answer, begin?.of], ['doesNotHold', BOOKS_START]);
+});
+
+test('A journal that repeats: the part is known, and its two other parts ask nothing', () => {
+  const design = repeating();
+  const { can, findings } = checkConfig(design, at(bookkeeping([])));
+  assert.ok(!findings.some(({ subject }) => /repeat|monthly/iu.test(subject)));
+  assert.equal(
+    can.filter(({ act: { block } }) => block === 'journal that repeats').length,
+    2,
+  );
+  const [begin] = told(
+    design,
+    at({ ...bookkeeping([]), settings: { books: 'notBegun' } }),
+    `repeat ${entity('x').replace('custom_x', 'bookkeeping_draft')} month`,
   );
   assert.deepEqual([begin?.answer, begin?.of], ['doesNotHold', BOOKS_START]);
 });

@@ -8,9 +8,13 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
+import pg from 'pg';
+
+import { PostgresCurrentPolicyGateway } from '../../packages/postgres-provider/src/current-policy.js';
+import { repeatingJournals } from '../../packages/postgres-provider/src/repeating-journals.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { hireBase } from '../helpers/company-rule-fixture.js';
-import { guarded, ledgerDesign } from '../helpers/config-ledger.js';
+import { guarded, ledgerDesign, repeating } from '../helpers/config-ledger.js';
 import { id } from '../helpers/config-made-up.js';
 import {
   atTheLedger,
@@ -1312,4 +1316,159 @@ atTheLedger('Things that are kept', hireBase, async (desk) => {
     { month: '2026-04', digest: 'a'.repeat(64) },
     'calendar.undeclared',
   );
+});
+
+atTheLedger('A journal that repeats', repeating, async (desk) => {
+  const { at, books, driver, met } = desk;
+  const pool = new pg.Pool({
+    ...at.pool.options,
+    ...{ user: 'north_star_runtime', max: 4 },
+  });
+  const { queryGateway, operationGateway, operationMediation } = at.runtime;
+  const repeats = repeatingJournals(
+    pool,
+    new PostgresCurrentPolicyGateway(pool, []),
+    queryGateway,
+    operationGateway,
+    operationMediation,
+  );
+  const SET_UP = `repeat ${id('entity.bookkeeping_draft')}`;
+  const LINES = [
+    { account: '6000', side: 'D' as const, amount: '20' },
+    { account: '1000', side: 'C' as const, amount: '20' },
+  ];
+  await books.start('2026-01-01');
+  await books.home('CAD');
+  await accounts(desk, {
+    '1000': 'cash',
+    '6000': 'expense',
+    '6100': 'expense',
+  });
+  type Words = Parameters<typeof repeats.put>[2];
+  const put = async (
+    what: string,
+    code: string | null,
+    more: Partial<Words> = {},
+    lines:
+      | readonly (typeof LINES)[number][]
+      | readonly { account: string; side: 'D' | 'C'; amount: string }[] = LINES,
+    currency = 'CAD',
+  ) => {
+    const words: Words = {
+      ...{ repeatId: randomUUID(), expected: 0, source: await journal(desk) },
+      ...{ from: '2026-03-01', until: '2027-02-01', day: 5, byRun: false },
+      journal: { currency, memo: 'Rent', lines },
+      ...more,
+    };
+    const said = await driver
+      .owner()((view) => repeats.put(view, COMPANY, words))
+      .then(
+        (is) => (is === 'withheld' ? is : 'succeeded'),
+        (error: unknown) => String((error as Error).message),
+      );
+    met(what, SET_UP, said, code);
+    return words;
+  };
+  const rent = await put('all there', null);
+  await put('it repeats already', 'ledger.repeatTwice', {
+    source: rent.source,
+  });
+  await put('the last before the first', 'ledger_journal_repeats_check', {
+    until: '2026-02-01',
+  });
+  await put('one line', 'ledger.repeatInvalid', {}, [LINES[0]!]);
+  await put('sides that differ', 'ledger.repeatUnbalanced', {}, [
+    LINES[0]!,
+    { ...LINES[1]!, amount: '19' },
+  ]);
+  await put(
+    'half a cent',
+    'ledger.repeatAmount',
+    {},
+    LINES.map((one) => ({ ...one, amount: '1.005' })),
+  );
+  await put('no such account', 'ledger.repeatAccount', {}, [
+    { ...LINES[0]!, account: '9999' },
+    LINES[1]!,
+  ]);
+  await put(
+    'a currency nobody has',
+    'ledger.unknownCurrency',
+    {},
+    LINES,
+    'XYZ',
+  );
+
+  // The ledger gave the month, and the draft waits for the application's own
+  // connection: that it is made is pressed in `repeating-journals.test.ts`.
+  const GIVEN = 'Record writer transaction belongs to a different request';
+  const MONTH = `${SET_UP} month`;
+  const make = async (
+    what: string,
+    words: Words,
+    month: string,
+    code: string | null,
+    version = 1,
+  ) => {
+    const said = await driver.owner()((view) =>
+      repeats.make(view, COMPANY, { repeatId: words.repeatId, month, version }),
+    );
+    met(
+      what,
+      MONTH,
+      said === 'withheld'
+        ? said
+        : said.status === 'refused'
+          ? String((said.error as Error).message).replace(GIVEN, 'succeeded')
+          : 'succeeded',
+      code,
+    );
+  };
+  await make('all there', rent, '2026-03-01', null);
+  await make('the same month again', rent, '2026-03-01', null);
+  await make(
+    'another version than was read',
+    rent,
+    '2026-04-01',
+    'ledger.repeatChanged',
+    2,
+  );
+  await make(
+    'nobody lets it repeat',
+    { ...rent, repeatId: randomUUID() },
+    '2026-04-01',
+    'ledger.repeatChanged',
+  );
+  const late = await put('all there', null, {
+    from: '2027-06-01',
+    until: '2028-05-01',
+  });
+  await make('a month to come', late, '2027-06-01', 'ledger.repeatNotDue');
+  const early = await put('all there', null, {
+    from: '2025-11-01',
+    until: '2026-05-01',
+  });
+  await make(
+    'before the books',
+    early,
+    '2025-11-01',
+    'ledger.beforeBooksStart',
+  );
+  const other = await put('all there', null, {}, [
+    { ...LINES[0]!, account: '6100' },
+    LINES[1]!,
+  ]);
+  await books.retire('6100');
+  await make(
+    'an account that is off',
+    other,
+    '2026-04-01',
+    'ledger.repeatAccount',
+  );
+  await books.close('2026-04-30');
+  await make('a closed month', rent, '2026-04-01', 'ledger.closedBooks');
+  await make('the month after', rent, '2026-05-01', null);
+  await books.noCalendar();
+  await make('no calendar', rent, '2026-06-01', 'calendar.undeclared');
+  await pool.end();
 });
