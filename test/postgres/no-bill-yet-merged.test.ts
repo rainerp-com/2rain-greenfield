@@ -19,6 +19,7 @@ import {
   withNoBillYet,
 } from '../helpers/no-bill-yet-world.js';
 import { firstOf } from '../helpers/monthly-books-world.js';
+import { useOtherCurrencies } from '../helpers/other-currency.js';
 import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
 import { withResultMarks } from '../helpers/result-marks-world.js';
 
@@ -34,7 +35,7 @@ test(
       'no-bill-yet-merged',
       'bill',
       async (w) => {
-        const x = noBillYetWorld(w);
+        const x = await noBillYetWorld(w);
         const bill = sixBills(w);
         const last = firstOf(-1).slice(0, 7);
         const supplier = async (name: string) => {
@@ -117,6 +118,9 @@ test(
           async () => {
             const company = await w.company();
             await bill.six(company);
+            await useOtherCurrencies(w.pool, company, {
+              USD: [[dayIn(-1), '1.35']],
+            });
             await bill.bill(
               company,
               dayIn(-1),

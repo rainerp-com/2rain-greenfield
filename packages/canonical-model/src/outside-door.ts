@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 
 import { DOCUMENT_PERMISSIONS } from './documents.js';
+import { companyLookOf, type CompanyLook } from './company-look.js';
+import { dateTimeComponentId } from './date-time-field.js';
+import { choiceWordsOf, dayOnlyFieldsOf } from './form-words.js';
 import { AGREED_PRICE_TYPES } from './item-costs.js';
 import { bindOutsideViews, type BoundOutsideLinks } from './outside-binding.js';
 import {
@@ -9,6 +12,12 @@ import {
   fillsOf,
   type FormerCosts,
 } from './outside-costs.js';
+import {
+  outsideFormNeeds,
+  outsideFormSays,
+  outsideFormSigned,
+  outsideFormsOf,
+} from './outside-form.js';
 import { outsidePagesOf } from './outside-page.js';
 import {
   addressesShown,
@@ -19,7 +28,7 @@ import {
   type OutsideAudience,
   type OutsideRecordPart,
 } from './outside-view.js';
-import { pagePartKey } from './page-parts.js';
+import { pagePartKey, type RecordLayout } from './page-parts.js';
 
 /**
  * OUTSIDE-1, "the door": what a design shows people outside, in single items an
@@ -40,7 +49,9 @@ export interface OutsideItem {
     | 'choice'
     | 'picture'
     | 'linked'
-    | 'lines';
+    | 'lines'
+    | 'asks'
+    | 'form';
   readonly label: string;
   readonly digest: string;
   /** The item it stands on: it goes out only with that one. */
@@ -49,6 +60,8 @@ export interface OutsideItem {
   /** The view a page shows here, which goes out only while such a page does;
    * or the page a button leads to: the button goes out only while that does. */
   readonly opens?: string;
+  /** Of a form: all it asks and does, in the words an owner signs. */
+  readonly says?: string;
   /** Of a button to a page for the other people: by whose door that goes out. */
   readonly through?: OutsideAudience;
   /** Of a page: the last word of its web address, and whether a visit begins
@@ -74,6 +87,15 @@ export interface OutsideItem {
    * type of record a customer is. */
   readonly ofLink?: string;
   readonly ofType?: string;
+  /** Of a view, by which of its fields people look further: an order, a choice
+   * to narrow it, a search. It shows nothing more, so no yes covers it, as with
+   * the order of the parts. */
+  readonly orderBy?: string;
+  readonly down?: true;
+  readonly narrowBy?: readonly string[];
+  readonly search?: true;
+  /** People may keep its records in a basket: it shows nothing more either. */
+  readonly basket?: true;
   /** Of a linked record on a page for customers: it is a customer `itself`, or
    * the links by which it names one; none where no list can say whom. None at
    * all for a type that names no customer. Of lines there the same, and each is
@@ -108,12 +130,26 @@ export interface OutsideItem {
   };
   /** The place of a field in its view. The order is not signed. */
   readonly at?: number;
+  /** Of a part of a page: each place where it stands there, for the same words
+   * can stand twice; of a page its place among the pages. And of records whether
+   * they are cards or a table. */
+  readonly stands?: readonly number[];
+  readonly as?: RecordLayout;
+  /** Of a date with a time: the part of the value that holds the hour of the
+   * place where it was entered, or that a form keeps it as a day alone. */
+  readonly local?: string;
+  readonly day?: true;
+  /** Of a text that a form offers as a choice: what people read of each value.
+   * Any other value is left out, for it could be a code. */
+  readonly words?: Readonly<Record<string, string>>;
 }
 type OutsideRight = readonly [right: string, about: string, of?: 'all'];
 export type OutsideItems = Readonly<Record<string, OutsideItem>>;
 export type OutsideNote = Readonly<Record<OutsideAudience, OutsideItems>> & {
   /** What ever held a cost, of all that is shown, and what put it there. */
   readonly costs: Readonly<Record<string, string>>;
+  /** How the company's pages look, which no yes covers; none: as usual. */
+  readonly look?: CompanyLook;
 };
 
 type Row = Readonly<Record<string, unknown>>;
@@ -193,6 +229,12 @@ const once = <T extends OutsideRight>(all: readonly T[]): readonly T[] => [
   ...new Map(all.map((one) => [one.join(' '), one])).values(),
 ];
 
+const ASKS = {
+  form: 'the form',
+  dates: 'the dates of the form',
+  basket: 'what was kept for the form',
+} as const;
+
 /** A part nobody said here how an owner signs it: no note is written, and
  * without one every site stays dark. */
 function unknownPart(kind: never): never {
@@ -205,7 +247,8 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
   const items: Record<string, OutsideItem> = {};
   const pages = outsidePagesOf(def).filter((one) => one.audience === audience);
   const shown = new Set<string>();
-  for (const page of pages) {
+  const asked = new Set<string>();
+  for (const [place, page] of pages.entries()) {
     const above = `page ${page.pageId}`;
     items[above] = {
       kind: 'page',
@@ -213,17 +256,20 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
       digest: digestOf([page.address, page.title, page.opensFirst ?? false]),
       address: page.address,
       ...(page.opensFirst && { first: true }),
+      stands: [place],
     };
-    for (const part of page.parts) {
+    for (const [at, part] of page.parts.entries()) {
       const kind = part.kind;
       switch (kind) {
         case 'words': {
           const digest = digestOf(part);
-          items[`${above} words ${digest}`] = {
+          const key = `${above} words ${digest}`;
+          items[key] = {
             kind,
             label: part.text,
             digest,
             above,
+            stands: [...(items[key]?.stands ?? []), at],
           };
           break;
         }
@@ -239,6 +285,8 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
             digest: digestOf([part, view?.title ?? null]),
             above,
             opens: `view ${part.viewId}`,
+            stands: [at],
+            as: part.as,
           };
           break;
         }
@@ -252,7 +300,27 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
             digest: digestOf([part, to?.title ?? null]),
             above,
             opens: `page ${part.pageId}`,
+            stands: [at],
             ...(to && to.audience !== audience && { through: to.audience }),
+          };
+          break;
+        }
+        // OUTSIDE-1-C6: a form, or a part of one. The part goes out also while
+        // its form waits, as `records` does: who draws it asks for the form.
+        case 'form':
+        case 'dates':
+        case 'basket': {
+          asked.add(part.formId);
+          const title =
+            outsideFormsOf(def).find(({ formId }) => formId === part.formId)
+              ?.title ?? part.formId;
+          items[`${above} ${pagePartKey(part)}`] = {
+            kind: 'asks',
+            label: `${ASKS[kind]} “${title}”`,
+            digest: digestOf([part, title]),
+            above,
+            opens: `form ${part.formId}`,
+            stands: [at],
           };
           break;
         }
@@ -264,6 +332,20 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
 
   const types = new Map(outsideTypes(def).map((one) => [one.entityId, one]));
   const made = madeOf(def);
+  // Signed whole: what differs in any of it waits, and no site does for it.
+  for (const form of outsideFormsOf(def)) {
+    if (!asked.has(form.formId)) continue;
+    const { signs, fieldIds } = outsideFormSigned(def, form);
+    const says = outsideFormSays(def, form);
+    items[`form ${form.formId}`] = {
+      kind: 'form',
+      label: form.title,
+      digest: digestOf([signs, fieldIds.map((id) => [id, made(id)])]),
+      entityId: form.entityId,
+      says,
+      needs: outsideFormNeeds(def, form),
+    };
+  }
   const typeNames = new Map(
     rows(def, 'entities').map((one) => [one.entityId, String(one.label)]),
   );
@@ -283,6 +365,30 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
   const fields = new Map(
     rows(def, 'fields').map((one) => [String(one.fieldId), one]),
   );
+  const surfaces = rows(def, 'surfaces') as Parameters<typeof choiceWordsOf>[0];
+  const offered = choiceWordsOf(surfaces);
+  const days = dayOnlyFieldsOf(surfaces);
+  const moments = new Set(
+    rows(def, 'dateTimeFields').map((one) => String(one.fieldId)),
+  );
+  /** What the reader must know of a value to say it as people read it. */
+  const saidOf = (
+    fieldId: string,
+  ): Pick<OutsideItem, 'day' | 'local' | 'words'> => {
+    const words = offered.get(fieldId);
+    switch ((fields.get(fieldId)?.fieldType as Row | undefined)?.kind) {
+      case 'dateTimeFieldType':
+        return moments.has(fieldId)
+          ? { local: dateTimeComponentId(fieldId, 'civil') }
+          : days.has(fieldId)
+            ? { day: true }
+            : {};
+      case 'textFieldType':
+        return words ? { words: Object.fromEntries(words) } : {};
+      default:
+        return {};
+    }
+  };
   const choicesOf = (fieldId: string) =>
     rows(fields.get(fieldId)?.fieldType, 'options').map((one) => [
       String(one.optionId),
@@ -386,6 +492,7 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
       const label = view.labels[place] ?? place;
       const amount = amounts.has(place);
       const counted = kind === 'field' ? unitOf(part.fieldId, line) : {};
+      const said = kind === 'picture' ? {} : saidOf(part.fieldId);
       const to = part.kind === 'linked' ? typeOf(part.relationId, 'to') : null;
       const whose =
         part.kind === 'linked' ? from?.whose?.[part.relationId] : undefined;
@@ -407,6 +514,7 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
           made(part.fieldId),
           part.kind === 'linked' ? made(part.relationId) : null,
           counted,
+          ...(Object.keys(said).length > 0 ? [said] : []),
           // What a link leads to, and whose record that must be.
           ...(part.kind === 'linked' ? [to, whose ?? null] : []),
         ]),
@@ -414,6 +522,7 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
         fieldId: part.fieldId,
         at,
         ...counted,
+        ...said,
         shows: [part.fieldId],
         ...(amount && { amount }),
         ...(addresses.has(place) && { isAddress: true as const }),
@@ -526,6 +635,13 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
       ...(yes && { only: yes.label }),
       ...(view.only && { onlyField: view.only.fieldId }),
       ...(view.stateFieldId && { stateField: view.stateFieldId }),
+      ...(view.order && {
+        orderBy: view.order.fieldId,
+        ...(view.order.direction === 'descending' && { down: true as const }),
+      }),
+      ...(view.narrowBy && { narrowBy: view.narrowBy }),
+      ...(view.search && { search: view.search }),
+      ...(view.basket && { basket: view.basket }),
       needs: once([
         ...needs,
         ...(type.fields.some(({ id }) => amounts.has(id)) ? agreedReads : []),
@@ -540,9 +656,11 @@ export function outsideNoteOf(def: unknown, former: FormerCosts): OutsideNote {
   const everyone = itemsFor(def, 'everyone');
   const customer = itemsFor(def, 'customer');
   const held = costsAfter(costPartsOf(def), former);
+  const look = companyLookOf(def);
   return {
     everyone,
     customer,
+    ...(look && { look }),
     costs: Object.fromEntries(
       [...Object.values(everyone), ...Object.values(customer)]
         .flatMap(({ shows }) => shows ?? [])

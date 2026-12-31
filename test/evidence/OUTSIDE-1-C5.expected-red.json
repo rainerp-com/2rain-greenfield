@@ -1,0 +1,330 @@
+{
+  "version": 1,
+  "packet": "OUTSIDE-1-C5",
+  "entries": [
+    {
+      "name": "c5-another-guests-basket",
+      "claim": "A key finds the basket of its own guest and no other.",
+      "file": "db/migrations/0468_outside_guest.sql",
+      "original": "AND o.key_digest = sha256($3) AND o.restore_generation = $2\n",
+      "replacement": "AND o.key_digest IS NOT NULL AND o.restore_generation = $2\n",
+      "test": {
+        "files": ["test/postgres/outside-guest.test.ts"],
+        "namePattern": "^(?:nobody reads, fills or empties the basket of another guest, nor with a key that somebody made up)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-guest.test.ts",
+          "name": "nobody reads, fills or empties the basket of another guest, nor with a key that somebody made up",
+          "expected": "'gone' !== 'kept'"
+        }
+      ]
+    },
+    {
+      "name": "c5-another-companys-basket",
+      "claim": "A key is good at the site of its own company alone.",
+      "file": "db/migrations/0468_outside_guest.sql",
+      "original": "SELECT o.* INTO g FROM platform.outside_guests o JOIN platform.outside_sites s USING (tenant_id, environment_id, company_id)\n    WHERE s.host = $1 AND o.key_digest = sha256($3)",
+      "replacement": "SELECT o.* INTO g FROM platform.outside_guests o JOIN platform.outside_sites s USING (tenant_id, environment_id)\n    WHERE s.host = $1 AND o.key_digest = sha256($3)",
+      "test": {
+        "files": ["test/postgres/outside-guest.test.ts"],
+        "namePattern": "^(?:a key is good at the site of its own company alone, and a record of another company is kept nowhere)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-guest.test.ts",
+          "name": "a key is good at the site of its own company alone, and a record of another company is kept nowhere",
+          "expected": "there\\?\\.state === 'open' && !there\\.guest"
+        }
+      ]
+    },
+    {
+      "name": "c5-forgets-at-another-company",
+      "claim": "What empties a basket is asked at the site of its own company.",
+      "file": "db/migrations/0468_outside_guest.sql",
+      "original": "SELECT o.* INTO g FROM platform.outside_guests o JOIN platform.outside_sites s USING (tenant_id, environment_id, company_id)\n    WHERE s.host = $1 AND o.key_digest = sha256($2)",
+      "replacement": "SELECT o.* INTO g FROM platform.outside_guests o JOIN platform.outside_sites s USING (tenant_id, environment_id)\n    WHERE s.host = $1 AND o.key_digest = sha256($2)",
+      "test": {
+        "files": ["test/postgres/outside-guest.test.ts"],
+        "namePattern": "^(?:a key is good at the site of its own company alone, and a record of another company is kept nowhere)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-guest.test.ts",
+          "name": "a key is good at the site of its own company alone, and a record of another company is kept nowhere",
+          "expected": "'nobody' !== 'gone'"
+        }
+      ]
+    },
+    {
+      "name": "c5-basket-of-an-old-restore-number",
+      "claim": "A basket of before a backup was put back is ended.",
+      "file": "db/migrations/0468_outside_guest.sql",
+      "original": "AND o.key_digest = sha256($3) AND o.restore_generation = $2\n",
+      "replacement": "AND o.key_digest = sha256($3)\n",
+      "test": {
+        "files": ["test/postgres/outside-guest.test.ts"],
+        "namePattern": "^(?:after a backup was put back every basket is ended, the visitor reads so, and the worker empties it)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-guest.test.ts",
+          "name": "after a backup was put back every basket is ended, the visitor reads so, and the worker empties it",
+          "expected": "!seen\\.guest && seen\\.again"
+        }
+      ]
+    },
+    {
+      "name": "c5-worker-keeps-what-a-backup-brought",
+      "claim": "The worker empties what a backup brought back.",
+      "file": "db/migrations/0468_outside_guest.sql",
+      "original": "      OR NOT EXISTS (SELECT FROM platform.contact_realms r WHERE (r.tenant_id, r.environment_id, r.restore_generation) = (o.tenant_id, o.environment_id, o.restore_generation))\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/outside-guest.test.ts"],
+        "namePattern": "^(?:after a backup was put back every basket is ended, the visitor reads so, and the worker empties it)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-guest.test.ts",
+          "name": "after a backup was put back every basket is ended, the visitor reads so, and the worker empties it",
+          "expected": "0 !== 1"
+        }
+      ]
+    },
+    {
+      "name": "c5-basket-lives-while-the-worker-is-away",
+      "claim": "After thirty days a basket is not told, whether or not the worker came by.",
+      "file": "db/migrations/0468_outside_guest.sql",
+      "original": "      AND o.last_visit > clock_timestamp() - make_interval(days => north_star_internal.outside_guest_days())\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/outside-guest.test.ts"],
+        "namePattern": "^(?:what somebody keeps is there tomorrow, is empty after thirty days, and the worker takes it away)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-guest.test.ts",
+          "name": "what somebody keeps is there tomorrow, is empty after thirty days, and the worker takes it away",
+          "expected": "!over\\.guest && !over\\.again"
+        }
+      ]
+    },
+    {
+      "name": "c5-worker-empties-nothing",
+      "claim": "The worker empties a basket after its days.",
+      "file": "db/migrations/0468_outside_guest.sql",
+      "original": "o.last_visit <= clock_timestamp() - make_interval(days => north_star_internal.outside_guest_days())",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/outside-guest.test.ts"],
+        "namePattern": "^(?:what somebody keeps is there tomorrow, is empty after thirty days, and the worker takes it away)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-guest.test.ts",
+          "name": "what somebody keeps is there tomorrow, is empty after thirty days, and the worker takes it away",
+          "expected": "0 !== 1"
+        }
+      ]
+    },
+    {
+      "name": "c5-guest-as-a-principal",
+      "claim": "A guest is in no list of people.",
+      "file": "db/migrations/0468_outside_guest.sql",
+      "original": "  INSERT INTO platform.outside_begun (tenant_id, environment_id, guest_id, lines)\n    VALUES (s.",
+      "replacement": "  INSERT INTO platform.current_policy_memberships (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id)\n    SELECT s.tenant_id, s.environment_id, gen_random_uuid(), made, r.role_id, s.company_id FROM platform.current_policy_roles r WHERE (r.tenant_id, r.environment_id) = (s.tenant_id, s.environment_id) LIMIT 1;\n  INSERT INTO platform.outside_begun (tenant_id, environment_id, guest_id, lines)\n    VALUES (s.",
+      "test": {
+        "files": ["test/postgres/outside-guest.test.ts"],
+        "namePattern": "^(?:a guest is nobody of the company: its number stands in no other table, and says of a person what a number of nobody says)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-guest.test.ts",
+          "name": "a guest is nobody of the company: its number stands in no other table, and says of a person what a number of nobody says",
+          "expected": "platform\\.current_policy_memberships"
+        }
+      ]
+    },
+    {
+      "name": "c5-press-from-a-sibling-host",
+      "claim": "A press counts only from a page of this very host.",
+      "file": "apps/api/src/same-origin.ts",
+      "original": "    (source === origin || (!source && site === 'same-origin')) &&\n    (!site || site === 'same-origin')\n",
+      "replacement": "    (source !== undefined || site !== undefined)\n",
+      "test": {
+        "files": ["test/postgres/outside-guest.test.ts"],
+        "namePattern": "^(?:the site keeps a basket by a key that stands in a cookie alone, only for a press on this very host)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-guest.test.ts",
+          "name": "the site keeps a basket by a key that stands in a cookie alone, only for a press on this very host",
+          "expected": "303 !== 404"
+        }
+      ]
+    },
+    {
+      "name": "c5-hidden-record-is-kept",
+      "claim": "Only a record that is shown now is kept.",
+      "file": "db/migrations/0468_outside_guest.sql",
+      "original": "  RETURN jsonb_array_length(north_star_internal.outside_read(d.tenant_id, d.environment_id, d.company_id, place, NULL, $3, false)->'records') = 1;\n",
+      "replacement": "  RETURN true;\n",
+      "test": {
+        "files": ["test/postgres/outside-guest.test.ts"],
+        "namePattern": "^(?:only a record that is shown now, by a view that offers it, is kept, and without the installer’s word none is)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-guest.test.ts",
+          "name": "only a record that is shown now, by a view that offers it, is kept, and without the installer’s word none is",
+          "expected": "'kept' !== 'gone'"
+        }
+      ]
+    },
+    {
+      "name": "c5-basket-without-its-word",
+      "claim": "Without the installer’s own word nothing is offered or kept.",
+      "file": "db/migrations/0468_outside_guest.sql",
+      "original": "\n      AND coalesce('outsideBasket' = ANY(north_star_internal.staff_open_change_kinds(d.tenant_id, d.environment_id)), false)\n",
+      "replacement": "\n",
+      "test": {
+        "files": ["test/postgres/outside-guest.test.ts"],
+        "namePattern": "^(?:only a record that is shown now, by a view that offers it, is kept, and without the installer’s word none is)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-guest.test.ts",
+          "name": "only a record that is shown now, by a view that offers it, is kept, and without the installer’s word none is",
+          "expected": "off\\.baskets === undefined"
+        }
+      ]
+    },
+    {
+      "name": "c5-one-guest-more-than-the-day",
+      "claim": "Two who come at once do not both take the last place of the day.",
+      "file": "db/migrations/0468_outside_guest.sql",
+      "original": "WHERE o.host = $1 FOR NO KEY UPDATE;",
+      "replacement": "WHERE o.host = $1;",
+      "test": {
+        "files": ["test/postgres/outside-guest.test.ts"],
+        "namePattern": "^(?:a company gets two thousand new guests a day, also of two who come at once, and the oldest baskets go when they take too much)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-guest.test.ts",
+          "name": "a company gets two thousand new guests a day, also of two who come at once, and the oldest baskets go when they take too much",
+          "expected": "'kept' !== 'many'"
+        }
+      ]
+    },
+    {
+      "name": "c5-everybody-may-keep-a-basket",
+      "claim": "The functions of a guest are given to that login alone.",
+      "file": "db/migrations/0468_outside_guest.sql",
+      "original": "OR p.pronamespace = 'platform'::regnamespace AND p.proname IN ('guest_begin','guest_keep','guest_kept',",
+      "replacement": "OR p.pronamespace = 'platform'::regnamespace AND p.proname IN ('guest_begin','guest_keep',",
+      "test": {
+        "files": ["test/postgres/outside-guest.test.ts"],
+        "namePattern": "^(?:the login of guests may do what its closed list says and nothing else, and nobody else may keep or read a basket)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-guest.test.ts",
+          "name": "the login of guests may do what its closed list says and nothing else, and nobody else may keep or read a basket",
+          "expected": "north_star_runtime guest_kept"
+        }
+      ]
+    },
+    {
+      "name": "c5-turn-by-the-guest-alone",
+      "claim": "Whoever makes many guests gets no more turns than one address.",
+      "file": "apps/api/src/site-limits.ts",
+      "original": "          question.network,\n          question.own,\n          question.guest,\n        ].map((key) => counts.get(key)?.ms ?? 0) as [number, number, number];\n        return { question, by: [others, network, own, others2, guest, came] };",
+      "replacement": "          question.guest === question.own ? question.network : question.guest,\n          question.guest,\n          question.guest,\n        ].map((key) => counts.get(key)?.ms ?? 0) as [number, number, number];\n        return { question, by: [others2, network, own, others2, guest, came] };",
+      "test": {
+        "files": ["test/unit/site-limits.test.ts"],
+        "namePattern": "^(?:beside whoever asks all they may in a rush that lasts, also as a hundred guests of one address, another who asks once in two seconds gets their answer)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/site-limits.test.ts",
+          "name": "beside whoever asks all they may in a rush that lasts, also as a hundred guests of one address, another who asks once in two seconds gets their answer",
+          "expected": "one guests, 200 ms: only \\d+ of 60 were answered"
+        }
+      ]
+    },
+    {
+      "name": "c5-basket-in-the-hall-of-the-pages",
+      "claim": "No rush of visitors shuts the basket.",
+      "file": "apps/api/src/site-limits.ts",
+      "original": "const halls = { page: hall(), picture: hall(), basket: hall() };",
+      "replacement": "const shared = hall();\n  const halls = { page: shared, picture: hall(), basket: shared };",
+      "test": {
+        "files": ["test/unit/site-limits.test.ts"],
+        "namePattern": "^(?:no rush of visitors shuts the basket, and no basket the pages)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/site-limits.test.ts",
+          "name": "no rush of visitors shuts the basket, and no basket the pages",
+          "expected": "page shuts basket"
+        }
+      ]
+    },
+    {
+      "name": "c5-a-made-up-key-counts",
+      "claim": "Only a key that the database knows is counted as a guest.",
+      "file": "apps/api/src/site-guest.ts",
+      "original": "return one && known.has(one) ? one : null;",
+      "replacement": "return one;",
+      "test": {
+        "files": ["test/unit/site-guest.test.ts"],
+        "namePattern": "^(?:whoever makes up keys is counted by the address, and a guest is not shut out by their neighbours)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/site-guest.test.ts",
+          "name": "whoever makes up keys is counted by the address, and a guest is not shut out by their neighbours",
+          "expected": "129 !== 120"
+        }
+      ]
+    },
+    {
+      "name": "c5-a-lost-answer-says-not-kept",
+      "claim": "A press whose answer was lost is not said to have failed.",
+      "file": "apps/api/src/site-http.ts",
+      "original": "      if (!unsureOf(error)) {\n",
+      "replacement": "      if (error) {\n",
+      "test": {
+        "files": ["test/unit/site-guest.test.ts"],
+        "namePattern": "^(?:a press that failed says that nothing was kept, one that nobody can tell of says so, and both hold on to what matters)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/site-guest.test.ts",
+          "name": "a press that failed says that nothing was kept, one that nobody can tell of says so, and both hold on to what matters",
+          "expected": "did not match the regular expression /We cannot tell"
+        }
+      ]
+    },
+    {
+      "name": "c5-second-press-takes-the-first-away",
+      "claim": "Of two presses of one guest at once neither takes away what the other kept.",
+      "file": "db/migrations/0468_outside_guest.sql",
+      "original": "make_interval(days => north_star_internal.outside_guest_days())\n    FOR UPDATE OF o;",
+      "replacement": "make_interval(days => north_star_internal.outside_guest_days());",
+      "test": {
+        "files": ["test/postgres/outside-guest.test.ts"],
+        "namePattern": "^(?:a press that comes while another of the same guest is not finished waits for it, and both count)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-guest.test.ts",
+          "name": "a press that comes while another of the same guest is not finished waits for it, and both count",
+          "expected": "-   'Saw',"
+        }
+      ]
+    }
+  ]
+}

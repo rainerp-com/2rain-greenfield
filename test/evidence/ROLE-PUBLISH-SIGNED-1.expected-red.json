@@ -23,7 +23,7 @@
     {
       "name": "role-self-approval-accepted",
       "claim": "The owner who composed a role cannot review or approve it, even holding approver eligibility; a different person must approve.",
-      "file": "db/migrations/0448_staff_sole_owner_upgrade.sql",
+      "file": "db/migrations/0481_staff_sole_owner_upgrade.sql",
       "original": "        RAISE EXCEPTION 'decision requires a separate approver' USING DETAIL='another approver can now decide',\n          HINT=CASE WHEN upgrade IS NOT NULL AND NOT EXISTS (SELECT FROM north_star_internal.staff_design_approver_rows(t,e,p,target) other\n              WHERE NOT north_star_internal.staff_upgrade_made_by(t,e,upgrade,other.principal_id))\n            THEN 'nobody here may approve this new version. It carries the changes of your company, and everybody who can approve made one of them. '\n              ||'Name another second approver, who made none.'\n            ELSE coalesce(CASE WHEN upgrade IS NULL THEN north_star_internal.staff_recovery_sentence(t,e,p,target)\n              ELSE replace(north_star_internal.staff_recovery_sentence(t,e,p,target),\n                'you cannot approve your own change','you cannot approve this new version yourself') END,'') END; END IF; END IF;\n    RAISE EXCEPTION 'decision requires a separate approver'; END IF;",
       "replacement": "        NULL; END IF; END IF; END IF;",
       "test": {

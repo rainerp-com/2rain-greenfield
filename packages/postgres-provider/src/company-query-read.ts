@@ -37,6 +37,7 @@ import type {
 } from '../../canonical-model/src/engine-sources.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import type { AllowedRests } from '../../runtime/src/engine-rests.js';
+import { calendarAt, daySpans, type DaySpans } from './day-spans.js';
 import {
   everyRight,
   readEngineFigure,
@@ -44,6 +45,10 @@ import {
   type EngineRowText,
 } from './company-query-engines.js';
 import { MODULE_RUNTIME_READ_ROLE } from './module-runtime-interpreter.js';
+import {
+  enginesInUse,
+  type EnginesInUse,
+} from '../../canonical-model/src/engines-in-use.js';
 import type { LogicBlockDefinition } from '../../canonical-model/src/logic-block.js';
 import { NOT_VISIBLE_TO_YOU } from '../../canonical-model/src/role-reads.js';
 import {
@@ -54,11 +59,14 @@ import {
 } from '../../canonical-model/src/record-fact.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
 import {
-  agentDelegationOf,
-  standingAuthorityOf,
+  whoActs,
   type TrustedRequestContext,
 } from '../../runtime/src/request-context.js';
-import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import {
+  trustedContextForRequestRuntimeView,
+  viewWithEngines,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
 import {
   registeredQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -105,6 +113,8 @@ export interface CompanyQueryDesign {
   readonly queries: CompanyQueries;
   /** One that does not stand in the design yet, planned against it. */
   readonly planned: (block: LogicBlockDefinition) => CompanyQueryPlan | string;
+  /** What engines give to this design once that one stands in it. */
+  readonly engines: (block: LogicBlockDefinition) => EnginesInUse | null;
   readonly words: (fieldId: string) => FieldWords | undefined;
 }
 /** One walk of a release's design for all its queries; kept with the release. */
@@ -163,6 +173,16 @@ export function companyQueryDesign(definition: unknown): CompanyQueryDesign {
   return {
     queries: companyQueries(definition),
     planned: (block) => plannedCompanyQuery(definition, block),
+    engines: (block) =>
+      enginesInUse({
+        ...(definition as object),
+        logicBlocks: [
+          ...rows(definition, 'logicBlocks').filter(
+            ({ logicBlockId }) => logicBlockId !== block.logicBlockId,
+          ),
+          block,
+        ],
+      }),
     words: (fieldId) =>
       (fields ??= walk()).get(fieldId) ?? {
         // A type's stage, which no field declares.
@@ -200,8 +220,10 @@ function companyMoment(instant: Date, zone: string): string {
   const away = Math.abs(minutes);
   return `${local}${minutes < 0 ? '-' : '+'}${two(Math.floor(away / 60))}:${two(away % 60)}`;
 }
-/** The company's own day of a moment: it begins at `boundary`, not midnight. */
-function companyDay(instant: Date, zone: string, boundary: string): string {
+/** The company's own day of a moment, by the calendar of that moment: it begins
+ * at `boundary`, not midnight. */
+function companyDay(instant: Date, calendar: Calendar): string {
+  const { zone, boundary } = calendarAt(instant, calendar.spans, calendar);
   const [hours = 0, minutes = 0] = boundary.split(':').map(Number);
   const local = Date.parse(`${companyMoment(instant, zone).slice(0, 19)}Z`);
   return new Date(local - (hours * 60 + minutes) * 60_000)
@@ -213,7 +235,11 @@ class NotShown extends Error {}
 class TooMany extends Error {}
 class TimedOut extends Error {}
 
-type Calendar = { readonly zone: string; readonly boundary: string };
+type Calendar = {
+  readonly zone: string;
+  readonly boundary: string;
+  readonly spans: DaySpans;
+};
 
 /** A value an engine declares, as the column says it. */
 function engineSaid(
@@ -242,7 +268,11 @@ function engineSaid(
     return value.kind === 'choice'
       ? (value.options.find(({ optionId }) => optionId === text)?.label ?? null)
       : null;
-  if (said === 'moment') return companyMoment(new Date(text), calendar.zone);
+  if (said === 'moment')
+    return companyMoment(
+      new Date(text),
+      calendarAt(new Date(text), calendar.spans, calendar).zone,
+    );
   return value.kind === 'yesNo' ? text === 'true' : text;
 }
 /** One row of an engine's source, as the program is handed it. */
@@ -357,13 +387,16 @@ function rowOf(
         break;
       }
       case 'moment':
-        values[key] = companyMoment(new Date(text), calendar.zone);
+        values[key] = companyMoment(
+          new Date(text),
+          calendarAt(new Date(text), calendar.spans, calendar).zone,
+        );
         break;
       default:
         values[key] =
           field?.kind === 'dateTimeFieldType'
             ? field.instant
-              ? companyDay(new Date(text), calendar.zone, calendar.boundary)
+              ? companyDay(new Date(text), calendar)
               : text.slice(0, 10)
             : text;
     }
@@ -410,8 +443,8 @@ export async function whoMayAsk(
   /** A run of a workflow: the one automation that is answered. */
   run = false,
 ): Promise<'notAPerson' | 'notHere' | null> {
-  if (agentDelegationOf(context) || standingAuthorityOf(context))
-    return 'notAPerson';
+  // DOOR-1: a program neither, until the slice that reads queries for one.
+  if (whoActs(context).kind !== 'person') return 'notAPerson';
   if (!here) return 'notHere';
   // Until the process that holds no login runs a company's code.
   if (isStaffRequest(context)) return 'notHere';
@@ -646,7 +679,10 @@ export function companyReadingDoor({
           const calendar = await withTrustedRequestRead(
             pool,
             context,
-            (client) => companyAccountHorizon(client, company),
+            async (client) => ({
+              ...(await companyAccountHorizon(client, company)),
+              spans: await daySpans(client, company),
+            }),
           );
           const reads: (readonly ReadRow[])[] = [];
           for (const one of asked)
@@ -701,15 +737,37 @@ export function companyQueriesOf(
       readonly design: CompanyQueryDesign;
     },
 ) {
-  const door = companyReadingDoor({ ...request, words: request.design.words });
+  const { design } = request;
+  const through = (view: RequestRuntimeView) =>
+    companyReadingDoor({ ...request, view, words: design.words });
+  const live = through(request.view);
+  // QUERY-TRIAL-1: the release that runs knows nothing of what a draft alone
+  // reads; without it a figure ended in an error, and rows were told as none.
+  const drafts = new WeakMap<PlannedRead, LogicBlockDefinition>();
+  const door: CompanyReadingDoor = {
+    ...live,
+    read: (company, asked, remaining) => {
+      const draft = asked[0] && drafts.get(asked[0].read);
+      return (
+        draft
+          ? through(viewWithEngines(request.view, design.engines(draft)))
+          : live
+      ).read(company, asked, remaining);
+    },
+  };
   const page = companyQuestions({
     door,
     ...(request.execute && { execute: request.execute }),
   });
   return {
-    of: request.design.queries.of,
-    ids: request.design.queries.ids,
-    planned: request.design.planned,
+    of: design.queries.of,
+    ids: design.queries.ids,
+    planned: (block: LogicBlockDefinition) => {
+      const plan = design.planned(block);
+      if (typeof plan === 'object')
+        for (const read of plan.reads) drafts.set(read, block);
+      return plan;
+    },
     ...page,
   };
 }

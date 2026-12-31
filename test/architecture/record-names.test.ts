@@ -22,7 +22,10 @@ const ADMITTED: readonly {
   {
     why: 'The shared namer itself, the title of the pressed record, the record a limit is about, which asks the total, the names and whose the record is before it (TOTALS-RULE-1), and timelines, which a type kept to own records cannot have.',
     files: {
-      'module-runtime-interpreter.ts': 7,
+      // FIRST-GUESS-1: the eighth is the list a guess is made from: whose each
+      // record is stands in the statement, after the read of its type and of
+      // its title was asked (`guessListOf`; control first-guess-records-of-others).
+      'module-runtime-interpreter.ts': 8,
     },
   },
   {
@@ -32,18 +35,26 @@ const ADMITTED: readonly {
       // Lists over records (SOURCES-MORE-1): `typedRecords` puts whose they are
       // into every statement, and asks each type's own read before it.
       'approval-read.ts': 1,
+      // The accounts this program proposes; no record of anybody.
+      'books-start-read.ts': 1,
+      'currency-read.ts': 1,
       'due-again-read.ts': 5,
       // Expected numbers are for who may read all of them and what they are of;
       // a design keeps nobody to their own records of these types.
       'expected-read.ts': 1,
+      'erasing-read.ts': 1,
       'give-numbers.ts': 1,
       'linked-record-facts.ts': 1,
       'made-plan-read.ts': 3,
+      // `typedRecords`, as above: the emails, and the papers that were read.
+      'mail-read.ts': 5,
       // Many at once only for who may read the whole list, not only their own.
       'many-record-labels.ts': 1,
       // Its papers, and the names of all parties of the type, are read only for who may
       // read every one of them (`readsPapers`).
       'match-papers.ts': 2,
+      // Payments online: each joined with its paper through `typedRecords`.
+      'online-payment-read.ts': 2,
       'open-accounts.ts': 1,
       'open-documents-read.ts': 2,
       // EXPLAIN-1: what an odd entry is called, told to who may read its whole
@@ -54,7 +65,8 @@ const ADMITTED: readonly {
       'pick-sheet-read.ts': 3,
       // Who went past an open list: the same, and the company that was asked for.
       'ready-before-read.ts': 2,
-      'record-changes-read.ts': 1,
+      // The other is the name of an app that did it, which is no record.
+      'record-changes-read.ts': 2,
       'record-follows-host.ts': 2,
       'step-due-read.ts': 1,
       'time-read.ts': 1,
@@ -67,7 +79,7 @@ const ADMITTED: readonly {
       'lines-moved.ts': 1,
       // The payment that is taken back, and the papers it comes off: told only to
       // who may do both.
-      'match-steps.ts': 2,
+      'paper-payment.ts': 2,
       'move-approval-service.ts': 1,
       'record-facts.ts': 3,
       'starting-prices.ts': 2,
@@ -81,16 +93,19 @@ const ADMITTED: readonly {
     why: 'No record of a company: columns, constraints, files, the person themself.',
     files: {
       'document-attachments.ts': 1,
+      'mail-files.ts': 1,
       // The names of the person's own companies, told only where they passed.
       'grouped-report.ts': 1,
       'migrations.ts': 12,
       'module-storage-materializer.ts': 13,
       'record-file-import.ts': 2,
       // The names of fields, as the design has them.
+      // What the design calls a field, for the review.
       'record-with-lines.ts': 1,
       'request-context.ts': 1,
       // The answers of two reports, each read as that report by itself.
       'source-beside-sql.ts': 1,
+      'send-step.ts': 1,
       'source-report-sql.ts': 1,
       'work-log.ts': 1,
     },
@@ -180,8 +195,10 @@ test('OWN-NAMES-1: the shared place asks whose the record is, and is the only on
   for (const [file, text] of sources)
     if (file !== NAMER) assert.equal(count(text, /\bnames\.own\(/gu), 0, file);
   // A title column is found for the namer, for the pressed record, and for the
-  // record a limit is about, which asks whose it is first (TOTALS-RULE-1).
-  assert.equal(count(namer, /\blistTitleColumn\(/gu), 5, HOW);
+  // record a limit is about, which asks whose it is first (TOTALS-RULE-1); and
+  // once for the ID of the column alone: whether it is kept from the person is
+  // asked before anything is told, and no name is read there (OUTSIDE-1-A2).
+  assert.equal(count(namer, /\blistTitleColumn\(/gu), 6, HOW);
   // Granted reads are copied with whose records they show, or name nothing.
   assert.equal(
     count(namer, /new Set\(\s*await withRecordCompanyPolicyClient/gu),

@@ -27,6 +27,7 @@ import {
   ROW_FITS_SOURCE,
   ROW_MAKES_SOURCE,
 } from '../../canonical-model/src/row-make-ids.js';
+import { RULE_WORTH_SEEN } from '../../canonical-model/src/currency-words.js';
 import { startingValues } from '../../canonical-model/src/starting-value-schema.js';
 import { chosenWords } from '../../canonical-model/src/starting-value.js';
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
@@ -143,6 +144,13 @@ export function rowRefusal(error: unknown): StepRefused | null {
           'refused',
           'Something hangs on what was made, such as lines that were typed on it. Remove that first, on its own page, then undo it here. Nothing was done.',
         );
+      // BATCH-302: what the company's own rule on the move waits for, in the
+      // words the press on its page uses: a paper, a photo, words to agree to.
+      case 'MODULE_TRANSITION_GUARD_REFUSED':
+        return refused(
+          'refused',
+          at.message.replace(/ Nothing was changed\./u, ' Nothing was done.'),
+        );
       // Its type posts by a rule of the company, which says why it refuses.
       case 'MODULE_POSTING_RULE_REFUSED':
         return refused(
@@ -247,6 +255,8 @@ export function rowMakeEngines(options: {
     | 'previewTaskEligibility'
     | 'prepareIssueConfirmation'
     | 'previewMoveWarnings'
+    | 'previewRuleWorth'
+    | 'reviewWorth'
     | 'proposeChoices'
   >;
   readonly mediation: SemanticOperationMediationAuthority;
@@ -488,13 +498,41 @@ export function rowMakeEngines(options: {
                   reviewed,
                   company,
                 );
-          const input = (issue?.review.input ??
-            (await inputOf(child))) as unknown as ImmutableJsonValue;
           const catalog = catalogOf(child);
           const operation = catalog.find(
             (one) => one.operationId === operationId,
           )!;
           const { confirmation } = operation;
+          const given = await inputOf(child);
+          const { recordId } = given as { readonly recordId: string };
+          // CURRENCY-1: what it books in another currency than that of the books
+          // is read with its rate, as a warning is: before the yes that is bound
+          // to it, or by nobody, and then the row stays.
+          const abroad =
+            !issue && 'documentPosting' in operation
+              ? await operationGateway.reviewWorth(
+                  child as View,
+                  operationId,
+                  recordId,
+                  company,
+                )
+              : null;
+          const byRule =
+            operation.effect.kind === 'transitionStateEffect'
+              ? await operationGateway.previewRuleWorth(
+                  child as View,
+                  operationId,
+                  recordId,
+                  company,
+                )
+              : null;
+          const worth = issue?.review.worth ?? abroad?.worth ?? byRule;
+          if (worth) looked.push({ warnings: [worth] });
+          const input = (issue?.review.input ??
+            abroad?.input ?? {
+              ...given,
+              ...(byRule !== null && { [RULE_WORTH_SEEN]: byRule }),
+            }) as unknown as ImmutableJsonValue;
           if (issue) looked.push(issue.review);
           // BATCH-296: what the company wants a person to read before this move.
           else if (
@@ -506,7 +544,7 @@ export function rowMakeEngines(options: {
               warnings: await operationGateway.previewMoveWarnings(
                 child as View,
                 operationId,
-                (input as { readonly recordId: string }).recordId,
+                recordId,
                 company,
               ),
             });

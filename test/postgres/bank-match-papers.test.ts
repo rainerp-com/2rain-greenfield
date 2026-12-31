@@ -1,4 +1,4 @@
-// postgres-suite: postgres-895 (estimate 135 s)
+// postgres-suite: postgres-921 (estimate 135 s)
 /**
  * BANK-MATCH-1, slice 2, on real pages: a line of a statement finds what it stands for among
  * invoices and bills nobody booked a payment for. One press makes the payment, uses it, books
@@ -39,6 +39,11 @@ import {
   type Json,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
+import {
+  correctRate,
+  runAfter,
+  useOtherCurrencies,
+} from '../helpers/other-currency.js';
 import { PARTY_ACCOUNT } from '../helpers/bank-file-designs.js';
 import { partyAccount, warnedIssue } from '../helpers/pay-file-designs.js';
 import { readSourceView, readyList } from '../helpers/source-lists.js';
@@ -141,15 +146,21 @@ test(
         const g = booksGaps(w);
         const f = await ledgerFileWorld(w);
         const bank = w.accounts.get(`${COMPANY} 1010`)!;
-        const line = async (amount: number, words: string, day = DAY) => {
+        const line = async (
+          amount: number,
+          words: string,
+          day = DAY,
+          account = bank,
+          currency = 'CAD',
+        ) => {
           const [made] = await w.asOwner<{ id: string }>(
             `WITH i AS (INSERT INTO platform.bank_imports (tenant_id,environment_id,company_id,import_id,account_id,currency_code,way,file_name,file_sha256,
                  first_day,last_day,whole,lines_came,lines_here,principal_id,invocation_id)
-               SELECT p.tenant_id,p.environment_id,$1,gen_random_uuid(),$2,'CAD','file','bank.csv',repeat(replace(gen_random_uuid()::text,'-',''),2),$3,$3,false,
+               SELECT p.tenant_id,p.environment_id,$1,gen_random_uuid(),$2,$7,'file','bank.csv',repeat(replace(gen_random_uuid()::text,'-',''),2),$3,$3,false,
                  1,0,gen_random_uuid(),gen_random_uuid() FROM platform.active_release_pointers p WHERE p.release_id=$4 RETURNING *)
              INSERT INTO platform.bank_lines (tenant_id,environment_id,company_id,account_id,currency_code,import_id,place,day,amount,words)
-               SELECT i.tenant_id,i.environment_id,i.company_id,i.account_id,'CAD',i.import_id,1,$3,$5,$6 FROM i RETURNING line_id AS id`,
-            [COMPANY, bank, DAY, w.releaseId, amount, words],
+               SELECT i.tenant_id,i.environment_id,i.company_id,i.account_id,$7,i.import_id,1,$3,$5,$6 FROM i RETURNING line_id AS id`,
+            [COMPANY, account, DAY, w.releaseId, amount, words, currency],
           );
           if (day !== DAY) assert.fail('one day in this test');
           return made!.id;
@@ -161,6 +172,7 @@ test(
           amount: string,
           day = before(50),
           type = MOORING,
+          currency = 'CAD',
         ) => {
           const recordId = randomUUID();
           const own = (local: string) => `${NS}:field.${type}_${local}`;
@@ -169,7 +181,7 @@ test(
             legalEntityId: COMPANY,
             values: {
               [own('name')]: 'Berth',
-              [own('currency')]: 'CAD',
+              [own('currency')]: currency,
               [own('document_date')]: day,
             },
             relations: { [`${NS}:relation.${type}_customer`]: customer },
@@ -241,8 +253,9 @@ test(
           id: string,
           names: readonly string[],
           more: Readonly<Record<string, string>> = {},
+          actor?: string,
         ) => {
-          const answer = await http().post(linesAt, {
+          const answer = await http(actor).post(linesAt, {
             stepButton: tie.actionId,
             stepRow: id,
             stepStage: 'review',
@@ -252,10 +265,15 @@ test(
           });
           return { ...answer, text: text(answer.html) };
         };
-        const yes = async (at: string, html: string, stepKey?: string) =>
+        const yes = async (
+          at: string,
+          html: string,
+          stepKey?: string,
+          actor?: string,
+        ) =>
           text(
             (
-              await http().post(at, {
+              await http(actor).post(at, {
                 ...engineForm(html, 'review'),
                 ...(stepKey && { stepKey }),
               })
@@ -959,6 +977,426 @@ test(
               form.slice(-1500),
             );
             assert.match(form, /may not read or pay are not among these/u);
+          },
+        );
+
+        /** An entry nobody has a paper for: so much came to that account. */
+        const entryAlone = (
+          account: string,
+          amount: number,
+          currency = 'CAD',
+        ) =>
+          w.asOwner(
+            `SELECT north_star_internal.ledger_write_entry($1,$2,'manual',$3,$6,$4,$5,NULL) FROM set_config('north_star.ledger_entry_written','',true)`,
+            [
+              w.releaseId,
+              COMPANY,
+              JSON.stringify({ civil: DAY }),
+              JSON.stringify([
+                { accountId: account, side: 'D', amount },
+                {
+                  accountId: w.accounts.get(`${COMPANY} 4000`),
+                  side: 'C',
+                  amount,
+                },
+              ]),
+              JSON.stringify({
+                operationReceiptId: randomUUID(),
+                entryOrdinal: 1,
+              }),
+              currency,
+            ],
+          );
+        // The page itself is shown to who may read the journals.
+        const READS = ['legal_entity_read', 'bookkeeping_draft_read'];
+        const RECONCILE = [...READS, 'bookkeeping_bank_reconcile'];
+        /** A line of 1.50 less than its entry, matched by who holds only the right of the bank;
+         * and what who has the tick of the month reads of the whole of it, and of a difference. */
+        const byRight = async (
+          account: string,
+          currency: string,
+          cents: number,
+          worth: RegExp | null,
+        ) => {
+          const whole = `${String(cents / 100)}.00`;
+          const pressed = async (words: string, amount: number) => {
+            await entryAlone(account, cents, currency);
+            const id = await line(amount, words, DAY, account, currency);
+            const names = async () =>
+              (await open(id, 'buyer')).boxes
+                .filter(
+                  ({ says }) => /Entry/u.test(says) && says.includes(whole),
+                )
+                .slice(0, 1)
+                .map(({ name }) => name);
+            return {
+              id,
+              names,
+              read: async () => review(id, await names(), {}, 'buyer'),
+            };
+          };
+          const short = await pressed(`SHORT ${currency}`, cents - 150);
+          await g.holdsOnly('buyer', null, READS);
+          assert.deepEqual(
+            await short.names(),
+            [],
+            'a line shown without a right',
+          );
+          await g.holdsOnly('buyer', null, RECONCILE);
+          const read = await short.read();
+          assert.match(
+            read.text,
+            worth ??
+              /The difference of 1\.50 is booked on 6000 Rent, dated [\d-]+\. The whole match/u,
+            `who may match cannot: ${read.text}`,
+          );
+          const at = await w.entries();
+          assert.match(
+            await yes(linesAt, read.html, undefined, 'buyer'),
+            /The line is matched/u,
+          );
+          assert.equal(await w.entries(), at + 1);
+
+          const even = await pressed(`EVEN ${currency}`, cents);
+          // The tick alone opens the figure of a match, and of nothing else.
+          const ticks = await g.holdsOnly('buyer', COMPANY, READS, [
+            'prepareMonth',
+          ]);
+          const told = (operation: string) =>
+            w.asOwner(
+              "SELECT platform.currency_worth_read($1,$2,$3,1.5,$4) FROM set_config('north_star.principal_id',$5,true)",
+              [
+                COMPANY,
+                currency,
+                DAY,
+                `${NS}:operation.bookkeeping_bank_${operation}`,
+                ticks,
+              ],
+            );
+          await told('match');
+          for (const other of ['line_post', 'deposit'])
+            await assert.rejects(told(other), /ledger\.unavailable/u, other);
+          // Its page is shown to a role that has the button by name beside the tick.
+          await g.holdsOnly('buyer', COMPANY, RECONCILE, ['prepareMonth']);
+          const seen = await even.read();
+          assert.match(
+            seen.text,
+            /Nothing is written into the books/u,
+            seen.text,
+          );
+          // The code stands beside the figures only where it is another currency.
+          assert.equal(
+            /Matched, USD Left after it, USD/u.test(seen.text),
+            worth !== null,
+          );
+          // The tick books no difference, as before, in any currency.
+          const kept = await pressed(`KEPT ${currency}`, cents - 150);
+          assert.match((await kept.read()).text, /your role does not do that/u);
+          assert.equal(await w.entries(), at + 3);
+        };
+        await t.test(
+          'CURRENCY-1: who holds only the right of the bank matches with a small difference, and is told none by the tick, in a company of one currency',
+          () => byRight(bank, 'CAD', 8100, null),
+        );
+
+        await t.test(
+          'CURRENCY-1: a line in dollars says its rate and what the invoice loses before the yes, and another rate since is told',
+          async () => {
+            const dollars = randomUUID();
+            await useOtherCurrencies(
+              w.pool,
+              COMPANY,
+              {
+                USD: [
+                  [before(50), '1.35'],
+                  [DAY, '1.3'],
+                ],
+              },
+              { accounts: { '1020': [dollars, 'USD'] } },
+            );
+            const own = await party('Harbour of Dollars');
+            const paper = await invoice(
+              own,
+              '1000',
+              before(50),
+              MOORING,
+              'USD',
+            );
+            const id = await line(100000, 'IN DOLLARS', DAY, dollars, 'USD');
+            const ticked = async () =>
+              (await open(id)).boxes
+                .filter((one) => one.ticked)
+                .map(({ name }) => name);
+            const at = await w.entries();
+            const first = await review(id, await ticked());
+            // 1,000.00 came in at 1.35 and is paid at 1.30.
+            assert.match(
+              first.text,
+              /USD 1000\.00 at 1\.3 of [\d-]+: CAD 1300\.00\. Loss CAD 50\.00, on 7200/u,
+            );
+            assert.equal(await w.entries(), at, 'the look left something');
+            assert.equal(await mooring(paper), 'open 1000');
+            await correctRate(w.pool, COMPANY, 'USD', DAY, '1.29');
+            const late = await yes(linesAt, first.html);
+            assert.doesNotMatch(late, /The line is matched/u, late);
+            assert.equal(await w.entries(), at, 'booked at a rate nobody read');
+            const again = await review(id, await ticked());
+            assert.match(
+              again.text,
+              /at 1\.29 of [\d-]+: CAD 1290\.00\. Loss CAD 60\.00, on 7200/u,
+            );
+            const done = await yes(linesAt, again.html);
+            assert.match(done, /The line is matched/u, done);
+            assert.equal(await mooring(paper), 'settled 0');
+            const [net] = await w.asOwner<{ net: string }>(
+              `SELECT sum(CASE l.side WHEN 'D' THEN l.home_amount ELSE -l.home_amount END)::text AS net
+                 FROM platform.ledger_lines l JOIN platform.ledger_accounts a ON (a.company_id,a.account_id)=(l.company_id,l.account_id)
+                WHERE l.company_id=$1 AND a.account_code='7200'`,
+              [COMPANY],
+            );
+            assert.equal(net!.net, '6000');
+          },
+        );
+
+        const dollarsAt = async () =>
+          (
+            await w.asOwner<{ id: string }>(
+              "SELECT account_id AS id FROM platform.ledger_accounts WHERE company_id=$1 AND account_code='1020'",
+              [COMPANY],
+            )
+          )[0]!.id;
+        /** What each account holds at home, those with nothing left out. */
+        const held = async () =>
+          Object.fromEntries(
+            (
+              await w.asOwner<{ code: string; home: string }>(
+                `SELECT a.account_code AS code, sum(CASE l.side WHEN 'D' THEN l.home_amount ELSE -l.home_amount END)::text AS home
+                   FROM platform.ledger_lines l JOIN platform.ledger_accounts a ON (a.company_id,a.account_id)=(l.company_id,l.account_id)
+                  WHERE l.company_id=$1 GROUP BY 1 HAVING sum(CASE l.side WHEN 'D' THEN l.home_amount ELSE -l.home_amount END)<>0 ORDER BY 1`,
+                [COMPANY],
+              )
+            ).map(({ code, home }) => [code, Number(home)]),
+          );
+        /** What moved since, by account. */
+        const moved = async (was: Readonly<Record<string, number>>) => {
+          const now = await held();
+          return Object.fromEntries(
+            [...new Set([...Object.keys(was), ...Object.keys(now)])]
+              .sort()
+              .map((code) => [code, (now[code] ?? 0) - (was[code] ?? 0)])
+              .filter(([, by]) => by !== 0),
+          );
+        };
+        const tickedOf = async (id: string) =>
+          (await open(id)).boxes
+            .filter((one) => one.ticked)
+            .map(({ name }) => name);
+        const rate = (to: string) =>
+          correctRate(w.pool, COMPANY, 'USD', DAY, to);
+        /** The press, with another rate typed after its last look. */
+        const lateOn = async (id: string, to: string) => {
+          const names = await tickedOf(id);
+          assert.ok(names.length, 'nothing is ticked');
+          return runAfter(
+            w.app.runtime,
+            'matchLine',
+            { company: COMPANY, rowId: id },
+            {
+              entries: names
+                .map((name) => name.slice('ask:entries@'.length))
+                .join(','),
+            },
+            () => rate(to),
+          );
+        };
+
+        await t.test(
+          'CURRENCY-1: a rate typed after the last look books nothing: a paper with a fee, and the undo to the cent',
+          async () => {
+            await rate('1.3');
+            const own = await party('Fee of Dollars');
+            const paper = await invoice(own, '400', before(50), MOORING, 'USD');
+            // 398.00 arrived; 2.00 stayed with the bank.
+            const id = await line(
+              39800,
+              'FEE OF DOLLARS',
+              DAY,
+              await dollarsAt(),
+              'USD',
+            );
+            const at = await w.entries();
+            const was = await held();
+            const late = await lateOn(id, '1.28');
+            assert.equal(
+              await w.entries(),
+              at,
+              'a paper was paid at a rate that nobody read',
+            );
+            assert.equal(late.kind, 'refused', late.says);
+            assert.match(
+              late.says,
+              /changed since you read it.*USD 400\.00 at 1\.28 of [\d-]+: CAD 512\.00\. Loss CAD 28\.00, on 7200/u,
+            );
+            assert.equal(await mooring(paper), 'open 400');
+            const read = await review(id, await tickedOf(id));
+            // The difference says its rate as the payment does.
+            assert.match(
+              read.text,
+              /The difference of USD 2\.00 is booked on 6000 Rent, dated [\d-]+\. USD 2\.00 at 1\.28 of [\d-]+: CAD 2\.56\./u,
+            );
+            const done = await yes(linesAt, read.html);
+            assert.match(done, /The line is matched/u, done);
+            assert.equal(await mooring(paper), 'settled 0');
+            // 512.00 came for 540.00; 2.56 of it is the fee.
+            assert.deepEqual(await moved(was), {
+              '1020': 50944,
+              '1100': -54000,
+              '6000': 256,
+              '7200': 2800,
+            });
+            // Whatever the rate is by then, each goes back at its own cents.
+            await rate('1.4');
+            const back = await undoOf('FEE OF DOLLARS');
+            assert.match(
+              await yes(matchesAt, back.html),
+              /The match is undone/u,
+            );
+            assert.deepEqual(await moved(was), {});
+            assert.equal(await mooring(paper), 'open 400');
+          },
+        );
+
+        await t.test(
+          'CURRENCY-1: a small difference beside an entry alone says its rate and is bound to it',
+          async () => {
+            await rate('1.3');
+            const dollars = await dollarsAt();
+            await entryAlone(dollars, 7000, 'USD');
+            const id = await line(6850, 'ALONE', DAY, dollars, 'USD');
+            const { boxes } = await open(id);
+            const names = boxes
+              .filter(({ says }) => /Entry/u.test(says) && /70\.00/u.test(says))
+              .map(({ name }) => name);
+            assert.equal(names.length, 1, JSON.stringify(boxes));
+            const at = await w.entries();
+            const late = await runAfter(
+              w.app.runtime,
+              'matchLine',
+              { company: COMPANY, rowId: id },
+              { entries: names[0]!.slice('ask:entries@'.length) },
+              () => rate('1.2'),
+            );
+            assert.equal(
+              await w.entries(),
+              at,
+              'a difference was booked at a rate that nobody read',
+            );
+            assert.match(
+              late.says,
+              /changed since you read it.*USD 1\.50 at 1\.2 of [\d-]+: CAD 1\.80\./u,
+            );
+            const read = await review(id, names);
+            assert.match(
+              read.text,
+              /The difference of USD 1\.50 is booked on 6000 Rent, dated [\d-]+\. USD 1\.50 at 1\.2 of [\d-]+: CAD 1\.80\./u,
+            );
+            assert.match(await yes(linesAt, read.html), /The line is matched/u);
+            assert.equal(await w.entries(), at + 1);
+          },
+        );
+
+        await t.test(
+          'CURRENCY-1: the same in dollars, where the difference says its rate',
+          async () => {
+            await rate('1.3');
+            await byRight(
+              await dollarsAt(),
+              'USD',
+              8200,
+              /The difference of USD 1\.50 is booked on 6000 Rent, dated [\d-]+\. USD 1\.50 at 1\.3 of [\d-]+: CAD 1\.95\./u,
+            );
+          },
+        );
+
+        await t.test(
+          'CURRENCY-1: money between two own accounts in dollars, from a line, is bound to the rate that was read',
+          async () => {
+            await rate('1.3');
+            const second = randomUUID();
+            await w.asOwner(
+              "SELECT north_star_internal.ledger_put_account($1,$2,'1021','northstar.ledger:role.cash','Second in USD',true)",
+              [COMPANY, second],
+            );
+            await w.asOwner(
+              "UPDATE platform.ledger_accounts SET takes_currency='USD' WHERE account_id=$1",
+              [second],
+            );
+            const out = await line(
+              -250000,
+              'TO THE SECOND',
+              DAY,
+              await dollarsAt(),
+              'USD',
+            );
+            await line(250000, 'FROM THE FIRST', DAY, second, 'USD');
+            const names = (await open(out)).boxes
+              .filter(({ says }) => /your account 1021/u.test(says))
+              .map(({ name }) => name);
+            assert.equal(names.length, 1);
+            const at = await w.entries();
+            const was = await held();
+            const late = await runAfter(
+              w.app.runtime,
+              'matchLine',
+              { company: COMPANY, rowId: out },
+              { entries: names[0]!.slice('ask:entries@'.length) },
+              () => rate('1.31'),
+            );
+            assert.equal(
+              await w.entries(),
+              at,
+              'own money was booked at a rate that nobody read',
+            );
+            assert.match(
+              late.says,
+              /changed since you read it.*USD 2500\.00 at 1\.31 of [\d-]+: CAD 3275\.00\./u,
+            );
+            const read = await review(out, names);
+            assert.match(read.text, /at 1\.31 of [\d-]+: CAD 3275\.00\./u);
+            assert.match(
+              await yes(linesAt, read.html),
+              /Both lines are matched/u,
+            );
+            assert.deepEqual(await moved(was), {
+              '1020': -327500,
+              '1021': 327500,
+            });
+          },
+        );
+
+        await t.test(
+          'CURRENCY-1: a line in the money of the books is tried beforehand for the warning of the company alone, and nothing is said of a rate',
+          async () => {
+            const own = await party('Plain Water');
+            await invoice(own, '77');
+            const id = await line(7700, 'PLAIN WATER');
+            const names = await tickedOf(id);
+            const gateway = w.app.runtime.operationGateway;
+            const real = gateway.prepareIssueConfirmation;
+            let tried = 0;
+            gateway.prepareIssueConfirmation = function (...args) {
+              tried += 1;
+              return real.apply(this, args);
+            };
+            try {
+              const read = await review(id, names);
+              assert.match(read.text, /A payment of 77\.00/u);
+              // AI-WARNS-1: what stands on the Issue of this type is asked of the payment itself.
+              assert.equal(tried, 1, 'the press was tried for something else');
+              assert.doesNotMatch(read.text, /\bat 1\b|Gain|Loss/u);
+            } finally {
+              gateway.prepareIssueConfirmation = real;
+            }
           },
         );
       },

@@ -52,7 +52,7 @@
         {
           "file": "test/postgres/bulk-jobs.test.ts",
           "name": "only what this person sees, in this company",
-          "expected": "another company"
+          "expected": "Missing expected rejection"
         }
       ]
     },
@@ -145,13 +145,18 @@
           "file": "test/postgres/bulk-rest.test.ts",
           "name": "the two ways on, by the buttons of the list",
           "expected": "did not match"
+        },
+        {
+          "file": "test/postgres/bulk-rest.test.ts",
+          "name": "one by one: in the order of the day that it is booked by",
+          "expected": "openItem.unavailable"
         }
       ]
     },
     {
       "name": "bulk-undo-beside-a-piece",
       "claim": "An undo is refused while a piece of the stopped job is still under way: none of its records is left changed for good.",
-      "file": "db/migrations/0425_file_jobs.sql",
+      "file": "db/migrations/0452_books_in.sql",
       "original": "(d.tenant_id,d.environment_id,of_job)\n      AND r.state IN ('open','alone') ORDER BY r.ordinal FOR UPDATE NOWAIT;\n",
       "replacement": "(d.tenant_id,d.environment_id,of_job)\n      AND r.state IN ('open','alone') ORDER BY r.ordinal FOR UPDATE SKIP LOCKED;\n",
       "test": {

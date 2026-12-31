@@ -109,7 +109,7 @@ const PLACED: Partial<Record<Kind, Readonly<Record<string, string>>>> = {
   },
   addReportRevision: {
     [SHOWN]:
-      'reportId body dimensions filters measures measureId outputs shape source grain listSurfaceId readPermissionId scope operands type maximumLength unitId currencyCode via codes basis collation presence classification parentRelationId bands bandId from through absentLabel required raised booked permissionId voidPapers stateId columns subtotals engine sourceId chosen choiceId optionId keep where rows columnId none sums ask against lines lineId turned rest restBy onlyFilled day figures show total balance opening movement closing compare opens csv beside ours theirs on loose emptyMeets pairs difference ofOurs ofTheirs missingIsNothing turns is to differs more chart explain limits per amount percent over try most status kind:direct kind:equals kind:membership kind:dateRange kind:inline kind:count kind:sum kind:table kind:csv kind:chart kind:generatedCollection kind:fixed kind:stored kind:calendar kind:age kind:min kind:max kind:average kind:distinctCount kind:distinctTargets kind:approved kind:by kind:lines kind:sorted',
+      'reportId body dimensions filters measures measureId outputs shape source grain listSurfaceId readPermissionId scope operands type maximumLength unitId currencyCode via codes basis collation presence classification parentRelationId bands bandId from through absentLabel required raised booked permissionId voidPapers stateId columns subtotals engine sourceId chosen choiceId optionId keep where rows columnId none sums ask against lines lineId turned rest restBy onlyFilled day figures show total balance opening movement closing compare opens csv beside ours theirs on loose emptyMeets pairs difference ofOurs ofTheirs missingIsNothing turns is to differs more chart explain limits per amount percent over try most status apart papers layout least figure kind:direct kind:equals kind:membership kind:dateRange kind:inline kind:count kind:sum kind:table kind:csv kind:chart kind:generatedCollection kind:fixed kind:stored kind:calendar kind:age kind:min kind:max kind:average kind:distinctCount kind:distinctTargets kind:approved kind:by kind:lines kind:sorted',
   },
   addMeasureRevision: {
     [SHOWN]:
@@ -139,21 +139,22 @@ const PLACED: Partial<Record<Kind, Readonly<Record<string, string>>>> = {
   declareFileImport: {
     [HELD]: 'mustTotal same',
     [OFFERED]:
-      'take page buttonText columns labels column months across totals ifSame step lineType makeMissing',
+      'take page buttonText columns labels column months across totals ifSame step stepKind fixed sideAmount side lineType makeMissing',
   },
   declareRecordCodes: { [OFFERED]: `codes camera ${button}` },
   declarePartnerCodes: { [OFFERED]: 'codes partner thing code' },
   declareBudget: {
     [SHOWN]: 'account month amountField remove',
     [OFFERED]:
-      'writes button columns column across totals must same then step operationId lines missing',
+      'writes button columns column across totals must same then step operationId lines missing fixed sides amount side',
   },
   declareOrderedCost: {
     [SHOWN]:
       'link amountField stages quantityField unitField billedQuantities billedUnits remove',
   },
   declareFirstPage: {
-    [SHOWN]: 'roleKey page roles opensFirstFor menu texts parts',
+    [SHOWN]:
+      'roleKey page roles opensFirstFor menu texts parts asks question yes no unsure most',
   },
   declareCompanyLook: {
     [SHOWN]: 'accent brand ground corners rows mode labels',
@@ -163,6 +164,11 @@ const PLACED: Partial<Record<Kind, Readonly<Record<string, string>>>> = {
     [OFFERED]: `copy off name along starts backLink asksLink asksField ${button}`,
   },
   declareNewBeside: { [OFFERED]: 'where asks at' },
+  declareOtherNames: { [OFFERED]: 'names from writes list name link' },
+  declareReadySet: {
+    [OFFERED]:
+      'show set setId about status offered noneIn says unless in questions questionId type required options optionId most asks from sourceId where column answer fills ask steps stepId act each answers row',
+  },
 };
 
 interface Def {

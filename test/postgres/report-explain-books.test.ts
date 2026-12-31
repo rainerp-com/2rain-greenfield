@@ -1,4 +1,4 @@
-// postgres-suite: postgres-901 (estimate 120 s)
+// postgres-suite: postgres-923 (estimate 120 s)
 /**
  * EXPLAIN-1, what changed in the books: a statement a company made on the form,
  * this year beside the last, over 100,000 posted entries with their 200,000
@@ -190,23 +190,28 @@ test('what changed in the books', { timeout: 900_000 }, async (t) => {
         const gate =
           "$3,p.release_id,p.fence,'northstar.current-policy/'||coalesce((SELECT policy_version::text FROM platform.current_policy_epochs e WHERE (e.tenant_id,e.environment_id)=($1,$2)),'0')";
         let there = 0;
-        for (const entries of [400, 1_600, 6_400]) {
-          await fill(there, entries);
-          there = entries;
-          const [lines] = await ask(
-            `ledger_source_lines(${gate},'2024-01-01','2026-01-01') l`,
+        try {
+          for (const entries of [400, 1_600, 6_400]) {
+            await fill(there, entries);
+            there = entries;
+            const [lines] = await ask(
+              `ledger_source_lines(${gate},'2024-01-01','2026-01-01') l`,
+            );
+            assert.equal(lines!.n, entries * 2);
+            const [held] = await ask(
+              `ledger_source_balances(${gate},'2026-01-01') l`,
+            );
+            assert.ok(held!.n > 0);
+          }
+          const { rows: known } = await w.pool.query(
+            "SELECT FROM pg_stats WHERE schemaname='platform' AND tablename IN ('ledger_entries','ledger_lines','ledger_accounts')",
           );
-          assert.equal(lines!.n, entries * 2);
-          const [held] = await ask(
-            `ledger_source_balances(${gate},'2026-01-01') l`,
-          );
-          assert.ok(held!.n > 0);
+          assert.equal(known.length, 0, 'the database had its statistics');
+        } finally {
+          // What comes next asks the same books, whatever this case found.
+          if (there < 6_400) await fill(there, 6_400);
+          await looks(true);
         }
-        const { rows: known } = await w.pool.query(
-          "SELECT FROM pg_stats WHERE schemaname='platform' AND tablename IN ('ledger_entries','ledger_lines','ledger_accounts')",
-        );
-        assert.equal(known.length, 0, 'the database had its statistics');
-        await looks(true);
       });
       await fill(6_400, ENTRIES);
       await w.pool.query(

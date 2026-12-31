@@ -85,7 +85,7 @@ export const meterReadingKind = defineChangeKind({
   drafter: {
     input: MeterReadingPatch,
     guidance:
-      "Use addMeterReading when a number on a record is a reading of a meter (hours run, distance, a counter) of the record it links to: a return, a check, a job, or a small record type for readings alone. `meter` is the meter's name; record types that give the same name for the same linked type read one meter. From then on a reading lower than the one before it is refused unless `reasonField` (a text) says why or `newMeterField` (a yes/no) says the meter is new. A new meter starts anew: its first reading adds no use. Every ID is one listed for that record type. Declare the reading before a declareDue that counts by it. It gives no permission and changes no stored record.",
+      "Use addMeterReading when a number on a record is a reading of a meter of what it links to (hours run, distance). The record may be a return, a check, a job, or a small record type for readings alone. `meter` is the meter's name; record types that give the same name for the same linked type read one meter. From then on a reading lower than the one before it is refused unless `reasonField` (a text) says why or `newMeterField` (a yes/no) says the meter is new. A new meter starts anew: its first reading adds no use. Every ID is one listed for that record type. Declare the reading before a declareDue that counts by it. It gives no permission and changes no stored record.",
     examples: [
       {
         kind: 'addMeterReading',

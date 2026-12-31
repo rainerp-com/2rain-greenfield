@@ -37,7 +37,7 @@ test(
       'no-bill-yet-done',
       'bill',
       async (w) => {
-        const x = noBillYetWorld(w);
+        const x = await noBillYetWorld(w);
         const bill = sixBills(w);
         const key = (n: number) => firstOf(n).slice(0, 7);
         const { open, work, named, paper, stated, drafted } = worksWorld(w, x);
@@ -130,8 +130,8 @@ test(
             const [first, second] = [part(days(-2)), part(days(-2) + days(-1))];
             const { rows: found } = await x.list(company);
             assert.deepEqual(
-              found.map(
-                ({ values }) => Number(values[NO_BILL_YET.amount]) * 100,
+              found.map(({ values }) =>
+                Math.round(Number(values[NO_BILL_YET.amount]) * 100),
               ),
               [first, second],
             );

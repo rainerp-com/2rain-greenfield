@@ -15,7 +15,7 @@ import {
   AuthenticatedRequestEntryAdapter,
   type TrustedRequestContext,
   type UntrustedRequestInput,
-  standingAuthorityOf,
+  ruleByActor,
 } from './request-context.js';
 import { DOCUMENTS_PROJECTION_FAMILY } from '../../canonical-model/src/documents.js';
 import {
@@ -336,6 +336,10 @@ export interface LoadedRequestRuntimeDefinition {
   /** SMART-LIST-1: what engines declare of its lists today; absent when none
    * uses one. */
   readonly engines?: EnginesInUse;
+  /** COUNT-BUTTON-2: the operations of the release's design that refuse every
+   * answer (`neverAnswered`), so nothing a person sees offers them. Worked out
+   * when the release is loaded; absent when there are none. */
+  readonly neverAnswered?: readonly string[];
   readonly environmentId: string;
   readonly pointer: {
     readonly fence: number;
@@ -501,6 +505,8 @@ export interface RequestRuntimeView {
   readonly formerUnread?: readonly FieldOfType[];
   /** See `LoadedRequestRuntimeDefinition`. */
   readonly engines?: EnginesInUse;
+  /** See `LoadedRequestRuntimeDefinition`. */
+  readonly neverAnswered?: readonly string[];
   readonly entryPolicyVersion: string;
   readonly environmentId: string;
   readonly pointer: {
@@ -1164,15 +1170,50 @@ export async function issueRecordWriterChildView(
   const identity = trustedContextForRequestRuntimeView(parent);
   // JOURNAL-READY-1: a row of a run's own transaction is the run's too. Its
   // authority is read anew for each, as for the request it belongs to.
-  const standing = standingAuthorityOf(identity);
+  // DOOR-1: and a program's its own call. An AI employee's child names no
+  // issuance, so the database refuses what it would write (0156).
+  const claimed = ruleByActor<
+    Awaited<
+      ReturnType<
+        ConstructorParameters<typeof AuthenticatedRequestEntryAdapter>[0]
+      >
+    >
+  >(identity, {
+    person: () => identity,
+    aiEmployee: () => identity,
+    scheduledRun: (standing) => ({ ...identity, standing }),
+    program: (program) => ({ ...identity, program }),
+  });
   const context = await new AuthenticatedRequestEntryAdapter(
-    async () => (standing ? { ...identity, standing } : identity),
+    async () => claimed,
     requestId === undefined ? undefined : () => requestId,
   ).enter({});
   const child = Object.freeze({ ...parent, requestId: context.requestId });
   issuedViews.add(child);
   issuedViewContexts.set(child, context);
   return child;
+}
+
+/**
+ * QUERY-TRIAL-1: the same request of the same person on the same release, where
+ * the readers of the engines also find what a draft reads that is tried before
+ * the yes. Nothing else differs: whoever reads through it is asked for the same
+ * rights, and the release serves no operation, list or page more.
+ */
+export function viewWithEngines(
+  view: RequestRuntimeView,
+  engines: EnginesInUse | null,
+): RequestRuntimeView {
+  const context = trustedContextForRequestRuntimeView(view);
+  const { engines: live, ...rest } = view;
+  void live;
+  const beside: RequestRuntimeView = Object.freeze({
+    ...rest,
+    ...(engines && { engines }),
+  });
+  issuedViews.add(beside);
+  issuedViewContexts.set(beside, context);
+  return beside;
 }
 
 /**
@@ -1300,6 +1341,9 @@ function constructRequestRuntimeView(
       ? { formerUnread: definition.formerUnread }
       : {}),
     ...(definition.engines ? { engines: definition.engines } : {}),
+    ...(definition.neverAnswered?.length
+      ? { neverAnswered: definition.neverAnswered }
+      : {}),
     entryPolicyVersion: policyEvidence.policyVersion,
     environmentId: context.environmentId,
     pointer: Object.freeze({ ...definition.pointer }),

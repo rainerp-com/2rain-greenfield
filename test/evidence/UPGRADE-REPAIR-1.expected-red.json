@@ -5,7 +5,7 @@
     {
       "name": "under-way-kept",
       "claim": "No design that a company never had live goes live while somebody is on a clock, or has a booking, that could not be ended in it (bookings, permissions).",
-      "file": "db/migrations/0447_under_way_kept.sql",
+      "file": "db/migrations/0480_under_way_kept.sql",
       "original": "  IF stranded IS NOT NULL THEN RAISE EXCEPTION 'release.underWay' USING DETAIL=stranded::text; END IF;\n",
       "replacement": "  IF false THEN RAISE EXCEPTION 'release.underWay' USING DETAIL=stranded::text; END IF;\n",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "under-way-forward-again",
       "claim": "A design that was stepped back from is asked like a new one when it goes live again: it is no way back (bookings, permissions).",
-      "file": "db/migrations/0447_under_way_kept.sql",
+      "file": "db/migrations/0480_under_way_kept.sql",
       "original": "  SELECT coalesce(min(seen.fence) FILTER (WHERE seen.release=next)<min(seen.fence) FILTER (WHERE seen.release=live),false)\n",
       "replacement": "  SELECT coalesce(bool_or(seen.release=next),false)\n",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "under-way-of-a-set",
       "claim": "A booking made as a set is called off by the set: it is not taken for one that its role could still call off (stock, bookings).",
-      "file": "db/migrations/0447_under_way_kept.sql",
+      "file": "db/migrations/0480_under_way_kept.sql",
       "original": "ELSE coalesce(f.binding#>>'{exactSet,id}','kit') END,",
       "replacement": "ELSE f.slot_id END,",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "request-taken-back",
       "claim": "A go-live without an approval takes back its open requests, of any generation, so that none stays open that nobody can answer (permissions).",
-      "file": "db/migrations/0447_under_way_kept.sql",
+      "file": "db/migrations/0480_under_way_kept.sql",
       "original": "       AND a.operation_id<>ALL(asks); END IF;",
       "replacement": "       AND false; END IF;",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "upgrade-replays-live",
       "claim": "A sole owner approves a new version only when the changes it replays are exactly those of the live design (release approved that should be refused).",
-      "file": "db/migrations/0448_staff_sole_owner_upgrade.sql",
+      "file": "db/migrations/0481_staff_sole_owner_upgrade.sql",
       "original": "        ELSE north_star_internal.staff_upgrade_replays_live(t,e,upgrade) END)\n",
       "replacement": "        ELSE true END)\n",
       "test": {
@@ -90,7 +90,7 @@
     {
       "name": "upgrade-nothing-beside",
       "claim": "A sole owner approves a new version only when no other change is tied to the release they would approve (release approved that should be refused).",
-      "file": "db/migrations/0448_staff_sole_owner_upgrade.sql",
+      "file": "db/migrations/0481_staff_sole_owner_upgrade.sql",
       "original": "      AND NOT EXISTS (SELECT FROM platform.customization_patches k\n        WHERE (k.tenant_id,k.environment_id,k.resulting_release_id)=(t,e,u.candidate_release_id))\n",
       "replacement": "",
       "test": {
@@ -107,7 +107,7 @@
     {
       "name": "upgrade-row-asks-again",
       "claim": "The approval row itself asks whether the new version replays the live design and nothing else (release approved that should be refused).",
-      "file": "db/migrations/0448_staff_sole_owner_upgrade.sql",
+      "file": "db/migrations/0481_staff_sole_owner_upgrade.sql",
       "original": "      AND NOT north_star_internal.staff_upgrade_replays_live(NEW.tenant_id,NEW.environment_id,NEW.customization_upgrade_id))",
       "replacement": "      AND false)",
       "test": {
@@ -243,7 +243,7 @@
     {
       "name": "answers-closed-in-the-sign-in",
       "claim": "In the real sign-in no answered upgrade can be written at all, by whichever way, until one migration opens it (permissions).",
-      "file": "db/migrations/0449_upgrade_answers_closed.sql",
+      "file": "db/migrations/0489_upgrade_answers_closed.sql",
       "original": "    AND EXISTS (SELECT FROM platform.staff_accounts a WHERE (a.tenant_id,a.environment_id)=(NEW.tenant_id,NEW.environment_id))\n",
       "replacement": "    AND false\n",
       "test": {
@@ -260,7 +260,7 @@
     {
       "name": "answered-before-the-sign-in",
       "claim": "A new version that was answered before the company had staff accounts is not approved in the real sign-in either (permissions).",
-      "file": "db/migrations/0449_upgrade_answers_closed.sql",
+      "file": "db/migrations/0489_upgrade_answers_closed.sql",
       "original": "  FOR EACH ROW WHEN (NEW.customization_upgrade_id IS NOT NULL)\n",
       "replacement": "  FOR EACH ROW WHEN (false)\n",
       "test": {

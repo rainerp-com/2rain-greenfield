@@ -180,6 +180,10 @@ export function statementTables(
   const money = (v: string, unit: number) => formatMinor(v, unit);
   const accounts: RecordInquiry['tables'][number] = {
     label: income ? 'Income statement' : 'Balance sheet',
+    figures: {
+      columns: [4, 5, 6, ...compared.map((_, at) => 7 + at)],
+      currency: 0,
+    },
     columns: [
       'Currency',
       'Type',
@@ -239,6 +243,10 @@ export function statementTables(
   const summary: RecordInquiry['tables'][number] = income
     ? {
         label: 'Result',
+        figures: {
+          columns: [2, 3, 4, ...compared.map((_, at) => 5 + at)],
+          currency: 0,
+        },
         columns: [
           'Currency',
           'Line',
@@ -274,6 +282,7 @@ export function statementTables(
       }
     : {
         label: 'Check',
+        figures: { columns: [2, 3], currency: 0 },
         columns: ['Currency', 'Line', nowLabel, beforeLabel, 'Check'],
         rows: groups.flatMap(({ currency, minorUnit, lines }) => {
           // The ledger's own difference, not worked out from the lines above.

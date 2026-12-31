@@ -142,7 +142,9 @@ test('the approval service fences its writing transactions before any pinned rea
   // SOURCES-MORE-1: the first reads what waits for a person, for the sentence of a list.
   // BILL-CONTROL-1: and one reads which lines are above their limit.
   // APPROVAL-STEPS-1: and one reads where each step of a record stands.
+  // UPGRADE-REPAIR-1: and one reads which requests a change of the design took back.
   assert.deepEqual(flags, [
+    'false',
     'false',
     'false',
     'false',
@@ -163,6 +165,7 @@ test('the approval service fences its writing transactions before any pinned rea
     ['async worklist(', 'false'],
     ['async stepsNeeded(', 'false'],
     ['async stepsOf(', 'false'],
+    ['async takenBack(', 'false'],
     ['async #changedSince(', 'false'],
     ['#linkedSteps(\n    view: RequestRuntimeView,', 'false'],
   ] as const)
@@ -173,60 +176,34 @@ test('the approval service fences its writing transactions before any pinned rea
     );
 });
 
-test('hosted card SQL writers fence a receipt miss using the admitting request generation', () => {
-  const sql = read('db/migrations/0117_hosted_card_collection.sql').replace(
+test('asking for a payment online fences a receipt miss using the admitting request generation', () => {
+  const sql = read('db/migrations/0465_online_payments.sql').replace(
     /--[^\n]*/gu,
     '',
   );
-  const fence =
-    'platform.hold_business_write_fence(admitted_pointer,admitted_release,admitted_fence)';
-  for (const [name, serialize, replay, firstWrite] of [
-    [
-      'card_prepare',
-      "pg_advisory_xact_lock(hashtextextended('card-request/",
-      'IF FOUND THEN',
-      "UPDATE platform.card_collections SET status='expired'",
-    ],
-    [
-      'card_recover',
-      '(t,e,c,ev.installation,ev.occurrence_ref) FOR UPDATE;',
-      'IF col.recovery_inbox=id AND col.actor=actor',
-      'UPDATE platform.card_collections SET recovery_xact=pg_current_xact_id()',
-    ],
-  ] as const) {
-    const writer = body(sql, `CREATE FUNCTION platform.${name}(`, 'END $$;');
-    inOrder(
-      writer,
-      [
-        'admitted_pointer uuid,',
-        'admitted_release uuid,',
-        'admitted_fence bigint)',
-        'card_authorized(',
-        serialize,
-        replay,
-        'card_readable(',
-        'RETURN col.occurrence; END IF;',
-        fence,
-        "RAISE EXCEPTION 'MODULE_WRITE_RELEASE_MOVED'",
-        'col.release_id:=admitted_release; col.fence:=admitted_fence;',
-        firstWrite,
-      ],
-      name,
-    );
-    assert.equal(writer.match(/hold_business_write_fence/gu)?.length, 1);
-    assert.doesNotMatch(writer, /platform\.active_release_pointers/u);
-  }
-  const gateway = read(`${PROVIDER}/hosted-card-gateway.ts`);
-  inOrder(
-    gateway,
-    [
-      'trustedContextForRequestRuntimeView(view)',
-      'view.pointer.pointerId,',
-      'view.release.releaseId,',
-      'view.pointer.fence,',
-    ],
-    'hosted card gateway',
+  const writer = body(
+    sql,
+    'CREATE FUNCTION platform.pay_link_open(',
+    'END $$;',
   );
+  inOrder(
+    writer,
+    [
+      'admitted_pointer uuid,',
+      'admitted_release uuid,',
+      'admitted_fence bigint)',
+      'pay_may_ask(',
+      "pg_advisory_xact_lock(hashtextextended('pay-link/",
+      'IF FOUND THEN',
+      'RETURN k.link_id; END IF;',
+      'platform.hold_business_write_fence(admitted_pointer, admitted_release, admitted_fence)',
+      "RAISE EXCEPTION 'MODULE_WRITE_RELEASE_MOVED'",
+      'INSERT INTO platform.pay_links',
+    ],
+    'pay_link_open',
+  );
+  assert.equal(writer.match(/hold_business_write_fence/gu)?.length, 1);
+  assert.doesNotMatch(writer, /platform\.active_release_pointers/u);
 });
 
 test('only release verification and test/ reach the verifier-only constructors', () => {

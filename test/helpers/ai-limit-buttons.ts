@@ -11,6 +11,7 @@ import {
   popupCommand,
   popupOptionId,
 } from '../../packages/customization/src/popup-revision.js';
+import { NO_OTHER_CURRENCIES } from './books-design.js';
 import { ADD_LIMIT, COMPANY_PAGE, LIFT_LIMIT } from './not-an-owner.js';
 import { rentalApplication } from './line-totals-fixture.js';
 import { booksAuthored, type Json } from './monthly-books-designs.js';
@@ -18,8 +19,11 @@ import { barrelOrders } from './barrel-orders.js';
 
 export function aiLimitButtons(authored: unknown) {
   const offered = allPopupOptions(authored as LayoutDefinition).filter(
-    // BULK-1 has a third act for an owner alone (`bulk-stop-button.ts`).
-    ({ engine }) => engine?.button.ownerOnly && engine.kind !== 'stopBulkJob',
+    // Two other acts are an owner's alone: BULK-1's (`bulk-stop-button.ts`) and
+    // CALENDAR-SET-1's (`calendar-set-button`).
+    ({ engine }) =>
+      engine?.button.ownerOnly &&
+      !['stopBulkJob', 'setCalendar'].includes(engine.kind),
   );
   assert.deepEqual(
     offered.map(({ surface, engine }) => [surface, engine!.kind]),
@@ -42,6 +46,7 @@ export function aiLimitButtons(authored: unknown) {
  * made itself, for a demo to start with. */
 export function applicationWithAiLimits() {
   const authored = booksAuthored([
+    NO_OTHER_CURRENCIES,
     ...aiLimitButtons(booksAuthored([])),
     ...(barrelOrders as unknown as readonly Json[]),
   ]);

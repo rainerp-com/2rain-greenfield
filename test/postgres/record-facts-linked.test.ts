@@ -22,6 +22,10 @@ import {
   RECEIPT,
   VISIT,
 } from '../helpers/record-facts-setup.js';
+import { needsBeside } from '../helpers/needs-beside.js';
+
+// OUTSIDE-1-A2: before each press the page says what it still needs.
+needsBeside(['countedInFull', 'linkedHereIn']);
 
 const open = () =>
   edgesWorld(

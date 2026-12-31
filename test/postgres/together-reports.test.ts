@@ -344,6 +344,47 @@ test('several companies as one', { timeout: 900_000 }, async (t) => {
             );
         },
       );
+      await t.test(
+        'a company whose list they may read and whose books they may not is out of it, and it is said',
+        async () => {
+          // In the third one this person has every right but the books'.
+          const {
+            rows: [lesser],
+          } = await w.pool.query<{ role: string; seat: string }>(
+            `WITH mine AS (SELECT m.* FROM platform.current_policy_memberships m
+                 JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
+                WHERE m.tenant_id=$1 AND r.role_key='local-demo-manager' AND m.revoked_at IS NULL LIMIT 1),
+              role AS (INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key)
+                SELECT tenant_id, environment_id, gen_random_uuid(), 'local-demo-no-books' FROM mine RETURNING *),
+              may AS (INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
+                SELECT g.tenant_id, g.environment_id, role.role_id, g.permission_id, g.resource_id
+                  FROM platform.current_policy_permission_grants g JOIN mine USING (tenant_id, environment_id, role_id) CROSS JOIN role
+                 WHERE g.revoked_at IS NULL AND g.permission_id <> 'northstar.app:permission.bookkeeping_report_read')
+            SELECT role.role_id AS role, mine.principal_id AS seat FROM role, mine`,
+            [w.tenantId],
+          );
+          await w.worksInBoth(w.shop, w.rental, async () => {
+            await w.pool.query(
+              `INSERT INTO platform.current_policy_memberships (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id)
+                 SELECT tenant_id, environment_id, gen_random_uuid(), $2, role_id, $3 FROM platform.current_policy_roles WHERE role_id=$1`,
+              [lesser!.role, lesser!.seat, h.isle],
+            );
+            try {
+              for (const report of [BALANCE, INCOME, LINES]) {
+                const { text, rows } = await h.read(report);
+                assert.ok(rows.length, `two may be read: ${text}`);
+                assert.match(text, /Not everything is shown to you/u);
+                assert.doesNotMatch(text, /77\.77/u);
+              }
+            } finally {
+              await w.pool.query(
+                'DELETE FROM platform.current_policy_memberships WHERE role_id=$1',
+                [lesser!.role],
+              );
+            }
+          });
+        },
+      );
     },
     [placesType(), INCOME, BALANCE, LINES, DIFFERS, FILTERED],
   );

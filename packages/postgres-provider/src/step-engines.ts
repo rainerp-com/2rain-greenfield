@@ -33,6 +33,7 @@ import {
   buttonPlace,
   buttonStands,
   flatAsks,
+  stepAskId,
   type CompiledPopup,
   type PopupRevision,
 } from '../../canonical-model/src/popup-actions.js';
@@ -43,6 +44,7 @@ import {
   type StepAsk,
   type StepAskLines,
   type StepAskType,
+  type StepButton,
   type StepButtonEntry,
   type StepEngineKind,
 } from '../../canonical-model/src/step-catalog.js';
@@ -98,6 +100,7 @@ import {
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
+import type { ActDeed } from '../../operations-agent/src/step-acts.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
@@ -194,6 +197,9 @@ export type StepPart =
       readonly kind: 'follows';
       readonly title?: string;
       readonly sentences: readonly StepSentence[];
+      /** CURRENCY-1: a rate that the yes is bound to. A page that puts many
+       * records under one yes says every such sentence, however many. */
+      readonly rate?: true;
     }
   /** What changes on a record and its lines, told as its history tells it. */
   | {
@@ -233,8 +239,19 @@ export interface StepRefused {
   readonly named?: string;
   /** Where to put it right. */
   readonly wayOut?: StepRecord;
+  /** BOOKS-IN-1: with `already`: it was not undone by anybody. It ended on a day
+   * it had named itself from the start, so it counts as one that is there. */
+  readonly planned?: true;
   /** Everything that stands in the way, where it is more than a sentence. */
   readonly parts?: readonly StepPart[];
+  /** BOOKS-IN-1: which lines of the record, counted from 1 as it keeps them, and
+   * why each, so that a list can name its own rows. */
+  readonly lines?: readonly {
+    readonly line: number;
+    readonly says: string;
+    /** What it names and nobody has. */
+    readonly missing?: string;
+  }[];
 }
 export interface StepChoice {
   readonly id: string;
@@ -261,6 +278,9 @@ export interface StepAsking {
   readonly parts: readonly StepPart[];
   /** What an ask that starts with `now` starts with. */
   readonly starts: StepAnswers;
+  /** SAY-ENTRY-1: what an ask means that a person left unsaid in words, where
+   * that is not what the form starts with. */
+  readonly unsaid?: StepAnswers;
   /** What a choice, a record or a company offers, by ask (`lines.item` in a
    * group), for the answers given so far. */
   readonly choices?: Readonly<Record<string, readonly StepChoice[]>>;
@@ -299,12 +319,20 @@ export interface StepYes {
   readonly stillAgreed: (again: unknown) => boolean;
   /** Where the part before stopped, as this engine wrote it. */
   readonly carry: Readonly<Record<string, string>> | null;
+  /** The AI of this person does it: in that kept chat of theirs, or in one that
+   * is not kept. */
+  readonly byAi?: StepByAi;
   /** The lists this person goes past with this yes, and why. */
   readonly past?: readonly GonePast[];
+}
+export interface StepByAi {
+  readonly chat: string | null;
 }
 export interface StepDone {
   readonly kind: 'done';
   readonly says: readonly string[];
+  /** The version its own record has now, where who asks may read it. */
+  readonly revision?: number;
   /** What it made, or changed. */
   readonly made?: readonly StepRecord[];
   /** What it was pressed on is archived now, so its page leads nowhere. */
@@ -317,6 +345,22 @@ export interface StepDone {
   readonly carry?: Readonly<Record<string, string>>;
   /** What is left, that a new press may try. */
   readonly more?: string;
+  /** DOOR-1: something the person must take along now, for example a key: it is
+   * drawn on this one answer, kept nowhere, and never told again by a second
+   * press of the same form. */
+  readonly once?: {
+    readonly shown: readonly {
+      readonly label: string;
+      readonly value: string;
+    }[];
+    readonly says: string;
+  };
+  /** MAIL-1: it goes on at the sign-in of an outside service: where, by HTTPS
+   * only, as the engine's own connector says it. */
+  readonly away?: {
+    readonly label: string;
+    readonly href: `https://${string}`;
+  };
   /** BANK-RULES-1: a change of the design that what was done calls for, as a
    * person would have typed it. A page asks it of who may change the
    * application, and it is drafted, reviewed and agreed to like any other. */
@@ -372,11 +416,22 @@ export interface StepReading {
   readonly givesFile?: true;
   /** Everything the yes is given to, in canonical values. */
   readonly agreed: unknown;
+  /** SAY-ENTRY-1: what it moves in all, for a limit that goes by an amount. */
+  readonly money?: { readonly currency: string; readonly total: string };
   /** What the run locks; null where it cannot be said beforehand, and then the
    * act runs for one thing at a time only. */
   readonly locks: readonly StepLock[] | null;
+  /** What it books, where that is one amount: what a limit with an amount is
+   * asked about. Absent: it books none, or nobody can say one. */
+  readonly moves?: { readonly currency: string; readonly amount: string };
   /** A grant for the write, where its operation wants one. */
   readonly proof?: () => string;
+  /** AI-SEND-1: what the yes to this very thing is called, where that is not
+   * what the button says: a message is only read. */
+  readonly yes?: string;
+  /** AI-SEND-1: what it is to the limits of a company, and whom it tells what.
+   * An entry that the AI may do has to say it. */
+  readonly deed?: ActDeed;
   /** CLOSE-LIST-1: the press this act makes waits for lists, and what each says
    * now. What is still open is shown before any yes, and the press itself asks
    * everything again. */
@@ -417,9 +472,31 @@ export interface StepOpens {
   readonly count?: { readonly field: string } & ScannedThing;
 }
 
+/** One of several things a person's words may mean. */
+export interface StepAlike {
+  readonly recordId: string;
+  readonly says: string;
+  /** What tells it from the others by itself: its number, amount, whole name. */
+  readonly tells: readonly string[];
+}
+
 /** The half an engine registers for its entry. */
+/** BOOKS-IN-1: a word of somebody's list that stands for nothing here by itself:
+ * why it is asked, and what it may stand for. */
+export interface StepWord {
+  readonly word: string;
+  readonly says: string;
+  readonly choices: readonly { readonly id: string; readonly label: string }[];
+}
 export interface StepEngine {
   readonly kind: string;
+  /** STANDING-YES-1A: what this very thing asks beside the asks of the entry: an
+   * act that stands behind a row asks of whoever does it what its own button
+   * asks. Empty for who may not be told of the thing. */
+  asks?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+  ): Promise<readonly StepAsk[]>;
   /** The whole right, beyond that of the operations it rests on: in the other
    * company too, on this very record. It names no reason to who may not. Where
    * its offer says `any`, nothing else asks: with an answer it asks the exact
@@ -429,6 +506,14 @@ export interface StepEngine {
     thing: StepThing,
     answers: StepAnswers,
   ): Promise<boolean>;
+  /** SAY-ENTRY-1: what somebody who names this thing in words may mean as well:
+   * the others of its day the act is there for, and the thing itself first. A
+   * thing may have several days; `means` says which of them their words name. */
+  alike?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+    means: (day: string) => boolean,
+  ): Promise<readonly StepAlike[]>;
   /** What it acts on is called, where the record it was pressed on has no name of
    * its own (goods that came in are their item and number). */
   called?(view: RequestRuntimeView, thing: StepThing): Promise<string | null>;
@@ -453,12 +538,17 @@ export interface StepEngine {
       readonly ticked?: true;
       /** The asks answered by the button itself, and not by who presses it. */
       readonly byButton?: readonly string[];
+      /** An act of a ready-made set: what it says is final, also where it says
+       * nothing (an account that is new has no name yet), so what the act knows
+       * is not filled in over it. */
+      readonly settled?: true;
       /** The form's own key, the same at its review and at its yes, for an
        * act that says beforehand what it will be made under. */
       readonly requestKey?: string;
       /** Only at the yes: the proof its review gave, to read the same thing
        * again. It came back from a browser, so nothing in it is believed. */
       readonly proof?: string | null;
+      readonly byAi?: StepByAi;
     },
   ): Promise<
     | StepRefused
@@ -471,6 +561,32 @@ export interface StepEngine {
   /** BANK-LINES-1: what it asks of a paper (a PDF or a picture) that is given to
    * its ask for a file; without it such a file is no answer. */
   readonly paper?: PaperQuestion;
+  /** BOOKS-IN-1: of the words of a list in the one column it asks about
+   * (`RowStep.once`), those that a person has to say something of first. */
+  words?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+    words: readonly string[],
+  ): Promise<readonly StepWord[]>;
+  /** BOOKS-IN-1: a whole list of records with lines, before any of them is made:
+   * what each comes to (`RowStep.turned`). One stands on the others, so nothing
+   * of a list with a mistake is left as if it were right. */
+  turns?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+    list: StepList,
+  ): Promise<StepTurned>;
+  /** BOOKS-IN-1: what in this company rests on what it did to such records, so
+   * that a list of them is not taken back from under it; in words, with what to
+   * do first. Asked with the currency it moved, where it moved an amount. `own`:
+   * the records of the whole list, before the yes; without it one is asked of
+   * alone, at its turn. */
+  holds?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+    currency: string | null,
+    own?: ReadonlySet<string>,
+  ): Promise<string | null>;
   /** SCAN-1: whether a scanned record can answer this ask here. */
   takes?(
     view: RequestRuntimeView,
@@ -514,6 +630,14 @@ export interface StepEngine {
     ask: string,
     value: string,
   ): Promise<string>;
+  /** Why what it made with these answers cannot go now, because something uses
+   * it by now, as a sentence; null while nothing does. Asked inside the open
+   * transaction, once the act that takes it back holds its lock. */
+  usedBy?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+    answers: StepAnswers,
+  ): Promise<string | null>;
   /** The companies this person may act in: for an entry that asks for one. */
   companies?(view: RequestRuntimeView): Promise<readonly string[]>;
   /** What the parts before did, where a yes that goes on is stopped. */
@@ -535,6 +659,44 @@ export const tickedOnly = (
   read: () => Promise.resolve({ kind: 'refused', reason: 'unavailable' }),
 });
 /** The engines by kind: one half for a button, the ticked rows and an import. */
+export interface StepList {
+  readonly way: string | null;
+  readonly records: readonly {
+    readonly day: string;
+    readonly currency: string;
+    /** Its rows can be read. */
+    readonly good: boolean;
+    readonly lines: readonly {
+      /** What the column holds that the step asks about once. */
+      readonly of: string;
+      readonly side: 0 | 1;
+      /** A plain number above nothing. */
+      readonly amount: string;
+    }[];
+  }[];
+}
+export interface StepTurned {
+  /** What whoever says yes reads of the whole list. */
+  readonly says: readonly string[];
+  /** In the order in which they are made. Which one of the list each is; one that
+   * is not named makes no record, and `says` tells why. */
+  readonly records: readonly ({ readonly at: number } & (
+    | { readonly why: string }
+    | {
+        readonly day: string;
+        readonly lines: readonly {
+          /** The record and the line of the list that it comes from. */
+          readonly from: readonly [number, number];
+          readonly side: 0 | 1;
+          readonly amount: string;
+        }[];
+        /** The text of the record (`RowStep.memo`). */
+        readonly memo?: string;
+        /** What the step is told of it again at the check and at the yes. */
+        readonly told: Readonly<Record<string, string>>;
+      }
+  ))[];
+}
 export interface StepEngines {
   readonly of: (kind: string) => StepEngine | null;
 }
@@ -744,6 +906,13 @@ export interface StepButtonGateway {
     at: Pick<StepPress, 'surfaceId' | 'company' | 'recordId'>,
     record: { readonly entityId: string } & ScannedThing,
   ): Promise<readonly StepScanStart[]>;
+  /** MAIL-1: what was posted, with every secret sealed. Whoever takes a form
+   * calls this before anything else is done with it. */
+  sealed(
+    view: RequestRuntimeView,
+    press: StepPress,
+    answers: StepAnswers,
+  ): Promise<StepAnswers>;
   /** The buttons of a page this person may press, in the design's order. */
   offered(
     view: RequestRuntimeView,
@@ -933,10 +1102,10 @@ interface Worded {
 }
 
 /** Whether a person's form with this key did its work before: the receipt one of
- * these operations left. */
+ * these operations left. `null`: whichever it was, by the key alone. */
 export type FormReceipts = (
   view: RequestRuntimeView,
-  operationIds: readonly string[],
+  operationIds: readonly string[] | null,
   requestKey: string,
 ) => Promise<boolean>;
 export const formReceipts =
@@ -950,7 +1119,8 @@ export const formReceipts =
           await client.query(
             `SELECT 1 FROM platform.semantic_operation_receipts
               WHERE (tenant_id, environment_id, principal_id) = ($1, $2, $3)
-                AND action_id = ANY($4::text[]) AND idempotency_key = $5::uuid`,
+                AND ($4::text[] IS NULL OR action_id = ANY($4::text[]))
+                AND idempotency_key = $5::uuid`,
             [
               view.tenantId,
               view.environmentId,
@@ -1202,6 +1372,39 @@ export function createStepButtonGateway(options: {
       : null;
   };
 
+  /** The same with what this very thing asks. No company worded those asks or
+   * filled one in, so each is open to the person and starts empty. */
+  const opened = async (
+    view: RequestRuntimeView,
+    press: StepPress,
+  ): Promise<ReturnType<typeof open>> => {
+    const found = open(view, press);
+    const own = (await found?.engine.asks?.(view, found.thing)) ?? [];
+    if (!found || !own.length) return found;
+    const { entry, revision } = found.button;
+    const button: StepButton = entry.button;
+    return {
+      ...found,
+      button: {
+        ...found.button,
+        entry: {
+          ...entry,
+          button: { ...button, asks: [...button.asks, ...own] },
+        },
+        revision: {
+          ...revision,
+          inputs: [
+            ...revision.inputs,
+            ...own.map(({ id }) => ({
+              binding: stepAskId(revision.surface, id),
+              source: { kind: 'userEntry' as const },
+            })),
+          ],
+        } as PopupRevision,
+      },
+    };
+  };
+
   /** What this very form of this person did already, however things stand now:
    * the act may be closed, the button taken off, a right gone. An act in parts
    * finds by itself what is done. */
@@ -1241,8 +1444,9 @@ export function createStepButtonGateway(options: {
     if (!did && (await options.receipts(view, operationIds, requestKey)))
       did = { kind: 'done', says: [] };
     if (!did) return null;
-    const { carry: _carry, ...told } = did;
+    const { carry: _carry, once: _once, ...told } = did;
     void _carry;
+    void _once;
     return {
       ...told,
       button: shownAs(revision),
@@ -2070,6 +2274,7 @@ export function createStepButtonGateway(options: {
     };
     // Two choices that depend on one another are filled in one after the other.
     let closed: StepAnswers = {};
+    let nothingLeft = false;
     let unlisted: Awaited<ReturnType<typeof listedNow>> = null;
     for (let turn = 0; ; turn += 1) {
       const ticked = await tickedNow();
@@ -2123,12 +2328,6 @@ export function createStepButtonGateway(options: {
           act,
         };
       }
-      // What this person is not asked is no answer that is missing.
-      if (problem && turn < 8 && seen.closed) {
-        const already = Object.keys(closed).length;
-        closed = { ...closed, ...seen.closed };
-        if (Object.keys(closed).length > already) continue;
-      }
       // The engine asks nothing of this person: the button opens on its review.
       if (
         !filled &&
@@ -2149,6 +2348,33 @@ export function createStepButtonGateway(options: {
         answers = { ...answers, ...taken(button, {}) };
         closed = { ...closed, ...seen.closed };
         continue;
+      }
+      // AI-SEND-1: of this very thing nothing is asked, so it is read at once.
+      if (
+        !nothingLeft &&
+        !linked &&
+        seen.closed &&
+        seen.problem === null &&
+        wordedAsks(button).top.every(
+          ({ ask, open }) =>
+            !open ||
+            (Object.hasOwn(seen.closed!, ask.id) &&
+              // BOOKS-EASE-1: a list this person may not see is said, not skipped.
+              (ask.type === 'lines' || !ask.from)),
+        )
+      ) {
+        nothingLeft = filled = true;
+        closed = { ...seen.closed };
+        // A look and its yes are one, whatever a form sent for what is not asked:
+        // the same answers as the rule before this one leaves.
+        answers = { ...answers, ...taken(button, {}) };
+        continue;
+      }
+      // What this person is not asked is no answer that is missing.
+      if (problem && turn < 8 && seen.closed) {
+        const already = Object.keys(closed).length;
+        closed = { ...closed, ...seen.closed };
+        if (Object.keys(closed).length > already) continue;
       }
       const named = turn < 8 ? byName(button, before, seen, answers) : null;
       if (!named) {
@@ -2462,7 +2688,7 @@ export function createStepButtonGateway(options: {
       return plain;
     if (plain.kind !== 'ask')
       return { kind: 'nothing', button: plain.button, says: LINK_NO_FORM };
-    const found = open(view, press)!;
+    const found = (await opened(view, press))!;
     const before = await filledBefore(view, found.button, press);
     const worded = wordedAsks(askingWhatIsMissing(found.button, before));
     /** What the form of this very person asks, in its order. */
@@ -2569,7 +2795,7 @@ export function createStepButtonGateway(options: {
     requestKey?: string,
     linked = false,
   ): Promise<StepAnswer | null> {
-    const found = open(view, press);
+    const found = await opened(view, press);
     if (!found) return null;
     const { thing } = found;
     // With what was answered so far, and again with all of it below: a right in
@@ -2671,7 +2897,7 @@ export function createStepButtonGateway(options: {
       };
     return {
       kind: 'review' as const,
-      button: shown(button),
+      button: { ...shown(button), ...(seen.yes && { yes: seen.yes }) },
       act: act(answers),
       parts: seen.parts,
       answers: taken(button, answers),
@@ -2703,7 +2929,7 @@ export function createStepButtonGateway(options: {
     typed: StepAnswers,
     yes: StepConfirm,
   ): Promise<StepAnswer | null> {
-    const found = open(view, press);
+    const found = await opened(view, press);
     if (!found) return null;
     const { button, engine, thing } = found;
     const { inParts } = button.entry.button;

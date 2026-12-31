@@ -80,6 +80,19 @@ export const CALL_OUTPUT_CEILING = 16_000;
 /** Less than this left under the cap and no call starts. */
 export const MINIMUM_CALL_OUTPUT_TOKENS = 1_024;
 
+/**
+ * STOP-CALL-2: a Stop came before anything was sent, which only whoever sends it
+ * knows: the service bills nothing. `cause` is the Stop itself. Whatever else is
+ * thrown after a Stop may have been sent, and is charged.
+ */
+export class NothingWasAsked extends Error {
+  // What a broken-off call is called everywhere, for whoever looks at that.
+  override readonly name = 'AbortError';
+  constructor(stop: AbortSignal) {
+    super('stopped before anything was asked', { cause: stop.reason });
+  }
+}
+
 /** Thrown before a call the cap no longer leaves room for. */
 export class SpendCapReached extends Error {
   override readonly name = 'SpendCapReached';
@@ -132,7 +145,7 @@ export function estimateInputTokens(
  * One model call under a meter (end review X13): it starts only if the cap
  * leaves room for its estimated input and a minimal reply, its output is
  * bounded by what is left, and it is charged its usage; a call that was
- * stopped or failed after streaming is charged an estimate (its input and
+ * stopped (unless it never went out) or failed after streaming is charged an estimate (its input and
  * the text it streamed), since the provider may bill it.
  */
 export async function meteredNext(
@@ -140,6 +153,8 @@ export async function meteredNext(
   meter: SpendMeter,
   request: Parameters<ModelAdapter['next']>[0],
 ): Promise<{ turn: ModelTurn; usd: number; maxOutputTokens?: number }> {
+  // A Stop that came before the call: nothing is asked any more, nor paid for.
+  request.signal?.throwIfAborted();
   if (meter.exhausted()) throw new SpendCapReached('spend cap reached');
   const inputTokens = estimateInputTokens(request);
   const maxOutputTokens = meter.outputBudget(inputTokens);
@@ -160,6 +175,7 @@ export async function meteredNext(
       ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
     };
   } catch (error) {
+    if (error instanceof NothingWasAsked) throw error;
     if (request.signal?.aborted || streamed > 0)
       meter.charge({
         inputTokens: 0,

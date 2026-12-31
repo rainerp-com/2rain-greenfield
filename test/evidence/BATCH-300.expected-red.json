@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "BATCH-300",
+  "entries": [
+    {
+      "name": "b300-return-in-another-currency-than-its-form",
+      "claim": "The return takes the currency its form says. The mutant counts papers again, so a person is sent to void a good sale.",
+      "file": "db/migrations/0455_tax_boxes.sql",
+      "original": "coalesce(money.fixed, chosen, money.offered[1],",
+      "replacement": "coalesce(money.fixed, chosen,",
+      "test": {
+        "files": ["test/postgres/tax-boxes-cases.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-boxes-cases.test.ts",
+          "name": "the return takes the currency its form says, where more papers of another come to nothing",
+          "expected": "the return takes another currency than its form says"
+        }
+      ]
+    },
+    {
+      "name": "b300-return-beside-the-money-of-the-books",
+      "claim": "Where the books know their currency a return is in it. The mutant goes by what its rows are in, so a quarter of sales abroad is filed in the money of those.",
+      "file": "db/migrations/0455_tax_boxes.sql",
+      "original": "  IF fixed IS NULL THEN SELECT c.home_currency INTO fixed",
+      "replacement": "  IF false THEN SELECT c.home_currency INTO fixed",
+      "test": {
+        "files": ["test/postgres/tax-boxes-cases.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-boxes-cases.test.ts",
+          "name": "books that know their currency file in it, also where nothing was sold in it",
+          "expected": "the return is not in the currency of the books"
+        }
+      ]
+    },
+    {
+      "name": "b300-paper-without-a-needed-field",
+      "claim": "A field the layout cannot do without, left empty: no paper of any is made, and it says whose. The mutant prints a dash and keeps the paper.",
+      "file": "packages/postgres-provider/src/row-papers.ts",
+      "original": "block.kind !== 'field' || block.empty !== 'stop'",
+      "replacement": "block.kind !== 'field' || block.empty !== undefined",
+      "test": {
+        "files": ["test/postgres/batch-300-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-300-papers.test.ts",
+          "name": "a needed field that is empty makes no paper; one that is left out leaves no line",
+          "expected": "a paper was shown without a field it cannot do without"
+        }
+      ]
+    },
+    {
+      "name": "b300-papers-of-one-side",
+      "claim": "A report of two sides makes no papers: they would say the first side alone.",
+      "file": "packages/canonical-model/src/source-report.ts",
+      "original": "    if (choices.beside)\n      return",
+      "replacement": "    if (choices.beside && !choices.papers)\n      return",
+      "test": {
+        "files": ["test/unit/row-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/row-papers.test.ts",
+          "name": "which reports make papers, in words",
+          "expected": "papers are made of one side of a report of two"
+        }
+      ]
+    }
+  ]
+}

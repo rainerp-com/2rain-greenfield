@@ -541,6 +541,12 @@ const ADMITTED = new Set([
   // COPY-RECORD-1: a copy hands the whole value on to the same field of a new
   // record of the type; the create checks it as one that was typed.
   'recordCopies.along',
+  // OUTSIDE-1-C1: the reader for people outside gives the hour of the place
+  // where it was entered, on a record, on a line and through a link.
+  'outsideViews.parts.fieldId',
+  'outsideViews.parts.parts.fieldId',
+  // OUTSIDE-1-C3: and orders by it, by that same hour.
+  'outsideViews.order.fieldId',
 ]);
 
 const CONSUMERS: readonly (readonly [string, string])[] = [
@@ -604,6 +610,11 @@ export function dateTimeConsumerRefusal(
       if (path.startsWith('derivedDecimals.')) return;
       // SMART-LIST-1: a condition compares the day it falls on for the company.
       if (path.startsWith('surfaces.list.views.conditions.')) return;
+      // OUTSIDE-1-A3: "valid until" compares the days, as such a condition does.
+      if (ancestors.at(-2)?.kind === 'linkedHas') return;
+      // ROUTES-3: a place plan reads the instant; its binder asks that these
+      // four are moments, and nothing else of it may name one.
+      if (/^placePlans\.(?:from|until|leaves|back)FieldId$/u.test(path)) return;
       // LINK-START-1: a moment starts as the same kind of moment of a linked
       // record; its binder asks that both keep time the same way.
       if (

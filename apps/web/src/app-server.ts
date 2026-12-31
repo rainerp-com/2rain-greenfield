@@ -36,10 +36,6 @@ import {
 } from '../../../packages/canonical-model/src/record-members.js';
 import { comparisonOfKey } from '../../../packages/canonical-model/src/receipt-comparison.js';
 import { PAID_AHEAD_ROLES } from '../../../packages/canonical-model/src/recognition.js';
-import {
-  STOCK_NUMBER_ITEM_PARAMETER,
-  STOCK_NUMBER_PARAMETER,
-} from './stock-number-page.js';
 import { MAX_BOOKING_BACKDATE_DAYS } from '../../../packages/canonical-model/src/booking-binding-schema.js';
 import {
   CanonicalIdSchema,
@@ -79,6 +75,7 @@ import {
 import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runtime-view';
 import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import {
+  cameBackPage,
   returnShown,
   withLandingNotice,
   openAccountsCompanies,
@@ -111,6 +108,7 @@ import {
   inOurFrame,
 } from './own-page.js';
 import { OWN_FRAME_CSP_HASH, OWN_PAGE_CSP_HASH } from './own-page-client.js';
+import { ERASING_PARAMETER, ERASING_PRESSES } from './erasing-page.js';
 import { OUTSIDE_PARAMETER } from './outside-page.js';
 import { TAX_REPORT_PARAMETER } from './tax-report.js';
 import { TAX_PARAMETER } from './tax-settings.js';
@@ -187,6 +185,7 @@ import {
   renderSurfaceRuntime,
   renderTaxReport,
   renderDailyStock,
+  renderErasing,
   renderOutsidePreview,
   renderTaxSettings,
   loadShellMenu,
@@ -196,7 +195,6 @@ import {
   readMenuCounts,
   renderMyResult,
   renderOpenAccounts,
-  renderStockNumberPage,
   renderListAddress,
   renderGuideTourBanner,
   renderRoleGuidePage,
@@ -611,7 +609,8 @@ export function createSurfaceRuntimeServer(
         );
       // FILL-FROM-FILE-2: forms draw the button only when this request is
       // served beside the composed fill route.
-      const answer = () => (fill ? withFormFillOffer(page) : page());
+      const answer = () =>
+        fill ? withFormFillOffer(page, fill.here, fill.lines) : page();
       // PAGES-1: the record beside a company's own page asks in a frame of ours.
       // A drawing's frame is answered by a rule of its own.
       return gateways &&
@@ -1658,6 +1657,28 @@ async function handleRequest(
     }
     return;
   }
+  if (
+    gateways?.cameBack &&
+    request.method === 'GET' &&
+    url.pathname === '/steps/back'
+  ) {
+    // The state in it is this person's own, for one use, so a link somebody else
+    // made does nothing here. The address holds a code: it goes nowhere on.
+    const { html, statusCode } = cameBackPage(
+      await entry
+        .run({ headers: request.headers }, (view) =>
+          gateways.cameBack!(view, url.searchParams),
+        )
+        .catch(() => null),
+    );
+    response.writeHead(statusCode, {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'referrer-policy': 'no-referrer',
+    });
+    response.end(html);
+    return;
+  }
   if (documents && url.pathname === '/documents') {
     await documents(request, response, url, sameOriginRequest(request));
     return;
@@ -2004,6 +2025,28 @@ async function handleRequest(
       );
       return;
     }
+    // OUTSIDE-1, E: how long it is kept, and what is due to go.
+    if (
+      gateways?.erasing &&
+      url.searchParams.has(ERASING_PARAMETER) &&
+      !submission?.localDemoActAs
+    ) {
+      const press = ERASING_PRESSES.find(
+        (one) => one === submission?.erasingPress,
+      );
+      if (submission && (!sameOriginRequest(request) || !press)) {
+        writeHtml(response, { statusCode: 403, html: '' });
+        return;
+      }
+      const ruled = gateways;
+      writeHtml(
+        response,
+        await entry.run({ headers: request.headers }, (view) =>
+          renderErasing(view, url, ruled, press, submission ?? undefined),
+        ),
+      );
+      return;
+    }
     if (
       gateways?.recordApprovals &&
       url.searchParams.has('recordApprovals') &&
@@ -2144,38 +2187,6 @@ async function handleRequest(
             (read) => entry.run({ headers: request.headers }, read),
             takeTimeClockOutcome(request, response),
           ),
-          demoActors,
-          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
-            'buyer',
-        ),
-      );
-      return;
-    }
-    // LOT-SERIAL-2 part C: where one lot or serial number went.
-    if (
-      request.method === 'GET' &&
-      gateways?.stockNumbers?.trace &&
-      url.searchParams.has(STOCK_NUMBER_PARAMETER)
-    ) {
-      const itemId = url.searchParams.get(STOCK_NUMBER_ITEM_PARAMETER);
-      const result = await entry.run(
-        { headers: request.headers },
-        async (view) =>
-          renderStockNumberPage(view, gateways, {
-            number: (url.searchParams.get(STOCK_NUMBER_PARAMETER) ?? '')
-              .trim()
-              .slice(0, 80),
-            itemId:
-              itemId &&
-              /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u.test(itemId)
-                ? itemId
-                : null,
-          }),
-      );
-      writeHtml(
-        response,
-        withLocalDemoIdentity(
-          result,
           demoActors,
           (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
             'buyer',
@@ -2400,9 +2411,13 @@ async function handleRequest(
         writeHtml(response, { statusCode: 403, html: '' });
         return;
       }
+      // MAIL-1: who comes back from an outside service comes from another site,
+      // where a browser keeps a strict cookie to itself. Only the fixture's
+      // person is in it, and only a demo that has such a way back is looser: the
+      // cookie of a real sign-in is another one, made elsewhere.
       response.setHeader(
         'set-cookie',
-        `northstar-demo-actor=${actor.key}; Path=/; HttpOnly; SameSite=Strict`,
+        `northstar-demo-actor=${actor.key}; Path=/; HttpOnly; SameSite=${gateways?.cameBack ? 'Lax' : 'Strict'}`,
       );
       // Return to the page, dropping any prepared Task owned by the prior actor.
       for (const name of [...url.searchParams.keys()])
@@ -3752,6 +3767,7 @@ export const liveDoorOver = (
     company: (view, page) => assistantCompany(view, options.queryGateway, page),
     typeOf: typeOfPage,
   });
+import { openPaperForm } from './document-editor.js';
 export type { FormFillEndpoint } from './form-fill.js';
 
 /** FILL-FROM-FILE-2: the fill route over SurfaceRuntime's target resolver. */
@@ -3765,5 +3781,6 @@ export function createFormFillEndpoint(
         assistantCompany(view, options.queryGateway, page),
     },
     resolveFormFillTarget,
+    openPaperForm,
   );
 }

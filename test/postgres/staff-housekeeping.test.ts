@@ -10,6 +10,7 @@ import {
   CLOSE_BOOKS,
   journalPage,
   panelText,
+  REVERSAL_PART,
   reversingJournalInitial,
   reversingJournals,
   RULED,
@@ -213,7 +214,7 @@ test('the staff worker reverses a journal only when its deployment names it', as
           assert.match(
             panelText(
               (await visit(journalPage(f.company, draft))).html,
-              'data-journal-reversal',
+              REVERSAL_PART,
             ) ?? '',
             /posted by the system, approved by Pilot owner with the journal itself\./u,
           );
@@ -263,10 +264,7 @@ test('the staff worker reverses a journal only when its deployment names it', as
             /The system tried to post it on \d{1,2} \w+ \d{4}, \d\d:\d\d and could not\. A fixed asset in service was registered from this entry\. Withdraw that asset first, or ask your bookkeeper/u;
           const page = journalPage(f.company, blocked);
           for (const [where, text] of [
-            [
-              'the journal',
-              panelText((await visit(page)).html, 'data-journal-reversal'),
-            ],
+            ['the journal', panelText((await visit(page)).html, REVERSAL_PART)],
             ['Today', await today()],
             [
               'the company page',

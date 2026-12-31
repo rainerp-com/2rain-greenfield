@@ -82,6 +82,22 @@ export interface DocumentGenerationCreateLines {
       }
     | undefined;
 }
+/** OUTSIDE-1-A6: a place for files: a files field, or one kind of it. */
+export interface DocumentGenerationFilePlace {
+  readonly fieldId: string;
+  readonly categoryId?: string | undefined;
+}
+/** Which files go along with what a button makes, each as a link of its own. */
+export interface DocumentGenerationFiles {
+  readonly places: readonly {
+    readonly from: DocumentGenerationFilePlace;
+    readonly to: DocumentGenerationFilePlace;
+  }[];
+  /** A file that does not go: nothing is made, or the rest goes on. */
+  readonly whenLeft: 'stop' | 'goOn';
+}
+/** Most places one button takes files from. */
+export const DOCGEN_FILE_PLACES = 24;
 /** Most further lists one button copies beside its first. */
 export const DOCGEN_MORE_LISTS = 7;
 /** Every list a button copies, its first one first. */
@@ -553,6 +569,8 @@ export interface DocumentGenerationCreateTarget {
    */
   readonly mark?:
     { readonly fieldId: string; readonly optionId: string } | undefined;
+  /** OUTSIDE-1-A6: the files that go along (created-files.ts). */
+  readonly files?: DocumentGenerationFiles | undefined;
 }
 
 export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
@@ -563,6 +581,10 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
     .array(z.strictObject({ from: canonicalId, to: canonicalId }))
     .min(1)
     .max(100);
+  const filePlace = z.strictObject({
+    fieldId: canonicalId,
+    categoryId: canonicalId.optional(),
+  });
   const createMap = z
     .array(
       z.strictObject({
@@ -681,6 +703,15 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
         repeat: z.enum(['once', 'eachPress']),
         mark: z
           .strictObject({ fieldId: canonicalId, optionId: canonicalId })
+          .optional(),
+        files: z
+          .strictObject({
+            places: z
+              .array(z.strictObject({ from: filePlace, to: filePlace }))
+              .min(1)
+              .max(DOCGEN_FILE_PLACES),
+            whenLeft: z.enum(['stop', 'goOn']),
+          })
           .optional(),
       }),
       z.strictObject({

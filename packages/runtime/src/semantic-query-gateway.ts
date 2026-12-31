@@ -1,15 +1,23 @@
+import {
+  pinnedOtherNames,
+  type BoundOtherNames,
+} from '../../canonical-model/src/other-names.js';
+import type { Condition } from '../../canonical-model/src/condition.js';
 import { ownListOrder } from '../../canonical-model/src/resource-timeline.js';
 import type {
+  EngineRests,
   EngineSourceIndex,
   ProvidedFigure,
 } from '../../canonical-model/src/engine-sources.js';
 import {
   openedSourceReport,
   sourceChoicesOf,
+  askedLine,
   type SourceReport,
 } from './declared-report.js';
 import { restsAsker, type RestsAsker } from './engine-rests.js';
 import { linkedReadsOf } from '../../canonical-model/src/list-conditions.js';
+import { pinnedRecordTrees } from '../../canonical-model/src/record-tree.js';
 import { OPEN_ITEM_AGING_PROFILE } from '../../canonical-model/src/open-item-detail.js';
 import type {
   RegisteredOpenItemDetail,
@@ -80,6 +88,7 @@ import {
   type SourceAskAnswer,
   type SourceQuestion,
   type SourceTaking,
+  typedRowsAsked,
 } from './sources-answer.js';
 import {
   reportBodyFields,
@@ -1284,11 +1293,14 @@ export class SemanticQueryGateway {
   sourceReport(
     _view: IssuedRequestRuntimeView,
     report: RegisteredReport,
+    /** TAX-BOXES-1: the rows behind this line of it, in its place. */
+    lineId?: string,
+    within?: Condition,
   ): Promise<SourceReport | null> {
     const choices = sourceChoicesOf(report);
     const sources = choices && this.reportSources();
     return Promise.resolve(
-      sources ? openedSourceReport(sources, choices) : null,
+      sources ? openedSourceReport(sources, choices, lineId, within) : null,
     );
   }
 
@@ -1932,7 +1944,12 @@ export class SemanticQueryGateway {
       remaining,
       queries: this,
       ...(sourceChoicesOf(report) && {
-        reads: await this.sourceReport(view, report),
+        reads: await this.sourceReport(
+          view,
+          report,
+          askedLine(req.parameters),
+          req.within,
+        ),
       }),
     };
   }
@@ -2099,6 +2116,43 @@ export class SemanticQueryGateway {
         return !!report && report.linkLists.every(({ hidden }) => !hidden);
       },
       readable,
+      typed: async (one, text) => {
+        const query = parseSharedListArguments(
+          typedRowsAsked(one, text, SOURCE_LIST_PAGE),
+          {
+            declaredParameterIds: [],
+            exportMaximumResultCount: SOURCE_LIST_EXPORT,
+            maximumResultCount: SOURCE_LIST_PAGE,
+            queryId: one.sourceId,
+          },
+        );
+        const read =
+          query &&
+          (await this.#sources?.read(view, {
+            queryId: one.sourceId,
+            company,
+            query,
+          }));
+        if (!read) return null;
+        const { listCoverage: told } = requireSharedListResult(read);
+        const kept = await this.previewSourceColumns(
+          view,
+          one.sourceId,
+          company,
+        );
+        return {
+          rows: read.records.map(({ recordId, values }) => ({
+            rowId: recordId,
+            values: values as Readonly<Record<string, string | null>>,
+          })),
+          count: told.totalCount,
+          kept: [...(kept ?? [])],
+          today: told.on?.day ?? '',
+          more: told.more === true,
+          unread: told.unread ?? [],
+          said: told.untold ?? null,
+        };
+      },
       grouped: (queryId, parameters, cursor) =>
         this.invokeGrouped(view, {
           queryId,
@@ -3571,6 +3625,31 @@ export class SemanticQueryGateway {
     return restsAsker(this.#asksRests(), view as never, company);
   }
 
+  /** YEAR-SLIPS-1: whether everything these rights name stands in the design
+   * this view is of. What is gone from it cannot be asked. */
+  restsStand(
+    view: IssuedRequestRuntimeView,
+    rests: EngineRests,
+  ): Promise<boolean> {
+    assertRequestRuntimeView(view);
+    return Promise.resolve(this.reportSources()?.stands(rests) ?? false);
+  }
+  /** YEAR-SLIPS-1: the right to a report itself and to the list it stands
+   * beside, as its page asks both; null: the design has no such report. */
+  async mayOpenReport(
+    view: IssuedRequestRuntimeView,
+    queryId: string,
+    company: string,
+  ): Promise<boolean | null> {
+    assertRequestRuntimeView(view);
+    if (!registeredReportFromPinnedView(view, queryId)) return null;
+    try {
+      return !!(await this.#authorizeReport(view, queryId, company, false));
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * READ-SCOPE-1: for a person who sees only their own records of this type:
    * the link that must name them, and the record they are (null: their
@@ -4126,6 +4205,8 @@ function asksForSharedRecord(
   // field it added. What reads other records (figures, a searched child) asks
   // for those reads itself; a get's stated links are cut from its answer.
   if (!isRecord(argumentsValue.list)) return true;
+  // RECORD-TREE-1: a tree is made of links, and names none of them here.
+  if (argumentsValue.list.treeScope !== undefined) return false;
   const { figures, progress, relatedFilter, searchChildren, ...own } =
     argumentsValue.list;
   void [figures, progress, relatedFilter, searchChildren];
@@ -5043,6 +5124,15 @@ async function authorizeSharedListProjection(
       }),
     );
   }
+  const { otherNames, sameWords } = await namesToSearch(
+    currentPolicy,
+    view,
+    sourceDefinition,
+    query,
+    scope,
+    listed,
+    own,
+  );
   // SMALL-GAPS-271: which rows answer tells the stage or choice of the record
   // they link to, so it takes the full right to that record type's own list,
   // for a field this person is shown there. A link to a record that is not
@@ -5103,9 +5193,79 @@ async function authorizeSharedListProjection(
       ...ownOf(target.sourceEntityId),
     });
   }
+  // RECORD-TREE-1: what stands under a record tells of that record, so it takes
+  // the full right to the list of its type. By a link of the rows it also tells
+  // where the linked record stands, so it takes the full right to that type's
+  // list too: a name or a tick of it, enough for the label, shows no such link. A record kept from this person is
+  // answered in the statement as one that is not there.
+  let treeTop: AuthorizedSharedListRequest['treeTop'];
+  if (query.treeScope) {
+    const { treeId, queryId, relationId } = query.treeScope;
+    const tree = pinnedRecordTrees(view.projections.surface.payload).find(
+      (one) => one.treeId === treeId,
+    );
+    const top = listed(view, queryId);
+    const stands = (entityId: string) =>
+      tree?.links.some(({ from, to }) => from === entityId || to === entityId);
+    if (
+      !top ||
+      top.lifecycle !== 'active' ||
+      top.tier !== 'q0' ||
+      top.queryType !== 'list' ||
+      !stands(top.sourceEntityId) ||
+      // The rows stand in the tree themselves, or by a link whose name this
+      // list shows, which was authorized above.
+      !(relationId === undefined
+        ? stands(sourceDefinition.sourceEntityId)
+        : relationLabels.some(
+            (one) =>
+              one.relationId === relationId && stands(one.targetEntityId),
+          ))
+    )
+      throw new SharedListContractError(
+        'LIST_FIELD_NOT_AUTHORIZED',
+        'a list is kept to a tree its records stand in, or link into',
+        treeId,
+      );
+    const linked = relationLabels.find((one) => one.relationId === relationId);
+    const linkedList = linked && listed(view, linked.queryId);
+    for (const asked of [top, ...(linkedList ? [linkedList] : [])]) {
+      const decision = await authorizeCurrentPolicy(
+        currentPolicy,
+        view,
+        asked.permissionId,
+        Object.freeze({
+          arguments: Object.freeze({
+            treeId,
+            ...(scope && asked.legalEntityScope !== undefined
+              ? { [scope.parameterId]: Object.freeze([...scope.members]) }
+              : {}),
+          }),
+          kind: 'registeredSemanticListRelationPolicyInput',
+          queryId: asked.queryId,
+          requestId: view.requestId,
+          schemaVersion: QUERY_POLICY_INPUT_VERSION,
+        }),
+      );
+      if (decision.decision === 'DENY') {
+        await recordDenied(asked.queryId, decision.policyVersion);
+        throw new SemanticQueryPolicyDeniedError(asked.queryId, view);
+      }
+      const predicateReceipt = inspectPredicateForExecution(asked.filter);
+      observePredicateReceiptSafely(observePredicateReceipt, predicateReceipt);
+      if (predicateReceipt.outcome !== 'accepted') return null;
+    }
+    const linkedOwn = linked && own.get(linked.targetEntityId);
+    treeTop = Object.freeze({
+      targetEntityId: top.sourceEntityId,
+      ...ownOf(top.sourceEntityId),
+      ...(linkedOwn ? { linkedOwn } : {}),
+    });
+  }
   return Object.freeze({
     query,
     ...(engine ? { engine } : {}),
+    ...(treeTop ? { treeTop } : {}),
     ...(Object.keys(linkedTargets).length
       ? { linkedTargets: Object.freeze(linkedTargets) }
       : {}),
@@ -5119,8 +5279,111 @@ async function authorizeSharedListProjection(
     ...(query.searchChildren
       ? { searchChildren: Object.freeze(searchChildren) }
       : {}),
+    ...(otherNames.length ? { otherNames: Object.freeze(otherNames) } : {}),
+    ...(sameWords.length ? { sameWords: Object.freeze(sameWords) } : {}),
   });
 }
+
+/**
+ * OTHER-NAMES-1: what a search of this list also reads: the types whose rows are
+ * other names of its records, and the words that mean the same. Each is asked
+ * for by the right of its own list, in the companies the list reads. One that
+ * is kept from the person, or of which they see only their own, is left out: the
+ * search finds what it finds without it.
+ */
+async function namesToSearch(
+  currentPolicy: CurrentPolicyGateway,
+  view: IssuedRequestRuntimeView,
+  sourceDefinition: RegisteredQueryDefinition,
+  query: NonNullable<ReturnType<typeof parseSharedListArguments>>,
+  scope: {
+    readonly members: readonly string[];
+    readonly parameterId: string;
+  } | null,
+  listed: (
+    from: IssuedRequestRuntimeView,
+    queryId: string,
+  ) => RegisteredQueryDefinition | undefined,
+  own: OwnRecords,
+): Promise<{
+  readonly otherNames: AuthorizedSharedListSearchChild[];
+  readonly sameWords: { entityId: string; fieldId: string }[];
+}> {
+  const otherNames: AuthorizedSharedListSearchChild[] = [];
+  const sameWords: { entityId: string; fieldId: string }[] = [];
+  if (query.search.trim() === '') return { otherNames, sameWords };
+  for (const one of otherNamesOfView(view)) {
+    if (one.thing) {
+      if (one.thing.entityId !== sourceDefinition.sourceEntityId) continue;
+      // The list says so itself, and has asked for it.
+      if (
+        query.searchChildren?.some(
+          ({ relationId }) => relationId === one.thing!.relationId,
+        )
+      )
+        continue;
+    }
+    const names = listed(view, one.listQueryId);
+    if (
+      names?.lifecycle !== 'active' ||
+      names.tier !== 'q0' ||
+      names.queryType !== 'list' ||
+      names.readModel !== undefined ||
+      names.sourceEntityId !== one.entityId ||
+      (names.legalEntityScope !== undefined && scope === null) ||
+      !names.selections.some(({ fieldId }) => fieldId === one.nameFieldId) ||
+      own.has(one.entityId)
+    )
+      continue;
+    const decision = await authorizeCurrentPolicy(
+      currentPolicy,
+      view,
+      names.permissionId,
+      Object.freeze({
+        arguments: Object.freeze({
+          fieldId: one.nameFieldId,
+          ...(one.thing && { relationId: one.thing.relationId }),
+          ...(names.legalEntityScope && scope
+            ? {
+                [names.legalEntityScope.operand.parameterId]: Object.freeze([
+                  ...scope.members,
+                ]),
+              }
+            : {}),
+        }),
+        kind: 'registeredSemanticListSearchChildPolicyInput',
+        queryId: names.queryId,
+        requestId: view.requestId,
+        schemaVersion: QUERY_POLICY_INPUT_VERSION,
+      }),
+    );
+    if (
+      decision.decision === 'DENY' ||
+      inspectPredicateForExecution(names.filter).outcome !== 'accepted'
+    )
+      continue;
+    if (one.thing)
+      otherNames.push(
+        Object.freeze({
+          queryId: names.queryId,
+          relationId: one.thing.relationId,
+          fieldId: one.nameFieldId,
+          childEntityId: one.entityId,
+        }),
+      );
+    else sameWords.push({ entityId: one.entityId, fieldId: one.nameFieldId });
+  }
+  return { otherNames, sameWords };
+}
+
+/** The types whose rows are other names or words, of the pinned design. */
+export const otherNamesOfView = (
+  view: IssuedRequestRuntimeView,
+): readonly BoundOtherNames[] =>
+  pinnedOtherNames(
+    view.projections.surface.payload,
+    (queryId) => registeredQueryFromPinnedView(view, queryId)?.sourceEntityId,
+  );
 
 export function observePredicateReceiptSafely(
   observer: ((receipt: PredicateKernelReceipt) => void) | undefined,

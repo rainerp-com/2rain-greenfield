@@ -16,6 +16,11 @@ import { StaffServicesRefusal } from './staff-services.js';
 import { takeProviderSettings } from './provider-settings.js';
 import { contactHandler } from './contact-http.js';
 import { contactUploads } from './contact-upload-http.js';
+import {
+  DOCUMENT_BLOB_MAX_BYTES,
+  transferMilliseconds,
+} from '../../../packages/canonical-model/src/documents.js';
+import { onlyFilesTakeLong } from './slow-files.js';
 import { stagedScannerClient } from './staged-scanner-client.js';
 import { createServer } from 'node:https';
 import pg from 'pg';
@@ -142,6 +147,11 @@ async function main() {
         )
       : 'nowhere',
   );
+  if (mode === 'site') {
+    const { runSite } = await import('./staff-services.js');
+    await runSite();
+    return;
+  }
   if (mode === 'scanner') {
     const { startDocumentScanner } = await import('./staged-scanner-worker.js');
     await startDocumentScanner(
@@ -227,6 +237,38 @@ async function main() {
     // SIGNIN-KINDS-1: the installer opens change kinds, naming the ruling.
     const { runStaffKindsCommand } = await import('./staff-open-kinds.js');
     await runStaffKindsCommand(mode, realm, process.argv.slice(3), () =>
+      databaseSetting('STAFF_INSTALLER_DATABASE_URL'),
+    );
+    return;
+  }
+  if (mode === 'site-host') {
+    const { writeSiteHost } = await import('./site-host.js');
+    const pool = new pg.Pool({
+      connectionString: await databaseSetting('STAFF_INSTALLER_DATABASE_URL'),
+      max: 1,
+    });
+    try {
+      const [, , , company, host, language] = process.argv;
+      const written = await writeSiteHost(pool, realm, company, host, language);
+      process.stdout.write(`STAFF_SITE_HOST ${JSON.stringify(written)}\n`);
+    } finally {
+      await pool.end();
+    }
+    return;
+  }
+  if (mode === 'file-room') {
+    // FILE-ROOM-1: how much every company keeps in files, and how much it may.
+    const { runFileRoomCommand } = await import('./staff-file-room.js');
+    await runFileRoomCommand(realm, process.argv.slice(3), () =>
+      databaseSetting('STAFF_INSTALLER_DATABASE_URL'),
+    );
+    return;
+  }
+  if (mode === 'erasing-settings' || mode === 'erasing-take-over') {
+    // OUTSIDE-1, E: how long backups stay and where the copy outside stands; and
+    // the step after a backup was put back.
+    const { runErasingCommand } = await import('./staff-erasing.js');
+    await runErasingCommand(mode, realm, process.argv.slice(3), () =>
       databaseSetting('STAFF_INSTALLER_DATABASE_URL'),
     );
     return;
@@ -703,13 +745,6 @@ async function main() {
           }
         : {}),
       runtimeDatabaseUrl: await databaseSetting('STAFF_RUNTIME_DATABASE_URL'),
-      ...(process.env.FAKE_CARD_DIRECTORY
-        ? {
-            fakeHostedCheckout: {
-              directory: setting('FAKE_CARD_DIRECTORY'),
-            },
-          }
-        : {}),
       ...(process.env.STAFF_IDENTITY_CA_FILE
         ? { identityCa: await readFile(process.env.STAFF_IDENTITY_CA_FILE) }
         : {}),
@@ -824,7 +859,10 @@ async function main() {
       throw error;
     }
   }
-  server.requestTimeout = 15000;
+  onlyFilesTakeLong(
+    server,
+    30000 + transferMilliseconds(DOCUMENT_BLOB_MAX_BYTES),
+  );
   server.listen(
     Number(origin.port || 443),
     process.env.STAFF_BIND_ADDRESS ?? '127.0.0.1',

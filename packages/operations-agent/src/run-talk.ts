@@ -223,6 +223,8 @@ function planOfText(text: string): KeptPlan {
   };
 }
 
+/** Before what another chat wrote to open this one: it is not the person's. */
+const OPENED = '(The chat that opened you:) ';
 const NOT_DONE = JSON.stringify({ error: 'stopped by the person' });
 
 /** Reads into `talk` what it does not have yet, whole events only. */
@@ -321,6 +323,10 @@ function newest(all: readonly SessionNews[]): SessionNews {
     // All of them: what is forgotten here would count as never seen.
     used: [...new Set(all.flatMap(({ used = [] }) => used))],
     trail: all.findLast(({ trail }) => trail !== undefined)?.trail ?? null,
+    asked: [...new Map(all.flatMap(({ asked = [] }) => asked))],
+    // As well: it would count as somebody else's.
+    wrote: [...new Set(all.flatMap(({ wrote = [] }) => wrote))],
+    jobs: [...new Set(all.flatMap(({ jobs = [] }) => jobs))],
   };
 }
 
@@ -384,7 +390,7 @@ export class RunTalk {
         if (as === 'opened') {
           this.openedBy = from ?? '';
           this.company = company ?? '';
-          this.#words.push(`(The chat that opened you:) ${text ?? ''}`);
+          this.#words.push(`${OPENED}${text ?? ''}`);
         }
         const card = { runId: word.fromRunId, name: from ?? '' };
         this.shown.push({ type: 'heard', ...card, text: text ?? '' });
@@ -855,6 +861,8 @@ export class RunTalk {
         verified: plan.verified,
       });
     }
+    // Nobody but the person: the AI wrote the opening words, in another chat.
+    session.learnWords(this.#words.filter((text) => !text.startsWith(OPENED)));
     session.noteRequest(
       this.request,
       this.#news.findLast(({ trail }) => trail !== undefined)?.trail ?? null,

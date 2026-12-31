@@ -83,6 +83,12 @@ Execution: a single reversible update runs at once with Undo; everything else wa
 | bookkeeping_fixed_asset_register | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_fixed_asset_run | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_recognition_run | registeredCapability | o1/humanRequired | yes | no | no | no | issue review: the ledger proposes, a person confirms; section G |
+| bookkeeping_currency_account | registeredCapability | o1/humanRequired | yes | no | no | no | issue review: the ledger proposes, a person confirms; section G |
+| bookkeeping_currency_exchange | registeredCapability | o1/humanRequired | yes | no | no | no | issue review: the ledger proposes, a person confirms; section G |
+| bookkeeping_currency_exchange_void | registeredCapability | o1/humanRequired | yes | no | no | no | issue review: the ledger proposes, a person confirms; section G |
+| bookkeeping_currency_month_end | registeredCapability | o1/humanRequired | yes | no | no | no | issue review: the ledger proposes, a person confirms; section G |
+| bookkeeping_currency_rate | registeredCapability | o1/humanRequired | yes | no | no | no | issue review: the ledger proposes, a person confirms; section G |
+| bookkeeping_currency_setup | registeredCapability | o1/humanRequired | yes | no | no | no | issue review: the ledger proposes, a person confirms; section G |
 | bookkeeping_recognition_reverse | registeredCapability | o1/humanRequired | yes | no | no | no | issue review: the ledger proposes, a person confirms; section G |
 | customer_credit_archive | archiveRecord | o0/humanRequired | yes | yes | yes | yes |  |
 | customer_credit_create | createRecord | o0/none | yes | yes | yes | yes |  |
@@ -570,16 +576,20 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | addCalendarResourceRowsRevision | yes (schema) | yes | - |
 | declareBookingSet | yes (schema) | yes | - |
 | addTimelineViewRevision | yes (schema) | yes | - |
+| declareRecordTree | yes (schema) | yes | - |
 | declareOddRule | yes (schema) | yes | - |
 | declareExpectedNeed | yes (schema) | yes | - |
 | declareRecordCopy | yes (schema) | yes | - |
 | declareTakenLimit | yes (schema) | yes | - |
 | declareNewBeside | yes (schema) | yes | - |
 | declareMenuCount | yes (schema) | yes | - |
+| declareReadySet | yes (schema) | yes | - |
 | declareEnginePart | yes (schema) | yes | - |
 | declareReadyBefore | yes (schema) | yes | - |
 | declareMatching | yes (schema) | yes | - |
 | declareRowRule | yes (schema) | yes | - |
+| declareLoadLimits | yes (schema) | yes | - |
+| declarePlacePlan | yes (schema) | yes | - |
 | declareFarDates | yes (schema) | yes | - |
 | declareCompanyLook | yes (schema) | yes | - |
 | declareOwnCompanyBills | yes (schema) | yes | - |
@@ -594,11 +604,14 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | declareFirstPage | yes (schema) | yes | - |
 | declareOutsideView | yes (schema) | yes | - |
 | declareOutsidePage | yes (schema) | yes | - |
+| declareOutsideForm | yes (schema) | yes | - |
+| declareErasing | yes (schema) | yes | - |
 | declareStepDeadline | yes (schema) | yes | - |
 | declareHeldMoney | yes (schema) | yes | - |
 | declareChangeHistory | yes (schema) | yes | - |
 | declareFileImport | yes (schema) | yes | - |
 | declareRecordCodes | yes (schema) | yes | - |
+| declareOtherNames | yes (schema) | yes | - |
 | declarePartnerCodes | yes (schema) | yes | - |
 | declareBuyingOrders | yes (schema) | yes | - |
 | declareMonthlyBooks | yes (schema) | yes | - |
@@ -682,6 +695,12 @@ is reachable again is stale and fails the test. Non-catalog gaps use `surface:<n
 | surface:durable-run | 2026-12-10 | unowned | section B |
 | catalog:bookkeeping_recognition_run | 2026-12-18 | DEFERRED-REVENUE-1 (engine review, person confirms) | an AI employee reaches it through the same review |
 | catalog:bookkeeping_recognition_reverse | 2026-12-18 | DEFERRED-REVENUE-1 (engine review, person confirms) | an AI employee reaches it through the same review |
+| catalog:bookkeeping_currency_account | 2026-12-30 | CURRENCY-1 (engine review, person confirms) | a person presses the button the company placed |
+| catalog:bookkeeping_currency_exchange | 2026-12-30 | CURRENCY-1 (engine review, person confirms) | a person presses the button the company placed |
+| catalog:bookkeeping_currency_exchange_void | 2026-12-30 | CURRENCY-1 (engine review, person confirms) | a person presses the button the company placed |
+| catalog:bookkeeping_currency_month_end | 2026-12-30 | CURRENCY-1 (engine review, person confirms) | a person presses the button the company placed |
+| catalog:bookkeeping_currency_rate | 2026-12-30 | CURRENCY-1 (engine review, person confirms) | the assistant never names a rate of its own |
+| catalog:bookkeeping_currency_setup | 2026-12-30 | CURRENCY-1 (engine review, person confirms) | a person presses the button the company placed |
 
 ## Appendix: method
 

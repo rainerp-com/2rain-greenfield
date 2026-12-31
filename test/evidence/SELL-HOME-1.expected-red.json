@@ -79,8 +79,8 @@
       "name": "sh-warning-replaces-refusal",
       "claim": "A wider rule that only warns never takes the place of one that refuses.",
       "file": "packages/customization/src/guard-move.ts",
-      "original": "        (condition.otherwise === 'refuse' || one.otherwise === 'warn'),",
-      "replacement": "        condition.nobodyHas,",
+      "original": "          condition.otherwise === 'refuse' ||\n",
+      "replacement": "          condition.nobodyHas ||\n",
       "test": {
         "files": ["test/unit/sell-home.test.ts"]
       },
@@ -112,7 +112,7 @@
     {
       "name": "sh-open-in-database",
       "claim": "The same in the database.",
-      "file": "db/migrations/0445_explain_closed.sql",
+      "file": "db/migrations/0470_try_it_closed.sql",
       "original": "      ('guardMove','$.**.nobodyHas'),\n",
       "replacement": "",
       "test": {

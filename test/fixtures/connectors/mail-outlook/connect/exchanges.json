@@ -1,0 +1,47 @@
+[
+  {
+    "request": {
+      "method": "GET",
+      "url": "https://login.microsoftonline.com/common/discovery/v2.0/keys",
+      "body": null,
+      "authorized": false
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": "{\"keys\": [{\"kty\": \"RSA\", \"use\": \"sig\", \"kid\": \"key-1\", \"n\": \"{{modulus}}\", \"e\": \"AQAB\"}]}"
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "url": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+      "body": "client_id=made-up-app&grant_type=authorization_code&redirect_uri=https%3A%2F%2Ferp.harbour.example%2Fsteps%2Fback&scope=openid+email+offline_access+https%3A%2F%2Fgraph.microsoft.com%2FMail.Send&client_secret=%5Bsecret%5D&code=%5Bsecret%5D&code_verifier=%5Bsecret%5D",
+      "authorized": false
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": "{\"token_type\": \"Bearer\", \"scope\": \"Mail.Send\", \"expires_in\": 3600, \"access_token\": \"{{access}}\", \"refresh_token\": \"{{refresh}}\", \"id_token\": \"{{idToken}}\"}"
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "url": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+      "body": "client_id=made-up-app&grant_type=refresh_token&scope=openid+email+offline_access+https%3A%2F%2Fgraph.microsoft.com%2FMail.Send&client_secret=%5Bsecret%5D&refresh_token=%5Bsecret%5D",
+      "authorized": false
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": "{\"token_type\": \"Bearer\", \"scope\": \"Mail.Send\", \"expires_in\": 3600, \"access_token\": \"{{access}}\", \"refresh_token\": \"{{refresh}}\"}"
+    }
+  }
+]

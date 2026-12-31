@@ -1,0 +1,254 @@
+{
+  "version": 1,
+  "packet": "RECORD-TREE-1",
+  "entries": [
+    {
+      "name": "record-tree-loop-unchecked",
+      "claim": "Contract 3: a record never stands inside itself.",
+      "file": "packages/postgres-provider/src/record-tree-guard.ts",
+      "original": "if (walk.met) return",
+      "replacement": "if (walk.met && walk.up < 0) return",
+      "test": {
+        "files": ["test/postgres/record-tree.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree.test.ts",
+          "name": "a record never stands inside itself",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-two-places-unchecked",
+      "claim": "Contract 1: a record stands in one place of a tree at a time.",
+      "file": "packages/postgres-provider/src/record-tree-guard.ts",
+      "original": "if (filled.length > 1)",
+      "replacement": "if (filled.length > 99)",
+      "test": {
+        "files": ["test/postgres/record-tree.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree.test.ts",
+          "name": "a record never stands inside itself",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/postgres/record-tree.test.ts",
+          "name": "a new record stands in one place",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-depth-unchecked",
+      "claim": "Contract 5: no record stands deeper than the limit, counting what hangs under it.",
+      "file": "packages/postgres-provider/src/record-tree-guard.ts",
+      "original": "if (walk.up + 1 + down > RECORD_TREE_LEVELS)",
+      "replacement": "if (walk.up + 1 + down > 10 * RECORD_TREE_LEVELS)",
+      "test": {
+        "files": ["test/postgres/record-tree.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree.test.ts",
+          "name": "a tree goes twenty levels deep",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-other-company-walked",
+      "claim": "Rights 9: a walk never follows the records of another company, also under the same IDs.",
+      "file": "packages/postgres-provider/src/record-tree-walk.ts",
+      "original": "                   : ` AND ${companyOf(type)} = w.company`",
+      "replacement": "                   : ''",
+      "test": {
+        "files": ["test/postgres/record-tree.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree.test.ts",
+          "name": "another company may use the same IDs",
+          "expected": "the records of another company were walked"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-switch-unchecked",
+      "claim": "Contract 8: records that do not fit a new tree refuse the switch, also when a move of the old release commits just before it.",
+      "file": "packages/postgres-provider/src/record-tree-swap.ts",
+      "original": "  if (!changed.length) return;",
+      "replacement": "  if (changed.length >= 0) return;",
+      "test": {
+        "files": ["test/postgres/record-tree.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree.test.ts",
+          "name": "records from before the tree must fit it",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-key-removed",
+      "claim": "Contract 4: of two who move two records into each other at once one is refused in words, and no loop is stored.",
+      "file": "packages/postgres-provider/src/record-tree-guard.ts",
+      "original": "`SELECT pg_advisory_xact_lock${",
+      "replacement": "`SELECT pg_try_advisory_xact_lock${",
+      "test": {
+        "files": ["test/postgres/record-tree-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-moves.test.ts",
+          "name": "of two who move at once, one waits",
+          "expected": "strictly deep-equal|one of them moved"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-started-link-unchecked",
+      "claim": "Contract 3: a link that starts by itself is asked as a chosen one.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    await requireTreePlace(client, scope, entity, input, {\n      written: started,\n    });",
+      "replacement": "    await Promise.resolve(started);",
+      "test": {
+        "files": ["test/postgres/record-tree-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-moves.test.ts",
+          "name": "a link that starts by itself is asked too",
+          "expected": "no loop is stored"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-hidden-top-told",
+      "claim": "Rights 1: a list under a record that is kept from this person answers as if there were none.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    ...(list.treeTop.own ?? []).map((plan) =>",
+      "replacement": "    ...[].map((plan) =>",
+      "test": {
+        "files": ["test/postgres/record-tree-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-lists.test.ts",
+          "name": "who sees only their own is told of nothing else",
+          "expected": "what stands under a hidden record was told"
+        },
+        {
+          "file": "test/postgres/record-tree-lists.test.ts",
+          "name": "the assistant asks for it, with the same rights",
+          "expected": "not-found"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-hidden-place-told",
+      "claim": "Rights 1: a record that names a hidden one does not tell where that one stands.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  if (link && met.length && list.treeTop.linkedOwn) {",
+      "replacement": "  if (link && met.length < 0 && list.treeTop.linkedOwn) {",
+      "test": {
+        "files": ["test/postgres/record-tree-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-lists.test.ts",
+          "name": "who sees only their own is told of nothing else",
+          "expected": "the place of a hidden record was told"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-check-without-end",
+      "claim": "Contract 8: the check in the switch has one limit for all trees together, and one that is not finished refuses the switch.",
+      "file": "packages/postgres-provider/src/record-tree-swap.ts",
+      "original": "    const left = Math.ceil(ends - performance.now());",
+      "replacement": "    const left = CHECK_LIMIT_MILLISECONDS + 0 * ends;",
+      "test": {
+        "files": ["test/postgres/record-tree.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree.test.ts",
+          "name": "records from before the tree must fit it",
+          "expected": "could not be checked for the tree"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-tick-tells-link",
+      "claim": "Rights 1: who sees a shared type by a tick is not told, by a tree, a link the company added.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "  if (argumentsValue.list.treeScope !== undefined) return false;",
+      "replacement": "  void argumentsValue.list.treeScope;",
+      "test": {
+        "files": ["test/postgres/record-tree-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-lists.test.ts",
+          "name": "a name or a tick of a record tells no place",
+          "expected": "a tick told a link the company added"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-name-tells-place",
+      "claim": "Rights 1: who sees only the name of a record is not told where it stands.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "    for (const asked of [top, ...(linkedList ? [linkedList] : [])]) {",
+      "replacement": "    for (const asked of [top, ...(linkedList ? [] : [])]) {",
+      "test": {
+        "files": ["test/postgres/record-tree-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-lists.test.ts",
+          "name": "a name or a tick of a record tells no place",
+          "expected": "a name told where the record stands"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-other-company-counted",
+      "claim": "Rights 9: what another company has under a shared record closes nobody's list.",
+      "file": "packages/postgres-provider/src/record-tree-walk.ts",
+      "original": "                  : companies && type.company !== null\n                    ? ` AND ${companyOf(type)} = ANY($2::uuid[])`",
+      "replacement": "                  : companies && type.company !== null\n                    ? ` AND ($2::uuid[] IS NOT NULL)`",
+      "test": {
+        "files": ["test/postgres/record-tree-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-lists.test.ts",
+          "name": "twenty thousand, and one more is refused",
+          "expected": "More than 20,000 records stand under this one"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-many-word-dropped",
+      "claim": "A change to many records never leaves out a word that chooses them.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "      if (wrong !== null) throw new ToolInputError(wrong);",
+      "replacement": "      void wrong;",
+      "test": {
+        "files": ["test/postgres/record-tree-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-lists.test.ts",
+          "name": "the assistant asks for it, with the same rights",
+          "expected": "a change to many left a word out"
+        }
+      ]
+    }
+  ]
+}

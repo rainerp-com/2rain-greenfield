@@ -29,6 +29,10 @@ const SITES: Readonly<Record<string, readonly [number, string]>> = {
     1,
     'THE connector egress site (INT-1b): allow-listed hosts, demo-only live calls',
   ],
+  'packages/postgres-provider/src/guarded-connection.ts': [
+    1,
+    'TLS over a connection to a host that a person typed (MAIL-1); no look-up and no dialling is bound',
+  ],
   'packages/postgres-provider/src/address-provider.ts': [
     1,
     'Google Places/Geocoding, demo-only, predates the connector block (design note §2)',
@@ -41,6 +45,10 @@ const SITES: Readonly<Record<string, readonly [number, string]>> = {
   'apps/api/src/contact-channel.ts': [1, 'customer contact channel delivery'],
   'apps/api/src/contact-document-scanner.ts': [1, 'ClamAV socket'],
   'apps/api/src/staff-erp-transport.ts': [1, 'identity origin (staff sign-in)'],
+  'apps/api/src/program-door.ts': [
+    1,
+    'the door for programs hands a call on, over a socket of this machine',
+  ],
   'apps/api/src/staged-scanner-client.ts': [
     1,
     'staged scanner worker on the host',
@@ -109,6 +117,47 @@ test('INT-1b: every outbound-connection site in product code is listed, and conn
   assert.deepEqual(connectorSites, [
     'packages/postgres-provider/src/connector-transport.ts',
   ]);
+});
+
+test('MAIL-1: no product code binds a look-up or a dialler to the guarded way out', () => {
+  // They take one from their caller and pass it on. An app that made one would
+  // name it or write its two halves, so neither stands anywhere else.
+  const naming = productFiles().filter((path) =>
+    /\b(?:dialler|GuardedDialler)\b|\bdial\s*[:(]/u.test(
+      readFileSync(join(ROOT, path), 'utf8'),
+    ),
+  );
+  assert.deepEqual(naming.sort(), [
+    'packages/postgres-provider/src/guarded-connection.ts',
+    'packages/postgres-provider/src/mail-outbox-work.ts',
+    // MAIL-2: the way in to a mailbox that is read, closed in the same way.
+    'packages/postgres-provider/src/mail-reading-work.ts',
+    'packages/postgres-provider/src/mail-server-reading.ts',
+    'packages/postgres-provider/src/mail-server-transport.ts',
+  ]);
+});
+
+test('MAIL-1: no product code brings an app at Microsoft, so Outlook stays closed', () => {
+  // The options that take one are named where they are passed on; an app made
+  // here would write its ID, its way back or its secret.
+  const naming = productFiles().filter((path) =>
+    /\b(?:outlookApp|OutlookApp|OutlookAppName)\b/u.test(
+      readFileSync(join(ROOT, path), 'utf8'),
+    ),
+  );
+  assert.deepEqual(naming.sort(), [
+    'apps/api/src/composition-root.ts',
+    'packages/postgres-provider/src/composed-application-runtime.ts',
+    'packages/postgres-provider/src/mail-outbox-work.ts',
+    'packages/postgres-provider/src/mailbox-acts.ts',
+    'packages/postgres-provider/src/serving-gateways.ts',
+  ]);
+  const made = productFiles().filter((path) =>
+    /\boutlookApp\s*:(?!\s*options\.)/u.test(
+      readFileSync(join(ROOT, path), 'utf8'),
+    ),
+  );
+  assert.deepEqual(made, []);
 });
 
 test('INT-1b: the egress scanner sees every form of call-out it claims to see', () => {

@@ -19,6 +19,7 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import { TAX_A, TAX_B, taxReportWorld } from '../helpers/tax-report-world.js';
+import { useOtherCurrencies } from '../helpers/other-currency.js';
 
 const QUARTER = { from: '2026-01-01', through: '2026-03-31' };
 const THREE = ['33.33', '33.33', '33.33'].map((amount) => ({ amount }));
@@ -403,18 +404,31 @@ test(
           await t.test('two currencies are never added', async () => {
             const one = await company('Two currencies');
             await issue('fee_note', '2026-01-15', THREE, { company: one.id });
-            await issue('fee_note', '2026-01-16', [{ amount: '70' }], {
-              company: one.id,
-              currency: 'USD',
+            await useOtherCurrencies(pool, one.id, {
+              USD: [['2026-01-16', '1.35']],
             });
+            // CURRENCY-1: tax waits for the accountant's rate; without any it is
+            // listed, in its own currency.
+            await assert.rejects(
+              issue('fee_note', '2026-01-16', [{ amount: '70' }], {
+                company: one.id,
+                currency: 'USD',
+              }),
+              /ledger\.currencyTax/u,
+            );
+            await issue(
+              'fee_note',
+              '2026-01-16',
+              [{ amount: '70', code: 'ZERO' }],
+              { company: one.id, currency: 'USD' },
+            );
             const report = await read(one.id);
             assert.deepEqual(
               taxes(report).map((r) => [r[0], r[1], r[2], r[3], r[4]]),
               [
                 ['CAD', 'Tax A', '99.99', '0.00', '10.00'],
                 ['CAD', 'Tax B', '99.99', '0.00', '4.00'],
-                ['USD', 'Tax A', '70.00', '0.00', '7.00'],
-                ['USD', 'Tax B', '70.00', '0.00', '2.80'],
+                ['USD', 'Tax A', '70.00', '0.00', '0.00'],
               ],
             );
             assert.deepEqual(
@@ -422,8 +436,6 @@ test(
               [
                 ['CAD', '2100', '10.00'],
                 ['CAD', '2110', '4.00'],
-                ['USD', '2100', '7.00'],
-                ['USD', '2110', '2.80'],
               ],
             );
             assert.equal(report.ties, true);

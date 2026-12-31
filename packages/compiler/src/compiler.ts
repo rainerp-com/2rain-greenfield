@@ -163,7 +163,9 @@ import { farDatesProblem } from '../../canonical-model/src/far-dates.js';
 import { changeHistoryProblem } from '../../canonical-model/src/change-history.js';
 import { fileImportStops } from '../../canonical-model/src/file-import.js';
 import { oddRulesStop } from '../../canonical-model/src/odd-source.js';
+import { otherNameProblem } from '../../canonical-model/src/other-names.js';
 import { partnerCodeProblem } from '../../canonical-model/src/partner-codes.js';
+import { recordTreeProblem } from '../../canonical-model/src/record-tree.js';
 import { recordCodeProblem } from '../../canonical-model/src/record-codes.js';
 import { recordCopyStops } from '../../canonical-model/src/record-copy.js';
 import {
@@ -175,8 +177,8 @@ import { companyBudgetProblem } from '../../canonical-model/src/company-budget.j
 import { noBillYetProblem } from '../../canonical-model/src/no-bill-yet.js';
 import {
   unplacedThings,
+  untriedOf,
   withoutUnplacedPages,
-  withTheirRecords,
 } from '../../canonical-model/src/placed-things.js';
 import { monthlyBooksProblem } from '../../canonical-model/src/monthly-books.js';
 import { ownCompanyBillsProblem } from '../../canonical-model/src/own-company-bills.js';
@@ -185,10 +187,13 @@ import { orderedCostProblem } from '../../canonical-model/src/ordered-cost.js';
 import { dueAgainProblem } from '../../canonical-model/src/due-again.js';
 import { recordFollowerProblem } from '../../canonical-model/src/record-follower.js';
 import { pagesProblem } from '../../canonical-model/src/own-page.js';
+import { outsideFormProblem } from '../../canonical-model/src/outside-form.js';
+import { erasingProblem } from '../../canonical-model/src/erasing.js';
 import { outsidePageProblem } from '../../canonical-model/src/outside-page.js';
 import { outsideViewProblem } from '../../canonical-model/src/outside-view.js';
 import { menuCountProblem } from '../../canonical-model/src/menu-count.js';
 import { stepDeadlineProblem } from '../../canonical-model/src/step-deadline.js';
+import { placePlanProblem } from '../../canonical-model/src/place-plan.js';
 import { documentGenerationProblems } from '../../canonical-model/src/document-generation.js';
 import {
   WorkflowGrantBindingError,
@@ -279,6 +284,7 @@ import { guardableMachineIds } from './workflows.js';
 import { laterLinkProblem } from '../../canonical-model/src/link-later.js';
 import { openedStagesProblem } from '../../canonical-model/src/opened-stages.js';
 import { pairWaits } from '../../canonical-model/src/record-hold.js';
+import { askedWhenProblem } from '../../canonical-model/src/asked-when.js';
 import { givenTextProblem } from '../../canonical-model/src/given-text.js';
 import { moveNumberingProblem } from '../../canonical-model/src/field-numbering.js';
 import { moveConditionProblem } from '../../canonical-model/src/move-condition.js';
@@ -984,6 +990,40 @@ function compileApplicationInternal(
       ],
       maximumDiagnostics,
     );
+  // OTHER-NAMES-1: the same check Customize apply calls.
+  const nameProblem = otherNameProblem(packageRevision);
+  if (nameProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.otherNames',
+            nameProblem.entityId,
+          ),
+          rule: nameProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // RECORD-TREE-1: the same check Customize apply calls.
+  const treeProblem = recordTreeProblem(packageRevision);
+  if (treeProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.recordTrees',
+            treeProblem.treeId,
+          ),
+          rule: treeProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
   // CLOSE-LIST-1: a list that a press waits for is there and can be known whole.
   const readyProblem = readyBeforeProblem(
     declaresReadyBefore(packageRevision)
@@ -1146,7 +1186,9 @@ function compileApplicationInternal(
     );
   // OUTSIDE-1: the same check Customize apply calls.
   const outsideView = outsideViewProblem(packageRevision);
-  const outside = outsideView ?? outsidePageProblem(packageRevision);
+  const outsideForm = outsideView ? null : outsideFormProblem(packageRevision);
+  const outside =
+    outsideView ?? outsideForm ?? outsidePageProblem(packageRevision);
   if (outside)
     return failure(
       [
@@ -1154,7 +1196,11 @@ function compileApplicationInternal(
           ...compilerDiagnostic(
             'COMPILER_TYPE_INVALID',
             'typeCheck',
-            outsideView ? '$.outsideViews' : '$.outsidePages',
+            outsideView
+              ? '$.outsideViews'
+              : outsideForm
+                ? '$.outsideForms'
+                : '$.outsidePages',
             outside.subject,
           ),
           rule: outside.rule,
@@ -1175,6 +1221,41 @@ function compileApplicationInternal(
             menuCount.subject,
           ),
           rule: menuCount.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // ROUTES-3: the same check Customize apply calls.
+  const placeProblem = placePlanProblem(packageRevision);
+  if (placeProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.placePlans',
+            placeProblem.subject,
+          ),
+          rule: placeProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // OUTSIDE-1, E: likewise. A later block that reads a field of a rule stops the
+  // rule, and never the design (`erasingNoteOf`).
+  const erasing = erasingProblem(packageRevision);
+  if (erasing)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.erasings',
+            erasing.subject,
+          ),
+          rule: erasing.rule,
         },
       ],
       maximumDiagnostics,
@@ -1512,7 +1593,9 @@ function compileApplicationInternal(
       packageRevision,
       guardableMachineIds(packageRevision),
       () => directlyWrittenEntityIds(packageRevision as never),
-    ) ?? givenTextProblem(packageRevision);
+    ) ??
+    givenTextProblem(packageRevision) ??
+    askedWhenProblem(packageRevision);
   if (conditionProblem)
     return failure(
       [
@@ -1831,7 +1914,7 @@ function compileApplicationInternal(
           withoutUnplaced(
             basePlans,
             unplaced,
-            withTheirRecords(packageRevision, unplaced),
+            untriedOf(packageRevision, unplaced),
           ),
         ),
         ...(transition ? [transition] : []),

@@ -21,6 +21,7 @@ import type {
   ImmutableJsonValue,
   RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
+import type { AssistantAct } from '../../postgres-provider/src/assistant-acts.js';
 import type { RegisteredOperationDefinition } from '../../runtime/src/semantic-operation-gateway.js';
 
 import {
@@ -350,6 +351,14 @@ function describeBindings(
   return parts.join(', ');
 }
 
+/** What one person may use now. */
+export interface Usable {
+  readonly operations: ReadonlySet<string>;
+  readonly queries: ReadonlySet<string>;
+  /** SAY-ENTRY-1: the acts of the step catalogue, where they are open. */
+  readonly acts?: readonly AssistantAct[];
+}
+
 /**
  * The map as the model reads it, keeping only what the person may use now.
  * A screen action naming an operation the person may not run is left out.
@@ -358,7 +367,7 @@ function describeBindings(
  */
 export function renderBusinessMap(
   structure: BusinessMapStructure,
-  usable: { operations: ReadonlySet<string>; queries: ReadonlySet<string> },
+  usable: Usable,
   maximumCharacters = 60_000,
 ): string {
   for (const detail of ['full', 'noFields', 'idsOnly'] as const) {
@@ -370,7 +379,7 @@ export function renderBusinessMap(
 
 function render(
   structure: BusinessMapStructure,
-  usable: { operations: ReadonlySet<string>; queries: ReadonlySet<string> },
+  usable: Usable,
   detail: 'full' | 'noFields' | 'idsOnly',
 ): string {
   const lines: string[] = [];
@@ -442,6 +451,14 @@ function render(
     }
     if (housekeeping.length > 0)
       lines.push(`- also ${housekeeping.join(', ')}`);
+    for (const { act, label, asks } of (usable.acts ?? []).filter(
+      ({ entityId, operationIds }) =>
+        entityId === entity.entityId &&
+        operationIds.every((id) => usable.operations.has(id)),
+    ))
+      lines.push(
+        `- act ${act} "${label}": answers ${asks.map((ask) => `${ask.id}${ask.required ? '*' : ''}:${ask.type} (${ask.label})`).join(', ')}`,
+      );
     if (detail !== 'idsOnly')
       for (const action of entity.actions) {
         if (

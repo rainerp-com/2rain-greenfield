@@ -14,11 +14,14 @@
  * |                      | many records, or rows of an own | CSV                             |
  * |                      | kind?                           |                                 |
  *
- * An engine declares, in its own module, two things:
+ * An engine declares, in its own module, three things:
  *
  * - a FIGURE: one value beside each record of a type (what is left to pay);
  * - a SOURCE: rows of its own (one posted line, one stage that is due), each
- *   of which may stand for a record.
+ *   of which may stand for a record;
+ * - a QUESTION (OUTSIDE-1-B1): one yes or no for each thing it is GIVEN and
+ *   nobody saved. It is no source: no list, report, file, workflow or record
+ *   page is ever offered one. A block that asks (“Try it”) takes any of them.
  *
  * The declaration is computed from the package revision's own bindings, as
  * `engine-facts.ts` does. It stands in no design and in no release: what a
@@ -51,6 +54,7 @@
  *    ID, the row, and the version that was shown. `standsFor` only says which
  *    page opens from it: a time entry is corrected, not the job it is on.
  */
+import type { StepAsk, StepAskLines } from './asked-shape.js';
 import type { Condition } from './condition.js';
 import { compareCodeUnits } from './diagnostics.js';
 import { sourceFormProblem, type SourceForm } from './source-forms.js';
@@ -89,8 +93,9 @@ export type EngineValue =
     }
   /** The page of the staff sign-in where a person confirms an act on this row:
    * its path, `/page#values`. A reader draws it as a link that says `label`;
-   * opening it does nothing yet, and nothing goes by it. */
-  | { readonly kind: 'page'; readonly label: string };
+   * opening it does nothing yet, and nothing goes by it. With `here` it is an
+   * address of this application itself, `/?name=value` or `/page?values`. */
+  | { readonly kind: 'page'; readonly label: string; readonly here?: true };
 
 export interface EngineOption {
   readonly optionId: string;
@@ -98,6 +103,9 @@ export interface EngineOption {
   /** It is said of the person looking alone ("Waits for you"): a view that asks
    * for it says whom it is about, as a link that names them does. */
   readonly ofViewer?: true;
+  /** AI-SEND-1: a row with this value is only opened: what a button beside it
+   * says, where its company left it the word that the step has by itself. */
+  readonly opens?: string;
 }
 /** Another column of the same row. For a figure, its companion value. */
 export interface EngineColumnRef {
@@ -139,6 +147,10 @@ export interface EngineRests {
   }[];
   /** Acts: only who may do them is told ("may send", "may decide"). */
   readonly operationIds?: readonly string[];
+  /** LOOK-ONLY-1: rights to read alone. Whoever holds one is told without being
+   * allowed the acts of `operationIds`; it is asked in their place, never
+   * beside another member. */
+  readonly readBy?: readonly string[];
   /** Permissions of the platform that are no act of the design (sending a
    * customer a link). */
   readonly permissionIds?: readonly string[];
@@ -175,6 +187,18 @@ export function restsTogether(all: readonly EngineRests[]): EngineRests {
     nameFieldIds: every((one) => one.nameFieldIds),
     names: every((one) => one.names),
     operationIds: every((one) => one.operationIds),
+    // It stands for the acts of its own part alone: together with another
+    // part that asks an act, it would open that one's acts too.
+    readBy: every((one) =>
+      all.every(
+        (other) =>
+          !other.operationIds?.length ||
+          JSON.stringify(other.readBy ?? []) ===
+            JSON.stringify(one.readBy ?? []),
+      )
+        ? one.readBy
+        : [],
+    ),
     permissionIds: every((one) => one.permissionIds),
   } satisfies { readonly [K in keyof Required<EngineRests>]: EngineRests[K] };
   return {
@@ -195,6 +219,7 @@ const LISTS_OF = {
   fieldIds: () => [],
   nameFieldIds: () => [],
   operationIds: () => [],
+  readBy: () => [],
   permissionIds: () => [],
 } satisfies {
   readonly [K in keyof Required<EngineRests>]: (
@@ -205,6 +230,80 @@ const LISTS_OF = {
 export const listsTold = (rests: EngineRests): readonly string[] => [
   ...new Set(Object.values(LISTS_OF).flatMap((of) => of(rests))),
 ];
+
+const standingIds = new WeakMap<
+  object,
+  Readonly<Record<string, ReadonlySet<string>>>
+>();
+/** What stands in a design and is in use, by what it is. */
+function idsStanding(
+  revision: object,
+): Readonly<Record<string, ReadonlySet<string>>> {
+  const known = standingIds.get(revision);
+  if (known) return known;
+  type Row = Readonly<Record<string, unknown>>;
+  const rows = (key: string): readonly Row[] => {
+    const found = (revision as Row)[key];
+    return Array.isArray(found) ? (found as Row[]) : [];
+  };
+  const active = (key: string, id: string) =>
+    rows(key).flatMap((one) =>
+      one.lifecycle === 'retired' ? [] : [String(one[id])],
+    );
+  const fields = new Set(rows('fields').map((one) => String(one.fieldId)));
+  const found = {
+    queries: new Set(active('queries', 'queryId')),
+    relations: new Set(active('relations', 'relationId')),
+    operations: new Set(active('operations', 'operationId')),
+    permissions: new Set(active('permissions', 'permissionId')),
+    fields: new Set([
+      ...active('fields', 'fieldId'),
+      // A stage, or a figure that is worked out, stands where a list reads it.
+      ...active('calculatedDisplayFields', 'fieldId'),
+      ...rows('queries').flatMap((query) =>
+        query.lifecycle === 'retired' || !Array.isArray(query.selections)
+          ? []
+          : (query.selections as readonly Row[]).flatMap(({ field }) => {
+              const id = String((field as Row | undefined)?.targetId);
+              return fields.has(id) ? [] : [id];
+            }),
+      ),
+    ]),
+  };
+  standingIds.set(revision, found);
+  return found;
+}
+/**
+ * YEAR-SLIPS-1: whether everything these rights name still stands in a design.
+ * To ask a right to a field or a link that is gone is no question at all: what
+ * nobody hides counts as allowed. So whoever kept rights asks this first. What
+ * is no part of any design, a permission of the platform, always stands.
+ */
+export function restsStand(revision: unknown, rests: EngineRests): boolean {
+  if (typeof revision !== 'object' || revision === null) return false;
+  const ids = idsStanding(revision);
+  const spaces = new Set(
+    [...ids.queries!, ...ids.permissions!].map((id) => id.split(':')[0]),
+  );
+  const own = (id: string) => spaces.has(id.split(':')[0]);
+  return (
+    listsTold(rests).every((id) => ids.queries!.has(id)) &&
+    [
+      ...rests.fieldIds,
+      ...(rests.nameFieldIds ?? []),
+      ...(rests.names ?? []).flatMap(({ fieldIds }) => fieldIds),
+    ].every((id) => ids.fields!.has(id)) &&
+    (rests.links ?? []).every(({ relationId }) =>
+      ids.relations!.has(relationId),
+    ) &&
+    (rests.operationIds ?? []).every(
+      (id) => !own(id) || ids.operations!.has(id),
+    ) &&
+    (rests.permissionIds ?? []).every(
+      (id) => !own(id) || ids.permissions!.has(id),
+    )
+  );
+}
 
 /** One value beside each record of a type. */
 export interface EngineFigureDeclaration {
@@ -290,6 +389,10 @@ export const untoldWords = (
   count: number,
 ): string | null =>
   count === 0 ? null : `${String(count)} ${count === 1 ? one : many}.`;
+
+/** Said of a list whose engine gives the newest rows of more than it holds. */
+export const onlyNewestWords = (rows: number): string =>
+  `There are more than ${rows.toLocaleString('en-US')} in these days. Only the newest ${rows.toLocaleString('en-US')} are here, and only these are counted and searched; the older ones are not shown.`;
 
 export interface EngineSourceChoice {
   readonly choiceId: string;
@@ -461,7 +564,14 @@ export interface EngineSourceDeclaration {
     readonly pick: EngineSourcePick;
   }[];
   /** Rows with the same value here belong together (one entry of the books). */
-  readonly together?: EngineColumnRef;
+  readonly together?: EngineColumnRef & {
+    /** What a reader calls such a bundle, where the column's own name does not say it. */
+    readonly named?: string;
+    /** Where such a bundle can be several of something (two entries of one act):
+     * the column that tells them apart. What only passes between them, and comes
+     * to nothing, is then no place the money went to. */
+    readonly several?: string;
+  };
   /** The column that names, by its `together`, what a row takes back. */
   readonly takesBack?: EngineColumnRef & {
     /** EXPLAIN-1: columns in which such a row is like the one it takes back; its
@@ -542,6 +652,63 @@ export interface EngineOnly {
   };
 }
 
+/** What a question asks: as a button does, and of a record also which type. */
+export type EngineGivenAsk = StepAsk & {
+  /** Of an ask for a record, and of no other: the type it is one of. */
+  readonly ofType?: string;
+  /** Of an ask that is said once: the sentence at its box when the engine
+   * cannot take what stands in it. An engine names the box, never the words. */
+  readonly refused?: string;
+};
+/**
+ * OUTSIDE-1-B1: a question an engine answers about what it is given. Every one
+ * there is stands in the one list of `engineQuestions`, a row for each; nothing
+ * else can be asked. It answers yes or no for each line and can say neither. No
+ * number, name or reason belongs to an answer: what an engine counted stays with it.
+ * OUTSIDE-1-B2: one with `amount` answers an amount of money for each line instead,
+ * and why there is none. That too an engine names by a key; the words stand here.
+ */
+export interface EngineQuestionDeclaration {
+  readonly questionId: string;
+  /** What is asked, for whoever chooses it and as the heading above it. */
+  readonly label: string;
+  /** What a yes means and what it does not, as one sentence. */
+  readonly about: string;
+  readonly given: {
+    /** Said once, for all lines. */
+    readonly once: readonly EngineGivenAsk[];
+    /** Said of each line. */
+    readonly each: Omit<StepAskLines, 'asks'> & {
+      readonly asks: readonly EngineGivenAsk[];
+    };
+  };
+  /** The ask of a line, a quantity, that says how many: empty is one. Lines that
+   * differ in nothing else are one question about them all together. */
+  readonly howMany?: string;
+  /** It answers amounts. Each line is asked for itself then: two of one kind are
+   * two amounts, which are added. */
+  readonly amount?: {
+    /** What every amount is, said beside it: “before tax”. */
+    readonly beside: string;
+    /** Why there is none, by key: a sentence that tells no name and no figure. */
+    readonly whys: Readonly<Record<string, string>>;
+    /** What is so of an amount, by key. */
+    readonly also: Readonly<Record<string, string>>;
+  };
+  /** What a person must be allowed before it is on their page at all. Every
+   * record that is named is asked about beside it. */
+  readonly rests: EngineRests;
+}
+export type EngineAnswer = 'yes' | 'no';
+export type EngineAmountAnswer =
+  | {
+      /** Exact, with two decimals; a real nothing is 0.00. */
+      readonly amount: string;
+      readonly currency: string;
+      readonly also?: readonly string[];
+    }
+  | { readonly why: string };
+
 /** A source by its name alone, before its columns are worked out. */
 export interface EngineSourceName {
   readonly sourceId: string;
@@ -563,6 +730,7 @@ export interface EngineSourceProvider {
   ofCompany?(sourceId: string): boolean;
   figures?(revision: unknown): readonly EngineFigureDeclaration[];
   sources?(revision: unknown): readonly EngineSourceDeclaration[];
+  questions?(revision: unknown): readonly EngineQuestionDeclaration[];
   /** CHAT-BLOCK-1: one of its sources has a form. Who only wants those asks no
    * other provider, so a design is not walked by all of them for it. */
   readonly formed?: true;
@@ -617,6 +785,10 @@ export type ProvidedFigure = EngineFigureDeclaration & {
   readonly provider: string;
 };
 export type ProvidedSource = EngineSourceDeclaration & {
+  readonly provider: string;
+};
+
+export type ProvidedQuestion = EngineQuestionDeclaration & {
   readonly provider: string;
 };
 
@@ -764,6 +936,7 @@ function sourceProblem(source: EngineSourceDeclaration): string | null {
       ...[source.together, source.takesBack].flatMap((one) =>
         one ? [one.columnId] : [],
       ),
+      ...(source.together?.several ? [source.together.several] : []),
     ].some((columnId) => kindOf(columnId) === undefined)
   )
     return 'is narrowed or held together by a column it does not have';
@@ -805,6 +978,76 @@ function sourceProblem(source: EngineSourceDeclaration): string | null {
     source.form && sourceFormProblem(source.form, columns, source.narrowedBy);
   if (form) return form;
   return limitProblem(source.limits) ?? columnsProblem(columns);
+}
+
+/** What a page can ask in its address: nothing that has choices to offer, and
+ * neither a key nor a file. A new kind of ask is none of these until it is
+ * written here. */
+const ON_A_PAGE: ReadonlySet<StepAsk['type']> = new Set([
+  'amount',
+  'day',
+  'minute',
+  'quantity',
+  'record',
+  'text',
+  'yesNo',
+]);
+/** Why a question is not well formed, or null. */
+export function questionProblem({
+  questionId,
+  given: { once, each },
+  howMany,
+  rests,
+}: EngineQuestionDeclaration): string | null {
+  if (!sound(questionId)) return 'has no canonical ID';
+  if (listsTold(rests).length === 0) return 'rests on no right';
+  const asks = [...once, ...each.asks];
+  // The names stand in an address, a line's behind its number.
+  if (
+    !distinct([...once.map(({ id }) => id), each.id]) ||
+    !distinct(each.asks.map(({ id }) => id)) ||
+    [each, ...asks].some(({ id }) => !/^[a-z][a-zA-Z0-9]{0,39}$/u.test(id))
+  )
+    return 'asks for the same thing twice, or by no name';
+  if (each.asks.length === 0 || !Number.isSafeInteger(each.most))
+    return 'asks about no line';
+  if (each.most < 1 || each.most > MOST_ASKED_LINES)
+    return 'asks about too many lines at once';
+  for (const { type, ofType, private: hidden, from, written } of asks) {
+    if ((type === 'record') !== (ofType !== undefined))
+      return 'asks for a record of no type';
+    // What a page asks stands in its address, and it has no choices to offer.
+    if (hidden || from || written || !ON_A_PAGE.has(type))
+      return 'asks for what a page cannot ask';
+  }
+  if (
+    howMany !== undefined &&
+    each.asks.find(({ id }) => id === howMany)?.type !== 'quantity'
+  )
+    return 'counts by what is no quantity';
+  return null;
+}
+/** The most lines one question is asked about: each costs a read. */
+export const MOST_ASKED_LINES = 25;
+
+/**
+ * OUTSIDE-1-B1: every question that can be asked of ONE design, by its ID. The
+ * one list there is: the form, the approver, the page and the reading half all
+ * take a question from here. One that is not well formed is not there.
+ */
+export function engineQuestions(
+  revision: unknown,
+): ReadonlyMap<string, ProvidedQuestion> {
+  const all = [...providers.values()]
+    .flatMap(({ provider, questions }) =>
+      (questions?.(revision) ?? []).map((one) => ({ ...one, provider })),
+    )
+    .sort((a, b) => compareCodeUnits(a.questionId, b.questionId));
+  const found = new Map<string, ProvidedQuestion>();
+  for (const one of all)
+    if (!found.has(one.questionId) && questionProblem(one) === null)
+      found.set(one.questionId, one);
+  return found;
 }
 
 /**
@@ -1032,6 +1275,11 @@ export class EngineSourceIndex {
       this.#worked.set(sourceId, this.#named(sourceId));
     return this.#worked.get(sourceId);
   }
+  /** FILE-SEARCH-1: one that is asked with typed words. No report is over it. */
+  answering(sourceId: string): ProvidedSource | undefined {
+    const own = this.#all().get(sourceId);
+    return own?.answersText && !own.ofOneRecord ? own : undefined;
+  }
   ofCompany(sourceId: string): boolean {
     return [...providers.values()].some((one) => one.ofCompany?.(sourceId));
   }
@@ -1043,6 +1291,10 @@ export class EngineSourceIndex {
         return { ...one, provider: provider.provider };
     }
     return undefined;
+  }
+  /** YEAR-SLIPS-1: whether everything this names still stands in the design. */
+  stands(rests: EngineRests): boolean {
+    return restsStand(this.#revision, rests);
   }
   /** What it offers, by name. */
   toJSON() {

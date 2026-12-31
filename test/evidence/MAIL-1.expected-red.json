@@ -1,0 +1,342 @@
+{
+  "version": 1,
+  "packet": "MAIL-1",
+  "entries": [
+    {
+      "name": "mail-key-of-a-mailbox-for-the-old-login",
+      "claim": "The login that opens the keys of banks and shops opens no key of a mailbox, and the mail login opens no other.",
+      "file": "db/migrations/0465_online_payments.sql",
+      "original": "     AND north_star_internal.connection_key_login(oc.connector_id) = session_user\n",
+      "replacement": "\n",
+      "test": {
+        "files": ["test/postgres/mailbox-outbox.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mailbox-outbox.test.ts",
+          "name": "each process opens its own keys, and no other login takes a message of a mailbox",
+          "expected": "the old login opened the key of a mailbox"
+        }
+      ]
+    },
+    {
+      "name": "mail-later-after-unknown",
+      "claim": "A worker that comes back late cannot make an email go again after nobody knew of it.",
+      "file": "db/migrations/0459_mailboxes.sql",
+      "original": "CASE answered WHEN 'later' THEN last.state = 'handing'",
+      "replacement": "CASE answered WHEN 'later' THEN true",
+      "test": {
+        "files": ["test/postgres/mailbox-outbox.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mailbox-outbox.test.ts",
+          "name": "“It did not go” waits until the attempt can no longer end; a “later” after it changes nothing, a late “sent” is told",
+          "expected": "(“later” was taken after unknown|email\\.order)"
+        }
+      ]
+    },
+    {
+      "name": "mail-unknown-goes-again",
+      "claim": "An email of which nobody knows whether it went is never sent again by itself.",
+      "file": "db/migrations/0459_mailboxes.sql",
+      "original": "  IF last.state = 'handing' THEN RETURN north_star_internal.document_email_close(t,e,due,'unknown','interrupted',NULL); END IF;",
+      "replacement": "  IF last.state = 'handing' THEN PERFORM north_star_internal.document_email_answered(t,e,due,last.ticket,'later','serverBusy',NULL,NULL); RETURN jsonb_build_object('messageId',due,'state','failed','reason','x'); END IF;",
+      "test": {
+        "files": ["test/postgres/mailbox-outbox.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mailbox-outbox.test.ts",
+          "name": "killed after the last dot: the server has one, the page says unknown, and it stays one",
+          "expected": "interrupted"
+        },
+        {
+          "file": "test/postgres/mailbox-outbox.test.ts",
+          "name": "“It did not go” waits until the attempt can no longer end; a “later” after it changes nothing, a late “sent” is told",
+          "expected": "mail\\.tooEarly"
+        },
+        {
+          "file": "test/postgres/mailbox-outbox.test.ts",
+          "name": "a refused password pauses the mailbox; a new one lets go on what waits; overdue ones end though it is paused",
+          "expected": "an overdue email of a paused mailbox was never closed"
+        }
+      ]
+    },
+    {
+      "name": "mail-of-another-company",
+      "claim": "A mailbox is worded, taken over and ended in its own company only.",
+      "file": "db/migrations/0459_mailboxes.sql",
+      "original": "WHERE (x.tenant_id,x.environment_id,x.company_id,x.connection_id)\n    =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),company,connection) FOR UPDATE;",
+      "replacement": "WHERE (x.tenant_id,x.environment_id,x.connection_id)\n    =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),connection) FOR UPDATE;",
+      "test": {
+        "files": ["test/postgres/mailbox-outbox.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mailbox-outbox.test.ts",
+          "name": "another company: its own mailbox, and neither stops nor sends the other’s mail",
+          "expected": "mail\\.mailboxGone"
+        }
+      ]
+    },
+    {
+      "name": "mail-connected-without-the-seat",
+      "claim": "Only the owner of the company connects, words, tests, takes over and ends a mailbox.",
+      "file": "db/migrations/0459_mailboxes.sql",
+      "original": "IF company IS NULL OR p IS NULL OR NOT north_star_internal.standing_is_owner(north_star_internal.trusted_tenant_id(),\n      north_star_internal.trusted_environment_id(),p) THEN",
+      "replacement": "IF company IS NULL OR p IS NULL THEN",
+      "test": {
+        "files": ["test/postgres/mailbox-outbox.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mailbox-outbox.test.ts",
+          "name": "only the owner fills in a mailbox, and it sends nothing before the passkey",
+          "expected": "mail\\.ownerOnly"
+        },
+        {
+          "file": "test/postgres/mailbox-outbox.test.ts",
+          "name": "a refused password pauses the mailbox; a new one lets go on what waits; overdue ones end though it is paused",
+          "expected": "mail\\.ownerOnly"
+        },
+        {
+          "file": "test/postgres/mailbox-outbox.test.ts",
+          "name": "a test goes to the mailbox itself, once for a press, and is of no customer",
+          "expected": "mail\\.ownerOnly"
+        },
+        {
+          "file": "test/postgres/mailbox-outbox.test.ts",
+          "name": "its person leaves: it pauses; the owner takes it over with their own passkey; ending stops what waits",
+          "expected": "mail\\.ownerOnly"
+        }
+      ]
+    },
+    {
+      "name": "mail-guard-by-the-name-of-a-login",
+      "claim": "A login that is made later, with the rights of the pages, changes no mailbox without the owner’s seat.",
+      "file": "db/migrations/0433_outside_rows.sql",
+      "original": "  ELSIF session_user <> (SELECT pg_get_userbyid(r.relowner) FROM pg_class r WHERE r.oid = TG_RELID)\n",
+      "replacement": "  ELSIF session_user = 'north_star_runtime'\n",
+      "test": {
+        "files": ["test/postgres/mailbox-outbox.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mailbox-outbox.test.ts",
+          "name": "each process opens its own keys, and no other login takes a message of a mailbox",
+          "expected": "made_later changed a mailbox"
+        }
+      ]
+    },
+    {
+      "name": "mail-over-the-day",
+      "claim": "A mailbox hands over no more emails in a day than its owner allowed, however many workers there are.",
+      "file": "db/migrations/0459_mailboxes.sql",
+      "original": "       OR (number = 1 AND north_star_internal.mail_handed_today(b) >= b.day_limit) THEN",
+      "replacement": "       OR false THEN",
+      "test": {
+        "files": ["test/postgres/mailbox-outbox.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mailbox-outbox.test.ts",
+          "name": "the day’s limit holds with two workers, and at the yes",
+          "expected": "over the limit"
+        }
+      ]
+    },
+    {
+      "name": "mail-settled-by-a-stranger",
+      "claim": "Only who may send that paper says what became of its email.",
+      "file": "db/migrations/0459_mailboxes.sql",
+      "original": "  IF went IS NULL OR m.message_id IS NULL OR NOT north_star_internal.mail_may_send(t,e,p,m) THEN",
+      "replacement": "  IF went IS NULL OR m.message_id IS NULL THEN",
+      "test": {
+        "files": ["test/postgres/mailbox-outbox.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mailbox-outbox.test.ts",
+          "name": "killed after the last dot: the server has one, the page says unknown, and it stays one",
+          "expected": "a stranger said what became of it"
+        }
+      ]
+    },
+    {
+      "name": "mail-to-a-private-address",
+      "claim": "A host somebody typed never leads into our own network.",
+      "file": "packages/postgres-provider/src/guarded-connection.ts",
+      "original": "  if (!addresses.every((one) => publicAddress(one, own)))",
+      "replacement": "  if (!addresses.some((one) => publicAddress(one, own)))",
+      "test": {
+        "files": ["test/unit/mail-server-transport.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/mail-server-transport.test.ts",
+          "name": "MAIL-1: a name that leads into a private network is never dialled",
+          "expected": "(serverNotReached|pause)"
+        }
+      ]
+    },
+    {
+      "name": "mail-password-on-a-page",
+      "claim": "A password somebody typed is drawn on no page.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "        if (!value || value.startsWith(SEALED_ANSWER)) continue;",
+      "replacement": "        continue;",
+      "test": {
+        "files": ["test/unit/step-buttons.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-buttons.test.ts",
+          "name": "MAIL-1: a secret is sealed before anything is done with it, and no page draws it",
+          "expected": "made up"
+        }
+      ]
+    },
+    {
+      "name": "mail-sign-in-by-another-owner",
+      "claim": "The way back from Microsoft belongs to the one person who began it.",
+      "file": "db/migrations/0460_outlook.sql",
+      "original": "s.sign_in_id,s.state_digest,s.principal_id)=(t,e,company,sign_in,state_key,p)",
+      "replacement": "s.sign_in_id,s.state_digest)=(t,e,company,sign_in,state_key)",
+      "test": {
+        "files": ["test/postgres/mailbox-outlook.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mailbox-outlook.test.ts",
+          "name": "the way back is of one person, once; another person and a second time get nothing",
+          "expected": "another owner ended the sign-in"
+        }
+      ]
+    },
+    {
+      "name": "mail-sign-in-twice",
+      "claim": "A sign-in at Microsoft comes back once.",
+      "file": "db/migrations/0460_outlook.sql",
+      "original": "      AND s.returned_at IS NULL AND s.ended_at IS NULL AND s.begun_at",
+      "replacement": "      AND s.begun_at",
+      "test": {
+        "files": ["test/postgres/mailbox-outlook.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mailbox-outlook.test.ts",
+          "name": "the way back is of one person, once; another person and a second time get nothing",
+          "expected": "a sign-in worked twice"
+        },
+        {
+          "file": "test/postgres/mailbox-outlook.test.ts",
+          "name": "with an app at Microsoft the one way back stands, says it on the page of an act, and takes a sign-in once",
+          "expected": "200 !== 403"
+        }
+      ]
+    },
+    {
+      "name": "mail-sign-in-of-another-account",
+      "claim": "Signing in again takes only the account that was connected.",
+      "file": "db/migrations/0460_outlook.sql",
+      "original": "IS DISTINCT FROM account THEN became",
+      "replacement": "IS DISTINCT FROM account AND false THEN became",
+      "test": {
+        "files": ["test/postgres/mailbox-outlook.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mailbox-outlook.test.ts",
+          "name": "the sign-in ends: it pauses; only the same account takes it up again",
+          "expected": "otherAccount"
+        }
+      ]
+    },
+    {
+      "name": "mail-sign-in-without-the-seat",
+      "claim": "Who lost the owner’s seat while Microsoft was asked connects nothing.",
+      "file": "db/migrations/0460_outlook.sql",
+      "original": "IF became = 'connected' AND NOT north_star_internal.standing_is_owner(t,e,s.principal_id) THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/mailbox-outlook.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mailbox-outlook.test.ts",
+          "name": "who lost the owner’s seat meanwhile connects nothing, and the key goes with the mailbox",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "mail-outlook-unknown-goes-again",
+      "claim": "An answer that does not say whether Outlook took the email never lets it go again.",
+      "file": "packages/postgres-provider/src/mail-outlook.ts",
+      "original": "      default:\n        throw new MailUnknownError();",
+      "replacement": "      default:\n        return { outcome: 'later', reason: 'serverBusy' };",
+      "test": {
+        "files": ["test/unit/mail-outlook.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/mail-outlook.test.ts",
+          "name": "MAIL-1: Outlook: what each answer means",
+          "expected": "MAIL_UNKNOWN"
+        }
+      ]
+    },
+    {
+      "name": "mail-token-of-another-app",
+      "claim": "A token that was signed for another app connects no mailbox.",
+      "file": "packages/postgres-provider/src/mail-outlook.ts",
+      "original": "      aud !== asked.clientId ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/mail-outlook.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/mail-outlook.test.ts",
+          "name": "MAIL-1: who signed in is what Microsoft signed, for this app and this sign-in",
+          "expected": "another-app"
+        }
+      ]
+    },
+    {
+      "name": "mail-paper-before-the-sender-was-seen",
+      "claim": "No paper goes from a mailbox at Outlook before its owner said which sender stands on a test.",
+      "file": "db/migrations/0460_outlook.sql",
+      "original": "  IF NOT north_star_internal.mail_sender_seen(b) AND EXISTS",
+      "replacement": "  IF false AND EXISTS",
+      "test": {
+        "files": ["test/postgres/mailbox-outlook.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mailbox-outlook.test.ts",
+          "name": "the mailbox Microsoft named waits for the passkey and then sends, with one key for several emails",
+          "expected": "a paper went before a test was seen"
+        }
+      ]
+    },
+    {
+      "name": "mail-sign-in-told-to-another",
+      "claim": "What became of a sign-in at Microsoft is told to the one person who began it.",
+      "file": "db/migrations/0460_outlook.sql",
+      "original": "s.sign_in_id,s.principal_id)\n      =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),company,sign_in,north_star_internal.connection_principal())",
+      "replacement": "s.sign_in_id)\n      =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),company,sign_in)",
+      "test": {
+        "files": ["test/postgres/mailbox-outlook.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mailbox-outlook.test.ts",
+          "name": "the way back is of one person, once; another person and a second time get nothing",
+          "expected": "another person was told of a sign-in"
+        }
+      ]
+    }
+  ]
+}

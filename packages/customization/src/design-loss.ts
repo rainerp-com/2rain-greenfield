@@ -21,7 +21,7 @@ import { differenceInWords } from './change-set-preview.js';
 
 /** What can be under way in a design, so that somebody would be stuck without
  * the act that ends it. The list is closed: the first ones are counted in the
- * database (`under_way`, 0447); a workflow that waits and somebody outside who
+ * database (`under_way`, 0480); a workflow that waits and somebody outside who
  * was asked to sign or answer end as before. */
 type Running = CountedSort | 'workflow' | 'outside';
 
@@ -55,6 +55,8 @@ const SHOWS: ReadonlySet<string> = new Set([
   'partnerCodes',
   'recordCodes',
   'stepDeadlines',
+  'otherNames',
+  'readySets',
 ]);
 /** They let people do something: without one of them people can do less. One
  * that stands in both designs and differs is looked at like any other. */
@@ -324,7 +326,7 @@ export interface PartThatRuns extends Omit<PartThatIsCounted, 'sort'> {
 
 const active = (row: Json) => row.lifecycle !== 'retired';
 /** What of a design can be under way, by the act that ends it (`release_ends`,
- * 0447, asks the same of a release). A new
+ * 0480, asks the same of a release). A new
  * sort is asked for by the type. */
 const RUNS: Readonly<
   Record<Exclude<Running, CountedSort>, (design: Json) => Runs[]>

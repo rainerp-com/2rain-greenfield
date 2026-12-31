@@ -134,7 +134,7 @@ ALTER TABLE platform.row_rule_looks FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON platform.row_rule_looks FROM PUBLIC, north_star_runtime, north_star_module_runtime, north_star_workflow_worker;
 CREATE TRIGGER row_rule_looks_stay BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.row_rule_looks FOR EACH STATEMENT
   EXECUTE FUNCTION north_star_internal.row_makes_guard();
-CREATE TRIGGER standing_never_a_person BEFORE INSERT ON platform.row_rule_looks
+CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.row_rule_looks
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');
 
 -- Whether this rule, as it is told, may go alone here: it stands so in the live design, and it was looked at so.

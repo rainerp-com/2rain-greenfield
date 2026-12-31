@@ -157,7 +157,7 @@ question: only while nobody else in the company can approve; the page says plain
 that nobody else has checked it; as soon as there is a second approver, that person
 has to do it. Until then a company of one person could never take a new version once
 it had made a change of its own. It widens the exception above and adds no second one
-(UPGRADE-REPAIR-1, migration 0448).
+(UPGRADE-REPAIR-1, migration 0481).
 
 - **What it covers.** A platform upgrade of this tenant that replays exactly the
   changes of its live design, each byte for byte by the approvals that put them there

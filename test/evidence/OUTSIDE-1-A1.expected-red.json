@@ -1,0 +1,321 @@
+{
+  "version": 1,
+  "packet": "OUTSIDE-1-A1",
+  "entries": [
+    {
+      "name": "aw-asked-of-everybody",
+      "claim": "The condition is asked: a step does not stop a record it does not mean (permissions).",
+      "file": "packages/canonical-model/src/asked-when.ts",
+      "original": "}) !== 'false'",
+      "replacement": "}) !== ('never' as string)",
+      "test": {
+        "files": ["test/unit/asked-when.test.ts"],
+        "namePattern": "above the value asks|never left out|beside today"
+      },
+      "kills": [
+        {
+          "file": "test/unit/asked-when.test.ts",
+          "name": "a line above the value asks, whichever line it is, and the same line must meet it all",
+          "expected": "OUTSIDE-1-A1 line"
+        },
+        {
+          "file": "test/unit/asked-when.test.ts",
+          "name": "what cannot be told is asked, never left out",
+          "expected": "OUTSIDE-1-A1 unknown"
+        },
+        {
+          "file": "test/unit/asked-when.test.ts",
+          "name": "a day beside today is the day of the company",
+          "expected": "OUTSIDE-1-A1 day"
+        }
+      ]
+    },
+    {
+      "name": "aw-asked-of-nobody",
+      "claim": "A condition that holds asks: a step does not let every record through in silence (money, signing).",
+      "file": "packages/canonical-model/src/asked-when.ts",
+      "original": "}) !== 'false'",
+      "replacement": "}) === ('never' as string)",
+      "test": {
+        "files": ["test/unit/asked-when.test.ts"],
+        "namePattern": "above the value asks|never left out|beside today"
+      },
+      "kills": [
+        {
+          "file": "test/unit/asked-when.test.ts",
+          "name": "a line above the value asks, whichever line it is, and the same line must meet it all",
+          "expected": "OUTSIDE-1-A1 line"
+        },
+        {
+          "file": "test/unit/asked-when.test.ts",
+          "name": "what cannot be told is asked, never left out",
+          "expected": "OUTSIDE-1-A1 unknown"
+        },
+        {
+          "file": "test/unit/asked-when.test.ts",
+          "name": "a day beside today is the day of the company",
+          "expected": "OUTSIDE-1-A1 day"
+        }
+      ]
+    },
+    {
+      "name": "aw-any-line",
+      "claim": "Every line is looked at, not only the first one (money).",
+      "file": "packages/canonical-model/src/record-known.ts",
+      "original": "found.map((line) => knownTruth(term, of, line, today))",
+      "replacement": "found.slice(0, 1).map((line) => knownTruth(term, of, line, today))",
+      "test": {
+        "files": ["test/unit/asked-when.test.ts"],
+        "namePattern": "a line above the value asks, whichever line it is, and the same line must meet it all"
+      },
+      "kills": [
+        {
+          "file": "test/unit/asked-when.test.ts",
+          "name": "a line above the value asks, whichever line it is, and the same line must meet it all",
+          "expected": "OUTSIDE-1-A1 line"
+        }
+      ]
+    },
+    {
+      "name": "aw-unknown-asks",
+      "claim": "What cannot be told is asked, never left out (money, signing).",
+      "file": "packages/canonical-model/src/asked-when.ts",
+      "original": "}) !== 'false'",
+      "replacement": "}) === 'true'",
+      "test": {
+        "files": ["test/unit/asked-when.test.ts"],
+        "namePattern": "what cannot be told is asked, never left out"
+      },
+      "kills": [
+        {
+          "file": "test/unit/asked-when.test.ts",
+          "name": "what cannot be told is asked, never left out",
+          "expected": "OUTSIDE-1-A1 unknown"
+        }
+      ]
+    },
+    {
+      "name": "aw-guard-kept",
+      "claim": "What a guard rule refuses is kept until it is known whether it is asked (signing).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "held.push({ askedWhen, refusal: error });",
+      "replacement": "void askedWhen;",
+      "test": {
+        "files": ["test/postgres/asked-when.test.ts"],
+        "namePattern": "asked only when"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/asked-when.test.ts",
+          "name": "by the record any of its lines names",
+          "expected": "OUTSIDE-1-A1 guard"
+        },
+        {
+          "file": "test/postgres/asked-when.test.ts",
+          "name": "what cannot be told is asked",
+          "expected": "OUTSIDE-1-A1 guard unknown"
+        },
+        {
+          "file": "test/postgres/asked-when.test.ts",
+          "name": "by what its own steps bring about",
+          "expected": "OUTSIDE-1-A1 own steps"
+        },
+        {
+          "file": "test/postgres/asked-when.test.ts",
+          "name": "a file only of some",
+          "expected": "OUTSIDE-1-A1 file"
+        },
+        {
+          "file": "test/postgres/asked-when.test.ts",
+          "name": "of many records at once, each by itself",
+          "expected": "OUTSIDE-1-A1 many"
+        }
+      ]
+    },
+    {
+      "name": "aw-own-steps",
+      "claim": "What the steps of the action bring about is asked too (signing).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  if (left.length)\n    askWhenAllIsWritten(",
+      "replacement": "  if (left.length > 99)\n    askWhenAllIsWritten(",
+      "test": {
+        "files": ["test/postgres/asked-when.test.ts"],
+        "namePattern": "asked only when"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/asked-when.test.ts",
+          "name": "by what its own steps bring about",
+          "expected": "OUTSIDE-1-A1 own steps"
+        }
+      ]
+    },
+    {
+      "name": "aw-line-taken-off",
+      "claim": "A line that was taken off is not looked at (money).",
+      "file": "packages/postgres-provider/src/record-known-read.ts",
+      "original": "entity.archive.archivedAtColumn)} IS NULL`",
+      "replacement": "entity.archive.archivedAtColumn)} IS NOT DISTINCT FROM r.${quoted(entity.archive.archivedAtColumn)}`",
+      "test": {
+        "files": ["test/postgres/asked-when.test.ts"],
+        "namePattern": "asked only when"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/asked-when.test.ts",
+          "name": "by the record any of its lines names",
+          "expected": "OUTSIDE-1-A1 taken off"
+        }
+      ]
+    },
+    {
+      "name": "aw-closed",
+      "claim": "It waits for its own review in the real sign-in (permissions).",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "      'askedWhen',\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/asked-when.test.ts"],
+        "namePattern": "it is closed for whoever signs in, also where rules on an action are open"
+      },
+      "kills": [
+        {
+          "file": "test/unit/asked-when.test.ts",
+          "name": "it is closed for whoever signs in, also where rules on an action are open",
+          "expected": "OUTSIDE-1-A1 closed"
+        }
+      ]
+    },
+    {
+      "name": "aw-clock-of-the-others",
+      "claim": "A clock rule that asks only of some leaves the built-in check for running clocks to the others (time).",
+      "file": "packages/postgres-provider/src/record-finish.ts",
+      "original": "        one.otherwise === 'refuse' &&\n        one.askedWhen === undefined,",
+      "replacement": "        one.otherwise === 'refuse',",
+      "test": {
+        "files": ["test/postgres/asked-when-kept.test.ts"],
+        "namePattern": "a rule of some leaves"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/asked-when-kept.test.ts",
+          "name": "a job the rule leaves out is not finished with a clock running",
+          "expected": "OUTSIDE-1-A1 clock 500"
+        }
+      ]
+    },
+    {
+      "name": "aw-who-waits-of-the-others",
+      "claim": "A rule on bookings that asks only of some does not silence our own word on who waits (bookings).",
+      "file": "packages/canonical-model/src/record-hold.ts",
+      "original": "c.kind === 'notBooked' && !c.askedWhen",
+      "replacement": "c.kind === 'notBooked'",
+      "test": {
+        "files": ["test/unit/hire-right.test.ts"],
+        "namePattern": "tells who waits"
+      },
+      "kills": [
+        {
+          "file": "test/unit/hire-right.test.ts",
+          "name": "a move into such a stage tells who waits; into another, only where the owner asked",
+          "expected": "OUTSIDE-1-A1 who waits"
+        }
+      ]
+    },
+    {
+      "name": "aw-older-rule-stays",
+      "claim": "A wider rule asked only of some never takes the place of the older one asked of all (bookings).",
+      "file": "packages/customization/src/guard-move.ts",
+      "original": "older >= 0 && (ofSome || had.some(isNobodyHas))",
+      "replacement": "older >= 0 && had.some(isNobodyHas)",
+      "test": {
+        "files": ["test/postgres/asked-when-booked.test.ts"],
+        "namePattern": "the older rule is asked of every one still"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/asked-when-booked.test.ts",
+          "name": "one of 20,000 with a booking is not sold",
+          "expected": "OUTSIDE-1-A1 booked"
+        }
+      ]
+    },
+    {
+      "name": "aw-behind-a-bill",
+      "claim": "The work a rule asked for stays behind the bill, also where the rule asks only of some (money).",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": ".filter((one) => one.whenNone !== 'allow')\n",
+      "replacement": ".filter((one) => one.whenNone !== 'allow' && !one.askedWhen)\n",
+      "test": {
+        "files": ["test/postgres/asked-when-kept.test.ts"],
+        "namePattern": "a rule of some leaves"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/asked-when-kept.test.ts",
+          "name": "the work behind a bill stays where the rule asked for it, or nobody can tell",
+          "expected": "OUTSIDE-1-A1 behind 5000"
+        },
+        {
+          "file": "test/postgres/asked-when-kept.test.ts",
+          "name": "nor is a bill issued once that work is called off",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "aw-closed-in-a-set",
+      "claim": "No name opens it inside a set of a ready form, by our list (permissions).",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "(one.kind === 'guardMove' && carries(one, 'askedWhen')) ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/asked-when.test.ts"],
+        "namePattern": "it is closed for whoever signs in"
+      },
+      "kills": [
+        {
+          "file": "test/unit/asked-when.test.ts",
+          "name": "it is closed for whoever signs in, also where rules on an action are open",
+          "expected": "OUTSIDE-1-A1 set"
+        }
+      ]
+    },
+    {
+      "name": "aw-row-in-the-database",
+      "claim": "The database keeps it closed too, alone (permissions).",
+      "file": "db/migrations/0472_asked_when_closed.sql",
+      "original": "      ('guardMove','$.**.askedWhen'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/asked-when.test.ts"],
+        "namePattern": "asked only when"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/asked-when.test.ts",
+          "name": "closed in the database, alone and in a set",
+          "expected": "OUTSIDE-1-A1 row"
+        }
+      ]
+    },
+    {
+      "name": "aw-set-in-the-database",
+      "claim": "The database keeps it closed too, inside a set (permissions).",
+      "file": "db/migrations/0472_asked_when_closed.sql",
+      "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"guardMove\").**.askedWhen')\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/asked-when.test.ts"],
+        "namePattern": "asked only when"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/asked-when.test.ts",
+          "name": "closed in the database, alone and in a set",
+          "expected": "OUTSIDE-1-A1 set"
+        }
+      ]
+    }
+  ]
+}

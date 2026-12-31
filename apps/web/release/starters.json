@@ -2832,7 +2832,7 @@
       {
         "id": "books",
         "kind": "parts",
-        "about": "Where the books begin: the first day, the accounts, journals and statements, and closing a month.",
+        "about": "Where the books begin: the first day, the accounts, journals and statements, and closing a month. Each company without books is offered on Today to start them.",
         "name": "Books",
         "needs": [],
         "parts": [
@@ -2841,6 +2841,285 @@
             "part": "northstar.ledger:part.books",
             "on": {
               "type": "legal_entity"
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "declareReadySet",
+              "show": true,
+              "set": {
+                "setId": "northstar.app:ready_set.custom_start_the_books",
+                "label": "Start the books",
+                "about": "The first day this company keeps its books here, and its accounts. Say where the company is and save: its accounts are proposed, and you change them, leave some out or add your own, such as a second bank or a credit card. Your year begins in January; if that is wrong, ask your accountant before you begin. Taxes are entered on the page “Sales tax”.",
+                "status": "active",
+                "offered": {
+                  "noneIn": "northstar.start:source.begun",
+                  "says": "The books of this company have not begun yet. Start them?",
+                  "unless": {
+                    "in": "northstar.start:source.issued_before",
+                    "says": "This company has issued papers already, and they are in no books. They cannot be brought into books that begin now yet, so the books cannot be started here."
+                  }
+                },
+                "questions": [
+                  {
+                    "questionId": "day",
+                    "label": "First day",
+                    "type": "day",
+                    "required": true
+                  },
+                  {
+                    "questionId": "place",
+                    "label": "Where the company is",
+                    "type": "choice",
+                    "required": true,
+                    "options": [
+                      {
+                        "optionId": "CA",
+                        "label": "Canada, a province that is not named here"
+                      },
+                      {
+                        "optionId": "CA-BC",
+                        "label": "British Columbia"
+                      },
+                      {
+                        "optionId": "CA-MB",
+                        "label": "Manitoba"
+                      },
+                      {
+                        "optionId": "CA-SK",
+                        "label": "Saskatchewan"
+                      },
+                      {
+                        "optionId": "other",
+                        "label": "Another country: I type my own accounts"
+                      }
+                    ]
+                  },
+                  {
+                    "questionId": "accounts",
+                    "label": "Accounts",
+                    "type": "rows",
+                    "most": 80,
+                    "asks": [
+                      {
+                        "questionId": "code",
+                        "label": "Number",
+                        "type": "text",
+                        "required": true
+                      },
+                      {
+                        "questionId": "name",
+                        "label": "Name",
+                        "type": "text",
+                        "required": true
+                      },
+                      {
+                        "questionId": "kind",
+                        "label": "Kind",
+                        "type": "choice",
+                        "required": true,
+                        "options": [
+                          {
+                            "optionId": "cash",
+                            "label": "Cash and bank"
+                          },
+                          {
+                            "optionId": "undeposited_funds",
+                            "label": "Undeposited funds"
+                          },
+                          {
+                            "optionId": "receivable",
+                            "label": "Owed by customers"
+                          },
+                          {
+                            "optionId": "tax_recoverable",
+                            "label": "Tax to get back"
+                          },
+                          {
+                            "optionId": "prepaid_expense",
+                            "label": "Prepaid costs"
+                          },
+                          {
+                            "optionId": "fixed_asset",
+                            "label": "Fixed assets"
+                          },
+                          {
+                            "optionId": "accumulated_depreciation",
+                            "label": "Depreciation of fixed assets"
+                          },
+                          {
+                            "optionId": "other_current_asset",
+                            "label": "Other current assets"
+                          },
+                          {
+                            "optionId": "supplier_prepayments",
+                            "label": "Paid to suppliers in advance"
+                          },
+                          {
+                            "optionId": "supplier_credit",
+                            "label": "Credit at suppliers"
+                          },
+                          {
+                            "optionId": "currency_clearing",
+                            "label": "Currency clearing"
+                          },
+                          {
+                            "optionId": "payable",
+                            "label": "Owed to suppliers"
+                          },
+                          {
+                            "optionId": "tax_payable",
+                            "label": "Tax to pay"
+                          },
+                          {
+                            "optionId": "deferred_revenue",
+                            "label": "Income of later months"
+                          },
+                          {
+                            "optionId": "customer_deposits",
+                            "label": "Deposits of customers"
+                          },
+                          {
+                            "optionId": "customer_credit",
+                            "label": "Credit of customers"
+                          },
+                          {
+                            "optionId": "accrued_liability",
+                            "label": "Costs owed, no bill yet"
+                          },
+                          {
+                            "optionId": "other_current_liability",
+                            "label": "Other current debts, such as a credit card"
+                          },
+                          {
+                            "optionId": "loan",
+                            "label": "Loans"
+                          },
+                          {
+                            "optionId": "owner_equity",
+                            "label": "Owner"
+                          },
+                          {
+                            "optionId": "retained_earnings",
+                            "label": "Kept earnings"
+                          },
+                          {
+                            "optionId": "opening_balance",
+                            "label": "Opening balances"
+                          },
+                          {
+                            "optionId": "revenue",
+                            "label": "Sales"
+                          },
+                          {
+                            "optionId": "other_income",
+                            "label": "Other income"
+                          },
+                          {
+                            "optionId": "discounts_given",
+                            "label": "Discounts given"
+                          },
+                          {
+                            "optionId": "expense",
+                            "label": "Costs"
+                          },
+                          {
+                            "optionId": "cost_of_sales",
+                            "label": "Cost of sales"
+                          },
+                          {
+                            "optionId": "purchase_price_variance",
+                            "label": "Price difference"
+                          },
+                          {
+                            "optionId": "stock_differences",
+                            "label": "Stock differences"
+                          },
+                          {
+                            "optionId": "other_expense",
+                            "label": "Other costs"
+                          },
+                          {
+                            "optionId": "bank_fees",
+                            "label": "Bank fees"
+                          },
+                          {
+                            "optionId": "rounding_difference",
+                            "label": "Rounding"
+                          },
+                          {
+                            "optionId": "exchange_gain",
+                            "label": "Exchange gains"
+                          },
+                          {
+                            "optionId": "exchange_loss",
+                            "label": "Exchange losses"
+                          },
+                          {
+                            "optionId": "inventory_asset",
+                            "label": "Stock"
+                          }
+                        ]
+                      }
+                    ],
+                    "from": {
+                      "sourceId": "northstar.start:source.accounts",
+                      "where": {
+                        "column": "northstar.start:column.place",
+                        "answer": "place"
+                      },
+                      "fills": [
+                        {
+                          "ask": "code",
+                          "column": "northstar.start:column.code"
+                        },
+                        {
+                          "ask": "name",
+                          "column": "northstar.start:column.name"
+                        },
+                        {
+                          "ask": "kind",
+                          "column": "northstar.start:column.kind"
+                        }
+                      ]
+                    }
+                  }
+                ],
+                "steps": [
+                  {
+                    "stepId": "start",
+                    "label": "First day",
+                    "act": "setBooksStart",
+                    "answers": [
+                      {
+                        "ask": "date",
+                        "answer": "day"
+                      }
+                    ]
+                  },
+                  {
+                    "stepId": "accounts",
+                    "label": "Account",
+                    "act": "putAccount",
+                    "each": "accounts",
+                    "answers": [
+                      {
+                        "ask": "code",
+                        "row": "code"
+                      },
+                      {
+                        "ask": "kind",
+                        "row": "kind"
+                      },
+                      {
+                        "ask": "label",
+                        "row": "name"
+                      }
+                    ]
+                  }
+                ]
+              }
             }
           }
         ]

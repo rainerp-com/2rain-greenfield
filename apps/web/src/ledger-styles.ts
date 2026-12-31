@@ -505,6 +505,8 @@ input::placeholder,textarea::placeholder{color:var(--muted)}
 .form-fill[data-dragging]{outline:2px dashed var(--accent);outline-offset:4px}
 .form-fill__mark{justify-self:start;width:auto;min-height:24px;margin-top:4px;padding:0 6px;border:1px solid transparent;border-radius:var(--r-xs);background:var(--accent-soft);color:var(--accent-text);font-size:var(--t-small)}
 .form-field[data-filled=check] .form-fill__mark{background:var(--attention-soft);color:var(--attention)}
+.form-fill__mark--check{background:var(--attention-soft);color:var(--attention)}
+.draft-lines .form-fill__mark,.draft-header .form-fill__mark{display:block;min-height:0;padding:2px 6px}
 .form-fill__source{display:block;margin-top:4px;color:var(--muted);font-size:var(--t-small)}
 .error-summary{margin:0 0 14px;padding:12px 14px;border:2px solid var(--blocked);border-radius:var(--r-md);background:var(--sheet);color:var(--ink)}
 .error-summary :is(h2,[role=heading]){margin:0 0 6px;font-weight:700;color:var(--blocked);font-size:15px}
@@ -734,6 +736,7 @@ details[open]>.action-overflow__menu{position:absolute;z-index:20;right:0;top:ca
 .composition-progression .eyebrow{margin:0}
 .composition-progression-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));gap:4px;margin:0;padding:14px 16px 12px;list-style:none}
 .composition-progression-steps>li{display:grid;grid-template-columns:auto 1fr;gap:4px 8px;align-content:start;min-width:0;padding:10px 0 0;border-top:2px solid var(--rule)}
+[data-step-once] code{user-select:all;overflow-wrap:anywhere}
 .composition-progression-steps>li[data-step-state=complete]{border-top-color:var(--ink-2)}
 .composition-progression-steps>li[data-step-state=current]{border-top-color:var(--accent)}
 .composition-progression-steps>li[data-step-state=attention]{border-top-color:var(--attention)}

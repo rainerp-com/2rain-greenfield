@@ -1,10 +1,19 @@
 import '../helpers/use-orders-design.js';
+import { HARNESS, kennelTypes, named } from '../helpers/other-names-types.js';
 import { gardenTypes, TAGS_ARE_CODES } from '../helpers/partner-codes-types.js';
 import {
   BEFORE_OWN_BILLS,
   becomesBill,
   ownBillsDesign,
 } from '../helpers/own-company-bills-design.js';
+import {
+  HAULAGE,
+  names,
+  placed,
+  placePlan,
+  placeTypes,
+  whatFits,
+} from '../helpers/place-plan-fixture.js';
 import { BUYING, withoutBuying } from '../helpers/buying-orders.js';
 import {
   BUDGET,
@@ -320,6 +329,32 @@ declaration(
   'entityId',
   countsForAssemblies.entity,
 ).lifecycle = 'retired';
+const YARD_SET = {
+  kind: 'declareReadySet',
+  show: true,
+  set: {
+    setId: id('ready_set.custom_open_the_berth_yard'),
+    label: 'Open the berth yard',
+    about: 'The first day of a new yard.',
+    status: 'active',
+    questions: [
+      {
+        questionId: 'day',
+        label: 'First day',
+        type: 'day',
+        required: true,
+      },
+    ],
+    steps: [
+      {
+        stepId: 'start',
+        label: 'First day',
+        act: 'setBooksStart',
+        answers: [{ ask: 'date', answer: 'day' }],
+      },
+    ],
+  },
+};
 const BANK_PART = {
   kind: 'declareEnginePart',
   part: 'northstar.ledger:part.bank',
@@ -789,6 +824,14 @@ declaration(
 // stock, and the same with the repair order retired.
 const repairOrders = applied(base, [lineStockFixture.hostChange()]) as Base;
 const retiredRepairOrders = structuredClone(repairOrders);
+// RECORD-TREE-1: the link of a place to the place it is in, retired.
+const retiredPlaces = structuredClone(repairOrders);
+declaration(
+  retiredPlaces,
+  'relations',
+  'relationId',
+  id('relation.location_parent'),
+).lifecycle = 'retired';
 // EXPLAIN-1: casks by litres, and the same retired.
 const casks = withCasks(base as never) as unknown as Base;
 const retiredCasks = structuredClone(casks);
@@ -867,6 +910,11 @@ declaration(
   'entityId',
   TAGS_ARE_CODES.entity,
 ).lifecycle = 'retired';
+// OTHER-NAMES-1: the types, before the records of one have other names.
+const harnessTypes = applied(base, kennelTypes()) as Base;
+const retiredHarnessTypes = structuredClone(harnessTypes);
+declaration(retiredHarnessTypes, 'entities', 'entityId', HARNESS).lifecycle =
+  'retired';
 // BUDGET-CHARTS-1: the owner's own budget rows, before they are named.
 const budgetRows = applied(base, [budgetType()]) as Base;
 const retiredBudgetRows = structuredClone(budgetRows);
@@ -975,6 +1023,25 @@ declaration(
   'entityId',
   id('entity.custom_repair_order'),
 ).lifecycle = 'retired';
+const goneTo = placed(
+  base as never,
+  placeTypes(HAULAGE),
+) as typeof repairOrders;
+const plannedGoneTo = placed(goneTo as never, [
+  placePlan(HAULAGE),
+]) as typeof repairOrders;
+const retiredStop = (from: typeof repairOrders) => {
+  const retired = structuredClone(from);
+  declaration(
+    retired,
+    'entities',
+    'entityId',
+    names(HAULAGE).stopType,
+  ).lifecycle = 'retired';
+  return retired;
+};
+const retiredGoneTo = retiredStop(goneTo);
+const retiredPlannedGoneTo = retiredStop(plannedGoneTo);
 const retiredJobJournal = structuredClone(repairOrders);
 declaration(
   retiredJobJournal,
@@ -2110,6 +2177,14 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: TAGS_ARE_CODES.entity,
   },
+  // OTHER-NAMES-1: a retired type identifies the names of its records.
+  declareOtherNames: {
+    source: harnessTypes,
+    conflict: retiredHarnessTypes,
+    change: named(HARNESS),
+    code: 'RETIRED_TARGET',
+    subject: HARNESS,
+  },
   // BUY-FROM-LIST-1: a retired kind of order identifies it.
   declareBuyingOrders: {
     source: buyableOrders,
@@ -2261,6 +2336,34 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: OUTSIDE_VIEW,
+  },
+  // OUTSIDE-1-C6: the record type a form makes identifies it.
+  declareOutsideForm: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareOutsideForm',
+      entity: id('entity.custom_repair_order'),
+      fields: [id('field.custom_repair_order_name')],
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
+  // OUTSIDE-1, E: the record type whose words are kept so long identifies it.
+  declareErasing: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareErasing',
+      entity: id('entity.custom_repair_order'),
+      title: 'Old repairs',
+      parts: ['notes'],
+      after: `stage ${id('state.custom_repair_order_done')}`,
+      days: '180',
+      stages: [id('state.custom_repair_order_done')],
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
   },
   // FIRST-PAGE-1: a list the destination took away cannot stand on a page.
   declareFirstPage: {
@@ -2486,12 +2589,47 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: 'declareMatching',
   },
+  // BOOKS-START-1: on a base that has the very same set already.
+  declareReadySet: {
+    conflict: applied(base, [YARD_SET]),
+    change: YARD_SET,
+    code: 'ID_COLLISION',
+    subject: id('ready_set.custom_open_the_berth_yard'),
+  },
   // BANK-RULES-1: another rule of that name stands in the new base.
   declareRowRule: {
     conflict: applied(base, [ROW_RULE]) as Base,
     change: ROW_RULE,
     code: 'RETIRED_TARGET',
     subject: 'declareRowRule',
+  },
+  // ROUTES-3: a retired stop identifies both.
+  declarePlacePlan: {
+    source: goneTo,
+    conflict: retiredGoneTo,
+    change: placePlan(HAULAGE),
+    code: 'RETIRED_TARGET',
+    subject: names(HAULAGE).stopType,
+  },
+  declareLoadLimits: {
+    source: plannedGoneTo,
+    conflict: retiredPlannedGoneTo,
+    change: whatFits(HAULAGE)[0]!,
+    code: 'RETIRED_TARGET',
+    subject: names(HAULAGE).stopType,
+  },
+  // RECORD-TREE-1: a retired link identifies it.
+  declareRecordTree: {
+    source: repairOrders,
+    conflict: retiredPlaces,
+    change: {
+      kind: 'declareRecordTree',
+      stands: 'yes',
+      name: 'Where it is',
+      links: [id('relation.location_parent')],
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('relation.location_parent'),
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

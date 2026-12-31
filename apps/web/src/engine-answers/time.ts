@@ -12,13 +12,16 @@ import {
 import {
   CORRECTED_COLUMNS,
   CORRECTED_SOURCE,
+  PAY_RATE_COLUMNS,
+  PAY_RATES_SOURCE,
   TIME_COLUMNS,
   TIME_RULE_COLUMNS,
   TIME_SOURCE,
 } from '../../../../packages/canonical-model/src/time-entries-source.js';
 import type { RecordPartAnswer } from '../../../../packages/canonical-model/src/record-parts.js';
 import { registerEngineSourceReader } from '../../../../packages/postgres-provider/src/engine-source-reads.js';
-import { named, row, withheldOf } from './rows.js';
+import type { PayRateRowView } from '../time-clock.js';
+import { named, notTold, row, withheldOf } from './rows.js';
 
 const at = (instant: string, zone: string | null) =>
   `${wallDay(instant, zone)} ${wallTime(instant, zone)}`;
@@ -137,22 +140,79 @@ export function timeAnswers(
   ];
 }
 
+const PAY_RATE_STATES = {
+  inForce: 'In force',
+  later: 'Not yet in force',
+  earlier: 'Earlier rate',
+  corrected: 'Replaced by a correction',
+} as const;
+/** LABOUR-COST-2: the pay rates of the company, closed until their holder opens
+ * them; `null`: they could not be read. */
+export function payRatesAnswer(
+  rates: readonly PayRateRowView[] | null | 'withheld',
+): RecordPartAnswer {
+  if (rates === 'withheld') return notTold(PAY_RATES_SOURCE, 'withheld');
+  const base = { source: PAY_RATES_SOURCE, columns: named(PAY_RATE_COLUMNS) };
+  if (rates === null)
+    return {
+      ...base,
+      rows: [],
+      say: ['Pay rates could not be read. Try again.'],
+    };
+  // MADE-COST-1: a column more only where a rate is for work.
+  const forWork = rates.some(
+    ({ matches, workerRecordId }) => matches || workerRecordId === null,
+  );
+  return {
+    ...base,
+    folded: `Show ${rates.length === 1 ? '1 pay rate' : `${String(rates.length)} pay rates`} in this company`,
+    rows: rates.map((one) =>
+      row(PAY_RATE_COLUMNS, one.lineId, [
+        one.personName ??
+          (one.workerRecordId === null
+            ? 'Whoever does it'
+            : 'Name not shown to you'),
+        forWork ? (one.about ?? 'All work') : null,
+        { text: one.effectiveFrom, value: one.effectiveFrom },
+        { text: one.rate, value: one.rate },
+        one.currency,
+        one.addedBy,
+        PAY_RATE_STATES[one.state],
+      ]),
+    ),
+    say: rates.length
+      ? []
+      : ['No pay rate has been added in this company yet.'],
+  };
+}
+
 registerEngineSourceReader({
   provider: 'northstar.time',
-  recordSources: [TIME_SOURCE, CORRECTED_SOURCE],
+  recordSources: [TIME_SOURCE, CORRECTED_SOURCE, PAY_RATES_SOURCE],
   // The page reads the entries with the record: its Tasks need them too.
   record: ({ beside, company }, wants) => {
+    const payRates = beside.payRates as
+      | { readonly rows: readonly PayRateRowView[] | null }
+      | 'withheld'
+      | undefined;
+    const rates = payRates
+      ? [payRatesAnswer(payRates === 'withheld' ? payRates : payRates.rows)]
+      : [];
     if (beside.timeWithheld)
-      return Promise.resolve(
-        company === null
+      return Promise.resolve([
+        ...rates,
+        ...(company === null
           ? []
-          : withheldOf([TIME_SOURCE, CORRECTED_SOURCE], wants),
-      );
+          : withheldOf([TIME_SOURCE, CORRECTED_SOURCE], wants)),
+      ]);
     const entries = beside.timeEntries as
       | (Parameters<typeof timeAnswers>[1] & {
           readonly rows: Parameters<typeof timeAnswers>[0];
         })
       | undefined;
-    return Promise.resolve(entries ? timeAnswers(entries.rows, entries) : []);
+    return Promise.resolve([
+      ...(entries ? timeAnswers(entries.rows, entries) : []),
+      ...rates,
+    ]);
   },
 });

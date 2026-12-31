@@ -81,14 +81,16 @@ export interface ArrangedParts {
   readonly parts?: readonly RecordPart[] | undefined;
 }
 /**
- * What a record page still draws by hand, as members a company places its
+ * What a record page draws by hand, or drew when it was arranged, as members a company places its
  * parts around. They have no other place in a layout, and only in one that
  * holds parts.
  */
 export const HAND_MADE_MEMBERS = [
-  { id: 'page/notices', label: 'Notices with a button of their own' },
   { id: 'page/files', label: 'Pictures, files and inquiries' },
 ] as const;
+/** The notices are parts now. A page arranged before that still holds this
+ * member; it shows those of them that do not stand on the page by themselves. */
+export const NOTICES_MEMBER = 'page/notices';
 /** Such a member as a layout holds it. A change says itself which ones the page
  * had when it was drafted: one that a later release draws no more stands there
  * idle, and no stored change is read another way. */
@@ -96,14 +98,63 @@ export const PAGE_MEMBER = /^page\/[a-z]{1,40}$/u;
 export const MAX_PAGE_MEMBERS = 8;
 export const pageMemberLabel = (member: string): string =>
   HAND_MADE_MEMBERS.find(({ id: one }) => one === member)?.label ??
-  'Something this page has no more';
-export const [NOTICES_MEMBER, FILES_MEMBER] = HAND_MADE_MEMBERS.map(
+  (member === NOTICES_MEMBER
+    ? 'Notices that have no place of their own here'
+    : 'Something this page has no more');
+export const [FILES_MEMBER] = HAND_MADE_MEMBERS.map(
   ({ id: member }) => member,
-) as [string, string];
+) as [string];
 export const sourcesOf = (
   parts: readonly { readonly entries: readonly RecordPartEntry[] }[],
 ) =>
   new Set(parts.flatMap(({ entries }) => entries.map(({ source }) => source)));
+
+/** Whether this column of a source stands, always, on every record page of a type:
+ * a page that nobody arranged shows only the defaults. */
+export function standsOnPageOf(
+  definition: unknown,
+  typeId: string,
+  sourceId: string,
+  columnId: string,
+): boolean {
+  const { surfaces, queries } = definition as {
+    readonly surfaces: readonly {
+      readonly lifecycle?: string;
+      readonly surfaceRole?: string;
+      readonly dataSource?: { readonly targetId?: string };
+      readonly layouts?: readonly {
+        readonly body: ArrangedParts & { readonly mode: string };
+      }[];
+    }[];
+    readonly queries: readonly {
+      readonly queryId: string;
+      readonly sourceEntity?: { readonly targetId?: string };
+    }[];
+  };
+  const pages = surfaces.filter(
+    ({ lifecycle, surfaceRole, dataSource }) =>
+      lifecycle !== 'retired' &&
+      surfaceRole === 'record' &&
+      queries.find(({ queryId }) => queryId === dataSource?.targetId)
+        ?.sourceEntity?.targetId === typeId,
+  );
+  return (
+    pages.length > 0 &&
+    pages.every(({ layouts }) =>
+      layouts
+        ?.find(({ body }) => body.mode === 'detail')
+        ?.body.parts?.some(
+          ({ entries, when }) =>
+            !when &&
+            entries.some(
+              ({ source, columns }) =>
+                source === sourceId &&
+                columns.some((one) => one.columnId === columnId),
+            ),
+        ),
+    )
+  );
+}
 
 /** Whether a stored layout holds parts; only a reader that knows them serves it. */
 export const holdsParts = (surfaces: readonly object[]) =>
@@ -156,9 +207,16 @@ export interface PartCell {
    * `YYYY-MM-DD`, an exact number, a moment. */
   readonly value?: string;
   /** The record it names, where this person may open it. */
-  readonly record?: { readonly entityId: string; readonly recordId: string };
+  readonly record?: {
+    readonly entityId: string;
+    readonly recordId: string;
+    /** Whose it is, where the page itself stands for no one company. */
+    readonly companyId?: string;
+  };
   /** TOTALS-LINE-1: the page with the records a total counted. */
   readonly open?: string;
+  /** An address of this application itself that it opens. */
+  readonly page?: string;
 }
 /** A way on from a part: it opens a page and does nothing by itself. */
 export interface PartWay {
@@ -180,6 +238,9 @@ export interface PartWay {
     | { readonly form: string; readonly recordId?: string }
     | 'thisPage';
   readonly with?: Readonly<Record<string, string>>;
+  /** Sent to that page, which shows what would happen and asks for a yes: a
+   * way itself still does nothing. */
+  readonly sends?: Readonly<Record<string, string>>;
 }
 export interface RecordPartAnswer {
   readonly source: string;
@@ -210,6 +271,9 @@ export interface RecordPartAnswer {
   readonly title?: string;
   /** What the rows are, for a table. */
   readonly caption?: string;
+  /** The rows stay closed behind these words until this person opens them: not
+   * everybody who looks at the screen should read them. */
+  readonly folded?: string;
   /** Said whatever columns are shown: what is left out, what is not told. */
   readonly say: readonly string[];
   readonly ways?: readonly PartWay[];
@@ -274,6 +338,9 @@ function fixedCurrency(where: Condition, key: string): string | null {
       return null;
     case 'not':
       return fixedCurrency(where.term, key);
+    case 'someLine':
+    case 'linkedHas':
+      return null;
     case 'comparison':
       return where.right.kind === 'literal' &&
         where.right.scalar.kind === 'decimal' &&

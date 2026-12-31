@@ -2,6 +2,11 @@ import {
   requireSharedListResult,
   SHARED_LIST_QUERY_VERSION,
 } from '../../runtime/src/list-behavior/index.js';
+import { normalizeSearchText } from '../../canonical-model/src/search-key.js';
+import {
+  otherNamesIn,
+  typesOfOtherNames,
+} from '../../runtime/src/other-names.js';
 import {
   partnerCodesNamed,
   thingsOf,
@@ -34,6 +39,79 @@ interface ListQuery {
   };
 }
 
+/** Whether a label has one of the typed texts in it, so nothing is explained. */
+const saysIt = (label: string, searches: readonly string[]): boolean =>
+  searches.some((search) => {
+    const typed = normalizeSearchText(search);
+    return typed !== '' && normalizeSearchText(label).includes(typed);
+  });
+/** The type's own list, where it has several, that shows this field. */
+function listOf(
+  view: RequestRuntimeView,
+  entityId: string,
+  name: string | undefined,
+): ListQuery | undefined {
+  const [, local] = entityId.split(':entity.');
+  const lists = (
+    view.projections.query.payload as unknown as {
+      readonly queries: readonly ListQuery[];
+    }
+  ).queries.filter(
+    (one) =>
+      one.queryType === 'list' &&
+      one.lifecycle === 'active' &&
+      one.sourceEntityId === entityId &&
+      one.readModel === undefined &&
+      one.selections?.some(({ fieldId }) => fieldId === name),
+  );
+  return (
+    lists.find(({ queryId }) => queryId.endsWith(`:query.${local!}_list`)) ??
+    lists[0]
+  );
+}
+
+/** BOOKS-START-1: whether a type has any record in a company; null where this
+ * person may not know, so that nothing is told by an answer they lack. */
+export async function anyRecord(
+  queryGateway: SemanticQueryGateway,
+  view: RequestRuntimeView,
+  entityId: string,
+  company: string,
+): Promise<boolean | null> {
+  const { title, code } = recordLabelFields(view, entityId);
+  const list = listOf(view, entityId, title ?? code);
+  if (!list) return null;
+  const scope = list.legalEntityScope;
+  try {
+    const { records } = requireSharedListResult(
+      await queryGateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: list.queryId,
+        arguments: {
+          includeArchived: false,
+          ...(scope && {
+            [scope.operand.parameterId]:
+              scope.cardinality === 'exactlyOne' ? company : [company],
+          }),
+          list: {
+            schemaVersion: SHARED_LIST_QUERY_VERSION,
+            cursor: null,
+            pageSize: 1,
+            search: '',
+            matchMode: 'substring',
+            sort: [],
+            relationLabels: [],
+          },
+        },
+      }),
+    );
+    return records.length > 0;
+  } catch (error) {
+    if (error instanceof SemanticQueryPolicyDeniedError) return null;
+    throw error;
+  }
+}
+
 /**
  * INTERCO-STOCK-1: the records of any type a person may choose from, by the
  * name every review gives them (`record-labels.ts`): what the typed words
@@ -55,23 +133,7 @@ export async function recordChoices(
 ): Promise<readonly { readonly id: string; readonly label: string }[]> {
   const fields = recordLabelFields(view, entityId);
   const name = fields.title ?? fields.code;
-  const [, local] = entityId.split(':entity.');
-  const lists = (
-    view.projections.query.payload as unknown as {
-      readonly queries: readonly ListQuery[];
-    }
-  ).queries.filter(
-    (one) =>
-      one.queryType === 'list' &&
-      one.lifecycle === 'active' &&
-      one.sourceEntityId === entityId &&
-      one.readModel === undefined &&
-      one.selections?.some(({ fieldId }) => fieldId === name),
-  );
-  // The type's own list, where it has several.
-  const list =
-    lists.find(({ queryId }) => queryId.endsWith(`:query.${local!}_list`)) ??
-    lists[0];
+  const list = listOf(view, entityId, name);
   const found = new Map<string, string>();
   /** Found by what a partner calls it: these stand first, each with whose. */
   const coded = new Map<string, string>();
@@ -85,39 +147,66 @@ export async function recordChoices(
       ).codes,
     ))
       coded.set(thing.recordId, said);
+  /** OTHER-NAMES-1: found by another name: it is said which one. */
+  const called = new Map<string, string>();
+  for (const search of new Set(searches))
+    if (search.trim())
+      for (const type of typesOfOtherNames(view, entityId))
+        for (const { recordId, name: other } of (
+          await otherNamesIn(
+            { view, company, queries: queryGateway },
+            type,
+            search.trim().slice(0, 64),
+            'substring',
+            most,
+          )
+        ).found)
+          called.set(recordId, other);
   const scope = list?.legalEntityScope;
   // A list that needs a company offers nothing until there is one.
-  if (list && name && (!scope || company))
-    for (const search of searches.length ? new Set(searches) : [''])
-      try {
-        const { records } = requireSharedListResult(
-          await queryGateway.invoke(view, {
-            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-            queryId: list.queryId,
-            arguments: {
-              includeArchived: false,
-              ...(scope && {
-                [scope.operand.parameterId]:
-                  scope.cardinality === 'exactlyOne' ? company : [company],
-              }),
-              list: {
-                schemaVersion: SHARED_LIST_QUERY_VERSION,
-                cursor: null,
-                pageSize: Math.min(most, list.maximumResultCount),
-                search: search.trim().slice(0, 64),
-                matchMode: 'substring',
-                sort: [{ fieldId: name, direction: 'ascending' }],
-                relationLabels: [],
-              },
+  const read = async (more: {
+    readonly search: string;
+    readonly recordIds?: readonly string[];
+  }) => {
+    if (!list || !name || (scope && !company)) return;
+    try {
+      const { records } = requireSharedListResult(
+        await queryGateway.invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: list.queryId,
+          arguments: {
+            includeArchived: false,
+            ...(scope && {
+              [scope.operand.parameterId]:
+                scope.cardinality === 'exactlyOne' ? company : [company!],
+            }),
+            list: {
+              schemaVersion: SHARED_LIST_QUERY_VERSION,
+              cursor: null,
+              pageSize: Math.min(most, list.maximumResultCount),
+              matchMode: 'substring',
+              sort: [{ fieldId: name, direction: 'ascending' }],
+              relationLabels: [],
+              ...more,
             },
-          }),
-        );
-        for (const record of records)
-          if (!record.archived)
-            found.set(record.recordId, recordLabel(record, fields));
-      } catch (error) {
-        if (!(error instanceof SemanticQueryPolicyDeniedError)) throw error;
-      }
+          },
+        }),
+      );
+      for (const record of records)
+        if (!record.archived)
+          found.set(record.recordId, recordLabel(record, fields));
+    } catch (error) {
+      if (!(error instanceof SemanticQueryPolicyDeniedError)) throw error;
+    }
+  };
+  for (const search of searches.length ? new Set(searches) : [''])
+    await read({ search: search.trim().slice(0, 64) });
+  // A name may be of a record that was removed or merged away: only what the
+  // list still gives is offered.
+  const step = Math.min(most, list?.maximumResultCount ?? most, 100);
+  const unread = [...called.keys()].filter((id) => !found.has(id));
+  for (let at = 0; at < unread.length; at += step)
+    await read({ search: '', recordIds: unread.slice(at, at + step) });
   const lost = [...new Set([...chosen, ...coded.keys()])].filter(
     (id) => id && !found.has(id),
   );
@@ -135,7 +224,11 @@ export async function recordChoices(
   return [...found]
     .map(([id, label]) => ({
       id,
-      label: coded.has(id) ? `${label}, ${coded.get(id)!}` : label,
+      label: coded.has(id)
+        ? `${label}, ${coded.get(id)!}`
+        : called.has(id) && !saysIt(label, searches)
+          ? `${label}, also called ${called.get(id)!}`
+          : label,
     }))
     .sort(
       (a, b) =>

@@ -9,7 +9,7 @@ No workflow dispatched (hosted runners scarce): sandbox PostgreSQL 16 is the evi
 - Exists: the maker check refuses every author in SQL (0092 `staff_release_target`, fed by 0207 `staff_release_terms`) and in `release-approval-service.ts` (`release maker cannot approve the same release`); the go-live entries refuse a self-approved attempt (`customization-service.ts` `self_approved`, `staff-decisions.ts` discovery); the waiting sentence says "nobody else can approve changes yet" (`customization-service.ts`, `message-catalog.ts`); ADR-0006 states the rule.
 - Missing: a person who runs a company alone can never make a design live.
 - Slice: one database answer, `north_star_internal.staff_sole_owner(t,e,p,target)`, asked by the `customize` terms reader for the Decisions page, the signing and the verifier, and again by the approval row's trigger; the record on the proof's terms and on `release_approvals.staff_own_approval`; the sentences, the button and the status line; ADR-0006 amendment, operations page, an X30 note.
-- Follow-up, built in UPGRADE-REPAIR-1 (0448, owner 2026-12-30: "Yes, allow it"); it was: platform upgrades for a tenant with one person (still refused: the upgrade is not offered to the owner on Decisions; a direct review answers "nobody may decide about themself"; the owner's only way forward is to name a second full approver, "Name second approver").
+- Follow-up, built in UPGRADE-REPAIR-1 (0481, owner 2026-12-30: "Yes, allow it"); it was: platform upgrades for a tenant with one person (still refused: the upgrade is not offered to the owner on Decisions; a direct review answers "nobody may decide about themself"; the owner's only way forward is to name a second full approver, "Name second approver").
 
 ## Claims
 

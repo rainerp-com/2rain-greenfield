@@ -70,11 +70,6 @@ test('no other statement writes the table of a record', () => {
 
 /** The same of the functions of the database, which TypeScript does not show. */
 const IN_DATABASE: Readonly<Record<string, readonly [number, string]>> = {
-  'north_star_internal.card_apply_capture': [
-    2,
-    'a card payment: the parts, amounts paid and stages of receipts and invoices, which are the open item engine’s own records',
-  ],
-  'north_star_internal.card_book': [1, ENGINE],
   'north_star_internal.credit_limit_begin': [
     1,
     'a credit limit of 0 becomes empty: `takenLimitProblem` refuses a limit on that number',
@@ -88,13 +83,16 @@ const IN_DATABASE: Readonly<Record<string, readonly [number, string]>> = {
     1,
     'the companion of a stock movement, a row of the stock engine',
   ],
-  'platform.card_prepare': [1, ENGINE],
-  'platform.card_recover': [1, ENGINE],
   'platform.contact_decide': [
     1,
     'a customer answers and the stage moves: `keptByPeople` refuses a limit that counts by it',
   ],
   'platform.ledger_apply_document_post': [1, ENGINE],
+  'platform.program_act_write': [
+    2,
+    'what an app writes by itself: no type and no act that a limit reads is offered to it (`app-alone.ts`)',
+  ],
+  'platform.ledger_apply_opening': [1, ENGINE],
 };
 
 test('no other function of the database writes the table of a record', () => {
@@ -154,4 +152,35 @@ test('each writer of the interpreter asks the limit before and after', () => {
     ['transitionRecordState', true, true],
     ['setArchiveState', true, true],
   ]);
+});
+
+test('each writer of the interpreter that writes a link asks for its place in a tree', () => {
+  const source = readFileSync(INTERPRETER, 'utf8');
+  // RECORD-TREE-1. A tree is made of declared links alone, each in a column of
+  // its own: an edit of fields reaches none. The statements of the engines
+  // above and the functions of the database know no link that a company added,
+  // and none of them names the link a location has to the one it is in.
+  const NO_LINK: Readonly<Record<string, string>> = {
+    executeLineFill: 'counts the header on; its lines go by `insertRecord`',
+    transitionRecordState: 'a move of stage writes fields and a stage',
+  };
+  const asks = [...source.matchAll(WRITE)].map(({ index }) => {
+    const start = Math.max(
+      source.lastIndexOf('\nasync function ', index),
+      source.lastIndexOf('\n  async ', index),
+    );
+    const name = /(?:function|async) (#?\w+)\(/u.exec(source.slice(start))![1]!;
+    const after = source.slice(index, source.indexOf('\n}\n', index));
+    return [name, after.includes('await requireTreePlace(')];
+  });
+  assert.deepEqual(
+    asks.filter(([, asked]) => !asked).map(([name]) => name),
+    Object.keys(NO_LINK),
+  );
+  assert.equal(asks.length, 6);
+  for (const file of [
+    ...globSync(`${PROVIDER}**/*.ts`),
+    ...globSync('db/migrations/*.sql'),
+  ])
+    assert.doesNotMatch(readFileSync(file, 'utf8'), /location_parent/u, file);
 });

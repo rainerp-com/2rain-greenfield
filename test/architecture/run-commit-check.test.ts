@@ -44,6 +44,10 @@ const COMMITS: Listed = {
     1,
     'The worker login’s own transactions. They set no person, robot or authority; its functions decide.',
   ],
+  [`${PROVIDER}/mail-outbox-work.ts`]: [
+    1,
+    'The mail worker’s own login. It sets no person, robot or authority; its functions decide.',
+  ],
   [`${PROVIDER}/outside-rows-work.ts`]: [
     1,
     'The rows worker’s own login. It sets no person, robot or authority; its functions decide.',
@@ -52,9 +56,13 @@ const COMMITS: Listed = {
     1,
     'The verifier login, when a release is published.',
   ],
-  [`${PROVIDER}/hosted-card-service.ts`]: [
+  [`${PROVIDER}/erasing-copy.ts`]: [
     1,
-    'The card worker’s login: a provider’s notice, no request.',
+    'The clean-up login, which carries the lines of holds and rules to the copy outside. No request, no person.',
+  ],
+  [`${PROVIDER}/payment-worker.ts`]: [
+    1,
+    'The connection worker’s login: it asks a payment service and writes what it said, no request.',
   ],
   [`${PROVIDER}/document-scan-stage.ts`]: [
     1,
@@ -72,6 +80,10 @@ const COMMITS: Listed = {
     1,
     'The administrative login, when an application is installed.',
   ],
+  [`${PROVIDER}/customization-service.ts`]: [
+    1,
+    'The administrative login of the worker, when a prepared upgrade steps aside for a company’s own change.',
+  ],
   [`${PROVIDER}/migrations.ts`]: [1, 'Migrations.'],
   'apps/api/src/staff-identity.ts': [
     1,
@@ -81,7 +93,11 @@ const COMMITS: Listed = {
     1,
     'The installer’s own login: it opens or closes a kind of change.',
   ],
-  'apps/api/src/staged-scanner-worker.ts': [1, 'The scanner login.'],
+  'apps/api/src/staff-file-room.ts': [
+    1,
+    'The installer’s own login: how much a company, or the server, may keep in files.',
+  ],
+  'apps/api/src/staged-scanner-worker.ts': [2, 'The scanner login.'],
 };
 
 const NEEDS_A_PERSON =
@@ -106,6 +122,14 @@ const ALONE: Listed = {
   [`${PROVIDER}/document-stock-executor.ts`]: [1, NEEDS_A_PERSON],
   [`${PROVIDER}/ledger-capability-executor.ts`]: [1, NEEDS_A_PERSON],
   [`${PROVIDER}/document-send.ts`]: [1, NEEDS_A_PERSON],
+  [`${PROVIDER}/file-text-work.ts`]: [
+    4,
+    'The file reader’s own login. It sets no person, robot or authority; its functions decide.',
+  ],
+  [`${PROVIDER}/payment-listener.ts`]: [
+    3,
+    'The listener’s own login: a message from outside, no request and no person.',
+  ],
   [`${PROVIDER}/record-import-jobs.ts`]: [
     1,
     'The scanner login, for a file a person uploads.',
@@ -114,8 +138,8 @@ const ALONE: Listed = {
   [`${PROVIDER}/task-journal.ts`]: [1, 'The sweeper’s own.'],
   [`${PROVIDER}/daily-items.ts`]: [1, 'A question when the host starts.'],
   [`${PROVIDER}/customization-service.ts`]: [
-    1,
-    'The materializer’s login, when a change is withdrawn.',
+    3,
+    'The materializer’s login, when a change is withdrawn; and two reads for Customize: what is under way, and whether the company has staff accounts.',
   ],
   [`${PROVIDER}/label-key-choice.ts`]: [1, 'A read of the catalogue.'],
   [`${PROVIDER}/active-release-root.ts`]: [2, 'Reads, when a host starts.'],
@@ -123,10 +147,26 @@ const ALONE: Listed = {
     10,
     'The administrative login, when an application is installed.',
   ],
+  // DOOR-1: neither carries the identity of a request; a program's own
+  // transactions ask the check above.
+  'apps/api/src/program-door.ts': [
+    2,
+    'The front’s login: a pass or a count, no run.',
+  ],
+  'apps/api/src/program-answer.ts': [
+    2,
+    'Takes and closes the call of a program. The database asks whose it is; no run gets here.',
+  ],
   'apps/api/src/staff-main.ts': [3, 'When the host starts.'],
+  'apps/api/src/site-host.ts': [2, 'The installer’s command.'],
+  'apps/api/src/site-main.ts': [
+    2,
+    'The visitor’s login when the site starts. It reads by its own functions and writes nothing; so do its questions for an answer, which stand on a connection after the time that they have.',
+  ],
   'apps/api/src/staff-publisher.ts': [3, 'The publisher’s own login.'],
   'apps/api/src/staged-scanner-worker.ts': [1, 'The scanner login.'],
   'apps/api/src/receipt-sealer.ts': [6, 'The sealer’s own login.'],
+  'apps/api/src/staff-erasing.ts': [4, 'The installer’s own login.'],
   'apps/api/src/staff-protocol.ts': [2, 'A person signs in.'],
   'apps/api/src/staff-erp-transport.ts': [1, 'A person signs in.'],
   'apps/api/src/staff-identity.ts': [2, 'A person signs in.'],

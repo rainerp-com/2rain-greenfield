@@ -86,7 +86,8 @@ test('every kind of condition that warns before a move is asked of a person', ()
             conditions: [{ kind, otherwise }],
           },
         } as never),
-        otherwise === 'warn',
+        // OUTSIDE-1-A4: words nobody can agree to there are said as well.
+        otherwise === 'warn' || kind === 'wordsAgreed',
         `${kind}, ${otherwise}`,
       );
 });
@@ -108,12 +109,11 @@ test('no posting writes such a warning into its text by itself', () => {
 
 /** Everything that reads the review of a posting, and who reads it there. */
 const READERS: Readonly<
-  Record<string, 'stops' | 'shows' | 'proves' | 'posts'>
+  Record<string, 'stops' | 'shows' | 'proves' | 'posts' | 'hands on'>
 > = {
   // Acts with nobody at the review: a plan, a job, a run of the AI.
   'packages/operations-agent/session.ts': 'stops',
   'packages/postgres-provider/bulk-jobs.ts': 'stops',
-  'packages/postgres-provider/match-steps.ts': 'stops',
   // BATCH-296: many rows by their rules, and a run of the AI, stop; at the row
   // itself a person reads the words.
   'packages/postgres-provider/row-make.ts': 'stops',
@@ -127,8 +127,10 @@ const READERS: Readonly<
   'packages/postgres-provider/serving-gateways.ts': 'shows',
   'packages/postgres-provider/company-act-step.ts': 'shows',
   // Posts a journal, on which no condition can stand (the test below).
-  'packages/postgres-provider/journal-turn-back.ts': 'posts',
-  'packages/postgres-provider/own-money-journal.ts': 'posts',
+  'packages/postgres-provider/journal-post-step.ts': 'posts',
+  // PAY-ONLINE-1: the one way to make a payment on papers. It hands each review to
+  // whoever asked for the payment, and all of those decide from it.
+  'packages/postgres-provider/paper-payment.ts': 'hands on',
   // Tries a release on records of its own before it is live.
   'packages/postgres-provider/release-verification-service.ts': 'proves',
 };
@@ -140,12 +142,60 @@ test('every way to run a posting is named here, and stops or shows the warning',
       (one) => one.file.replace('/src/', '/') === file,
     )!;
     if (READERS[file] === 'stops') assert.match(text, /readByAPerson\(/u, file);
+    if (READERS[file] === 'hands on') {
+      assert.match(text, /looked\?\.push\(review\)/u, file);
+      const askers = sources.filter(
+        (one) =>
+          /\bbookPaperPayments\(/u.test(one.text) &&
+          !/function bookPaperPayments\(/u.test(one.text),
+      );
+      assert.equal(askers.length, 2);
+      for (const one of askers) {
+        assert.match(one.text, /readByAPerson\(/u, one.file);
+        assert.equal(
+          one.text.match(/\bbookPaperPayments\(/gu)!.length,
+          one.text.match(/\blooked(?:: issued)?,?\s*\}?,\n/gu)!.length,
+          `${one.file} makes a payment without looking at its warnings`,
+        );
+      }
+    }
     if (READERS[file] === 'shows')
       assert.match(
         text,
         /readByAPerson\(|review\??\.summary|review, grant|IssueConfirmation\(\.\.\.args\)/u,
         file,
       );
+  }
+});
+
+/** OUTSIDE-1-A4: whoever looks at the warnings before a move also says the words
+ * it asks for; or it tries the move before there is a yes, and the move itself
+ * refuses in words. */
+const WORDS: Readonly<Record<string, 'says' | 'tries' | 'hands on'>> = {
+  'apps/web/surface-composition.ts': 'says',
+  'apps/web/surface-runtime.ts': 'says',
+  'packages/operations-agent/session.ts': 'says',
+  'packages/postgres-provider/bulk-jobs.ts': 'says',
+  'packages/postgres-provider/open-item-step-engines.ts': 'says',
+  'packages/runtime/semantic-operation-gateway.ts': 'says',
+  // `batch-302-some-warned.test.ts` presses a rule for rows.
+  'packages/postgres-provider/row-make.ts': 'tries',
+  'packages/postgres-provider/workflow-answers.ts': 'tries',
+  'packages/postgres-provider/module-runtime-interpreter.ts': 'hands on',
+  'packages/postgres-provider/serving-gateways.ts': 'hands on',
+  // An approver reads the warnings; who presses agrees to the words.
+  'packages/runtime/approval-card.ts': 'hands on',
+};
+test('whoever looks at the warnings before a move says the words it asks for', () => {
+  const found = filesWith(/\bpreviewMoveWarnings\(/u);
+  assert.deepEqual(found, Object.keys(WORDS).sort());
+  for (const file of found) {
+    const { text } = sources.find(
+      (one) => one.file.replace('/src/', '/') === file,
+    )!;
+    if (WORDS[file] === 'says') assert.match(text, /\bpreviewWords\(/u, file);
+    if (WORDS[file] === 'tries')
+      assert.match(text, /rehearseConfirmedSteps\(/u, file);
   }
 });
 

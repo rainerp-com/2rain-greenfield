@@ -1,24 +1,28 @@
 import { formActsOver, type FormActs } from './form-act-engines.js';
 import { actsThatGoSentence } from '../../customization/src/acts-that-go.js';
 import type { ListFilesGateway } from './list-files.js';
+import type { EngineQuestionsGateway } from './engine-questions.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
-import type { rowRuleTrial } from './row-rule-trial.js';
+import type { RowRuleTrial } from '../../runtime/src/row-rule-trial.js';
 import { AgentTrail } from './agent-trail.js';
 import type { FiguresOfRecord } from './engine-figure-read.js';
 import { unplacedIn } from '../../canonical-model/src/placed-things.js';
 import type { PaperServices } from './asked-paper.js';
+import type { PaymentServices } from './payment-worker.js';
 import { randomBytes } from 'node:crypto';
 import type { LinkChangeGateway } from './link-change-gateway.js';
 import { taxReasonsRead } from './tax-answers.js';
 import { orderedForRead } from './ordered-for-read.js';
 import { draftProofsRead } from './tax-proofs.js';
+import { appUncheckedRead } from './program-app-did.js';
 import { recordOrderedRead } from './record-ordered-read.js';
 import type { LedgerFiles } from './ledger-file-read.js';
 import { tickRun, type TickRunGateway } from './tick-run.js';
 import type { OwnCompanyBills } from './own-company-bills.js';
 import type { WorkflowAnswers } from './workflow-answers.js';
 import { workPlanDates } from './work-plan-dates.js';
-import { repeatingJournals } from './repeating-journals.js';
+import type { repeatingJournals } from './repeating-journals.js';
+import type { AssistantActs } from './assistant-acts.js';
 import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
 import { customCatalogOverride } from '../../runtime/src/priced-customer.js';
 import { releaseScopeLockKey } from './verification-leftovers.js';
@@ -30,10 +34,13 @@ import type { TimeClockGateway } from './time-clock.js';
 import type { DueAgainGateway } from './due-again-read.js';
 import type { HeldRolesGateway } from './held-roles-read.js';
 import type { OwnResultGateway } from './own-result-read.js';
+import type { ErasingGateway } from './erasing.js';
 import type { OutsideDoorsGateway } from './outside-door.js';
 import type { OutsideRecordsGateway } from './outside-records-read.js';
 import type { RecordChangesGateway } from './record-changes-read.js';
+import type { RecordStaysGateway } from './record-tree-stays-read.js';
 import type { RecordCodesGateway } from '../../runtime/src/record-codes.js';
+import type { PaperService } from '../../runtime/src/file-lines.js';
 import type { RecordWithLinesGateway } from '../../runtime/src/record-with-lines.js';
 import type { ReadyBeforeGateway } from '../../runtime/src/ready-before-press.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
@@ -43,6 +50,7 @@ import type { CompanyMoveGateway } from './company-moves.js';
 import type { RecordMergeGateway } from './record-merge.js';
 import type { StepButtonGateway, StepEngines } from './step-engines.js';
 import type { MatchItself } from './match-steps.js';
+import type { ReadySetGateway } from './ready-set-run.js';
 import type { BookRowsItself } from './row-make-all.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
@@ -222,11 +230,23 @@ import { whoHasRead } from './who-has-read.js';
 import { storageOf } from './charge-so-far.js';
 import { lineStockPositionRead } from './line-stock-position-read.js';
 import { unbilledLinesRead } from './unbilled-lines-read.js';
-import { documentEmailReader } from './document-email.js';
+import { mailFiles } from './mail-files.js';
+import { outlookReturn, type OutlookAppName } from './mailbox-acts.js';
+import {
+  companySenderReader,
+  documentEmailReader,
+  type CompanySenderReader,
+} from './document-email.js';
 import {
   journalReversalsRead,
   type JournalReversals,
 } from './journal-reversals.js';
+import {
+  booksAccounts,
+  booksMoney,
+  journalNumber,
+  moneyAccounts,
+} from './books-told.js';
 import { documentSendReader } from './document-send.js';
 import { openItemVoids } from './open-item-voids.js';
 import {
@@ -298,6 +318,8 @@ export type ComposedApplicationRuntimeOptions = (
   };
   /** BANK-LINES-1: see `composeServingGateways`. */
   readonly paperServices?: PaperServices;
+  /** PAY-ONLINE-1: see `composeServingGateways`. */
+  readonly paymentServices?: PaymentServices;
   readonly environmentSlug?: string;
   readonly inventoryScopeProvisioning?: InventoryScopeProvisioning;
   readonly metrics?: ObservabilityMetrics;
@@ -323,6 +345,8 @@ export type ComposedApplicationRuntimeOptions = (
    * shares. A test names a type of its own with it, in the database as well;
    * production never passes it and has the contacts' list, and nothing else. */
   readonly sharedPressList?: SharedPressList;
+  /** MAIL-1: a test's own app at Microsoft; production never has one. */
+  readonly outlookApp?: OutlookAppName;
   readonly migrationsDirectory: string;
   readonly providerErrorMappings: readonly ModuleProviderErrorMapping[];
   /** Capability-declared write invariants every record writer enforces. */
@@ -401,12 +425,15 @@ export interface ComposedApplicationRuntime {
   /** SERVICE-DUE-1: what is due again, worked out when read. */
   readonly dueAgain: DueAgainGateway;
   readonly outsideDoors: OutsideDoorsGateway;
+  readonly erasing: ErasingGateway;
   readonly outsideRecords: OutsideRecordsGateway;
   readonly heldRoles: HeldRolesGateway;
   /** ONE-SHOP-ROLE-1: the result of the one shop that names a person. */
   readonly ownResult: OwnResultGateway;
   /** HISTORY-1: who changed what on a record, when, from what to what. */
   readonly recordChanges: RecordChangesGateway;
+  /** RECORD-TREE-4: what stood in a record, and where it stood, and when. */
+  readonly recordStays: RecordStaysGateway;
   /** SCAN-1: which record a barcode, a QR code or a tag belongs to. */
   readonly recordCodes: RecordCodesGateway;
   /** CLOSE-LIST-1: what a press waits for, as this person may read it. */
@@ -417,6 +444,8 @@ export interface ComposedApplicationRuntime {
   readonly fileImport: RecordFileImportGateway;
   /** LINES-AT-ONCE-1: a record with its lines from given values, in one press. */
   readonly recordWithLines: RecordWithLinesGateway;
+  /** BILL-IN-1: what a paper with lines is, for any type; it writes nothing. */
+  readonly papers: PaperService;
   /** LOST-UNIT-2: who was faster, and which roles may. */
   readonly pressTold: PressTold;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
@@ -429,16 +458,21 @@ export interface ComposedApplicationRuntime {
   readonly stepButtons: StepButtonGateway;
   /** Nothing in the program calls it (BANK-MATCH-1, booking by itself). */
   readonly matchItself: MatchItself;
+  /** BOOKS-START-1: ready-made sets that ask and act. The local app only, until
+   * the owner opens them where people sign in. */
+  readonly readySets: ReadySetGateway;
   /** The same of BANK-RULES-1: a rule that goes with nobody asked. */
   readonly bookRowsItself: BookRowsItself;
   /** RECORD-PARTS-1: what engines work out about one record. */
   readonly figuresOfRecord: FiguresOfRecord;
+  /** OUTSIDE-1-B1: “Try it”: one question of an engine, for this person. */
+  readonly engineQuestions: EngineQuestionsGateway;
   readonly rowsOfRecord: SourceRowsOfRecord;
   /** CHAT-BLOCK-1: the acts on a talk or a list of things to do, by the source's
    * provider. */
   readonly formActs: FormActs;
   /** BANK-RULES-1: what a rule for rows would have done, for its review. */
-  readonly ruleTrial: ReturnType<typeof rowRuleTrial>;
+  readonly ruleTrial: RowRuleTrial;
   /** The same halves, for whoever runs an act over many things. */
   readonly engines: StepEngines;
   /** WORK-LOG: the viewer's display name. */
@@ -464,15 +498,30 @@ export interface ComposedApplicationRuntime {
   partOfTypes(
     view: RequestRuntimeView,
   ): Promise<(entityId: string) => readonly string[]>;
+  /** BOOKS-HANDS-1: what a company's books and bank accounts are kept in, as this person may know. */
+  readonly booksMoney: ReturnType<typeof booksMoney>;
+  /** SAY-ENTRY-1: undefined where the assistant does no act of the catalogue. */
+  readonly assistantActs: AssistantActs | undefined;
+  readonly booksAccounts: ReturnType<typeof booksAccounts>;
+  /** And the bank accounts an Issue of money may name. */
+  readonly moneyAccounts: ReturnType<typeof moneyAccounts>;
+  /** BOOKS-READ-1: the number of a posted journal, for who may read the books. */
+  readonly journalNumber: ReturnType<typeof journalNumber>;
   /** MARK-SENT-1: what was recorded about sending an issued document. */
   readonly documentSends: ReturnType<typeof documentSendReader>;
   /** MONEY-ASKS-1: what a void said, and what it makes due again. */
   readonly itemVoids: ReturnType<typeof openItemVoids>;
   /** SEND-MAIL-1: the emails of a document and what became of each. */
   readonly documentEmails: ReturnType<typeof documentEmailReader>;
+  readonly companySender: CompanySenderReader;
+  /** MAIL-1: only where a test handed an app in. */
+  readonly cameBack?: ReturnType<typeof outlookReturn>;
+  /** MAIL-2: the files of emails, for the block that fills a form. */
+  readonly mailFiles: ReturnType<typeof mailFiles>;
   /** REPAIR-EDGES-1: a bill's stored link to its source, read both ways. */
   readonly recordInvoiced: ReturnType<typeof recordInvoicedRead>;
   readonly recordOrdered: ReturnType<typeof recordOrderedRead>;
+  readonly appUnchecked: ReturnType<typeof appUncheckedRead>;
   readonly raisedFrom: ReturnType<typeof raisedFromRead>;
   /** BILL-LINES-STAGE-1: what a button that bills lines has not drafted. */
   readonly unbilledLines: ReturnType<typeof unbilledLinesRead>;
@@ -774,6 +823,8 @@ export async function createComposedApplicationRuntime(
       companyCivilDays,
       companyQueries,
       ownMoney,
+      repeats,
+      assistantActs,
       operationGateway,
       operationMediation,
       queryGateway,
@@ -787,15 +838,18 @@ export async function createComposedApplicationRuntime(
       openAccounts,
       dueAgain,
       outsideDoors,
+      erasing,
       outsideRecords,
       heldRoles,
       ownResult,
       recordChanges,
+      recordStays,
       recordCodes,
       readyBefore,
       listFiles,
       fileImports,
       recordWithLines,
+      papers,
       pressTold,
       recordMerges,
       companyMoves,
@@ -807,8 +861,10 @@ export async function createComposedApplicationRuntime(
       ledgerFiles,
       stepButtons,
       matchItself,
+      readySets,
       bookRowsItself,
       figuresOfRecord,
+      engineQuestions,
       rowsOfRecord,
       ruleTrial,
     } = composeServingGateways(
@@ -926,15 +982,18 @@ export async function createComposedApplicationRuntime(
       openAccounts,
       dueAgain,
       outsideDoors,
+      erasing,
       outsideRecords,
       heldRoles,
       ownResult,
       recordChanges,
+      recordStays,
       recordCodes,
       readyBefore,
       listFiles,
       fileImport: fileImports(randomBytes(32), undefined, bulkJobs),
       recordWithLines,
+      papers,
       pressTold,
       recordMerges,
       companyMoves,
@@ -942,10 +1001,13 @@ export async function createComposedApplicationRuntime(
       ownCompanyBills,
       workflowAnswers,
       engines,
+      // AI-SEND-1: the same engines for the AI of a person, where chats are kept.
       stepButtons,
       matchItself,
+      readySets,
       bookRowsItself,
       figuresOfRecord,
+      engineQuestions,
       rowsOfRecord,
       formActs: formActsOver(runtimePool),
       ruleTrial,
@@ -991,14 +1053,25 @@ export async function createComposedApplicationRuntime(
           return types.slice(1);
         };
       },
+      booksMoney: booksMoney(runtimePool),
+      moneyAccounts: moneyAccounts(runtimePool),
+      journalNumber: journalNumber(runtimePool),
+      booksAccounts: booksAccounts(runtimePool),
+      assistantActs,
       documentSends: documentSendReader(runtimePool, queryGateway),
       itemVoids: openItemVoids(runtimePool, queryGateway),
       documentEmails: documentEmailReader(runtimePool, queryGateway),
+      companySender: companySenderReader(runtimePool),
+      ...(options.outlookApp && {
+        cameBack: outlookReturn({ pool: runtimePool }),
+      }),
+      mailFiles: mailFiles(runtimePool),
       recordInvoiced: recordInvoicedRead(
         queryGateway,
         storedInvoiceLinks(runtimePool),
       ),
       recordOrdered: recordOrderedRead(queryGateway),
+      appUnchecked: appUncheckedRead(runtimePool),
       raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(runtimePool)),
       unbilledLines: unbilledLinesRead(runtimePool, queryGateway),
       lineStockPosition: lineStockPositionRead(
@@ -1008,13 +1081,7 @@ export async function createComposedApplicationRuntime(
       ),
       journalReversals: journalReversalsRead(runtimePool),
       orderedFor: orderedForRead(queryGateway, runtimePool),
-      repeatingJournals: repeatingJournals(
-        runtimePool,
-        policy,
-        queryGateway,
-        operationGateway,
-        operationMediation,
-      ),
+      repeatingJournals: repeats,
       workPlanDates: workPlanDates(
         runtimePool,
         queryGateway,

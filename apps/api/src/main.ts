@@ -4,6 +4,10 @@ import { promisify } from 'node:util';
 
 import { upgradeLogFields } from '@north-star/postgres-provider/customization-service';
 import { explainVerificationRefusal } from '@north-star/postgres-provider/verification-leftovers';
+import {
+  fileTextConfig,
+  startFileText,
+} from '@north-star/postgres-provider/file-text-work';
 import { workflowSchedulerConfig } from '@north-star/postgres-provider/workflow-worker';
 import {
   refuseStaleNodeZoneData,
@@ -54,6 +58,8 @@ const managesContainer = !process.env.DATABASE_URL;
 let containerAttempted = false;
 let pendingContainerCommand: Promise<unknown> = Promise.resolve();
 let application: RunningComposedApplication | undefined;
+/** FILE-SEARCH-1: reads the words of files, where the installer turns it on. */
+let fileText: ReturnType<typeof startFileText> | undefined;
 let shuttingDown = false;
 
 // Installed BEFORE the container starts. Registering them after startup left
@@ -67,6 +73,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 
 try {
   const workflowScheduler = workflowSchedulerConfig(process.env);
+  const readsFiles = fileTextConfig(process.env);
   // REPEAT-BILL-1: on the scheduler's own two logins, in the local demo only.
   const prepare = process.env.NORTH_STAR_PREPARE_BILLS;
   if (prepare !== undefined && prepare !== 'on' && prepare !== 'off')
@@ -94,6 +101,10 @@ try {
     tenantSlug:
       process.env.NORTH_STAR_TENANT_SLUG ?? 'local-composed-application',
   });
+  if (readsFiles)
+    fileText = startFileText(readsFiles, () =>
+      process.stderr.write('FILE_TEXT_READER_FAILED\n'),
+    );
 } catch (error) {
   // PUBLISH-RETRY-1: a release verification refusal is logged first as a
   // sentence that says what to do.
@@ -161,7 +172,13 @@ async function shutdown(code: number): Promise<never> {
   const { failures } = await runShutdown({
     closeApplication: application
       ? async () => {
-          await application?.close();
+          // Both, whatever the first one does.
+          const ends = await Promise.allSettled([
+            fileText?.close(),
+            application?.close(),
+          ]);
+          for (const end of ends)
+            if (end.status === 'rejected') throw end.reason;
         }
       : undefined,
     settleContainerCommand: async () => {

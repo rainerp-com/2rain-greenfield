@@ -6,6 +6,23 @@ import { z } from 'zod';
 import { pausesUnseenBy } from '../../canonical-model/src/billing-pauses.js';
 import { recordComposition } from './apply/editor.js';
 import { RECORD_ACTION_DISPLAY_LIMIT, nextOrder } from './apply/shared.js';
+import {
+  actionsOf,
+  active,
+  bookingOf,
+  byOwnerAndRole,
+  correctRight,
+  handOvers,
+  heldBy,
+  labelOf,
+  ns,
+  ownerPage,
+  pageProblem,
+  ref,
+  roleLabel,
+  taskOf,
+  type Row,
+} from './booking-slot-reads.js';
 
 /**
  * PAUSE-RENT-1: a person records on the booking record when the booked one did
@@ -42,21 +59,6 @@ export const slotPauseDraft = [
   }),
 ] as const;
 
-export type Row = Record<string, unknown>;
-export const rows = (source: unknown, key: string): Row[] => {
-  const value = (source as Row | null)?.[key];
-  return Array.isArray(value) ? (value as Row[]) : [];
-};
-export const active = (row: Row | undefined): row is Row =>
-  row !== undefined && row.lifecycle !== 'retired';
-const ns = (value: string) => value.split(':')[0]!;
-const ref = (kind: string, targetId: string) => ({
-  kind,
-  targetId,
-  schemaVersion: 'v6',
-});
-export const bookingOf = (op: Row) => op.booking as Row | undefined;
-
 export function slotPauseIds(slotId: string) {
   const at = (verb: string) =>
     slotId.replace(':slot.', ':operation.') + '_' + verb;
@@ -66,8 +68,6 @@ export function slotPauseIds(slotId: string) {
     undoOperationId: at('down_undo'),
   };
 }
-export const taskOf = (operationId: string) =>
-  operationId.replace(':operation.', ':action.');
 export function slotPauseRevision(slotId: string, c: SlotPauseChoices) {
   return (
     ns(slotId) +
@@ -77,41 +77,6 @@ export function slotPauseRevision(slotId: string, c: SlotPauseChoices) {
       .digest('hex')
   );
 }
-
-/** Every tracked role of single records, by its Hand over. */
-export const handOvers = (source: unknown) =>
-  rows(source, 'operations').filter(
-    (op) =>
-      active(op) &&
-      bookingOf(op)?.bindingVersion === 'booking.fulfilment/v1' &&
-      bookingOf(op)!.kind === 'unit' &&
-      bookingOf(op)!.operation === 'start' &&
-      bookingOf(op)!.fulfilmentMode === 'tracked',
-  );
-const heldBy = (source: unknown, slotId: string) => {
-  const ids = Object.values(slotPauseIds(slotId));
-  return rows(source, 'operations').filter((op) =>
-    ids.includes(String(op.operationId)),
-  );
-};
-export const labelOf = (source: unknown, entityId: string) =>
-  String(
-    rows(source, 'entities').find((e) => e.entityId === entityId)?.label ??
-      entityId,
-  );
-export const roleLabel = (start: Row) =>
-  String(start.label ?? '').replace(/^Hand over /u, '');
-export function ownerPage(source: unknown, ownerEntity: string) {
-  const local = (ownerEntity.split(':')[1] ?? '').split('.').slice(1).join('.');
-  return rows(source, 'surfaces').find(
-    (s) =>
-      s.surfaceId === `${ns(ownerEntity)}:surface.${local}_detail` &&
-      s.surfaceRole === 'record' &&
-      active(s),
-  );
-}
-export const actionsOf = (page: Row | undefined) =>
-  rows(page?.composition, 'actions');
 
 export const SLOT_PAUSE_SENTENCES = Object.freeze({
   notTracked: (role: string) =>
@@ -130,26 +95,28 @@ export const SLOT_PAUSE_SENTENCES = Object.freeze({
   taken: (taken: string) => `${taken} already exists.`,
 });
 
+/** Why a pause of the rent cannot stand on the page of a role; also what every
+ * option that builds on a pause has to know first. */
+export function pauseProblem(source: unknown, start: Row): string | null {
+  const unplaced = pageProblem(source, start, SLOT_PAUSE_SENTENCES);
+  if (unplaced) return unplaced;
+  const entity = String(bookingOf(start)!.ownerEntity);
+  const unseen = pausesUnseenBy(source, entity);
+  return unseen.length
+    ? SLOT_PAUSE_SENTENCES.unseen(labelOf(source, entity), unseen)
+    : null;
+}
 /** Why this role cannot record it, whatever is chosen; or null. */
 function roleProblem(source: unknown, start: Row): string | null {
   const b = bookingOf(start)!;
-  const slotId = String(b.slotId);
-  const owner = labelOf(source, String(b.ownerEntity));
-  const page = ownerPage(source, String(b.ownerEntity));
-  if (!page) return SLOT_PAUSE_SENTENCES.noPage(owner);
+  const problem = pauseProblem(source, start);
+  if (problem) return problem;
+  const owner = String(b.ownerEntity);
   if (
-    !actionsOf(page).some(
-      (a) => a.actionId === taskOf(String(start.operationId)),
-    )
+    !heldBy(source, slotPauseIds(String(b.slotId))).some(active) &&
+    actionsOf(ownerPage(source, owner)).length + 3 > RECORD_ACTION_DISPLAY_LIMIT
   )
-    return SLOT_PAUSE_SENTENCES.noBookings(roleLabel(start));
-  const unseen = pausesUnseenBy(source, String(b.ownerEntity));
-  if (unseen.length) return SLOT_PAUSE_SENTENCES.unseen(owner, unseen);
-  if (
-    !heldBy(source, slotId).some(active) &&
-    actionsOf(page).length + 3 > RECORD_ACTION_DISPLAY_LIMIT
-  )
-    return SLOT_PAUSE_SENTENCES.pageFull(owner);
+    return SLOT_PAUSE_SENTENCES.pageFull(labelOf(source, owner));
   return null;
 }
 
@@ -183,20 +150,14 @@ export function slotPauseTargets(source: unknown): SlotPauseTarget[] {
         resourceLabel: labelOf(source, String(b.resourceEntity)),
         lateDays: Number(b.maxBackdateDays),
         correctDays: Number(b.maxCorrectionAgeDays),
-        correct: String(
-          rows(source, 'permissions').find(
-            (p) => p.permissionId === b.stewardPermission,
-          )?.label ?? 'Correct hand-overs and returns',
-        ),
-        ...(heldBy(source, String(b.slotId)).some(active) && {
+        correct: correctRight(source, b),
+        ...(heldBy(source, slotPauseIds(String(b.slotId))).some(active) && {
           recorded: true as const,
         }),
         ...(problem && { problem }),
       };
     })
-    .sort((a, b) =>
-      `${a.ownerLabel} ${a.role}`.localeCompare(`${b.ownerLabel} ${b.role}`),
-    );
+    .sort(byOwnerAndRole);
 }
 
 /** What the owner turns on, in full: the form and the approver read the same. */
@@ -353,7 +314,7 @@ export function applySlotPause(
   const b = bookingOf(start)!;
   const owner = String(b.ownerEntity);
   const page = ownerPage(authored, owner);
-  const held = heldBy(authored, slotId);
+  const held = heldBy(authored, slotPauseIds(slotId));
   const ids = slotPauseIds(slotId);
   const tasks = Object.values(ids).map(taskOf);
   if (!choices.downTime) {

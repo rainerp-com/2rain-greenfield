@@ -21,10 +21,12 @@ import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 
 import { canonicalizeAndHash } from '@north-star/canonical-model';
+import { RULE_WORTH_SEEN } from '../../canonical-model/src/currency-words.js';
 import {
   flowSame,
   type FlowBranch,
 } from '../../canonical-model/src/workflow-flow.js';
+import { fieldsNamingRecords } from '../../canonical-model/src/named-records.js';
 import {
   trustedContextForRequestRuntimeView,
   type ImmutableJsonValue,
@@ -45,12 +47,19 @@ import {
 import { readByAPerson } from '../../runtime/src/review-warnings.js';
 import { warnsBeforeMove } from '../../operations-agent/src/catalog.js';
 import {
+  MAXIMUM_RELATION_TARGETS,
   registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { actAsks, askedFields, type ActAsk } from './act-asks.js';
 import { storageOf } from './charge-so-far.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import {
+  readRecordLabels,
+  UNOPENABLE_RECORD,
+  UNTITLED_RECORD,
+} from './record-labels.js';
 import {
   commitConfirmedSteps,
   rehearseConfirmedSteps,
@@ -70,7 +79,11 @@ import {
 
 type Operations = Pick<
   SemanticOperationGateway,
-  'invoke' | 'previewTaskEligibility' | 'mayTouchRecord' | 'previewMoveWarnings'
+  | 'invoke'
+  | 'previewRuleWorth'
+  | 'previewTaskEligibility'
+  | 'mayTouchRecord'
+  | 'previewMoveWarnings'
 >;
 type Queries = Pick<
   SemanticQueryGateway,
@@ -131,26 +144,51 @@ export interface FlowProposalShown {
   /** Nobody of the company may do it: told, without its words, to who may stop
    * a run, who may answer it with no. */
   readonly nobody?: true;
+  /** DOOR-2: an app of the company asks it, not a workflow. */
+  readonly app?: FlowApp;
+  /** The record is one that the yes would make. */
+  readonly isNew?: true;
 }
+export interface FlowApp {
+  readonly name: string;
+  readonly madeBy: string;
+  /** Its own words: none, or they may not be told to this person. */
+  readonly words: 'none' | 'told' | 'withheld';
+}
+/** A record that a field or a link names, by what this person reads there. */
+export interface FlowNamed extends FlowRecordNamed {
+  /** Null: they may not open it. */
+  readonly label: string | null;
+}
+/** By the field or the link, then by the ID that stands in it. */
+export type FlowNames = Readonly<
+  Record<string, Readonly<Record<string, FlowNamed>>>
+>;
 /** What the act does, as the person may read it. */
 export interface FlowDoes {
+  /** CURRENCY-1: what a posting rule books at home on it, with the rate; bound by the yes. */
+  readonly worth?: string;
   /** AI-WARNS-1: what the company wants read before this act. */
   readonly warnings?: readonly string[];
-  /** The record itself: what it is now and what it becomes. */
+  /** The record itself, its links too: what it is now and what it becomes. */
   readonly changes: readonly FlowFieldChange[];
-  /** What the act makes, with its values. */
+  /** What the act makes, with its values and the records it is linked to. */
   readonly makes: readonly {
     readonly recordTypeId: string;
     /** Null: it does not stand yet, and nothing began it. */
     readonly recordId: string | null;
     readonly values: Values;
+    readonly links?: Values;
   }[];
+  /** What every link, and every field that holds another record's ID, names. */
+  readonly names?: FlowNames;
 }
 /** A record the proposal rests on that was saved since it was made. */
 export interface FlowMoved {
   readonly record: FlowRecordNamed;
   /** What of it this person may read; none: it changed, and no more is said. */
   readonly changes: readonly FlowFieldChange[];
+  readonly names?: FlowNames;
 }
 export type FlowStands =
   | 'done'
@@ -174,7 +212,12 @@ export type FlowReview =
       readonly error: unknown;
     }
   /** It rests on something not shown to this person: no figures and no yes. */
-  | { readonly status: 'withheld'; readonly proposal: FlowProposalShown }
+  | {
+      readonly status: 'withheld';
+      readonly proposal: FlowProposalShown;
+      /** The fields and links that name a record this person may not open. */
+      readonly unopenable?: readonly string[];
+    }
   /** A record it rests on is archived or gone. */
   | {
       readonly status: 'gone';
@@ -236,6 +279,24 @@ interface Row {
       }[];
     } | null;
   }[];
+  readonly app?: { readonly name: string; readonly madeBy: string };
+  readonly isNew?: true;
+}
+/** What an app asks, as the database gives it. */
+interface AskRow extends Omit<
+  Row,
+  'run_id' | 'workflow_id' | 'record_id' | 'plan' | 'reads' | 'app'
+> {
+  readonly record_id: string | null;
+  readonly app_input: {
+    readonly values: Values;
+    readonly links: Readonly<Record<string, string>>;
+  };
+  readonly app_says: string | null;
+  readonly app_seen: Row['plan']['seen'];
+  readonly release_id: string;
+  readonly app: string;
+  readonly made_by: string;
 }
 
 /** One step of a run as this person may be told of it. */
@@ -270,6 +331,10 @@ export interface FlowRunTold {
   readonly record: FlowRecordNamed | null;
   /** For a run by the clock: the moment it was for, and whether it came late. */
   readonly clock: { readonly plannedAt: string; readonly late: boolean } | null;
+  /** MAIL-2: an email began it. Which one is told only where it stands. */
+  readonly byMail: boolean;
+  /** BILL-IN-1: a file that was handed in on its record began it. */
+  readonly byFile: boolean;
   /** A record began it that this person may not open: it is said, not named. */
   readonly kept: boolean;
   /** It is this person's to look after. */
@@ -350,6 +415,15 @@ const namedOf = ({
   record_type === null || record_id === null
     ? null
     : { recordTypeId: record_type, recordId: record_id };
+/** An email or a file: the moment it came, and no lateness as a clock has. */
+const beganByWhatCame = ({
+  planned_at,
+  late,
+}: Pick<RunRow, 'planned_at' | 'late'>) => planned_at !== null && late === null;
+/** A file stands on a record; an email on none. */
+const beganByFile = (
+  row: Pick<RunRow, 'planned_at' | 'late' | 'record_type'>,
+) => beganByWhatCame(row) && row.record_type !== null;
 /** The steps that say more than what kind they are: words, a reason, a time. */
 const SAYS_MORE: ReadonlySet<string> = new Set([
   'propose',
@@ -366,10 +440,55 @@ class Standing extends Error {
 }
 class FiguresChanged extends Error {}
 /** The act wrote something that whoever presses may not read. */
-class Unseen extends Error {}
+class Unseen extends Error {
+  /** These fields and links name a record that they may not open. */
+  constructor(readonly names: readonly string[] = []) {
+    super('something that is not shown');
+  }
+}
+const withheld = (
+  proposal: FlowProposalShown,
+  { names }: Unseen,
+): Extract<FlowReview, { status: 'withheld' }> => ({
+  status: 'withheld',
+  proposal,
+  ...(names.length && { unopenable: names }),
+});
 
 /** The most rows one look goes over; more is told as more, never as all. */
 export const FLOW_ROWS = 500;
+
+/** The types of the records that an app named in what it asks. */
+const typesNamed = (row: Row): readonly string[] => [
+  ...new Set([
+    row.record_type,
+    ...row.plan.seen.map(({ recordTypeId }) => recordTypeId),
+  ]),
+];
+/** What a yes to a new record is bound to: every value but its number and a
+ * moment that nobody asked for, which come out anew at each press. */
+function sameAgain(
+  { inputContract }: RegisteredOperationDefinition,
+  row: Row,
+  values: Values,
+): Values {
+  const given = row.plan.input.values as Values;
+  const anew = new Set([
+    ...(inputContract?.assignedFields ?? []).map(({ fieldId }) => fieldId),
+    ...(inputContract?.fields ?? []).flatMap(({ fieldId, fieldKind }) =>
+      fieldKind === 'dateTimeFieldType' && !Object.hasOwn(given, fieldId)
+        ? [fieldId]
+        : [],
+    ),
+  ]);
+  return Object.fromEntries(
+    Object.entries(values).filter(([fieldId]) => !anew.has(fieldId)),
+  );
+}
+
+const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu;
+/** Stands for the ID of a linked record that is kept from the person. */
+const HIDDEN = 'hidden';
 
 const definitionOf = (view: RequestRuntimeView, act: string) =>
   parsePinnedOperationCatalog(view.projections.operation.payload).find(
@@ -457,6 +576,8 @@ function flowReads({
     view: RequestRuntimeView,
     { recordTypeId, recordId }: FlowRecordNamed,
     company: string,
+    /** Links of it to state as well. */
+    relationTargets: readonly string[] = [],
   ) => {
     const query = recordQuery(view, recordTypeId);
     if (!query) return null;
@@ -469,6 +590,7 @@ function flowReads({
           queryId: query.queryId,
           arguments: {
             recordId,
+            ...(relationTargets.length && { relationTargets }),
             ...(scope && {
               [scope.operand.parameterId]:
                 scope.cardinality === 'exactlyOne' ? company : [company],
@@ -593,7 +715,12 @@ function flowReads({
       },
     };
   };
-  return { recordFor, hostOf };
+  /** The read of one record of a type; '' answers no question with yes. */
+  const recordQueryId = (view: RequestRuntimeView, type: string) =>
+    recordQuery(view, type)?.queryId ?? '';
+  const sharedByAll = (view: RequestRuntimeView, type: string) =>
+    !recordQuery(view, type)?.legalEntityScope;
+  return { recordFor, hostOf, recordQueryId, sharedByAll };
 }
 
 /** The half of a step a workflow does itself that asks what of it a person may
@@ -624,7 +751,7 @@ export function createWorkflowAnswers(options: {
   readonly mayReadThen: MayReadThen;
 }) {
   const { pool, operations, mediation } = options;
-  const { recordFor, hostOf } = flowReads(options);
+  const { recordFor, hostOf, recordQueryId, sharedByAll } = flowReads(options);
 
   /** One call of the database as this person. */
   const call = <T extends object>(
@@ -639,6 +766,62 @@ export function createWorkflowAnswers(options: {
       'read committed',
     );
 
+  /** What an app asks, as a proposal that rests on what it named and on no
+   * run. What it would do is the input of the act's own form, for the record that
+   * the yes would make or change. An act that is not there any more: none. */
+  const askOf = (view: RequestRuntimeView, row: AskRow): Row[] => {
+    const definition = definitionOf(view, row.act);
+    if (!definition) return [];
+    const { kind } = definition.effect;
+    const { values, links } = row.app_input;
+    const recordId = row.record_id ?? row.proposal_id;
+    return [
+      {
+        ...row,
+        run_id: '',
+        workflow_id: row.app,
+        record_id: recordId,
+        reads: [],
+        plan: {
+          release: row.release_id,
+          says: row.app_says ?? '',
+          seen: row.app_seen,
+          input: {
+            recordId,
+            ...(kind === 'createRecordEffect' && {
+              ...(definition.inputContract?.closedArgumentKeys.includes(
+                'legalEntityId',
+              ) && { legalEntityId: row.company_id }),
+              values: values as ImmutableJsonValue,
+              relations: links as ImmutableJsonValue,
+            }),
+            ...(kind === 'updateRecordEffect' && {
+              patch: values as ImmutableJsonValue,
+            }),
+          },
+        },
+        app: { name: row.app, madeBy: row.made_by },
+        ...(row.record_id === null && { isNew: true as const }),
+      },
+    ];
+  };
+  const asksOf = async (
+    view: RequestRuntimeView,
+    only: Parameters<typeof rowsOf>[1],
+    most: number,
+  ) =>
+    (
+      await call<AskRow>(
+        view,
+        'SELECT * FROM platform.program_ask_rows($1,$2,$3,$4)',
+        [
+          only.proposal ?? null,
+          only.company ?? null,
+          only.record ?? null,
+          most,
+        ],
+      )
+    ).flatMap((row) => askOf(view, row));
   const rowsOf = (
     view: RequestRuntimeView,
     only: {
@@ -708,6 +891,10 @@ export function createWorkflowAnswers(options: {
     company: row.company_id,
     proposedAt: row.proposed_at.toISOString(),
     says: null,
+    ...(row.app && {
+      app: { ...row.app, words: row.plan.says ? 'withheld' : 'none' },
+    }),
+    ...(row.isNew && { isNew: true as const }),
   });
 
   /** Null: nothing is told of it, not even that it is there. */
@@ -722,22 +909,161 @@ export function createWorkflowAnswers(options: {
       (await operations.previewTaskEligibility(
         own,
         [row.act],
-        row.company_id,
+        // Of a list that all companies share: by whoever may change it for all.
+        row.app && sharedByAll(view, row.record_type) ? null : row.company_id,
       )) !== 'eligible' ||
-      !(await operations.mayTouchRecord(own, row.record_type, row.record_id))
+      (!row.isNew &&
+        !(await operations.mayTouchRecord(own, row.record_type, row.record_id)))
     )
       return null;
-    const told = await mayBeTold(view, hostOf(known), {
+    const host = hostOf(known);
+    const asked = {
       ...row,
       input: row.plan.input,
       release_id: row.plan.release,
-    });
-    return (
-      told && {
+    };
+    const told = await mayBeTold(view, host, asked);
+    if (!told) return null;
+    const plain = plainly(row);
+    if (!row.app)
+      return {
         rests: told.rests,
-        shown: { ...plainly(row), says: told.rests ? row.plan.says : null },
+        shown: { ...plain, says: told.rests ? row.plan.says : null },
+      };
+    // The app may have read more of these types than this person may, and could
+    // say it: then its words are kept, and the act is judged without them.
+    const words =
+      told.rests &&
+      row.plan.says !== '' &&
+      (await host.mayReadRests(view, {
+        ...asked,
+        reads: typesNamed(row).map((type) => ({
+          call: { id: recordQueryId(view, type) },
+        })),
+      }));
+    return {
+      rests: told.rests,
+      shown: {
+        ...plain,
+        ...(words && {
+          says: row.plan.says,
+          app: { ...plain.app!, words: 'told' as const },
+        }),
+      },
+    };
+  };
+
+  /** Where each link of a record leads, and what each of its fields that holds
+   * another record's ID names: the design says which they are. */
+  const namingOf = async (view: RequestRuntimeView, recordTypeId: string) => {
+    const { relations } = await storageOf(pool, view);
+    const { queries: listed } = view.projections.query.payload as unknown as {
+      readonly queries: Parameters<typeof fieldsNamingRecords>[0]['queries'];
+    };
+    return {
+      links: new Map(
+        relations
+          .filter(
+            ({ relationColumn, sourceEntityId }) =>
+              sourceEntityId === recordTypeId &&
+              !(
+                'origin' in relationColumn && relationColumn.origin === 'field'
+              ),
+          )
+          .map((one) => [one.relationId, one.targetEntityId]),
+      ),
+      fields: fieldsNamingRecords({
+        surface: view.projections.surface.payload,
+        queries: listed,
+        relations,
+      }),
+    };
+  };
+  /** The links of a record as they stand, by their IDs. One that leads to a
+   * record which is not this person's own is `HIDDEN`. */
+  const linksOf = async (
+    view: RequestRuntimeView,
+    record: FlowRecordNamed,
+    company: string,
+    given: Values = {},
+  ): Promise<Values> => {
+    const ids = [...(await namingOf(view, record.recordTypeId)).links.keys()];
+    const found: Record<string, ImmutableJsonValue> = {};
+    for (let at = 0; at < ids.length; at += MAXIMUM_RELATION_TARGETS) {
+      const some = ids.slice(at, at + MAXIMUM_RELATION_TARGETS);
+      const read = await recordFor(view, record, company, some);
+      for (const id of some) {
+        const one = read?.relationLabels?.[id];
+        found[id] =
+          one?.recordId ?? given[id] ?? (one?.label != null ? HIDDEN : null);
       }
+    }
+    return found;
+  };
+  /** What the links and fields in these rows name, as this person reads it. */
+  const namesIn = async (
+    view: RequestRuntimeView,
+    recordTypeId: string,
+    company: string,
+    rows: readonly Values[],
+  ): Promise<FlowNames> => {
+    const { links, fields } = await namingOf(view, recordTypeId);
+    const names: Record<string, Record<string, FlowNamed>> = {};
+    for (const row of rows)
+      for (const [id, value] of Object.entries(row)) {
+        const type = links.get(id) ?? fields.get(id);
+        if (!type || typeof value !== 'string' || value === '') continue;
+        (names[id] ??= {})[value] ??= {
+          recordTypeId: type,
+          recordId: value,
+          label: await nameOf(
+            view,
+            { recordTypeId: type, recordId: value },
+            company,
+          ),
+        };
+      }
+    return names;
+  };
+  /** Its title and code, or what its list calls it; null: not there for them. */
+  const nameOf = async (
+    view: RequestRuntimeView,
+    record: FlowRecordNamed,
+    company: string,
+  ): Promise<string | null> => {
+    const { recordId, recordTypeId } = record;
+    if (!UUID.test(recordId)) return null;
+    const label = (
+      await readRecordLabels(
+        options.queries,
+        view as never,
+        recordTypeId,
+        [recordId],
+        company,
+        true,
+      )
+    ).get(recordId)!;
+    if (label === UNOPENABLE_RECORD) return null;
+    if (label !== UNTITLED_RECORD) return label;
+    const found = await recordFor(view, record, company);
+    return (
+      found && (titleOf(view, recordTypeId, found.values as Values) ?? label)
     );
+  };
+  /** The names of several records: one field may stand in more than one. */
+  const together = (all: readonly FlowNames[]): FlowNames => {
+    const names: Record<string, Record<string, FlowNamed>> = {};
+    for (const [id, one] of all.flatMap((some) => Object.entries(some)))
+      names[id] = { ...names[id], ...one };
+    return names;
+  };
+  /** An app asks: what its values name is told by us, or there is no yes. */
+  const allNamed = (row: Row, all: FlowNames) => {
+    const unopenable = Object.entries(all).flatMap(([id, one]) =>
+      Object.values(one).some(({ label }) => label === null) ? [id] : [],
+    );
+    if (row.app && unopenable.length) throw new Unseen(unopenable);
+    return all;
   };
 
   const changesOf = (was: Values, becomes: Values): FlowFieldChange[] =>
@@ -754,13 +1080,19 @@ export function createWorkflowAnswers(options: {
         becomes: becomes[fieldId]!,
       }));
 
-  /** The input the act's own button sends, for the record as it stands now. */
+  /** The input the act's own button sends, for the record as it stands now.
+   * What the act asks of whoever does it is `given`, by the person alone:
+   * what an older plan says of it is left out, also where nothing is asked now. */
   const inputOf = (
     definition: RegisteredOperationDefinition,
     row: Row,
     revision: number,
+    given: Values,
   ): Values => ({
-    ...row.plan.input,
+    ...Object.fromEntries(
+      Object.entries(row.plan.input).filter(([key]) => key !== 'arguments'),
+    ),
+    ...(Object.keys(given).length && { arguments: given }),
     ...(definition.inputContract?.closedArgumentKeys.includes(
       'expectedRevision',
     ) && { expectedRevision: revision }),
@@ -768,14 +1100,34 @@ export function createWorkflowAnswers(options: {
 
   /** The act once, inside the transaction of its caller; what it does is read
    * in there, through the person's own reads. */
-  const pressed = async (view: RequestRuntimeView, row: Row) => {
+  const pressed = async (view: RequestRuntimeView, row: Row, given: Values) => {
     const own = view as OwnView;
     const definition = definitionOf(view, row.act);
     const at = { recordTypeId: row.record_type, recordId: row.record_id };
-    const before = await recordFor(view, at, row.company_id);
-    if (!definition || !before)
+    const before = row.isNew ? null : await recordFor(view, at, row.company_id);
+    const linkedBefore = before
+      ? await linksOf(view, at, row.company_id)
+      : (row.plan.input.relations as Values);
+    if (!definition || (!before && !row.isNew))
       throw new SemanticOperationPolicyDeniedError(row.act, own);
-    const input = inputOf(definition, row, before.revision);
+    // CURRENCY-1: read in the transaction that books, so the digest of the yes holds it,
+    // and of what the person fills in: that is what is written (STANDING-YES-1A).
+    const worth =
+      before && definition.effect.kind === 'transitionStateEffect'
+        ? await operations.previewRuleWorth(
+            own,
+            row.act,
+            row.record_id,
+            row.company_id,
+            given as never,
+          )
+        : null;
+    const input = {
+      ...(before
+        ? inputOf(definition, row, before.revision, given)
+        : row.plan.input),
+      ...(worth !== null && { [RULE_WORTH_SEEN]: worth }),
+    };
     const result = await operations.invoke(
       own,
       {
@@ -793,6 +1145,23 @@ export function createWorkflowAnswers(options: {
     if (result.outcome !== 'succeeded')
       throw new SemanticOperationPolicyDeniedError(row.act, own);
     const after = await recordFor(view, at, row.company_id);
+    if (!before) {
+      if (!after) throw new Unseen();
+      const values = after.values as Values;
+      const links = await linksOf(view, at, row.company_id, linkedBefore);
+      const names = allNamed(
+        row,
+        await namesIn(view, row.record_type, row.company_id, [links, values]),
+      );
+      return {
+        does: {
+          changes: [],
+          makes: [{ ...at, values, links }],
+          names,
+        } satisfies FlowDoes,
+        agreed: [null, sameAgain(definition, row, values), links, names],
+      };
+    }
     const storage = await storageOf(pool, view);
     const drafted =
       definition.effect.kind === 'registeredCapabilityEffect'
@@ -818,7 +1187,8 @@ export function createWorkflowAnswers(options: {
               ),
           )
         : null;
-    const makes: (FlowRecordNamed & { values: Values })[] = [];
+    const makes: (FlowRecordNamed & { values: Values; links: Values })[] = [];
+    const madeNames: FlowNames[] = [];
     for (const recordId of drafted?.recordIds ?? []) {
       const recordTypeId = drafted!.entityId!;
       const made = { recordTypeId, recordId };
@@ -840,14 +1210,50 @@ export function createWorkflowAnswers(options: {
         ? await recordFor(view, made, row.company_id)
         : null;
       if (!found) throw new Unseen();
-      makes.push({ ...made, values: found.values as Values });
+      const values = found.values as Values;
+      const links = await linksOf(view, made, row.company_id);
+      makes.push({ ...made, values, links });
+      madeNames.push(
+        await namesIn(view, recordTypeId, row.company_id, [links, values]),
+      );
     }
+    const changes = changesOf(
+      { ...before.values, ...linkedBefore } as Values,
+      {
+        ...after?.values,
+        ...(after && (await linksOf(view, at, row.company_id))),
+      } as Values,
+    );
+    const names = allNamed(
+      row,
+      together([
+        await namesIn(
+          view,
+          row.record_type,
+          row.company_id,
+          changes.flatMap(({ fieldId, was, becomes }) => [
+            { [fieldId]: was },
+            { [fieldId]: becomes },
+          ]),
+        ),
+        ...madeNames,
+      ]),
+    );
+    // What this very press makes has another ID, and may have another number, at
+    // the next one: every other record is a part of what is agreed to.
+    const anew = new Set(drafted?.recordIds);
+    const stands = Object.entries(names)
+      .flatMap(([id, one]) =>
+        Object.values(one).flatMap(({ recordId, label }) =>
+          anew.has(recordId) ? [] : [[id, recordId, label]],
+        ),
+      )
+      .sort((a, b) => (String(a) < String(b) ? -1 : 1));
     const does: FlowDoes = {
-      changes: changesOf(
-        before.values as Values,
-        (after?.values ?? {}) as Values,
-      ),
+      changes,
       makes,
+      names,
+      ...(worth !== null && { worth }),
     };
     return {
       does,
@@ -855,9 +1261,12 @@ export function createWorkflowAnswers(options: {
       // what the person may not read, but no new ID, number or moment.
       agreed: [
         before.revision,
+        ...(Object.keys(given).length ? [given] : []),
         does.changes,
+        stands,
         drafted?.entityId ?? null,
         drafted?.digest ?? null,
+        ...(worth === null ? [] : [worth]),
       ],
     };
   };
@@ -898,9 +1307,19 @@ export function createWorkflowAnswers(options: {
         .flatMap(({ result }) => result?.records ?? [])
         .findLast((one) => one.recordId === recordId)?.values;
       const is = await recordFor(view, record, row.company_id);
+      const changes = was && is ? changesOf(was, is.values as Values) : [];
       moved.push({
         record,
-        changes: was && is ? changesOf(was, is.values as Values) : [],
+        changes,
+        names: await namesIn(
+          view,
+          recordTypeId,
+          row.company_id,
+          changes.flatMap(({ fieldId, was, becomes }) => [
+            { [fieldId]: was },
+            { [fieldId]: becomes },
+          ]),
+        ),
       });
     }
     return moved;
@@ -935,11 +1354,14 @@ export function createWorkflowAnswers(options: {
     );
 
   const one = async (view: RequestRuntimeView, proposalId: string) => {
-    const [row] = await rowsOf(view, { proposal: proposalId }, 1);
+    const row =
+      (await rowsOf(view, { proposal: proposalId }, 1))[0] ??
+      (await asksOf(view, { proposal: proposalId }, 1))[0];
     if (!row) return null;
     const told = await toldOf(view, row);
     if (told) return { row, ...told };
     return row.status === 'open' &&
+      !row.app &&
       (await unanswerable(view, row.company_id)).has(row.proposal_id)
       ? { row, rests: false, shown: { ...plainly(row), nobody: true as const } }
       : null;
@@ -965,7 +1387,11 @@ export function createWorkflowAnswers(options: {
 
   /** AI-WARNS-1: the company's warnings before this act, read apart from the
    * press: the yes is bound to them. */
-  const warnedOf = async (view: RequestRuntimeView, row: Row) => {
+  const warnedOf = async (
+    view: RequestRuntimeView,
+    row: Row,
+    given: Values,
+  ) => {
     const definition = definitionOf(view, row.act);
     return definition &&
       warnsBeforeMove(
@@ -978,6 +1404,8 @@ export function createWorkflowAnswers(options: {
             row.act,
             row.record_id,
             row.company_id,
+            [],
+            given as never,
           ),
         })
       : null;
@@ -1042,10 +1470,15 @@ export function createWorkflowAnswers(options: {
         else if (nobody.has(row.proposal_id))
           rows.push({ ...plainly(row), nobody: true });
       }
+      const asks = await asksOf(view, only, FLOW_ROWS + 1);
+      for (const row of asks.slice(0, FLOW_ROWS)) {
+        const told = await toldOf(view, row, known);
+        if (told) rows.push(told.shown);
+      }
       rows.push(...(await asked.open(view, only)));
       return {
         rows: rows.sort((a, b) => (a.proposedAt < b.proposedAt ? -1 : 1)),
-        more: found.length > FLOW_ROWS,
+        more: found.length > FLOW_ROWS || asks.length > FLOW_ROWS,
       };
     },
 
@@ -1073,10 +1506,33 @@ export function createWorkflowAnswers(options: {
       );
     },
 
+    /** What the act asks of whoever says yes to it. Empty: nothing, or there is
+     * nothing for this person to say yes to. `null`: a value has no box here. */
+    async asks(
+      view: RequestRuntimeView,
+      proposalId: string,
+    ): Promise<readonly ActAsk[] | null> {
+      // What a workflow does itself after a yes it says whole itself.
+      if (isAsked(proposalId)) return [];
+      // An app's act asks the same: whoever says yes gives the reason, not the app.
+      const row =
+        (await rowsOf(view, { proposal: proposalId }, 1))[0] ??
+        (await asksOf(view, { proposal: proposalId }, 1))[0];
+      const definition = row && definitionOf(view, row.act);
+      if (!askedFields(definition).length) return [];
+      const found = await one(view, proposalId);
+      return !found ||
+        (await stopped(view, found.row, found.shown, found.rests))
+        ? []
+        : actAsks(view, definition);
+    },
+
     /** Null: there is no such proposal for this person. */
     async read(
       view: RequestRuntimeView,
       proposalId: string,
+      /** What they filled in for the act, by its field. */
+      given: Values = {},
     ): Promise<FlowReview | null> {
       if (isAsked(proposalId)) return asked.read(view, proposalId);
       const found = await one(view, proposalId);
@@ -1086,12 +1542,12 @@ export function createWorkflowAnswers(options: {
       if (stop) return stop;
       const moved = await movedOf(view, row);
       try {
-        const warnings = await warnedOf(view, row);
+        const warnings = await warnedOf(view, row, given);
         const { does, agreed } = await rehearseConfirmedSteps(
           pool,
           trustedContextForRequestRuntimeView(view),
           randomUUID(),
-          () => pressed(view, row),
+          () => pressed(view, row, given),
         );
         return {
           status: 'review',
@@ -1104,8 +1560,7 @@ export function createWorkflowAnswers(options: {
           ]),
         };
       } catch (error) {
-        if (error instanceof Unseen)
-          return { status: 'withheld', proposal: shown };
+        if (error instanceof Unseen) return withheld(shown, error);
         return { status: 'refused', proposal: shown, error };
       }
     },
@@ -1114,6 +1569,7 @@ export function createWorkflowAnswers(options: {
       view: RequestRuntimeView,
       proposalId: string,
       digest: string,
+      given: Values = {},
     ): Promise<FlowOutcome | null> {
       if (isAsked(proposalId))
         return asked.decide(view, proposalId, 'APPROVED', digest);
@@ -1124,7 +1580,7 @@ export function createWorkflowAnswers(options: {
       if (stop) return stop;
       const context = trustedContextForRequestRuntimeView(view);
       try {
-        const warnings = await warnedOf(view, row);
+        const warnings = await warnedOf(view, row, given);
         const does = await commitConfirmedSteps(
           pool,
           context,
@@ -1145,7 +1601,7 @@ export function createWorkflowAnswers(options: {
                 ).rows[0]!,
             );
             if (taken.answer !== 'taken') throw new Standing(taken.answer);
-            const done = await pressed(view, row);
+            const done = await pressed(view, row, given);
             const agreed = [...done.agreed, ...(warnings ?? [])];
             if (digestOf(view, row, taken.seen, agreed) !== digest)
               throw new FiguresChanged();
@@ -1172,8 +1628,7 @@ export function createWorkflowAnswers(options: {
           saysChanged(error)
         )
           return { status: 'changed', proposal: shown };
-        if (error instanceof Unseen)
-          return { status: 'withheld', proposal: shown };
+        if (error instanceof Unseen) return withheld(shown, error);
         if (error instanceof Standing && error.answer === 'closed')
           return { status: 'closed', proposal: shown };
         return { status: 'refused', proposal: shown, error };
@@ -1274,10 +1729,16 @@ export function createWorkflowAnswers(options: {
         company: row.company_id,
         record: namedOf(row),
         kept: false,
-        clock: row.planned_at && {
-          plannedAt: row.planned_at.toISOString(),
-          late: row.late === true,
-        },
+        // A run by an email names no lateness: it began when it came (0462).
+        clock:
+          row.planned_at && row.late !== null
+            ? {
+                plannedAt: row.planned_at.toISOString(),
+                late: row.late,
+              }
+            : null,
+        byMail: beganByWhatCame(row) && row.record_type === null,
+        byFile: beganByFile(row),
         mine: row.mine === true,
         ownerName: row.owner_name,
         mayGoOn: row.may_go_on === true,
@@ -1293,6 +1754,9 @@ export function createWorkflowAnswers(options: {
       });
       for (const row of rows.slice(0, FLOW_ROWS)) {
         const own = mayStop || row.mine === true;
+        // Whoever may hand in a file reads its record, and is told nothing of
+        // what is made of it: as of a run by an email.
+        if (beganByFile(row) && !own) continue;
         const reads: { call: { id: string } }[] = [];
         /** Of the run, or of what a step of it does on its record. */
         const told = (step?: RunRow['steps'][number]) =>

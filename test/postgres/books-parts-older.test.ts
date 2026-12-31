@@ -20,12 +20,10 @@ import {
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
 import { renderCustomizeScreen } from '../../apps/web/src/customize-screen.js';
-import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import {
   enginePart,
   engineParts,
 } from '../../packages/canonical-model/src/engine-parts.js';
-import { canonicalAuthoredProjection } from '../../packages/canonical-model/src/index.js';
 import {
   BOOKS_ACTS,
   booksAct,
@@ -35,31 +33,11 @@ import {
   popupOptionId,
 } from '../../packages/customization/src/popup-revision.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { authoredBefore, older } from '../helpers/older-shipped-release.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
-
-const next = readCompiledRelease(
-  'apps/web/release/app.compiled',
-) as unknown as {
-  bootstrap: unknown;
-  applications: readonly { normalizedDefinitionBytesBase64: string }[];
-};
-/** The application as it shipped while its company page had the Tasks. */
-const older = {
-  schemaVersion: 'northstar.web:compiled-application-release/v1',
-  application: next.applications[0],
-  bootstrap: next.bootstrap,
-};
-const authoredBefore = canonicalAuthoredProjection(
-  JSON.parse(
-    Buffer.from(
-      next.applications[0]!.normalizedDefinitionBytesBase64,
-      'base64',
-    ).toString('utf8'),
-  ) as never,
-) as unknown as Record<string, unknown>;
 
 /** All of them: what its Task was called, and what its button is called now. */
 const ACTS = Object.values(
@@ -372,9 +350,16 @@ for (const [name, changed] of [
   );
 
 test('the acts and statements looked at are all there are', () => {
+  // CURRENCY-1 came after that version: no older page had a Task for its acts.
+  const since = new Set(
+    enginePart('northstar.ledger:part.other_currencies')!.acts,
+  );
+  assert.ok(since.size > 0);
   assert.deepEqual(
     ACTS.map(({ button }) => button).sort(),
-    BOOKS_ACTS.map(({ label }) => label).sort(),
+    BOOKS_ACTS.filter(({ kind }) => !since.has(kind))
+      .map(({ label }) => label)
+      .sort(),
   );
   assert.equal(ACTS.length, 24);
   const { statements } = enginePart('northstar.ledger:part.books')!;

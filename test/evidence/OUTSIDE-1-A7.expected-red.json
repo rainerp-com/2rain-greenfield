@@ -1,0 +1,350 @@
+{
+  "version": 1,
+  "packet": "OUTSIDE-1-A7",
+  "entries": [
+    {
+      "name": "pa-another-customer",
+      "claim": "The money of another customer never pays what has to be paid here (money).",
+      "file": "packages/postgres-provider/src/paid-amount-fact.ts",
+      "original": "customers === null || (customer !== null && customers.has(customer))",
+      "replacement": "customers === null || customer !== null",
+      "test": {
+        "files": ["test/postgres/paid-amount.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paid-amount.test.ts",
+          "name": "money of another customer pays nothing",
+          "expected": "is not its customer"
+        },
+        {
+          "file": "test/postgres/paid-amount.test.ts",
+          "name": "a record that nothing bills",
+          "expected": "customer is not filled in"
+        }
+      ]
+    },
+    {
+      "name": "pa-another-currency",
+      "claim": "Only money in the currency of the amount counts (money).",
+      "file": "packages/postgres-provider/src/paid-amount-fact.ts",
+      "original": "one.itemId === kind.itemId && one.currency === currency",
+      "replacement": "one.itemId === kind.itemId && one.currency !== ''",
+      "test": {
+        "files": ["test/postgres/paid-amount.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paid-amount.test.ts",
+          "name": "the amount of the record, in its currency",
+          "expected": "nothing is converted"
+        }
+      ]
+    },
+    {
+      "name": "pa-taken-back",
+      "claim": "A payment that was taken back does not count as paid (money).",
+      "file": "packages/postgres-provider/src/bills-paid-fact.ts",
+      "original": "WHERE ${HERE} AND archived_at IS NULL AND ${to} = ANY",
+      "replacement": "WHERE ${HERE} AND ${to} = ANY",
+      "test": {
+        "files": ["test/postgres/paid-amount.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paid-amount.test.ts",
+          "name": "a payment that is taken back stops the action, and the hand-over",
+          "expected": "300"
+        }
+      ]
+    },
+    {
+      "name": "pa-two-records",
+      "claim": "One payment on a bill of two records never carries the fixed amount of both (money).",
+      "file": "packages/postgres-provider/src/paid-amount-fact.ts",
+      "original": "const shared = supplied.some((one) => !own.has(one.line));",
+      "replacement": "const shared = supplied.some((one) => !one.line);",
+      "test": {
+        "files": ["test/postgres/paid-amount.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paid-amount.test.ts",
+          "name": "one payment does not carry the amount of two records",
+          "expected": "the same payment carried two records"
+        }
+      ]
+    },
+    {
+      "name": "pa-half-a-cent",
+      "claim": "What is missing is never rounded away (money).",
+      "file": "packages/postgres-provider/src/paid-amount-fact.ts",
+      "original": "const over = missing > 0n;",
+      "replacement": "const over = missing > 10n ** 16n;",
+      "test": {
+        "files": ["test/postgres/paid-amount.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paid-amount.test.ts",
+          "name": "before there is a bill, to the cent",
+          "expected": "is missing/u"
+        }
+      ]
+    },
+    {
+      "name": "pa-empty-amount",
+      "claim": "An amount nobody filled in is refused, never taken for nothing (money).",
+      "file": "packages/postgres-provider/src/paid-amount-fact.ts",
+      "original": "if (!row?.amount) return wrong(SAYS.empty);",
+      "replacement": "if (!row?.amount) return { units: 0n, currency: 'CAD', customers };",
+      "test": {
+        "files": ["test/postgres/paid-amount.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paid-amount.test.ts",
+          "name": "the amount of the record, in its currency",
+          "expected": "is empty"
+        },
+        {
+          "file": "test/postgres/paid-amount.test.ts",
+          "name": "nor who may not read the record itself",
+          "expected": "empty"
+        }
+      ]
+    },
+    {
+      "name": "pa-amount-told",
+      "claim": "The amount of a record is told only to who may read it (permissions).",
+      "file": "packages/canonical-model/src/paid-amount.ts",
+      "original": "return asked ? [asked.readQueryId, asked.key] : [];",
+      "replacement": "return asked ? [] : [];",
+      "test": {
+        "files": ["test/postgres/paid-amount.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paid-amount.test.ts",
+          "name": "nor who may not read the record itself",
+          "expected": "You cannot see the figures"
+        }
+      ]
+    },
+    {
+      "name": "pa-let-go-for-less",
+      "claim": "A yes to let one go for a smaller amount is no yes for a larger one at the hand-over (money).",
+      "file": "packages/canonical-model/src/bills-paid.ts",
+      "original": "    amountAsksAsMuch(letting.amount, rule.amount) &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/paid-amount.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/paid-amount.test.ts",
+          "name": "a fixed amount: what the form says, the design keeps and the approver reads",
+          "expected": "500.01"
+        }
+      ]
+    },
+    {
+      "name": "pa-only-money",
+      "claim": "What a write-off or a credit against one account took off a bill was never paid, and a credit that is held was not either (money).",
+      "file": "packages/postgres-provider/src/bills-paid-fact.ts",
+      "original": "const kind = isMoneyReceived(source)",
+      "replacement": "const kind = isMoneyReceived(source) || !source.credits",
+      "test": {
+        "files": ["test/postgres/paid-amount-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "a write-off is no payment",
+          "expected": "a write-off counted as paid"
+        },
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "an ordinary credit is no payment",
+          "expected": "an ordinary credit counted as paid"
+        },
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "a credit that names no line",
+          "expected": "one payment carried two records"
+        },
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "a credit that is held is no payment",
+          "expected": "a credit that is held counted as paid"
+        },
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "a share: a credit lowers what the bill comes to",
+          "expected": "a share was met by a credit"
+        }
+      ]
+    },
+    {
+      "name": "pa-share-credit",
+      "claim": "A share is never met by a write-off or a credit that names no line: such a credit lowers what the bill comes to (money).",
+      "file": "packages/postgres-provider/src/bills-paid-fact.ts",
+      "original": "one.total - one.credited - one.loose",
+      "replacement": "one.total - one.credited",
+      "test": {
+        "files": ["test/postgres/paid-amount-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "a share: a credit lowers what the bill comes to",
+          "expected": "a share was met by a credit"
+        }
+      ]
+    },
+    {
+      "name": "pa-held-credit",
+      "claim": "Money held for a record counts only as far as a payment funds it (money).",
+      "file": "packages/postgres-provider/src/bills-paid-fact.ts",
+      "original": "money: least(funds, uses('money', row.id)),",
+      "replacement": "money: funds,",
+      "test": {
+        "files": ["test/postgres/paid-amount-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "a credit that is held is no payment",
+          "expected": "a credit that is held counted as paid"
+        }
+      ]
+    },
+    {
+      "name": "pa-credited-lines",
+      "claim": "What was credited on a line is claimed by nobody any more, and nothing counts as paid for it (money).",
+      "file": "packages/postgres-provider/src/paid-amount-fact.ts",
+      "original": "left - one.cents * CENT",
+      "replacement": "left - one.cents * 0n",
+      "test": {
+        "files": ["test/postgres/paid-amount-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "what was paid and then credited is not paid",
+          "expected": "is missing"
+        },
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "a credit on the line of another record",
+          "expected": "is missing"
+        }
+      ]
+    },
+    {
+      "name": "pa-loose-credit",
+      "claim": "A credit that names no line of a bill of two records stands against each of them, so one payment never carries both (money).",
+      "file": "packages/postgres-provider/src/paid-amount-fact.ts",
+      "original": "bill.owes <= 0n && bill.loose === 0n",
+      "replacement": "bill.owes <= 0n",
+      "test": {
+        "files": ["test/postgres/paid-amount-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "a credit that names no line",
+          "expected": "one payment carried two records"
+        },
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "a credit of a line of another bill",
+          "expected": "a credit of another bill let one payment carry two records"
+        }
+      ]
+    },
+    {
+      "name": "pa-other-bill-credit",
+      "claim": "A credit of the lines of another bill lowers no line of this one, so with it one payment never carries two records (money).",
+      "file": "packages/postgres-provider/src/bills-paid-fact.ts",
+      "original": " AND note.${bill} = used.${to})`;",
+      "replacement": ")`;",
+      "test": {
+        "files": ["test/postgres/paid-amount-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "a credit of a line of another bill",
+          "expected": "a credit of another bill let one payment carry two records"
+        }
+      ]
+    },
+    {
+      "name": "pa-other-company",
+      "claim": "Money held in another company pays nothing here (company separation).",
+      "file": "packages/postgres-provider/src/bills-paid-fact.ts",
+      "original": "AND legal_entity_id = $1 AND archived_at",
+      "replacement": "AND $1::uuid IS NOT NULL AND archived_at",
+      "test": {
+        "files": ["test/postgres/paid-amount-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paid-amount-credits.test.ts",
+          "name": "money of another company pays nothing",
+          "expected": "is missing"
+        }
+      ]
+    },
+    {
+      "name": "pa-tax-of-lines",
+      "claim": "What the other records of a bill claim is their lines with the tax of those lines (money).",
+      "file": "packages/postgres-provider/src/paid-amount-fact.ts",
+      "original": "return whole === null ? net : units(whole);",
+      "replacement": "return whole === null ? net : net;",
+      "test": {
+        "files": ["test/postgres/paid-amount-taxed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paid-amount-taxed.test.ts",
+          "name": "its price with tax, once both are paid",
+          "expected": "one payment carried two records"
+        },
+        {
+          "file": "test/postgres/paid-amount-taxed.test.ts",
+          "name": "a cent of rounding is missing for neither",
+          "expected": "done"
+        },
+        {
+          "file": "test/postgres/paid-amount-taxed.test.ts",
+          "name": "the other one is credited with its tax",
+          "expected": "is missing"
+        },
+        {
+          "file": "test/postgres/paid-amount-taxed.test.ts",
+          "name": "each line by its own tax",
+          "expected": "is missing"
+        }
+      ]
+    },
+    {
+      "name": "pa-price-rule-payer",
+      "claim": "Where a price rule bills, only money of the customer it bills counts (money).",
+      "file": "packages/canonical-model/src/paid-amount.ts",
+      "original": "if (bindings?.drafts)",
+      "replacement": "if (!bindings)",
+      "test": {
+        "files": ["test/unit/paid-amount.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/paid-amount.test.ts",
+          "name": "whose money counts, where a price rule bills",
+          "expected": "money of who introduced it counted"
+        }
+      ]
+    }
+  ]
+}

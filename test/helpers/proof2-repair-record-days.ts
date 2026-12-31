@@ -361,7 +361,10 @@ export async function estimates(w: World) {
 }
 const plus = (day: string, days: number, months = 0) => {
   const at = new Date(`${day}T12:00:00Z`);
-  at.setUTCMonth(at.getUTCMonth() + months);
+  // Four months from 31 December is 30 April: a short month ends earlier.
+  const date = at.getUTCDate();
+  at.setUTCMonth(at.getUTCMonth() + months + 1, 0);
+  at.setUTCDate(Math.min(date, at.getUTCDate()));
   return new Date(at.getTime() + days * 86_400_000).toISOString().slice(0, 10);
 };
 /**

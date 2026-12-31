@@ -26,6 +26,7 @@ import {
 } from '../../web/src/customize-screen.js';
 import {
   everyKindOpened,
+  isReviewedPart,
   STAFF_REVIEWABLE,
   type OpenedKinds,
 } from '../../../packages/postgres-provider/src/staff-review-kinds.js';
@@ -42,6 +43,7 @@ import type { TrustedRequestContext } from '../../../packages/runtime/src/reques
 import type { SemanticQueryGateway } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import type { StaffDrafting } from './staff-drafting.js';
 import { check } from './staff-protocol.js';
+import { WHOLE_ID } from '../../../packages/canonical-model/src/record-id.js';
 
 /**
  * SIGNIN-PAGE-1: the Customize page for a signed-in person, off unless the
@@ -111,8 +113,10 @@ export interface OpenReviewKinds {
  * opened, and what the installer opened for this customer (`staffOpenedKinds`,
  * SIGNIN-KINDS-1; empty until then). A set is admitted beside those only in
  * the exact shapes of the ready forms, which this page does not make: so no
- * kind may be a member of a set here. A staff role stays with its own form,
- * which counts who would lose something.
+ * kind may be a member of a set here, but for the one press this page has that
+ * makes several changes of one opened kind (PART-OPEN-1: every part whose buttons
+ * a page has). A staff role stays with its own form, which counts who would lose
+ * something.
  */
 export function openReviewKinds(
   opened: OpenedKinds = new Set(),
@@ -124,7 +128,7 @@ export function openReviewKinds(
   return {
     byPerson: alone('visualBuilder'),
     byAssistant: alone('conversationalAi'),
-    inSet: [],
+    inSet: ['declareEnginePart'].filter((kind) => opened.has(kind)),
   };
 }
 
@@ -140,6 +144,11 @@ const noSuchType = (): DraftOutcome =>
  * True when a change names something `known` leaves out: a hidden ID at any
  * depth, or a record type that does not exist, so the two answer alike. A set
  * may name the types it adds itself, so there only what is hidden counts.
+ *
+ * PART-OPEN-1: a part that is added carries the platform's own list of what comes
+ * with it. Until it is there nobody can read those pages, so they are no secret of
+ * this company; the part and the page the person named are asked as ever. What
+ * is taken off is asked whole: its list may be of pages this person may not see.
  */
 export function namesUnavailable(
   change: CustomizationPatch,
@@ -156,7 +165,19 @@ export function namesUnavailable(
       : typeof value === 'object' &&
         value !== null &&
         Object.values(value).some(unavailable);
-  return unavailable(change);
+  const { patches, ...ofTheSet } =
+    change.kind === 'changeSet' ? change : { patches: [change] };
+  return (
+    // What a set says of itself: the types it would share, by ID and name.
+    unavailable(ofTheSet) ||
+    patches.some((one) =>
+      unavailable(
+        one.kind === 'declareEnginePart' && one.show && one.writes
+          ? { ...one, writes: { ...one.writes, things: [] } }
+          : one,
+      ),
+    )
+  );
 }
 
 const NOT_OPEN = 'This kind of change is not open here yet.';
@@ -521,9 +542,7 @@ export function staffCustomize(
       });
     /** The person's own saved change, and whether its kind is open now. */
     const saved = async (patchId: string) => {
-      const row = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u.test(patchId)
-        ? (await own(patchId))[0]
-        : undefined;
+      const row = WHOLE_ID.test(patchId) ? (await own(patchId))[0] : undefined;
       if (!row) return null;
       const change: unknown = JSON.parse(row.payload.toString('utf8'));
       const parsed = parseCustomizationPatch(change);
@@ -566,9 +585,12 @@ export function staffCustomize(
         return refusedWithoutNames(outcome, read);
       const { patchId } = outcome;
       const row = await saved(patchId);
-      const withheld = row?.open
+      // Its words were worked out only now, and name something this person may
+      // not read (PART-OPEN-1: what goes with a part that is taken off).
+      if (!row) return noSuchType();
+      const withheld = row.open
         ? await drafting.staffReviewWithheld(patchId, person)
-        : row && MADE_IN_FORMS.has(row.kind)
+        : MADE_IN_FORMS.has(row.kind)
           ? MADE_ELSEWHERE
           : NOT_OPEN;
       const review: CustomizeReviewOffer = withheld
@@ -582,8 +604,18 @@ export function staffCustomize(
           Promise.resolve(snapshot?.policyVersion),
         ),
       );
-    const targets = async () =>
-      withoutHidden(await source.targets(person), read.hidden);
+    const targets = async () => {
+      const seen = withoutHidden(await source.targets(person), read.hidden);
+      // PART-OPEN-1: a part nobody reviewed for the real sign-in is not offered.
+      return {
+        ...seen,
+        ...(seen.enginePartOffers && {
+          enginePartOffers: seen.enginePartOffers.filter(({ part }) =>
+            isReviewedPart(part),
+          ),
+        }),
+      };
+    };
     const describe = options.describe;
     const describable = open.byAssistant.filter((kind) =>
       DESCRIBABLE.has(kind),
@@ -684,7 +716,8 @@ export function staffCustomize(
                     if (
                       !changeIsOpen(
                         change,
-                        { ...open, byAssistant: describable },
+                        // No kind of a set is offered to the assistant.
+                        { ...open, byAssistant: describable, inSet: [] },
                         'byAssistant',
                       )
                     )

@@ -29,9 +29,9 @@ import {
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import { calendarOfMoment, daySpans, type DaySpans } from './day-spans.js';
 import { currentPolicyVersionOf } from './current-policy.js';
 import { activeReportCompany } from './grouped-report.js';
-import { statementPage } from './ledger-statement-read.js';
 import {
   auditFieldId,
   verifyReportAuthority,
@@ -108,11 +108,24 @@ interface Scope {
   readonly partyId: string | null;
   readonly zone: string;
   readonly boundary: string;
+  readonly spans: DaySpans;
 }
 
 /** The company day of an instant, as the journal reads it (0073). */
-const companyDay = (instant: string, zone: string, boundary: string) =>
-  `to_char(((${instant}) AT TIME ZONE ${zone} - ${boundary}::time::interval)::date,'YYYY-MM-DD')`;
+const companyDay = (
+  instant: string,
+  { spans }: Scope,
+  zone: string,
+  boundary: string,
+) => {
+  const its = calendarOfMoment(
+    instant,
+    spans,
+    `${zone}::text`,
+    `${boundary}::text`,
+  );
+  return `to_char(((${instant}) AT TIME ZONE ${its.zone} - ${its.boundary}::time::interval)::date,'YYYY-MM-DD')`;
+};
 
 interface StoredItem {
   key: string;
@@ -246,7 +259,7 @@ async function readApplications(
     }>(
       `SELECT ${escapeIdentifier(entity.recordIdentity.column)}::text AS id,
          ${column(ends[0].relationId)}::text AS first, ${column(ends[1].relationId)}::text AS second,
-         ${column(amountFieldId)}::text AS amount, ${companyDay('archived_at', '$6', '$7')} AS withdrawn
+         ${column(amountFieldId)}::text AS amount, ${companyDay('archived_at', scope, '$6', '$7')} AS withdrawn
        FROM ${from}
        WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3::uuid
          AND (${column(ends[0].relationId)}=ANY($4::uuid[]) OR ${column(ends[1].relationId)}=ANY($4::uuid[]))
@@ -304,7 +317,7 @@ async function readDays(
       state: string | null;
       applications: string[] | null;
     }>(
-      `SELECT d.record_id AS id, ${companyDay('d.recorded_at', '$6', '$7')} AS day,
+      `SELECT d.record_id AS id, ${companyDay('d.recorded_at', scope, '$6', '$7')} AS day,
          (SELECT c#>>'{newState,value}' FROM jsonb_array_elements(d.changes) c
            WHERE c->>'fieldId'=$5 LIMIT 1) AS state,
          e.payload#>'{applications,value}' AS applications
@@ -422,27 +435,47 @@ async function readControl(
     access,
   );
   if (gate[0]?.ok !== true) return { kind: 'notReadable' } as const;
-  const { rows } = await client.query<{ answer: unknown }>(
-    "SELECT platform.ledger_statement_page($1,$2,$3,$4,'balance',$5,NULL,NULL,NULL) AS answer",
-    [...access, day],
-  );
-  if (rows[0]?.answer == null) return { kind: 'notStarted' } as const;
-  const page = statementPage.safeParse(rows[0].answer);
-  if (!page.success) throw new TooMany();
-  if (page.data.meta.company !== request.company)
-    throw new Error('Ledger company mismatch');
+  // Each currency by itself, as the papers are listed: the statements add up in
+  // the currency of the books (CURRENCY-1).
+  const found = await withModuleRuntimeRole(client, async () => {
+    const [started] = (
+      await client.query<{ books: string }>(
+        'SELECT books_start::text AS books FROM north_star_internal.ledger_source_days($1,$2,$3,$4)',
+        access,
+      )
+    ).rows;
+    if (!started) return 'notStarted' as const;
+    // BOOKS-IN-1: old books by month have what was owed as a sum, and no papers.
+    if (day < dayBefore(started.books)) return 'beforeBooks' as const;
+    return (
+      await client.query<{ currency: string; net: string }>(
+        `SELECT b.currency, sum(b.net)::text AS net FROM north_star_internal.ledger_source_balances($1,$2,$3,$4,$5::date) b
+          WHERE 'northstar.ledger:role.' || b.kind = $6 GROUP BY 1 HAVING sum(b.net) <> 0`,
+        [...access, day, CONTROL_ROLE[request.direction]],
+      )
+    ).rows;
+  });
+  if (typeof found === 'string') return { kind: found } as const;
+  const rows = found;
   return {
     kind: 'read',
-    totals: page.data.rows
-      .filter((row) => row.group === CONTROL_ROLE[request.direction])
-      .map((row) => ({
-        currency: row.currency_code,
-        minor: BigInt(row.current),
-        minorUnit: row.minor_unit,
-      })),
+    totals: rows.map(({ currency, net }) => {
+      const [whole = '0', part = ''] = net.split('.');
+      const minor = BigInt(whole + part);
+      return {
+        currency,
+        // What is owed by us stands on the other side.
+        minor: request.direction === 'payable' ? -minor : minor,
+        minorUnit: part.length,
+      };
+    }),
   } as const;
 }
 
+const dayBefore = (day: string) =>
+  new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000)
+    .toISOString()
+    .slice(0, 10);
 const late = (error: unknown) =>
   error instanceof Error && 'code' in error && error.code === '57014';
 /** An authority check that throws is a refusal, except when time ran out. */
@@ -537,6 +570,7 @@ export function createOpenAccountsGateway(options: {
           partyId: request.partyId ?? null,
           zone: horizon.zone,
           boundary: horizon.boundary,
+          spans: await daySpans(client, request.company),
         };
         const budget = { left: REPORT_READER_POLICY.facts };
         const facts = await withModuleRuntimeRole(client, async () => {

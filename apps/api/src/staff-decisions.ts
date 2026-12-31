@@ -290,6 +290,8 @@ export interface StaffPublisher {
   prepareRequestedReviews?(): Promise<StaffReviewRequestOutcome[]>;
   /** OUTSIDE-1: note what a release that went live shows outside. */
   writeOutsideNotes?(): Promise<number>;
+  /** and what it says of how long records are kept. */
+  writeErasingNotes?(): Promise<number>;
 }
 
 /**
@@ -397,7 +399,7 @@ export async function runApprovedActivations(
             WHERE attempt.tenant_id = $1 AND attempt.environment_id = $2
               AND approval.staff_proof_id IS NOT NULL
               -- SOLE-OWNER-APPROVAL-1: or the sole owner's own design, or a
-              -- new version with it (0448), as the database recorded it when
+              -- new version with it (0481), as the database recorded it when
               -- the approval was stored.
               AND (approval.approving_human_id <> approval.initiating_human_id
                 OR (approval.staff_own_approval IS NOT NULL
@@ -778,6 +780,14 @@ export async function runStaffWorkerPass(
   await worker.publisher.writeOutsideNotes?.().catch((error: unknown) => {
     process.stderr.write(
       'STAFF_OUTSIDE_NOTES_WAITING ' +
+        JSON.stringify(describeRefusal(error)) +
+        '\n',
+    );
+  });
+  // OUTSIDE-1, E: likewise; until then every rule stands still.
+  await worker.publisher.writeErasingNotes?.().catch((error: unknown) => {
+    process.stderr.write(
+      'STAFF_ERASING_NOTES_WAITING ' +
         JSON.stringify(describeRefusal(error)) +
         '\n',
     );

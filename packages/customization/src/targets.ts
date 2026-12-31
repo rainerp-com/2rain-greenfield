@@ -18,6 +18,10 @@ import {
   type CompanyQuerySourceOffer,
 } from '../../canonical-model/src/company-query.js';
 import { isLabel } from '../../canonical-model/src/label-paper.js';
+import {
+  companyPlaces,
+  isRowPaper,
+} from '../../canonical-model/src/row-papers.js';
 import { recordCodesOf } from '../../canonical-model/src/record-codes.js';
 import { linesEditedBy } from '../../canonical-model/src/own-lines.js';
 import { noteUnreadOffer, unreadOffers } from './unread-offers.js';
@@ -50,16 +54,20 @@ import {
 import { writesOffIn } from '../../canonical-model/src/write-off.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { RecordTreeOffer } from './change-kinds/declare-record-tree.js';
 import type { OddRuleOffer } from './change-kinds/declare-odd-rule.js';
 import type { ExpectedNeedOffer } from './change-kinds/declare-expected-need.js';
 import type { RecordCopyOffer } from './change-kinds/declare-record-copy.js';
 import type { TakenLimitOffer } from './change-kinds/declare-taken-limit.js';
 import type { NewBesideOffer } from './change-kinds/declare-new-beside.js';
 import type { MenuCountOffer } from './change-kinds/declare-menu-count.js';
+import type { ReadySetOffer } from './change-kinds/declare-ready-set.js';
 import type { EnginePartOffer } from './change-kinds/declare-engine-part.js';
 import type { ReadyBeforeOffer } from './change-kinds/declare-ready-before.js';
 import type { MatchingOffer } from './change-kinds/declare-matching.js';
 import type { RowRuleOffer } from './change-kinds/declare-row-rule.js';
+import type { LoadLimitsOffer } from './change-kinds/declare-load-limits.js';
+import type { PlacePlanOffer } from './change-kinds/declare-place-plan.js';
 import type { FarDatesOffer } from './change-kinds/declare-far-dates.js';
 import type { CompanyLookOffer } from './change-kinds/declare-company-look.js';
 import type { OwnCompanyBillsOffer } from './change-kinds/declare-own-company-bills.js';
@@ -73,12 +81,15 @@ import type { JournalTaxOffer } from './change-kinds/declare-journal-tax.js';
 import type { BudgetOffer } from './change-kinds/declare-budget.js';
 import type { OrderedCostOffer } from './change-kinds/declare-ordered-cost.js';
 import type { FirstPageOffer } from './change-kinds/declare-first-page.js';
+import type { OutsideFormOffer } from './change-kinds/declare-outside-form.js';
+import type { ErasingOffer } from './change-kinds/declare-erasing.js';
 import type { OutsidePageOffer } from './change-kinds/declare-outside-page.js';
 import type { OutsideViewOffer } from './change-kinds/declare-outside-view.js';
 import type { StepDeadlineOffer } from './change-kinds/declare-step-deadline.js';
 import type { HeldMoneyOffer } from './change-kinds/declare-held-money.js';
 import type { ChangeHistoryOffer } from './change-kinds/declare-change-history.js';
 import type { FileImportOffer } from './change-kinds/declare-file-import.js';
+import type { OtherNamesOffer } from './change-kinds/declare-other-names.js';
 import type { PartnerCodesOffer } from './change-kinds/declare-partner-codes.js';
 import type { RecordCodesOffer } from './change-kinds/declare-record-codes.js';
 import type { BuyingOrdersOffer } from './change-kinds/declare-buying-orders.js';
@@ -197,6 +208,7 @@ import {
 } from './bill-rules-draft.js';
 import { readyButtons, type ReadyButton } from './ready-to-bill-draft.js';
 import { answerButtons, type AnswerButton } from './button-answers-draft.js';
+import { fileButtons, type FileButton } from './button-files-draft.js';
 import {
   conditionButtons,
   type ConditionButton,
@@ -286,6 +298,7 @@ import {
 import { mapTargets, type MapTarget } from './map-revision.js';
 import type {
   WorkflowEngineFactTarget,
+  WorkflowFileFieldTarget,
   WorkflowTransitionTarget,
 } from '../../canonical-model/src/workflow-trigger-events.js';
 import type { WorkflowScheduleFieldTarget } from '../../canonical-model/src/workflow-schedule.js';
@@ -390,6 +403,8 @@ export interface DocumentTemplateTarget {
     readonly worked?: readonly DocumentTemplateChoice[];
   }>;
   readonly tables: readonly DocumentTemplateTable[];
+  /** YEAR-SLIPS-1: the fields of the company, for a layout for rows of a report. */
+  readonly company?: readonly DocumentTemplateChoice[];
   /**
    * PAPERS-LINKED-1: the records that link here, one entry a link and list,
    * with what can stand under each of them.
@@ -496,6 +511,7 @@ export interface CustomizationTargets {
   readonly readyButtons?: readonly ReadyButton[];
   readonly conditionButtons?: readonly ConditionButton[];
   readonly answerButtons?: readonly AnswerButton[];
+  readonly fileButtons?: readonly FileButton[];
   readonly billRules?: readonly BillRuleButton[];
   readonly stageBills?: readonly StageBillTarget[];
   /** HOURS-TO-BILL-1: records whose clocked time an invoice can bill. */
@@ -643,16 +659,20 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly recordTreeOffers?: readonly RecordTreeOffer[];
   readonly oddRuleOffers?: readonly OddRuleOffer[];
   readonly expectedNeedOffers?: readonly ExpectedNeedOffer[];
   readonly recordCopyOffers?: readonly RecordCopyOffer[];
   readonly takenLimitOffers?: readonly TakenLimitOffer[];
   readonly newBesideOffers?: readonly NewBesideOffer[];
   readonly menuCountOffers?: readonly MenuCountOffer[];
+  readonly readySetOffers?: readonly ReadySetOffer[];
   readonly enginePartOffers?: readonly EnginePartOffer[];
   readonly readyBeforeOffers?: readonly ReadyBeforeOffer[];
   readonly matchingOffers?: readonly MatchingOffer[];
   readonly rowRuleOffers?: readonly RowRuleOffer[];
+  readonly loadLimitsOffers?: readonly LoadLimitsOffer[];
+  readonly placePlanOffers?: readonly PlacePlanOffer[];
   readonly farDatesOffers?: readonly FarDatesOffer[];
   readonly companyLookOffers?: readonly CompanyLookOffer[];
   readonly ownCompanyBillsOffers?: readonly OwnCompanyBillsOffer[];
@@ -668,12 +688,15 @@ export interface CustomizationTargets {
   readonly firstPageOffers?: readonly FirstPageOffer[];
   readonly outsideViewOffers?: readonly OutsideViewOffer[];
   readonly outsidePageOffers?: readonly OutsidePageOffer[];
+  readonly outsideFormOffers?: readonly OutsideFormOffer[];
+  readonly erasingOffers?: readonly ErasingOffer[];
   readonly stepDeadlineOffers?: readonly StepDeadlineOffer[];
   readonly heldMoneyOffers?: readonly HeldMoneyOffer[];
   readonly changeHistoryOffers?: readonly ChangeHistoryOffer[];
   readonly fileImportOffers?: readonly FileImportOffer[];
   readonly recordCodesOffers?: readonly RecordCodesOffer[];
   readonly partnerCodesOffers?: readonly PartnerCodesOffer[];
+  readonly otherNamesOffers?: readonly OtherNamesOffer[];
   readonly buyingOrdersOffers?: readonly BuyingOrdersOffer[];
   readonly openingBillsOffers?: readonly OpeningBillsOffer[];
   readonly madePlanOffers?: readonly MadePlanOffer[];
@@ -810,6 +833,8 @@ export interface CustomizationTargets {
    * compiler's own binder).
    */
   readonly workflowConditionFieldTargets?: readonly WorkflowConditionFieldTarget[];
+  /** BILL-IN-1: the files fields a file may be handed in on. */
+  readonly workflowFileFieldTargets?: readonly WorkflowFileFieldTarget[];
   /** Whether something here posts the receipt of `goodsReceiptPosted`. */
   readonly workflowOldStart?: boolean;
   /** START-1: the saved views a clock may start one run for each record of. */
@@ -1327,6 +1352,7 @@ export function documentOffers(
     );
   };
   const coded = new Set(recordCodesOf(definition).map((one) => one.entityId));
+  const company = companyPlaces(definition as unknown as PaperDefinition);
   const documentTemplateTargets: DocumentTemplateTarget[] =
     definition.languageVersion === 'v6'
       ? definition.entities.flatMap((entity) => {
@@ -1414,6 +1440,7 @@ export function documentOffers(
               queries,
               tables,
               ...(linked.length && { linked }),
+              ...(company.length && { company }),
               templates,
               ...(coded.has(entityId) && { codes: true as const }),
               ...(linkedPublications.length ? { linkedPublications } : {}),
@@ -1445,6 +1472,7 @@ export function documentOffers(
         .filter(
           (t) =>
             !isLabel(t) &&
+            !isRowPaper(t) &&
             recordQueries.some(
               (q) => q.queryId === t.headerQueryId && q.legalEntityScope,
             ),
@@ -2908,6 +2936,7 @@ function formOffers(
   readyButtons?: readonly ReadyButton[];
   conditionButtons?: readonly ConditionButton[];
   answerButtons?: readonly AnswerButton[];
+  fileButtons?: readonly FileButton[];
   billRules?: readonly BillRuleButton[];
   stageBills?: readonly StageBillTarget[];
   timeBilling?: readonly TimeBillingTarget[];
@@ -3048,6 +3077,11 @@ function formOffers(
     () => answerButtons(definition),
     [],
   );
+  const filed = safe(
+    'which files a button takes along',
+    () => fileButtons(definition),
+    [],
+  );
   const conditioned = safe(
     'when a button is there',
     () => conditionButtons(definition),
@@ -3165,6 +3199,7 @@ function formOffers(
     ...(readied.length ? { readyButtons: readied } : {}),
     ...(conditioned.length ? { conditionButtons: conditioned } : {}),
     ...(answered.length ? { answerButtons: answered } : {}),
+    ...(filed.length ? { fileButtons: filed } : {}),
     ...(billRules.length ? { billRules } : {}),
     ...(stageBills.length ? { stageBills } : {}),
     ...(timeBilling.length ? { timeBilling } : {}),

@@ -133,6 +133,9 @@ const KIND_EFFECTS: Readonly<
   declareTakenLimit: NONE,
   declareMatching: NONE,
   declareRowRule: NONE,
+  // ROUTES-3: what a list works out; no record is written.
+  declarePlacePlan: NONE,
+  declareLoadLimits: NONE,
   // IMPORT-FILE-1: whoever may add one record may add several from a file.
   declareFileImport: NONE,
   // SCAN-1: whoever may edit a record may put a code on it.
@@ -143,6 +146,9 @@ const KIND_EFFECTS: Readonly<
   declareRecordCopy: NONE,
   // PARTNER-CODES-1: how records of a type are found, under its own rights.
   declarePartnerCodes: NONE,
+  // OTHER-NAMES-1: likewise; the list it makes has rights of its own.
+  declareOtherNames: NONE,
+  declareRecordTree: NONE,
   declareNewBeside: NONE,
   declareReadyBefore: NONE,
   // BUDGET-CHARTS-1: what the income statement compares with.
@@ -165,6 +171,8 @@ const KIND_EFFECTS: Readonly<
   declareNoBillYet: NONE,
   declareMonthlyBooks: NONE,
   declareEnginePart: NONE,
+  // BOOKS-START-1: it does nothing until a person who may do each act says yes.
+  declareReadySet: NONE,
   declareOwnCompanyBills: NONE,
   // SMALL-GAPS-271: a figure on a page; nothing is posted.
   declareOrderedCost: NONE,
@@ -191,8 +199,11 @@ const KIND_EFFECTS: Readonly<
   // It opens nothing, but says what a customer may one day see.
   declareOutsideView: PRICE,
   declareOutsidePage: PRICE,
+  declareOutsideForm: PRICE,
   // MENU-COUNT-1: a number each person may read already.
   declareMenuCount: NONE,
+  // OUTSIDE-1, E: what words of a record are due to go, and when.
+  declareErasing: LIFECYCLE,
   // SCREENS-UPGRADE-1: colours and spacing; no record, right or figure.
   declareCompanyLook: NONE,
   declareStepDeadline: NONE,
@@ -289,6 +300,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareNoBillYet: 'Says what is expected',
   declareMonthlyBooks: 'Adds a part to the monthly books',
   declareEnginePart: 'Adds a part to a page, or takes it off',
+  declareReadySet: 'Saves a ready-made set, or takes it off',
   declareOwnCompanyBills: 'Makes bills between your own companies',
   declareOrderedCost: 'Counts what is ordered beside the cost',
   declareMadePlan: 'Plans what open orders still need to be made and bought',
@@ -312,11 +324,15 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareTakenLimit: 'Limits what other records take from a record',
   declareMatching: 'Says what a match with the bank may miss',
   declareRowRule: 'Says what is made of a row of a list',
+  declarePlacePlan: 'Works out the order and times of work at a place',
+  declareLoadLimits: 'Says what fits on what',
   declareFileImport: 'Lets a list take a file of records',
   declareRecordCodes: 'Lets records have codes to scan',
   declareOddRule: 'Says which entries are worth a look',
   declareRecordCopy: 'Lets a record be copied with its lines',
   declarePartnerCodes: 'Finds things by the codes of a partner',
+  declareOtherNames: 'Finds records by other names',
+  declareRecordTree: 'Lets records stand in a tree',
   declareNewBeside: 'Lets a record be added from the form that links to it',
   declareReadyBefore: 'Holds a step back until a list is empty',
   declareBudget: 'Compares the income statement with a budget',
@@ -324,7 +340,9 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareFirstPage: 'Makes a page of your own',
   declareOutsideView: 'Says what outsiders may see of a record type',
   declareOutsidePage: 'Makes a page for people outside the company',
+  declareOutsideForm: 'Says what outsiders may ask for and send',
   declareMenuCount: 'Sets the number beside an entry of the menu',
+  declareErasing: 'Says how long words and files of a record are kept',
   declareCompanyLook: 'Changes how the application looks',
   declareStepDeadline: 'Says by when a stage must be done',
   declareDueTerms: 'Says when an invoice or bill is due',
@@ -536,6 +554,11 @@ function wordsPhrase(member: { readonly kind: string }): string | null {
   // OUTSIDE-1-A5: nor does saying what the answers it copies become.
   if (target?.kind === 'answers')
     return 'Says what the choices become that a button copies from';
+  // OUTSIDE-1-A6: nor does saying which files go along.
+  if (target?.kind === 'files')
+    return (target as { readonly files?: readonly unknown[] }).files?.length
+      ? 'Says which files go along with a button on'
+      : 'Takes no files along any more with a button on';
   // STAGE-BILLS-1: nor does saying what its lines are.
   if (target?.kind === 'rules') return 'Says how the lines are billed of';
   if (target?.kind === 'takeBack')

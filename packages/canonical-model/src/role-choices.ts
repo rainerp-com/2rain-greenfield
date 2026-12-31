@@ -18,8 +18,15 @@ import {
   documentPaperPermission,
   documentSendPermission,
 } from './documents.js';
+import { ERASING_HOLD_GRANT } from './erasing-schema.js';
 import costInputs from './stock-cost-inputs.json' with { type: 'json' };
 import { isItemEntity, standardCostFieldIds } from './item-costs.js';
+import {
+  APP_ROLE_GRANT,
+  programAskPermissionId,
+  programSharedReadPermissionId,
+} from './program-rights.js';
+import { sharedReads } from './shared-names.js';
 
 type Json = unknown;
 
@@ -27,16 +34,23 @@ type Json = unknown;
 export const ROLE_CHOICES = [
   'addFiles',
   'addParties',
+  'app',
+  'appAlone',
+  'appShared',
+  'closeMonth',
   'customers',
   'holdStock',
+  'holdErasing',
   'items',
   'locations',
   'makePapers',
   'openFiles',
   'ownResult',
   'prepareMonth',
+  'readBank',
   'releaseStock',
   'reportFigures',
+  'seeCompany',
   'sendPapers',
   'takeStock',
 ] as const;
@@ -46,12 +60,22 @@ export type RoleChoice = (typeof ROLE_CHOICES)[number];
 export const ROLE_CHOICES_OPERATION_READER = 226;
 /** ROLE-PDF-1: nor would one below this rung know the tick for papers. */
 export const ROLE_PAPERS_OPERATION_READER = 268;
+/** OUTSIDE-1, E: nor the tick for "Do not erase". Provisional. */
+export const ROLE_ERASING_OPERATION_READER = 418;
 /** ROLE-SEND-1: nor the tick for sending them to customers. */
 export const ROLE_SENDS_OPERATION_READER = 273;
+/** DOOR-1: nor that a role is for an app, and would give it to a person.
+ * Provisional; renumbered at integration. */
+export const ROLE_APPS_OPERATION_READER = 354;
 
 /** LOT-TRACE-1: nor the two ticks about held stock. Provisional; renumbered at
  * integration. */
 export const ROLE_HOLDS_OPERATION_READER = 300;
+
+/** LOOK-ONLY-1: nor one below this rung the ticks that read the bank
+ * lists and open the company's page.
+ * Provisional; renumbered at integration. */
+export const ROLE_LOOKS_OPERATION_READER = 352;
 
 const MARK = 'northstar.roles:permission.';
 /** LOT-TRACE-1: who may hold stock, and who may let it go. The database asks
@@ -80,7 +104,21 @@ export const OWN_RESULT_GRANT = [
   'northstar.ledger:capability.own_result',
 ] as const;
 
-/** What the company's own page shows to who prepares its month. */
+/** LOOK-ONLY-1: every list the bank gives, and no act of the bank. The right of
+ * an act (`bank_reconcile`) opens them too; this one presses nothing. */
+export const BANK_READ_GRANT = [
+  'northstar.ledger:permission.bank_read',
+  'northstar.ledger:capability.bank',
+] as const;
+
+/** LOOK-ONLY-1: the page of the company where the role is held, and of no other:
+ * its name, code and status, and what of its books the same role may read. */
+export const COMPANY_PAGE_GRANT = [
+  `${MARK}opens_own_company`,
+  'northstar.roles:scope.opens_own_company',
+] as const;
+
+/** What the company's own page shows to whom a tick opens it. */
 const OWN_COMPANY_FIELDS = [
   'legal_entity_code',
   'legal_entity_name',
@@ -217,6 +255,7 @@ const PRESS_TICKS = {
   addParties: {
     mark: 'adds_parties',
     presses: [],
+    capabilities: [],
   },
   prepareMonth: {
     mark: 'prepares_month',
@@ -226,6 +265,14 @@ const PRESS_TICKS = {
       'bookkeeping_bank_statement',
       'bookkeeping_bank_match',
     ],
+    capabilities: [],
+  },
+  // LOOK-ONLY-1: closing the books through a day, and never opening them again.
+  closeMonth: {
+    mark: 'closes_month',
+    presses: [],
+    // Known by what the press does in the ledger, whatever the design calls it.
+    capabilities: ['northstar.ledger:capability.ledger_books_close'],
   },
 } as const satisfies Partial<
   Record<
@@ -233,6 +280,7 @@ const PRESS_TICKS = {
     {
       readonly mark: string;
       readonly presses: readonly string[];
+      readonly capabilities: readonly string[];
     }
   >
 >;
@@ -253,6 +301,8 @@ export interface TickedPress {
   readonly operationId: string;
   readonly entityId?: string | undefined;
   readonly verb?: string | undefined;
+  /** What it does in an engine, where it is a press of one. */
+  readonly capabilityId?: string | undefined;
 }
 /** Read from the operation's own effect, authored or compiled. A move, an
  * archive or a link set later is neither adding nor correcting. */
@@ -261,7 +311,13 @@ export function pressOfOperation(operation: {
   readonly effect?: unknown;
 }): TickedPress {
   const effect = operation.effect as
-    { kind?: unknown; entity?: { targetId?: unknown } } | undefined;
+    | {
+        kind?: unknown;
+        entity?: { targetId?: unknown };
+        capability?: { targetId?: unknown };
+      }
+    | undefined;
+  const capabilityId = effect?.capability?.targetId;
   const verb =
     effect?.kind === 'createRecordEffect'
       ? 'create'
@@ -271,6 +327,7 @@ export function pressOfOperation(operation: {
   return {
     operationId: String(operation.operationId),
     ...(verb && { entityId: String(effect?.entity?.targetId ?? ''), verb }),
+    ...(typeof capabilityId === 'string' && { capabilityId }),
   };
 }
 const listedPress = (press: TickedPress, list: SharedPressList) => {
@@ -324,8 +381,13 @@ export function pressTickOf(
 ): PressTick | null {
   const local = press.operationId.split(':operation.')[1] ?? '';
   return (
-    PRESS_TICK_NAMES.find((tick) =>
-      (PRESS_TICKS[tick].presses as readonly string[]).includes(local),
+    PRESS_TICK_NAMES.find(
+      (tick) =>
+        (PRESS_TICKS[tick].presses as readonly string[]).includes(local) ||
+        (press.capabilityId !== undefined &&
+          (PRESS_TICKS[tick].capabilities as readonly string[]).includes(
+            press.capabilityId,
+          )),
     ) ?? (listedPress(press, list) ? 'addParties' : null)
   );
 }
@@ -494,6 +556,14 @@ export function declaresRolePapers(definition: Json): boolean {
   );
 }
 
+/** OUTSIDE-1, E: true when any staff role may press "Do not erase". */
+export function declaresRoleHolds(definition: Json): boolean {
+  return rows(definition, 'staffRoles').some(
+    (role) =>
+      Array.isArray(role.choices) && role.choices.includes('holdErasing'),
+  );
+}
+
 /** True when any staff role of the package has one of the press ticks. */
 export function declaresPressTicks(definition: Json): boolean {
   return rows(definition, 'staffRoles').some(
@@ -516,6 +586,25 @@ export function declaresHoldTicks(definition: Json): boolean {
     ({ choices }) =>
       Array.isArray(choices) &&
       HOLD_TICK_NAMES.some((tick) => choices.includes(tick)),
+  );
+}
+
+/** DOOR-1: true when any staff role of the package is for an app. */
+export function declaresRoleApps(definition: Json): boolean {
+  return rows(definition, 'staffRoles').some(
+    ({ choices }) => Array.isArray(choices) && choices.includes('app'),
+  );
+}
+
+/** LOOK-ONLY-1: true when any staff role reads the bank lists, or opens the page
+ * of its company, by a tick. */
+export function declaresLookTicks(definition: Json): boolean {
+  return rows(definition, 'staffRoles').some(
+    ({ choices }) =>
+      Array.isArray(choices) &&
+      (choices.includes('readBank') ||
+        choices.includes('seeCompany') ||
+        choices.includes('closeMonth')),
   );
 }
 
@@ -565,6 +654,13 @@ function released(definition: Json) {
 type Grant = readonly [permissionId: string, resourceId: string];
 const DOCUMENTS = 'northstar.documents:resource.attachments';
 
+/** The bank lists, the page of the company, and closing its month. */
+const NOT_FOR_AN_APP: readonly RoleChoice[] = [
+  'readBank',
+  'seeCompany',
+  'closeMonth',
+];
+
 /**
  * The grants the ticks of one role bring, from the live design and the reads
  * the SAME role names; sorted as the role's version sorts them.
@@ -588,7 +684,10 @@ export function roleChoiceGrants(
       active.has(entityId),
     ),
   );
-  const has = (choice: RoleChoice) => choices.includes(choice);
+  // An app gets none of these, whatever its role says (staff_choice_grants).
+  const refused = choices.includes('app') ? NOT_FOR_AN_APP : [];
+  const has = (choice: RoleChoice) =>
+    choices.includes(choice) && !refused.includes(choice);
   const grants: Grant[] = [];
   const opened = [...active].filter((entityId) => {
     const found = listed(entityId);
@@ -602,6 +701,29 @@ export function roleChoiceGrants(
       STOCK_COST_UNSEEN_RESOURCE_ID,
     ]);
   if (has('ownResult')) grants.push(OWN_RESULT_GRANT);
+  if (has('app')) {
+    grants.push(APP_ROLE_GRANT);
+    // DOOR-2: an act the role names is asked for. Its own right the app holds
+    // only for what it may do alone; that the release says (`app-alone.ts`).
+    const chosen = new Set(applicationPermissions);
+    for (const permission of rows(definition, 'permissions').filter(live))
+      if (
+        permission.action !== 'read' &&
+        chosen.has(String(permission.permissionId))
+      )
+        grants.push([
+          programAskPermissionId(String(permission.permissionId)),
+          target(permission.resource),
+        ]);
+  }
+  if (has('appShared'))
+    for (const { entityId } of sharedReads(definition, applicationPermissions))
+      if (reads.has(entityId))
+        grants.push([programSharedReadPermissionId(entityId), entityId]);
+  // OUTSIDE-1, E: "Do not erase", on records whose view it also holds.
+  if (has('holdErasing')) grants.push(ERASING_HOLD_GRANT);
+  if (has('readBank')) grants.push(BANK_READ_GRANT);
+  if (has('seeCompany')) grants.push(COMPANY_PAGE_GRANT);
   // A role that may not see contacts whole adds none.
   for (const tick of PRESS_TICK_NAMES)
     if (has(tick) && (tick !== 'addParties' || has('customers')))

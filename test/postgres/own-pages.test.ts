@@ -531,7 +531,7 @@ test('framed-page-is-bare: a record in a frame of ours, and only there', async (
     'class="sidebar"',
     'class="topbar"',
     'data-assistant',
-    'shell-account',
+    'class="shell-account',
     'data-time-clock',
     'data-guide',
     'localDemoActAs',
@@ -615,7 +615,12 @@ test('behind the sign-in: a frame of ours is answered, an ended session and the 
       framed.html.match(/name="_csrf" value="token-of-the-form"/gu)?.length,
       forms.length,
     );
-    assert.doesNotMatch(framed.html, /signout|Manage sign-in/u);
+    // CARD-1: a script of every page looks for the button "Sign out"; the frame
+    // itself has none.
+    assert.doesNotMatch(
+      framed.html.replace(/<script\b[\s\S]*?<\/script>/gu, ''),
+      /signout|Manage sign-in/u,
+    );
     assert.match((await ask({})).policy, /frame-ancestors 'none'/u);
     // A press without the token is refused, in a frame too.
     const pressed = await ask(FRAMED, 'compositionAction=x');

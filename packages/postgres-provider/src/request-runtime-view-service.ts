@@ -4,6 +4,7 @@ import { declaresRoleReads } from '../../canonical-model/src/role-reads.js';
 import { ROLE_READS_QUERY_READER } from '../../canonical-model/src/role-reads-schema.js';
 import { FORMULA_FUNCTION_QUERY_READER } from '../../canonical-model/src/formula-functions.js';
 import { formerValuesOf, readDesigns } from './former-starting-values.js';
+import { neverAnswered } from '../../canonical-model/src/booking-kind.js';
 import { enginesInUse } from '../../canonical-model/src/engines-in-use.js';
 import {
   hasOpenItemAccounts,
@@ -197,6 +198,10 @@ import {
   PAPER_CODE_SURFACE_READER,
   printsCodes,
 } from '../../canonical-model/src/label-paper.js';
+import {
+  isRowPaper,
+  ROW_PAPER_SURFACE_READER,
+} from '../../canonical-model/src/row-papers.js';
 import {
   DocumentsProjectionSchema,
   WorkflowProjectionSchema,
@@ -1308,6 +1313,10 @@ function definitionFromSnapshotRows(
       (parsed.data.templates?.revisions.some(printsAmountInWords) &&
         (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
           AMOUNT_WORDS_SURFACE_READER) ||
+      // YEAR-SLIPS-1: and a layout for the rows of a report.
+      (parsed.data.templates?.revisions.some(isRowPaper) &&
+        (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
+          ROW_PAPER_SURFACE_READER) ||
       // SIGN-SLOT-CUSTOMIZE S1: a retired slot needs the retired-slot reader.
       (parsed.data.fields.some(
         (field) => field.type === 'signature' && field.lifecycle === 'retired',
@@ -1762,8 +1771,10 @@ function definitionFromSnapshotRows(
     );
   if (problem) throw malformedProjection(problem);
   const engines = enginesInUse(declarations.definition);
+  const refused = neverAnswered(declarations.definition);
   return Object.freeze({
     ...(engines && { engines }),
+    ...(refused.length && { neverAnswered: Object.freeze(refused) }),
     environmentId: context.environmentId,
     pointer: Object.freeze({ fence, pointerId: first.pointer_id }),
     projections: Object.freeze({

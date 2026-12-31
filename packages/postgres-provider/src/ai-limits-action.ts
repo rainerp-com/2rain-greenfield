@@ -3,7 +3,7 @@
  * entries of the catalogue. No operation carries that right, so THIS HALF ASKS
  * IT of the database, when the button is offered, when it is read and at the
  * yes: a person who is an owner of the business, never an AI or an automation.
- * The two functions that write ask it once more (0422).
+ * The two functions that write ask it once more (0422, 0471).
  *
  * The page is that of a company: its record is the company the limit is for.
  */
@@ -112,7 +112,7 @@ function limitFrom(
   types: readonly StepChoice[],
   { steps, money }: OfType,
 ): Omit<AiLimit, 'limitId'> | string {
-  const { how, deeds, records, when, above, currency, goesBy } = answers;
+  const { how, deeds, records, when, above, currency, goesBy, many } = answers;
   if (how !== 'ask' && how !== 'never') return 'Choose what the AI does.';
   if (when !== 'always' && when !== 'nobodyThere') return 'Choose when.';
   const kind = LIMITED_DEEDS.find((one) => one === deeds);
@@ -122,6 +122,10 @@ function limitFrom(
   const amount = above ? deedAmount(currency, above) : null;
   if (above && (!amount || amount.amount <= 0n))
     return 'Give the amount as a number above 0, with its currency.';
+  if (above && many)
+    return 'A limit goes by an amount or by a number. For both, add two limits.';
+  if (many && !(/^\d{1,9}$/u.test(many) && Number(many) > 0))
+    return 'Give the number as a whole number above 0, such as 20.';
   const chosen = [
     ...new Set(
       Object.entries(answers).flatMap(([id, value]) =>
@@ -152,6 +156,7 @@ function limitFrom(
       stepsThen: steps.flatMap(({ operationIds }) => operationIds),
     }),
     ...(by && { goesBy: by.id }),
+    ...(many && { aboveMany: Number(many) }),
   };
 }
 
@@ -217,6 +222,7 @@ export function aiLimitEngines(
               'Not every step of an order is “Money, stock and postings”: one that only changes its stage, such as placing the order, can be “Adding and changing records”. “Everything it does” covers every step.',
               'To be asked about one step above an amount, choose its kind of record under “On”, update the choices, and choose the step and the amount of the record that the limit goes by.',
               'A limit on a step such as “Place order” is not about changing the lines of an order that is placed: those are steps of the lines.',
+              'A number counts records, each once, and where the AI tells or asks a colleague something, the people. “More than 20” asks from the 21st on, also where they come one by one.',
               'Where it cannot be told how much something moves, a limit with an amount holds as well.',
               NOT_ADDED,
             ],
@@ -241,7 +247,12 @@ export function aiLimitEngines(
                       `Where “${words.by}” cannot be told before, as when the step changes it, the AI ${limit.how === 'ask' ? 'asks' : 'does not do it'}.`,
                     ]
                   : []),
-                ...(limit.above ? [NOT_ADDED] : []),
+                ...(limit.above || limit.aboveMany ? [NOT_ADDED] : []),
+                ...(limit.aboveMany
+                  ? [
+                      'A change to many records that runs already is looked at by itself, with all of its records, and not with what its chat did before.',
+                    ]
+                  : []),
                 'It holds from now on, for the AI of everybody in this company, also in chats that are at work.',
                 'Everybody in the company who opens this page sees it. Only an owner of the business can lift it.',
               ],

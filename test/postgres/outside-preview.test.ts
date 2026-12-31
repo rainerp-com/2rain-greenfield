@@ -1,4 +1,4 @@
-// postgres-suite: postgres-906 (estimate 450 s)
+// postgres-suite: postgres-944 (estimate 450 s)
 /**
  * OUTSIDE-1, slice 2 and 3, over HTTP: which records a page for people outside
  * shows, looked at by staff before anybody else can. The record types are made
@@ -652,7 +652,7 @@ test('a picture is the one the company chose, by the rights to files', async () 
   const without = await look(viewId('With pictures'));
   assert.deepEqual(without.names, ['Digger &lt;b&gt;', 'Loader']);
   assert.doesNotMatch(without.html, /<img|mode=picture/u);
-  assert.match(without.html, /Not shown to you/u);
+  assert.match(notYours(without.html), / in “With pictures”$/u);
   assert.match(without.html, /so not everything is shown/u);
   assert.notEqual(
     (
@@ -684,7 +684,7 @@ test('a picture is the one the company chose, by the rights to files', async () 
   );
   assert.deepEqual(listed, []);
   const papers = await look(viewId('With pictures'));
-  assert.match(papers.html, /Not shown to you/u);
+  assert.match(notYours(papers.html), / in “With pictures”$/u);
   assert.match(papers.html, /so not everything is shown/u);
   // A field that kept several before: none is chosen for the company.
   await w.holdsOnly(w.ben, all);
@@ -708,7 +708,10 @@ test('a picture is the one the company chose, by the rights to files', async () 
   }
   const several = await look(viewId('With pictures'));
   assert.doesNotMatch(several.html, /<img/u);
-  assert.match(several.html, /More than one is kept/u);
+  assert.match(
+    several.html,
+    /<p data-outside-left-out>More than one is kept, so none is shown/u,
+  );
 });
 
 test('a page needs one database connection at a time', async () => {
@@ -718,6 +721,15 @@ test('a page needs one database connection at a time', async () => {
   );
   assert.equal(page.names.length > 1, true);
 });
+
+/** What the band says is not this person's to see; the page never says it. */
+const notYours = (html: string) => {
+  assert.doesNotMatch(html.slice(html.indexOf('<header')), /Not shown/u);
+  return (
+    /<p data-outside-left-out>Not shown to you: (.*?)<\/p>/u.exec(html)?.[1] ??
+    ''
+  );
+};
 
 type Work = readonly [number: number, what: string, rate: string | null];
 /** A job of a person with its tasks, made in this order, and finished. */
@@ -864,10 +876,9 @@ test('a record alone and its lines keep to the rights of the person', async () =
     own.rows.map(([what]) => what),
     ['Dig', 'Posts', 'Paint &lt;b&gt;'],
   );
-  assert.deepEqual(
-    [...new Set(own.rows.map(([, rate]) => rate))],
-    ['Not shown to you'],
-  );
+  // Its column is not on the page, and the band names it.
+  assert.deepEqual([...new Set(own.rows.map((row) => row.length))], [1]);
+  assert.match(notYours(own.html), /“Rate” in “Tasks”/u);
   assert.doesNotMatch(own.html, /45\.5/u);
   assert.match(own.html, /so not everything is shown/u);
   // Whoever may not read the lines is not told that there are none.
@@ -1284,15 +1295,16 @@ test('a linked record keeps to the rights of the person', async () => {
   const own = await alone(LINKS, bridge, mine);
   assert.equal(own.status, 200, own.html.slice(0, 600));
   assert.equal(fact(own.html, 'Machine · Name'), 'Digger &lt;b&gt;');
-  assert.equal(
-    fact(own.html, 'Machine · Show on the site'),
-    'Not shown to you',
-  );
+  assert.equal(fact(own.html, 'Machine · Show on the site'), undefined);
   assert.deepEqual(own.rows, [
     ['Dig', 'Loader', 'Crane permit'],
-    ['Lift', 'Old press', 'Not shown to you'],
+    ['Lift', 'Old press', ''],
     ['By hand', GONE, GONE],
   ]);
+  assert.match(
+    notYours(own.html),
+    /“Machine · Show on the site” in “[^”]*”, “[^”]* · Name” in “Tasks”/u,
+  );
   assert.doesNotMatch(own.html, /Road permit/u);
   assert.match(own.html, /so not everything is shown/u);
   // Whoever may not open machines is told nothing of them, also not that a
@@ -1303,14 +1315,14 @@ test('a linked record keeps to the rights of the person', async () => {
   });
   const without = await alone(LINKS, bridge, mine);
   assert.equal(without.status, 200);
-  assert.equal(fact(without.html, 'Machine · Name'), 'Not shown to you');
+  assert.equal(fact(without.html, 'Machine · Name'), undefined);
   assert.deepEqual(
-    without.rows.map(([, used, under]) => [used, under]),
-    [
-      ['Not shown to you', 'Crane permit'],
-      ['Not shown to you', GONE],
-      ['Not shown to you', GONE],
-    ],
+    without.rows.map(([, under]) => under),
+    ['Crane permit', GONE, GONE],
+  );
+  assert.match(
+    notYours(without.html),
+    /“Machine · Name” in “[^”]*”.*“[^”]* · Name” in “Tasks”/u,
   );
   assert.doesNotMatch(without.html, /Digger|Loader|Old press/u);
   assert.match(without.html, /so not everything is shown/u);

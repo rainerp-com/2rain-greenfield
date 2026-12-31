@@ -99,7 +99,7 @@ function renderSource(
 ): string {
   return `
     (() => {
-      const input = JSON.parse(${JSON.stringify(JSON.stringify(input))});
+      let input = JSON.parse(${JSON.stringify(JSON.stringify(input))});
       const pdf = new PDFDocument({
         size: ${sheet ? JSON.stringify(sheet) : 'input.paper'}, margin: ${sheet ? '0' : '46'}, bufferPages: true, autoFirstPage: false,
         // Platform PDFs must pass the upload scan whatever their bytes are: compressed
@@ -120,10 +120,10 @@ function renderSource(
       let y;
       let pages = 0;
       pdf.on('pageAdded', () => {
-        if (++pages > ${sheet ? '50' : '20'}) throw new Error('PDF page limit');
+        if (++pages > ${sheet ? '50' : String(20 * (input.papers?.length ?? 1))}) throw new Error('PDF page limit');
       });
       function page() {
-        pdf.addPage();
+        pdf.addPage({ size: input.paper, margin: 46 });
         y = 46;
       }
       // SCAN-1: a code. Its places are whole steps, and one step is drawn \`step\`
@@ -178,7 +178,7 @@ function renderSource(
         }, 0);
         const widest = (size) => Math.max(0, ...words.flatMap((block) => {
           font(block.kind === 'heading' ? size + 1 : size, block.kind === 'heading', input.ink);
-          return block.text.split(/\\s+/).map((word) => pdf.widthOfString(word));
+          return block.text.split(/[ \\n]+/).map((word) => pdf.widthOfString(word));
         }));
         let size = Math.min(14, Math.max(8, pdf.page.height / 9));
         while (heightAt(size) > high || widest(size) > room) {
@@ -211,9 +211,8 @@ function renderSource(
         }
         return finish();
       }
-      page();
-      const width = pdf.page.width - 92;
-      const bottom = pdf.page.height - 60;
+      let width;
+      let bottom;
       function font(size, bold, color) {
         pdf.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(size).fillColor(color);
       }
@@ -225,13 +224,6 @@ function renderSource(
         pdf.text(value, 46, y, { width });
         y += height + 8;
       }
-      if (input.logoDataUri) {
-        pdf.image(input.logoDataUri, 46, y, { fit: [140, 48] });
-        y += 54;
-      }
-      text(input.name, 20, true, input.ink);
-      if (input.identity !== null) text(input.identity, 12, true, input.accent);
-
       function table(block) {
         const gap = 8;
         const column = (width - gap * (block.columns.length - 1)) / block.columns.length;
@@ -305,6 +297,20 @@ function renderSource(
         });
         if (block.total) row(block.total, 0, 10, true, input.accent, 0, outer);
       }
+      // Of each paper: its first page, the one after its last, and itself.
+      const sheets = [];
+      for (const one of input.papers ?? [input]) {
+        input = one;
+        const first = pages;
+        page();
+        width = pdf.page.width - 92;
+        bottom = pdf.page.height - 60;
+        if (input.logoDataUri) {
+          pdf.image(input.logoDataUri, 46, y, { fit: [140, 48] });
+          y += 54;
+        }
+        text(input.name, 20, true, input.ink);
+        if (input.identity) text(input.identity, 12, true, input.accent);
       for (const block of input.blocks) {
         if (block.kind === 'table') table(block);
         else if (block.kind === 'code') {
@@ -319,11 +325,14 @@ function renderSource(
         else if (block.kind === 'heading') text(block.text, 14, true, input.accent);
         else text(block.text, 11, false, input.ink);
       }
-      if (input.pageNumbers) {
-        for (let index = 0; index < pages; index++) {
+        sheets.push([first, pages, input]);
+      }
+      for (const [first, after, one] of sheets) {
+        if (!one.pageNumbers) continue;
+        for (let index = first; index < after; index++) {
           pdf.switchToPage(index);
-          font(9, false, input.ink);
-          pdf.text(String(index + 1) + ' / ' + String(pages), 46, pdf.page.height - 58,
+          font(9, false, one.ink);
+          pdf.text(String(index + 1 - first) + ' / ' + String(after - first), 46, pdf.page.height - 58,
             { width, align: 'right', lineBreak: false });
         }
       }

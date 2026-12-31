@@ -1,7 +1,12 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { Pool } from 'pg';
 import {
+  APP_ROLE_GRANT,
+  ERASING_HOLD_GRANT,
+  BANK_READ_GRANT,
+  COMPANY_PAGE_GRANT,
   OWN_RESULT_GRANT,
+  PROGRAM_PROVIDER,
   SHARED_NAMES_PERMISSION_ID,
   STOCK_COST_UNSEEN_PERMISSION_ID,
   PRESS_TICK_NAMES,
@@ -15,10 +20,13 @@ import {
 import {
   ROLE_CHOICE_LABELS,
   composeStaffRole,
+  fillReadyRole,
   offeredRoleChoices,
   ownFieldsNotShown,
   rolesMissingRead,
   staffRoleChoices,
+  type FilledReadyRole,
+  type ReadyRole,
   type StaffRolePermissionChoice,
   type StaffRoleTerms,
 } from '@north-star/customization';
@@ -80,6 +88,7 @@ export type StaffRoleDraftResult =
       readonly anyTicked?: boolean;
       readonly ownFields?: string | null;
       readonly waiting?: readonly StaffRoleWaiting[];
+      readonly ready?: readonly FilledReadyRole[];
     }
   | {
       readonly status: 'preview';
@@ -95,6 +104,7 @@ export type StaffRoleDraftResult =
       readonly anyTicked?: boolean;
       readonly ownFields?: string | null;
       readonly waiting?: readonly StaffRoleWaiting[];
+      readonly ready?: readonly FilledReadyRole[];
       readonly draft: {
         readonly token: string;
         save(token: string): Promise<
@@ -204,25 +214,35 @@ function lossesOfTicks(
       ? ROLE_CHOICE_LABELS[pressed(id)!]
       : id === STOCK_COST_UNSEEN_PERMISSION_ID
         ? ROLE_CHOICE_LABELS.takeStock
-        : id === OWN_RESULT_GRANT[0]
-          ? ROLE_CHOICE_LABELS.ownResult
-          : choiceOfRecordMark(id)
-            ? ROLE_CHOICE_LABELS[choiceOfRecordMark(id)!]
-            : id.includes(':permission.document_paper_')
-              ? ROLE_CHOICE_LABELS.makePapers
-              : id.includes(':permission.document_send_')
-                ? ROLE_CHOICE_LABELS.sendPapers
-                : id.startsWith('northstar.documents:permission.')
-                  ? ROLE_CHOICE_LABELS[
-                      id.endsWith('.upload') ? 'addFiles' : 'openFiles'
-                    ]
-                  : id.includes(':permission.document_attach_')
-                    ? ROLE_CHOICE_LABELS.addFiles
-                    : /:permission\.custom_report_field_|:derived_state_field\.|:query\./u.test(
-                          id,
-                        )
-                      ? ROLE_CHOICE_LABELS.reportFigures
-                      : undefined;
+        : id === ERASING_HOLD_GRANT[0]
+          ? ROLE_CHOICE_LABELS.holdErasing
+          : id === OWN_RESULT_GRANT[0]
+            ? ROLE_CHOICE_LABELS.ownResult
+            : id === BANK_READ_GRANT[0]
+              ? ROLE_CHOICE_LABELS.readBank
+              : id === COMPANY_PAGE_GRANT[0]
+                ? ROLE_CHOICE_LABELS.seeCompany
+                : choiceOfRecordMark(id)
+                  ? ROLE_CHOICE_LABELS[choiceOfRecordMark(id)!]
+                  : id.includes(':permission.document_paper_')
+                    ? ROLE_CHOICE_LABELS.makePapers
+                    : id.includes(':permission.document_send_')
+                      ? ROLE_CHOICE_LABELS.sendPapers
+                      : id.startsWith(`${PROGRAM_PROVIDER}:permission.`)
+                        ? ROLE_CHOICE_LABELS[
+                            id === APP_ROLE_GRANT[0] ? 'app' : 'appShared'
+                          ]
+                        : id.startsWith('northstar.documents:permission.')
+                          ? ROLE_CHOICE_LABELS[
+                              id.endsWith('.upload') ? 'addFiles' : 'openFiles'
+                            ]
+                          : id.includes(':permission.document_attach_')
+                            ? ROLE_CHOICE_LABELS.addFiles
+                            : /:permission\.custom_report_field_|:derived_state_field\.|:query\./u.test(
+                                  id,
+                                )
+                              ? ROLE_CHOICE_LABELS.reportFigures
+                              : undefined;
   const shown = new Map<
     string,
     { permissionId: string; people: number; label?: string }
@@ -251,6 +271,8 @@ export function staffRoleDraft(
     /** ROLE-CHOICES-1: what was opened for this customer; absent: nothing. */
     readonly openedKinds?: PostgresCustomizationService['staffOpenedKinds'];
     readonly waiting?: PostgresCustomizationService['staffRoleWaiting'];
+    /** LOOK-ONLY-1: roles as data, offered as this form filled in. */
+    readonly readyRoles?: readonly ReadyRole[];
   },
 ) {
   return async (
@@ -381,11 +403,29 @@ export function staffRoleDraft(
         ).staffRoles ?? []
       ).flatMap((role) => (role.choices ? [role.label] : [])),
     );
+    const openTicks = offeredRoleChoices(definition).filter(
+      (tick) => !waits(tick),
+    );
+    // LOOK-ONLY-1: only what this person could draft, and what would change
+    // something: a role that stands there as it is, is not offered again.
+    const ready = (drafts.readyRoles ?? []).flatMap((one) => {
+      const filled = fillReadyRole(definition, one, {
+        held: source.held.offered,
+        ticks: new Set(openTicks),
+      });
+      return filled &&
+        composeStaffRole(
+          definition,
+          source.held.within(filled.permissionIds, filled.sharedNames),
+          filled,
+        ).status === 'proposed'
+        ? [filled]
+        : [];
+    });
     const beside = {
+      ready,
       ticksOpen,
-      ticksOffered: offeredRoleChoices(definition).filter(
-        (tick) => !waits(tick),
-      ),
+      ticksOffered: openTicks,
       anyTicked: ticked.size > 0,
       ownFields: ownFieldsNotShown(definition),
       // Who was not given a role's newer version yet, for a role with a tick: a

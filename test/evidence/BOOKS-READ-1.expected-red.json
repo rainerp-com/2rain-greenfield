@@ -1,0 +1,145 @@
+{
+  "version": 1,
+  "packet": "BOOKS-READ-1",
+  "entries": [
+    {
+      "name": "rd1-moved-rows",
+      "claim": "A row that came or went before a mark moves the rest, so one would be lost or told twice and a sum would be wrong. The mutant holds no row before the mark.",
+      "file": "packages/runtime/src/read-mark.ts",
+      "original": "    (before.length !== mark.place || givenSoFar(question, before) !== mark.same)",
+      "replacement": "    before.length > 1_000_000",
+      "test": {
+        "files": ["test/postgres/books-read-moved.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-read-moved.test.ts",
+          "name": "a list",
+          "expected": "input did not match the regular expression /Begin again without a cursor/"
+        },
+        {
+          "file": "test/postgres/books-read-moved.test.ts",
+          "name": "the rows of a source",
+          "expected": "input did not match the regular expression /Begin again without a cursor/"
+        },
+        {
+          "file": "test/postgres/books-read-moved.test.ts",
+          "name": "a source, added up",
+          "expected": "input did not match the regular expression /Begin again without a cursor/"
+        },
+        {
+          "file": "test/postgres/books-read-moved.test.ts",
+          "name": "a report over a list",
+          "expected": "input did not match the regular expression /Begin again without a cursor/"
+        },
+        {
+          "file": "test/postgres/books-read-moved.test.ts",
+          "name": "a search",
+          "expected": "input did not match the regular expression /Begin again without a cursor/"
+        }
+      ]
+    },
+    {
+      "name": "rd1-view-wider",
+      "claim": "A view that goes by a day gives only the rows its page shows. The mutant lists all of them as the view.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "                ...(narrows.before && { beforeFilters: narrows.before }),",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/books-read-views.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-read-views.test.ts",
+          "name": "Overdue",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "rd1-name-later",
+      "claim": "The proof tells the name of a linked record only to who may read that record today. The mutant tells it to everybody.",
+      "file": "packages/postgres-provider/src/agent-trail-read.ts",
+      "original": "                  openable\n                    .get(`${one.typeId} ${one.recordId}`)\n                    ?.has(one.fieldId)",
+      "replacement": "                  one.recordId",
+      "test": {
+        "files": ["test/postgres/books-read-proof.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-read-proof.test.ts",
+          "name": "the name of a linked record",
+          "expected": "Slatequay"
+        }
+      ]
+    },
+    {
+      "name": "rd1-name-to-colleague",
+      "claim": "A list whose names were told counts in what a colleague may not see. The mutant forgets it.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "          if (told.has(id)) this.#note(queryId);",
+      "replacement": "          if (told.has(id)) continue;",
+      "test": {
+        "files": ["test/postgres/books-read-proof.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-read-proof.test.ts",
+          "name": "the name of a linked record",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "rd1-books-for-all",
+      "claim": "A figure of the ledger in the proof is only for who may read the books today. The mutant tells it to everybody.",
+      "file": "packages/postgres-provider/src/agent-trail-read.ts",
+      "original": "      whole: report.whole && all.every(({ whole }) => whole),",
+      "replacement": "      whole: report.label !== '' && all.every(({ whole }) => whole),",
+      "test": {
+        "files": ["test/postgres/books-read-proof.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-read-proof.test.ts",
+          "name": "the second part of the ledger, then and now",
+          "expected": "CAD"
+        }
+      ]
+    },
+    {
+      "name": "rd1-number-to-colleague",
+      "claim": "The number of a posted journal counts as read from the books, so a colleague who may not read those is not told it. The mutant does not count it.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "    for (const { queryId } of pinnedCatalog(view).queries.filter(isLedger))\n      this.#note(queryId);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/books-hands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-hands.test.ts",
+          "name": "the assistant books on made-up papers what a person books, to the cent",
+          "expected": "The expression evaluated to a falsy value"
+        }
+      ]
+    },
+    {
+      "name": "rd1-example-without-right",
+      "claim": "What a list or an act is made of is shown only to who may use it. The mutant shows an example to everybody.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "    if (!(await may())) throw new ToolInputError(DENIED);",
+      "replacement": "    if (!(await may())) void DENIED;",
+      "test": {
+        "files": ["test/postgres/books-read.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-read.test.ts",
+          "name": "no example without the right to it",
+          "expected": "The input did not match the regular expression /denied/u"
+        }
+      ]
+    }
+  ]
+}

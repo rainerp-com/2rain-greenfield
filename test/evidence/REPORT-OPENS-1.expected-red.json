@@ -165,8 +165,8 @@
       "name": "ro1-closed-in-the-worker",
       "claim": "A signed-in owner cannot choose what a paper was raised from until it is opened.",
       "file": "packages/postgres-provider/src/staff-review-kinds.ts",
-      "original": "    addReportRevision: [\n      'kind=chart',\n      'raised',\n      'booked',\n      'sourceId',\n      'explain',\n    ],\n",
-      "replacement": "    addReportRevision: [\n      'kind=chart',\n      'sourceId',\n      'explain',\n    ],\n",
+      "original": "    addReportRevision: [\n      'kind=chart',\n      'raised',\n      'booked',\n      'sourceId',\n      'explain',\n      // YEAR-SLIPS-1: and one that makes a paper for each of its rows.\n      'papers',\n    ],\n",
+      "replacement": "    addReportRevision: [\n      'kind=chart',\n      'sourceId',\n      'explain',\n      // YEAR-SLIPS-1: and one that makes a paper for each of its rows.\n      'papers',\n    ],\n",
       "test": {
         "files": ["test/unit/staff-review-kinds.test.ts"]
       },
@@ -186,7 +186,7 @@
     {
       "name": "ro1-closed-in-the-database",
       "claim": "Nor can a worker that forgot it.",
-      "file": "db/migrations/0445_explain_closed.sql",
+      "file": "db/migrations/0470_try_it_closed.sql",
       "original": "      ('addReportRevision','$.**.raised'),\n",
       "replacement": "",
       "test": {

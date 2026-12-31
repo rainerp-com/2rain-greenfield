@@ -5,8 +5,8 @@
     {
       "name": "br1-void-counts-as-in",
       "claim": "A payment taken back is taken off where it stood, not shown as money that came in. The mutant takes it for a new one.",
-      "file": "db/migrations/0417_report_two.sql",
-      "original": "x.reverses_entry_id IS NOT NULL OR coalesce(x.reason_code, '') IN ('openItem.void', 'openItem.carryInVoid', 'postingRule.reverse')",
+      "file": "db/migrations/0449_home_readers.sql",
+      "original": "x.reverses_entry_id IS NOT NULL OR coalesce(x.reason_code, '') IN ('openItem.void', 'openItem.carryInVoid', 'postingRule.reverse', 'currency.exchangeVoid')",
       "replacement": "x.reverses_entry_id IS NOT NULL",
       "test": {
         "files": ["test/postgres/cash-flow.test.ts"]
@@ -130,8 +130,8 @@
       "name": "br1-closed-in-the-worker",
       "claim": "A signed-in owner cannot choose a report on an engine’s source until it is opened by name.",
       "file": "packages/postgres-provider/src/staff-review-kinds.ts",
-      "original": "    addReportRevision: [\n      'kind=chart',\n      'raised',\n      'booked',\n      'sourceId',\n      'explain',\n    ],\n",
-      "replacement": "    addReportRevision: [\n      'kind=chart',\n      'raised',\n      'booked',\n      'explain',\n    ],\n",
+      "original": "    addReportRevision: [\n      'kind=chart',\n      'raised',\n      'booked',\n      'sourceId',\n      'explain',\n      // YEAR-SLIPS-1: and one that makes a paper for each of its rows.\n      'papers',\n    ],\n",
+      "replacement": "    addReportRevision: [\n      'kind=chart',\n      'raised',\n      'booked',\n      'explain',\n      // YEAR-SLIPS-1: and one that makes a paper for each of its rows.\n      'papers',\n    ],\n",
       "test": {
         "files": ["test/unit/staff-review-kinds.test.ts"]
       },

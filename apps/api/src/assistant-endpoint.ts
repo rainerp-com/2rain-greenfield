@@ -46,6 +46,7 @@ import {
 } from '../../../packages/postgres-provider/src/ai-employees.js';
 import type { AssistantRuns } from './assistant-runs.js';
 import { AssistantSpendingStop } from '../../../packages/postgres-provider/src/assistant-spending.js';
+import { refusalWords } from '../../web/src/refusal-words.js';
 
 /** USD per conversation (AGENT-3: at or below the charter's 2.00). */
 export const ASSISTANT_CONVERSATION_CAP_USD = 1.5;
@@ -91,7 +92,14 @@ export interface AssistantEndpointOptions {
     ComposedApplicationRuntime,
     'entry' | 'operationGateway' | 'operationMediation' | 'queryGateway'
   > &
-    Partial<Pick<ComposedApplicationRuntime, 'fileImport' | 'bulkJobs'>>;
+    Partial<
+      Pick<
+        ComposedApplicationRuntime,
+        'agentTrail' | 'bulkJobs' | 'fileImport' | 'readyBefore'
+      >
+    >;
+  /** What of the books this host opens to the assistant. */
+  readonly parts?: OperationsAgentSessionOptions['parts'];
   /**
    * The company the person's page works in, proved through their workspace
    * entry (end review X9); null when the page settles on none.
@@ -442,6 +450,8 @@ export function createAssistantEndpoint(
         // The panel offers Undo, so a reversible change runs at once in the
         // demo. SIGNIN-KEY-1: a signed-in person is asked before every one.
         autoApproveReversible: !options.signedIn,
+        ...(options.parts ? { parts: options.parts } : {}),
+        refusalWords,
         immediateEdits,
       }),
     };
@@ -1296,6 +1306,8 @@ export function planCard(
         ...(step.href ? { href: step.href } : {}),
         ...(step.review ? { review: step.review } : {}),
         inputs: inputRows(step.inputs, step.fieldKinds ?? {}),
+        // AI-SEND-1: an act of the catalogue, with the review of its engine.
+        ...(step.facts ? { facts: step.facts, follows: step.follows } : {}),
       };
     }),
   };

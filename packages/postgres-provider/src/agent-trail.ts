@@ -1,5 +1,5 @@
 /**
- * BOOKS-PROOF-1: the proof of what the assistant read and did (migration 0413):
+ * BOOKS-PROOF-1: the proof of what the assistant read and did (migration 0441):
  * written down before an answer is shown and before an act is done, read as the
  * person who looks. It knows no record type and no engine; which values of it
  * somebody may be told is judged by `agent-trail-read.ts`.
@@ -28,7 +28,8 @@ export type TrailHead =
       readonly kind: 'act';
       readonly runId?: string;
       readonly operationId: string;
-      readonly recordTypeId: string;
+      /** None: it is about no record, and told to its own person alone. */
+      readonly recordTypeId?: string;
       readonly recordId?: string;
       readonly many?: true;
       readonly under: TrailUnder;

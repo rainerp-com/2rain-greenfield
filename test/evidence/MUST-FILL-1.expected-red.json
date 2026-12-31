@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "packet": "MUST-FILL-1",
+  "entries": [
+    {
+      "name": "must-fill-last-check",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Whatever fills a field by itself, no write leaves a text empty that must be filled.",
+      "original": "    if (!mustHoldText(storage, fieldId) || !holdsNothing(input.patch[fieldId]))\n      continue;\n",
+      "replacement": "    if (mustHoldText !== undefined || !holdsNothing(input.patch[fieldId]))\n      continue;\n",
+      "test": {
+        "files": ["test/postgres/must-fill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/must-fill.test.ts",
+          "name": "a start from a linked record that holds blanks",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/must-fill.test.ts",
+          "name": "a change and an action sent past the form",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/must-fill.test.ts",
+          "name": "a line",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/must-fill.test.ts",
+          "name": "one bad row of a file names itself",
+          "expected": "1 of 2 rows are good"
+        },
+        {
+          "file": "test/postgres/must-fill.test.ts",
+          "name": "the form says it to the person who saves",
+          "expected": "!== 422"
+        },
+        {
+          "file": "test/postgres/must-fill.test.ts",
+          "name": "what may stay empty, and an old record",
+          "expected": "does not match expectedRevision"
+        }
+      ]
+    },
+    {
+      "name": "must-fill-later-link-keeps",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "A changed link that gives nothing keeps a text that must be filled, also where its column may be empty, and says so.",
+      "original": "  if (keepsText || (found.value === null && required)) {\n",
+      "replacement": "  if (keepsText === undefined || (found.value === null && required)) {\n",
+      "test": {
+        "files": ["test/postgres/must-fill-later.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/must-fill-later.test.ts",
+          "name": "a link changed to a record with nothing keeps the value, on the record and its line",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/must-fill-later.test.ts",
+          "name": "a link changed to a record with blanks keeps the value, on the record and its line",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "must-fill-later-left-empty",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "A new record whose text that must be filled was left empty on purpose is refused, also where its column may be empty.",
+      "original": "  const left = prior\n    ? []\n",
+      "replacement": "  const left = prior !== undefined\n    ? []\n",
+      "test": {
+        "files": ["test/postgres/must-fill-later.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/must-fill-later.test.ts",
+          "name": "a new record that leaves it empty is refused",
+          "expected": "!== 422"
+        }
+      ]
+    }
+  ]
+}

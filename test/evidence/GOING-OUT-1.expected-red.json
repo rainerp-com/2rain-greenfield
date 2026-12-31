@@ -70,8 +70,8 @@
       "name": "going-out-credit-is-no-payment",
       "claim": "What a credit took off a bill is not owed and was not paid: it lowers what has to be paid. Counted as a payment too, a share would be reached with money nobody sent.",
       "file": "packages/postgres-provider/src/bills-paid-fact.ts",
-      "original": "    const paid = billed - sum((one) => one.owes);",
-      "replacement": "    const paid = sum((one) => one.total - one.owes);",
+      "original": "billedOn(one) - one.owes",
+      "replacement": "one.total - one.owes",
       "test": {
         "files": ["test/postgres/going-out-stock.test.ts"]
       },
@@ -104,8 +104,8 @@
       "name": "going-out-figures-only-to-readers",
       "claim": "Who may not read the bills is told no figure of them.",
       "file": "packages/postgres-provider/src/bills-paid-fact.ts",
-      "original": "heldReadQueryIds].every(names.mayRead) &&",
-      "replacement": "heldReadQueryIds].every(() => true) &&",
+      "original": "    ].every(names.mayRead) &&",
+      "replacement": "    ].every(() => true) &&",
       "test": {
         "files": ["test/postgres/going-out-paid.test.ts"]
       },
@@ -137,7 +137,7 @@
     {
       "name": "going-out-rule-closed-in-sign-in",
       "claim": "A rule about money, and a hand-over that moves a booked end, wait for their own review in the real sign-in; the database says so too.",
-      "file": "db/migrations/0445_explain_closed.sql",
+      "file": "db/migrations/0470_try_it_closed.sql",
       "original": "      ('guardMove','$.**.kind ? (@ == \"billsPaid\")'),",
       "replacement": "",
       "test": {

@@ -13,6 +13,11 @@ export * from './record-additions.js';
 export * from './return-credit-draft.js';
 export * from './supplier-return-draft.js';
 export * from './starter.js';
+export {
+  fillReadyRole,
+  type FilledReadyRole,
+  type ReadyRole,
+} from './ready-role.js';
 export * from './rate-price-words.js';
 export * from './early-start-words.js';
 export * from './price-source-words.js';

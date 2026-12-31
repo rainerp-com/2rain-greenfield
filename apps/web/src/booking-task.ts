@@ -135,6 +135,41 @@ export function actionBookingState(
     : null;
 }
 
+/**
+ * SMALL-FIXES-1: what a Task by kind asks for nothing on a record that takes
+ * one only (`neverAnswered` has its "change how many"): the box for another
+ * line, which refuses every one, and "how many", which can be 1 alone. The
+ * design keeps both; the first is not asked, the second is sent as 1.
+ */
+export function needlessInputs(
+  view: RequestRuntimeView,
+  action: Action,
+): { readonly into?: string; readonly count?: string } {
+  const never = view.neverAnswered;
+  if (!never?.length) return {};
+  const booked = new Map(
+    parsePinnedOperationCatalog(view.projections.operation.payload).map(
+      (op) => [op.operationId, 'booking' in op ? op.booking : undefined],
+    ),
+  );
+  const one = new Set(never.map((id) => booked.get(id)?.slotId));
+  for (const { operation, bindings } of action.steps) {
+    const by = booked.get(operation.targetId);
+    if (by?.kind !== 'class' || !one.has(by.slotId)) continue;
+    const typed = (key: string) => {
+      const value = bindings.find(
+        ({ path }) => path.join('.') === `arguments.${key}`,
+      )?.value;
+      return value?.source === 'input' ? value.inputId : undefined;
+    };
+    const into =
+      by.operation === 'chooseUnit' ? typed('intoRecordId') : undefined;
+    const count = by.operation === 'hold' ? typed('quantity') : undefined;
+    return { ...(into && { into }), ...(count && { count }) };
+  }
+  return {};
+}
+
 interface SlotBinding {
   readonly ownerEntity: string;
   readonly resourceEntity: string;

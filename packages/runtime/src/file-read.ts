@@ -30,6 +30,7 @@ import {
 import { isCalendarDate, plainNumber, quoteProof } from './file-quote.js';
 import { numberReadings } from '@north-star/runtime/file-words';
 import type { FileTable, FileTableCell, FileTables } from './file-table.mjs';
+import type { RequestRuntimeView } from './request-runtime-view.js';
 
 /** What one fill takes. The request, the intake and the page read these. */
 export const FORM_FILL_LIMITS = Object.freeze({
@@ -69,6 +70,29 @@ export type FileIntake = (
   },
   signal: AbortSignal,
 ) => Promise<FileReadInput>;
+
+/**
+ * MAIL-2: files that are here already, beside those a person adds: a list this
+ * person may choose from, and one of them by its name in that list. The source
+ * itself asks whether they may have it; null: there is none for them.
+ */
+export interface FillFileSource {
+  list(
+    view: RequestRuntimeView,
+    company: string,
+  ): Promise<readonly { readonly ref: string; readonly label: string }[]>;
+  read(
+    view: RequestRuntimeView,
+    company: string,
+    ref: string,
+  ): Promise<{
+    readonly fileName: string;
+    readonly declaredType: string;
+    readonly bytes: Buffer;
+    /** What the person has to know of where it is from. */
+    readonly notice: string;
+  } | null>;
+}
 
 /**
  * Bank account, IBAN and payment-terms fields are never offered, so a forged
@@ -132,6 +156,8 @@ export interface FillField {
   /** Enum option ids with their labels. */
   readonly options: readonly { readonly id: string; readonly label: string }[];
   readonly allowedTexts: readonly string[] | null;
+  /** BILL-IN-1: worked out by the design: compared with ours, never written. */
+  readonly compared?: true;
 }
 
 /**
@@ -385,6 +411,8 @@ export function admitProposal(
   >[],
   object: unknown,
   drawn: readonly DrawnField[] = fields,
+  /** BILL-IN-1: a value of one of many lines, where many rows are no doubt. */
+  line = false,
 ): ProposalOutcome {
   if (typeof object !== 'object' || object === null) return { kind: 'dropped' };
   const o = object as Record<string, unknown>;
@@ -399,7 +427,7 @@ export function admitProposal(
       ? files[o.file - 1]
       : undefined;
   if (!file) return { kind: 'dropped' };
-  if (file.tables) return admitCell(drawn, field, files, file, o);
+  if (file.tables) return admitCell(drawn, field, files, file, o, line);
   if (typeof o.value !== 'string' || !o.value.trim())
     return { kind: 'dropped' };
   const unsure = (reason: UnsureReason): ProposalOutcome => ({
@@ -432,7 +460,7 @@ export function admitProposal(
     ...(proof.kind === 'proven'
       ? headingNotes(drawn, field, proof.heading)
       : []),
-    ...placeNotes(files, file, { page }),
+    ...placeNotes(files, file, { page }, line),
   ];
   return {
     kind: 'proposal',
@@ -604,6 +632,7 @@ function admitCell(
   files: readonly Pick<FileReadInput, 'tables' | 'pages'>[],
   file: Pick<FileReadInput, 'fileName' | 'tables' | 'pages'>,
   o: Record<string, unknown>,
+  line: boolean,
 ): ProposalOutcome {
   const located = locateCell(file.tables!, o.cell);
   const row = located?.table.rows.find((r) => r.row === located.row);
@@ -642,8 +671,8 @@ function admitCell(
     ...(counts
       ? numberNotes(field, file.fileName, located)
       : totalNotes(located)),
-    ...cellNotes(drawn, field, located, counts),
-    ...placeNotes(files, file, { table }),
+    ...cellNotes(drawn, field, located, counts, line),
+    ...placeNotes(files, file, { table }, line),
   ];
   const percent = cell.kind === 'number' && cell.percent === true;
   const header =
@@ -777,20 +806,58 @@ export function admitReply(
   reply: string,
   others: readonly DrawnField[] = [],
 ): FormFillAnswer {
-  const drawn = [...fields, ...others];
-  let objects: unknown;
+  const {
+    fields: filled,
+    unsure,
+    unread,
+  } = admitObjects(fields, files, replyParts(reply).fields, others);
+  return { fields: filled, unsure, unread, notices: fileNotices(files) };
+}
+
+/** The reader's reply, or the refusal every caller gives when it is none. */
+export function replyParts(reply: string): {
+  readonly fields: readonly unknown[];
+  readonly lines: unknown;
+} {
+  let read: unknown;
   try {
-    objects = (JSON.parse(reply) as { fields?: unknown } | null)?.fields;
+    read = JSON.parse(reply);
   } catch {
-    objects = undefined;
+    read = null;
   }
-  if (!Array.isArray(objects))
+  const { fields, lines } = (read ?? {}) as Record<string, unknown>;
+  if (!Array.isArray(fields))
     throw new FileReadRefusal(502, 'The file could not be read. Try again.');
+  return { fields: fields as unknown[], lines };
+}
+
+/** What was not read of these files, whatever the reader answered. */
+export const fileNotices = (files: readonly FileReadInput[]): string[] => [
+  ...spreadsheetTexts(files).cut.map(
+    (sheet) => `Sheet "${sheet}" is long; only its first rows were read.`,
+  ),
+  ...(files.some(({ tables }) => tables && hidesCells(tables))
+    ? ['Hidden sheets, rows and columns were not read.']
+    : []),
+];
+
+/** One record's worth of answers: the form itself, or one of its lines. */
+export function admitObjects(
+  fields: readonly FillField[],
+  files: readonly FileReadInput[],
+  objects: readonly unknown[],
+  others: readonly DrawnField[] = [],
+  line = false,
+): Omit<FormFillAnswer, 'notices'> & {
+  /** Where in a spreadsheet each value was copied from, by its field. */
+  readonly places: ReadonlyMap<string, CellPlace>;
+} {
+  const drawn = [...fields, ...others];
   const filled = new Map<string, FieldProposal>();
   const places = new Map<string, CellPlace>();
   const unsure = new Map<string, UnsureReason>();
-  for (const object of objects as unknown[]) {
-    const outcome = admitProposal(fields, files, object, drawn);
+  for (const object of objects) {
+    const outcome = admitProposal(fields, files, object, drawn, line);
     if (outcome.kind === 'dropped') continue;
     if (outcome.kind === 'unsure') {
       unsure.set(outcome.fieldId, outcome.reason);
@@ -836,14 +903,7 @@ export function admitReply(
     unread: fields
       .filter((f) => !filled.has(f.fieldId) && !unsure.has(f.fieldId))
       .map(({ fieldId, label }) => ({ fieldId, label })),
-    notices: [
-      ...spreadsheetTexts(files).cut.map(
-        (sheet) => `Sheet "${sheet}" is long; only its first rows were read.`,
-      ),
-      ...(files.some(({ tables }) => tables && hidesCells(tables))
-        ? ['Hidden sheets, rows and columns were not read.']
-        : []),
-    ],
+    places,
   };
 }
 
@@ -885,6 +945,11 @@ export interface FileReaderModel {
   }): Promise<{
     readonly text: string;
     readonly stop: 'end' | 'limit' | 'refusal';
+    /** What it did cost, in millionths of a US dollar, where that is known.
+     * An error may say it too. One that does not counts in full, unless it says
+     * that the call was never taken up: a `status` of 400 or more, or the `code`
+     * of a connection that was never made. */
+    readonly costMicros?: number;
   }>;
 }
 

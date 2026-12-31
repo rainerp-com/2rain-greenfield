@@ -137,6 +137,8 @@ export function reviewDeposit(
       readonly receipts: string;
       readonly bank: string;
       readonly total: string;
+      readonly currency: string;
+      readonly amount: string;
     } {
   const waiting = new Map(review.waiting.map((p) => [paymentKey(p), p]));
   const chosen: WaitingPayment[] = [];
@@ -179,6 +181,8 @@ export function reviewDeposit(
     receipts: `${payments(chosen.length)}: ${chosen.map(shownPayment).join('; ')}`,
     bank: `${bank.code} ${bank.label}`,
     total: shownTotal + belowZero(review, first, total),
+    currency: first.currency,
+    amount: bankDecimal(String(total), first.minorUnit),
   };
 }
 
@@ -338,6 +342,11 @@ export function bankDepositTaskInputReview(pool: Pool) {
           [receipts.input]: checked.receipts,
           [bank.input]: checked.bank,
           [total.input]: checked.total,
+        },
+        books: {
+          currency: checked.currency,
+          amount: checked.amount,
+          day: at('date').value,
         },
       };
     },

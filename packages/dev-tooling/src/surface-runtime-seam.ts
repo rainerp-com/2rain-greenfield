@@ -669,8 +669,24 @@ function scanForBypass(
     // BUTTON-ACTS-1: the one form and review of every act behind a company's own
     // button, drawn by the kind of part.
     'apps/web/src/step-button.ts',
-    // OUTSIDE-1: any page made of parts for people outside.
+    // OUTSIDE-1-B1: one question of the catalogue on a company's own page, drawn
+    // by the kind of each ask with the boxes of the file above.
+    'apps/web/src/try-it.ts',
+    // OUTSIDE-1: any page made of parts for people outside, its words, and the
+    // preview of it for staff.
+    'apps/web/src/outside-parts.ts',
+    'apps/web/src/outside-words.ts',
     'apps/web/src/outside-page.ts',
+    // The attributes by which a page answers to the company's look.
+    'apps/web/src/look-attributes.ts',
+    // OUTSIDE-1-C6: any form on such a page, by the kind of each box.
+    'apps/web/src/outside-form-parts.ts',
+    // OUTSIDE-1, E: the page of any rule on how long something is kept and of one
+    // record it holds, rendered only by surface-runtime.ts; it reads nothing.
+    'apps/web/src/erasing-page.ts',
+    // BOOKS-START-1: the one form, proposal and progress of every ready-made
+    // set, a company's own too; imported only by surface-runtime.ts.
+    'apps/web/src/ready-set-screen.ts',
     // TICK-ACT-1: the one review of every action on ticked rows, imported only
     // by surface-runtime.ts; it writes values with the interpreter's own words.
     'apps/web/src/tick-actions.ts',
@@ -720,6 +736,12 @@ function scanForBypass(
     // SMART-LIST-1's rows of a condition, moved out of customize-screen.ts so
     // that this form asks in the same ones; imported by those two alone.
     'apps/web/src/customize-condition.ts',
+    // OUTSIDE-1-A3's questions on a rule form, imported only by
+    // customize-screen.ts and its rule forms (record-fact-forms.ts); the same.
+    'apps/web/src/linked-has-forms.ts',
+    // UPGRADE-REPAIR-1's notice of a new version, imported only by
+    // customize-screen.ts; the same.
+    'apps/web/src/customize-upgrade-answers.ts',
     // START-UNDO-1's form, imported only by customize-screen.ts; the same.
     'apps/web/src/customize-press-undo-form.ts',
     // STARTER-2's panel of the starter app, imported only by
@@ -747,10 +769,15 @@ function scanForBypass(
     // the yes of SurfaceRuntime and of the composition; imported by those two
     // alone, no form or page of its own.
     'apps/web/src/ready-before-page.ts',
+    // YEAR-SLIPS-1: the look at the papers such a report makes and the links to
+    // their files, for that same page of SurfaceRuntime; the same.
+    'apps/web/src/row-papers.ts',
     // LINES-MOVE-1's form, the same.
     'apps/web/src/customize-line-move-form.ts',
     // OUTSIDE-1-A5: the parts of the button forms for lists and answers.
     'apps/web/src/customize-button-lists-form.ts',
+    // OUTSIDE-1-A6: which files such a button takes along.
+    'apps/web/src/customize-button-files-form.ts',
     // SALES-TAX-T3A's sales tax form, imported only by customize-screen.ts;
     // same local-demo exception.
     'apps/web/src/customize-sales-tax-form.ts',

@@ -15,11 +15,23 @@ import {
   OUTSIDE_FEEDS_SOURCE,
   OUTSIDE_ROWS_SOURCE,
 } from '../../packages/canonical-model/src/outside-source-ids.js';
+import {
+  PAY_SOURCE,
+  PAYOUTS_SOURCE,
+} from '../../packages/canonical-model/src/online-payment-types.js';
 import { ROW_MAKES_SOURCE } from '../../packages/canonical-model/src/row-make-source.js';
 import { RENT } from '../helpers/row-rule-designs.js';
 import { readyList } from '../helpers/source-lists.js';
+import { PROGRAM_SOURCES } from '../../packages/canonical-model/src/program-source-ids.js';
 import assert from 'node:assert/strict';
 import { madeCostDesign } from '../helpers/made-cost-designs.js';
+import { MADE_UP, placed, placeTypes } from '../helpers/place-plan-fixture.js';
+import {
+  bookedSet,
+  changeTimes,
+  fittedPlan,
+} from '../helpers/place-plan-bookings.js';
+
 import { repairAuthored } from '../helpers/clocks-fixture.js';
 import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -35,6 +47,7 @@ import {
   readStepSubmission,
   stepPage,
 } from '../../apps/web/src/step-button.js';
+import { cameBackPage } from '../../apps/web/src/surface-runtime.js';
 import {
   allPopupOptions,
   buttonContract,
@@ -67,6 +80,7 @@ import {
 import { CLOCK_SOURCE } from '../../packages/canonical-model/src/clock-source.js';
 import { WORKFLOW_FAILED_SOURCE } from '../../packages/canonical-model/src/workflow-sources.js';
 import { booksAct } from '../../packages/canonical-model/src/books-acts.js';
+import { TAX_RETURNS_SOURCE } from '../../packages/canonical-model/src/tax-sources.js';
 import { startsOfRecord } from '../../apps/web/src/scan-starts.js';
 import {
   STOCK_HOLDS_SOURCE,
@@ -111,8 +125,14 @@ import { fillFixture } from '../helpers/line-fill-fixture.js';
 import { levyOver250 } from '../helpers/workflow-flow-text.js';
 import { flowRelease } from '../helpers/workflow-flow-world.js';
 import { correctionsAuthored } from '../helpers/time-corrections-fixture.js';
-import { booksAuthored } from '../helpers/monthly-books-designs.js';
-import { mooringInvoice, neverPaid } from '../helpers/write-off-designs.js';
+import { booksAuthored, repeats } from '../helpers/monthly-books-designs.js';
+import { supplierTaxApplication } from '../helpers/supplier-tax-design.js';
+import { mailedAuthored } from '../helpers/mailbox-lists.js';
+import {
+  mooringInvoice,
+  mooringPayment,
+  neverPaid,
+} from '../helpers/write-off-designs.js';
 import { finishDesign } from '../helpers/finish-designs.js';
 
 type Row = Record<string, unknown>;
@@ -222,6 +242,14 @@ const writtenOff = () => {
   chain.push(neverPaid(chain));
   return booksAuthored(chain) as Row;
 };
+/** PAY-ONLINE-1: invoices that can be paid online, and the list of what was asked for. */
+const paidOnline = () => {
+  const chain = [mooringInvoice()];
+  chain.push(mooringPayment(chain, null));
+  for (const source of [PAY_SOURCE, PAYOUTS_SOURCE])
+    chain.push(readyList(source)(booksAuthored(chain) as never) as never);
+  return booksAuthored(chain) as Row;
+};
 /** CODE-FLOW-1: two made-up trades with a workflow that proposes and waits. */
 const flows = (started: unknown = levyOver250().trigger) => {
   const { workflowId, grants } = levyOver250();
@@ -300,6 +328,7 @@ const DESIGNS = [
   preparedAuthored(),
   remindersAuthored(),
   writtenOff(),
+  paidOnline(),
   flows(),
   design([
     ...firings,
@@ -321,6 +350,14 @@ const DESIGNS = [
       starts: 'asTheyWere',
     },
   ]),
+  // Trips of a made-up type that book, and stops that are put into them later.
+  placed(kilns, [
+    ...placeTypes(MADE_UP),
+    ...bookedSet,
+    changeTimes(true),
+    ...fittedPlan,
+  ]),
+  mailedAuthored() as Row,
 ];
 test('a list that comes ready brings its buttons, beside its rows and over the ticked ones', () => {
   for (const [authored, source, wanted] of [
@@ -331,6 +368,10 @@ test('a list that comes ready brings its buttons, beside its rows and over the t
     ],
     [flows(), 'northstar.workflow:source.open', ['row', 'row', 'row']],
     [kilns, 'northstar.workflow:source.open', ['row']],
+    // One stands above the list, the others beside its rows.
+    [kilns, PROGRAM_SOURCES.apps, ['list', ...Array<string>(6).fill('row')]],
+    [kilns, PROGRAM_SOURCES.did, ['row', 'each']],
+    [kilns, PROGRAM_SOURCES.unusual, ['row']],
   ] as const) {
     const ready = customizationTargets(defOf(authored) as never).lists.find(
       ({ surfaceId }) => surfaceId === source,
@@ -463,6 +504,36 @@ DESIGNS.push(
       OUTSIDE_FEEDS_SOURCE,
       OUTSIDE_ROWS_SOURCE,
     ].map((source) => readyList(source)(kilns as never)),
+  ),
+);
+// SAY-ENTRY-1: journals that repeat each month, where a company added them.
+DESIGNS.push(booksAuthored([repeats()]) as Row);
+DESIGNS.push(applied(kilns, ...clocked));
+/** DOOR-1: the lists of a company's own apps, as one press each in Customize
+ * makes them. */
+for (const source of [
+  PROGRAM_SOURCES.apps,
+  PROGRAM_SOURCES.did,
+  PROGRAM_SOURCES.unusual,
+])
+  DESIGNS.push(
+    applied(
+      kilns,
+      ...customizationTargets(defOf(kilns) as never).lists.find(
+        ({ surfaceId }) => surfaceId === source,
+      )!.ofSource!.ready![0]!.patches,
+    ),
+  );
+// TAX-BOXES-1: books with tax, and the list of the returns that were filed.
+const taxed = supplierTaxApplication().authored;
+DESIGNS.push(
+  applied(
+    taxed,
+    ...customizationTargets(taxed as never)
+      .lists.find(({ surfaceId }) => surfaceId === TAX_RETURNS_SOURCE)!
+      .ofSource!.ready![0]!.patches.filter(
+        (one) => (one as Row).kind === 'saveListView',
+      ),
   ),
 );
 
@@ -804,6 +875,8 @@ test('CODE-FLOW-1: what a workflow may prepare is a closed list, and no answer t
         'tryAgain',
         // START-1: what a person does with a clock and with a run that failed.
         'setClock',
+        // MAIL-2: at which mailbox an email starts it.
+        'startAtMailbox',
         'startNow',
         'holdClock',
         'giveWorkflow',
@@ -1013,6 +1086,60 @@ test('a secret is sealed before anything is done with it, and no page draws it',
     assert.equal(wrong?.kind, 'ask');
     assert.doesNotMatch(page(wrong!, answers).html, /made up|sealed\./u);
   }
+});
+
+test('MAIL-1: a secret is sealed before anything is done with it, and no page draws it', async () => {
+  const entry = buttonEntry('connectMailbox')!;
+  const { authored, option } = placeOf(entry);
+  const made = popupCommand([option], command(option));
+  const { kind: _kind, ...revision } = made;
+  void _kind;
+  const view = viewOf(applied(authored, made));
+  const press = pressOf(option, revision);
+  const typed = { ...goodAnswers(entry), password: 'made up words' };
+  for (const [seal, kept] of [
+    [
+      (_view: unknown, _thing: unknown, ask: string) =>
+        Promise.resolve(`sealed.${ask}`),
+      'sealed.password',
+    ],
+    // An engine without a seal gets nothing of it.
+    [undefined, 'x'],
+  ] as const) {
+    const gateway = gatewayOf(
+      engineOf(entry, [], {
+        did: () => Promise.resolve(null),
+        ...(seal && { seal }),
+      }),
+    );
+    const answers = await gateway.sealed(view, press, typed);
+    assert.deepEqual(answers, { ...typed, password: kept });
+    const wrong = await gateway.read(view, press, {
+      answers: { ...answers, address: '' },
+      search: {},
+    });
+    assert.equal(wrong?.kind, 'ask');
+    assert.doesNotMatch(page(wrong!, answers).html, /made up|sealed\./u);
+  }
+});
+
+test('MAIL-1: what an act came to at an outside service stands on the page of any act', () => {
+  const told = { title: 'Fetch a <kiln>', ok: true, says: 'The kiln is here.' };
+  const done = cameBackPage(told);
+  assert.equal(done.statusCode, 200);
+  assert.match(done.html!, /<h1>Fetch a &lt;kiln&gt;<\/h1>/u);
+  assert.match(done.html!, /data-step-done>The kiln is here\./u);
+  const not = cameBackPage({ ...told, ok: false, says: 'Not yours.' });
+  assert.equal(not.statusCode, 403);
+  assert.match(not.html!, /data-step-refused="notAllowed">Not yours\./u);
+  // Nothing to press again, and nobody is told more than that it was not done.
+  assert.doesNotMatch(not.html!, /<form/u);
+  assert.match(cameBackPage(null).html!, /Nothing was changed/u);
+  // Only what is not known yet is asked again, and by a link too.
+  assert.doesNotMatch(done.html!, /http-equiv/u);
+  const asks = cameBackPage({ ...told, lookAgain: '?state=a&b' }).html!;
+  assert.match(asks, /http-equiv="refresh" content="5;url=\?state=a&amp;b"/u);
+  assert.match(asks, /data-step-look-again href="\?state=a&amp;b"/u);
 });
 
 /** Every kind of ask, lines, and a right in a second company. */
@@ -2592,7 +2719,8 @@ test('100 record types and 100 buttons: the design is walked once for all entrie
     () => {
       const offers = buttonOffers(def);
       assert.equal(offers.size, always + 101);
-      assert.equal(offers.get(`${N}entity.${types[1]!}`)!.length, 3);
+      // With what stands on every page of its own: a message (AI-SEND-1).
+      assert.equal(offers.get(`${N}entity.${types[1]!}`)!.length, 4);
       assert.equal(offers.get('made.up:source.rows')!.length, 1);
     },
   );
@@ -2706,6 +2834,8 @@ const FORGED_IN: Readonly<Record<string, string>> = {
   'countLine.what': 'scan-units-clicks',
   'copyRecord.to': 'record-copy',
   'moveCode.to': 'record-codes',
+  'send.to': 'person-tell-clicks',
+  'bookPayment.customer': 'online-payment-book',
   'makeFromRow.parts.beside': 'row-make-beside',
 };
 test('every ask for a record has a test that forges its answer', () => {

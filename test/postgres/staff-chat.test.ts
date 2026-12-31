@@ -2,7 +2,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
+import { MAIL_SOURCES } from '../../packages/canonical-model/src/mail-source-ids.js';
+import { PAY_SOURCE } from '../../packages/canonical-model/src/online-payment-types.js';
+import { BANK_FITS_SOURCE } from '../../packages/canonical-model/src/standing-open-sources.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import {
+  handsChanges,
+  INVOICE,
+  receiptChanges,
+} from '../helpers/books-hands-world.js';
+import { withoutRight } from '../helpers/books-ask-world.js';
+import { staffStartBooks } from '../helpers/staff-books-start.js';
+import { readyList } from '../helpers/source-lists.js';
+import { staffBillingCommands } from '../helpers/staff-issued-invoice.js';
+import {
+  planGrant,
+  planningSession,
+} from '../helpers/staff-planning-session.js';
+import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
+import { composeSteps, initialOf } from '../helpers/three-in-one-setup.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
   anotherEnvironment,
@@ -21,6 +42,7 @@ import {
 } from '../helpers/staff-preview-client.js';
 
 const ns = 'northstar.app:';
+const BANK_RECONCILE = 'northstar.ledger:permission.bank_reconcile';
 
 test('the signed-in chat: only what the person may read, a press before every change, and gone with the sign-in', async () => {
   const script = scriptedChat();
@@ -219,8 +241,37 @@ test('the signed-in chat: only what the person may read, a press before every ch
       answerOf((await declined.done).events);
       assert.deepEqual(await location(), before, 'a declined change ran');
 
+      // SAY-ENTRY-1: dividing an amount and the acts of the catalogue are closed
+      // behind the real sign-in until they are agreed to: the model is told of
+      // neither, and one that asks for them all the same is refused.
+      const sent = script.calls[0]!;
+      const planTool = sent.tools.find(({ name }) => name === 'erp_plan')!;
+      for (const word of ['"each"', '"act"', '"inStep"'])
+        assert.ok(!JSON.stringify(planTool).includes(word), word);
+      assert.doesNotMatch(sent.system, /Entries in the books|- act /u);
+      const tried = script.calls.length;
+      const plans = (intent: Record<string, unknown>) => ({
+        name: 'erp_plan',
+        input: { intents: [intent] },
+      });
+      script.say(
+        () => ({
+          toolCalls: [
+            plans({ act: 'turnBack', target: f.locationId }),
+            plans({ each: { divide: '1', currency: 'CAD' }, steps: [{}] }),
+          ],
+        }),
+        () => ({ text: 'Neither.' }),
+      );
+      const neither = await mine.ask('Take it back', page, { conversation: id })
+        .done;
+      assert.ok(!neither.events.some(({ type }) => type === 'plan'));
+      const answered = JSON.stringify(script.calls.at(-1)!.conversation);
+      assert.equal(script.calls.length, tried + 2);
+      assert.match(answered, /does not have that act/u);
+      assert.match(answered, /a list of single steps here/u);
       // The model was told the company's own day, not the demo's.
-      const told = JSON.stringify(script.calls[0]!.conversation);
+      const told = JSON.stringify(sent.conversation);
       assert.ok(
         told.includes(zone[0]!.zone),
         'not the calendar of the company',
@@ -357,5 +408,450 @@ test('the signed-in chat: only what the person may read, a press before every ch
       );
     },
     { drafts: true, sticky: () => true, chat: script.chat },
+  );
+});
+
+const DOCKET = 'custom_quarry_docket';
+const PAID = 'custom_quarry_payment';
+const PUT = 'custom_quarry_payment_use';
+const GOT = 'custom_quarry_receipt';
+const GOT_PUT = 'custom_quarry_receipt_use';
+const GAP = 'custom_quarry_gap';
+const LOAD = 'custom_quarry_load';
+
+// BATCH-298: the owner's yes of 30 December 2026. Three parts are open here from
+// the first day, each change waits for a press, and all of it leaves a proof.
+// On 31 December: the payment in both directions, a customer's on its invoices too.
+test('open in the signed-in chat: figures of what may be read, a payment on bills and off again, one of a customer on an invoice, and the bank account', async () => {
+  const script = scriptedChat();
+  const [paper, payment] = handsChanges();
+  const [invoice, receipt] = receiptChanges();
+  await withStaffBrowser(
+    async (f) => {
+      assert.ok(f.review);
+      script.on(f.review.runtime);
+      const session = await planningSession(f);
+      const { tenantId, environmentId, actor } = session;
+      const { permissions } = await session.active();
+      const grant = planGrant(f, permissions);
+      for (const { permissionId } of permissions)
+        if (permissionId.includes('.custom_quarry_')) await grant(permissionId);
+      await staffStartBooks(
+        f,
+        session.handle,
+        actor.principalId,
+        f.company,
+        '2000-01-01',
+        [
+          { code: '1000', kind: 'cash', label: 'Till' },
+          { code: '1010', kind: 'cash', label: 'Bank' },
+          { code: '1100', kind: 'receivable', label: 'Accounts receivable' },
+          { code: '2000', kind: 'payable', label: 'Accounts payable' },
+          { code: '4000', kind: 'revenue', label: 'Sales' },
+          { code: '6000', kind: 'expense', label: 'Rent' },
+        ],
+      );
+      const { create } = await staffStockCommands(f, session.handle);
+      const { entry, operationGateway, request, invoke, ledger } =
+        await staffBillingCommands(f, session.handle);
+      const [{ day }] = (
+        await f.pool.query<{ day: string }>(
+          'SELECT (current_timestamp AT TIME ZONE $1)::date::text AS day',
+          [COMPOSED_APPLICATION_INVENTORY_SCOPE.timeZone],
+        )
+      ).rows as [{ day: string }];
+      const terms = { currency: 'CAD', document_date: day };
+      const supplier = await create('party', {
+        number: 'S-01',
+        name: 'Slate Hollow',
+      });
+      const issued = async (
+        type: string,
+        party: Record<string, string>,
+        name: string,
+        amount: string,
+      ) => {
+        const id = await create(type, { name, ...terms }, party);
+        await invoke(
+          await request(type + '_lines_create', {
+            recordId: randomUUID(),
+            legalEntityId: f.company,
+            values: {
+              [ns + 'field.' + type + '_lines_line_number']: '1',
+              [ns + 'field.' + type + '_lines_item']: 'Stone',
+              [ns + 'field.' + type + '_lines_amount']: amount,
+            },
+            relations: { [ns + 'relation.' + type + '_lines_parent']: id },
+          }),
+        );
+        const operationId = ns + 'operation.' + type + '_action_issue';
+        const { review, grant: agreed } = await entry.run({}, (view) =>
+          operationGateway.prepareIssueConfirmation(
+            view,
+            operationId,
+            id,
+            f.company,
+          ),
+        );
+        await invoke({
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId,
+          input: review.input,
+          confirmationGrant: agreed,
+          idempotencyKey: randomUUID(),
+        });
+        return id;
+      };
+      const bills = [
+        await issued(DOCKET, { supplier }, 'One', '60'),
+        await issued(DOCKET, { supplier }, 'Two', '40'),
+      ];
+      const money = await create(
+        PAID,
+        { name: 'Transfer', ...terms, amount: '100' },
+        { supplier },
+      );
+
+      await setLimit(f, 1_000_000_000);
+      await setChat(f, true);
+      const mine = chatClient(f, session.handle);
+      const page =
+        '?' +
+        new URLSearchParams({
+          surface: ns + 'surface.location_detail',
+          record: f.locationId,
+        }).toString();
+      const call = (name: string, input: Record<string, unknown>) => () => ({
+        toolCalls: [{ name, input }],
+      });
+      const look = (type: string, recordId: string) =>
+        call('erp_query', {
+          queryId: ns + 'query.' + type + '_get',
+          arguments: { recordId },
+        });
+      const lastAnswer = () => {
+        const last = script.calls.at(-1)!.conversation.at(-1)!;
+        assert.ok(last.role === 'tool');
+        return last.results.map(({ content }) => content).join('\n');
+      };
+      const trail = async () =>
+        (
+          await f.pool.query<{
+            kind: string;
+            how: string | null;
+            ties: number;
+          }>(
+            `SELECT t.kind, t.under->>'how' AS how, count(y.*)::int AS ties
+               FROM platform.agent_trail t LEFT JOIN platform.agent_trail_ties y USING (tenant_id,environment_id,proof_id)
+              WHERE (t.tenant_id,t.environment_id,t.principal_id)=($1,$2,$3)
+              GROUP BY t.proof_id, t.kind, how, t.recorded_at ORDER BY t.recorded_at`,
+            [tenantId, environmentId, actor.principalId],
+          )
+        ).rows;
+
+      // 1. Figures: worked out by the program from a list this person may read.
+      script.say(
+        call('erp_query', {
+          queryId: ns + 'query.' + DOCKET + '_list',
+          arguments: {
+            by: [ns + 'field.' + DOCKET + '_currency'],
+            figures: [ns + 'field.' + DOCKET + '_total'],
+          },
+        }),
+        () => ({ text: '100.00 in two dockets.' }),
+      );
+      const told = await mine.ask('What did we get billed?', page).done;
+      assert.equal(answerOf(told.events).text, '100.00 in two dockets.');
+      assert.match(lastAnswer(), /100\.00 CAD/u);
+      assert.deepEqual(
+        await trail(),
+        [{ kind: 'answer', how: null, ties: 0 }],
+        'an answer from the books left no proof',
+      );
+
+      // The lists that batches 296 to 301 brought: those that this company did
+      // not add have no answer, and one of its design has none for whoever may
+      // not open it, though it had one a moment before.
+      const asked = async (sourceId: string, words: RegExp) => {
+        script.say(
+          call('erp_query', { queryId: sourceId, arguments: { rows: true } }),
+          () => ({ text: 'Read.' }),
+        );
+        await mine.ask('And what came in?', page).done;
+        assert.match(lastAnswer(), words, sourceId);
+      };
+      await asked(PAY_SOURCE, /no query, report or source of this company/u);
+      await asked(
+        MAIL_SOURCES.received,
+        /no query, report or source of this company/u,
+      );
+      await asked(BANK_FITS_SOURCE, /"nothing-there"/u);
+      await withoutRight(
+        { pool: f.pool, scope: [tenantId, environmentId] } as never,
+        actor.principalId,
+      )(BANK_RECONCILE, () =>
+        asked(
+          BANK_FITS_SOURCE,
+          /"kept-back".*may not read what this rests on/u,
+        ),
+      );
+
+      /** Asked, not done before the press, and done once after it. */
+      const agreed = async (
+        intent: Record<string, unknown>,
+        looks: readonly (() => ReturnType<ReturnType<typeof call>>)[],
+        state: () => Promise<unknown>,
+      ) => {
+        const before = await state();
+        script.say(
+          ...looks,
+          call('erp_plan', {
+            intents: [{ target: money, ...intent }],
+          }),
+          (conversation) => {
+            const last = conversation.at(-1)!;
+            assert.ok(last.role === 'tool');
+            const { planId } = JSON.parse(last.results[0]!.content) as {
+              planId: string;
+            };
+            return {
+              toolCalls: [
+                {
+                  name: 'erp_execute',
+                  input: { planId, executionIdempotencyKey: planId },
+                },
+              ],
+            };
+          },
+          () => ({ text: 'Done.' }),
+        );
+        const asked = mine.ask('Do it', page);
+        const card = await asked.until('plan');
+        const { id } = (await asked.until('conversation')) as { id: string };
+        assert.deepEqual(await state(), before, 'it ran before the press');
+        const { status } = await mine.send('decide', {
+          conversation: id,
+          planId: card.planId,
+          digest: card.digest,
+          approve: true,
+        }).done;
+        assert.equal(status, 204);
+        assert.equal(answerOf((await asked.done).events).text, 'Done.');
+        assert.notDeepEqual(await state(), before, lastAnswer());
+        return JSON.stringify(card);
+      };
+
+      // 2. The bank account: named by nobody it is asked for, with those there
+      // are; named, it stands on the card.
+      const issue = { operationId: ns + 'operation.' + PAID + '_action_issue' };
+      script.say(
+        look(PAID, money),
+        call('erp_plan', { intents: [{ ...issue, target: money }] }),
+        () => ({ text: 'Which account?' }),
+      );
+      await mine.ask('Pay it', page).done;
+      assert.match(lastAnswer(), /1000 Till.*1010 Bank/u);
+      assert.match(
+        await agreed(
+          { ...issue, arguments: { account: '1010' } },
+          [look(PAID, money)],
+          ledger,
+        ),
+        /1010 Bank/u,
+      );
+
+      // 3. The payment on both bills, and off one of them again.
+      const uses = async (type = PUT) =>
+        (
+          await f.pool.query<{ id: string }>(
+            `SELECT record_id AS id FROM north_star_module.${physicalNameFor('table', ns + 'entity.' + type)}
+              WHERE archived_at IS NULL ORDER BY record_id`,
+          )
+        ).rows;
+      await agreed(
+        {
+          operationId: ns + 'operation.' + PUT + '_create',
+          arguments: {
+            lines: [
+              { target: bills[0], amount: '60' },
+              { target: bills[1], amount: '40' },
+            ],
+          },
+        },
+        [look(PAID, money), ...bills.map((id) => look(DOCKET, id))],
+        uses,
+      );
+      const put = await uses();
+      assert.equal(put.length, 2);
+      await agreed(
+        {
+          operationId: ns + 'operation.' + PUT + '_archive',
+          arguments: { applicationIds: [put[0]!.id] },
+        },
+        [look(PAID, money), look(PUT, put[0]!.id)],
+        uses,
+      );
+      assert.deepEqual(await uses(), [put[1]]);
+
+      // The other direction: what a customer paid, on that customer's invoice.
+      const customer = await create('party', {
+        number: 'C-01',
+        name: 'Marl Terrace',
+      });
+      const owed = await issued(INVOICE, { customer }, 'Three', '70');
+      const got = await create(
+        GOT,
+        { name: 'Cheque', ...terms, amount: '70' },
+        { customer },
+      );
+      await agreed(
+        {
+          operationId: ns + 'operation.' + GOT + '_action_issue',
+          target: got,
+          arguments: { account: '1010' },
+        },
+        [look(GOT, got)],
+        ledger,
+      );
+      assert.match(
+        await agreed(
+          {
+            operationId: ns + 'operation.' + GOT_PUT + '_create',
+            target: got,
+            arguments: { lines: [{ target: owed, amount: '70' }] },
+          },
+          [look(GOT, got), look(INVOICE, owed)],
+          () => uses(GOT_PUT),
+        ),
+        /70/u,
+      );
+      assert.equal((await uses(GOT_PUT)).length, 1);
+
+      // Each act stands in the proof, under the yes that was given to it.
+      const acts = (await trail()).filter(({ kind }) => kind === 'act');
+      assert.deepEqual(
+        acts.map(({ how, ties }) => [how, ties]),
+        [
+          ['yes', 1],
+          ['yes', 1],
+          ['yes', 1],
+          ['yes', 1],
+          ['yes', 1],
+        ],
+        'an act left no proof, or not under its yes',
+      );
+
+      // What a press waits for stands on its card, before any yes (CLOSE-LIST-1).
+      await create(GAP, { name: 'A docket without its paper' }, {});
+      const load = await create(LOAD, { name: 'Load 1' }, {});
+      script.say(
+        look(LOAD, load),
+        call('erp_plan', {
+          intents: [
+            {
+              operationId: ns + 'operation.' + LOAD + '_action_go',
+              target: load,
+            },
+          ],
+        }),
+        () => ({ text: 'Not yet.' }),
+      );
+      const held = mine.ask('Let load 1 go', page);
+      const waits = await held.until('plan');
+      const { id: talk } = (await held.until('conversation')) as { id: string };
+      assert.match(
+        JSON.stringify(waits),
+        /Quarry gap/u,
+        'the card does not say what the press waits for',
+      );
+      await mine.send('decide', {
+        conversation: talk,
+        planId: waits.planId,
+        digest: waits.digest,
+        approve: false,
+      }).done;
+      await held.done;
+
+      // The rest stays closed: it is not offered, and refused all the same.
+      const closed: readonly (readonly [Record<string, unknown>, RegExp])[] = [
+        [
+          { act: 'turnBack', target: money },
+          /does not have that act|cannot be planned here/u,
+        ],
+        [
+          { act: 'repeat', target: money },
+          /does not have that act|cannot be planned here/u,
+        ],
+        [
+          { act: 'send', answers: { to: 'Pilot owner', words: 'Done' } },
+          /does not have that act|cannot be planned here/u,
+        ],
+        [
+          { each: { divide: '1', currency: 'CAD' }, steps: [{}] },
+          /a list of single steps here/u,
+        ],
+      ];
+      for (const [intent, words] of closed) {
+        script.say(call('erp_plan', { intents: [intent] }), () => ({
+          text: 'No.',
+        }));
+        const { events } = await mine.ask('And this', page).done;
+        assert.ok(!events.some(({ type }) => type === 'plan'));
+        assert.match(lastAnswer(), words);
+      }
+    },
+    {
+      drafts: true,
+      sticky: () => true,
+      chat: script.chat,
+      initial: initialOf(
+        composeSteps([
+          { name: 'Quarry docket', draft: () => paper },
+          { name: 'Quarry payment', draft: () => payment },
+          { name: 'Quarry invoice', draft: () => invoice },
+          { name: 'Quarry receipt', draft: () => receipt },
+          {
+            name: 'Lines of the bank, and what fits',
+            draft: readyList(BANK_FITS_SOURCE),
+          },
+          {
+            name: 'Quarry gap',
+            draft: () => ({
+              kind: 'addRecordType',
+              label: 'Quarry gap',
+              companyOwnership: 'entityOwned',
+              fields: [{ label: 'Name', type: 'text', required: true }],
+            }),
+          },
+          {
+            name: 'Quarry load',
+            draft: () => ({
+              kind: 'addRecordType',
+              label: 'Quarry load',
+              companyOwnership: 'entityOwned',
+              fields: [{ label: 'Name', type: 'text', required: true }],
+            }),
+          },
+          {
+            name: 'A load stands and goes',
+            draft: () => ({
+              kind: 'declareLifecycle',
+              entity: ns + 'entity.' + LOAD,
+              initial: 'Here',
+              states: [{ label: 'Here' }, { label: 'Gone' }],
+              transitions: [{ label: 'Go', from: 'Here', to: 'Gone' }],
+            }),
+          },
+          {
+            name: 'No load goes while a gap is open',
+            draft: () => ({
+              kind: 'declareReadyBefore',
+              step: ns + 'operation.' + LOAD + '_action_go',
+              list: ns + 'surface.' + GAP + '_list',
+            }),
+          },
+        ]),
+      ),
+    },
   );
 });

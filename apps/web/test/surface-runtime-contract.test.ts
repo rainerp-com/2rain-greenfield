@@ -76,7 +76,6 @@ import {
   REGISTERED_SURFACE_COMPONENT_IDS,
   SURFACE_SLOT_RESOLUTION_STATES,
   type SurfaceDataRenderState,
-  renderChargeSources,
   renderRegisteredSurfaceComponent,
   surfaceHasUnsupportedComponent,
   surfaceSupportsRuntimeIntent,
@@ -130,6 +129,8 @@ import {
 import { entryCompanyChoice } from '../src/workspace-entry.js';
 import { createValuesFor } from '../src/document-editor.js';
 import { compiledFixturePath, demoEntry, webRoot } from './helpers.js';
+import { savedPricesAnswer } from '../src/engine-answers/papers.js';
+import { drawnByDefault } from '../../../test/helpers/record-part-pages.js';
 import { readCompiledRelease } from '../scripts/compiled-release-files.js';
 
 /**
@@ -3124,7 +3125,7 @@ test('the message catalog honours the vocabulary it declares', () => {
   // SMART-LIST-1 adds a list that is too much to work out at once, and one whose
   // rows nothing gives any more.
   // CODE-FLOW-1 took the five of the Approvals page with that page.
-  assert.equal(SURFACE_MESSAGE_CODES.length, 73);
+  assert.equal(SURFACE_MESSAGE_CODES.length, 71);
 
   for (const code of SURFACE_MESSAGE_CODES) {
     const entry = SURFACE_MESSAGE_CATALOG[code];
@@ -8158,8 +8159,12 @@ test('a plain Builder open fills only the supplier form from a saved supplier se
   });
 });
 
+/** The comparison as the default part of a page draws it. */
+const renderChargeSources = (
+  sources: Parameters<typeof savedPricesAnswer>[0],
+): string => drawnByDefault([savedPricesAnswer(sources)]);
+
 test('the saved price comparison keeps each linked quantity, unit and currency separate', () => {
-  assert.equal(renderChargeSources(), '');
   const html = renderChargeSources({
     order: { quantity: '9.0000', unit: '<case>' },
     receipt: {
@@ -8182,12 +8187,12 @@ test('the saved price comparison keeps each linked quantity, unit and currency s
   );
   assert.match(
     html,
-    /Receipt<\/th><td>7 bag<\/td><td>USD 9007199254740993\.000000000000000019<\/td>/u,
+    /Receipt<\/th><td[^>]*>7 bag<\/td><td[^>]*>USD 9007199254740993\.000000000000000019<\/td>/u,
     'comparison lost receipt precision or currency',
   );
   assert.match(
     html,
-    /Charge<\/th><td>2\.55 ea<\/td><td>CAD 30\.5<\/td>/u,
+    /Charge<\/th><td[^>]*>2\.55 ea<\/td><td[^>]*>CAD 30\.5<\/td>/u,
     'comparison changed charge terms',
   );
   assert.match(

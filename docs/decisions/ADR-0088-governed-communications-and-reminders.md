@@ -108,3 +108,24 @@ The owner released one gap: a document goes to its customer by email after a per
 - **Reminder days (R2, R8, R9)** are whole days after the document's due date in the company's own calendar, worked out when somebody looks. No timer, registration or bounded automation principal exists. A moved due date changes the list by itself.
 
 **To be done before any real sender is connected:** consent and a stop for customers who do not want mail or whose address bounced (R6, R12 slice 1), a looked-up answer for "unknown, check", and the owner's choice of the provider.
+
+## Amendment of 2026-12-29: the AI sends messages by itself (AI-SEND-1)
+
+The owner, 29 December 2026, asked "May the AI send messages to customers by itself?": "Yes, by itself. Built that way for customers and staff; a company can add limits." For messages of the AI this replaces what stands above; everything else stands, for people as before.
+
+- **A person's yes to each message is not asked of the AI.** It sends when the person it works for asks it to, and only what that person may send, with every check that a message of theirs passes. "The owner requires a person's approval for every outward send", "every environment still requires a person's yes to send" and "an assistant can neither supply an address nor say yes" (2026-12-23) hold no more for the assistant of a signed-in person. They still hold for an AI employee with an account of its own, an automation, a workflow and code of a company's own.
+- **There is no limit by default, and no cap of any kind.** A company adds limits: the AI asks first or never does it, always or only when nobody is there, above an amount, or above a number (0422, 0435).
+- **No signature of a person is made up.** A message of the AI says that the AI wrote it and for whom. What makes it one is a deed of the AI that was written down before, never a field that a caller fills in.
+- **Slice 1, built:** messages in the program to a colleague, by the step `send` and its one list of ways. They stand in the list of what is asked of a person (`platform.workflow_proposals`, kind `tells`). They are no email, leave the company nowhere, and wait for nothing but "Read". The inbox of 0066 is not used.
+- **Email by the AI is not built.** Its rules stand in the design (`docs/execution/packets/AI-SEND-1-design.md`): the owner's one yes at connecting the mailbox takes the place of the passkey of each message; an address that no person put there is asked about; the same thing to the same address within 24 hours asks a person, which a company can change or switch off; after "unknown" a person always looks first. What has "to be done before any real sender is connected" is unchanged.
+
+## Amendment of 2026-12-28: a company's own mailbox sends (MAIL-1)
+
+The papers of the amendment above leave through the company's own mailbox. It is built and closed: no product code can dial a host until the owner opens it. For this path the following replaces what stands above.
+
+- **The outbox stays one.** `platform.document_emails` takes several senders. An attempt has a number and a ticket. A new attempt begins only when the last word on the message is "later", which a sender says only of what was surely not taken. A message is tried for 24 hours; then it is "Not sent".
+- **"Unknown" is looked up by a person** where the mailbox is not read: they look in its folder "Sent" and say "It went" or, 15 minutes after the attempt at the earliest, "It did not go". The service's own late answer is written beside that, and counts. This replaces "a looked-up answer" in the last line of the amendment of 2026-12-23.
+- **The stop list** is for each company. An address is stopped when the receiver's side refuses that very address, or by a person; it is asked at the yes and again at the handing over, and lifted by a person with a reason. The kinds of permission of R6 stay: these are papers of the customer's own business.
+- **A limit for each day** and mailbox, counted at the first handing over in the company's own day.
+- **A test** goes to the mailbox itself with fixed words. It is no message to anybody else and takes no passkey of its own.
+- **One message for each yes (R4) stands.** Messages without a person's press, messages without a paper, and receiving are not decided here.

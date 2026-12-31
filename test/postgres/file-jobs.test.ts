@@ -168,9 +168,22 @@ test('records with their lines from rows that share a number', async () => {
       'voyages.xlsx',
     );
     const columns = w.columnsOf(read.html);
-    const page = await w.settle(
+    // The rows of V-1 stand apart: whether they are one voyage is asked.
+    const asked = await w.settle(
       'custom_voyage',
       await w.postForm('custom_voyage', { ...columns, 'currency-4': 'CAD' }),
+    );
+    assert.match(
+      said(asked.html),
+      /1 record may be there twice .+? V-1 2, 4 The rows stand apart/u,
+    );
+    const page = await w.settle(
+      'custom_voyage',
+      await w.postForm('custom_voyage', {
+        ...w.columnsOf(asked.html),
+        'currency-4': 'CAD',
+        joined: 'one',
+      }),
     );
     assert.match(said(page.html), /New 2 records with 3 lines/u);
     assert.match(said(page.html), /Row 5, Fee: "free" is not a number/u);

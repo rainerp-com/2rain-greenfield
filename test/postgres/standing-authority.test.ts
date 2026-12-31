@@ -982,6 +982,7 @@ test('every place that asks whether somebody is a person answers no for a robot'
     const { tenantId, environmentId } = w.scope;
     const p = robot.principalId;
     const some = randomUUID();
+    const rule = randomUUID();
     // Each question with a robot asking, or named: false or null, or a refusal.
     const asked: Record<string, [string, unknown[]]> = {
       'north_star_internal.is_not_a_person': [
@@ -995,6 +996,11 @@ test('every place that asks whether somebody is a person answers no for a robot'
       'north_star_internal.move_approval_is_person': [
         'north_star_internal.move_approval_is_person($1)',
         [p],
+      ],
+      // PAY-ONLINE-1: who books what came online, or takes it back.
+      'north_star_internal.pay_presser': [
+        'north_star_internal.pay_presser() IS NOT NULL',
+        [],
       ],
       'north_star_internal.ai_require_owner': [
         'north_star_internal.ai_require_owner()',
@@ -1142,6 +1148,11 @@ test('every place that asks whether somebody is a person answers no for a robot'
         'nullif(EXISTS (SELECT FROM platform.workflow_run_rows(NULL,NULL,NULL,10,false)),false)',
         [],
       ],
+      // FILE-SEARCH-1: finds by the words in files; for an assistant, what its person may open too.
+      'platform.file_text_find': [
+        "nullif(EXISTS (SELECT FROM platform.file_text_find($1,ARRAY['none'],'e47','{}',1)),false)",
+        [w.west],
+      ],
       // BANK-LINK-1: who makes, ends or reads a connection that brings rows.
       'north_star_internal.outside_person': [
         "north_star_internal.outside_person($1,'northstar.outside:source.rows',north_star_internal.connection_principal())",
@@ -1175,14 +1186,46 @@ test('every place that asks whether somebody is a person answers no for a robot'
         'platform.workflow_try_again($1)',
         [some],
       ],
+      // DOOR-1: who says the yes that turns a connection of any kind on, who makes and
+      // ends the key of a program, and sees what it was refused.
+      'north_star_internal.connection_owner': [
+        'north_star_internal.connection_owner($1)',
+        [w.west],
+      ],
       'north_star_internal.workflow_somebody_may': [
         "north_star_internal.workflow_somebody_may($1,$2,'northstar.app:permission.only_a_robot',NULL)",
         [tenantId, environmentId],
       ],
-      // ASK-PERSON-1 (batch 293): who may be asked a question by an AI.
+      // BANK-RULES-1: who keeps, undoes, reads and looks at what a rule made.
+      'platform.row_make_keep': [
+        "platform.row_make_keep($1,$2,'{}')",
+        [w.release, w.west],
+      ],
+      'platform.row_make_undo': [
+        'platform.row_make_undo($1,$2,$3,false)',
+        [w.release, w.west, some],
+      ],
+      'platform.row_makes_of': [
+        "nullif(EXISTS (SELECT FROM platform.row_makes_of($2,$1,'a:thing',NULL)),false)",
+        [w.release, w.west],
+      ],
+      'platform.row_rule_looked': [
+        "platform.row_rule_looked($2,$1,'{}')",
+        [w.release, w.west],
+      ],
+      // DOOR-1: who reads what an app asked.
+      'platform.program_ask_rows': [
+        'EXISTS (SELECT FROM platform.program_ask_rows(NULL,$1,NULL,10))',
+        [w.west],
+      ],
+      // ASK-PERSON-1, AI-SEND-1: who is asked or told something, and who tells it.
       'north_star_internal.person_works_in': [
-        'north_star_internal.person_works_in($1,$2,$3,$4)',
-        [tenantId, environmentId, w.west, p],
+        'north_star_internal.person_works_in($1,$2,$4,$3) OR north_star_internal.person_askable($1,$2,$4,$3)',
+        [tenantId, environmentId, p, w.west],
+      ],
+      'platform.person_tell': [
+        `platform.person_tell($1,$2,$3,'{"words":"Hello"}')->>'stands'`,
+        [w.west, some, w.bob.principalId],
       ],
       // OUTSIDE-1: who writes down, signs, holds open, closes or reads of a door.
       'north_star_internal.outside_decision_authority': [
@@ -1210,7 +1253,119 @@ test('every place that asks whether somebody is a person answers no for a robot'
         "platform.outside_door_counts($1,'everyone')",
         [w.west],
       ],
+      // MAIL-1 and MAIL-2: who has a mailbox, reads what came, sends from it, looks
+      // after it or empties it; and whose sign-in at Microsoft it was.
+      'north_star_internal.mail_owner': [
+        'north_star_internal.mail_owner($1)',
+        [w.west],
+      ],
+      'north_star_internal.mail_boxes_read': [
+        'nullif(EXISTS (SELECT FROM north_star_internal.mail_boxes_read($1)),false)',
+        [w.west],
+      ],
+      'north_star_internal.mail_may_read': [
+        'north_star_internal.mail_may_read($1,$2,$3,$4)',
+        [tenantId, environmentId, p, some],
+      ],
+      'north_star_internal.mail_may_send': [
+        `north_star_internal.mail_may_send($1,$2,$3,jsonb_populate_record(NULL::platform.document_emails,
+           jsonb_build_object('tenant_id',$1::uuid,'environment_id',$2::uuid,'company_id',$4::uuid,'purpose','trial')))`,
+        [tenantId, environmentId, p, w.west],
+      ],
+      'north_star_internal.mail_may_send_any': [
+        'north_star_internal.mail_may_send_any($1,$2,$3,$4)',
+        [tenantId, environmentId, p, w.west],
+      ],
+      'north_star_internal.mail_rights': [
+        '(SELECT r.owner OR r.sends FROM north_star_internal.mail_rights($1) r)',
+        [w.west],
+      ],
+      'north_star_internal.mail_rows_read': [
+        'nullif(EXISTS (SELECT FROM north_star_internal.mail_rows_read($1,NULL,NULL,NULL,true)),false)',
+        [w.west],
+      ],
+      'platform.mail_box_take_over': [
+        'platform.mail_box_take_over($1,$2,1)',
+        [w.west, some],
+      ],
+      'platform.mail_in_blank': [
+        'platform.mail_in_blank($1,$2,NULL,false)',
+        [w.west, some],
+      ],
+      'platform.mail_readers_put': [
+        'platform.mail_readers_put($1,$2,$3,true)',
+        [w.west, some, p],
+      ],
+      'platform.mail_sign_in_use': [
+        "platform.mail_sign_in_use($1,$2,decode('00','hex'),'{}')",
+        [w.west, some],
+      ],
+      // BILL-IN-1: whether a person handed a file in, so that it may start a workflow.
+      'north_star_internal.file_by_person': [
+        `north_star_internal.file_by_person(jsonb_populate_record(NULL::platform.document_versions,
+           jsonb_build_object('tenant_id',$1::uuid,'environment_id',$2::uuid,'actor_id',$3::uuid)))`,
+        [tenantId, environmentId, p],
+      ],
+      // BOOKS-START-1: who starts a ready-made set.
+      'platform.ready_set_go': [
+        "platform.ready_set_go($1,'books','[]',1,'begin','{}')",
+        [w.west],
+      ],
+      // OUTSIDE-1-E1: who writes down, signs, stops, looks at or reads how long
+      // something is kept, and who may press “Do not erase”. The installer's word
+      // is given below, so what refuses is the question.
+      'north_star_internal.erasing_approvers': [
+        'nullif(EXISTS (SELECT FROM north_star_internal.erasing_approvers($1,$2,NULL) x WHERE x=$3),false)',
+        [tenantId, environmentId, p],
+      ],
+      'north_star_internal.erasing_decision_authority': [
+        "north_star_internal.erasing_decision_authority($1,$2,$3,$4,'eraseByRule','sign',ARRAY[$5]::uuid[])",
+        [tenantId, environmentId, p, w.west, rule],
+      ],
+      'north_star_internal.erasing_may_hold': [
+        'north_star_internal.erasing_may_hold($1,$2,$3,$4)',
+        [tenantId, environmentId, p, w.west],
+      ],
+      'north_star_internal.erasing_reads': [
+        `north_star_internal.erasing_reads($1,$2,$3,jsonb_populate_record(NULL::platform.erasing_notes,
+           '{"stored":{"a:gone":{"gone":{}}},"note":{}}'),'a:gone',$4)`,
+        [tenantId, environmentId, p, w.west],
+      ],
+      'platform.erasing_look': ['platform.erasing_look()', []],
+      'platform.erasing_rule_prepare': [
+        "platform.erasing_rule_prepare('a:rule',ARRAY[$1]::uuid[],'{}')",
+        [w.west],
+      ],
+      'platform.erasing_rule_stop': ['platform.erasing_rule_stop($1)', [some]],
+      'platform.erasing_preview': [
+        "platform.erasing_preview('a:rule',ARRAY[$1]::uuid[])",
+        [w.west],
+      ],
+      'platform.erasing_shown': [
+        "platform.erasing_shown('a:rule') IS NOT NULL",
+        [],
+      ],
+      'platform.erasing_news': ['platform.erasing_news() IS NOT NULL', []],
     };
+    // This world has no staff sign-in, so the word is written as its command writes it.
+    const word = await w.admin.connect();
+    try {
+      await word.query("SET session_replication_role = 'replica'");
+      await word.query(
+        `INSERT INTO north_star_internal.staff_change_admissions (tenant_id, environment_id, change_kind, opened, ruling)
+         VALUES ($1, $2, 'eraseRules', true, 'a test: the word is not what refuses')`,
+        [tenantId, environmentId],
+      );
+      // And a rule that somebody wrote down, for the question who may sign it.
+      await word.query(
+        `INSERT INTO platform.erasing_rules (tenant_id, environment_id, rule_id, design_rule, company_id, companies, shared, signed, at_yes, release_id, fence, restore_generation, drafted_by)
+         VALUES ($1, $2, $3, 'a:rule', $4, ARRAY[$4]::uuid[], false, '{"rule":{},"gone":[]}', 0, $3, 1, $3, $5)`,
+        [tenantId, environmentId, rule, w.west, w.ann.principalId],
+      );
+    } finally {
+      await word.query('SET session_replication_role = DEFAULT');
+      word.release();
+    }
     for (const [name, [question, values]] of Object.entries(asked)) {
       const answer = await asOwner(w, robot, (client) =>
         client
@@ -1220,7 +1375,7 @@ test('every place that asks whether somebody is a person answers no for a robot'
       assert.ok(
         answer === false ||
           (typeof answer === 'string' &&
-            /refused|ownerOnly|issuanceRefused|unavailable|repeatRunPerson|denied/u.test(
+            /refused|ownerOnly|issuanceRefused|unavailable|repeatRunPerson|denied|notAllowed|onlyAPerson/u.test(
               answer,
             )),
         `${name} took a robot for a person: ${String(answer)}`,
@@ -1257,6 +1412,20 @@ test('every place that asks whether somebody is a person answers no for a robot'
       'north_star_internal.workflow_only_they_answer',
       // For a workflow's own robot alone: by which roles its approver held a right.
       'platform.workflow_approved_roles',
+      // MAIL-1 and MAIL-2, for the programs of the mail: they ask it of whoever connected
+      // the mailbox or began the sign-in, and no robot can stand in those columns (below).
+      'north_star_internal.document_email_hand_over',
+      'platform.mail_in_begin',
+      'platform.mail_sign_in_done',
+      // BILL-IN-1: for a workflow's own robot, or whoever handed the paper in.
+      'north_star_internal.paper_call',
+      // OUTSIDE-1-E1: of one record or one press. Who may is asked by
+      // `erasing_reads` and `erasing_may_hold`, above.
+      'platform.erasing_held',
+      'platform.erasing_hold',
+      'platform.erasing_hold_off',
+      'platform.erasing_listed',
+      'platform.erasing_of_record',
     ]);
     const { rows } = await w.admin.query<{ name: string }>(
       `SELECT DISTINCT p.pronamespace::regnamespace::text||'.'||p.proname AS name FROM pg_proc p
@@ -1308,11 +1477,18 @@ const NOT_A_PERSONS_YES: ReadonlySet<string> = new Set([
   // MADE-COST-1: who pressed when costs were set to wait, as for a run of
   // depreciation; the press uses up the person's signed yes (`cost_head`).
   'cost_waits.principal_id',
+  // CURRENCY-1: who said a company has other currencies, exchanged money or closed a
+  // month in them; each uses up the one-time grant of the press, as any posting does.
+  'currency_exchanges.principal_id',
+  'currency_month_ends.principal_id',
+  'currency_setups.principal_id',
   'custody_events.principal_id',
   'dated_factors.recorded_by',
   'document_match_evaluations.principal_id',
   'document_tolerances.principal_id',
   'document_upload_staging.principal_id',
+  // OUTSIDE-1-E1: the installer's login by its name, no account of a company.
+  'erasing_settings.set_by',
   // IMPORT-FILE-1: who brought a file in, as for the jobs of an import; the
   // yes stands in the confirmation of the press.
   'file_imports.principal_id',

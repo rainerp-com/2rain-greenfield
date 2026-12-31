@@ -52,18 +52,32 @@ const ALONE_TITLES: Readonly<Record<string, string>> = {
     'A company lets a role read the result of its own shop, department or place only',
   roleMonthPrepare:
     'A company lets a role book the month’s due costs and prepare the bank',
+  roleBankRead:
+    'A company lets a role read the bank lists, without matching anything',
+  roleCompanyPage:
+    'A company lets a role open the page of its own company, to read what stands there',
+  roleMonthClose: 'A company lets a role close the books of its own company',
   rolePartiesAdd:
     'A company lets a role add customers and suppliers for its own company',
   roleSends:
     'A company ticks that a role may send customers the papers it can open',
+  roleForApps: 'A company makes a role for an app that reads its lists',
   lotExpiry: 'A company gives the lots of an item an expiry date',
   pickList: 'A company adds a list of what is to be taken from stock next',
   stockHold:
     'A company holds lots, numbers and places, so that nothing of them leaves, and ticks who may hold and who may release',
   takeOffFiles: 'A file is taken off a record with a reason, and put back',
+  moreFiles:
+    'People add Word, Excel, text and CSV files, files of up to 100 MB, and a company may keep more than 100 MB of files',
   outsideDoor:
     'An owner may show pages to people outside the company, with a passkey',
+  outsideBasket:
+    'People outside may keep records of those pages in a basket for 30 days',
+  eraseRules:
+    'An owner may sign how long words and files are kept, and a company may tick who may press “Do not erase”',
   approvalStock: 'An approval says in which stages goods are taken from stock',
+  setCalendar:
+    'An owner sets the time zone of the business and the hour its day begins',
 };
 export const kindTitle = (kind: string): string =>
   ALONE_TITLES[kind] ?? changeMemberTitle({ kind });

@@ -20,11 +20,6 @@
         },
         {
           "file": "test/postgres/connection-core.test.ts",
-          "name": "wall: connection_set_service_principal",
-          "expected": "connection_set_service_principal: (company B reached company A|tenant T2 reached tenant T1)"
-        },
-        {
-          "file": "test/postgres/connection-core.test.ts",
           "name": "wall: connection_secret_put",
           "expected": "connection_secret_put: (company B reached company A|tenant T2 reached tenant T1)"
         },
@@ -122,7 +117,7 @@
     {
       "name": "int1a-wall-connection-secret-read",
       "claim": "platform.connection_secret_read reaches only rows of the trusted tenant and environment and the named company (I4).",
-      "file": "db/migrations/0433_outside_rows.sql",
+      "file": "db/migrations/0465_online_payments.sql",
       "original": "   WHERE (o.tenant_id,o.environment_id,o.company_id,o.connection_id,o.slot) =\n         (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),scope_company,scope_connection,scope_slot)",
       "replacement": "   WHERE (o.connection_id,o.slot) = (scope_connection,scope_slot) AND scope_company IS NOT NULL",
       "test": {
@@ -409,7 +404,7 @@
     },
     {
       "name": "int1a-guard-manage",
-      "claim": "Adding or changing a connection needs the connector-configure permission on the connections resource.",
+      "claim": "Turning a connection off needs the connector-configure permission on the connections resource, or the owner’s seat.",
       "file": "db/migrations/0150_connection_core.sql",
       "original": "      AND (need = 'read' OR EXISTS (SELECT FROM platform.current_policy_permission_grants g",
       "replacement": "      AND (need IS NOT NULL OR EXISTS (SELECT FROM platform.current_policy_permission_grants g",
@@ -420,8 +415,8 @@
       "kills": [
         {
           "file": "test/postgres/connection-core.test.ts",
-          "name": "managing a connection needs the configure permission",
-          "expected": "a member without the configure permission added a connection"
+          "name": "making a connection needs the owner’s seat, managing one the configure permission",
+          "expected": "a member without the configure permission turned one off"
         }
       ]
     },
@@ -951,10 +946,10 @@
     },
     {
       "name": "int1a-authority-permission",
-      "claim": "Only a role granting connector_configure on the connections resource may decide a connection (INT-1a-confirm item 6).",
-      "file": "db/migrations/0150_connection_core.sql",
-      "original": "      AND (dg.permission_id,dg.resource_id) = ('northstar.runtime:permission.connector_configure','northstar.runtime:connector.connections'))",
-      "replacement": "      AND true)",
+      "claim": "Only the owner may decide a connection; who manages connections may not (DOOR-1, one ruling for every kind).",
+      "file": "db/migrations/0469_program_door.sql",
+      "original": "  SELECT c IS NOT NULL AND coalesce(north_star_internal.standing_is_owner(t, e, p), false)",
+      "replacement": "  SELECT c IS NOT NULL AND (coalesce(north_star_internal.standing_is_owner(t, e, p), false) OR EXISTS (SELECT FROM platform.current_policy_memberships m WHERE (m.tenant_id, m.environment_id, m.principal_id) = (t, e, p)))",
       "test": {
         "files": ["test/postgres/connection-core.test.ts"],
         "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
@@ -963,48 +958,12 @@
         {
           "file": "test/postgres/connection-core.test.ts",
           "name": "fix round 2: only a manager of the company in its tenant may decide a connection",
-          "expected": "a member without the configure permission may decide a connection"
+          "expected": "who manages connections and is not the owner may decide one"
         },
         {
           "file": "test/postgres/connection-core.test.ts",
           "name": "TRAIN-8: configure on another resource does not authorize a connection decision",
           "expected": "configure on another resource authorized a connection decision"
-        }
-      ]
-    },
-    {
-      "name": "int1a-authority-resource",
-      "claim": "Only connector_configure on the connections resource itself authorizes a connection decision; configure on another resource does not (INT-1a confirm 2 item 8, TRAIN-8).",
-      "file": "db/migrations/0150_connection_core.sql",
-      "original": "      AND (dg.permission_id,dg.resource_id) = ('northstar.runtime:permission.connector_configure','northstar.runtime:connector.connections'))",
-      "replacement": "      AND dg.permission_id = 'northstar.runtime:permission.connector_configure')",
-      "test": {
-        "files": ["test/postgres/connection-core.test.ts"],
-        "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
-      },
-      "kills": [
-        {
-          "file": "test/postgres/connection-core.test.ts",
-          "name": "TRAIN-8: configure on another resource does not authorize a connection decision",
-          "expected": "configure on another resource authorized a connection decision"
-        }
-      ]
-    },
-    {
-      "name": "int1a-authority-company",
-      "claim": "A manager decides only for a company its membership covers (INT-1a-confirm item 6).",
-      "file": "db/migrations/0150_connection_core.sql",
-      "original": "      AND (dm.legal_entity_id IS NULL OR dm.legal_entity_id = c)",
-      "replacement": "      AND true",
-      "test": {
-        "files": ["test/postgres/connection-core.test.ts"],
-        "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
-      },
-      "kills": [
-        {
-          "file": "test/postgres/connection-core.test.ts",
-          "name": "fix round 2: only a manager of the company in its tenant may decide a connection",
-          "expected": "company B's manager may decide company A's connection"
         },
         {
           "file": "test/postgres/connection-core.test.ts",
@@ -1014,29 +973,11 @@
       ]
     },
     {
-      "name": "int1a-authority-tenant",
-      "claim": "A manager in another tenant decides nothing here (INT-1a-confirm item 6).",
-      "file": "db/migrations/0150_connection_core.sql",
-      "original": "    WHERE (dm.tenant_id,dm.environment_id,dm.principal_id) = (t,e,p)",
-      "replacement": "    WHERE (dm.environment_id,dm.principal_id) = (e,p)",
-      "test": {
-        "files": ["test/postgres/connection-core.test.ts"],
-        "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
-      },
-      "kills": [
-        {
-          "file": "test/postgres/connection-core.test.ts",
-          "name": "fix round 2: only a manager of the company in its tenant may decide a connection",
-          "expected": "another tenant's manager may decide this tenant's connection"
-        }
-      ]
-    },
-    {
       "name": "int1a-authority-company-required",
-      "claim": "A connection decision with no company is refused, even for a tenant-wide manager (INT-1a-confirm item 6).",
-      "file": "db/migrations/0150_connection_core.sql",
-      "original": "  SELECT t IS NOT NULL AND e IS NOT NULL AND p IS NOT NULL AND c IS NOT NULL AND EXISTS (",
-      "replacement": "  SELECT t IS NOT NULL AND e IS NOT NULL AND p IS NOT NULL AND EXISTS (",
+      "claim": "A connection decision with no company is refused, even for the owner (INT-1a-confirm item 6).",
+      "file": "db/migrations/0469_program_door.sql",
+      "original": "  SELECT c IS NOT NULL AND coalesce(north_star_internal.standing_is_owner(t, e, p), false)",
+      "replacement": "  SELECT coalesce(north_star_internal.standing_is_owner(t, e, p), false)",
       "test": {
         "files": ["test/postgres/connection-core.test.ts"],
         "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
@@ -1046,6 +987,24 @@
           "file": "test/postgres/connection-core.test.ts",
           "name": "fix round 2: only a manager of the company in its tenant may decide a connection",
           "expected": "a connection decision with no company was authorized"
+        }
+      ]
+    },
+    {
+      "name": "int1a-authority-tenant",
+      "claim": "The owner of another tenant decides nothing here (INT-1a-confirm item 6; the seat is asked since DOOR-1).",
+      "file": "db/migrations/0045_staff_signin.sql",
+      "original": "WHERE m.tenant_id=t AND m.environment_id=e AND m.principal_id=p AND (wanted IS NULL OR (m.legal_entity_id IS NULL AND r.role_key=wanted))",
+      "replacement": "WHERE m.environment_id=e AND m.principal_id=p AND (wanted IS NULL OR (m.legal_entity_id IS NULL AND r.role_key=wanted))",
+      "test": {
+        "files": ["test/postgres/connection-core.test.ts"],
+        "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "fix round 2: only a manager of the company in its tenant may decide a connection",
+          "expected": "another tenant's manager may decide this tenant's connection"
         }
       ]
     }

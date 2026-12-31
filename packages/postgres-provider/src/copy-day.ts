@@ -13,6 +13,12 @@ import { dateTimeWriteAt } from '../../canonical-model/src/date-time-field.js';
 import type { CompiledLinkedStep } from '../../canonical-model/src/linked-step.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import type { PressStepAnswer } from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  calendarAt,
+  calendarOfDay,
+  calendarOfMoment,
+  daySpans,
+} from './day-spans.js';
 import { quotedIdentifier as identifier, recordTable } from './record-table.js';
 import { postedCountsOf } from './inventory-posting-service.js';
 import { countedAfter, type CountedStock } from './later-count.js';
@@ -314,8 +320,10 @@ export async function copyDay(
         ]);
   }
   const { zone, boundary } = await companyAccountHorizon(client, at.company);
+  const spans = await daySpans(client, at.company);
+  const its = calendarOfDay('$1::date', spans, '$3::text', '$2::time');
   const { rows } = await client.query<{ start: Date }>(
-    `SELECT ($1::date+$2::time) AT TIME ZONE $3 AS start`,
+    `SELECT ($1::date+${its.boundary}) AT TIME ZONE ${its.zone} AS start`,
     [day, boundary, zone],
   );
   const start = rows[0]!.start;
@@ -341,7 +349,7 @@ export async function copyDay(
     [
       on === day
         ? `It is ${day}, right after ${namedRecord(last)} last moved that day.`
-        : `${namedRecord(last)} moved on ${civil(last.at.toISOString(), zone)}, so these goods come in on ${on}, right after that, and not on ${day}.`,
+        : `${namedRecord(last)} moved on ${civil(last.at.toISOString(), calendarAt(last.at, spans, { zone, boundary }).zone)}, so these goods come in on ${on}, right after that, and not on ${day}.`,
       ...(await countedSince(read, stocks, at.company, start, day)),
     ],
     zone,
@@ -352,11 +360,17 @@ const dayOf = async (
   { client }: PressStepRead,
   company: string,
   instant: string,
-): Promise<string> =>
-  (
-    await client.query<{ day: string }>(
-      `SELECT (($1::timestamptz AT TIME ZONE time_zone)-business_day_boundary)::date::text AS day
-         FROM platform.business_calendar_read($2)`,
-      [instant, company],
-    )
-  ).rows[0]!.day;
+): Promise<string> => {
+  const { zone, boundary } = await companyAccountHorizon(client, company);
+  const its = calendarOfMoment(
+    '$1::timestamptz',
+    await daySpans(client, company),
+    '$2::text',
+    '$3::time',
+  );
+  const { rows } = await client.query<{ day: string }>(
+    `SELECT (($1::timestamptz AT TIME ZONE ${its.zone})-${its.boundary})::date::text AS day`,
+    [instant, zone, boundary],
+  );
+  return rows[0]!.day;
+};

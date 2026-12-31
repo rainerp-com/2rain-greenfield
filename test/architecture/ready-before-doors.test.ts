@@ -115,7 +115,13 @@ const WRITES_RECORDS: Readonly<Record<string, Moving>> = {
   '0102_ledger_cost_objects.sql': [1, 'asks'],
   '0154_ledger_scheduled_reversals.sql': [1, 'asks'],
   '0317_supplier_tax.sql': [1, 'asks'],
+  '0447_home_currency.sql': [1, 'asks'],
+  // Balances and old months are the Post of the journal that was brought in.
+  '0453_moving_over.sql': [1, 'asks'],
   '0302_credit_limit_closed.sql': [1, 'no stage'],
+  // DOOR-2: what an app writes by itself. The record is in its first stage before
+  // and after, or nothing of it is written.
+  '0469_program_door.sql': [1, 'no stage'],
 };
 const WRITES_A_RECORD =
   /\bUPDATE\s+(?:ONLY\s+)?(?:north_star_module\.|\$\{|%I|%s|%\d\$I)/giu;

@@ -39,6 +39,7 @@ import {
 } from '../../../packages/canonical-model/src/role-reads.js';
 import {
   isCompanyEntity,
+  pressOfOperation,
   pressTickOf,
 } from '../../../packages/canonical-model/src/role-choices.js';
 import { recordColumnPath } from '../../../packages/canonical-model/src/record-sources.js';
@@ -51,6 +52,11 @@ import {
 import { RECORDS_PER_PAGE, type OpenedRecord } from './report-records.js';
 import { keptFromRoles } from '../../../packages/runtime/src/role-reads.js';
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
+import {
+  wordsElsewhere,
+  wordsOf,
+  type WordsAsked,
+} from '../../../packages/canonical-model/src/words-agreed.js';
 import { stockBesideMove } from '../../../packages/canonical-model/src/stock-beside-move.js';
 import { labelOrName } from '../../../packages/canonical-model/src/called-by-number.js';
 import { guardedFieldIds } from '../../../packages/runtime/src/agreed-prices.js';
@@ -104,6 +110,7 @@ import type {
 import type { StepDraftLines } from '../../../packages/runtime/src/step-actions.js';
 import {
   FORM_FILL_UNAVAILABLE,
+  filesHereOffered,
   formFillOffered,
   type FillMode,
   type FormFillTarget,
@@ -130,6 +137,8 @@ import {
   BOOKING_LIMITED_COMMANDS,
   bookingStateLimit,
 } from '../../../packages/canonical-model/src/booking.js';
+import { RULE_WORTH_SEEN } from '../../../packages/canonical-model/src/currency-words.js';
+import { readsOfPostingStep } from '../../../packages/canonical-model/src/posted-amounts.js';
 import {
   cancelledOnlyStates,
   compiledStateField,
@@ -281,6 +290,7 @@ import {
   recordPeriod,
   bookingValue,
   exchangedFor,
+  needlessInputs,
   exchangeReview,
   firstStepBooking,
   intervalEntry,
@@ -372,12 +382,6 @@ import {
   NUMBERS_WITHHELD,
   type StockNumbersGateway,
 } from './stock-numbers.js';
-import {
-  STOCK_NUMBER_ITEM_PARAMETER,
-  STOCK_NUMBER_PARAMETER,
-  type StockNumberTraceView,
-  type TracedRecord,
-} from './stock-number-page.js';
 import {
   arrivalDayName,
   type ArrivingLotView,
@@ -500,6 +504,7 @@ export const reviewPairs = (
 export {
   displayFieldValue,
   fieldFileCell,
+  outsideAnswerOf,
   logicalSuffix,
   presentedField,
   valueInFile,
@@ -710,7 +715,8 @@ export interface CompositionData {
    * LABOUR-COST-2: the pay rates of the record's company. Present only for a
    * viewer the server lets read them; `null` rows when the read failed.
    */
-  payRates?: { readonly rows: readonly PayRateRowView[] | null };
+  /** `withheld`: this person may not read them. */
+  payRates?: { readonly rows: readonly PayRateRowView[] | null } | 'withheld';
   /**
    * WORK-LOG T-viewer: the signed-in person's display name, resolved on the
    * server when a Task reads the viewer value. 'failed' makes it unavailable,
@@ -1279,6 +1285,9 @@ export function allowedStatesWords(
  * cannot evaluate (a compared value absent from the image included) keeps
  * today's offer, because the executor (for booking,
  * `booking_apply`) is the authority either way.
+ *
+ * COUNT-BUTTON-2: nor is a Task whose first operation refuses every answer on
+ * this type. The release's loader says which: the page sees no links.
  */
 export function firstStepGuardHolds(
   view: RequestRuntimeView,
@@ -1287,6 +1296,8 @@ export function firstStepGuardHolds(
   action: SurfaceComposition['actions'][number],
 ): boolean {
   const step = action.steps[0];
+  if (step && view.neverAnswered?.includes(step.operation.targetId))
+    return false;
   if (
     !step?.bindings.some(
       (binding) =>
@@ -1744,10 +1755,11 @@ const returnCreditOperations = (
  */
 export function tickCompanyOf(
   record: { readonly entityId: string; readonly recordId: string },
-  operationId: string,
+  operation: Parameters<typeof pressOfOperation>[0] | undefined,
 ): string | null {
-  return isCompanyEntity(record.entityId) &&
-    pressTickOf({ operationId }) === 'prepareMonth'
+  return operation !== undefined &&
+    isCompanyEntity(record.entityId) &&
+    pressTickOf(pressOfOperation(operation)) !== null
     ? record.recordId
     : null;
 }
@@ -1767,7 +1779,14 @@ async function mayPress(
     return true;
   const [only, ...more] = operationIds;
   const company =
-    only !== undefined && !more.length ? tickCompanyOf(record, only) : null;
+    only !== undefined && !more.length && isCompanyEntity(record.entityId)
+      ? tickCompanyOf(
+          record,
+          parsePinnedOperationCatalog(view.projections.operation.payload).find(
+            ({ operationId }) => operationId === only,
+          ),
+        )
+      : null;
   return (
     company !== null &&
     (await gateway.previewTickEligibility(view, only!, company)) === 'eligible'
@@ -2891,7 +2910,8 @@ function tiedRate(
 }
 /**
  * LABOUR-COST-2: the Pay rates list of a record page. The server answers null
- * to anyone who may not read rates, and then the page has no section at all.
+ * to anyone who may not read rates, and then the page says nothing of them
+ * unless the company placed the part.
  * A person without a sign-in is named through the Add a pay rate picker, under
  * the viewer's own read permission.
  */
@@ -2913,7 +2933,7 @@ async function loadPayRates(
   } catch {
     return { rows: null };
   }
-  if (rows === null) return undefined;
+  if (rows === null) return 'withheld';
   const { timeClock } = operation as {
     readonly timeClock?: { readonly by?: readonly RateAsk[] };
   };
@@ -3070,9 +3090,6 @@ export function renderCompositionWorkLog(data: CompositionData): string {
   return data.workLog ? renderWorkLog(data.workLog) : '';
 }
 /** The Pay rates list of a record page (empty for everyone but a holder). */
-export function renderCompositionPayRates(data: CompositionData): string {
-  return data.payRates ? renderPayRates(data.payRates.rows) : '';
-}
 /**
  * BOOKING-SLOT-UI §3.7 (C5): the composition's own resolver for a placed
  * button's declared-read conditions, over the page's one bookings read.
@@ -4643,11 +4660,7 @@ export function renderCompositionChildren(
   // RECORD-PARTS-1: what the engines know that stands after its lists.
   const children =
     datasets +
-    (region === 'rail'
-      ? ''
-      : after +
-        renderCompositionPayRates(data) +
-        renderCompositionWorkLog(data));
+    (region === 'rail' ? '' : after + renderCompositionWorkLog(data));
   return rail.length > 0
     ? `${children}<section class="panel composition-rail" aria-labelledby="composition-rail-title"><h2 id="composition-rail-title" class="composition-rail__title">Linked documents</h2>${rail.join('')}</section>`
     : children;
@@ -5363,6 +5376,8 @@ interface TaskSession {
      * when it was reviewed, and what the person goes past with the yes. */
     readonly ready?: Readonly<Record<string, ReadyStanding>>;
     readonly past?: Readonly<Record<string, readonly GonePast[]>>;
+    /** CURRENCY-1: what a posting step books at home, by operation and record. */
+    readonly worths?: Readonly<Record<string, string>>;
   } | null;
   /** LINES-MOVE-1: the lines and records to choose from, as first read. */
   offers?: TaskInputOffers;
@@ -6957,7 +6972,12 @@ async function submitTaskStage(
     rowsDataset?.rows.find(
       (row) => row.record.recordId === rowId.split('#', 1)[0],
     );
+  const needless = needlessInputs(view, current.action);
   const headerInputs = current.action.inputs.filter((input) => !input.perRow);
+  // One that is not asked is still sent, as left empty.
+  const askedInputs = headerInputs.filter(
+    ({ inputId }) => inputId !== needless.into,
+  );
   const perRowInputs = ordered(current.action.inputs).filter(
     (input) => input.perRow,
   );
@@ -7195,7 +7215,7 @@ async function submitTaskStage(
           current.action.presentation.task,
           current.prepared.presentation,
         )
-      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${current.prepared?.when ? `<p class="composition-task-booking" data-task-when>${h(current.prepared.when.words)}</p>` : ''}${(current.prepared?.downTime ?? []).map((line) => `<p class="composition-task-booking" data-task-down-time>${h(line)}</p>`).join('')}${(current.prepared?.exchange ?? []).map((line) => `<p class="composition-task-booking" data-task-exchange>${h(line)}</p>`).join('')}${(current.prepared?.dates?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-dates>${h(line)}</p>`).join('')}${followsHtml(current.prepared?.dates?.follows ?? current.prepared?.follows)}${(current.prepared?.correction?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-correction>${h(line)}</p>`).join('')}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}${periodReview()}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs
+      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${current.prepared?.when ? `<p class="composition-task-booking" data-task-when>${h(current.prepared.when.words)}</p>` : ''}${(current.prepared?.downTime ?? []).map((line) => `<p class="composition-task-booking" data-task-down-time>${h(line)}</p>`).join('')}${(current.prepared?.exchange ?? []).map((line) => `<p class="composition-task-booking" data-task-exchange>${h(line)}</p>`).join('')}${(current.prepared?.dates?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-dates>${h(line)}</p>`).join('')}${followsHtml(current.prepared?.dates?.follows ?? current.prepared?.follows)}${(current.prepared?.correction?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-correction>${h(line)}</p>`).join('')}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}${periodReview()}<dl class="composition-reviewed-inputs">${sourcesReview()}${askedInputs
           .filter((input) => input.inputId !== move?.inputId)
           .map(
             (input) =>
@@ -8540,13 +8560,22 @@ async function submitTaskStage(
       // An exchange moves the other one by its own action: so do its rules.
       const looked: string[] = [...(exchange?.warnings ?? [])];
       const unlooked = new Set<string>();
+      const worths: Record<string, string> = {};
       const pinned = parsePinnedOperationCatalog(
         view.projections.operation.payload,
       );
       const ruled = ({ effect }: (typeof pinned)[number]) =>
         effect.kind === 'transitionStateEffect' &&
         effect.conditions !== undefined;
-      const moves = pinned.filter(
+      // CURRENCY-1: it books by a posting rule, maybe in another currency.
+      const booksByRule = ({ effect }: (typeof pinned)[number]) =>
+        effect.kind === 'transitionStateEffect' &&
+        readsOfPostingStep(
+          view.projections.query.payload,
+          effect.entity.targetId,
+          effect.transition.targetId,
+        ) !== null;
+      const warns = pinned.filter(
         (operation) =>
           ruled(operation) ||
           // SELL-HOME-1: which slip its stock still needs.
@@ -8559,6 +8588,9 @@ async function submitTaskStage(
               ),
             )),
       );
+      const moves = [
+        ...new Set([...warns, ...pinned.filter((one) => booksByRule(one))]),
+      ];
       for (const step of current.action.steps) {
         if (!moves.some((m) => m.operationId === step.operation.targetId))
           continue;
@@ -8574,6 +8606,34 @@ async function submitTaskStage(
           bound?.source === 'selected' ||
           bound?.source === 'literal';
         if (!known) unlooked.add(step.operation.targetId);
+        // OUTSIDE-1-A4: words are agreed to on the page of a record, never in a
+        // Task: said before the steps that go first are done.
+        const stepMove = moves.find(
+          (m) => m.operationId === step.operation.targetId,
+        );
+        const wordsFirst = (asked: readonly WordsAsked[]) => {
+          const words = wordsElsewhere(stepMove?.label ?? 'This action', asked);
+          if (words && !words.sure) looked.push(words.sentence);
+          return words?.sure
+            ? taskDocument(
+                () =>
+                  `<div role="alert" data-task-review-refusal><p>${h(words.sentence)} Nothing was changed.</p></div>${back}`,
+              )
+            : null;
+        };
+        // Nobody can have agreed for a record this Task makes first.
+        const unread =
+          !known && stepMove
+            ? wordsFirst(
+                wordsOf(stepMove.effect).map(({ consent, askedWhen }) => ({
+                  digest: '',
+                  title: consent.title,
+                  text: consent.text,
+                  sure: askedWhen === undefined,
+                })),
+              )
+            : null;
+        if (unread) return unread;
         const ids =
           step.each && bound?.source === 'selected'
             ? includedRows
@@ -8582,6 +8642,29 @@ async function submitTaskStage(
               : [];
         for (const id of ids)
           if (typeof id === 'string' && id) {
+            // CURRENCY-1: what the step fills in, as far as it is known by now.
+            const answers = Object.fromEntries(
+              step.bindings.flatMap(({ path, value }) =>
+                path.length === 2 &&
+                path[0] === 'arguments' &&
+                ['record', 'input', 'selected', 'literal'].includes(
+                  value.source,
+                )
+                  ? [
+                      [
+                        path[1]!,
+                        resolveValue(
+                          value,
+                          current.data,
+                          { ...inputs, ...preparedRows[id] },
+                          {},
+                          {},
+                        ),
+                      ],
+                    ]
+                  : [],
+              ),
+            );
             // SELL-HOME-1: a press that would be refused is not offered.
             const stop = current.data.scope
               ? await gateways.operationGateway.previewMoveStop(
@@ -8597,14 +8680,37 @@ async function submitTaskStage(
                 () =>
                   `<div role="alert" data-task-review-refusal><p>${h(stop)}</p></div>${back}`,
               );
+            const words = wordsFirst(
+              await gateways.operationGateway.previewWords(
+                view as never,
+                step.operation.targetId,
+                id,
+                current.data.scope,
+              ),
+            );
+            if (words) return words;
             looked.push(
               ...(await gateways.operationGateway.previewMoveWarnings(
                 view as never,
                 step.operation.targetId,
                 id,
                 current.data.scope,
+                [],
+                answers,
               )),
             );
+            // CURRENCY-1: the yes holds for the rate it was shown.
+            const worth = await gateways.operationGateway.previewRuleWorth(
+              view as never,
+              step.operation.targetId,
+              id,
+              current.data.scope,
+              answers,
+            );
+            if (worth !== null) {
+              worths[`${step.operation.targetId} ${id}`] = worth;
+              looked.push(worth);
+            }
           }
       }
       if (generation !== current.preparation || current.confirmed)
@@ -8697,10 +8803,13 @@ async function submitTaskStage(
               `<p role="alert" data-move-warning>${h(MOVE_CONDITION_SENTENCES.warned([...new Set(looked)].join(' ')))}</p>`,
             ]
           : []),
-        ...[...unlooked].map(
-          (operationId) =>
-            `<p role="alert" data-move-unlooked>${h(MOVE_CONDITION_SENTENCES.unlooked(moves.find((m) => m.operationId === operationId)?.label ?? 'A step'))}</p>`,
-        ),
+        // CURRENCY-1: of a posting rule alone the books say it, and only in another currency.
+        ...[...unlooked]
+          .filter((id) => warns.some((m) => m.operationId === id))
+          .map(
+            (operationId) =>
+              `<p role="alert" data-move-unlooked>${h(MOVE_CONDITION_SENTENCES.unlooked(moves.find((m) => m.operationId === operationId)?.label ?? 'A step'))}</p>`,
+          ),
       ].join('');
       // BOOKED-STAGES-1: hours the record's own dates would leave unbilled are
       // said here, before they are recorded.
@@ -8772,6 +8881,7 @@ async function submitTaskStage(
             : current.offers
               ? Object.freeze(moveLinesShown(current.offers, inputs))
               : null,
+        ...(Object.keys(worths).length && { worths }),
         ...(stock ? { stock } : {}),
         ...(exchange ? { exchange: exchange.lines } : {}),
         ...(exchangeFollow ?? bookingFollow ?? {}),
@@ -9116,6 +9226,12 @@ async function submitTaskStage(
       const moved = moveLinesAnswers(current.action, values);
       if (moved) object.arguments = moved;
       Object.assign(object, current.prepared?.stepCarries);
+      // CURRENCY-1: what a posting rule books at home, as it was shown.
+      const worth =
+        current.prepared?.worths?.[
+          `${step.operation.targetId} ${String(object.recordId)}`
+        ];
+      if (worth) object[RULE_WORTH_SEEN] = worth;
       return object;
     };
     // TASKS-SURVIVE-1: before the first step, in one statement, the plan,
@@ -9393,7 +9509,7 @@ async function submitTaskStage(
           taskCompanyOf(
             current.data.ticked?.get(current.action.actionId),
             current.inputs,
-          ) ?? tickCompanyOf(current.data.record, operation.operationId);
+          ) ?? tickCompanyOf(current.data.record, operation);
         const result = await gateways.operationGateway.invoke(
           view,
           {
@@ -9956,8 +10072,10 @@ async function submitTaskStage(
       return takes;
     };
     const controls = ordered(
-      headerInputs.filter((input) => input.inputId !== move?.inputId),
+      askedInputs.filter((input) => input.inputId !== move?.inputId),
     ).map((input) => {
+      if (input.inputId === needless.count)
+        return `<input type="hidden" name="${h(input.inputId)}" value="1">`;
       const presentation = input.presentation;
       const problem = fieldErrors.get(input.inputId);
       const takesFocus = presentation?.kind !== 'derived' && focus(problem);
@@ -10964,32 +11082,6 @@ export function renderWorkLog(section: WorkLogSectionView): string {
   return `<section class="panel work-log" data-work-log><h2>${label}</h2>${hint}${first}${older ? `<details class="work-log-older"><summary>Show older</summary>${older}</details>` : ''}</section>`;
 }
 
-const PAY_RATE_STATES = {
-  inForce: 'In force',
-  later: 'Not yet in force',
-  earlier: 'Earlier rate',
-  corrected: 'Replaced by a correction',
-} as const;
-/** LABOUR-COST-2: the Pay rates list, closed until its holder clicks it. */
-export function renderPayRates(rows: readonly PayRateRowView[] | null): string {
-  const open = '<section class="panel pay-rates" data-pay-rates>';
-  if (rows === null)
-    return `${open}<h2>Pay rates</h2><p>Pay rates could not be read. Try again.</p></section>`;
-  if (rows.length === 0)
-    return `${open}<h2>Pay rates</h2><p>No pay rate has been added in this company yet.</p></section>`;
-  // MADE-COST-1: a column more only where a rate is for work.
-  const forWork = rows.some(
-    ({ matches, workerRecordId }) => matches || workerRecordId === null,
-  );
-  const body = rows
-    .map(
-      (row) =>
-        `<tr data-pay-rate="${h(row.lineId)}"><td>${h(row.personName ?? (row.workerRecordId === null ? 'Whoever does it' : 'Name not shown to you'))}</td>${forWork ? `<td>${h(row.about ?? 'All work')}</td>` : ''}<td>${h(row.effectiveFrom)}</td><td>${h(row.rate)}</td><td>${h(row.currency)}</td><td>${h(row.addedBy)}</td><td>${h(PAY_RATE_STATES[row.state])}</td></tr>`,
-    )
-    .join('');
-  return `${open}<h2>Pay rates</h2><details><summary>Show ${rows.length === 1 ? '1 pay rate' : `${String(rows.length)} pay rates`} in this company</summary><table><thead><tr><th scope="col">Person</th>${forWork ? '<th scope="col">For</th>' : ''}<th scope="col">From</th><th scope="col">Rate per hour</th><th scope="col">Currency</th><th scope="col">Added by</th><th scope="col">Today</th></tr></thead><tbody>${body}</tbody></table></details></section>`;
-}
-
 const uncheckedNote = (onHand: StockNumbersAtPlace): string => {
   const note = bookingsNote(onHand);
   return note ? ` <small data-stock-numbers-unchecked>${h(note)}</small>` : '';
@@ -11069,48 +11161,6 @@ export function renderNumbers(options: {
     .join(
       '',
     )}${more || typed.length ? `<label class="stock-number"><small data-stock-numbers-more>${h(more ?? 'Any other number')}</small> <textarea name="${h(key)}" rows="2" placeholder="${example}" aria-label="${h(`${label}, any other number`)}">${h(typed.join('\n'))}</textarea></label>` : ''}${uncheckedNote(onHand)}</div>`;
-}
-
-/** LOT-SERIAL-2 part C: every movement of one lot or serial number. */
-export function renderStockNumberTrace(
-  asked: { readonly number: string; readonly itemId: string | null },
-  companies: ReadonlyMap<string, string>,
-  trace: StockNumberTraceView | null,
-  hrefOf: (record: TracedRecord, company: string) => string | null,
-): string {
-  const form = `<form class="panel" method="get" data-stock-number-search>${asked.itemId ? `<input type="hidden" name="${STOCK_NUMBER_ITEM_PARAMETER}" value="${h(asked.itemId)}">` : ''}<label>Lot or serial number <input name="${STOCK_NUMBER_PARAMETER}" value="${h(asked.number)}" maxlength="80" autocomplete="off" required></label> <button type="submit">Find</button></form>`;
-  if (!asked.number) return form;
-  if (trace === null)
-    return `${form}<p class="panel" role="alert">This number could not be read. Try again.</p>`;
-  const name = (record: TracedRecord | null, company: string) => {
-    if (!record) return '';
-    const href = record.open ? hrefOf(record, company) : null;
-    return href
-      ? `<a href="${h(href)}">${h(record.label)}</a>`
-      : h(record.label);
-  };
-  const sections = trace.found
-    .map((one) => {
-      const rows = one.movements
-        .map(
-          (m) =>
-            `<tr><td>${h(m.day)}</td><td>${h(m.what)}</td><td data-cell-kind="number">${h(m.quantity.startsWith('-') ? m.quantity : `+${m.quantity}`)}</td><td>${h(m.place)}</td><td>${name(m.document, one.company)}</td><td>${name(m.about, one.company)}</td><td>${name(m.party, one.company)}</td></tr>`,
-        )
-        .join('');
-      const now = one.onHand.length
-        ? `On hand now: ${one.onHand.map(({ place, quantity }) => `${quantity} at ${place}`).join(', ')}.`
-        : 'None of it is on hand now.';
-      return `<section class="panel" data-stock-number-trace="${h(one.number)}"><h2>${name(one.item, one.company)} · ${h(one.number)}</h2>${companies.size > 1 ? `<p>${h(companies.get(one.company) ?? '')}</p>` : ''}<p data-stock-number-now>${h(trace.more ? 'It has more movements than are listed here, so what is on hand now is not worked out.' : now)}</p><div class="table-scroll"><table><thead><tr><th scope="col">Day</th><th scope="col">What happened</th><th scope="col">Quantity</th><th scope="col">Place</th><th scope="col">Document</th><th scope="col">For</th><th scope="col">Supplier or customer</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
-    })
-    .join('');
-  const withheld = trace.withheld.length
-    ? `<p class="panel" data-stock-number-withheld>${h(`You may not see the stock movements of ${trace.withheld.map((id) => companies.get(id) ?? 'a company').join(', ')}.`)}</p>`
-    : '';
-  const none =
-    trace.found.length || trace.withheld.length === companies.size
-      ? ''
-      : `<p class="panel" data-stock-number-none>${h(`No stock ever moved under ${asked.number}${asked.itemId ? ' for this item' : ''}.`)}</p>`;
-  return `${form}${none}${sections}${withheld}${trace.more ? '<p class="panel">Only the first 500 movements are listed.</p>' : ''}`;
 }
 
 /* SHOP-STOCK-1: the pages of daily stock (`daily-stock.ts` decides them). */
@@ -11715,7 +11765,8 @@ const renderPopupFillButton = (
 export function renderFillButton(target: {
   readonly surfaceId: string;
   readonly operationId: string;
-  readonly mode: FillMode | 'popup';
+  /** `document`: a form with lines, by the name of the open draft. */
+  readonly mode: FillMode | 'popup' | 'document';
   readonly recordId: string | null;
   readonly actionId?: string;
   /** Where files go on the saved record that the form shows. */
@@ -11734,7 +11785,7 @@ export function renderFillButton(target: {
   ]
     .map(([name, value]) => ` ${name}="${h(value!)}"`)
     .join('');
-  return `<div class="form-fill"${attributes} hidden><button type="button" class="secondary-action" data-fill-pick>Fill from file</button><input type="file" accept="application/pdf,image/jpeg,image/png,text/csv,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.xlsx" multiple hidden data-fill-input aria-label="Files to fill this form from"><button type="button" class="secondary-action" data-fill-photo hidden>Take photo</button><input type="file" accept="image/jpeg,image/png" capture="environment" hidden data-fill-camera aria-label="Photo to fill this form from"><span class="form-fill__status" role="status" aria-live="polite" data-fill-status>PDF, picture or spreadsheet. Nothing is saved until you save it yourself.</span><button type="button" class="link-action" data-fill-undo hidden>Undo fill</button><template data-fill-again-template><button type="button" class="secondary-action" data-fill-again>Add the photo</button></template><template data-fill-mark-template><button type="button" class="form-fill__mark" data-fill-mark></button><span class="form-fill__source" data-fill-source hidden></span></template></div>`;
+  return `<div class="form-fill"${attributes} hidden><button type="button" class="secondary-action" data-fill-pick>Fill from file</button><input type="file" accept="application/pdf,image/jpeg,image/png,text/csv,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.xlsx" multiple hidden data-fill-input aria-label="Files to fill this form from"><button type="button" class="secondary-action" data-fill-photo hidden>Take photo</button><input type="file" accept="image/jpeg,image/png" capture="environment" hidden data-fill-camera aria-label="Photo to fill this form from">${filesHereOffered() ? '<button type="button" class="link-action" data-fill-here>From an email</button><select data-fill-here-list aria-label="A file of an email" hidden></select>' : ''}<span class="form-fill__status" role="status" aria-live="polite" data-fill-status>PDF, picture or spreadsheet. Nothing is saved until you save it yourself.</span><button type="button" class="link-action" data-fill-undo hidden>Undo fill</button><template data-fill-again-template><button type="button" class="secondary-action" data-fill-again>Add the photo</button></template><template data-fill-mark-template><button type="button" class="form-fill__mark" data-fill-mark></button><span class="form-fill__source" data-fill-source hidden></span></template></div>`;
 }
 
 /**

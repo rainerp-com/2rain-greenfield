@@ -2,6 +2,10 @@
  * The words of a stored value that is a choice, a stage or a yes/no: the one
  * place they come from, for the pages and for the papers alike.
  */
+import {
+  choiceWordsOf,
+  type FormSurface,
+} from '../../canonical-model/src/form-words.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
 
 type View = Pick<RequestRuntimeView, 'projections'>;
@@ -15,16 +19,6 @@ interface ShownField {
   readonly kind: string;
   readonly options?: readonly NamedOption[];
 }
-interface EditorField {
-  readonly fieldId: string;
-  readonly presentation?: {
-    readonly kind: string;
-    readonly options?: readonly {
-      readonly value: string;
-      readonly label: string;
-    }[];
-  };
-}
 interface Shown {
   readonly fields: ReadonlyMap<string, ShownField>;
   readonly chosen: ReadonlyMap<string, ReadonlyMap<string, string>>;
@@ -35,10 +29,7 @@ function shownIn(view: View): Shown {
   const payload = view.projections.surface.payload as unknown as {
     readonly surfaces?: readonly {
       readonly fields?: readonly ShownField[];
-      readonly documentEditor?: {
-        readonly headerFields?: readonly EditorField[];
-        readonly lineFields?: readonly EditorField[];
-      };
+      readonly documentEditor?: FormSurface['documentEditor'];
     }[];
   };
   let shown = shownByPayload.get(payload);
@@ -50,27 +41,7 @@ function shownIn(view: View): Shown {
           (fields ?? []).map((field) => [field.fieldId, field] as const),
         ),
       ),
-      chosen: new Map(
-        surfaces.flatMap(({ documentEditor: editor }) =>
-          [
-            ...(editor?.headerFields ?? []),
-            ...(editor?.lineFields ?? []),
-          ].flatMap(({ fieldId, presentation }) =>
-            presentation?.kind === 'choice'
-              ? [
-                  [
-                    fieldId,
-                    new Map(
-                      (presentation.options ?? []).map(
-                        ({ value, label }) => [value, label] as const,
-                      ),
-                    ),
-                  ] as const,
-                ]
-              : [],
-          ),
-        ),
-      ),
+      chosen: choiceWordsOf(surfaces),
     };
     shownByPayload.set(payload, shown);
   }
@@ -79,10 +50,17 @@ function shownIn(view: View): Shown {
 
 /**
  * SMALL-CURES-1 (G): a text field that some form offers as a choice reads
- * everywhere as the words of that choice, never as the value it is kept by. A
- * value its own words begin with ("CAD · Canadian dollar") is no code: it
- * stays short.
+ * everywhere as the words of that choice, never as the value it is kept by
+ * (form-words.ts). By that value, the whole words, as people outside read them;
+ * undefined for any other field.
  */
+export const offeredWords = (
+  view: View,
+  fieldId: string,
+): ReadonlyMap<string, string> | undefined => shownIn(view).chosen.get(fieldId);
+
+/** The same as staff read it. A value its own words begin with
+ * ("CAD · Canadian dollar") is no code: it stays short. */
 export function choiceWords(
   view: View,
   fieldId: string,
@@ -90,9 +68,11 @@ export function choiceWords(
 ): string | undefined {
   const said =
     typeof value === 'string'
-      ? shownIn(view).chosen.get(fieldId)?.get(value)
+      ? offeredWords(view, fieldId)?.get(value)
       : undefined;
-  return said?.startsWith(`${String(value)} `) ? undefined : said;
+  return said === value || said?.startsWith(`${String(value)} `)
+    ? undefined
+    : said;
 }
 
 /**

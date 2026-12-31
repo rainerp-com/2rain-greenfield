@@ -4,6 +4,9 @@ import { randomUUID } from 'node:crypto';
 
 import pg from 'pg';
 
+import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+
 import {
   answer,
   CREW,
@@ -16,6 +19,7 @@ import {
   QUIL,
   SOLD,
   THINGS,
+  UNDO,
   ZIB,
 } from './button-lists-design.js';
 import { COMPANY, type TeaWorld } from './record-copy-world.js';
@@ -168,4 +172,74 @@ export function house({ world, pool }: TeaWorld) {
     return { quillons: plan.length, lines };
   };
   return { make, zibbet, press, quillons, linesOf, all };
+}
+
+/** An action or a yes, as its page does it: read, then confirmed. */
+export function presses(w: TeaWorld) {
+  const { operationGateway: gateway, operationMediation: mediation } =
+    w.app.runtime;
+  const confirm = (operationId: string, input: ImmutableJsonValue) =>
+    w.as('manager', (view) =>
+      gateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId,
+          input,
+          idempotencyKey: randomUUID(),
+          confirmationGrant: mediation.issueOrdinaryGrant(
+            view,
+            operationId,
+            input,
+          ),
+        },
+        mediation.issueInvocation(view, 'UI', COMPANY),
+      ),
+    );
+  return {
+    /** Read, then `meanwhile`, then the yes to what was read. */
+    settle: async (
+      recordId: string,
+      meanwhile: () => Promise<unknown> = () => Promise.resolve(),
+    ) => {
+      const operationId = `${N}operation.${ZIB}_action_settle`;
+      const seen = await w.as('manager', (view) =>
+        gateway.prepareMoveReview(
+          view,
+          mediation.issueInvocation(view, 'UI'),
+          operationId,
+          recordId,
+          COMPANY,
+        ),
+      );
+      assert.ok(seen.grant, JSON.stringify(seen));
+      await meanwhile();
+      return w.as('manager', (view) =>
+        gateway.invoke(
+          view,
+          {
+            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            operationId,
+            input: seen.input,
+            idempotencyKey: randomUUID(),
+            confirmationGrant: seen.grant,
+          },
+          mediation.issueInvocation(view, 'UI'),
+        ),
+      );
+    },
+    undo: async (recordId: string) => {
+      const { revision } = await w.world.read(ZIB, recordId);
+      const at = { recordId, expectedRevision: revision };
+      const seen = await w.as('manager', (view) =>
+        gateway.previewTaskStep(view, UNDO, { ...at, company: COMPANY }),
+      );
+      assert.equal(seen?.kind, 'preview', JSON.stringify(seen));
+      return confirm(UNDO, {
+        ...at,
+        arguments: { reason: 'made by mistake' },
+        read: String(seen.carries?.read),
+      });
+    },
+  };
 }

@@ -307,3 +307,10 @@ Each needs its own ADR and confirmation-class effects under the framework rule.
 | Stripe | Bind the merchant account and payment/refund occurrence. Use hosted payment references, scoped idempotency, signed events and settlement reconciliation. Money changes enter their own confirmed Semantic Operations. |
 | QuickBooks | Bind the OAuth grant to one company and realm. Serialize token refresh and rotate scoped references atomically. Version account/tax mappings, persist backfill and incremental cursors, reconcile remote IDs and revisions, and surface conflicts before posting. |
 | SMS | Bind a verified company number, consent and opt-outs per recipient. Enforce throughput limits, correlate signed inbound messages and delivery receipts, and recheck suppression before a queued send. |
+
+## Amendment of 2026-12-28: mailboxes, and a host that a person types (MAIL-1)
+
+- **In place of Resend** a company sends from its own mailbox: an ordinary mail server first, then Outlook. The provider pages above on Resend describe no built connector.
+- **A mail server is typed by the owner of the company**, so it is no entry of a definition's allowed hosts. It gets a way out of its own, `guarded-connection.ts`: the name is looked up once, every address of it must be on the public internet and not our own, exactly the checked address is dialled, nothing is followed, and TLS proves the name. `connector-transport.ts` stays the one way out to listed hosts. The product binds no look-up and no dialling to it until the owner opens it, whatever a switch of the host says.
+- **Whose keys.** A kind of connection belongs to one login. `connection_secret_read` gives a login only the keys of its own kinds; mailboxes belong to `north_star_mail_worker`, every kind that is not named to `north_star_connector_worker`. Mail's keys are sealed under a key file of their own.
+- **Who connects a mailbox:** the owner's seat alone, each time with the passkey decision `connectionActivate`. The right `connector_configure` does not reach such a kind.

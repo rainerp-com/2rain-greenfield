@@ -1,3 +1,11 @@
+import {
+  ConsentLocaleSchema,
+  ConsentRevisionSchema,
+  ConsentTextSchema,
+  ConsentTitleSchema,
+} from './consent-schema.js';
+import { AskedWhenSchema } from './asked-when-schema.js';
+import { PAPER_FILL_TYPES, PaperFillSchema } from './paper-fill.js';
 import { MOST_DAYS_BACK } from './engine-sources.js';
 import { CustodyBinding } from './custody-schema.js';
 import { LIST_FILE_DATES } from './list-file.js';
@@ -43,13 +51,17 @@ import { LineLimitSchema, MAX_LINE_LIMITS } from './approval-lines.js';
 import {
   MAX_MOVE_CONDITIONS,
   MoveConditionDefinition,
-} from './move-condition.js';
+} from './move-condition-schema.js';
 import { OpenedRecordDefinition } from './opened-record-schema.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
 import { SurfaceLayoutSchema } from './layout.js';
 import { z } from 'zod';
 import { KeptRecordsDefinition } from './kept-records.js';
-import { DOCUMENTS_PAYLOAD_VERSION } from './documents.js';
+import {
+  DOCUMENT_BLOB_MAX_BYTES,
+  DOCUMENT_CONTENT_TYPES,
+  DOCUMENTS_PAYLOAD_VERSION,
+} from './documents.js';
 import {
   DocumentTemplatePointerSchema,
   DocumentTemplateRevisionSchema,
@@ -93,7 +105,9 @@ import { rowRuleSchemas } from './row-rule.js';
 import { farDatesSchemas } from './far-dates.js';
 import { fileImportSchemas } from './file-import.js';
 import { oddRuleSchemas } from './odd-rules.js';
+import { otherNameSchemas } from './other-names.js';
 import { partnerCodeSchemas } from './partner-codes.js';
+import { recordTreeSchemas } from './record-tree.js';
 import { readyBeforeSchemas } from './ready-before.js';
 import { recordCodeSchemas } from './record-codes.js';
 import { recordCopySchemas } from './record-copy-schema.js';
@@ -107,6 +121,7 @@ import {
 import { noBillYetSchemas } from './no-bill-yet.js';
 import { monthlyBookSchemas } from './monthly-books.js';
 import { placedThingSchemas } from './placed-things-schema.js';
+import { readySetSchemas } from './ready-set-schema.js';
 import { ownCompanyBillSchemas } from './own-company-bills.js';
 import { catalogPricingSchemas } from './catalog-pricing.js';
 import { orderedCostSchemas } from './ordered-cost.js';
@@ -121,11 +136,14 @@ import { ApprovalInOrderSchema } from './approval-steps-schema.js';
 import { MAXIMUM_VIEW_TOTALS } from './list-conditions.js';
 import { firstPageSchemas } from './first-page.js';
 import { ownPageSchemas } from './own-page.js';
+import { outsideFormSchemas } from './outside-form-schema.js';
+import { erasingSchemas } from './erasing-schema.js';
 import { outsidePageSchemas } from './outside-page-schema.js';
 import { outsideViewSchemas } from './outside-view-schema.js';
 import { menuCountSchemas } from './menu-count.js';
 import { CompanyLookSchema } from './company-look.js';
 import { stepDeadlineSchemas } from './step-deadline-schema.js';
+import { placePlanSchemas } from './place-plan-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { documentMatchSchemas } from './document-match-schema.js';
 import { postingRuleSchemas } from './posting-rule-schema.js';
@@ -3900,13 +3918,16 @@ const operationRoleNarrowings = z
   .optional();
 
 export const FormulaValidationRuleDefinitionSchema =
-  formulaValidationRuleSchema({
-    canonicalId: CanonicalIdSchema,
-    currencyCode: CurrencyCodeSchema,
-    date: IsoDateValueSchema,
-    decimal: CanonicalSignedDecimalStringSchema,
-    integer: CanonicalIntegerStringSchema,
-  });
+  formulaValidationRuleSchema(
+    {
+      canonicalId: CanonicalIdSchema,
+      currencyCode: CurrencyCodeSchema,
+      date: IsoDateValueSchema,
+      decimal: CanonicalSignedDecimalStringSchema,
+      integer: CanonicalIntegerStringSchema,
+    },
+    AskedWhenSchema,
+  );
 /** The same language without a formula (`validationPredicateSchema`). */
 export const ValidationPredicateDefinitionSchema = validationPredicateSchema({
   canonicalId: CanonicalIdSchema,
@@ -3994,9 +4015,16 @@ const firstPages = {
 const outsideViews = {
   ...outsideViewSchemas(CanonicalIdSchema),
   ...outsidePageSchemas(CanonicalIdSchema),
+  ...outsideFormSchemas(CanonicalIdSchema),
+  // and, beside it, how long what they gave is kept.
+  ...erasingSchemas(CanonicalIdSchema),
 };
 const menuCounts = menuCountSchemas(CanonicalIdSchema);
-const stepDeadlines = stepDeadlineSchemas(CanonicalIdSchema);
+const stepDeadlines = {
+  ...stepDeadlineSchemas(CanonicalIdSchema),
+  // ROUTES-3: work that is at a place, and what may stand on what.
+  ...placePlanSchemas(CanonicalIdSchema),
+};
 // HISTORY-1: the record types whose page lists its changes.
 const changeHistory = {
   ...changeHistorySchemas(CanonicalIdSchema),
@@ -4014,6 +4042,10 @@ const oddRules = oddRuleSchemas(CanonicalIdSchema);
 const recordCopies = recordCopySchemas(CanonicalIdSchema);
 // PARTNER-CODES-1: the record types whose rows are the codes of a partner.
 const partnerCodes = partnerCodeSchemas(CanonicalIdSchema);
+// OTHER-NAMES-1: the record types whose rows are other names, or words.
+const otherNames = otherNameSchemas(CanonicalIdSchema);
+// RECORD-TREE-1: the links by which records stand in a tree.
+const recordTrees = recordTreeSchemas(CanonicalIdSchema);
 // NEW-BESIDE-1: the record types people may add from a form that links to them.
 const newBeside = newBesideSchemas(CanonicalIdSchema);
 const readyBefore = readyBeforeSchemas(CanonicalIdSchema);
@@ -4027,6 +4059,7 @@ const monthlyBooks = {
 };
 // BOOKS-PARTS-1: the pages and statements of engines' parts that are placed.
 const placedThings = placedThingSchemas(CanonicalIdSchema);
+const readySets = readySetSchemas(CanonicalIdSchema);
 // INTERCO-BILL-1: which bill type an invoice becomes in our other companies.
 const ownCompanyBills = ownCompanyBillSchemas(CanonicalIdSchema);
 // PRICES-HOME-1: how the catalog prices a line, where no document says it.
@@ -4042,11 +4075,7 @@ const formulaRules = z
   .max(128)
   .optional();
 
-export const DocumentContentTypeV1Schema = z.enum([
-  'application/pdf',
-  'image/jpeg',
-  'image/png',
-]);
+export const DocumentContentTypeV1Schema = z.enum(DOCUMENT_CONTENT_TYPES);
 
 export const DocumentFilesFieldDefinitionSchema = z.strictObject({
   schemaVersion: z.literal('v6'),
@@ -4063,31 +4092,12 @@ export const DocumentFilesFieldDefinitionSchema = z.strictObject({
 // exact bytes, one contact signer and no completion effect. The compiler
 // refuses more than one signer ("not yet", 4b).
 const signatureLabel = z.string().trim().min(1).max(80);
-// Note 12b: the length is counted in Unicode code points, as PostgreSQL's
-// length() counts it when the consent is stored (consent_text_revisions).
-export const ConsentTextSchema = z
-  .string()
-  .refine((text) => [...text].length >= 20 && [...text].length <= 4000, {
-    message: 'Consent text is 20 to 4000 characters.',
-  })
-  .refine((text) => text === text.normalize('NFC'), {
-    message: 'Consent text must be in Unicode normal form C.',
-  })
-  .refine((text) => !/[<>]/u.test(text), {
-    message: 'Consent text is plain text without markup.',
-  });
-export const ConsentRevisionSchema = z.number().int().min(1).max(1_000_000);
-export const ConsentLocaleSchema = z
-  .string()
-  .regex(/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/u);
-export const ConsentTitleSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(120)
-  .refine((title) => title === title.normalize('NFC') && !/[<>]/u.test(title), {
-    message: 'The consent title is plain text without < or >.',
-  });
+export {
+  ConsentLocaleSchema,
+  ConsentRevisionSchema,
+  ConsentTextSchema,
+  ConsentTitleSchema,
+};
 // SIGN-SLOT-CUSTOMIZE S1: the one spelling of a retired document field. Only
 // the signature arm carries it in this vertical; absent means active, so the
 // bytes of existing releases do not change.
@@ -4146,12 +4156,8 @@ export const DocumentCategoryDefinitionSchema = z.strictObject({
   entityId: CanonicalIdSchema,
   fieldId: CanonicalIdSchema,
   label: z.string().trim().min(1).max(80),
-  contentTypes: z.array(DocumentContentTypeV1Schema).min(1).max(3),
-  maxBytes: z
-    .number()
-    .int()
-    .min(1)
-    .max(20 * 1024 * 1024),
+  contentTypes: z.array(DocumentContentTypeV1Schema).min(1).max(7),
+  maxBytes: z.number().int().min(1).max(DOCUMENT_BLOB_MAX_BYTES),
   maxCount: z.number().int().min(1).max(20),
   required: z.boolean(),
   retentionClass: CanonicalIdSchema,
@@ -4406,6 +4412,60 @@ export const ClockTriggerSchema = z.strictObject({
     })
     .optional(),
 });
+const mailWords = z
+  .array(z.string().trim().min(1).max(200))
+  .min(1)
+  .max(20)
+  .optional();
+/**
+ * MAIL-2: an email that comes to a mailbox of the company starts it, once. AT
+ * WHICH mailbox is no part of the release: it is a row of the shared schedule
+ * store, as a clock is. The conditions are, and each has to hold; `takes` names
+ * what starts it although nobody vouches for the email, and is read by whoever
+ * approves it.
+ */
+export const MAIL_TAKES = [
+  'failedCheck',
+  'notChecked',
+  'automatic',
+  'own',
+] as const;
+export const MailTriggerSchema = z.strictObject({
+  kind: z.literal('mail'),
+  triggerVersion: z.literal('v1'),
+  where: z
+    .strictObject({
+      /** Whole addresses, or everything after an @: `@example.com`. */
+      sender: z
+        .array(
+          z
+            .string()
+            .max(200)
+            .regex(/^(?:[^@\s<>,;]+)?@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/u),
+        )
+        .min(1)
+        .max(20)
+        .optional(),
+      /** One of these stands in it; letter case does not count. */
+      subject: mailWords,
+      text: mailWords,
+      files: z.enum(['with', 'without']).optional(),
+    })
+    .optional(),
+  takes: z.array(z.enum(MAIL_TAKES)).max(4).optional(),
+});
+export type MailTrigger = z.infer<typeof MailTriggerSchema>;
+/**
+ * BILL-IN-1: a person puts a file on this files field of a record of the type,
+ * by its form, its page or the camera of a phone. A file that a workflow, a
+ * customer's page or the program itself puts there starts nothing.
+ */
+export const FileTriggerSchema = z.strictObject({
+  kind: z.literal('file'),
+  triggerVersion: z.literal('v1'),
+  recordTypeId: CanonicalIdSchema,
+  fieldId: CanonicalIdSchema,
+});
 export const WORKFLOW_TRIGGER_MEMBERS = Object.freeze({
   goodsReceiptPosted: z.literal('goodsReceiptPosted'),
   recordCreated: RecordCreatedTriggerSchema,
@@ -4414,6 +4474,8 @@ export const WORKFLOW_TRIGGER_MEMBERS = Object.freeze({
   scheduledOnField: ScheduledOnFieldTriggerSchema,
   conditionOnRecord: ConditionOnRecordTriggerSchema,
   clock: ClockTriggerSchema,
+  mail: MailTriggerSchema,
+  file: FileTriggerSchema,
 });
 export const WorkflowTriggerSchema = z.union([
   WORKFLOW_TRIGGER_MEMBERS.goodsReceiptPosted,
@@ -4423,6 +4485,8 @@ export const WorkflowTriggerSchema = z.union([
   WORKFLOW_TRIGGER_MEMBERS.scheduledOnField,
   WORKFLOW_TRIGGER_MEMBERS.conditionOnRecord,
   WORKFLOW_TRIGGER_MEMBERS.clock,
+  WORKFLOW_TRIGGER_MEMBERS.mail,
+  WORKFLOW_TRIGGER_MEMBERS.file,
 ]);
 export type WorkflowTrigger = z.infer<typeof WorkflowTriggerSchema>;
 export type WorkflowTriggerMember = keyof typeof WORKFLOW_TRIGGER_MEMBERS;
@@ -4431,8 +4495,8 @@ export function workflowTriggerMember(
 ): WorkflowTriggerMember {
   return typeof trigger === 'string' ? trigger : trigger.kind;
 }
-/** The record type whose records start it; none: a posted receipt, or a clock
- * that looks for no record. */
+/** The record type whose records start it; none: a posted receipt, an email, or
+ * a clock that looks for no record. */
 export const workflowTriggerRecordType = (
   trigger: WorkflowTrigger,
 ): string | undefined =>
@@ -4440,7 +4504,9 @@ export const workflowTriggerRecordType = (
     ? undefined
     : trigger.kind === 'clock'
       ? trigger.each?.recordTypeId
-      : trigger.recordTypeId;
+      : trigger.kind === 'mail'
+        ? undefined
+        : trigger.recordTypeId;
 export const WorkflowDefinitionSchema = z.strictObject({
   schemaVersion: z.literal('v6'),
   workflowId: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u),
@@ -4460,6 +4526,21 @@ export const WorkflowDefinitionSchema = z.strictObject({
      * body may read, as `queries` are. Absent: none.
      */
     reads: workflowGrantIds.min(1).optional(),
+    /**
+     * BILL-IN-1: the record types a paper may be read into, each with what may
+     * be filled and what it may cost. Absent: the body reads no paper.
+     */
+    papers: z
+      .array(PaperFillSchema)
+      .min(1)
+      .max(PAPER_FILL_TYPES)
+      .refine(
+        (fills) =>
+          new Set(fills.map(({ recordTypeId }) => recordTypeId)).size ===
+          fills.length,
+        'Each record type once',
+      )
+      .optional(),
   }),
 });
 export type WorkflowDefinition = z.infer<typeof WorkflowDefinitionSchema>;
@@ -4515,6 +4596,19 @@ export const RoleChoicesSchema = z
   .refine(
     (ticks) => !ticks.includes('sendPapers') || ticks.includes('makePapers'),
     { message: 'Who may send papers may open them' },
+  )
+  // DOOR-1: a role for an app has nothing that is for a person.
+  .refine((ticks) => !ticks.includes('appShared') || ticks.includes('app'), {
+    message: 'Only a role for an app reads what all companies share as one',
+  })
+  .refine((ticks) => !ticks.includes('appAlone') || ticks.includes('app'), {
+    message: 'Only a role for an app says what it does by itself',
+  })
+  .refine(
+    (ticks) =>
+      !ticks.includes('app') ||
+      ticks.every((tick) => ['app', 'appAlone', 'appShared'].includes(tick)),
+    { message: 'A role for an app has no tick that is for a person' },
   );
 
 const staffRoles = z
@@ -4553,6 +4647,14 @@ const staffRoles = z
           role.applicationPermissions !== 'all',
       ),
     { message: 'Only a role made of selected permissions sees shared names' },
+  )
+  .refine(
+    (roles) =>
+      roles.every(
+        ({ choices, sharedNames }) =>
+          !choices?.includes('app') || sharedNames === undefined,
+      ),
+    { message: 'A role for an app has nothing that is for a person' },
   )
   .refine(
     (roles) =>
@@ -4634,11 +4736,14 @@ const v6NormalizedShape = {
   ...oddRules,
   ...recordCopies,
   ...partnerCodes,
+  ...otherNames,
+  ...recordTrees,
   ...newBeside,
   ...readyBefore,
   ...companyBudget,
   ...monthlyBooks,
   ...placedThings,
+  ...readySets,
   ...ownCompanyBills,
   ...catalogPricing,
   ...documentEmails,
@@ -4846,11 +4951,14 @@ const v6AuthoredShape = {
   ...oddRules,
   ...recordCopies,
   ...partnerCodes,
+  ...otherNames,
+  ...recordTrees,
   ...newBeside,
   ...readyBefore,
   ...companyBudget,
   ...monthlyBooks,
   ...placedThings,
+  ...readySets,
   ...ownCompanyBills,
   ...catalogPricing,
   ...documentEmails,

@@ -4,7 +4,12 @@ import pg from 'pg';
 import { rolePool } from '@north-star/postgres-provider/composed-application-runtime';
 import { registerConfirmationGrantSweep } from '../../../packages/postgres-provider/src/confirmation-grant-store.js';
 import { registerDocumentEmailWork } from '../../../packages/postgres-provider/src/document-email.js';
-import { endOutsideSessions } from '../../../packages/postgres-provider/src/outside-door.js';
+import {
+  emptyOutsideGuests,
+  endOutsideSessions,
+} from '../../../packages/postgres-provider/src/outside-door.js';
+import { erasingNight } from '../../../packages/postgres-provider/src/erasing.js';
+import { carryErasingLines } from '../../../packages/postgres-provider/src/erasing-copy.js';
 import { outsidePictureLooks } from '../../../packages/postgres-provider/src/outside-pictures.js';
 import { registerTaskJournalSweep } from '../../../packages/postgres-provider/src/task-journal.js';
 import { NO_MAIL_SERVICE } from '../../../packages/runtime/src/mail-sender.js';
@@ -119,6 +124,82 @@ export function watchOutsidePictures(
   };
 }
 
+/** OUTSIDE-1: empties what guests of a site kept, once its days are over, at most
+ * once a minute. The site itself shows none of it any more, whether or not this
+ * has come by. */
+export function registerOutsideGuestSweep(pool: Pick<pg.Pool, 'query'>) {
+  let next = 0;
+  return {
+    async poll() {
+      if (performance.now() < next) return;
+      next = performance.now() + 60_000;
+      return emptyOutsideGuests(pool);
+    },
+  };
+}
+
+/** OUTSIDE-1, E: how often the worker looks whether a night is due (the database
+ * runs one a day), and carries what is new to the copy outside. */
+export const ERASING_EVERY_MILLISECONDS = 60_000;
+/**
+ * OUTSIDE-1, E: fills the list of what is due to go, and keeps the copy outside
+ * the database. It erases nothing: there is no function for that. What fails is
+ * reported when it changes, and never stops the worker.
+ */
+export function watchErasing(
+  pool: pg.Pool,
+  report: (line: string) => void,
+  every = ERASING_EVERY_MILLISECONDS,
+) {
+  let looking: Promise<void> | undefined;
+  let last = '';
+  const look = async () => {
+    const wrong: string[] = [];
+    const say = (error: unknown) =>
+      wrong.push(error instanceof Error ? error.message : String(error));
+    try {
+      const { differs, failed } = await carryErasingLines(pool);
+      wrong.push(
+        ...failed,
+        ...differs.map(
+          (one) =>
+            `${one}: the copy outside is not the one this database wrote, so every rule stands still`,
+        ),
+      );
+    } catch (error) {
+      say(error);
+    }
+    try {
+      for (const { environment, went } of await erasingNight(pool))
+        if (went === 'ran')
+          report(`STAFF_ERASING_NIGHT ${JSON.stringify({ environment })}\n`);
+        else if (
+          went.startsWith('failed') ||
+          went === 'clock' ||
+          went === 'unanswered'
+        )
+          wrong.push(`${environment}: ${went}`);
+    } catch (error) {
+      say(error);
+    }
+    const now = wrong.join('; ');
+    if (now !== last && now !== '')
+      report(`STAFF_ERASING_WAITS ${JSON.stringify({ reason: now })}\n`);
+    last = now;
+  };
+  const timer = setInterval(() => {
+    looking ??= look().finally(() => {
+      looking = undefined;
+    });
+  }, every);
+  return {
+    async close() {
+      clearInterval(timer);
+      await looking;
+    },
+  };
+}
+
 /**
  * TASKS-SURVIVE-3 (M4): the retention sweeps of a staff deployment. The staff
  * worker (`staff worker`, started by `staff services`) runs them beside its
@@ -135,11 +216,11 @@ export async function openStaffSweeps(
   workflowWorkerUrl: string | undefined,
   report: (line: string) => void = () => undefined,
 ) {
-  // One connection for the sweeps, one for the sessions from outside and one
-  // for the small copies of pictures.
+  // One connection for the sweeps, one for the sessions from outside, one for
+  // the small copies of pictures and one for the list of what is due to go.
   const pool = workflowWorkerUrl
-    ? new pg.Pool({ connectionString: workflowWorkerUrl, max: 3 })
-    : rolePool(publishingUrl, 'north_star_workflow_worker', 3);
+    ? new pg.Pool({ connectionString: workflowWorkerUrl, max: 4 })
+    : rolePool(publishingUrl, 'north_star_workflow_worker', 4);
   pool.on('error', () => undefined);
   try {
     await assertExactLogin(pool, 'north_star_workflow_worker');
@@ -149,8 +230,10 @@ export async function openStaffSweeps(
   }
   const outside = watchOutsideSessions(pool, report);
   const pictures = watchOutsidePictures(pool, report);
+  const erasing = watchErasing(pool, report);
   const grants = registerConfirmationGrantSweep(pool);
   const journals = registerTaskJournalSweep(pool);
+  const guests = registerOutsideGuestSweep(pool);
   // SEND-MAIL-1: hands approved emails over; no mail service is set up.
   const emails = registerDocumentEmailWork(NO_MAIL_SERVICE)(pool);
   return {
@@ -160,6 +243,7 @@ export async function openStaffSweeps(
         ['confirmationGrants', () => grants.poll()],
         ['taskJournals', () => journals.poll()],
         ['documentEmails', () => emails.poll()],
+        ['outsideGuests', () => guests.poll()],
       ] as const)
         try {
           const swept = await sweep();
@@ -177,7 +261,7 @@ export async function openStaffSweeps(
         }
     },
     async close() {
-      await Promise.all([outside.close(), pictures.close()]);
+      await Promise.all([outside.close(), pictures.close(), erasing.close()]);
       await pool.end();
     },
   };
@@ -204,7 +288,7 @@ export async function openStaffSweepsOrNone(
       'STAFF_SWEEPS_UNAVAILABLE ' +
         JSON.stringify({
           reason:
-            'the retention sweeps of confirmation grants and Task journals do not run, long sessions from outside are not ended, and no small copies of pictures for outside are made or taken away: the workflow worker login could not be opened (' +
+            'the retention sweeps of confirmation grants and Task journals do not run, long sessions from outside are not ended, baskets of people outside are not emptied, no small copies of pictures for outside are made or taken away, and no night lists what is due to go: the workflow worker login could not be opened (' +
             (error instanceof Error ? error.message : String(error)) +
             '); the activation worker runs on',
         }) +

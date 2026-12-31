@@ -18,6 +18,7 @@ import {
   ReadSnapshotIntegrityError,
   ReadSnapshotPolicyChangedError,
   ReadSnapshotScopeError,
+  withManyReads,
   withoutReadSnapshot,
   withReadSnapshot,
   withTrustedRequestRead,
@@ -35,6 +36,7 @@ import {
   identicalReadKey,
   MODULE_RUNTIME_READ_ROLE,
 } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
+import { requestDeadline } from '../../packages/runtime/src/request-deadline.js';
 import { SemanticOperationMediationAuthority } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   meterPoolStatements,
@@ -964,6 +966,60 @@ test('SPEED-1 security fixes: one scope per page, both scopes of a moved grant, 
           ),
           /MODULE_READ_SCOPE_POLICY_CHANGED|policy changed after this read/u,
         );
+
+        // SMALL-FIXES-1: a snapshot opens within the time that is left, as each
+        // read does. It asks for the live policy, held here for five seconds:
+        // without a limit the answer comes late and is no error. (Its end:
+        // staff-signin.test.ts.)
+        for (const [how, reads] of [
+          [
+            'the time of the request',
+            (work: () => Promise<unknown>) =>
+              requestDeadline.run(
+                () => 400,
+                () => withManyReads(runtime, work),
+              ),
+          ],
+          [
+            'the time handed to many reads',
+            (work: () => Promise<unknown>) =>
+              withManyReads(runtime, work, () => 400),
+          ],
+        ] as const) {
+          const holder = await admin.connect();
+          await holder.query('BEGIN');
+          await holder.query(
+            'LOCK TABLE platform.current_policy_epochs IN ACCESS EXCLUSIVE MODE',
+          );
+          const letGo = setTimeout(() => void holder.query('ROLLBACK'), 5_000);
+          try {
+            await assert.rejects(
+              reads(() =>
+                withTrustedRequestRead(runtime, context, principalOf),
+              ),
+              { code: '57014' },
+              `the opening of a snapshot waited beyond ${how}`,
+            );
+          } finally {
+            clearTimeout(letGo);
+            await holder.query('ROLLBACK');
+            holder.release();
+          }
+          // The connection goes back whole, and carries no limit on.
+          assert.equal(
+            await withTrustedRequestRead(
+              runtime,
+              context,
+              async (client) =>
+                (
+                  await client.query<{ statement_timeout: string }>(
+                    'SHOW statement_timeout',
+                  )
+                ).rows[0]!.statement_timeout,
+            ),
+            '0',
+          );
+        }
       } finally {
         await runtime.end();
       }

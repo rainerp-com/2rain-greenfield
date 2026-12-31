@@ -113,6 +113,7 @@ export async function noOtherFact({
   given,
   condition,
   names,
+  looks,
 }: Asked<NoOther>): Promise<FactAnswer | null> {
   const at = { client, storage, condition, recordId: given.recordId };
   const says = await whatItSays(at);
@@ -126,11 +127,13 @@ export async function noOtherFact({
       ),
       condition.entityId,
     );
-  const { rows: held } = await client.query<{ mine: boolean }>(
-    'SELECT pg_try_advisory_xact_lock(hashtextextended($1,0)) AS mine',
-    [keyOf(at, says)],
-  );
-  if (!held[0]!.mine) throw busy(given.subject);
+  if (!looks) {
+    const { rows: held } = await client.query<{ mine: boolean }>(
+      'SELECT pg_try_advisory_xact_lock(hashtextextended($1,0)) AS mine',
+      [keyOf(at, says)],
+    );
+    if (!held[0]!.mine) throw busy(given.subject);
+  }
   // Read after the key: what the one before it wrote is there by now.
   const { own, company, state, said, from } = partsOf(at);
   const { rows } = await client.query<{ id: string; state: string }>(
@@ -163,4 +166,33 @@ export async function noOtherFact({
     : tells(words(title), condition.entityId, 1, [
         { recordId: other.id, title, stateId: other.state },
       ]);
+}
+
+export type SameStorage = Asked<NoOther>['storage'];
+export const quotedName = (name: string) => q(name);
+/**
+ * BILL-IN-1: the same question for a record that was made just now, against
+ * EVERY other one that is not archived, whatever its stage: two drafts of one
+ * paper are one too many. It is asked under the same key as the rule itself.
+ * Which one it is, is never told here. Else the part that is empty.
+ */
+export async function anotherSays(
+  at: At,
+): Promise<'yes' | 'no' | (string & {})> {
+  const says = await whatItSays(at);
+  if (!says) throw new Error('a record that is not there says nothing');
+  const empty = says.said.findIndex((one) => one === null);
+  if (empty >= 0) return at.condition.parts[empty]!.label;
+  await at.client.query(
+    'SELECT pg_advisory_xact_lock(hashtextextended($1,0))',
+    [keyOf(at, says)],
+  );
+  const { own, company, said, from } = partsOf(at);
+  const { rows } = await at.client.query(
+    `SELECT 1 ${from} AND ${company} = $2 AND s.${q(own.recordIdentity.column)} <> $1
+        AND s.archived_at IS NULL
+        AND ${said.map((one, i) => `${one} = ($3::text[])[${String(i + 1)}]`).join(' AND ')} LIMIT 1`,
+    [at.recordId, says.company, says.said],
+  );
+  return rows.length ? 'yes' : 'no';
 }

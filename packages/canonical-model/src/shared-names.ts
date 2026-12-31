@@ -180,7 +180,8 @@ const namesCompany = (scope: Json) => {
   return /_legal_entity_(?:id|scope)$/u.test(String(operand?.parameterId));
 };
 
-function sharedReads(
+/** The types among these reads that belong to no company. */
+export function sharedReads(
   definition: Json,
   permissionIds: readonly string[],
 ): readonly SharedNameType[] {

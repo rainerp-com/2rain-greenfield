@@ -80,6 +80,7 @@ const GUARDS: Readonly<
   linkedIn: [],
   linkedHereIn: [],
   linkedActive: [],
+  linkedHas: [],
   linksAgree: [],
   linesIn: [],
   hasLine: [],
@@ -89,6 +90,8 @@ const GUARDS: Readonly<
   numberGiven: [],
   filesGiven: [],
   signed: [],
+  wordsAgreed: [],
+  planHolds: [],
   unchangedFor: [],
   whenThen: [],
 });

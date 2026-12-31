@@ -18,6 +18,8 @@ import type { Pool, PoolClient } from 'pg';
 
 import type { WorkedOutMark } from '../../canonical-model/src/company-code.js';
 import type {
+  EngineAmountAnswer,
+  EngineAnswer,
   EngineOnly,
   EngineSourceDeclaration,
   ProvidedFigure,
@@ -145,6 +147,9 @@ export type EngineRelation =
       /** FIND-AND-NOTICE-1: the best of more, for a source that answers typed
        * words; any other gives all there is or `tooMany`. */
       readonly more?: true;
+      /** As many as the source's limit, and there are more: the engine left out the
+       * oldest. The block says it beside the rows, their count and their sums. */
+      readonly onlyNewest?: true;
       /** It was read in portions before the block opened its snapshot, for as
        * long as so many took: the block's own time starts after it, so a large
        * company gets its whole list and no refusal. */
@@ -213,6 +218,10 @@ export interface EngineRecordAt {
   /** What only the page knows, handed to the engines: none imports a page. Each
    * reads as this person, and answers null for what they may not open. */
   readonly page: {
+    /** The companies this person sees, by name. */
+    readonly companies: () => Promise<
+      readonly { readonly companyId: string; readonly label: string }[]
+    >;
     /** A type as the sentences of the page call it. */
     readonly typeLabel: (entityId: string) => string;
     /** A value as its own page writes it. */
@@ -253,10 +262,31 @@ export interface EngineTold {
   /** Since when, ISO. */
   readonly since: string;
 }
+/** OUTSIDE-1-B1: what a question is asked about, by the names of its asks. A
+ * minute is its instant, in the company's zone; a record is one this person may
+ * open in this company, and no two lines differ in how many alone. How many of
+ * several lines together is written with the places of the finest of them:
+ * two halves are 1.0, so that nobody takes them for one whole. */
+export interface EngineAsked {
+  readonly once: Readonly<Record<string, string>>;
+  readonly lines: readonly Readonly<Record<string, string>>[];
+  /** The company's, by which every minute was read. */
+  readonly zone: string;
+}
+export type EngineAnswered =
+  /** Yes or no for each line, in their order; null: it cannot be said. Why not
+   * is told to nobody, so an engine keeps it to itself. A question of amounts
+   * is answered with amounts, or with the key of a reason. */
+  | { readonly lines: readonly (EngineAnswer | EngineAmountAnswer | null)[] }
+  /** What was typed cannot be asked: at which box of those said once, and no
+   * more. The sentence is that ask's own, `refused` in the catalogue. */
+  | { readonly problem: { readonly ask: string } };
+
 export interface EngineSourceReader {
   readonly provider: string;
-  /** The sources `record` answers for. */
-  readonly recordSources?: readonly string[];
+  /** The sources `record` answers for; OUTSIDE-1-A2: or by what one is known,
+   * where there are as many as the design has something to tell of. */
+  readonly recordSources?: readonly string[] | ((sourceId: string) => boolean);
   /**
    * What the engine knows of ONE record, one answer for each source that has
    * something to say. `wants` says which of its sources anybody looks at, so
@@ -301,9 +331,10 @@ export interface EngineSourceReader {
    * Instead of `source`, for an engine that needs a step of its own first: its
    * rows, worked out BEFORE the block opens its snapshot and while nobody holds
    * a connection; the block then joins them. It is asked once for the same
-   * question within one page. Null: this source has no such step.
+   * question within one page. Null: this source has no such step, or the step
+   * only asked something, and `source` reads the rows.
    */
-  prepare?(ask: EnginePrepareAsk): Promise<EngineRelation> | null;
+  prepare?(ask: EnginePrepareAsk): Promise<EngineRelation | null> | null;
   /** How many rows one part has for this person, for a source whose number stands
    * on every page: a count, never the records. Null: the part goes by what is not
    * theirs to see. The block holds it to a short time of its own. */
@@ -317,6 +348,13 @@ export interface EngineSourceReader {
     at: EngineShownAt,
     sourceId: string,
   ): Promise<readonly EngineTold[] | null>;
+  /** OUTSIDE-1-B1: the answer to one of its questions. It reads as this person
+   * and writes nothing; only `engine-questions.ts` asks it. */
+  answer?(
+    at: EngineShownAt,
+    questionId: string,
+    asked: EngineAsked,
+  ): Promise<EngineAnswered>;
   /** The columns that are known for one page only, for the rows of a page. It
    * is asked after the snapshot is closed, and reads as this person. */
   shown?(
@@ -337,6 +375,7 @@ const HALVES = [
   'tells',
   'shown',
   'record',
+  'answer',
 ] as const;
 
 /** One registration for each provider and half; the halves may be registered
@@ -405,7 +444,11 @@ export const givesRows = (provider: string): boolean => {
  * source is read like a list, narrowed to the record. */
 export const tellsOfOneRecord = (sourceId: string): boolean =>
   [...readers.values()].some(
-    ({ record, recordSources }) => record && recordSources?.includes(sourceId),
+    ({ record, recordSources }) =>
+      record &&
+      (typeof recordSources === 'function'
+        ? recordSources(sourceId)
+        : recordSources?.includes(sourceId)),
   );
 
 /**
@@ -420,7 +463,9 @@ export async function answersOfRecord(
   const wants = (...sources: readonly string[]) =>
     sources.some((source) => wanted.has(source));
   const answers = await Promise.all(
-    [...readers.values()].map(async ({ record, recordSources = [] }) => {
+    [...readers.values()].map(async ({ record, recordSources: of = [] }) => {
+      const recordSources =
+        typeof of === 'function' ? [...wanted].filter(of) : of;
       if (!record || !wants(...recordSources)) return [];
       const found = await record(at, wants).catch(() =>
         recordSources.map((source) => ({

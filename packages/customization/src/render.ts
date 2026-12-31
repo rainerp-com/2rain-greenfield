@@ -17,6 +17,7 @@ import {
   isLabelSize,
   labelSizeWords,
 } from '../../canonical-model/src/label-paper.js';
+import { isRowPaper } from '../../canonical-model/src/row-papers.js';
 import { showWhenAnswers } from '../../canonical-model/src/layout.js';
 import type {
   ButtonLook,
@@ -106,6 +107,7 @@ import { givesTimeBack } from '../../canonical-model/src/document-generation-sch
 import { keptRecordLines } from '../../canonical-model/src/kept-records.js';
 import { editStageSentences } from './edit-stages.js';
 import {
+  guardAskedLines,
   guardMoveRuleSentence,
   ruledActions,
   moveConditionLines,
@@ -296,9 +298,14 @@ import { takenLimitSentences } from './change-kinds/declare-taken-limit.js';
 import { newBesideSentences } from './change-kinds/declare-new-beside.js';
 import { matchingSentences } from './change-kinds/declare-matching.js';
 import { rowRuleSentences } from './row-rule-words.js';
+import { placePlanSentences } from './place-plan-words.js';
+import { linkLabel } from '../../canonical-model/src/place-plan.js';
 import { changeHistorySentences } from './change-kinds/declare-change-history.js';
 import { fileImportSentences } from './change-kinds/declare-file-import.js';
+import { pastReadyTextsSentences } from '../../canonical-model/src/searched-texts.js';
+import { otherNamesSentences } from './change-kinds/declare-other-names.js';
 import { partnerCodesSentences } from './change-kinds/declare-partner-codes.js';
+import { recordTreeSentences } from './change-kinds/declare-record-tree.js';
 import { recordCodesSentences } from './change-kinds/declare-record-codes.js';
 import { oddRuleSentences } from './odd-rule-words.js';
 import { recordCopySentences } from './change-kinds/declare-record-copy.js';
@@ -309,12 +316,15 @@ import { budgetSentences } from './change-kinds/declare-budget.js';
 import { tickedButtonSentences } from './ticked-button.js';
 import { noBillYetSentences } from './change-kinds/declare-no-bill-yet.js';
 import { enginePartSentences } from './change-kinds/declare-engine-part.js';
+import { readySetSentences } from './change-kinds/declare-ready-set.js';
 import { monthlyBooksSentences } from './change-kinds/declare-monthly-books.js';
 import { ownCompanyBillsSentences } from './change-kinds/declare-own-company-bills.js';
 import { heldMoneySentences } from './change-kinds/declare-held-money.js';
 import { dueAgainChangeSentences } from './due-again-offers.js';
 import { followerChangeSentences } from './follower-words.js';
 import { firstPageSentences } from './first-page-words.js';
+import { outsideFormSentences } from './outside-form-words.js';
+import { erasingSentences } from './erasing-words.js';
 import { outsidePageSentences } from './outside-page-words.js';
 import { outsideViewSentences } from './outside-view-words.js';
 import { menuCountSentences } from './menu-count-words.js';
@@ -328,6 +338,7 @@ import {
   changedAnswerSentences,
   choiceWords,
 } from './created-lists-words.js';
+import { changedFilesSentences } from './button-files-draft.js';
 import { takesNewParts } from '../../canonical-model/src/created-lists.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
 import {
@@ -990,12 +1001,52 @@ export function renderReleaseDiff(input: {
   };
   const listed = (items: readonly string[]) =>
     items.slice(0, -1).join(', ') + ' and ' + items.at(-1)!;
+  // ROUTES-3B: whether its times can be changed, and what its links name.
+  const setTimes = (d: DiffDefinition, setId: string) =>
+    (d.operations ?? []).some((op) => {
+      const b = op.booking as Json | undefined;
+      return (
+        op.lifecycle !== 'retired' &&
+        b?.bindingVersion === 'booking.exactSet/v1' &&
+        b.setId === setId &&
+        b.operation === 'changeInterval'
+      );
+    });
+  const setLinks = (d: DiffDefinition, b: Json) =>
+    new Map(
+      ((b.links ?? []) as readonly Json[]).map((one) => [
+        String(one.slotId),
+        `When all are booked together, ${roleLabel(d, String(one.slotId))} is what “${linkLabel(d, String(one.relationId))}” of the ${entityLabel(d, String(b.ownerEntity))} names.${one.mayBeEmpty === true ? ' While that is empty it is left out.' : ' While that is empty they cannot be held together.'} The role’s own Hold can still book another one.`,
+      ]),
+    );
   const setsBefore = exactSets(from);
   for (const [setId, { hold, b }] of exactSets(to)) {
     const was = setsBefore.get(setId);
     const name = String(hold?.label ?? setId).replace(/^Hold /u, '');
     const slots = b.slots as string[];
     const owner = entityLabel(to, String(b.ownerEntity));
+    const [linkedBefore, linkedNow] = [
+      was ? setLinks(from, was.b) : new Map<string, string>(),
+      setLinks(to, b),
+    ];
+    const more = [
+      ...slots.flatMap((slot) =>
+        linkedNow.get(slot) === linkedBefore.get(slot)
+          ? []
+          : [
+              `“${name}”: ${linkedNow.get(slot) ?? `${roleLabel(to, slot)} is chosen by hand again.`} Bookings held before keep what they were held by.`,
+            ],
+      ),
+      ...(setTimes(to, setId) && !setTimes(from, setId)
+        ? [
+            `The times of all that “${name}” books can be changed together, each to its own, while they are held or confirmed: all of them or none, and only where each one is free. The dates of the ${owner} follow where they follow a booking of one role today. An invoice that was issued does not change.`,
+            `New permission: Change times of ${name}. It is given by name only: no role has it until you give it to one, not even a role with every permission. Whoever uses it also needs the right to change the hours of each role in it.`,
+          ]
+        : []),
+      ...(!setTimes(to, setId) && setTimes(from, setId)
+        ? [`The times of what “${name}” books can no longer be changed.`]
+        : []),
+    ];
     if (!was) {
       lines.push(
         `${owner} books “${name}” together: ${slots.map((s) => roleLabel(to, s)).join(', ')}. Hold, Confirm and Cancel apply to all of them or none.`,
@@ -1011,6 +1062,7 @@ export function renderReleaseDiff(input: {
           ]),
         ])}.`,
         "A person confirms every Hold, Confirm and Cancel of this set, including the assistant's. Holding one role on its own still needs no confirmation.",
+        ...more,
       );
       continue;
     }
@@ -1020,6 +1072,7 @@ export function renderReleaseDiff(input: {
         lines.push(
           `Adds ${roleLabel(to, slot)} to “${name}”. Bookings held before keep their roles; confirm or cancel them as they were held.`,
         );
+    lines.push(...more);
     if (was.hold?.lifecycle !== 'retired' && hold?.lifecycle === 'retired')
       lines.push(
         `Stops new holds and confirmations of “${name}”. Held and confirmed sets can still be cancelled.`,
@@ -1287,9 +1340,11 @@ export function renderReleaseDiff(input: {
   lines.push(...firstPageSentences(from, to));
   // OUTSIDE-1: what people outside the company may be shown.
   lines.push(...outsideViewSentences(from, to));
+  lines.push(...outsideFormSentences(from, to));
   lines.push(...outsidePageSentences(from, to));
   // MENU-COUNT-1: which entries of the menu say how many there are.
   lines.push(...menuCountSentences(from, to));
+  lines.push(...erasingSentences(from, to));
   lines.push(...companyLookSentences(from, to));
   // HISTORY-1: which pages list the changes of their record.
   for (const sentence of changeHistorySentences(
@@ -1312,6 +1367,8 @@ export function renderReleaseDiff(input: {
   lines.push(
     ...newBesideSentences(from as unknown as Json, to as unknown as Json),
   );
+  // ROUTES-3: how work at a place is gone to, and what fits.
+  lines.push(...placePlanSentences(from, to));
   // IMPORT-FILE-1: which lists take a file of records.
   lines.push(
     ...fileImportSentences(from as unknown as Json, to as unknown as Json),
@@ -1322,6 +1379,9 @@ export function renderReleaseDiff(input: {
     // COPY-RECORD-1: what a copy takes along.
     ...recordCopySentences(from as unknown as Json, to as unknown as Json),
     ...partnerCodesSentences(from as unknown as Json, to as unknown as Json),
+    ...otherNamesSentences(from as unknown as Json, to as unknown as Json),
+    ...pastReadyTextsSentences(from, to),
+    ...recordTreeSentences(from as unknown as Json, to as unknown as Json),
   );
   // EXPLAIN-1: what is worth a look.
   lines.push(
@@ -1344,6 +1404,7 @@ export function renderReleaseDiff(input: {
   // BOOKS-PARTS-1: a part of an engine that comes to a page, or goes.
   lines.push(
     ...enginePartSentences(from as unknown as Json, to as unknown as Json),
+    ...readySetSentences(from as unknown as Json, to as unknown as Json),
   );
   // INTERCO-BILL-1: an invoice that becomes a bill in another of our companies.
   lines.push(
@@ -1878,6 +1939,7 @@ export function renderReleaseDiff(input: {
         ...changedReadySentences(to, before, generation),
         ...changedConditionSentences(to, before, generation),
         ...changedAnswerSentences(from.fields, to.fields, before, generation),
+        ...changedFilesSentences(to, before, generation),
         ...(JSON.stringify(before.rules ?? null) ===
         JSON.stringify(generation.rules ?? null)
           ? []
@@ -1891,7 +1953,10 @@ export function renderReleaseDiff(input: {
         );
       continue;
     }
-    lines.push(documentGenerationSentence(to, generation));
+    lines.push(
+      documentGenerationSentence(to, generation),
+      ...changedFilesSentences(to, undefined, generation),
+    );
   }
   lines.push(...laterAmountSentences(from, to));
   // BUILDER-EXISTING-1: the same for records of a type already in use.
@@ -2068,6 +2133,10 @@ export function renderReleaseDiff(input: {
       lines.push(
         'A label is made each time somebody prints it, by whoever may make or preview papers and may open the record. It is not kept with the record, sent or signed.',
       );
+    if (isRowPaper(revision))
+      lines.push(
+        'Papers by this layout are made by a report that names it, one for each of its rows, with the rights of the person who presses. They keep what stood there, are found on that report, and are not files of the record. They cannot be sent, signed or shown to a customer by a link.',
+      );
     if (printsLinkedRecords(revision))
       lines.push(
         'Reads linked records with the rights of the person who makes the paper. What that person may not see is named to them first and left out only when they agree. A paper already made does not change when those records do. A customer can no longer sign or answer it once something printed or added up on it has changed. After the signature the linked records can still be changed, unless “What was agreed stays” is set for them. A paper with parts left out is for use inside the company: it cannot be sent or signed.',
@@ -2132,6 +2201,14 @@ export function renderReleaseDiff(input: {
             (block.words
               ? ` The amount is written in words, in ${AMOUNT_WORDS[block.words].label}.`
               : ''),
+        );
+      } else if (block.kind === 'row') {
+        lines.push(
+          `Shows the figures of the row by the names its report gives them, and what the report divides them by as a table “${block.label}”.`,
+        );
+      } else if (block.kind === 'company') {
+        lines.push(
+          `Shows “${block.label}”, the field “${fieldLabel(to, block.fieldId)}” (${block.fieldId}) of your company.`,
         );
       } else if (block.kind === 'worked') {
         lines.push(
@@ -3114,6 +3191,8 @@ export function renderReleaseDiff(input: {
           `Removes the save check “${rule.message}” from ${entityLabel(from, rule.targetId)}.`,
       );
   }
+  // OUTSIDE-1-A1: a rule on an action that is asked of other records now.
+  lines.push(...guardAskedLines(from, to));
   // SIGNED-MOVE-1 (review B1): where records stop or start being editable.
   lines.push(...editLimitChanges(from as never, to as never));
   // Correct time says for itself that the owner's seat does not give it.

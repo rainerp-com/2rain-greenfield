@@ -1,19 +1,27 @@
 import { nameProof } from './agent-proof.js';
 import type { MintedUuid } from '@north-star/platform-runtime';
 import { noteLostCommit } from '../../runtime/src/operation-fault.js';
+import {
+  PROGRAM_LOGIN,
+  readsAsProgram,
+  RUNTIME_LOGIN,
+} from './runtime-logins.js';
 import { requestDeadline } from '../../runtime/src/request-deadline.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import {
-  agentDelegationOf,
   AuthenticationRequiredError,
   AuthenticatedRequestEntryAdapter,
   assertTrustedRequestContext,
-  standingAuthorityOf,
+  ruleByActor,
+  whoActs,
 } from '@north-star/runtime';
 import { Client, type Pool, type PoolClient, type QueryResultRow } from 'pg';
 
-import type { TrustedRequestContext } from '@north-star/runtime';
+import type {
+  ProgramCallClaim,
+  TrustedRequestContext,
+} from '@north-star/runtime';
 
 export class UnsafeDatabaseRoleError extends Error {
   override readonly name = 'UnsafeDatabaseRoleError';
@@ -160,7 +168,9 @@ export function failReadSnapshot(error: unknown): void {
 export function detachedFromReadSnapshot<T>(
   work: () => Promise<T>,
 ): Promise<T> {
-  return requestEvidence.exit(() => heldSnapshots.exit(work));
+  return requestEvidence.run(undefined, () =>
+    heldSnapshots.run(undefined, work),
+  );
 }
 
 export type TransactionIsolationLevel = 'READ COMMITTED' | 'REPEATABLE READ';
@@ -251,6 +261,17 @@ export class UnauditedRunWriteError extends Error {
 }
 
 const AUDIT_TABLE = 'platform.trust_action_invocations';
+/**
+ * DOOR-2: a question that an app puts to a person changes no record, and its row
+ * is its own evidence: which app, which act, when. Only the functions of 0404 that
+ * hold the app's live call write it, and the mark of that call. For an app alone;
+ * together with any other table it needs its audit row as before.
+ */
+const QUESTION_TABLES: ReadonlySet<string> = new Set([
+  'platform.connection_calls',
+  'platform.workflow_proposals',
+]);
+const NO_TABLES: ReadonlySet<string> = new Set();
 
 /**
  * Rows this session wrote, by table, whoever's rights it wrote them with. The
@@ -272,6 +293,7 @@ async function rowsWritten(
 async function refuseUnauditedRunWrite(
   client: PoolClient,
   before: ReadonlyMap<string, number>,
+  ownEvidence: ReadonlySet<string>,
 ): Promise<void> {
   // The usual answers without reading every table: it wrote nothing at all, or
   // its accepted write is on record (0255 `standing_write_recorded`).
@@ -291,7 +313,7 @@ async function refuseUnauditedRunWrite(
         name !== AUDIT_TABLE && count > (before.get(name) ?? 0),
     )
     .map(([name]) => name);
-  if (written.length > 0)
+  if (written.some((name) => !ownEvidence.has(name)))
     throw new UnauditedRunWriteError(
       `scheduled work wrote without an audit row: ${written.sort().join(', ')}`,
     );
@@ -306,9 +328,17 @@ export async function runWriteCheck(
   client: PoolClient,
   context: TrustedRequestContext,
 ): Promise<(() => Promise<void>) | null> {
-  if (!standingAuthorityOf(context)) return null;
+  // DOOR-1: a program is held to its audit row as a run is.
+  const ownEvidence = ruleByActor(context, {
+    person: () => null,
+    // Its writes go through the gateways and its row is guarded in 0156.
+    aiEmployee: () => null,
+    scheduledRun: () => NO_TABLES,
+    program: () => QUESTION_TABLES,
+  });
+  if (!ownEvidence) return null;
   const before = await rowsWritten(client);
-  return () => refuseUnauditedRunWrite(client, before);
+  return () => refuseUnauditedRunWrite(client, before, ownEvidence);
 }
 
 async function runTrustedTransaction<T>(
@@ -318,7 +348,7 @@ async function runTrustedTransaction<T>(
   remainingMilliseconds = requestDeadline.getStore(),
   onCommitStart?: () => void,
   {
-    role = 'north_star_runtime',
+    role = RUNTIME_LOGIN,
     writerMode,
     writerMs = IMPORT_ATTEMPT_LIMITS.totalMs,
     readCommitted,
@@ -368,7 +398,7 @@ async function runTrustedTransaction<T>(
     transactionOpen = true;
     if (remainingMilliseconds)
       await setTransactionDeadline(client, remainingMilliseconds);
-    await assertRuntimeLoginRole(client, role);
+    await assertRuntimeLoginRole(client, loginFor(context, role));
     await setTrustedIdentity(client, context, mode);
     const settleRun = await runWriteCheck(client, context);
     result = await openTransactions.run(opened, () => run(client));
@@ -615,6 +645,8 @@ export function joinOrOpenReadSnapshot<T>(
 export async function withManyReads<T>(
   pool: Pool,
   work: () => Promise<T>,
+  /** What is left for these reads, where the request itself has no limit. */
+  within?: () => number,
 ): Promise<T> {
   if (
     currentReadSnapshot(pool) ||
@@ -623,11 +655,34 @@ export async function withManyReads<T>(
   )
     return work();
   try {
-    return await withReadSnapshot(pool, work, { retry: false });
+    return await withReadSnapshot(
+      pool,
+      () => {
+        manyReads.add(currentReadSnapshot(pool)!);
+        return work();
+      },
+      { retry: false, ...(within && { within }) },
+    );
   } catch (error) {
     if (!(error instanceof ReadSnapshotPolicyChangedError)) throw error;
-    return work();
+    if (!within) return work();
+    const outer = requestDeadline.getStore();
+    return requestDeadline.run(
+      () => Math.min(within(), outer?.() ?? Infinity),
+      work,
+    );
   }
+}
+/** The snapshots `withManyReads` opened: of an invocation, never of a page. */
+const manyReads = new WeakSet<ReadSnapshot>();
+
+/** `withoutReadSnapshot`, for a read that `withManyReads` may hold with the
+ * others: it leaves the snapshot of a page and stays in one of those. */
+export function withoutPageSnapshot<T>(work: () => Promise<T>): Promise<T> {
+  const snapshot = heldSnapshots.getStore();
+  return snapshot && manyReads.has(snapshot)
+    ? work()
+    : withoutReadSnapshot(work);
 }
 
 /**
@@ -657,13 +712,21 @@ export async function withReadSnapshot<T>(
       readonly signal: AbortSignal;
       readonly remainingMilliseconds: () => number;
     };
+    /** What is left for all of it, set where it opens and where it ends: its
+     * reads keep the time it opened with, at no statement of their own. */
+    readonly within?: () => number;
   } = {},
 ): Promise<T> {
   const existing = options.joinExisting && currentReadSnapshot(pool);
   if (existing && existing.acceptsReads) return work(() => existing.finish());
   const attempts = options.retry === false ? 1 : 2;
   for (let attempt = 1; ; attempt += 1) {
-    const snapshot = new ReadSnapshot(pool, options.deadline, options.opening);
+    const snapshot = new ReadSnapshot(
+      pool,
+      options.deadline,
+      options.opening,
+      options.within,
+    );
     try {
       const result = await requestEvidence.run(snapshot, () =>
         heldSnapshots.run(snapshot, () => work(() => snapshot.finish())),
@@ -764,8 +827,11 @@ function snapshotHandle(
 }
 
 // A live invocation releases the read snapshot but still owes the request its denial evidence.
-const requestEvidence = new AsyncLocalStorage<ReadSnapshot>();
-const heldSnapshots = new AsyncLocalStorage<ReadSnapshot>();
+const requestEvidence = new AsyncLocalStorage<ReadSnapshot | undefined>();
+/** Left by `run(undefined, …)`, never by `exit`: where work that left one opens
+ * a snapshot of its own before its first wait, Node gives the one it left back
+ * afterwards, and the page waits for itself. */
+const heldSnapshots = new AsyncLocalStorage<ReadSnapshot | undefined>();
 /** Set while a joined read runs, so a nested read reuses its turn. */
 const joinedReads = new AsyncLocalStorage<ReadSnapshot>();
 
@@ -821,6 +887,7 @@ class ReadSnapshot {
       readonly remainingMilliseconds: () => number;
     },
     private readonly opening?: SnapshotOpeningRead,
+    private readonly within?: () => number,
   ) {}
 
   get acceptsReads(): boolean {
@@ -838,7 +905,7 @@ class ReadSnapshot {
       );
     return this.#exclusive(async () => {
       await this.#end();
-      return heldSnapshots.exit(work);
+      return heldSnapshots.run(undefined, work);
     });
   }
 
@@ -927,15 +994,9 @@ class ReadSnapshot {
       if (!this.#client || !this.#identity) await this.#open(context);
       const client = this.#client!;
       try {
-        const incoming = requestDeadline.getStore();
-        if (this.deadline || incoming) {
-          await setTransactionDeadline(client, () =>
-            Math.min(
-              incoming?.() ?? Infinity,
-              this.deadline?.remainingMilliseconds() ?? Infinity,
-            ),
-          );
-        }
+        const left =
+          this.deadline || requestDeadline.getStore() ? this.#left() : null;
+        if (left) await setTransactionDeadline(client, left);
         return await joinedReads.run(this, () =>
           run(this.#roleBound(client, role), this.#held),
         );
@@ -946,6 +1007,31 @@ class ReadSnapshot {
         throw error;
       }
     });
+  }
+
+  /** What is left for whatever the snapshot does next, where anybody says. */
+  #left(): (() => number) | null {
+    const limits = [
+      requestDeadline.getStore(),
+      this.deadline?.remainingMilliseconds,
+      this.within,
+    ].filter((one) => one !== undefined);
+    return limits.length > 0
+      ? () => Math.min(...limits.map((left) => left()))
+      : null;
+  }
+
+  /** The time that is left holds for the opening of a snapshot and for its end
+   * too, as for each read: the end asks for the live session of a signed-in
+   * person, which a long save of the same person may be holding. It goes in one
+   * message with BEGIN, so that no page makes a statement more for it. */
+  async #begin(client: PoolClient, begin: string): Promise<void> {
+    const left = this.#left();
+    await client.query(
+      left
+        ? `${begin}; SET LOCAL statement_timeout = ${String(Math.max(1, Math.floor(left())))}`
+        : begin,
+    );
   }
 
   /**
@@ -1026,16 +1112,17 @@ class ReadSnapshot {
       this.deadline?.signal.throwIfAborted();
       await client.query('COMMIT');
       open = false;
-      await client.query(
+      await this.#begin(
+        client,
         staffSessions.has(identity) ? 'BEGIN' : 'BEGIN READ ONLY',
       );
       open = true;
-      if (this.deadline)
-        await setTransactionDeadline(
-          client,
-          this.deadline.remainingMilliseconds,
-        );
-      await setTrustedIdentity(client, identity);
+      await setTrustedIdentity(
+        client,
+        identity,
+        // A program's call is only looked at: this transaction may not lock.
+        whoActs(identity).kind === 'program' ? 'read' : 'write',
+      );
       live =
         (
           await client.query<{ live_policy_version: string }>(
@@ -1076,17 +1163,13 @@ class ReadSnapshot {
     this.#client = client;
     this.#identity = context;
     try {
-      await client.query(
+      await this.#begin(
+        client,
         staffSessions.has(context)
           ? 'BEGIN ISOLATION LEVEL REPEATABLE READ'
           : 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY',
       );
-      if (this.deadline)
-        await setTransactionDeadline(
-          client,
-          this.deadline.remainingMilliseconds,
-        );
-      await assertRuntimeLoginRole(client);
+      await assertRuntimeLoginRole(client, loginFor(context, RUNTIME_LOGIN));
       await setTrustedIdentity(client, context, 'read');
       // Session verification publishes a database clock observation. Seal the
       // snapshot read-only before handing this client to any application read.
@@ -1196,9 +1279,14 @@ function sameIdentity(
   );
 }
 
+/** DOOR-1: a program's calls run on a login of their own, so the database tells
+ * the two apart. Neither login serves the other's requests. */
+const loginFor = (context: TrustedRequestContext, role: string): string =>
+  whoActs(context).kind === 'program' ? PROGRAM_LOGIN : role;
+
 async function assertRuntimeLoginRole(
   client: PoolClient,
-  expectedRole = 'north_star_runtime',
+  expectedRole: string,
 ): Promise<void> {
   const role = await client.query<{
     bypass_rls: boolean;
@@ -1282,13 +1370,16 @@ export async function callTrustedDefiner<R extends QueryResultRow>(
   parameters: readonly unknown[],
 ): Promise<R | undefined> {
   assertTrustedRequestContext(context);
-  if (agentDelegationOf(context))
+  const refused = ruleByActor(context, {
+    person: () => null,
+    aiEmployee: () => 'AI employee issuance',
+    scheduledRun: () => 'standing authority',
+    // DOOR-1: it would take the program's name without asking its call.
+    program: () => 'call of a program',
+  });
+  if (refused)
     throw new UnsafeDatabaseRoleError(
-      'a trusted definer call carries no AI employee issuance',
-    );
-  if (standingAuthorityOf(context))
-    throw new UnsafeDatabaseRoleError(
-      'a trusted definer call carries no standing authority',
+      `a trusted definer call carries no ${refused}`,
     );
   const session = staffSessions.get(context);
   refuseWaitForItself(context, null);
@@ -1695,8 +1786,11 @@ export async function setTrustedIdentity(
   // SQL can record the asking person where a person of record is owed (0156).
   // SCHED-3A: work with nobody present names its authority, its work and its
   // lease, which SQL reads again on every decision and every write (0245).
-  const agent = agentDelegationOf(context);
-  const standing = standingAuthorityOf(context);
+  const who = whoActs(context);
+  const agent = who.kind === 'aiEmployee' ? who.claim : null;
+  const standing = who.kind === 'scheduledRun' ? who.claim : null;
+  if (who.kind === 'program')
+    return setProgramIdentity(client, context, who.claim, mode);
   await client.query(
     `SELECT set_config('north_star.tenant_id', $1, true),
               set_config('north_star.environment_id', $2, true),
@@ -1718,6 +1812,42 @@ export async function setTrustedIdentity(
     ],
   );
   if (mode === 'write') await nameProof(client);
+}
+
+/**
+ * DOOR-1: a program's transaction shows the handle of its call, and the
+ * database says whose it is: the call open and in time, for this very request,
+ * the program on, its key live. A write also locks the connection, so that
+ * switching it off and a write happen one after the other. Only the login of
+ * the answering process may ask.
+ */
+async function setProgramIdentity(
+  client: PoolClient,
+  context: TrustedRequestContext,
+  call: ProgramCallClaim,
+  mode: 'read' | 'write',
+): Promise<void> {
+  const { rowCount } = await client.query(
+    `SELECT set_config('north_star.tenant_id',$1,true),
+      set_config('north_star.environment_id',$2,true),
+      set_config('north_star.principal_id',verified::text,true),
+      set_config('north_star.request_id',$4,true),
+      set_config('north_star.program_call',$5,true),
+      set_config('north_star.program_request',$6,true)
+      FROM platform.connection_call_principal($1::text::uuid,$2::text::uuid,$5,$6,$7) AS verified
+      WHERE verified=$3::uuid`,
+    [
+      context.tenantId,
+      context.environmentId,
+      context.principalId,
+      context.requestId,
+      call.handle,
+      call.requestDigest,
+      mode === 'write',
+    ],
+  );
+  if (!rowCount) throw new AuthenticationRequiredError('program call ended');
+  readsAsProgram(client);
 }
 
 /**

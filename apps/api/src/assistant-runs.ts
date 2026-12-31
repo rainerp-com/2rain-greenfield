@@ -45,6 +45,7 @@ import {
   type StoredRun,
 } from '../../../packages/postgres-provider/src/agent-run-store.js';
 import type { SeenField } from '../../../packages/operations-agent/src/ask-figures.js';
+import { actThing } from '../../../packages/operations-agent/src/step-acts.js';
 import {
   keptFrom,
   seenFields,
@@ -64,6 +65,7 @@ import {
   type AssistantEndpointOptions,
   type RunAction,
 } from './assistant-endpoint.js';
+import { refusalWords } from '../../web/src/refusal-words.js';
 
 export interface AssistantRunsOptions extends Pick<
   AssistantEndpointOptions,
@@ -262,6 +264,21 @@ export function createAssistantRuns(
       agentLimitsForWorker(workerPool, agentRuns.scope, companyId),
     somebodyThere: (runId) => there.in(runId),
     receipt: (_held, operationId, key) => agentRuns.receipt(operationId, key),
+    async actDid({ ownerId, companyId }, asked, key) {
+      const cookie = await cookieOf(ownerId);
+      return (
+        (await runtime.entry.run(
+          { headers: { cookie } },
+          async (view) =>
+            (await runtime.assistantActs?.did(
+              view,
+              asked.act,
+              actThing(companyId, asked.on),
+              { receipt: key, own: asked.number ?? key },
+            )) ?? null,
+        )) !== null
+      );
+    },
     async jobBegan({ ownerId, companyId }, jobId, key) {
       const { bulkJobs } = runtime;
       if (!bulkJobs) return false;
@@ -284,6 +301,7 @@ export function createAssistantRuns(
         ...(options.mintId ? { mintId: options.mintId } : {}),
         // Never asked: with a keeper a plan is done, or waits in the store.
         approve: () => Promise.resolve(false),
+        refusalWords,
         immediateEdits: options.immediateEdits,
         keeper,
         eligibility,
@@ -934,17 +952,20 @@ export function createAssistantRuns(
     const { body, response } = request;
     const now = await look(request, runId);
     const { changeId } = body;
-    if (
-      !now ||
-      !still(now.run) ||
-      now.run.status === 'paused' ||
-      typeof changeId !== 'string' ||
-      now.talk.lastChange()?.changeId !== changeId
-    )
-      return json(response, 409, {
+    const refused = () =>
+      json(response, 409, {
         outcome: 'refused',
         text: 'Nothing to undo now.',
       });
+    /** Nothing is being done in it, and nothing waits to be read. */
+    const quiet = (run: RunState) => still(run) && run.status !== 'paused';
+    if (
+      !now ||
+      !quiet(now.run) ||
+      typeof changeId !== 'string' ||
+      now.talk.lastChange()?.changeId !== changeId
+    )
+      return refused();
     let seq = Number.POSITIVE_INFINITY;
     const early: LiveEvent[] = [];
     const answer = await new Promise<PanelEvent | null>((resolve, reject) => {
@@ -966,12 +987,18 @@ export function createAssistantRuns(
       const leave = watch(runId, hear);
       streams.add(done);
       inCompany(request, (runs) =>
-        runs.add(runId, [
-          {
-            event: { kind: 'said' },
-            words: [{ what: 'undo', body: { changeId } }],
-          },
-        ]),
+        // STOP-CALL-2: asked again where it is written, on the locked run. Of two
+        // presses at one moment both had looked; the second would leave a word
+        // unread that nobody finds, and the worker would go round for ever.
+        runs.add(runId, (run) => {
+          if (!quiet(run)) throw new RunRefusal('notOpen');
+          return [
+            {
+              event: { kind: 'said' },
+              words: [{ what: 'undo', body: { changeId } }],
+            },
+          ];
+        }),
       ).then(
         (stored) => {
           ({ seq } = stored);
@@ -985,7 +1012,11 @@ export function createAssistantRuns(
           reject(error instanceof Error ? error : new Error(String(error)));
         },
       );
+    }).catch((error: unknown) => {
+      if (error instanceof RunRefusal) return 'refused' as const;
+      throw error;
     });
+    if (answer === 'refused') return refused();
     json(
       response,
       200,

@@ -1,4 +1,6 @@
 import { saysItWaits, settlePress } from './ready-before.js';
+import { isRuntimeLogin, worksAsRuntimeLogin } from './runtime-logins.js';
+import { currencySentence } from '../../canonical-model/src/currency-words.js';
 import type { StateWriter } from './record-state-move.js';
 import type { LegacyStockApproval } from './stock-accounting-approval.js';
 import { supplierCreditRefusal } from './supplier-credit-words.js';
@@ -64,6 +66,7 @@ import {
 } from '../../runtime/src/operation-fault.js';
 import { runWriteCheck, setTrustedIdentity } from './request-context.js';
 import { closedThroughWords } from '../../runtime/src/company-time.js';
+import { calendarAt, daySpans } from './day-spans.js';
 import { companyAccountHorizon } from './open-item-detail.js';
 import {
   recordWriterAttempt,
@@ -6227,8 +6230,8 @@ async function assertRuntimeLogin(client: PoolClient): Promise<void> {
        WHERE role.rolname = current_user`);
   const role = result.rows[0];
   if (
-    role?.currentRole !== 'north_star_runtime' ||
-    role.sessionRole !== 'north_star_runtime' ||
+    !role ||
+    !worksAsRuntimeLogin(role.currentRole, role.sessionRole) ||
     role.superuser ||
     role.bypassRls
   ) {
@@ -6255,7 +6258,7 @@ async function assumeModuleRole(client: PoolClient): Promise<void> {
   const assumed = role.rows[0];
   if (
     assumed?.currentRole !== 'north_star_module_runtime' ||
-    assumed.sessionRole !== 'north_star_runtime' ||
+    !isRuntimeLogin(assumed.sessionRole) ||
     assumed.superuser ||
     assumed.bypassRls
   ) {
@@ -6272,8 +6275,7 @@ async function resetModuleRole(client: PoolClient): Promise<void> {
     `SELECT current_user AS "currentRole", session_user AS "sessionRole"`,
   );
   if (
-    role.rows[0]?.currentRole !== 'north_star_runtime' ||
-    role.rows[0]?.sessionRole !== 'north_star_runtime'
+    !worksAsRuntimeLogin(role.rows[0]?.currentRole, role.rows[0]?.sessionRole)
   ) {
     throw postingError(
       'INVENTORY_POSTING_STORAGE_INVALID',
@@ -7010,8 +7012,12 @@ async function enforcePeriodLock(
     const lock = closedThrough.toISOString();
     // LOST-SAYS-1: the day a person reads is the company's own.
     // Whatever happens to that read, this is still the refusal.
-    const calendar = await asRuntime(client, () =>
-      companyAccountHorizon(client, legalEntityId),
+    const calendar = await asRuntime(client, async () =>
+      calendarAt(
+        closedThrough,
+        await daySpans(client, legalEntityId),
+        await companyAccountHorizon(client, legalEntityId),
+      ),
     ).catch(() => null);
     throw postingError(
       'INVENTORY_PERIOD_CLOSED',
@@ -14471,7 +14477,9 @@ export function translateInventoryPostingError(error: unknown): unknown {
                 (stockFinishSentence(named) ??
                 stockTransferSentence(named) ??
                 stockDifferenceSentence(named) ??
-                STOCK_BOOKS_REFUSALS[named])))
+                STOCK_BOOKS_REFUSALS[named] ??
+                // CURRENCY-1: goods priced in another currency than the books.
+                currencySentence(named))))
       : undefined;
   if (booksRefusal)
     return postingError(

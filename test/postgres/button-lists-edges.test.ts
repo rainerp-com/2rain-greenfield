@@ -10,8 +10,6 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
-import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { seededId } from '../agent/agent-world.js';
 import {
   answer,
@@ -35,90 +33,16 @@ import {
   quillonHouse,
   SOLD,
   THINGS,
-  UNDO,
   ZIB,
 } from '../helpers/button-lists-design.js';
 import {
   afterEachList,
   house,
   moment,
+  presses,
   type Values,
 } from '../helpers/button-lists-world.js';
-import {
-  COMPANY,
-  withTeaHouse,
-  type TeaWorld,
-} from '../helpers/record-copy-world.js';
-
-/** An action or a yes, as its page does it: read, then confirmed. */
-function presses(w: TeaWorld) {
-  const { operationGateway: gateway, operationMediation: mediation } =
-    w.app.runtime;
-  const confirm = (operationId: string, input: ImmutableJsonValue) =>
-    w.as('manager', (view) =>
-      gateway.invoke(
-        view,
-        {
-          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-          operationId,
-          input,
-          idempotencyKey: randomUUID(),
-          confirmationGrant: mediation.issueOrdinaryGrant(
-            view,
-            operationId,
-            input,
-          ),
-        },
-        mediation.issueInvocation(view, 'UI', COMPANY),
-      ),
-    );
-  return {
-    /** Read, then `meanwhile`, then the yes to what was read. */
-    settle: async (
-      recordId: string,
-      meanwhile: () => Promise<unknown> = () => Promise.resolve(),
-    ) => {
-      const operationId = `${N}operation.${ZIB}_action_settle`;
-      const seen = await w.as('manager', (view) =>
-        gateway.prepareMoveReview(
-          view,
-          mediation.issueInvocation(view, 'UI'),
-          operationId,
-          recordId,
-          COMPANY,
-        ),
-      );
-      assert.ok(seen.grant, JSON.stringify(seen));
-      await meanwhile();
-      return w.as('manager', (view) =>
-        gateway.invoke(
-          view,
-          {
-            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-            operationId,
-            input: seen.input,
-            idempotencyKey: randomUUID(),
-            confirmationGrant: seen.grant,
-          },
-          mediation.issueInvocation(view, 'UI'),
-        ),
-      );
-    },
-    undo: async (recordId: string) => {
-      const { revision } = await w.world.read(ZIB, recordId);
-      const at = { recordId, expectedRevision: revision };
-      const seen = await w.as('manager', (view) =>
-        gateway.previewTaskStep(view, UNDO, { ...at, company: COMPANY }),
-      );
-      assert.equal(seen?.kind, 'preview', JSON.stringify(seen));
-      return confirm(UNDO, {
-        ...at,
-        arguments: { reason: 'made by mistake' },
-        read: String(seen.carries?.read),
-      });
-    },
-  };
-}
+import { COMPANY, withTeaHouse } from '../helpers/record-copy-world.js';
 
 test(
   'OUTSIDE-1-A5: what a press with several lists meets on its way',

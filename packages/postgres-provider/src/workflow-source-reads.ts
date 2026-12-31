@@ -10,9 +10,11 @@ import {
   WORKFLOW_COLUMN,
   WORKFLOW_FAILED_SOURCE,
   WORKFLOW_OPEN_SOURCE,
+  WORKFLOW_SORTS,
   WORKFLOW_SOURCE_PROVIDER,
   WORKFLOW_STANDS,
   WORKFLOW_YOURS,
+  WORKFLOW_TELLS_PART,
 } from '../../canonical-model/src/workflow-sources.js';
 import {
   NOBODY,
@@ -27,7 +29,7 @@ import {
   type EngineRow,
 } from './engine-source-reads.js';
 import { personAsks } from './person-asks.js';
-import { actLabel, stepWords, stopWords } from './workflow-acts.js';
+import { actLabel, stepWords, stopWords, typeWords } from './workflow-acts.js';
 import {
   workflowAnswersOf,
   type FlowRecordNamed,
@@ -45,6 +47,10 @@ type SourceAsk = Pick<
 const TOO_MANY = { kind: 'tooMany' } as const;
 /** In the place of a record's name. */
 const BY_THE_CLOCK = 'By the clock';
+const begunBy = ({ byMail }: FlowRunTold) =>
+  byMail ? 'By an email' : BY_THE_CLOCK;
+/** Of a question or a start that waits, which does not say which of them. */
+const NO_RECORD = 'By the clock, or by an email';
 const typeOf = (record: FlowRecordNamed | null) =>
   record?.recordTypeId ?? WORKFLOW_CLOCK_PART;
 const namedAs = (record: FlowRecordNamed | null) =>
@@ -79,26 +85,41 @@ async function openRows(
   const rows: { rowId: string; version: string; values: EngineRow }[] = [];
   // One kind never hides the other: what is too many to read is said by name.
   const unread: string[] = [];
-  const types = partIds.filter((one) => one !== WORKFLOW_ASKS_PART);
-  // Questions to this very person; they are about no record.
-  if (ask.pool && partIds.includes(WORKFLOW_ASKS_PART) && !records) {
-    const asked = await personAsks(ask.pool, view).open(company);
-    if (asked.more) unread.push(WORKFLOW_ASKS_PART);
-    for (const one of asked.more ? [] : asked.rows)
-      if (!only?.rowIds || only.rowIds.includes(one.askId))
+  const toViewer: readonly string[] = [WORKFLOW_ASKS_PART, WORKFLOW_TELLS_PART];
+  const types = partIds.filter((one) => !toViewer.includes(one));
+  // Questions and messages to this very person; they are rows about no record.
+  if (ask.pool && types.length < partIds.length && !records) {
+    const asked = await personAsks(ask.pool, view).waiting(company);
+    // Too many of one kind hide none of the other.
+    for (const [part, own] of [
+      [WORKFLOW_ASKS_PART, asked.questions],
+      [WORKFLOW_TELLS_PART, asked.messages],
+    ] as const) {
+      if (!partIds.includes(part)) continue;
+      if (own.more) unread.push(part);
+      const message = part === WORKFLOW_TELLS_PART;
+      for (const one of own.more ? [] : own.rows) {
+        if (only?.rowIds && !only.rowIds.includes(one.askId)) continue;
         rows.push({
           rowId: one.askId,
           version: 'open',
           values: {
             [WORKFLOW_COLUMN.record]: null,
             [WORKFLOW_COLUMN.title]: null,
-            [WORKFLOW_COLUMN.act]: 'Answer a question',
+            [WORKFLOW_COLUMN.act]: message
+              ? 'Read a message'
+              : 'Answer a question',
+            [WORKFLOW_COLUMN.sort]: message
+              ? WORKFLOW_SORTS.message
+              : WORKFLOW_SORTS.question,
             [WORKFLOW_COLUMN.says]: one.question,
             [WORKFLOW_COLUMN.asker]: one.askedBy,
             [WORKFLOW_COLUMN.workflow]: null,
             [WORKFLOW_COLUMN.since]: one.askedAt,
           },
         });
+      }
+    }
   }
   for (const record of types.length ? (records ?? [undefined]) : []) {
     const found = await answers.open(view, {
@@ -121,15 +142,20 @@ async function openRows(
         // An open proposal never changes: it is answered, and then it is gone.
         version: 'open',
         values: {
-          [WORKFLOW_COLUMN.record]: namedAs(one.record),
-          [WORKFLOW_COLUMN.title]: one.record
-            ? await title(one.record)
-            : BY_THE_CLOCK,
+          [WORKFLOW_COLUMN.record]: one.isNew ? null : namedAs(one.record),
+          [WORKFLOW_COLUMN.title]: !one.record
+            ? NO_RECORD
+            : one.isNew
+              ? `A new record: ${typeWords(view, one.record.recordTypeId)}`
+              : await title(one.record),
           [WORKFLOW_COLUMN.act]: actLabel(view, one.act),
+          [WORKFLOW_COLUMN.sort]: WORKFLOW_SORTS.act,
           [WORKFLOW_COLUMN.says]: one.nobody
             ? 'Nobody here may do this. Give somebody the right, or answer it with no.'
-            : one.says,
-          [WORKFLOW_COLUMN.asker]: one.workflowId,
+            : one.app
+              ? one.says && `${one.app.name} writes: ${one.says}`
+              : one.says,
+          [WORKFLOW_COLUMN.asker]: one.app?.name ?? one.workflowId,
           [WORKFLOW_COLUMN.workflow]: one.workflowId,
           [WORKFLOW_COLUMN.since]: one.proposedAt,
         },
@@ -208,7 +234,7 @@ async function runRows(
         [WORKFLOW_COLUMN.record]: namedAs(run.record),
         [WORKFLOW_COLUMN.title]: run.record
           ? await title(run.record)
-          : BY_THE_CLOCK,
+          : begunBy(run),
         [WORKFLOW_COLUMN.workflow]: run.workflowId,
         [WORKFLOW_COLUMN.run]: run.runId,
       };
@@ -301,7 +327,7 @@ async function failedRows(
             ? await title(run.record)
             : run.kept
               ? 'A record that is not shown to you'
-              : BY_THE_CLOCK,
+              : begunBy(run),
           [WORKFLOW_COLUMN.workflow]: run.workflowId,
           [WORKFLOW_COLUMN.since]: run.beganAt,
           [WORKFLOW_COLUMN.what]: [

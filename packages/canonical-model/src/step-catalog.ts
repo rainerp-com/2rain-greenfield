@@ -20,7 +20,13 @@
  * posts or sends says so in `onlyByYes`: it runs under a person's yes that
  * showed its figures, be it the yes of its button, of a reviewed list of steps
  * or of an import; never by a company rule, and never with nobody there.
+ *
+ * An entry with `byAssistant` the AI of a person may do as well, by its name, for
+ * that person and under the limits of the company (`run-rights.ts`): its plan is
+ * the very review that a person gets, and the same engine does it.
+ * Never by a company rule, and never by code of a company's own.
  */
+import type { StepAsk, StepAskLines, StepAskType } from './asked-shape.js';
 import {
   DOCUMENT_SEND_REASON_MAXIMUM,
   DOCUMENT_SEND_TO_MAXIMUM,
@@ -70,8 +76,11 @@ import {
 } from './expected-design.js';
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
 import type { GatheredCostAct } from './gathered-cost.js';
+import { TAX_RETURNS_SOURCE, taxedDesign } from './tax-sources.js';
 import { writeOffOffers } from './write-off.js';
 import { CLOCK_SOURCE } from './clock-source.js';
+import { PROGRAM_SOURCES } from './program-source-ids.js';
+import { MAIL_SOURCES } from './mail-source-ids.js';
 import {
   flowTypes,
   WORKFLOW_FAILED_SOURCE,
@@ -80,10 +89,16 @@ import {
 } from './workflow-sources.js';
 import { cameraReads, LIVE_CODES_SOURCE } from './record-codes.js';
 import { REMEMBERED_SOURCE } from './starting-value-schema.js';
+import { wayFor } from './send-ways.js';
 import { isLabel } from './label-paper.js';
 import { numberedParts } from './numbered-parts.js';
-import type { AskList } from './engine-sources.js';
 import { BOOKS_ACTS, type BooksAct, type BooksActKind } from './books-acts.js';
+import { ACCOUNT_KIND_CHOICES } from './account-kinds.js';
+import {
+  PAY_SOURCE,
+  PAYOUTS_SOURCE,
+  paidOnlineTypes,
+} from './online-payment-types.js';
 
 /**
  * How an entry runs: through the booking writer, as the record's own move, or
@@ -100,7 +115,8 @@ export type StepKind =
   | StepEngineKind;
 /** IMPORT-BOOKS-1: an entry that only a row of somebody's list can carry,
  * because a person says something of each record first (a number, an amount). */
-export type StepRowKind = 'carryIn';
+export type StepRowKind =
+  'carryIn' | 'postJournal' | 'openBooks' | 'oldBooks' | 'putAccounts';
 /** BUTTON-ACTS-1: acts of engines, behind a button of a company's own. */
 export type StepEngineKind =
   | 'moveLine'
@@ -141,6 +157,7 @@ export type StepEngineKind =
   | 'sendBackRequest'
   | 'ledgerFile'
   | 'turnBack'
+  | 'repeat'
   | 'moveMoney'
   | 'nameStatementAccount'
   | 'bringInStatement'
@@ -158,15 +175,24 @@ export type StepEngineKind =
   | 'endRows'
   | 'rowsKeyGone'
   | 'answerRow'
+  | 'payOnline'
+  | 'endPayLink'
+  | 'bookPayment'
+  | 'bookPayments'
+  | 'takeBackPayment'
+  | 'bringPayout'
   | 'makeFromRow'
   | 'bookByRules'
   | 'undoMake'
   | 'writeOff'
+  | 'fileTaxReturn'
+  | 'undoTaxReturn'
   | 'sayYes'
   | 'sayNo'
   | 'stopRun'
   | 'tryAgain'
   | 'setClock'
+  | 'startAtMailbox'
   | 'startNow'
   | 'holdClock'
   | 'giveWorkflow'
@@ -174,8 +200,18 @@ export type StepEngineKind =
   | 'answerAsk'
   | 'addAiLimit'
   | 'liftAiLimit'
+  | 'setCalendar'
   | 'stopBulkJob'
   | 'takeActBack'
+  | 'connectApp'
+  | 'chooseAppRole'
+  | 'newAppKey'
+  | 'endAppKeys'
+  | 'turnAppOff'
+  | 'turnAppOn'
+  | 'pauseApp'
+  | 'undoAppAct'
+  | 'endApp'
   | 'sayRight'
   | 'addCode'
   | 'makeCode'
@@ -184,8 +220,31 @@ export type StepEngineKind =
   | 'forgetChoice'
   | 'openLabels'
   | 'goTo'
+  | 'fitIn'
+  | 'bookNewTimes'
+  | 'planDay'
   | 'countLine'
   | 'openCamera'
+  | 'send'
+  | 'connectMailbox'
+  | 'renewMailbox'
+  | 'connectOutlook'
+  | 'signInMailbox'
+  | 'wordMailbox'
+  | 'testMailbox'
+  | 'seeSender'
+  | 'takeOverMailbox'
+  | 'endMailbox'
+  | 'readMailbox'
+  | 'readersOfMailbox'
+  | 'keepMailbox'
+  | 'emptyMailbox'
+  | 'blankMail'
+  | 'mailWent'
+  | 'mailDidNotGo'
+  | 'takeBackMail'
+  | 'stopAddress'
+  | 'allowAddress'
   | 'chooseCosts'
   | 'costsWait'
   | 'costsBack'
@@ -326,6 +385,53 @@ export interface StepCatalogEntry {
    * the mark that it was done, has it.
    */
   readonly workflowMayPrepare?: true;
+  /**
+   * The company's assistant may do it for a person, by its name and by the same
+   * engine as a button. The closed list is this mark: each act gets it after a
+   * review of its own. Absent means never, and never with `ownerOnly`.
+   *
+   * `withYes` (SAY-ENTRY-1): on a card that the person says yes to, where the
+   * design has the act and with the right to the operations it runs.
+   * `alone` (AI-SEND-1): under the limits of the company, asked first only where
+   * one of them says so. It rests on no operation: its engine alone says who
+   * may, and says what it is to those limits (`StepReading.deed`).
+   */
+  readonly byAssistant?: 'withYes' | 'alone';
+  /** BOOKS-START-1: it may stand in a ready-made set, whose one yes covers
+   * several acts, and how it is then taken back. Absent means never. Only an act
+   * whose review writes nothing, and that leaves a receipt under the key it was
+   * pressed with (`keys: 'form'`), has it. */
+  readonly inSet?: StepInSet;
+}
+/** What an act says itself in every set, and how a set takes it back. */
+export interface StepInSet {
+  readonly says?: Readonly<Record<string, string>>;
+  /** Done once for a company: a set with it is not done a second time. */
+  readonly once?: true;
+  /** What it says instead where the plain act is refused, because what it makes
+   * is there from before and was taken back: then it is put back. The act itself
+   * holds this to what is there, and the person reads it before the yes. */
+  readonly again?: Readonly<
+    Record<string, { readonly same: string } | { readonly says: string }>
+  >;
+  readonly takenBack:
+    | {
+        readonly act: StepEngineKind;
+        /** Each answer of that act: that of this one, or fixed. */
+        readonly answers: Readonly<
+          Record<string, { readonly same: string } | { readonly says: string }>
+        >;
+        /** Only while nothing uses what it made: its engine is asked
+         * (`StepEngine.usedBy`) before the yes and again at the step, under the
+         * lock the act holds. In use it stays, and the engine says why. */
+        readonly unlessUsed?: true;
+        /** Until when it goes, in words that follow "Taken back by …". */
+        readonly until?: string;
+        readonly keeps?: readonly StepEngineKind[];
+      }
+    /** It is not taken back: why, as a sentence. `keeps`, in both: the acts
+     * whose work cannot go while this stands. It is tried before them. */
+    | { readonly stays: string; readonly keeps?: readonly StepEngineKind[] };
 }
 
 const EFFECTS = {
@@ -361,6 +467,8 @@ export interface StepRow {
   readonly asks: readonly StepAsk[];
 }
 
+export type { StepAsk, StepAskLines, StepAskType } from './asked-shape.js';
+
 /**
  * What a press acts on: the record of the page, a saved line, all records of a
  * list, or one row of a source an engine declares (`engine-sources.ts`), by the
@@ -376,76 +484,6 @@ export type StepOn =
    * a list, and on its page where it is a record. */
   | 'row'
   | { readonly row: string };
-
-export type StepAskType =
-  /** One of what the engine offers. */
-  | 'choice'
-  /** BOOKS-PARTS-1: as many of what the engine offers as are ticked; the answer
-   * is their IDs with a comma between. */
-  | 'several'
-  /** A record, looked for by its name. */
-  | 'record'
-  /** A company this person works in. */
-  | 'company'
-  /** An exact decimal above nothing. */
-  | 'quantity'
-  | 'amount'
-  /** `YYYY-MM-DD`. */
-  | 'day'
-  /** A minute of the wall clock, `YYYY-MM-DDTHH:MM`. */
-  | 'minute'
-  | 'yesNo'
-  | 'text'
-  /** MAIL-1: a password or a key. It is sealed when it arrives (`StepEngine.seal`):
-   * what a page carries after that is only the sealed text, no page draws it, and a
-   * company can fill none in on a button. */
-  | 'secret'
-  /** BANK-LINES-1: a file. The page sends it, it is read off the server's own
-   * thread and its rows are held for a while; the answer is the ID they are held
-   * under and the file's name, never the file. */
-  | 'file'
-  /** Ticks on some of what the engine offers: their IDs, by commas. None is an
-   * answer too. */
-  | 'several';
-export interface StepAsk {
-  readonly id: string;
-  /** Our words; a company may put its own on the button. */
-  readonly label: string;
-  readonly type: StepAskType;
-  readonly required: boolean;
-  /** `now`: it starts with what the thing has. */
-  readonly starts: 'now' | 'empty';
-  readonly maximumLength?: number;
-  /** SCAN-1: a text that is a code: a scanner may type it and end with Enter. */
-  readonly takes?: 'code';
-  /** SCAN-1: a scanned record may answer it, where a company says so. */
-  readonly scanned?: true;
-  /** What it offers depends on the answer to this one, asked before it: beside
-   * that one stands a button that brings what is offered up to date. */
-  readonly after?: string;
-  /** BUTTON-FORMS-1: what is typed here never stands in an address. */
-  readonly private?: true;
-  /** BOOKS-EASE-1: it is picked from the rows of a source of
-   * `engine-sources.ts`, in the company of the form, as this person may read
-   * them. Where they may not, a choice is typed as text. What an engine offers
-   * for the same ask goes first; and what is sent is no proof of anything. */
-  readonly from?: AskList;
-  /** BOOKS-EASE-1: the answer is a number or a code that a person can write as
-   * well. Where nothing is offered, or the engine says that its list is not whole
-   * (`StepAsking.partly`), it is written, and the engine judges it. */
-  readonly written?: true;
-}
-/** A group of asks that repeats: the lines of a transfer. */
-export interface StepAskLines {
-  readonly id: string;
-  readonly label: string;
-  readonly type: 'lines';
-  /** More is a refusal in words, never a cut. */
-  readonly most: number;
-  /** It may be left empty; without this one line at least is filled in. */
-  readonly optional?: true;
-  readonly asks: readonly StepAsk[];
-}
 
 /** Where an entry is there: a record type, or a source whose rows are of none;
  * and the operations it rests on. Their rights are asked again at every press,
@@ -880,6 +918,72 @@ const linksThatChange = ({
     needs: 'any',
   }));
 };
+/** ROUTES-3B: the stops that can be put into a trip after they were made, by
+ * their edit and the change of that one link. */
+const stopsToFit = ({
+  part,
+  operationsOf,
+  operationsWith,
+}: DesignIndex): readonly StepOffer[] => {
+  const plans = part('placePlans');
+  if (!plans.length) return [];
+  const links = changeableLinks({
+    operations: operationsWith('setRelationEffect'),
+  });
+  return plans.flatMap(({ entityId, tripRelationId }) => {
+    const type = String(entityId);
+    const link = links.find(
+      (one) => one.entityId === type && one.relationId === tripRelationId,
+    );
+    const [edit] = operationsOf(type, 'updateRecordEffect');
+    return link && edit
+      ? [
+          {
+            entityId: type,
+            operationIds: [String(edit.operationId), link.operationId],
+          },
+        ]
+      : [];
+  });
+};
+/** ROUTES-3B: what goes out and books what goes along, where the times of that
+ * can be changed: each role by its own act, or a set by its. */
+const tripsThatBook = ({
+  part,
+  operationsWith,
+}: DesignIndex): readonly StepOffer[] => {
+  const slots = new Set(
+    part('placePlans').flatMap(({ books }) =>
+      ((books ?? []) as readonly Row[]).map(({ slotId }) => slotId),
+    ),
+  );
+  if (!slots.size) return [];
+  const of = new Map<string, string[]>();
+  for (const { operationId, booking } of operationsWith(
+    'registeredCapabilityEffect',
+  )) {
+    const {
+      operation,
+      slotId,
+      ownerEntity,
+      slots: all,
+    } = (booking ?? {}) as Row & { readonly slots?: readonly string[] };
+    if (
+      operation === 'changeInterval' &&
+      (all ?? [slotId]).some((one) => slots.has(one))
+    )
+      of.set(String(ownerEntity), [
+        ...(of.get(String(ownerEntity)) ?? []),
+        String(operationId),
+      ]);
+  }
+  // Which of them it takes, its bookings say; the engine asks that one.
+  return [...of].map(([entityId, operationIds]) => ({
+    entityId,
+    operationIds,
+    needs: 'any',
+  }));
+};
 /** INTERCO-STOCK-1: a move between own companies is made and posted as two
  * ordinary stock documents, so it rests on the actions of one. */
 const makesMoves = ({ part, operation }: DesignIndex) => {
@@ -965,8 +1069,6 @@ const listsRecords = (surface: Row): boolean => {
   );
 };
 const linkedLists = ({ part }: DesignIndex): readonly StepOffer[] => {
-  const idOf = (value: unknown) =>
-    String((value as Row | undefined)?.targetId ?? '');
   const queries = new Map(
     part('queries').map((one) => [String(one.queryId), one]),
   );
@@ -998,8 +1100,6 @@ const linkedLists = ({ part }: DesignIndex): readonly StepOffer[] => {
 /** The types whose saved records are filled in with lines, on a form of theirs,
  * where a line links to another record. */
 const countedLines = ({ part, operationsOf }: DesignIndex) => {
-  const idOf = (value: unknown) =>
-    String((value as Row | undefined)?.targetId ?? '');
   const relations = new Map(
     part('relations').map((one) => [String(one.relationId), one]),
   );
@@ -1020,24 +1120,15 @@ const countedLines = ({ part, operationsOf }: DesignIndex) => {
       : [];
   });
 };
-/** SCAN-1: every type and every source of rows that has a page, once the camera
- * may read codes. The query it names is that of the type the camera is for. */
-const cameraPages = ({ part }: DesignIndex): readonly StepOffer[] => {
-  const idOf = (value: unknown) =>
-    String((value as Row | undefined)?.targetId ?? '');
-  const queries = part('queries');
-  const coded = part('recordCodes').find(({ camera }) => camera === true);
-  const read = queries.find(
-    (one) =>
-      one.queryType === 'get' &&
-      one.lifecycle !== 'retired' &&
-      !one.readModel &&
-      idOf(one.sourceEntity) === coded?.entityId,
-  );
-  if (!coded || !read) return [];
-  const operationIds = [String(read.queryId)];
+const idOf = (value: unknown) =>
+  String((value as Row | undefined)?.targetId ?? '');
+/** Every type and every source of rows that has a page. */
+const everyPage = (
+  { part }: DesignIndex,
+  offer: Pick<StepOffer, 'operationIds' | 'needs'>,
+): readonly StepOffer[] => {
   const typeOf = new Map(
-    queries.map((one) => [String(one.queryId), idOf(one.sourceEntity)]),
+    part('queries').map((one) => [String(one.queryId), idOf(one.sourceEntity)]),
   );
   return part('surfaces').flatMap((surface): StepOffer[] => {
     if (
@@ -1048,11 +1139,27 @@ const cameraPages = ({ part }: DesignIndex): readonly StepOffer[] => {
     const entityId = typeOf.get(idOf(surface.dataSource));
     const sourceId = (surface.list as Row | undefined)?.sourceId;
     return entityId
-      ? [{ entityId, operationIds }]
+      ? [{ ...offer, entityId }]
       : typeof sourceId === 'string'
-        ? [{ sourceId, operationIds }]
+        ? [{ ...offer, sourceId }]
         : [];
   });
+};
+/** SCAN-1: all of them, once the camera may read codes. The query it names is
+ * that of the type the camera is for. */
+const cameraPages = (index: DesignIndex): readonly StepOffer[] => {
+  const { part } = index;
+  const queries = part('queries');
+  const coded = part('recordCodes').find(({ camera }) => camera === true);
+  const read = queries.find(
+    (one) =>
+      one.queryType === 'get' &&
+      one.lifecycle !== 'retired' &&
+      !one.readModel &&
+      idOf(one.sourceEntity) === coded?.entityId,
+  );
+  if (!coded || !read) return [];
+  return everyPage(index, { operationIds: [String(read.queryId)] });
 };
 const CODE_REFUSALS = {
   ...BUTTON_REFUSALS,
@@ -1274,6 +1381,9 @@ const NO_MONEY_HERE =
   'You cannot book this here. You need the right to write and post journals in that company. Nothing was booked.';
 const BY_NAME =
   'only a person named for it does it, with a reason of their own';
+/** One sentence for a missing right, another company and no such return. */
+const NO_TAX_HERE =
+  'You cannot file here. You need the right to read the posted books and the right to post journals in that company. Nothing was changed.';
 /** What writes a journal, marks it ready and posts it, where a design has all of
  * it: the operations an act that posts one rests on. */
 function writesJournal(index: DesignIndex): readonly string[] | null {
@@ -1327,17 +1437,229 @@ const postsJournal = ({ part }: DesignIndex): readonly Row[] =>
       (documentPosting as Row | undefined)?.engine === JOURNAL_ENGINE,
   );
 
+/** Where a company added journals that repeat: what writes one there. */
+const repeatsJournals = (index: DesignIndex): readonly StepOffer[] => {
+  const writes = writesJournal(index);
+  return writes
+    ? index
+        .part('monthlyBooks')
+        .filter(({ part }) => part === 'repeatingJournal')
+        .map(({ entityId }) => ({
+          entityId: String(entityId),
+          operationIds: writes.slice(0, 2),
+        }))
+    : [];
+};
+/** TAX-BOXES-1: a design with tax and a journal of its own: a return is filed by
+ * the journal's Post, so its right is asked. */
+const filesReturns = (index: DesignIndex): readonly string[] | null => {
+  const [post] = postsJournal(index);
+  return post && taxedDesign(index.part) ? [String(post.operationId)] : null;
+};
+
 const ONLY_A_PERSON =
   'a workflow asks a person, and only that person answers, one row at a time';
+/** DOOR-1: an act on the apps of a company; its engine says who may, for every
+ * row. The database asks the same again. */
+const OWNER_CONNECTS = 'Only the owner of the company.';
+const appAct = (
+  kind: StepEngineKind,
+  {
+    on,
+    label,
+    does,
+    whoMay = OWNER_CONNECTS,
+    asks = [],
+    reads,
+    again,
+    undo,
+    of = PROGRAM_SOURCES.apps,
+  }: Pick<StepButton, 'label' | 'does' | 'reads' | 'again' | 'undo'> & {
+    readonly on?: 'list';
+    /** The list whose rows it is on. */
+    readonly of?: string;
+    readonly whoMay?: string;
+    readonly asks?: readonly StepAsk[];
+  },
+): StepCatalogEntry =>
+  engine(kind, ['record', 'state'], {
+    notAStep: 'a person says it of one app at a time',
+    button: {
+      version: 1,
+      on: on ?? { row: of },
+      label,
+      does,
+      asks,
+      whoMay,
+      offered: {
+        byDesign: () => [{ sourceId: of, operationIds: [], needs: 'any' }],
+      },
+      keys: 'derived',
+      reads,
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed: 'This is not yours to do here.',
+        input: 'Something filled in cannot be used. Nothing was changed.',
+      },
+      again,
+      undo,
+      compared: 'underLocks',
+    },
+  });
+const appText = (
+  id: string,
+  label: string,
+  maximumLength: number,
+): StepAsk => ({
+  id,
+  label,
+  type: 'text',
+  required: true,
+  starts: 'empty',
+  maximumLength,
+});
+
+/** MAIL-1: the lists of the mail of a design that sends papers. MAIL-2: what is
+ * read is there in every design. */
+const ofMail =
+  (sourceId: string, always = false) =>
+  ({ part }: DesignIndex): readonly StepOffer[] =>
+    (always && part('entities').length > 0) ||
+    part('documentEmails').some(({ customerRelationId }) => customerRelationId)
+      ? [{ sourceId, operationIds: [], needs: 'any' }]
+      : [];
+const OWNER_ONLY = 'Only the owner of the company.';
+const KEEPS_MAIL: readonly StepAsk[] = [
+  {
+    id: 'keepDays',
+    label: 'Days its mail is kept, from 30 to 3650',
+    type: 'quantity',
+    required: true,
+    starts: 'now',
+  },
+  {
+    id: 'roomGb',
+    label: 'Room for it in gigabytes, from 1 to 1000',
+    type: 'quantity',
+    required: true,
+    starts: 'now',
+  },
+  {
+    id: 'startsHour',
+    label: 'Workflows its mail may start in an hour, up to 500',
+    type: 'quantity',
+    required: true,
+    starts: 'now',
+  },
+  {
+    id: 'checkedBy',
+    label:
+      'The name your mail service signs its check of a sender with, if you know it',
+    type: 'text',
+    required: false,
+    starts: 'now',
+    maximumLength: 253,
+  },
+];
+const MAY_SEND = 'Who may send that paper by email.';
+const MAY_SEND_ANY = 'Who may send papers of this company by email.';
+const mailText = (
+  id: string,
+  label: string,
+  maximumLength: number,
+  required = true,
+): StepAsk => ({
+  id,
+  label,
+  type: 'text',
+  required,
+  starts: 'now',
+  maximumLength,
+});
+const SECRET: StepAsk = {
+  id: 'password',
+  label: 'Password of the mailbox',
+  type: 'secret',
+  required: true,
+  starts: 'empty',
+  maximumLength: 200,
+};
+const MAILBOX_WORDS: readonly StepAsk[] = [
+  mailText('name', 'Name it comes from', 100, false),
+  mailText('signature', 'Signature under every email', 500, false),
+  mailText(
+    'answersTo',
+    'Answers go to, if not here',
+    EMAIL_ADDRESS_MAXIMUM,
+    false,
+  ),
+  {
+    id: 'dayLimit',
+    label: 'Emails a day at most, up to 1500',
+    type: 'quantity',
+    required: true,
+    starts: 'now',
+  },
+];
+const MAIL_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notAllowed: 'This is not yours to do here.',
+  input: 'Something filled in cannot be used. Nothing was changed.',
+  closed:
+    'Mailboxes cannot be connected here yet: this server has no key to seal a password with. Nothing was changed.',
+} as const;
+/** An act of the mail engine; its engine alone says who may, for every row. */
+const mailAct = (
+  kind: StepEngineKind,
+  sourceId: string,
+  {
+    on,
+    label,
+    does,
+    whoMay,
+    always,
+    asks = [],
+    reads,
+    again,
+    undo,
+    ...more
+  }: Pick<StepButton, 'label' | 'does' | 'reads' | 'again' | 'undo'> &
+    Pick<StepCatalogEntry, 'onlyByYes' | 'also'> & {
+      readonly on?: 'list';
+      /** MAIL-2: also where the design sends nothing. */
+      readonly always?: true;
+      readonly whoMay: string;
+      readonly asks?: readonly StepAsk[];
+    },
+): StepCatalogEntry =>
+  engine(kind, ['record', 'state'], {
+    notAStep: 'a person says it of one mailbox, email or address at a time',
+    ...more,
+    button: {
+      version: 1,
+      on: on ?? { row: sourceId },
+      label,
+      does,
+      asks,
+      whoMay,
+      offered: { byDesign: ofMail(sourceId, always) },
+      keys: 'derived',
+      reads,
+      refusals: MAIL_REFUSALS,
+      again,
+      undo,
+      compared: 'underLocks',
+    },
+  });
+
 /** On the pages of the types a row can stand for, and on a list of the rows
  * themselves; the right is of what each row names. */
 const answersWorkflows =
   (sourceId: string, of: 'acted' | 'started') =>
   ({ part }: DesignIndex): readonly StepOffer[] => {
-    const workflows = part('workflows');
-    if (!workflows.length) return [];
     const types = flowTypes({
-      workflows,
+      workflows: part('workflows'),
+      staffRoles: part('staffRoles'),
       operations: part('operations'),
       queries: part('queries'),
     })[of];
@@ -1360,7 +1682,7 @@ const WORKFLOW_REFUSALS = {
     'It rests on something that is not shown to you, so you cannot answer it. Ask somebody who may see all of it.',
   gone: 'A record it rests on is archived or gone. Nothing was done.',
   refused: 'The act cannot be done now. Nothing was done.',
-  closed: 'Answering a workflow is not open in this company yet.',
+  closed: 'Answering a workflow or an app is not open in this company yet.',
 } as const;
 /** MADE-COST-1: where a type's cost is gathered, by the operation of its act. */
 const gatheredCost =
@@ -1854,6 +2176,211 @@ const ROWS_ENTRIES = {
   }),
 } as const;
 
+const PAY_WHO_MAY =
+  'Who has the right to ask for a payment online in the company, and may open the paper.';
+const PAY_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notAllowed: 'You do not have the right to ask for payments online here.',
+  changed: 'The paper changed since you looked. Look again. Nothing was asked.',
+  refused: 'This cannot be paid online now. Nothing was asked.',
+} as const;
+const BOOK_WHO_MAY =
+  'Who has the right to ask for a payment online in the company, and there makes, issues and uses such a payment.';
+const BOOK_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notAllowed: 'You do not have the right to book such a payment here.',
+  notFound: 'This is no payment that came, or you may not see it.',
+  changed:
+    'The payment or its paper changed since you looked. Look again. Nothing was booked.',
+  refused: 'This cannot be booked now. Nothing was booked.',
+} as const;
+/** PAY-ONLINE-1: a customer pays a paper online, at whatever service is connected. */
+const PAY_ENTRIES = {
+  payOnline: engine('payOnline', ['record', 'figures'], {
+    onlyByYes: 'sends',
+    notAStep: 'a person reads how much is asked for, and until when',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Pay online',
+      does: 'It has the connected payment service open a page where the customer can pay this paper, whole or in part. The link stands on the paper then; whoever has it can pay. It moves no money and books nothing: what comes is booked by a person.',
+      asks: [
+        ask('amount', 'How much', 'amount', { ...NEEDED, starts: 'now' }),
+        ask('until', 'Open until', 'day', { ...NEEDED, starts: 'now' }),
+        ask('connection', 'Which account there', 'choice', { starts: 'now' }),
+      ],
+      offered: {
+        byDesign: ({ part }) =>
+          paidOnlineTypes(part).map((entityId) => ({
+            entityId,
+            operationIds: [],
+            needs: 'any' as const,
+          })),
+      },
+      whoMay: PAY_WHO_MAY,
+      reads: [
+        'the paper and what is left to pay of it',
+        'what was asked for online already, and what came',
+      ],
+      refusals: PAY_REFUSALS,
+      again: 'One form asks once.',
+      undo: { entry: 'endPayLink' },
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  endPayLink: engine('endPayLink', ['record', 'figures'], {
+    notAStep: 'a person ends what a person asked for',
+    button: {
+      version: 1,
+      on: { row: PAY_SOURCE },
+      label: 'End the link',
+      does: 'It has the service close the page where the customer could pay. Until the service says that it is closed, the amount counts as asked for. If somebody paid meanwhile, that is a payment that came.',
+      asks: [],
+      offered: {
+        byDesign: ({ part }) =>
+          paidOnlineTypes(part).length ? [answers(PAY_SOURCE)] : [],
+      },
+      whoMay: PAY_WHO_MAY,
+      reads: ['the link and how it stands'],
+      refusals: PAY_REFUSALS,
+      again: 'A link is ended once.',
+      undo: 'Ask for the payment again.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  bookPayment: engine('bookPayment', ['record', 'figures'], {
+    onlyByYes: 'posts',
+    notAStep: 'a person says whose it is and what it is used on',
+    button: {
+      version: 1,
+      on: { row: PAY_SOURCE },
+      label: 'Book it',
+      does: 'It books a payment that came online, whole: it makes the payment of the customer and uses it on the paper it was asked for, as far as that goes. It waits to be brought to the bank then. What the service keeps for itself is booked with the payout.',
+      asks: [
+        ask('customer', 'Whose payment it is', 'record'),
+        ask('kind', 'Which kind of payment', 'choice'),
+        ask('use', 'Use it on the paper it was asked for', 'yesNo', {
+          starts: 'now',
+        }),
+      ],
+      offered: {
+        byDesign: ({ part }) =>
+          paidOnlineTypes(part).length ? [answers(PAY_SOURCE)] : [],
+      },
+      whoMay: BOOK_WHO_MAY,
+      reads: ['what the service confirmed, and the paper as it stands'],
+      refusals: BOOK_REFUSALS,
+      again: 'A payment is booked once.',
+      undo: 'Make the payment void on its own page. Then it waits here again.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  takeBackPayment: engine('takeBackPayment', ['record', 'figures'], {
+    onlyByYes: 'posts',
+    notAStep: 'a person reads what is made void',
+    button: {
+      version: 1,
+      on: { row: PAY_SOURCE },
+      label: 'Take back what came back',
+      does: 'It follows in the books what the payment service gave back: the payment comes off its papers and is made void, and what stayed of it is booked anew on the same papers. The paper is open again for what went back. It gives no money back.',
+      asks: [],
+      offered: {
+        byDesign: ({ part }) =>
+          paidOnlineTypes(part).length ? [answers(PAY_SOURCE)] : [],
+      },
+      whoMay:
+        'Who has the right to ask for a payment online in the company, and there makes such a payment void.',
+      reads: ['what the service says went back, and the payment as it stands'],
+      refusals: BOOK_REFUSALS,
+      again: 'What went back is taken back once.',
+      undo: 'It is not undone: the money is not here any more. If the customer pays again, that is a new payment.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  bringPayout: engine('bringPayout', ['record', 'figures'], {
+    onlyByYes: 'posts',
+    notAStep: 'a person says into which account it came',
+    button: {
+      version: 1,
+      on: { row: PAYOUTS_SOURCE },
+      label: 'Bring to the bank',
+      does: 'It books that a payout of the payment service came to a bank account: all its payments at once, less what went back in it. What the service kept is booked when you match the line of the bank. It moves no money.',
+      asks: [
+        ask('account', 'Into which account', 'choice', {
+          ...NEEDED,
+          starts: 'now',
+        }),
+      ],
+      offered: {
+        byDesign: ({ part }) => {
+          const operationIds = runsCapability(
+            part('operations'),
+            'northstar.ledger:capability.bank_deposit',
+          );
+          return operationIds.length && paidOnlineTypes(part).length
+            ? [
+                {
+                  sourceId: PAYOUTS_SOURCE,
+                  operationIds,
+                  needs: 'any' as const,
+                },
+              ]
+            : [];
+        },
+      },
+      whoMay:
+        'Who has the right to bring money to the bank in the company, and may see its payouts.',
+      reads: [
+        'the payout as the service confirmed it, and its parts in the books',
+      ],
+      refusals: BOOK_REFUSALS,
+      again: 'A payout is brought once.',
+      undo: 'Void the deposit on the page of the company. Then the payout waits again.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  bookPayments: engine('bookPayments', ['record', 'figures'], {
+    onlyByYes: 'posts',
+    notAStep: 'a person ticks what is booked',
+    button: {
+      version: 1,
+      on: 'record',
+      anywhere: true,
+      company: { ask: 'company' },
+      label: 'Book what came online',
+      does: 'It books several payments that came online at once: all that you tick, each for its customer and on its own paper, or none of them. Only what fits its paper whole is offered.',
+      asks: [
+        ask('company', 'Company', 'company', { ...NEEDED, starts: 'now' }),
+        ask('payments', 'What came', 'several', { starts: 'now' }),
+      ],
+      offered: {
+        byDesign: ({ part }) =>
+          paidOnlineTypes(part).length
+            ? part('entities')
+                .filter(({ lifecycle }) => lifecycle !== 'retired')
+                .map(({ entityId }) => ({
+                  entityId: String(entityId),
+                  operationIds: [],
+                  needs: 'any' as const,
+                }))
+            : [],
+      },
+      whoMay: BOOK_WHO_MAY,
+      reads: ['what the service confirmed, and the papers as they stand'],
+      refusals: BOOK_REFUSALS,
+      again: 'A payment is booked once.',
+      undo: 'Make a payment void on its own page. Then it waits here again.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+} as const;
+
 const PAPER_REFUSALS = {
   ...BUTTON_REFUSALS,
   notThere: 'This line is not there any more, or it is not yours to see.',
@@ -2201,6 +2728,101 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           type: 'amount',
           required: true,
           starts: 'empty',
+        },
+      ],
+    },
+  },
+  // BOOKS-IN-1. By itself a journal is posted by the button of its own Post; here
+  // it is posted in the transaction that makes it and its lines from a list.
+  postJournal: {
+    ...posting('postJournal'),
+    family: 'engine',
+    on: 'own',
+    onlyByYes: 'posts',
+    notAStep: 'a person reads what it posts and says yes',
+    button:
+      'It comes with the rows of a list. One journal is posted by the button of its own page.',
+    onRow: {
+      label: 'Post it with its lines',
+      asks: [
+        {
+          id: 'entry',
+          label: 'Entry number',
+          type: 'text',
+          required: false,
+          starts: 'empty',
+          maximumLength: 120,
+        },
+      ],
+    },
+  },
+  // The balances of the day before the books start, whole, as one journal.
+  openBooks: {
+    ...posting('openBooks'),
+    family: 'engine',
+    on: 'own',
+    onlyByYes: 'posts',
+    notAStep: 'a person reads the whole list and says yes',
+    button: 'It comes with the rows of a list of balances.',
+    onRow: {
+      label: 'Bring in as the balances when the books start',
+      asks: [
+        {
+          id: 'what',
+          label: 'What it is',
+          type: 'text',
+          required: false,
+          starts: 'empty',
+          maximumLength: 120,
+        },
+      ],
+    },
+  },
+  // What the old books said at the end of each month, a journal for each.
+  oldBooks: {
+    ...posting('oldBooks'),
+    family: 'engine',
+    on: 'own',
+    onlyByYes: 'posts',
+    notAStep: 'a person reads the whole list and says yes',
+    button: 'It comes with the rows of a list of old books by month.',
+    onRow: { label: 'Bring in as old books, month by month', asks: [] },
+  },
+  // By itself an account is put by the button of the company's page; here one for
+  // each row of a list. It makes no record: it acts on the company.
+  putAccounts: {
+    ...action('putAccounts', ['record']),
+    family: 'engine',
+    on: 'own',
+    notAStep: 'a person says the number, name and kind of each account',
+    button:
+      'It comes with the rows of a list. One account is put by the button of the company’s page.',
+    onRow: {
+      label: 'Add an account for each row',
+      asks: [
+        {
+          id: 'code',
+          label: 'Number of the account',
+          type: 'text',
+          required: true,
+          starts: 'empty',
+          maximumLength: 32,
+        },
+        {
+          id: 'name',
+          label: 'Name of the account',
+          type: 'text',
+          required: true,
+          starts: 'empty',
+          maximumLength: 200,
+        },
+        {
+          id: 'kind',
+          label: 'Kind of account',
+          type: 'choice',
+          required: true,
+          starts: 'empty',
+          options: ACCOUNT_KIND_CHOICES,
         },
       ],
     },
@@ -3214,7 +3836,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       version: 1,
       on: { row: WORKFLOW_OPEN_SOURCE },
       label: 'Answer',
-      does: 'It gives the answer to a question that the assistant of somebody asked this person. The assistant goes on with it. It is never a yes to anything that the assistant has planned.',
+      does: 'It gives the answer to a question that the assistant of somebody asked this person. The assistant goes on with it. It is never a yes to anything that the assistant has planned. Of a message it only says that this person has read it.',
       asks: [
         {
           id: 'how',
@@ -3291,13 +3913,13 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       version: 1,
       on: { row: WORKFLOW_OPEN_SOURCE },
       label: 'Say yes',
-      does: 'It does what a workflow of yours has prepared: the person reads the act’s own review, with its figures as they are now, and does it by their own press and with their own rights. It is a press, not an approval.',
+      does: 'It does what a workflow of yours has prepared or an app of yours asks for: the person reads the act’s own review, with its figures as they are now, and does it by their own press and with their own rights. It is a press, not an approval.',
       asks: [],
       rightsByRow: true,
       offered: { byDesign: answersWorkflows(WORKFLOW_OPEN_SOURCE, 'acted') },
       keys: 'derived',
       reads: [
-        'which workflow has prepared it, and what it says',
+        'which workflow has prepared it or which app asks, and what it says',
         'what changed since then, where the person may read it',
         'what the act does, worked out now',
       ],
@@ -3315,7 +3937,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       version: 1,
       on: { row: WORKFLOW_OPEN_SOURCE },
       label: 'Say no',
-      does: 'It tells the workflow no. Nothing is done, and the workflow goes on with that answer.',
+      does: 'It says no to the workflow or the app that asks. Nothing is done, and a workflow goes on with that answer.',
       asks: [
         {
           id: 'reason',
@@ -3329,7 +3951,9 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       rightsByRow: true,
       offered: { byDesign: answersWorkflows(WORKFLOW_OPEN_SOURCE, 'acted') },
       keys: 'derived',
-      reads: ['which workflow has prepared it, and what it says'],
+      reads: [
+        'which workflow has prepared it or which app asks, and what it says',
+      ],
       refusals: WORKFLOW_REFUSALS,
       again: 'A second press finds it answered and changes nothing.',
       undo: 'Do the act by hand on its record.',
@@ -3430,6 +4054,35 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       ],
       refusals: CLOCK_REFUSALS,
       again: 'A second press finds the clock set and changes nothing.',
+      undo: { entry: 'holdClock' },
+      compared: 'underLocks',
+    },
+  }),
+  // MAIL-2, BILL-IN-1: a workflow begins that an email, at which mailbox, or a
+  // handed-in file may start.
+  startAtMailbox: engine('startAtMailbox', ['record', 'state'], {
+    notAStep: LOOKED_AFTER,
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: { row: CLOCK_SOURCE },
+      label: 'Let it begin',
+      does: 'It says at which mailbox of the company an email starts a workflow of your own, or that a file somebody hands in starts it. It then works with the rights of whoever said so, as they are on that day, within what was approved for the workflow. Another start of the same workflow ends.',
+      asks: [
+        {
+          id: 'mailbox',
+          label: 'Mailbox',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      rightsByRow: true,
+      offered: { byDesign: looksAfter },
+      keys: 'derived',
+      reads: ['which workflow it is and which mailboxes you read'],
+      refusals: CLOCK_REFUSALS,
+      again: 'A second press finds it chosen and changes nothing.',
       undo: { entry: 'holdClock' },
       compared: 'underLocks',
     },
@@ -3550,6 +4203,351 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       undo: 'A run that goes on can be stopped. One that was put away stays so.',
       compared: 'underLocks',
     },
+  }),
+  // DOOR-1: a company's own programs, each an act on the list of its apps.
+  connectApp: appAct('connectApp', {
+    on: 'list',
+    label: 'Connect an app',
+    does: 'It writes down an app that may read lists of your company. The app gets nothing by it: it needs a role of its own, your passkey and a key.',
+    asks: [
+      appText('name', 'Name of the app', 80),
+      appText('madeBy', 'Who made it and looks after it', 120),
+      appText('dataGoes', 'Where what it reads goes', 200),
+    ],
+    reads: ['the name, who made it, where the data goes, and what comes next'],
+    again: 'A second press finds it there and makes no second one.',
+    undo: { entry: 'endApp' },
+  }),
+  chooseAppRole: appAct('chooseAppRole', {
+    label: 'What it may read',
+    does: 'It gives this app a role that you made for apps in Customize. What is more than you signed before counts after your passkey, not sooner.',
+    asks: [
+      {
+        id: 'role',
+        label: 'Role for the app',
+        type: 'choice',
+        required: true,
+        starts: 'empty',
+      },
+      {
+        id: 'aDay',
+        label: 'How many changes a day may it make by itself?',
+        type: 'quantity',
+        required: false,
+        starts: 'now',
+      },
+    ],
+    reads: [
+      'what the app reads now, and what the role lets it read',
+      'how many changes a day it may make by itself: a new app starts with 1,000; left empty: no limit',
+    ],
+    again: 'A second press chooses the same role and gives nothing more.',
+    undo: { entry: 'chooseAppRole' },
+  }),
+  newAppKey: appAct('newAppKey', {
+    label: 'New key',
+    does: 'It makes a key for this app and shows it once. The key before it ends, now or after some days.',
+    asks: [
+      {
+        id: 'oldKey',
+        label: 'How long the old key still works',
+        type: 'choice',
+        required: true,
+        starts: 'now',
+      },
+    ],
+    reads: ['which app it is, and until when its old key works'],
+    again: 'A second press makes no second key and shows none.',
+    undo: { entry: 'endAppKeys' },
+  }),
+  endAppKeys: appAct('endAppKeys', {
+    label: 'End its keys',
+    does: 'Every key of this app ends now, also one that was to end later. Its next call is refused.',
+    reads: ['which app it is, and when its key was last used'],
+    again: 'A second press finds no key and changes nothing.',
+    undo: 'An ended key never counts again. Make a new one.',
+  }),
+  turnAppOff: appAct('turnAppOff', {
+    label: 'Turn off',
+    does: 'The app reads and does nothing from now on, also in the middle of a call. What it did stays, and its keys stay.',
+    whoMay: 'The owner of the company, and who manages its connections.',
+    reads: ['which app it is, and when its key was last used'],
+    again: 'A second press finds it off and changes nothing.',
+    undo: { entry: 'turnAppOn' },
+  }),
+  turnAppOn: appAct('turnAppOn', {
+    label: 'Turn on again',
+    does: 'The app reads again what you signed for it, with the key it had. What was ticked since then waits for your passkey.',
+    reads: ['which app it is, and since when it is off'],
+    again: 'A second press finds it on and changes nothing.',
+    undo: { entry: 'turnAppOff' },
+  }),
+  pauseApp: appAct('pauseApp', {
+    of: PROGRAM_SOURCES.unusual,
+    label: 'Pause',
+    does: 'The app reads and does nothing from now on, also in the middle of a call. What it did stays, and its keys stay.',
+    whoMay: 'The owner of the company, and who manages its connections.',
+    reads: ['which app it is, and when its key was last used'],
+    again: 'A second press finds it off and changes nothing.',
+    undo: { entry: 'turnAppOn' },
+  }),
+  undoAppAct: {
+    ...appAct('undoAppAct', {
+      of: PROGRAM_SOURCES.did,
+      label: 'Undo',
+      does: 'A record that the app made is put away. Of a record that it changed, the fields get the values back that stood there before. It is done by the person, with their own right, and stands in the history as theirs.',
+      whoMay:
+        'The owner of the company, who also has to hold the right to do it by hand.',
+      reads: [
+        'what the app wrote, and what stands there now',
+        'whether somebody changed it since',
+      ],
+      again: 'What is undone already is not undone a second time.',
+      undo: 'A record that was put away can be restored on its own page. A value is typed again.',
+    }),
+    ticked: {
+      by: 'row',
+      together: ['each'],
+      most: 50,
+      says: 'Each ticked change is undone by itself. One that somebody worked on since is left as it is, and you are told which.',
+    },
+  },
+  endApp: appAct('endApp', {
+    label: 'End',
+    does: 'The app is ended for good, with all its keys. What was refused of it stays in the list.',
+    reads: ['which app it is, and that it cannot come back'],
+    again: 'A second press finds it ended and changes nothing.',
+    undo: 'An ended app does not come back. Connect it again as a new one.',
+  }),
+  // MAIL-1: a company's own mailbox, and what became of its emails. Each is an act
+  // of the mail engine on a list over what it lets others list.
+  connectMailbox: mailAct('connectMailbox', MAIL_SOURCES.mailboxes, {
+    on: 'list',
+    label: 'Connect a mailbox',
+    does: 'It fills in the mailbox your company sends its papers from. Nothing goes from it before you signed it with your passkey.',
+    whoMay: OWNER_ONLY,
+    asks: [
+      mailText('address', 'Email address', EMAIL_ADDRESS_MAXIMUM),
+      mailText('host', 'Mail server, for example mail.your-company.com', 253),
+      {
+        id: 'port',
+        label: 'How it is reached',
+        type: 'choice',
+        required: true,
+        starts: 'now',
+      },
+      mailText('user', 'User name', 200),
+      SECRET,
+      ...MAILBOX_WORDS,
+    ],
+    reads: ['the address, the mail server, and that it needs your passkey'],
+    again: 'A second press finds it there and connects nothing twice.',
+    undo: { entry: 'endMailbox' },
+  }),
+  connectOutlook: mailAct('connectOutlook', MAIL_SOURCES.mailboxes, {
+    on: 'list',
+    label: 'Connect Outlook',
+    does: 'It leads to the sign-in of Microsoft, where the mailbox is chosen that your company sends its papers from. Nothing goes from it before you signed it with your passkey, and no paper before you saw a test.',
+    whoMay: OWNER_ONLY,
+    asks: MAILBOX_WORDS,
+    reads: ['what Microsoft will ask you for, and that it needs your passkey'],
+    again: 'A second press begins the sign-in anew; only the last one counts.',
+    undo: { entry: 'endMailbox' },
+  }),
+  signInMailbox: mailAct('signInMailbox', MAIL_SOURCES.mailboxes, {
+    label: 'Sign in again at Outlook',
+    also: ['sends'],
+    does: 'It leads to the sign-in of Microsoft for the same mailbox, which then goes on with what waits. Another mailbox does not take its place.',
+    whoMay: OWNER_ONLY,
+    reads: ['which mailbox it is and why it is paused'],
+    again: 'A second press begins the sign-in anew.',
+    undo: { entry: 'endMailbox' },
+  }),
+  renewMailbox: mailAct('renewMailbox', MAIL_SOURCES.mailboxes, {
+    label: 'Give the new password',
+    also: ['sends'],
+    does: 'The mailbox goes on with a new password, with what waits. Another address or mail server is another mailbox.',
+    whoMay: OWNER_ONLY,
+    asks: [SECRET],
+    reads: ['which mailbox it is and why it is paused'],
+    again: 'A second press changes nothing.',
+    undo: 'Give another password.',
+  }),
+  wordMailbox: mailAct('wordMailbox', MAIL_SOURCES.mailboxes, {
+    label: 'Name, signature and limit',
+    does: 'It changes the name an email comes from, what stands under every email, where answers go and how many may go in a day.',
+    whoMay: OWNER_ONLY,
+    asks: MAILBOX_WORDS,
+    reads: ['what it is now and what it becomes'],
+    again: 'A second press changes nothing.',
+    undo: 'Change it back.',
+  }),
+  testMailbox: mailAct('testMailbox', MAIL_SOURCES.mailboxes, {
+    label: 'Send a test',
+    does: 'It sends one email with fixed words to the mailbox itself, and to nobody else.',
+    whoMay: OWNER_ONLY,
+    onlyByYes: 'sends',
+    reads: ['to which address it goes, and how many may still go today'],
+    again: 'The same press sends one test, however often it is sent.',
+    undo: 'An email that went cannot be taken back.',
+  }),
+  seeSender: mailAct('seeSender', MAIL_SOURCES.mailboxes, {
+    label: 'Say who the test is from',
+    does: 'It writes down which sender you saw on the test. Papers may go from this mailbox after that, and only when it is the address of the mailbox.',
+    whoMay: OWNER_ONLY,
+    asks: [
+      mailText(
+        'sender',
+        'The address the test came from',
+        EMAIL_ADDRESS_MAXIMUM,
+      ),
+    ],
+    reads: ['which mailbox it is and which address you saw'],
+    again: 'A second press finds it written down and changes nothing.',
+    undo: { entry: 'endMailbox' },
+  }),
+  takeOverMailbox: mailAct('takeOverMailbox', MAIL_SOURCES.mailboxes, {
+    label: 'Take over',
+    does: 'The mailbox of a person who is no longer here becomes yours. It goes on, with what waits, once you signed it with your passkey.',
+    whoMay: OWNER_ONLY,
+    also: ['givesAccess'],
+    reads: ['who connected it'],
+    again: 'A second press changes nothing.',
+    undo: { entry: 'endMailbox' },
+  }),
+  endMailbox: mailAct('endMailbox', MAIL_SOURCES.mailboxes, {
+    label: 'End this mailbox',
+    does: 'Its password is thrown away and nothing goes from it any more. What waits is stopped.',
+    whoMay: OWNER_ONLY,
+    reads: ['how many emails wait and are stopped by it'],
+    again: 'A second press finds it ended.',
+    undo: 'Connect it again.',
+  }),
+  // MAIL-2: a mailbox that is read, and what came to it.
+  readMailbox: mailAct('readMailbox', MAIL_SOURCES.mailboxes, {
+    on: 'list',
+    always: true,
+    label: 'Read a mailbox',
+    does: 'It fills in a mailbox whose mail then stands in a list here. Nothing is read before you signed it with your passkey, and nothing at the mail server is changed. It sends nothing. Its password is kept here: take a mailbox made for this alone, or a password that can only read, if your mail service has one.',
+    whoMay: OWNER_ONLY,
+    asks: [
+      mailText('address', 'Email address', EMAIL_ADDRESS_MAXIMUM),
+      mailText('host', 'Mail server, for example imap.your-company.com', 253),
+      mailText('user', 'User name', 200),
+      SECRET,
+      ...KEEPS_MAIL,
+    ],
+    reads: [
+      'the address, the mail server, how long mail is kept and who sees it',
+    ],
+    again: 'A second press finds it there and connects nothing twice.',
+    undo: { entry: 'endMailbox' },
+  }),
+  readersOfMailbox: mailAct('readersOfMailbox', MAIL_SOURCES.mailboxes, {
+    always: true,
+    label: 'Who reads it',
+    also: ['givesAccess'],
+    does: 'It names somebody who sees everything that came to this mailbox, or takes that back.',
+    whoMay: 'Only whoever connected the mailbox.',
+    asks: [
+      {
+        id: 'person',
+        label: 'Who',
+        type: 'choice',
+        required: true,
+        starts: 'now',
+      },
+      {
+        id: 'may',
+        label: 'They read this mailbox',
+        type: 'yesNo',
+        required: true,
+        starts: 'now',
+      },
+    ],
+    reads: ['who reads it now'],
+    again: 'A second press changes nothing.',
+    undo: 'Press it again and take the name off.',
+  }),
+  keepMailbox: mailAct('keepMailbox', MAIL_SOURCES.mailboxes, {
+    always: true,
+    label: 'How long mail is kept',
+    does: 'It changes how long the mail of a mailbox is kept here and how much room it has. What is over its time is taken away.',
+    whoMay: OWNER_ONLY,
+    asks: KEEPS_MAIL,
+    reads: ['what it is now and what it becomes'],
+    again: 'A second press changes nothing.',
+    undo: 'Change it back. What was taken away does not come back.',
+  }),
+  emptyMailbox: mailAct('emptyMailbox', MAIL_SOURCES.mailboxes, {
+    always: true,
+    label: 'Take away what came',
+    does: 'It takes away the words and files of everything that came to a mailbox that has ended.',
+    whoMay: OWNER_ONLY,
+    reads: ['which mailbox it is'],
+    again: 'A second press finds nothing left.',
+    undo: 'What is taken away does not come back here. At the mail server nothing is changed.',
+  }),
+  blankMail: mailAct('blankMail', MAIL_SOURCES.received, {
+    always: true,
+    label: 'Take its words away',
+    does: 'It takes away sender, subject, text and files of an email, or of everything one sender wrote to this mailbox. That something came, and when, stays.',
+    whoMay: 'Who reads this mailbox.',
+    asks: [
+      {
+        id: 'what',
+        label: 'Of what',
+        type: 'choice',
+        required: true,
+        starts: 'now',
+      },
+    ],
+    reads: ['which email it is, and what stays'],
+    again: 'A second press changes nothing.',
+    undo: 'What is taken away does not come back here. At the mail server nothing is changed.',
+  }),
+  mailWent: mailAct('mailWent', MAIL_SOURCES.open, {
+    label: 'It went',
+    does: 'It writes down that an email went, of which nobody knew. The paper counts as sent.',
+    whoMay: MAY_SEND,
+    reads: ['which email it is and when it was tried'],
+    again: 'A second press changes nothing.',
+    undo: 'Take back on the paper that it was sent.',
+  }),
+  mailDidNotGo: mailAct('mailDidNotGo', MAIL_SOURCES.open, {
+    label: 'It did not go',
+    does: 'It writes down that an email did not go, of which nobody knew. It is not sent again by itself: send a new one.',
+    whoMay: MAY_SEND,
+    reads: ['which email it is and when it was tried'],
+    again: 'A second press changes nothing.',
+    undo: 'What the mail service still says is written beside it.',
+  }),
+  takeBackMail: mailAct('takeBackMail', MAIL_SOURCES.open, {
+    label: 'Do not send it',
+    does: 'An email that still waits is stopped and never goes.',
+    whoMay: MAY_SEND,
+    reads: ['which email it is and what it waits for'],
+    again: 'A second press changes nothing.',
+    undo: 'Send a new one.',
+  }),
+  stopAddress: mailAct('stopAddress', MAIL_SOURCES.stops, {
+    on: 'list',
+    label: 'Stop an address',
+    does: 'An address gets no more mail from this company, whoever sends it.',
+    whoMay: MAY_SEND_ANY,
+    asks: [mailText('address', 'Email address', EMAIL_ADDRESS_MAXIMUM), REASON],
+    reads: ['the address and the reason'],
+    again: 'A second press finds it stopped.',
+    undo: { entry: 'allowAddress' },
+  }),
+  allowAddress: mailAct('allowAddress', MAIL_SOURCES.stops, {
+    label: 'Send there again',
+    does: 'A stopped address gets mail from this company again.',
+    whoMay: MAY_SEND_ANY,
+    asks: [REASON],
+    reads: ['the address, and why it was stopped'],
+    again: 'A second press changes nothing.',
+    undo: { entry: 'stopAddress' },
   }),
   giveNumbers: engine('giveNumbers', ['record', 'value'], {
     notAStep: 'it goes over all records of the list, a part at a time',
@@ -4407,6 +5405,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       },
     }),
     onlyByYes: 'posts',
+    byAssistant: 'withYes',
     ticked: {
       by: 'row',
       together: ['each'],
@@ -4414,8 +5413,183 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       says: 'The exact opposite of each ticked journal is posted on the day that is named. Each happens once.',
     },
   },
+  // SAY-ENTRY-1: a journal that stands ready again each month (BOOKS-MONTH-1),
+  // where the company added that part to its journals.
+  repeat: {
+    ...engine('repeat', ['record', 'figures'], {
+      notAStep: 'a person says until when it repeats, and reads every line',
+      button: {
+        version: 1,
+        on: 'record',
+        label: 'Repeat this journal',
+        does: 'Its lines stand ready again each month, until the last month a person names. It posts nothing.',
+        asks: [
+          {
+            id: 'first',
+            label: 'First day it repeats on',
+            type: 'day',
+            required: true,
+            starts: 'now',
+          },
+          {
+            id: 'last',
+            label: 'Not after this day',
+            type: 'day',
+            required: true,
+            starts: 'empty',
+          },
+          {
+            id: 'prepared',
+            label: 'Prepare each draft by itself on its day',
+            type: 'yesNo',
+            required: false,
+            starts: 'empty',
+          },
+        ],
+        offered: { byDesign: repeatsJournals },
+        reads: ['the journal and every line of it, and what repeats already'],
+        refusals: {
+          ...BUTTON_REFUSALS,
+          notAllowed:
+            'You need the right to read and make journals here. Nothing was set up.',
+          refused: 'The books refused it. Nothing was set up.',
+          already: 'This journal repeats already. Change or stop that one.',
+          days: 'Name a first day, and a last one after it.',
+        },
+        again: 'A second press finds it set up and says so.',
+        undo: 'Stop it on the page of the journals that repeat.',
+        compared: {
+          before:
+            'The lines are compared before the yes; the ledger checks accounts and sums again.',
+        },
+        keys: 'derived',
+      },
+    }),
+    byAssistant: 'withYes',
+  },
   // BOOKS-GAPS-1: money that went from one own account to another. It is an
   // ordinary journal of two lines, so all that knows a journal knows it.
+  fitIn: engine('fitIn', ['record', 'value', 'figures'], {
+    notAStep: 'a person chooses the place and reads the new plan',
+    also: ['books'],
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Fit in',
+      does: 'It puts this into the order of something that goes out already: a person chooses among up to five places, the least minutes more first, and reads the old and the new plan. One yes changes the order and what is booked, or nothing.',
+      asks: [
+        {
+          id: 'place',
+          label: 'Where',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      offered: { byDesign: stopsToFit },
+      reads: [
+        'up to five places, with the minutes more, leaving and coming back',
+        'where it does not fit, and why',
+        'when each place is reached now and then, and what is on board',
+        'what is booked now and then',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        inTrip: 'It is in a plan already. Nothing was changed.',
+        missing:
+          'Something of it is not known yet, so nobody can say where it fits.',
+        noPlace: 'It fits nowhere as things stand.',
+        doesNotHold: 'It would not hold. Nothing was changed.',
+        notFree: 'What goes along is not free then. Nothing was changed.',
+        noTimes:
+          'What goes along cannot get other times here. Nothing was changed.',
+        held: 'Somebody else is changing this at this moment. Nothing was changed. Try again.',
+        tooMany:
+          'There is more planned ahead than one look may work out. Nothing was changed.',
+        refused: 'It cannot be changed now. Nothing was changed.',
+      },
+      again: 'A second press finds it in its place and changes nothing.',
+      undo: 'Take it out by changing its link, and book the new times of what went out: for what it needs then.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  bookNewTimes: engine('bookNewTimes', ['record', 'value', 'figures'], {
+    notAStep: 'a person reads which times are booked now and which then',
+    also: ['books'],
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Book the new times',
+      does: 'It changes what this has booked to the time from leaving to coming back, as its plan stands now: all that is booked together or nothing.',
+      asks: [],
+      offered: { byDesign: tripsThatBook },
+      reads: [
+        'when it leaves and is back',
+        'what is booked now and then',
+        'what does not hold even so',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        missing: 'When it is back is not known, so nothing can be booked.',
+        notBooked:
+          'Nothing is booked for it yet. Hold what goes along first. Nothing was changed.',
+        doesNotHold: 'It would not hold. Nothing was changed.',
+        notFree: 'What goes along is not free then. Nothing was changed.',
+        noTimes:
+          'What goes along cannot get other times here. Nothing was changed.',
+        held: 'Somebody else is changing this at this moment. Nothing was changed. Try again.',
+        refused: 'It cannot be changed now. Nothing was changed.',
+      },
+      again: 'A second press finds it booked for what it needs.',
+      undo: 'Change the plan back and press it again.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  planDay: engine('planDay', ['record', 'value', 'figures'], {
+    notAStep: 'a person names the day and reads the whole plan',
+    button: {
+      version: 1,
+      on: 'list',
+      label: 'Plan a day',
+      does: 'It looks for the best way to put the work of one day into what goes out on that day: which one goes with which, and in what order. A person reads it beside how it stands now. One yes writes all of it or nothing. Nothing is booked, and nothing that is booked changes.',
+      asks: [
+        {
+          id: 'day',
+          label: 'Which day',
+          type: 'day',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      offered: { byDesign: stopsToFit },
+      reads: [
+        'who goes where then and in what order, and where each one is now',
+        'when each place is reached, and what is on board',
+        'what was not placed, and why',
+        'what is left as it is, and why',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        past: 'That day is over. Choose today or a later day.',
+        noTrips: 'Nothing goes out on that day. Nothing was changed.',
+        nothingBetter:
+          'No better plan was found than what stands. Nothing was changed.',
+        inTrip: 'Something is in a plan already. Nothing was changed.',
+        doesNotHold: 'It would not hold. Nothing was changed.',
+        busy: 'Other days are being planned at this moment. Nothing was changed. Try again in a minute.',
+        held: 'Somebody else is changing this at this moment. Nothing was changed. Try again.',
+        tooMany:
+          'There is more on that day than one plan may work out. Nothing was changed.',
+        refused: 'It cannot be changed now. Nothing was changed.',
+      },
+      again: 'A second press finds the plan in place and changes nothing.',
+      undo: 'Put each one back by its link and its number, as the plan showed where it was. Nothing booked and no date of what goes out has changed.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
   moveMoney: engine('moveMoney', ['record', 'figures'], {
     notAStep: 'a person names both accounts, the amount and the day',
     onlyByYes: 'posts',
@@ -4526,6 +5700,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   ...STATEMENT_ENTRIES,
   ...MATCH_ENTRIES,
   ...ROWS_ENTRIES,
+  ...PAY_ENTRIES,
   ...HOLDER_ENTRIES,
   ...ROW_ENTRIES,
   // BOOKS-GAPS-1: what is left of an invoice that will never be paid, through the
@@ -4660,6 +5835,15 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           required: false,
           starts: 'now',
         },
+        // AI-SEND-1: in place of an amount, never beside one.
+        {
+          id: 'many',
+          label:
+            'Only above so many in one chat: records, or people who are told something (empty: any number)',
+          type: 'quantity',
+          required: false,
+          starts: 'empty',
+        },
         {
           id: 'goesBy',
           label:
@@ -4705,6 +5889,118 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         before:
           'The limit is compared. A limit is never changed, only lifted, and it is lifted once.',
       },
+      keys: 'form',
+    },
+  }),
+  // AI-SEND-1: a message, by the first way that fits who receives it
+  // (`send-ways.ts`). Today that is a person of the company, in the program.
+  send: {
+    ...engine('send', ['record', 'person', 'value'], {
+      notAStep: 'a person writes the words and reads them before they go',
+      button: {
+        version: 1,
+        on: 'page',
+        label: 'Send a message',
+        does: 'It puts a message into the list of what is asked of one person of this company. That person marks it as read; nothing else follows from it. On the page of a record the message names that record, and only who may open the record can open it from there.',
+        asks: [
+          {
+            id: 'to',
+            label: 'To',
+            type: 'record',
+            required: true,
+            starts: 'empty',
+          },
+          {
+            id: 'words',
+            label: 'Message',
+            type: 'text',
+            required: true,
+            starts: 'empty',
+            maximumLength: wayFor('colleague', 'words')!.longest,
+          },
+        ],
+        anywhere: true,
+        offered: {
+          byDesign: (index) =>
+            everyPage(index, { operationIds: [], needs: 'any' }),
+        },
+        whoMay: 'a person who works in this company',
+        reads: [
+          'who gets it and from whom',
+          'the words',
+          'the record it names',
+        ],
+        refusals: {
+          ...BUTTON_REFUSALS,
+          notAllowed:
+            'Only somebody who works in this company can send a message here.',
+          notFound: 'The record is not here, or you cannot open it.',
+          gone: 'This person cannot be sent anything in this company now. Nothing was sent.',
+          closed: 'Messages are not open in this company yet.',
+        },
+        again:
+          'The same form sends one message. Another form sends another one.',
+        undo: 'A message that went cannot be taken back.',
+        compared: {
+          before:
+            'Who gets it, the words and the record are compared. Whether that person still works here is asked again when it is sent.',
+        },
+        keys: 'derived',
+      },
+    }),
+    byAssistant: 'alone',
+  },
+  // CALENDAR-SET-1: in which time zone a business lives, and when its day begins.
+  setCalendar: engine('setCalendar', ['record', 'value'], {
+    notAStep: BY_AN_OWNER,
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Set the time zone and the start of the day',
+      does: 'It sets the time zone of the business and the hour its day begins, for all its companies, from a day on that is still to come. What is dated already keeps its day.',
+      asks: [
+        {
+          id: 'zone',
+          label: 'Time zone',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'dayBegins',
+          label: 'The day begins at',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'from',
+          label: 'From this day on',
+          type: 'day',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      ownerOnly: true,
+      offered: { byDesign: onCompany },
+      reads: [
+        'the time zone and the start of the day now and from then on',
+        'what goes on by the old ones',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'Only an owner of the business sets its time zone and the start of its day. Nothing was changed.',
+        changed:
+          'The time zone or the start of the day was changed since you looked. Nothing was changed by you. Look at it again.',
+        ownCalendar:
+          'This company has a time zone and a day of its own, so it cannot be set here. Nothing was changed.',
+        sharedPlace:
+          'This business has more than one place to work in, such as one to try things out, and they share one time zone. It cannot be set here. Nothing was changed.',
+      },
+      again: 'The same form sent twice sets it once.',
+      undo: 'Set it back, from a later day on. The days between keep what held then.',
+      compared: 'underLocks',
       keys: 'form',
     },
   }),
@@ -4883,6 +6179,191 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           'The change is compared. How far it is may have moved on since it was read.',
       },
       keys: 'form',
+    },
+  }),
+  // TAX-BOXES-1: a report whose named lines are the boxes of a form, kept as it
+  // stands, with one entry for what is owed; and the way back.
+  fileTaxReturn: engine('fileTaxReturn', ['record', 'figures'], {
+    notAStep: 'a person reads every box, the days and what is booked',
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: 'page',
+      label: 'File a tax return',
+      does: 'It keeps the boxes of a tax form for a period as they stand, books what is owed as one entry, and no other return can hold these days. It sends nothing to the tax office.',
+      asks: [
+        {
+          id: 'company',
+          label: 'Company',
+          type: 'company',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'form',
+          label: 'Form',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'box',
+          label: 'The box that says what is owed',
+          type: 'choice',
+          required: true,
+          starts: 'empty',
+          after: 'form',
+        },
+        {
+          id: 'office',
+          label: 'Tax office',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+          after: 'company',
+        },
+        {
+          id: 'from',
+          label: 'First day',
+          type: 'day',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'through',
+          label: 'Last day',
+          type: 'day',
+          required: true,
+          starts: 'empty',
+        },
+        {
+          id: 'account',
+          label: 'Account for what is owed',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+          after: 'company',
+        },
+        {
+          id: 'day',
+          label: 'Day of the entry',
+          type: 'day',
+          required: false,
+          starts: 'empty',
+        },
+        // Asked only where the tax of the office stands in more than one.
+        {
+          id: 'currency',
+          label: 'Currency of the return',
+          type: 'choice',
+          required: false,
+          starts: 'now',
+          after: 'office',
+        },
+      ],
+      // From any page: the company is always chosen.
+      anywhere: true,
+      offered: {
+        byDesign: (index) => {
+          const operationIds = filesReturns(index);
+          return operationIds
+            ? [
+                { sourceId: TAX_RETURNS_SOURCE, operationIds },
+                ...index
+                  .part('entities')
+                  .filter(({ lifecycle }) => lifecycle !== 'retired')
+                  .map(({ entityId }) => ({
+                    entityId: String(entityId),
+                    operationIds,
+                  })),
+              ]
+            : [];
+        },
+      },
+      company: { ask: 'company' },
+      reads: [
+        'every box of the form for these days, and the tax accounts of that tax office',
+        'the papers that come late: their day is in a return that was filed',
+        'which entry is booked',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed: NO_TAX_HERE,
+        notFound: NO_TAX_HERE,
+        changed:
+          'Something changed in the books since you read this. Read it again. Nothing was filed.',
+        noForm:
+          'There is no tax form here yet. Save a report over “Tax in the books” whose named lines are the boxes, then file it here. Nothing was filed.',
+        form: 'This form cannot be read now. Open the report itself and see what it says. Nothing was filed.',
+        office: 'Choose a tax office from the list. Nothing was filed.',
+        days: 'Give a first and a last day, the first not after the last and not before the books start. Nothing was filed.',
+        notOver:
+          'A return is filed when its last day is over. Nothing was filed.',
+        notNext:
+          'A return starts on the day after the last one that was filed. Nothing was filed.',
+        day: 'The entry stands on the last day of the return or later, up to today. Nothing was filed.',
+        closed: 'The books are closed for that day. Nothing was filed.',
+        account:
+          'Choose an account in use of the kind “Other current debts” or “Other current assets” that is no account of a tax. Nothing was filed.',
+        currency:
+          'Choose one of the currencies the tax of this office stands in; a return follows the currency of the last one that booked something. Nothing was filed.',
+        currencies:
+          'These days hold tax in another currency than the return. Take it back first, by a void or by turning the entry back. Nothing was filed.',
+        notTied:
+          'The tax of a paper is not what the books hold for it. Put it right first. Nothing was filed.',
+        box: 'That box is not what the tax accounts say, so nothing was filed.',
+        refused: 'The books refused it. Nothing was filed.',
+      },
+      again:
+        'The same form sent twice files once. A new form finds these days filed.',
+      undo: { entry: 'undoTaxReturn' },
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  undoTaxReturn: engine('undoTaxReturn', ['record', 'figures'], {
+    notAStep: 'a person reads which return it is',
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: { row: TAX_RETURNS_SOURCE },
+      label: 'Take the return back',
+      does: 'It turns the entry of the last return of a tax office back, and what it held counts for the next one again. The return stays on the list as taken back.',
+      asks: [
+        {
+          id: 'day',
+          label: 'Day the entry is turned back',
+          type: 'day',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      offered: {
+        byDesign: (index) => {
+          const operationIds = filesReturns(index);
+          return operationIds
+            ? [{ sourceId: TAX_RETURNS_SOURCE, operationIds }]
+            : [];
+        },
+      },
+      reads: ['the return and its entry', 'whether a later one was filed'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed: NO_TAX_HERE,
+        notFound: NO_TAX_HERE,
+        changed:
+          'Something changed since you read this. Read it again. Nothing was taken back.',
+        later:
+          'A later return of this tax office was filed. Take that one back first. Nothing was taken back.',
+        undone: 'This return was taken back already.',
+        day: 'Name a day from the day of its entry up to today. Nothing was taken back.',
+        closed: 'The books are closed for that day. Nothing was taken back.',
+        refused: 'The books refused it. Nothing was taken back.',
+      },
+      again: 'A second press finds it taken back.',
+      undo: 'File it again.',
+      compared: 'underLocks',
+      keys: 'derived',
     },
   }),
   // BOOKS-PROOF-1: an act of the assistant, taken back from the list of them.
@@ -5411,10 +6892,12 @@ function companyAct({
   posts,
   undo,
   offersFrom,
+  inSet,
 }: BooksAct): StepCatalogEntry {
   return engine(kind, ['record', 'figures'], {
     notAStep: 'a person fills it in and reads what it does to the company',
     ...(posts && { onlyByYes: 'posts' }),
+    ...(inSet && { inSet }),
     button: {
       version: 1,
       on: 'record',
@@ -5447,6 +6930,13 @@ function companyAct({
             ...(type === 'text' && { maximumLength: most ?? 200 }),
             ...((type === 'choice' || type === 'several') && { after }),
             ...(from && { from }),
+            // The same for everybody: a ready-made set asks from these too.
+            ...(options && {
+              options: Object.entries(options).map(([one, words]) => ({
+                id: one,
+                label: words,
+              })),
+            }),
             ...((type === 'choice' || type === 'several') &&
               !options && { written: true as const }),
           }),
@@ -5588,7 +7078,10 @@ function statementsAnywhere({ part }: DesignIndex): readonly StepOffer[] {
 function engine(
   kind: StepEngineKind,
   shows: StepCatalogEntry['shows'],
-  more: Pick<StepCatalogEntry, 'onlyByYes' | 'also' | 'ticked' | 'onRow'> & {
+  more: Pick<
+    StepCatalogEntry,
+    'onlyByYes' | 'also' | 'ticked' | 'onRow' | 'inSet'
+  > & {
     readonly notAStep: string;
     readonly button: StepButton | string;
   },
@@ -5721,6 +7214,18 @@ export function buttonEntry(kind: string): StepButtonEntry | null {
     ? (entry as StepButtonEntry)
     : null;
 }
+
+/** AI-SEND-1: what stands for an operation where an entry was done by itself: in
+ * a plan, in a limit and on its receipt. */
+export const catalogueActId = (kind: string): string =>
+  `northstar.steps:act.${kind.replace(/[A-Z]/gu, (letter) => `_${letter.toLowerCase()}`)}`;
+
+/** The entry that such a name stands for; null: it is an operation's, or gone. */
+export const entryOfActId = (actId: string): StepButtonEntry | null =>
+  buttonEntry(
+    Object.keys(STEP_CATALOG).find((kind) => catalogueActId(kind) === actId) ??
+      '',
+  );
 
 export interface OfferedStep {
   readonly entry: StepButtonEntry;

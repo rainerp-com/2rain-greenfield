@@ -226,6 +226,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // SMART-LIST-1 takes two away: Show, on the pages Late and Due, which are
     // ordinary lists now. TICK-ACT-1 takes one: Send, on the page Reminders.
     // SCREENS-UPGRADE-1: + Show, on a list's Display menu.
+    // HAND-SCREENS-1: the credit's button is a way of its part; see below.
+    // LOOK-ONLY-1: one more, “Fill in” of a role that is ready.
     '<button type="submit">': 44,
     // SALES-TAX-T2: the steps of the "Sales tax" page; no step of a declared
     // Task, so no tour names them.
@@ -304,6 +306,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button name="taskStage" value="way">': 1,
     // FILL-FROM-FILE-2: fill, undo and the mark on a filled field; none saves.
     '<button type="button" class="secondary-action" data-fill-pick>': 1,
+    '<button type="button" class="link-action" data-fill-here>': 1,
     // CARD-1: the same with the camera of a phone.
     '<button type="button" class="secondary-action" data-fill-photo hidden>': 1,
     '<button type="button" class="secondary-action" data-fill-again>': 1,
@@ -314,15 +317,14 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button name="decision" value="APPROVED">': 1,
     '<button name="decision" value="DECLINED">': 1,
     '<button name="taskStage" value="${stage}">': 1,
-    // LOT-SERIAL-2: and Find on "Where did this number go".
     // SHOP-STOCK-1 adds six: Show for a company, the days, a pick list's day
     // and its ticked records, Save the date, and the yes to an expired lot.
     // PICK-LIST-1: Show for the days and place of the list.
     // CLOCKS-1 adds two: Clock in on work a person names, and End the day with
     // the clock on a job, once it was asked.
     // BOOKS-REPORT-1: the buttons of the pick list and of the list of lots left
-    // with those pages.
-    '<button type="submit">': 6,
+    // with those pages, and HAND-SCREENS-1: Find on "Where did this number go".
+    '<button type="submit">': 5,
     // SHOP-STOCK-1: the owner adds the pick list, takes it off, and turns the
     // dates of one item on or off.
     // PICK-LIST-1: the owner puts a kind of record on the list, or off it.
@@ -360,10 +362,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // DELIVER-UNIT-1: "Use this time" on the review of an action; it only
     // reads the review again.
     '<button class="secondary-action" type="submit" name="${WHEN_USE}" value=': 1,
-    '<button name="cardRecover" value="\' + escapeHtml(r.inbox) + \'">': 1,
-    '<button name="cardQueue" value="next-\' + String(offset + 64) + \'">': 1,
     anchored: 1,
-    '<button type="submit" name="\' + name + \'" value="\' + escapeHtml(value) +': 1,
     // Review the selected balance and amount before the separate confirmation.
     // CREDIT-PART-1: + Review held money, one per held amount.
     '<button type="submit" class="primary-action">': 2,
@@ -376,7 +375,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // RECORD-FOLLOWS-1: + Confirm, on a save that changes records that follow.
     // LOST-UNIT-1B adds one: the review of an action that asks for fields,
     // which is no step of a declared Task.
-    '<button class="primary-action" type="submit">': 9,
+    // OUTSIDE-1-A4: + Go on, after the words an action asks to agree to.
+    '<button class="primary-action" type="submit">': 10,
     '<button name="taskStage" value="retry">': 1,
     '<button name="templateAction" value="${value}">': 1,
     '<button name="${escapeHtml(name)}" value="${escapeHtml(value)}">': 1,
@@ -388,13 +388,16 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button form="draft-editor-form" class="link-action draft-line__remove" ': 1,
     // NUMBERS-MANY-1: take the listed numbers of a line off again.
     // SCAN-1: + Undo, of the last scan. No step of a declared Task.
-    '<button form="draft-editor-form" class="link-action" name="draftAction" ': 2,
+    // BILL-IN-1: + Undo fill, of the last paper.
+    '<button form="draft-editor-form" class="link-action" name="draftAction" ': 3,
     '<button form="draft-editor-form" name="draftAction" value="${buffer.pend': 1,
     // PARTNER-CODES-1: + Remember a code. No step of a declared Task.
     '<button form="draft-editor-form" class="secondary-action" name="draftAct': 6,
     '<button form="draft-editor-form" name="draftAction" value="saveThen">': 1,
     '<button form="draft-editor-form" name="draftAction" value="save">': 1,
     '<button class="sr-only" name="draftAction" value="refresh" tabindex="-1"': 1,
+    // BILL-IN-1: the page presses it itself once a paper was read.
+    '<button class="sr-only" name="draftAction" value="${TAKE_PAPER}" tabinde': 1,
   },
   'apps/web/src/editor-controls.ts': {
     '<button class="link-action reference-clear" ${action(\'clear\')} data-refe': 1,
@@ -525,8 +528,14 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
     [...role.matchAll(/<button type="submit">([^<]+)<\/button>/gu)].map(
       (match) => match[1],
     ),
-    ['Preview role', 'Save draft', 'Send for review'],
-    'the Builder must list three distinct staff role decisions',
+    // LOOK-ONLY-1: filling in a role that is ready previews it, no more.
+    [
+      'Preview role',
+      'Fill in “${escapeHtml(one.label)}”',
+      'Save draft',
+      'Send for review',
+    ],
+    'the Builder must list each distinct staff role decision',
   );
   // APPROVAL-FORM-2: preview, save and review are separate decisions.
   const approval = registry.slice(

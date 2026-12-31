@@ -41,9 +41,9 @@
     {
       "name": "documents-stored-quota",
       "claim": "Publication refuses even a duplicate when the stored-byte quota is full.",
-      "file": "db/migrations/0370_file_off.sql",
-      "original": "    + s.byte_length > 104857600 THEN",
-      "replacement": "    + s.byte_length > 2147483647 THEN",
+      "file": "db/migrations/0484_file_room.sql",
+      "original": "$b$  IF s.byte_length > north_star_internal.file_room_left(i.tenant_id,i.environment_id) THEN",
+      "replacement": "$b$  IF s.byte_length > 2147483647 THEN",
       "test": {
         "files": ["test/postgres/document-attachments.test.ts"],
         "namePattern": "^internal files use live record authority, scoped dedupe, bounded ingress and immutable audit$"
@@ -106,8 +106,8 @@
       "name": "documents-parse-time-pdf-bound",
       "claim": "A shallow PDF page tree cannot bypass the parser nesting bound.",
       "file": "packages/postgres-provider/src/document-pdf-worker.mjs",
-      "original": "    if (++this.depth > 64 || ++this.nodes > 200000)\n      throw new Error('PDF structural limit');",
-      "replacement": "    this.depth++;\n    this.nodes++;",
+      "original": "      if (++this.depth > LIMITS.depth || ++this.seen.nodes > LIMITS.nodes)\n        refuse('tooMuch');",
+      "replacement": "      this.depth++;\n      this.seen.nodes++;",
       "test": {
         "files": ["test/integration/document-http.test.ts"],
         "namePattern": "^parse-time nesting is checked outside the page tree$"
@@ -123,8 +123,8 @@
     {
       "name": "documents-pdf-process-limits",
       "claim": "The PDF validator process inherits operating-system resource limits.",
-      "file": "packages/postgres-provider/src/document-content.ts",
-      "original": "      '--as=1073741824',\n      '--cpu=4',\n      '--core=0',\n",
+      "file": "packages/postgres-provider/src/closed-worker.ts",
+      "original": "      `--as=${String(worker.memory * MB)}`,\n      `--cpu=${String(worker.cpu)}`,\n      '--core=0',\n",
       "replacement": "",
       "test": {
         "files": ["test/integration/document-http.test.ts"],
@@ -517,7 +517,7 @@
       "name": "documents-renderer-page-bound",
       "claim": "The real renderer refuses before publishing a twenty-first page.",
       "file": "packages/postgres-provider/src/document-pdf-worker.ts",
-      "original": "if (++pages > ${sheet ? '50' : '20'}) throw new Error('PDF page limit');",
+      "original": "if (++pages > ${sheet ? '50' : String(20 * (input.papers?.length ?? 1))}) throw new Error('PDF page limit');",
       "replacement": "++pages;",
       "test": {
         "files": ["test/integration/document-pdf.test.ts"],

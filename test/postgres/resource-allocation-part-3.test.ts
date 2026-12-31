@@ -17,6 +17,7 @@ import {
   holdOn,
   id,
   interval,
+  settle,
   viewOf,
 } from '../helpers/resource-allocation-suite.js';
 
@@ -236,6 +237,46 @@ test('a calendar and a day off are checked again on Confirm and on Change hours'
       commandIn(w, 'work_order', 'technician', 'confirm', order.recordId, held),
       { message: 'booking.resourceTimeOff' },
       'a booking was confirmed on a day off',
+    );
+    // BATCH-303: since a minute ago the business lives in another time zone, half
+    // a day away. A booking that is moved keeps to the hours of that zone.
+    const admin = new pg.Pool({ connectionString: w.databaseUrl });
+    try {
+      await admin.query(
+        `INSERT INTO platform.business_calendar_versions
+           (tenant_id, calendar_id, version, effective_from, time_zone, business_day_boundary)
+         SELECT tenant_id, calendar_id, max(version) + 1, clock_timestamp() - interval '1 minute', 'Asia/Tokyo', '00:00'
+           FROM platform.business_calendar_versions GROUP BY tenant_id, calendar_id`,
+      );
+    } finally {
+      await admin.end();
+    }
+    const move = async (start: string, end: string) =>
+      settle(
+        w.invoke('custom_work_order_technician_change_interval', {
+          recordId: order.recordId,
+          expectedRevision: (await w.read('custom_work_order', order.recordId))
+            .revision,
+          arguments: {
+            bookingId: held.bookingId,
+            bookingRevision: held.revision,
+            interval: {
+              kind: 'time',
+              start: `2031-05-07T${start}`,
+              end: `2031-05-07T${end}`,
+            },
+          },
+        }),
+      );
+    const night = await move('23:00', '23:30');
+    assert.ok(
+      !night.ok && /outsideWorkingCalendar/u.test(String(night.error)),
+      'BATCH-303 a booking was moved into the night',
+    );
+    const inHours = await move('10:00', '11:00');
+    assert.ok(
+      inHours.ok,
+      `BATCH-303 refused within the working hours: ${String(!inHours.ok && inHours.error)}`,
     );
   } finally {
     await w.close();

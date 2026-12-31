@@ -193,6 +193,7 @@ test('neither the AI nor company code can reach the limits', () => {
     [
       ['addAiLimit', 'engine', null],
       ['liftAiLimit', 'engine', null],
+      ['setCalendar', 'engine', null],
       ['stopBulkJob', 'engine', null],
     ],
   );
@@ -265,7 +266,8 @@ test('BULK-1: a job is “many at once” besides all it is, for a limit on step
     [{ ...one, ...money(1n) }],
     [done],
   );
-  assert.ok(sum.may === 'ask' && sum.sums?.[0]?.begun);
+  assert.ok(sum.may === 'ask' && sum.sums?.[0]);
+  assert.ok('begun' in sum.sums[0] && sum.sums[0].begun);
 });
 
 test('ASK-PERSON-1: no tool, step, rule or company code gives an answer for a person', () => {
@@ -481,7 +483,9 @@ test('the amount of a record counts once for each record and step', () => {
       before,
     );
     assert.ok(answer.may === 'ask');
-    return answer.sums![0]!.total?.amount ?? null;
+    const [sum] = answer.sums!;
+    assert.ok(sum && 'above' in sum);
+    return sum.total?.amount ?? null;
   };
   assert.equal(total([done('a', 'x:lift', 300n)], 300n), 300n);
   // It was changed in between: the larger one, whichever came first.

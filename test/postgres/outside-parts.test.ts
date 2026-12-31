@@ -387,7 +387,9 @@ partsTest(
       `"${partColumn(MACHINE, MACHINE_AT)}"='${randomUUID()}'`,
     );
     assert.deepEqual(
-      (await seenBy(w, door, id))!.fields.map(({ label }) => label),
+      (await seenBy(w, door, id))!.fields
+        .filter((one) => 'value' in one)
+        .map(({ label }) => label),
       ['Name', 'Machine · Name', 'Machine · Size'],
     );
   },

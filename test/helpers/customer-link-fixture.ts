@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { stagedScannerClient } from '../../apps/api/src/staged-scanner-client.js';
+import { scannerProbe } from '../../apps/api/src/scanner-limits.js';
 import { startDocumentScanner } from '../../apps/api/src/staged-scanner-worker.js';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
@@ -84,9 +85,17 @@ export async function withCustomerLink<T>(
             socket.destroy();
             return;
           }
-          scan.inspected++;
-          // X14 slice 2: a test may hold the verdict to race a revocation.
-          void Promise.resolve(scan.hold).then(() => socket.end(scan.reply));
+          void scannerProbe().then(async (probe) => {
+            // FILE-ROOM-1: this one says so when it leaves something out.
+            if (frame.subarray(14, 14 + length).equals(probe))
+              return socket.end(
+                'stream: Heuristics.Limits.Exceeded.MaxFileSize FOUND\0',
+              );
+            scan.inspected++;
+            // X14 slice 2: a test may hold the verdict to race a revocation.
+            await scan.hold;
+            socket.end(scan.reply);
+          });
         });
       });
       await new Promise<void>((resolve, reject) =>

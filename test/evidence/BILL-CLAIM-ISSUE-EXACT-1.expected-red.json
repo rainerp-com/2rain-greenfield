@@ -58,7 +58,7 @@
     },
     {
       "name": "exact-claims-confirmed",
-      "file": "db/migrations/0405_tax_in_cost.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "claim": "The approver's posting digest binds the receipts, splits, balances and comparison.",
       "original": "convert_to((plan || jsonb_build_object('claims',claims))::text,'UTF8')",
       "replacement": "convert_to(plan::text,'UTF8')",
@@ -76,7 +76,7 @@
     },
     {
       "name": "exact-claims-hidden",
-      "file": "db/migrations/0405_tax_in_cost.sql",
+      "file": "db/migrations/0455_tax_boxes.sql",
       "claim": "The runtime review shows ledger legs, never the receipt claims behind them.",
       "original": "  plan:=(plan-'postingDigest') || jsonb_build_object('legs',clearing || jsonb_build_array(control))\n",
       "replacement": "  plan:=(plan-'postingDigest') || jsonb_build_object('legs',clearing || jsonb_build_array(control),'claims',claims)\n",

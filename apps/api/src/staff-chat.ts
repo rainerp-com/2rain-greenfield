@@ -1,5 +1,8 @@
 import type pg from 'pg';
-import type { BusinessCalendar } from '@north-star/operations-agent';
+import type {
+  AssistantPart,
+  BusinessCalendar,
+} from '@north-star/operations-agent';
 import { assistantCompany } from '@north-star/web/app-server';
 import { assistantChatStanding } from '../../../packages/postgres-provider/src/assistant-spending.js';
 import type { ComposedApplicationRuntime } from '../../../packages/postgres-provider/src/composed-application-runtime.js';
@@ -23,6 +26,21 @@ const NOTICE =
   'What you write here, and the records the assistant reads for you, are sent to the AI provider this company uses. It asks you before every change.';
 
 /**
+ * What of the books the assistant does behind the real sign-in, from the first
+ * day: the owner's yes of 30 December 2026 to these three and no others (on 31
+ * December: money on papers both ways, bills and customers' invoices). A
+ * person's yes stands before every change, and each answer and act leaves its
+ * proof. This is the one place: `false` closes a part. The search over
+ * everything, asked by the assistant, waits for a yes of its own (FILE-SEARCH-1).
+ */
+const OPEN_PARTS: Readonly<Record<AssistantPart, boolean>> = {
+  answers: true,
+  moneyOnPapers: true,
+  moneyAccount: true,
+  findAnything: false,
+};
+
+/**
  * SIGNIN-KEY-1 (A2): the assistant's panel for signed-in people. It is the
  * demo's endpoint with what the demo may do and a company may not taken away:
  * every change waits for the person's press, there are no AI employees and no
@@ -36,7 +54,12 @@ export function staffChat(
   pool: pg.Pool,
   runtime: Pick<
     ComposedApplicationRuntime,
-    'entry' | 'operationGateway' | 'operationMediation' | 'queryGateway'
+    | 'agentTrail'
+    | 'entry'
+    | 'operationGateway'
+    | 'operationMediation'
+    | 'queryGateway'
+    | 'readyBefore'
   >,
   assistant: Pick<StaffAssistant, 'chatModel' | 'prices'>,
 ): {
@@ -80,6 +103,7 @@ export function staffChat(
         ]);
       }),
     runtime,
+    parts: OPEN_PARTS,
     company: ({ cookie, surfaceId, search }) =>
       as(cookie, (view) =>
         assistantCompany(view, runtime.queryGateway, { surfaceId, search }),

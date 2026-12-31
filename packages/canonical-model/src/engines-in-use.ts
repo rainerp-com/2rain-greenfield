@@ -1,26 +1,31 @@
 /**
  * SMART-LIST-1: what the engines of ONE release declare, as far as its lists use
- * it, the parts of its record pages (RECORD-PARTS-1) and its workflows
- * (CODE-FLOW-1), the words of the
+ * it, the parts of its record pages (RECORD-PARTS-1), its workflows
+ * (CODE-FLOW-1) and its own queries (QUERY-FIGURES-1), the words of the
  * conditions its views go by, and (TICK-ACT-1) the buttons
  * over ticked rows with what each does. It is worked out by the
  * code of today from the release's own design whenever a release is loaded, and
  * stands in neither: a design or a compiled release that held a label of ours
  * could not be compiled to the same bytes again after we changed it.
  */
+import { companyQueries } from './company-query.js';
 import { conditionWords } from './condition.js';
 import { withChargeAsFigure } from './charge-figure-source.js';
 import { noBillYetRulesOf } from './no-bill-yet.js';
 import {
   engineCatalogue,
   engineSourceIndex,
+  engineQuestions,
   type ProvidedFigure,
+  type ProvidedQuestion,
   type ProvidedSource,
 } from './engine-sources.js';
 import { figuresInList } from './figure-columns.js';
 import { formSourcesOnPages } from './first-page.js';
 import { hasCondition } from './list-conditions.js';
 import { isPageEntry, PAGE_FIGURES } from './page-entries.js';
+import { questionsAsked } from './own-page.js';
+import type { ReadySet } from './ready-set-schema.js';
 import type { RecordPart } from './record-parts.js';
 import {
   RECORDS_PROVIDER,
@@ -47,6 +52,8 @@ export interface EnginesInUse {
   /** Without the lists an engine suggests: those are for Customize. */
   readonly sources: readonly ProvidedSource[];
   readonly figures: readonly ProvidedFigure[];
+  /** OUTSIDE-1-B1: the questions a page of the company asks. */
+  readonly questions?: readonly ProvidedQuestion[];
   /** By surface and view: what the page says of a view that goes by one. */
   readonly conditionWords: Readonly<
     Record<string, Readonly<Record<string, string>>>
@@ -83,6 +90,7 @@ interface Design {
     readonly queryId: string;
     readonly sourceEntity?: { readonly targetId?: string };
   }[];
+  readonly readySets?: readonly ReadySet[];
   readonly workflows?: readonly {
     readonly grants?: { readonly reads?: readonly string[] };
   }[];
@@ -152,12 +160,14 @@ function pickedRecords(
 
 /** Null for a release none of whose lists or reports uses an engine, a condition
  * or a button over ticked rows, none of whose record pages shows a part, and none of whose
- * workflows reads an engine. */
+ * workflows, queries or ready-made sets reads an engine, and none of whose
+ * pages asks a question. */
 export function enginesInUse(definition: unknown): EnginesInUse | null {
   const {
     surfaces = [],
     queries = [],
     workflows = [],
+    readySets = [],
   } = (definition ?? {}) as Design;
   const lists = surfaces.flatMap(
     ({ surfaceId, lifecycle, dataSource, list }) => {
@@ -197,6 +207,17 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
       sources.add(id);
       figures.add(id);
     }
+  // QUERY-FIGURES-1: so does a query of the company, also where no list shows
+  // the same: the engine's reader looks here for what it is asked.
+  const ofCompany = companyQueries(definition);
+  for (const id of ofCompany.ids) {
+    const plan = ofCompany.of(id);
+    if (typeof plan !== 'object') continue;
+    for (const read of plan.reads) {
+      if (read.source) sources.add(read.source.sourceId);
+      for (const { figureId } of read.figures) figures.add(figureId);
+    }
+  }
   // BANK-RULES-1: a rule reads its rows, and figures of other sources. The lists
   // of the company are worked out below, for its catalogue does not hold them.
   const ofRules = sourcesOfRules(rowRulesIn(definition));
@@ -217,17 +238,35 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
   const catalogue = engineCatalogue(definition);
   for (const { sourceId, fills } of catalogue.sources.values())
     if (fills?.length) sources.add(sourceId);
+  // BOOKS-START-1: so does a ready-made set, which is offered or held back by a
+  // list, or proposes its rows. One that is a record type is no source and falls
+  // away below.
+  for (const { status, offered, questions } of readySets) {
+    if (status !== 'active') continue;
+    if (offered) sources.add(offered.noneIn);
+    if (offered?.unless) sources.add(offered.unless.in);
+    for (const one of questions)
+      if (one.type === 'rows' && one.from) sources.add(one.from.sourceId);
+  }
   const compared = lists.filter(({ list }) => list.views.some(hasCondition));
   const tickActions = bindTickActions(definition);
+  const asked = questionsAsked(definition);
+  const questions = asked.size
+    ? [...engineQuestions(definition).values()].filter(({ questionId }) =>
+        asked.has(questionId),
+      )
+    : [];
   if (
     !sources.size &&
     !figures.size &&
     !compared.length &&
     !tickActions.length &&
+    !questions.length &&
     !ofRules.length
   )
     return null;
   return Object.freeze({
+    ...(questions.length && { questions }),
     tickActions,
     openDocuments: sources.has(OPEN_DOCUMENTS_SOURCE)
       ? openDocumentTypes(definition)

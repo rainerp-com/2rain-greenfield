@@ -1695,6 +1695,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // BOOKS-PARTS-1: the same form; parity is asserted in
   // declare-engine-part-customize.test.ts.
   'declareEnginePart',
+  // BOOKS-START-1: the same form; parity is asserted in
+  // declare-ready-set-customize.test.ts.
+  'declareReadySet',
   // SMALL-GAPS-271: the same form; parity is asserted in
   // declare-ordered-cost-customize.test.ts and case OC01.
   'declareOrderedCost',
@@ -1739,6 +1742,10 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // BANK-RULES-1: the same form; parity is asserted in
   // declare-row-rule-customize.test.ts.
   'declareRowRule',
+  // ROUTES-3: the same; parity is asserted in
+  // declare-place-plan-customize.test.ts.
+  'declarePlacePlan',
+  'declareLoadLimits',
   // IMPORT-FILE-1: the same form, linked from the Customize page; parity is
   // asserted in declare-file-import-customize.test.ts.
   'declareFileImport',
@@ -1751,9 +1758,14 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // COPY-RECORD-1: the same form; parity is asserted in
   // declare-record-copy-customize.test.ts.
   'declareRecordCopy',
+  // OTHER-NAMES-1: likewise, in declare-other-names-customize.test.ts.
+  'declareOtherNames',
   // PARTNER-CODES-1: the same form; parity is asserted in
   // declare-partner-codes-customize.test.ts.
   'declarePartnerCodes',
+  // RECORD-TREE-1: the same form; parity is asserted in
+  // declare-record-tree-customize.test.ts.
+  'declareRecordTree',
   // NEW-BESIDE-1: the same form; parity is asserted in
   // declare-new-beside-customize.test.ts.
   'declareNewBeside',
@@ -1772,10 +1784,14 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // FIRST-PAGE-1: the same form, linked from the Customize page; parity is
   // asserted in first-page-customize.test.ts.
   'declareFirstPage',
+  // OUTSIDE-1, E: and in erasing-customize.test.ts.
+  'declareErasing',
   // OUTSIDE-1: parity is asserted in outside-view-customize.test.ts.
   'declareOutsideView',
   // and in outside-page.test.ts.
   'declareOutsidePage',
+  // OUTSIDE-1-C6: and in outside-form.test.ts.
+  'declareOutsideForm',
   // MENU-COUNT-1: and in declare-menu-count-customize.test.ts.
   'declareMenuCount',
   // SCREENS-UPGRADE-1: and in declare-company-look-customize.test.ts.

@@ -6,8 +6,8 @@
       "name": "a5-half-of-the-lines-stay",
       "claim": "A record whose second list is refused is never made with the first one alone.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "await insertCreatedLines(\n                        lineCreateFor(into.lineEntityId),\n                        into.parentRelationId,\n                        rows.map((row, index) => ({\n                          recordId: randomUUID(),\n                          relations: row.relations,\n                          values: into.lineNumberFieldId\n                            ? {\n                                ...row.values,\n                                [into.lineNumberFieldId]: String(index + 1),\n                              }\n                            : row.values,\n                        })),\n                      );",
-      "replacement": "await insertCreatedLines(\n                        lineCreateFor(into.lineEntityId),\n                        into.parentRelationId,\n                        rows.map((row, index) => ({\n                          recordId: randomUUID(),\n                          relations: row.relations,\n                          values: into.lineNumberFieldId\n                            ? {\n                                ...row.values,\n                                [into.lineNumberFieldId]: String(index + 1),\n                              }\n                            : row.values,\n                        })),\n                      ).catch(() => undefined);",
+      "original": "await insertCreatedLines(\n                        lineCreateFor(into.lineEntityId),\n                        into.parentRelationId,\n                        rows.map((row, index) => ({\n                          recordId: row.recordId ?? randomUUID(),\n                          relations: row.relations,\n                          values: into.lineNumberFieldId\n                            ? {\n                                ...row.values,\n                                [into.lineNumberFieldId]: String(index + 1),\n                              }\n                            : row.values,\n                        })),\n                      );",
+      "replacement": "await insertCreatedLines(\n                        lineCreateFor(into.lineEntityId),\n                        into.parentRelationId,\n                        rows.map((row, index) => ({\n                          recordId: row.recordId ?? randomUUID(),\n                          relations: row.relations,\n                          values: into.lineNumberFieldId\n                            ? {\n                                ...row.values,\n                                [into.lineNumberFieldId]: String(index + 1),\n                              }\n                            : row.values,\n                        })),\n                      ).catch(() => undefined);",
       "test": {
         "files": ["test/postgres/button-lists.test.ts"]
       },
@@ -73,7 +73,7 @@
     {
       "name": "a5-chosen-lines-closed",
       "claim": "A signed-in person never sends a button with chosen lines for review before that part has its own.",
-      "file": "db/migrations/0445_explain_closed.sql",
+      "file": "db/migrations/0470_try_it_closed.sql",
       "original": "      ('declareDocumentGeneration','$.**.only'),\n",
       "replacement": "",
       "test": {
@@ -90,7 +90,7 @@
     {
       "name": "a5-parts-closed-in-sets-sql",
       "claim": "A part of a button that is closed alone is closed inside a set of kinds that ready forms write, in the database.",
-      "file": "db/migrations/0438_button_lists_closed.sql",
+      "file": "db/migrations/0457_look_only.sql",
       "original": "exists(@.moreLines) || ",
       "replacement": "",
       "test": {
