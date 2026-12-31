@@ -1,6 +1,6 @@
 # RECORD-TREE-6: what is a role's own passes down a tree of records
 
-Status: BUILDING
+Status: CODE FINAL, waits for its read (gates below; the full run rides the batch)
 CI tier: pending
 Branch `packet/RECORD-TREE-6` from `packet/RECORD-TREE-1` b790f19c46, with it merged in again at ded98e257a (slices 1 and 2 and the rows of an engine, all read ACCEPT). Slice 6 of its contract, part "Rights", points 4 to 8. Critical: rights, company separation.
 
@@ -46,10 +46,11 @@ The same list for a person kept from nothing: 57 ms. Right after a bulk load, be
 - At the join: `staff_member_closed_part` stands whole in 0448, so a later lane's text goes after it with this line in; RECORD-TREE-4 has a 0448 of its own.
 - Not yet: the tree on a page and its "Something you may not open" (slice 3); the assistant's words for a tree in this choice are in the drafter, not scored by a live model.
 
-## Gates (Node 22, PostgreSQL 16)
+## Gates (Node 22.24.0, not the pinned 22.22.2; PostgreSQL 16)
 - Types (both projects; one error, in RECORD-TREE-1's `record-tree-rows.test.ts`, told on the board), eslint, prettier, `regen-shared --check`, language coverage, `check-expected-red.sh`, the picture of the database: green.
 - PostgreSQL, 0 failed: `role-tree` (7) and 33 neighbours one by one: the role-reads, role-papers, role-sends, role-shown-prices, link-later, link-start, record-tree, outside-preview, closed-parts, ended links and own-names files. After the last merge again: `role-tree`, `record-tree-rows`, `record-tree-lists`, `role-sends-links`, `role-reads`.
-- Unit: the 99 files that name what changed, 1306 passed, 0 failed. SUITES
+- Unit: the 103 files that name what changed, 1306 passed, 0 failed. Compiler, agent and integration suites: green but for `determinism`, which wants Node 22.22.2.
+- Architecture suite: 11 of 567 red. Three were this lane's and are cured (24 older controls pointed at texts 0448 states again; the unit test reached a helper that starts a database, two tests). The other eight are red on b790f19c46 here as well: no Docker, run as root, a shallow history.
 - Controls: the 11 of `RECORD-TREE-6.expected-red.json` and four older ones whose text moved (`cs1-own-records-on-a-page`, `le271-new-record-of-somebody-else`, `company-code-own-read-through`, `role-sends-own-records`), each red for the reason it names, and restored. 23 more follow `staff_member_closed_part` to 0448; validated, not run.
 - NOT VERIFIED: the pair list (`part-pairs`), the whole suites, preflight as one run, clicks in a browser, a live model.
 
