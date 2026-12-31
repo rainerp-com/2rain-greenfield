@@ -58,6 +58,11 @@ export const OTHER_UPSERTS: Readonly<
     count: 1,
     reason: 'A staff ceremony row (platform table).',
   },
+  'apps/api/src/staff-file-room.ts': {
+    count: 3,
+    reason:
+      "FILE-ROOM-1: the installer's numbers for how much a company and the server keep in files, and the count made anew (platform tables; no record).",
+  },
   'apps/api/src/staff-decisions.ts': {
     count: 1,
     reason:

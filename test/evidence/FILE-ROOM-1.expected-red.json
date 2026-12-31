@@ -65,8 +65,8 @@
       "name": "file-room-of-the-server",
       "file": "db/migrations/0447_file_room.sql",
       "claim": "No company fills the disk for the others: the number of the whole server ends every room.",
-      "original": "    FROM north_star_internal.file_room_server s\n$$;",
-      "replacement": "    FROM north_star_internal.file_room_server s WHERE false\n$$;",
+      "original": "  SELECT s.most_bytes, (SELECT coalesce(sum(r.kept_bytes), 0)",
+      "replacement": "  SELECT 1125899906842624, (SELECT coalesce(sum(r.kept_bytes), 0)",
       "test": {
         "files": ["test/postgres/file-room.test.ts"],
         "namePattern": "^files have room: photos are made smaller, lists show small ones, what is kept is counted, and the room ends where it was said$"

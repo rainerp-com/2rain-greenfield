@@ -81,7 +81,12 @@ const COMMITS: Listed = {
     1,
     'The installer’s own login: it opens or closes a kind of change.',
   ],
-  'apps/api/src/staged-scanner-worker.ts': [1, 'The scanner login.'],
+  'apps/api/src/staff-file-room.ts': [
+    1,
+    'The installer’s own login: it says how much a company may keep in files.',
+  ],
+  // FILE-ROOM-1: before the scan and after it, so that none is open meanwhile.
+  'apps/api/src/staged-scanner-worker.ts': [2, 'The scanner login.'],
 };
 
 const NEEDS_A_PERSON =
