@@ -1,4 +1,4 @@
-// postgres-suite: postgres-904 (estimate 90 s)
+// postgres-suite: postgres-901 (estimate 90 s)
 /**
  * STANDING-YES-1A on PostgreSQL. A workflow prepares an act that asks whoever
  * does it for a reason, a day, a cause, a yes or no and a number. Whoever says
@@ -115,11 +115,12 @@ test(
                 ask.type !== 'lines' && ask.required,
               ]),
               [
-                ['Cause', 'choice', false],
-                ['Loss', 'text', false],
+                // As the company put them on the move.
                 ['Reason', 'text', true],
-                ['Safe', 'yesNo', false],
                 ['Stopped on', 'day', false],
+                ['Cause', 'choice', false],
+                ['Safe', 'yesNo', false],
+                ['Loss', 'text', false],
               ],
             );
             const cause = form.asks.find(({ label }) => label === 'Cause');

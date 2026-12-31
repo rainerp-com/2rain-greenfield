@@ -1,0 +1,131 @@
+{
+  "version": 1,
+  "packet": "ROUTES-3B-1",
+  "entries": [
+    {
+      "name": "bt-link-says-what-is-booked",
+      "claim": "Bookings: a role that books what a link names is held for nothing else, and is left out only while that link is empty, read from the locked record. Without it a trailer goes along that nobody booked, and another vehicle is booked than the one the record names.",
+      "file": "db/migrations/0459_booking_set_times.sql",
+      "original": "        IF named IS DISTINCT FROM target_id THEN",
+      "replacement": "        IF false AND named IS DISTINCT FROM target_id THEN",
+      "test": {
+        "files": ["test/postgres/booking-set-times.test.ts"],
+        "namePattern": "^(?:left out exactly while its link is empty|what the link names now is another one: no change and no yes, only Cancel)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-set-times.test.ts",
+          "name": "left out exactly while its link is empty",
+          "expected": "booking.setLinkDiffers"
+        },
+        {
+          "file": "test/postgres/booking-set-times.test.ts",
+          "name": "what the link names now is another one: no change and no yes, only Cancel",
+          "expected": "booking.setLinkDiffers"
+        }
+      ]
+    },
+    {
+      "name": "bt-each-members-right",
+      "claim": "Permissions: whoever changes the times of a set holds the right to change the hours of each role in it, not only the right of the set.",
+      "file": "db/migrations/0459_booking_set_times.sql",
+      "original": "    PERFORM north_star_internal.booking_require_permission(t,e,principal,company,plan->>'permission',slot->>'ownerEntity',plan->'excludedRoles');",
+      "replacement": "    PERFORM 1;",
+      "test": {
+        "files": ["test/postgres/booking-set-times.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-set-times.test.ts",
+          "name": "nobody has the new right until it is given",
+          "expected": "booking.endpointUnavailable"
+        }
+      ]
+    },
+    {
+      "name": "bt-right-by-name",
+      "claim": "Permissions: the right to change the times of a set is given by name only. Without the mark every role that holds every permission gets it on publishing.",
+      "file": "packages/customization/src/booking-set.ts",
+      "original": "        ...(verb === TIMES && { byNameOnly: true }),",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/booking-set-times-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/booking-set-times-customize.test.ts",
+          "name": "its times can be changed: a fourth act with a right of its own",
+          "expected": "undefined"
+        }
+      ]
+    },
+    {
+      "name": "bt-one-date-one-time",
+      "claim": "Money: roles that stand by one date of the record move to one time. Without it the date that is billed by says the time of one of them, and the others are left behind.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "        if (known && known.at !== date.at)",
+      "replacement": "        if (known && known.at !== date.at && !known)",
+      "test": {
+        "files": ["test/postgres/booking-set-times.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-set-times.test.ts",
+          "name": "roles that stand by one date of the record get one time",
+          "expected": "booking.datesShared"
+        }
+      ]
+    },
+    {
+      "name": "bt-closed-in-sign-in",
+      "claim": "Permissions: in the real sign-in both new parts of a set stay closed until their own review, in the database too.",
+      "file": "db/migrations/0459_booking_set_times.sql",
+      "original": "      ('declareBookingSet','$.**.times'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "times"
+        }
+      ]
+    },
+    {
+      "name": "bt-new-hours-still-moved",
+      "claim": "Bookings: what was booked before the company set or changed the working hours of one of its things can still be moved, held to the hours of today. With the plan in the compare every such move fails, without a word why.",
+      "file": "db/migrations/0459_booking_set_times.sql",
+      "original": "'deadline'])#-'{binding,resourcePlan}'\n            IS DISTINCT",
+      "replacement": "'deadline'])\n            IS DISTINCT",
+      "test": {
+        "files": ["test/postgres/booking-set-times-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-set-times-page.test.ts",
+          "name": "working hours published after the hold: still confirmed, and still moved",
+          "expected": "'10:00-11:00'"
+        }
+      ]
+    },
+    {
+      "name": "bt-new-hours-still-confirmed",
+      "claim": "Bookings: what was held before the company set or changed the working hours of one of its things can still be confirmed. With the plan in the compare the press fails until the hold runs out.",
+      "file": "db/migrations/0459_booking_set_times.sql",
+      "original": "        IF to_jsonb(inserted)#-'{binding,resourcePlan}' IS DISTINCT FROM",
+      "replacement": "        IF to_jsonb(inserted) IS DISTINCT FROM",
+      "test": {
+        "files": ["test/postgres/booking-set-times-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-set-times-page.test.ts",
+          "name": "working hours published after the hold: still confirmed, and still moved",
+          "expected": "'hold'"
+        }
+      ]
+    }
+  ]
+}

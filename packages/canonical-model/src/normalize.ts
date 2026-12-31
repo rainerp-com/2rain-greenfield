@@ -731,6 +731,13 @@ function normalizeParsed(
           ),
         ),
       }),
+    // ACCRUE-1: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.noBillYetRules && {
+        noBillYetRules: [...authored.noBillYetRules].sort((left, right) =>
+          compareCodeUnits(left.id, right.id),
+        ),
+      }),
     // BOOKS-PARTS-1: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
       authored.placedThings && {
@@ -804,6 +811,13 @@ function normalizeParsed(
           compareCodeUnits(left.pageId, right.pageId),
         ),
       }),
+    // OUTSIDE-1-C6: the fields of a form keep their order too.
+    ...(authored.languageVersion === 'v6' &&
+      authored.outsideForms && {
+        outsideForms: [...authored.outsideForms].sort((left, right) =>
+          compareCodeUnits(left.formId, right.formId),
+        ),
+      }),
     // MENU-COUNT-1: emitted only when declared.
     ...(authored.languageVersion === 'v6' &&
       authored.menuCounts && {
@@ -820,6 +834,13 @@ function normalizeParsed(
           (left, right) =>
             compareCodeUnits(left.entityId, right.entityId) ||
             compareCodeUnits(left.stateId, right.stateId),
+        ),
+      }),
+    // ROUTES-3: emitted only when declared; the limits keep the company's order.
+    ...(authored.languageVersion === 'v6' &&
+      authored.placePlans && {
+        placePlans: [...authored.placePlans].sort((left, right) =>
+          compareCodeUnits(left.entityId, right.entityId),
         ),
       }),
     // HISTORY-1: emitted only when declared, so omission keeps every byte.
@@ -841,6 +862,13 @@ function normalizeParsed(
       authored.amountMatching && {
         amountMatching: [...authored.amountMatching].sort((left, right) =>
           compareCodeUnits(left.account ?? '', right.account ?? ''),
+        ),
+      }),
+    // BANK-RULES-1: the same.
+    ...(authored.languageVersion === 'v6' &&
+      authored.rowRules && {
+        rowRules: [...authored.rowRules].sort((left, right) =>
+          compareCodeUnits(left.ruleId, right.ruleId),
         ),
       }),
     // BILL-FIRST-1: the same.
@@ -866,6 +894,13 @@ function normalizeParsed(
           compareCodeUnits(left.entityId, right.entityId),
         ),
       }),
+    // EXPLAIN-1: emitted only when declared.
+    ...(authored.languageVersion === 'v6' &&
+      authored.oddRules && {
+        oddRules: [...authored.oddRules].sort((left, right) =>
+          compareCodeUnits(left.id, right.id),
+        ),
+      }),
     // COPY-RECORD-1: emitted only when declared; what goes along is a set.
     ...(authored.languageVersion === 'v6' &&
       authored.recordCopies && {
@@ -877,6 +912,13 @@ function normalizeParsed(
     ...(authored.languageVersion === 'v6' &&
       authored.partnerCodes && {
         partnerCodes: [...authored.partnerCodes].sort((left, right) =>
+          compareCodeUnits(left.entityId, right.entityId),
+        ),
+      }),
+    // OTHER-NAMES-1: emitted only when declared.
+    ...(authored.languageVersion === 'v6' &&
+      authored.otherNames && {
+        otherNames: [...authored.otherNames].sort((left, right) =>
           compareCodeUnits(left.entityId, right.entityId),
         ),
       }),

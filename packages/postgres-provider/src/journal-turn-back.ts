@@ -7,6 +7,8 @@
  */
 import type { Pool } from 'pg';
 
+import { canonicalizeAndHash } from '../../canonical-model/src/index.js';
+import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import { moneyText } from '../../canonical-model/src/money-text.js';
 import {
   JOURNAL_ENGINE,
@@ -25,6 +27,7 @@ import {
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { booksRefused } from './books-refused.js';
 import { storageOf } from './charge-so-far.js';
+import { calendarOfMoment, daySpans } from './day-spans.js';
 import { ledgerDimensionColumns } from './ledger-capability-executor.js';
 import { LineStockStorage } from './line-stock-guard.js';
 import { queryOf } from './line-stock-position-read.js';
@@ -39,6 +42,8 @@ import type {
   StepThing,
 } from './step-engines.js';
 
+const digestOf = (input: unknown) =>
+  canonicalizeAndHash(input as never).contentHash;
 interface Told {
   readonly entryNumber: number;
   readonly postedOn: string;
@@ -160,7 +165,7 @@ export function turnBackEngine(options: {
   readonly pool: Pool;
   readonly operationGateway: Pick<
     SemanticOperationGateway,
-    'invoke' | 'previewTaskEligibility'
+    'invoke' | 'previewTaskEligibility' | 'prepareIssueConfirmation'
   >;
   readonly mediation: SemanticOperationMediationAuthority;
   readonly queryGateway: Pick<SemanticQueryGateway, 'authorizeWholeTypes'>;
@@ -250,13 +255,22 @@ export function turnBackEngine(options: {
       trustedContextForRequestRuntimeView(view),
       async (client) => {
         const { zone } = await companyAccountHorizon(client, thing.company!);
+        // BATCH-303: the day it was then, in the zone of that moment.
+        const its = calendarOfMoment(
+          'd.recorded_at',
+          await daySpans(client, thing.company!),
+          '$4::text',
+          "'00:00'::time",
+        );
+        const day = `to_char(d.recorded_at AT TIME ZONE ${its.zone}, 'YYYY-MM-DD')`;
         const {
           rows: [itself],
         } = await client.query<{ day: string }>(
-          `SELECT to_char(max(d.recorded_at) AT TIME ZONE $4, 'YYYY-MM-DD') AS day
+          `SELECT ${day} AS day
              FROM platform.trust_business_change_documents d
             WHERE (d.tenant_id, d.environment_id, d.record_type, d.record_id, d.action_id) =
-                  ($5::uuid, $6::uuid, $1, $3, $2)`,
+                  ($5::uuid, $6::uuid, $1, $3, $2) AND $4::text IS NOT NULL
+            ORDER BY d.recorded_at DESC LIMIT 1`,
           [
             thing.entityId,
             found.operationId,
@@ -274,9 +288,10 @@ export function turnBackEngine(options: {
           `SELECT DISTINCT d.record_id AS id FROM platform.trust_business_change_documents d
             WHERE (d.tenant_id, d.environment_id, d.record_type, d.action_id) =
                   ($5::uuid, $6::uuid, $1, $2)
+              AND $4::text IS NOT NULL AND ${day} = ANY ($3::text[])
               AND EXISTS (SELECT 1 FROM unnest($3::timestamp[]) AS one(day)
-                    WHERE d.recorded_at >= one.day AT TIME ZONE $4
-                      AND d.recorded_at < (one.day + interval '1 day') AT TIME ZONE $4)`,
+                    WHERE d.recorded_at >= (one.day - interval '1 day') AT TIME ZONE 'UTC'
+                      AND d.recorded_at < (one.day + interval '2 days') AT TIME ZONE 'UTC')`,
           [
             thing.entityId,
             found.operationId,
@@ -415,6 +430,24 @@ export function turnBackEngine(options: {
         locks: null,
         run: async ({ requestKey, byAi }) => {
           try {
+            // A journal whose lines name what they are for gets its yes only
+            // from a review of the server: the very one that was read.
+            const issue = declaresJournalCostObject(post)
+              ? await options.operationGateway.prepareIssueConfirmation(
+                  view as never,
+                  post.operationId,
+                  thing.recordId!,
+                  thing.company!,
+                  undefined,
+                  undefined,
+                  true,
+                  undefined,
+                  undefined,
+                  day,
+                )
+              : null;
+            if (issue && digestOf(issue.review.input) !== digestOf(input))
+              return refused('changed');
             const done = await options.operationGateway.invoke(
               view as never,
               {
@@ -423,11 +456,13 @@ export function turnBackEngine(options: {
                 input,
                 idempotencyKey: requestKey,
                 // The person's one yes covers what `agreed` holds.
-                confirmationGrant: options.mediation.issueConfirmationGrant(
-                  view as never,
-                  post.operationId,
-                  input,
-                ),
+                confirmationGrant: issue
+                  ? issue.grant
+                  : options.mediation.issueConfirmationGrant(
+                      view as never,
+                      post.operationId,
+                      input,
+                    ),
               },
               options.mediation.issueInvocation(
                 view as never,

@@ -3,6 +3,7 @@ import { actsThatGoSentence } from '../../customization/src/acts-that-go.js';
 import type { ListFilesGateway } from './list-files.js';
 import type { EngineQuestionsGateway } from './engine-questions.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
+import type { RowRuleTrial } from '../../runtime/src/row-rule-trial.js';
 import { AgentTrail } from './agent-trail.js';
 import type { FiguresOfRecord } from './engine-figure-read.js';
 import { unplacedIn } from '../../canonical-model/src/placed-things.js';
@@ -45,6 +46,7 @@ import type { CompanyMoveGateway } from './company-moves.js';
 import type { RecordMergeGateway } from './record-merge.js';
 import type { StepButtonGateway, StepEngines } from './step-engines.js';
 import type { MatchItself } from './match-steps.js';
+import type { BookRowsItself } from './row-make-all.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
 import {
@@ -259,10 +261,7 @@ import {
   taxSettingsScreens,
   type TaxSettingsScreens,
 } from './tax-settings-page.js';
-import {
-  createCompaniesTogetherGateway,
-  type CompaniesTogetherGateway,
-} from './companies-together.js';
+import { type CompaniesTogetherGateway } from './companies-together.js';
 import { createTaxReportGateway, type TaxReportGateway } from './tax-report.js';
 
 const compiledApplicationVersion =
@@ -436,6 +435,8 @@ export interface ComposedApplicationRuntime {
   readonly stepButtons: StepButtonGateway;
   /** Nothing in the program calls it (BANK-MATCH-1, booking by itself). */
   readonly matchItself: MatchItself;
+  /** The same of BANK-RULES-1: a rule that goes with nobody asked. */
+  readonly bookRowsItself: BookRowsItself;
   /** RECORD-PARTS-1: what engines work out about one record. */
   readonly figuresOfRecord: FiguresOfRecord;
   /** OUTSIDE-1-B1: “Try it”: one question of an engine, for this person. */
@@ -444,6 +445,8 @@ export interface ComposedApplicationRuntime {
   /** CHAT-BLOCK-1: the acts on a talk or a list of things to do, by the source's
    * provider. */
   readonly formActs: FormActs;
+  /** BANK-RULES-1: what a rule for rows would have done, for its review. */
+  readonly ruleTrial: RowRuleTrial;
   /** The same halves, for whoever runs an act over many things. */
   readonly engines: StepEngines;
   /** WORK-LOG: the viewer's display name. */
@@ -811,14 +814,17 @@ export async function createComposedApplicationRuntime(
       companyMoves,
       linkChanges,
       ownCompanyBills,
+      companiesTogether,
       workflowAnswers,
       engines,
       ledgerFiles,
       stepButtons,
       matchItself,
+      bookRowsItself,
       figuresOfRecord,
       engineQuestions,
       rowsOfRecord,
+      ruleTrial,
     } = composeServingGateways(
       runtimePool,
       evidencePool,
@@ -946,10 +952,12 @@ export async function createComposedApplicationRuntime(
       // AI-SEND-1: the same engines for the AI of a person, where chats are kept.
       stepButtons,
       matchItself,
+      bookRowsItself,
       figuresOfRecord,
       engineQuestions,
       rowsOfRecord,
       formActs: formActsOver(runtimePool),
+      ruleTrial,
       taskInputReview: composedTaskInputReview(
         stockSetupTaskInputReview(runtimePool),
         bankCompletionTaskInputReview(runtimePool),
@@ -1043,11 +1051,7 @@ export async function createComposedApplicationRuntime(
       taxSettings: taxSettingsScreens(runtimePool, policy),
       taxReasons: taxReasonsRead(runtimePool),
       taxReport: createTaxReportGateway({ pool: runtimePool, queryGateway }),
-      companiesTogether: createCompaniesTogetherGateway({
-        pool: runtimePool,
-        linkedOwed: (view, seller, buyer, day) =>
-          ownCompanyBills.owedOnDay(view, openAccounts, seller, buyer, day),
-      }),
+      companiesTogether,
       draftProofs: draftProofsRead(runtimePool),
       stockNumbers: {
         ...stockNumbersRead(runtimePool, queryGateway),
@@ -1607,8 +1611,16 @@ async function selectBootRelease(
       verified.releaseId,
     );
     await reconcileInventoryScopeToPointer(admin, identities.runtime, verified);
+    const goes =
+      nextDesign && !unitsOut
+        ? actsThatGoSentence(
+            designOf(serving),
+            parseNormalizedApplicationPackageJson(nextDesign),
+          )
+        : null;
     const refusal = {
       status: 'refused' as const,
+      ...(goes && { settles: 'keepButtons' as const }),
       code: unitsOut?.code ?? 'CUSTOMIZE_UPGRADE_FAILED',
       message: unitsOut
         ? `${unitsOut.message} The verified release is still live.`
@@ -1617,10 +1629,7 @@ async function selectBootRelease(
               designOf(serving),
               parseNormalizedApplicationPackageJson(nextDesign),
             ) ??
-              actsThatGoSentence(
-                designOf(serving),
-                parseNormalizedApplicationPackageJson(nextDesign),
-              ))) ??
+              goes)) ??
           'The proposed platform release could not be activated. The verified release is still live.'),
     };
     const diagnostic =

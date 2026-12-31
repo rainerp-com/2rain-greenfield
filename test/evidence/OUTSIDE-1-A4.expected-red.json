@@ -1,0 +1,294 @@
+{
+  "version": 1,
+  "packet": "OUTSIDE-1-A4",
+  "entries": [
+    {
+      "name": "wa-other-words-kept",
+      "claim": "Signing: a yes keeps the very words that were shown, never those the design holds in the meantime.",
+      "file": "packages/postgres-provider/src/words-agreed.ts",
+      "original": "return read.has(digest)",
+      "replacement": "return read.size > 0",
+      "test": {
+        "files": ["test/unit/words-agreed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/words-agreed.test.ts",
+          "name": "only a press on a page agrees, and only to the words as they are now",
+          "expected": "OUTSIDE-1-A4 other words are kept than were shown"
+        }
+      ]
+    },
+    {
+      "name": "wa-older-words-count",
+      "claim": "Signing: a yes to the older words does not let a record through once they changed.",
+      "file": "packages/postgres-provider/src/words-agreed.ts",
+      "original": "given.wordsRead?.includes(digest) ||",
+      "replacement": "(given.wordsRead?.length ?? 0) > 0 ||",
+      "test": {
+        "files": ["test/postgres/words-agreed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/words-agreed.test.ts",
+          "name": "only of the records it is asked of",
+          "expected": "OUTSIDE-1-A4 one yes of two let the record through"
+        },
+        {
+          "file": "test/postgres/words-agreed.test.ts",
+          "name": "a new text asks anew, an old yes keeps its own",
+          "expected": "OUTSIDE-1-A4 a yes to the older words let the record through"
+        }
+      ]
+    },
+    {
+      "name": "wa-nobody-agreed",
+      "claim": "Signing: without a yes the action does not go on.",
+      "file": "packages/postgres-provider/src/words-agreed.ts",
+      "original": "  const { title } = condition.consent;\n  return tells(",
+      "replacement": "  const { title } = condition.consent;\n  if (!given.wordsRead?.length) return null;\n  return tells(",
+      "test": {
+        "files": ["test/unit/words-agreed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/words-agreed.test.ts",
+          "name": "without a yes the words are still to be agreed to, and with other words told so",
+          "expected": "OUTSIDE-1-A4 it went on although nobody agreed"
+        }
+      ]
+    },
+    {
+      "name": "wa-for-a-person",
+      "claim": "Signing: a workflow, the clock, the assistant, an import or an app agrees for nobody, whatever it says.",
+      "file": "packages/postgres-provider/src/words-agreed.ts",
+      "original": "channel === 'UI' && typeof input",
+      "replacement": "channel !== ('NONE' as string) && typeof input",
+      "test": {
+        "files": ["test/unit/words-agreed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/words-agreed.test.ts",
+          "name": "only a press on a page agrees, and only to the words as they are now",
+          "expected": "OUTSIDE-1-A4 AGENT agreed for a person"
+        }
+      ]
+    },
+    {
+      "name": "wa-another-record",
+      "claim": "Signing: a yes counts for the record it was given for, and for no other.",
+      "file": "packages/postgres-provider/src/words-agreed.ts",
+      "original": "AND d.record_id = $2",
+      "replacement": "AND $2::text IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/words-agreed-closed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/words-agreed-closed.test.ts",
+          "name": "a yes counts for its own record alone",
+          "expected": "OUTSIDE-1-A4 a yes for one record counts for another"
+        }
+      ]
+    },
+    {
+      "name": "wa-another-company",
+      "claim": "Company separation: what is asked for a record is told only in the company it belongs to.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        // Gone, archived or another company's: the press says that itself.\n        if (\n          !(await loadRawRecord(\n            client,\n            entity,\n            recordId,\n            false,\n            [],\n            false,\n            company,",
+      "replacement": "        // Gone, archived or another company's: the press says that itself.\n        if (\n          !(await loadRawRecord(\n            client,\n            entity,\n            recordId,\n            false,\n            [],\n            false,\n            null,",
+      "test": {
+        "files": ["test/postgres/words-agreed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/words-agreed.test.ts",
+          "name": "with an approval, and never for a record of another company",
+          "expected": "OUTSIDE-1-A4 the words of a record of another company are told"
+        }
+      ]
+    },
+    {
+      "name": "wa-ticked-beforehand",
+      "claim": "Signing: the box is never ticked beforehand.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "name=\"agree_${digest}\" value=\"yes\" required>",
+      "replacement": "name=\"agree_${digest}\" value=\"yes\" required checked>",
+      "test": {
+        "files": ["test/unit/words-agreed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/words-agreed.test.ts",
+          "name": "the page shows the words with an empty box, and again when they changed",
+          "expected": "OUTSIDE-1-A4 ticked beforehand"
+        }
+      ]
+    },
+    {
+      "name": "wa-closed",
+      "claim": "Permissions: the new kind waits for a review of its own, also where rules on an action are open.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "      'kind=wordsAgreed',\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/words-agreed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/words-agreed.test.ts",
+          "name": "it is closed by a word of its own, alone and inside a set, whatever is open",
+          "expected": "OUTSIDE-1-A4 closed: alone"
+        }
+      ]
+    },
+    {
+      "name": "wa-closed-in-a-set",
+      "claim": "Permissions: a set of changes does not carry it past that review.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "(one.kind === 'guardMove' && carries(one, 'kind=wordsAgreed')) ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/words-agreed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/words-agreed.test.ts",
+          "name": "it is closed by a word of its own, alone and inside a set, whatever is open",
+          "expected": "OUTSIDE-1-A4 closed: in a set"
+        }
+      ]
+    },
+    {
+      "name": "wa-closed-sql",
+      "claim": "Permissions: the database keeps it closed too.",
+      "file": "db/migrations/0457_words_agreed_closed.sql",
+      "original": "(@ == \"wordsAgreed\")",
+      "replacement": "(@ == \"never\")",
+      "test": {
+        "files": ["test/postgres/words-agreed-closed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/words-agreed-closed.test.ts",
+          "name": "alone",
+          "expected": "OUTSIDE-1-A4 closed: alone"
+        }
+      ]
+    },
+    {
+      "name": "wa-closed-in-a-set-sql",
+      "claim": "Permissions: the database keeps it closed inside a set too, whatever is opened.",
+      "file": "db/migrations/0457_words_agreed_closed.sql",
+      "original": "(@.kind == \"wordsAgreed\")",
+      "replacement": "(@.kind == \"never\")",
+      "test": {
+        "files": ["test/postgres/words-agreed-closed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/words-agreed-closed.test.ts",
+          "name": "inside a set",
+          "expected": "OUTSIDE-1-A4 closed: in a set"
+        }
+      ]
+    },
+    {
+      "name": "wa-said-after-the-tick",
+      "claim": "Signing: after the tick the last page never says that nobody agreed, and shows what else has to be read.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "({ kind }) => !looking || kind !== 'wordsAgreed',",
+      "replacement": "({ kind }) => !looking || kind !== undefined,",
+      "test": {
+        "files": ["test/postgres/words-agreed-paid.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/words-agreed-paid.test.ts",
+          "name": "paid and agreed: nothing is in the way",
+          "expected": "OUTSIDE-1-A4 the page says nobody agreed to what was just ticked"
+        },
+        {
+          "file": "test/postgres/words-agreed-paid.test.ts",
+          "name": "figures over the limit stand on the page",
+          "expected": "OUTSIDE-1-A4 the figures over the limit are not on the page"
+        },
+        {
+          "file": "test/postgres/words-agreed-paid.test.ts",
+          "name": "figures and the review of an action with steps",
+          "expected": "the figures it shows are not in it"
+        }
+      ]
+    },
+    {
+      "name": "wa-figures-not-shown",
+      "claim": "Money: no yes goes along to figures over a limit that the page did not show.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "if (credit && (!credit.sentence || warned?.includes(credit.sentence))) {",
+      "replacement": "if (credit) {",
+      "test": {
+        "files": ["test/postgres/words-agreed-paid.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/words-agreed-paid.test.ts",
+          "name": "figures over the limit stand on the page",
+          "expected": "OUTSIDE-1-A4 a yes goes to figures the page did not show"
+        }
+      ]
+    },
+    {
+      "name": "wa-on-a-board",
+      "claim": "Signing: a board asks for no yes to words and sends the person to the page of the record.",
+      "file": "apps/web/src/board.ts",
+      "original": "if (!words.length) return null;",
+      "replacement": "if (words.length >= 0) return null;",
+      "test": {
+        "files": ["test/postgres/words-agreed-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/words-agreed-clicks.test.ts",
+          "name": "a card is not moved on a board: it says where, with the way there",
+          "expected": "OUTSIDE-1-A4 a board asks for a yes it cannot keep"
+        }
+      ]
+    },
+    {
+      "name": "wa-same-id-elsewhere",
+      "claim": "Company separation: a yes counts in the company it was given in, also where another one has a record with the same ID.",
+      "file": "packages/canonical-model/src/words-agreed.ts",
+      "original": "company?.toLowerCase() ?? OF_NONE",
+      "replacement": "company ? OF_NONE : OF_NONE",
+      "test": {
+        "files": [
+          "test/postgres/words-agreed-closed.test.ts",
+          "test/postgres/words-agreed.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/words-agreed-closed.test.ts",
+          "name": "a yes counts for its own record alone",
+          "expected": "OUTSIDE-1-A4 a yes of one company counts in another"
+        },
+        {
+          "file": "test/postgres/words-agreed.test.ts",
+          "name": "the very words that were shown are kept",
+          "expected": "wordsAgreed\\.[0-9a-f]+\\.none"
+        },
+        {
+          "file": "test/postgres/words-agreed.test.ts",
+          "name": "one ID in two companies is two records",
+          "expected": "OUTSIDE-1-A4 a yes in one company counts in another"
+        },
+        {
+          "file": "test/postgres/words-agreed.test.ts",
+          "name": "the page of a record says it by the company of the record",
+          "expected": "OUTSIDE-1-A4 the page counts a yes of another company"
+        }
+      ]
+    }
+  ]
+}

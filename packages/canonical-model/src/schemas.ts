@@ -1,3 +1,10 @@
+import {
+  ConsentLocaleSchema,
+  ConsentRevisionSchema,
+  ConsentTextSchema,
+  ConsentTitleSchema,
+} from './consent-schema.js';
+import { AskedWhenSchema } from './asked-when-schema.js';
 import { MOST_DAYS_BACK } from './engine-sources.js';
 import { CustodyBinding } from './custody-schema.js';
 import { LIST_FILE_DATES } from './list-file.js';
@@ -43,13 +50,17 @@ import { LineLimitSchema, MAX_LINE_LIMITS } from './approval-lines.js';
 import {
   MAX_MOVE_CONDITIONS,
   MoveConditionDefinition,
-} from './move-condition.js';
+} from './move-condition-schema.js';
 import { OpenedRecordDefinition } from './opened-record-schema.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
 import { SurfaceLayoutSchema } from './layout.js';
 import { z } from 'zod';
 import { KeptRecordsDefinition } from './kept-records.js';
-import { DOCUMENTS_PAYLOAD_VERSION } from './documents.js';
+import {
+  DOCUMENT_BLOB_MAX_BYTES,
+  DOCUMENT_CONTENT_TYPES,
+  DOCUMENTS_PAYLOAD_VERSION,
+} from './documents.js';
 import {
   DocumentTemplatePointerSchema,
   DocumentTemplateRevisionSchema,
@@ -89,8 +100,11 @@ import { openItemSchemas } from './open-item-schema.js';
 import { documentEmailSchemas } from './document-email-schema.js';
 import { changeHistorySchemas } from './change-history.js';
 import { amountMatchingSchemas } from './amount-matching.js';
+import { rowRuleSchemas } from './row-rule.js';
 import { farDatesSchemas } from './far-dates.js';
 import { fileImportSchemas } from './file-import.js';
+import { oddRuleSchemas } from './odd-rules.js';
+import { otherNameSchemas } from './other-names.js';
 import { partnerCodeSchemas } from './partner-codes.js';
 import { readyBeforeSchemas } from './ready-before.js';
 import { recordCodeSchemas } from './record-codes.js';
@@ -102,6 +116,7 @@ import {
   SOURCE_REPORT_VERSION,
   SourceReportChoicesSchema,
 } from './source-report.js';
+import { noBillYetSchemas } from './no-bill-yet.js';
 import { monthlyBookSchemas } from './monthly-books.js';
 import { placedThingSchemas } from './placed-things-schema.js';
 import { ownCompanyBillSchemas } from './own-company-bills.js';
@@ -118,11 +133,13 @@ import { ApprovalInOrderSchema } from './approval-steps-schema.js';
 import { MAXIMUM_VIEW_TOTALS } from './list-conditions.js';
 import { firstPageSchemas } from './first-page.js';
 import { ownPageSchemas } from './own-page.js';
+import { outsideFormSchemas } from './outside-form-schema.js';
 import { outsidePageSchemas } from './outside-page-schema.js';
 import { outsideViewSchemas } from './outside-view-schema.js';
 import { menuCountSchemas } from './menu-count.js';
 import { CompanyLookSchema } from './company-look.js';
 import { stepDeadlineSchemas } from './step-deadline-schema.js';
+import { placePlanSchemas } from './place-plan-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { documentMatchSchemas } from './document-match-schema.js';
 import { postingRuleSchemas } from './posting-rule-schema.js';
@@ -3897,13 +3914,16 @@ const operationRoleNarrowings = z
   .optional();
 
 export const FormulaValidationRuleDefinitionSchema =
-  formulaValidationRuleSchema({
-    canonicalId: CanonicalIdSchema,
-    currencyCode: CurrencyCodeSchema,
-    date: IsoDateValueSchema,
-    decimal: CanonicalSignedDecimalStringSchema,
-    integer: CanonicalIntegerStringSchema,
-  });
+  formulaValidationRuleSchema(
+    {
+      canonicalId: CanonicalIdSchema,
+      currencyCode: CurrencyCodeSchema,
+      date: IsoDateValueSchema,
+      decimal: CanonicalSignedDecimalStringSchema,
+      integer: CanonicalIntegerStringSchema,
+    },
+    AskedWhenSchema,
+  );
 /** The same language without a formula (`validationPredicateSchema`). */
 export const ValidationPredicateDefinitionSchema = validationPredicateSchema({
   canonicalId: CanonicalIdSchema,
@@ -3991,30 +4011,44 @@ const firstPages = {
 const outsideViews = {
   ...outsideViewSchemas(CanonicalIdSchema),
   ...outsidePageSchemas(CanonicalIdSchema),
+  ...outsideFormSchemas(CanonicalIdSchema),
 };
 const menuCounts = menuCountSchemas(CanonicalIdSchema);
-const stepDeadlines = stepDeadlineSchemas(CanonicalIdSchema);
+const stepDeadlines = {
+  ...stepDeadlineSchemas(CanonicalIdSchema),
+  // ROUTES-3: work that is at a place, and what may stand on what.
+  ...placePlanSchemas(CanonicalIdSchema),
+};
 // HISTORY-1: the record types whose page lists its changes.
 const changeHistory = {
   ...changeHistorySchemas(CanonicalIdSchema),
   ...farDatesSchemas(CanonicalIdSchema),
   ...amountMatchingSchemas,
+  ...rowRuleSchemas,
 };
 // IMPORT-FILE-1: the record types whose list takes a file of records.
 const fileImport = fileImportSchemas(CanonicalIdSchema);
 // SCAN-1: the record types whose records can have codes.
 const recordCodes = recordCodeSchemas(CanonicalIdSchema);
+// EXPLAIN-1: what a company calls worth a look.
+const oddRules = oddRuleSchemas(CanonicalIdSchema);
 // COPY-RECORD-1: what a record takes along into a new one.
 const recordCopies = recordCopySchemas(CanonicalIdSchema);
 // PARTNER-CODES-1: the record types whose rows are the codes of a partner.
 const partnerCodes = partnerCodeSchemas(CanonicalIdSchema);
+// OTHER-NAMES-1: the record types whose rows are other names, or words.
+const otherNames = otherNameSchemas(CanonicalIdSchema);
 // NEW-BESIDE-1: the record types people may add from a form that links to them.
 const newBeside = newBesideSchemas(CanonicalIdSchema);
 const readyBefore = readyBeforeSchemas(CanonicalIdSchema);
 // BUDGET-CHARTS-1: the owner-built type a company calls its budget.
 const companyBudget = companyBudgetSchemas(CanonicalIdSchema);
 // BOOKS-MONTH-1: which parts of the monthly books a company added.
-const monthlyBooks = monthlyBookSchemas(CanonicalIdSchema);
+const monthlyBooks = {
+  ...monthlyBookSchemas(CanonicalIdSchema),
+  // ACCRUE-1: what comes every month, so that it is missed when it does not.
+  ...noBillYetSchemas(CanonicalIdSchema),
+};
 // BOOKS-PARTS-1: the pages and statements of engines' parts that are placed.
 const placedThings = placedThingSchemas(CanonicalIdSchema);
 // INTERCO-BILL-1: which bill type an invoice becomes in our other companies.
@@ -4032,11 +4066,7 @@ const formulaRules = z
   .max(128)
   .optional();
 
-export const DocumentContentTypeV1Schema = z.enum([
-  'application/pdf',
-  'image/jpeg',
-  'image/png',
-]);
+export const DocumentContentTypeV1Schema = z.enum(DOCUMENT_CONTENT_TYPES);
 
 export const DocumentFilesFieldDefinitionSchema = z.strictObject({
   schemaVersion: z.literal('v6'),
@@ -4053,31 +4083,12 @@ export const DocumentFilesFieldDefinitionSchema = z.strictObject({
 // exact bytes, one contact signer and no completion effect. The compiler
 // refuses more than one signer ("not yet", 4b).
 const signatureLabel = z.string().trim().min(1).max(80);
-// Note 12b: the length is counted in Unicode code points, as PostgreSQL's
-// length() counts it when the consent is stored (consent_text_revisions).
-export const ConsentTextSchema = z
-  .string()
-  .refine((text) => [...text].length >= 20 && [...text].length <= 4000, {
-    message: 'Consent text is 20 to 4000 characters.',
-  })
-  .refine((text) => text === text.normalize('NFC'), {
-    message: 'Consent text must be in Unicode normal form C.',
-  })
-  .refine((text) => !/[<>]/u.test(text), {
-    message: 'Consent text is plain text without markup.',
-  });
-export const ConsentRevisionSchema = z.number().int().min(1).max(1_000_000);
-export const ConsentLocaleSchema = z
-  .string()
-  .regex(/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/u);
-export const ConsentTitleSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(120)
-  .refine((title) => title === title.normalize('NFC') && !/[<>]/u.test(title), {
-    message: 'The consent title is plain text without < or >.',
-  });
+export {
+  ConsentLocaleSchema,
+  ConsentRevisionSchema,
+  ConsentTextSchema,
+  ConsentTitleSchema,
+};
 // SIGN-SLOT-CUSTOMIZE S1: the one spelling of a retired document field. Only
 // the signature arm carries it in this vertical; absent means active, so the
 // bytes of existing releases do not change.
@@ -4136,12 +4147,8 @@ export const DocumentCategoryDefinitionSchema = z.strictObject({
   entityId: CanonicalIdSchema,
   fieldId: CanonicalIdSchema,
   label: z.string().trim().min(1).max(80),
-  contentTypes: z.array(DocumentContentTypeV1Schema).min(1).max(3),
-  maxBytes: z
-    .number()
-    .int()
-    .min(1)
-    .max(20 * 1024 * 1024),
+  contentTypes: z.array(DocumentContentTypeV1Schema).min(1).max(7),
+  maxBytes: z.number().int().min(1).max(DOCUMENT_BLOB_MAX_BYTES),
   maxCount: z.number().int().min(1).max(20),
   required: z.boolean(),
   retentionClass: CanonicalIdSchema,
@@ -4642,8 +4649,10 @@ const v6NormalizedShape = {
   ...changeHistory,
   ...fileImport,
   ...recordCodes,
+  ...oddRules,
   ...recordCopies,
   ...partnerCodes,
+  ...otherNames,
   ...newBeside,
   ...readyBefore,
   ...companyBudget,
@@ -4853,8 +4862,10 @@ const v6AuthoredShape = {
   ...changeHistory,
   ...fileImport,
   ...recordCodes,
+  ...oddRules,
   ...recordCopies,
   ...partnerCodes,
+  ...otherNames,
   ...newBeside,
   ...readyBefore,
   ...companyBudget,

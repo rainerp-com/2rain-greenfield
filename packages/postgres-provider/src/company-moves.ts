@@ -62,6 +62,7 @@ import {
   type ScopedStockIdentityV1,
 } from './stock-serializer.js';
 import type { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
+import { minorText } from '../../canonical-model/src/money-text.js';
 
 /**
  * INTERCO-STOCK-1: goods go from one of a person's own companies to another
@@ -294,13 +295,7 @@ class HalfRefused extends Error {
   }
 }
 
-const money = (minor: string, scale: number) => {
-  const digits = minor.replace('-', '').padStart(scale + 1, '0');
-  return (
-    (minor.startsWith('-') ? '-' : '') +
-    (scale ? `${digits.slice(0, -scale)}.${digits.slice(-scale)}` : digits)
-  );
-};
+const money = (minor: string, scale: number) => minorText(BigInt(minor), scale);
 
 export function createCompanyMoveGateway(options: {
   readonly pool: Pool;

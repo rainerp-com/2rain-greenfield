@@ -1,6 +1,6 @@
 import type { BillingCoverageLine } from './billing-charge-set.js';
 import type { ChargeBalance } from './charge-balance.js';
-import { moneyText } from './money-text.js';
+import { moneyText, centsText } from './money-text.js';
 
 /**
  * RUNNING-CHARGE-2: what one billed record has been charged so far, before
@@ -194,11 +194,7 @@ export type DatesPrice =
   | { readonly status: 'refused'; readonly reason: string };
 
 /** Cents as an exact decimal of two places ("-5" -> "-0.05"). */
-export function centsAmount(cents: bigint): string {
-  const negative = cents < 0n;
-  const digits = (negative ? -cents : cents).toString().padStart(3, '0');
-  return `${negative ? '-' : ''}${digits.slice(0, -2)}.${digits.slice(-2)}`;
-}
+export const centsAmount = centsText;
 
 /** CANCELLED-CHARGES-1: when a billed record was cancelled, for the words. */
 export interface ChargeCalledOff {

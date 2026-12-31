@@ -1,4 +1,4 @@
-// postgres-suite: postgres-902 (estimate 480 s)
+// postgres-suite: postgres-925 (estimate 480 s)
 /**
  * DOOR-2, slice 4: an app asks a person of the company for what it does not do
  * by itself. It stands in the one list where workflows ask; what the person
@@ -40,6 +40,15 @@ import { NS, sharedRead } from '../helpers/program-door-world.js';
 import { field, withSignedApp, ZIBBET } from '../helpers/signed-app-world.js';
 
 const QUILLON = `${NS}entity.custom_quillon`;
+/** BATCH-303: a move that asks whoever does it for a value. */
+const PUT_AWAY = {
+  kind: 'extendLifecycle',
+  entity: ZIBBET,
+  states: [{ label: 'Away' }],
+  transitions: [
+    { label: 'Put away', from: 'Done', to: 'Away', asks: [field('name')] },
+  ],
+};
 const act = (name: string, type = 'zibbet') =>
   `${NS}operation.custom_${type}_${name}`;
 const right = (name: string, type = 'zibbet') =>
@@ -75,6 +84,7 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
     [
       role(['create', 'read', 'update'].map((one) => right(one))),
       STAGES,
+      PUT_AWAY,
       { kind: 'declareChangeHistory', entity: ZIBBET, show: true },
     ],
     async (signed) => {
@@ -125,15 +135,20 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
         signed.owner,
         await signed.role([
           [right('action_finish'), ZIBBET],
+          [right('action_put_away'), ZIBBET],
           [shared[1]!, QUILLON],
         ]),
         null,
       );
       await signed.goLive(
         role([
-          ...['create', 'read', 'update', 'action_finish'].map((one) =>
-            right(one),
-          ),
+          ...[
+            'create',
+            'read',
+            'update',
+            'action_finish',
+            'action_put_away',
+          ].map((one) => right(one)),
           ...shared,
         ]),
       );
@@ -354,6 +369,30 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
         ])
           await refused(400, { act: act('create'), values, ...more });
       });
+
+      await t.test(
+        'BATCH-303: what the act asks is given by whoever says yes',
+        async () => {
+          const id = await ask({
+            act: act('action_put_away'),
+            record: made,
+            revision: 4,
+          });
+          // Without it there is a form, and nothing to say yes to.
+          const open = await list.review('sayYes', id);
+          assert.match(
+            open.says,
+            /Neither a workflow nor an app fills it in/u,
+            'BATCH-303 the person is not asked',
+          );
+          const review = await list.review('sayYes', id, {
+            value1: 'Alder, away',
+          });
+          assert.match(await review.yes(), /Done: /u);
+          assert.equal((await zibbet(made))[field('name')], 'Alder, away');
+          assert.equal((await stands(id)).stands, 'done');
+        },
+      );
 
       await t.test('a key stands for one question', async () => {
         const asked = {
@@ -600,7 +639,7 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
           act: act('action_finish'),
           key: 'who-can-do-this',
           record: made,
-          revision: 4,
+          revision: 5,
         });
         assert.equal(nobody.status, 409);
         assert.match(nobody.body.error!, /Nobody in this company may do this/u);

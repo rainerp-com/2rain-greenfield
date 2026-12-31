@@ -1142,6 +1142,11 @@ test('every place that asks whether somebody is a person answers no for a robot'
         'nullif(EXISTS (SELECT FROM platform.workflow_run_rows(NULL,NULL,NULL,10,false)),false)',
         [],
       ],
+      // FILE-SEARCH-1: finds by the words in files; for an assistant, what its person may open too.
+      'platform.file_text_find': [
+        "nullif(EXISTS (SELECT FROM platform.file_text_find($1,ARRAY['none'],'e47','{}',1)),false)",
+        [w.west],
+      ],
       // BANK-LINK-1: who makes, ends or reads a connection that brings rows.
       'north_star_internal.outside_person': [
         "north_star_internal.outside_person($1,'northstar.outside:source.rows',north_star_internal.connection_principal())",
@@ -1184,6 +1189,23 @@ test('every place that asks whether somebody is a person answers no for a robot'
       'north_star_internal.workflow_somebody_may': [
         "north_star_internal.workflow_somebody_may($1,$2,'northstar.app:permission.only_a_robot',NULL)",
         [tenantId, environmentId],
+      ],
+      // BANK-RULES-1: who keeps, undoes, reads and looks at what a rule made.
+      'platform.row_make_keep': [
+        "platform.row_make_keep($1,$2,'{}')",
+        [w.release, w.west],
+      ],
+      'platform.row_make_undo': [
+        'platform.row_make_undo($1,$2,$3,false)',
+        [w.release, w.west, some],
+      ],
+      'platform.row_makes_of': [
+        "nullif(EXISTS (SELECT FROM platform.row_makes_of($2,$1,'a:thing',NULL)),false)",
+        [w.release, w.west],
+      ],
+      'platform.row_rule_looked': [
+        "platform.row_rule_looked($2,$1,'{}')",
+        [w.release, w.west],
       ],
       // DOOR-1: who reads what an app asked.
       'platform.program_ask_rows': [

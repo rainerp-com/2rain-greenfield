@@ -20,47 +20,24 @@ import {
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
 import { renderCustomizeScreen } from '../../apps/web/src/customize-screen.js';
-import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import {
   enginePart,
   engineParts,
 } from '../../packages/canonical-model/src/engine-parts.js';
-import { canonicalAuthoredProjection } from '../../packages/canonical-model/src/index.js';
 import {
   BOOKS_ACTS,
   booksAct,
 } from '../../packages/canonical-model/src/books-acts.js';
-import { onlyKeepsActs } from '../../packages/customization/src/acts-that-go.js';
 import {
   popupCommand,
   popupOptionId,
 } from '../../packages/customization/src/popup-revision.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { authoredBefore, older } from '../helpers/older-shipped-release.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
-
-const next = readCompiledRelease(
-  'apps/web/release/app.compiled',
-) as unknown as {
-  bootstrap: unknown;
-  applications: readonly { normalizedDefinitionBytesBase64: string }[];
-};
-/** The application as it shipped while its company page had the Tasks. */
-const older = {
-  schemaVersion: 'northstar.web:compiled-application-release/v1',
-  application: next.applications[0],
-  bootstrap: next.bootstrap,
-};
-const authoredBefore = canonicalAuthoredProjection(
-  JSON.parse(
-    Buffer.from(
-      next.applications[0]!.normalizedDefinitionBytesBase64,
-      'base64',
-    ).toString('utf8'),
-  ) as never,
-) as unknown as Record<string, unknown>;
 
 /** All of them: what its Task was called, and what its button is called now. */
 const ACTS = Object.values(
@@ -272,19 +249,17 @@ for (const [name, changed] of [
               const shown = await screen();
               assert.match(shown.html, /<form[^>]* data-keep-buttons/u);
               assert.match(shown.html, /each of them stands there twice/u);
-              // Nothing else is drafted on the older version.
-              await assert.rejects(
-                service.draft(
-                  {
-                    kind: 'addField',
-                    entity: 'northstar.app:entity.item',
-                    screens: 'record',
-                    field: { type: 'text', label: 'Shelf' },
-                  },
-                  'visualBuilder',
-                ),
-                /pending platform upgrade/u,
+              // UPGRADE-REPAIR-1: anything else can be drafted on it as well.
+              const shelf = await service.draft(
+                {
+                  kind: 'addField',
+                  entity: 'northstar.app:entity.item',
+                  screens: 'record',
+                  field: { type: 'text', label: 'Shelf' },
+                },
+                'visualBuilder',
               );
+              assert.equal(shelf.status, 'drafted', JSON.stringify(shelf));
               const keep = () =>
                 screen({
                   action: 'draft',
@@ -385,30 +360,4 @@ test('the acts and statements looked at are all there are', () => {
     [...statements!(authoredBefore)].sort(),
     STATEMENTS.map((one) => `northstar.app:query.bookkeeping_${one}`).sort(),
   );
-});
-
-test('the one change that goes ahead of a new version is that one alone', () => {
-  const part = {
-    kind: 'declareEnginePart',
-    part: 'northstar.ledger:part.bank',
-    page: 'northstar.app:surface.legal_entity_detail',
-    show: true,
-  };
-  const off = {
-    kind: 'addPopupActionRevision',
-    status: 'retired',
-    surface: PAGE,
-  };
-  for (const one of [part, off, { kind: 'changeSet', patches: [off, part] }])
-    assert.ok(onlyKeepsActs(authoredBefore, one), JSON.stringify(one));
-  for (const other of [
-    { ...part, show: false },
-    { ...part, page: 'northstar.app:surface.item_detail' },
-    { ...off, status: 'active' },
-    { ...off, surface: 'northstar.app:surface.item_detail' },
-    { kind: 'changeSet', patches: [off, { ...off, status: 'active' }] },
-    { kind: 'changeSet', patches: [part, { kind: 'addField' }] },
-    { kind: 'changeSet', patches: [] },
-  ])
-    assert.ok(!onlyKeepsActs(authoredBefore, other), JSON.stringify(other));
 });

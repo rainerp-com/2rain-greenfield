@@ -121,6 +121,7 @@ export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
     ['codes/live', 'table', ['code', 'came', 'part', 'added']],
     ['codes/taken_off', 'table', ['code', 'added', 'off'], 'Taken off'],
   ),
+  part('body, every page', 'Other names', 'names/other', 'table', ['name']),
   part('body', 'Raised from', 'origin/raised_from', 'sentence', [
     'type',
     'record',

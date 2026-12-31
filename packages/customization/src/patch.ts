@@ -58,6 +58,7 @@ import { CalendarViewRevisionSchema } from './calendar-revision.js';
 import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js';
 import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
+import { OddRulePatch } from './change-kinds/declare-odd-rule.js';
 import { ExpectedNeedPatch } from './change-kinds/declare-expected-need.js';
 import { RecordCopyPatch } from './change-kinds/declare-record-copy.js';
 import { TakenLimitPatch } from './change-kinds/declare-taken-limit.js';
@@ -66,6 +67,9 @@ import { MenuCountPatch } from './change-kinds/declare-menu-count.js';
 import { EnginePartPatch } from './change-kinds/declare-engine-part.js';
 import { ReadyBeforePatch } from './change-kinds/declare-ready-before.js';
 import { MatchingPatch } from './change-kinds/declare-matching.js';
+import { RowRulePatch } from './change-kinds/declare-row-rule.js';
+import { LoadLimitsPatch } from './change-kinds/declare-load-limits.js';
+import { PlacePlanPatch } from './change-kinds/declare-place-plan.js';
 import { FarDatesPatch } from './change-kinds/declare-far-dates.js';
 import { CompanyLookPatch } from './change-kinds/declare-company-look.js';
 import { OwnCompanyBillsPatch } from './change-kinds/declare-own-company-bills.js';
@@ -79,12 +83,14 @@ import { JournalTaxPatch } from './change-kinds/declare-journal-tax.js';
 import { BudgetPatch } from './change-kinds/declare-budget.js';
 import { OrderedCostPatch } from './change-kinds/declare-ordered-cost.js';
 import { FirstPagePatch } from './change-kinds/declare-first-page.js';
+import { OutsideFormPatch } from './change-kinds/declare-outside-form.js';
 import { OutsidePagePatch } from './change-kinds/declare-outside-page.js';
 import { OutsideViewPatch } from './change-kinds/declare-outside-view.js';
 import { StepDeadlinePatch } from './change-kinds/declare-step-deadline.js';
 import { HeldMoneyPatch } from './change-kinds/declare-held-money.js';
 import { ChangeHistoryPatch } from './change-kinds/declare-change-history.js';
 import { FileImportPatch } from './change-kinds/declare-file-import.js';
+import { OtherNamesPatch } from './change-kinds/declare-other-names.js';
 import { PartnerCodesPatch } from './change-kinds/declare-partner-codes.js';
 import { RecordCodesPatch } from './change-kinds/declare-record-codes.js';
 import { BuyingOrdersPatch } from './change-kinds/declare-buying-orders.js';
@@ -94,6 +100,7 @@ import { NumberingPatch } from './change-kinds/declare-numbering.js';
 import { DayClockPatch, TimeCorrectionsPatch } from './clock-patches.js';
 import { ClockStagesPatch } from './change-kinds/declare-clock-stages.js';
 import { PreparedBillsPatch } from './change-kinds/declare-prepared-bills.js';
+import { NoBillYetPatch } from './change-kinds/declare-no-bill-yet.js';
 import { MonthlyBooksPatch } from './change-kinds/declare-monthly-books.js';
 import { StartingValuePatch } from './change-kinds/declare-starting-value.js';
 import { KeptWhilePatch } from './change-kinds/declare-kept-while.js';
@@ -1124,10 +1131,12 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   FileImportPatch,
   RecordCodesPatch,
   PartnerCodesPatch,
+  OtherNamesPatch,
   StartingValuePatch,
   PreparedBillsPatch,
   BuyingOrdersPatch,
   MonthlyBooksPatch,
+  NoBillYetPatch,
   MadePlanPatch,
   CostPlanPatch,
   NumberingPatch,
@@ -1140,6 +1149,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   FirstPagePatch,
   OutsideViewPatch,
   OutsidePagePatch,
+  OutsideFormPatch,
   HeldMoneyPatch,
   StepDeadlinePatch,
   CompanyLookPatch,
@@ -1153,12 +1163,16 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   ExpectedNeedPatch,
   MenuCountPatch,
   MatchingPatch,
+  RowRulePatch,
   FarDatesPatch,
   RecordCopyPatch,
   TakenLimitPatch,
   NewBesidePatch,
+  OddRulePatch,
   EnginePartPatch,
   ReadyBeforePatch,
+  PlacePlanPatch,
+  LoadLimitsPatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,
@@ -1375,7 +1389,11 @@ const validationPatch: z.ZodObject<
 > = z.strictObject({
   kind: z.literal('addValidation'),
   // TOTALS-RULE-1: a limit on what is taken is a kind of its own.
-  rule: FormulaValidationRuleDefinitionSchema.omit({ taken: true }),
+  rule: FormulaValidationRuleDefinitionSchema.omit({
+    taken: true,
+    // OUTSIDE-1-A1: said by the rule on an action alone.
+    askedWhen: true,
+  }),
   /** FACTS-OF-DATES-1: said where the rule asks about a choice, a link or the
    * record behind one, so whoever admits a change sees it without reading it. */
   whenThen: z.literal(true).optional(),

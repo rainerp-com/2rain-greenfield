@@ -1,0 +1,198 @@
+{
+  "version": 1,
+  "packet": "CALENDAR-SET-1",
+  "entries": [
+    {
+      "name": "calendar-set-owner-alone",
+      "claim": "Only an owner of the business sets the calendar: the database asks it when the button is shown, at the review and at the write.",
+      "file": "db/migrations/0422_agent_limits.sql",
+      "original": "  <<owner_asked>> BEGIN PERFORM north_star_internal.ai_require_owner();",
+      "replacement": "  <<owner_asked>> BEGIN PERFORM 1;",
+      "test": {
+        "files": ["test/postgres/calendar-set-button.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calendar-set-button.test.ts",
+          "name": "who is no owner has no button and no press",
+          "expected": "The expression evaluated to a falsy value"
+        },
+        {
+          "file": "test/postgres/calendar-set-button.test.ts",
+          "name": "the database holds it, whoever asks",
+          "expected": "'agent.limitsByOwner'"
+        }
+      ]
+    },
+    {
+      "name": "calendar-set-one-form-once",
+      "claim": "Two changes at one moment do not both go in: the second is told that it was changed.",
+      "file": "db/migrations/0460_calendar_set.sql",
+      "original": "  IF prior.version<>seen THEN",
+      "replacement": "  IF false AND prior.version<>seen THEN",
+      "test": {
+        "files": ["test/postgres/calendar-set-button.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calendar-set-button.test.ts",
+          "name": "the database holds it, whoever asks",
+          "expected": "'calendar.changedSince'"
+        }
+      ]
+    },
+    {
+      "name": "calendar-set-shared-place",
+      "claim": "A business with a second place, such as one to try things out, does not change both from one.",
+      "file": "db/migrations/0460_calendar_set.sql",
+      "original": "  IF (standing->>'shared')::boolean THEN",
+      "replacement": "  IF false AND (standing->>'shared')::boolean THEN",
+      "test": {
+        "files": ["test/postgres/calendar-set-button.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calendar-set-button.test.ts",
+          "name": "a second place of the business, or a calendar of the company alone, stops it",
+          "expected": "calendar.sharedPlace"
+        }
+      ]
+    },
+    {
+      "name": "calendar-set-booking-of-its-moment",
+      "claim": "A booking goes by the calendar that holds when it is made, not by the first one.",
+      "file": "db/migrations/0460_calendar_set.sql",
+      "original": "    ('north_star_internal.booking_apply(uuid,bigint,text,uuid,jsonb,jsonb)',3,\n      'FROM platform.inventory_tenant_calendars WHERE tenant_id=t','FROM north_star_internal.tenant_calendar_at(t,decision)'),",
+      "replacement": "    ('north_star_internal.booking_apply(uuid,bigint,text,uuid,jsonb,jsonb)',3,\n      'FROM platform.inventory_tenant_calendars WHERE tenant_id=t','FROM north_star_internal.tenant_calendar_at(t,''-infinity'')'),",
+      "test": {
+        "files": ["test/postgres/calendar-set-days.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calendar-set-days.test.ts",
+          "name": "a booking keeps the calendar it was made in, and the next one has the new",
+          "expected": "a booking after the change was made in the old time zone"
+        }
+      ]
+    },
+    {
+      "name": "calendar-set-day-begins-by-its-version",
+      "claim": "A day begins where the calendar of that day says, also after the calendar changed.",
+      "file": "db/migrations/0460_calendar_set.sql",
+      "original": "FROM north_star_internal.calendar_for_civil_day(t,NULL,NULL,at) c",
+      "replacement": "FROM north_star_internal.calendar_for_civil_day(t,NULL,NULL,'2000-01-01') c",
+      "test": {
+        "files": ["test/postgres/calendar-set-days.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calendar-set-days.test.ts",
+          "name": "a second calendar moves no day that was, and each day begins once",
+          "expected": "a day begins somewhere else than bookings say"
+        }
+      ]
+    },
+    {
+      "name": "calendar-set-report-of-its-moment",
+      "claim": "A report dates a moment by the calendar that held then.",
+      "file": "packages/postgres-provider/src/grouped-report.ts",
+      "original": "      LATERAL platform.business_calendar_of(clock.at)",
+      "replacement": "      LATERAL platform.business_calendar_of('2000-01-01')",
+      "test": {
+        "files": ["test/postgres/calendar-set-days.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calendar-set-days.test.ts",
+          "name": "a booking keeps the calendar it was made in, and the next one has the new",
+          "expected": "a report still reads the old calendar"
+        }
+      ]
+    },
+    {
+      "name": "calendar-set-moment-of-its-day",
+      "claim": "A page puts an old moment on the day the books have it on, whatever the calendar is by now.",
+      "file": "packages/postgres-provider/src/day-spans.ts",
+      "original": "  if (!spans) return now;",
+      "replacement": "  if (!spans || spans.length > 0) return now;",
+      "test": {
+        "files": ["test/postgres/calendar-set-days.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calendar-set-days.test.ts",
+          "name": "a second calendar moves no day that was, and each day begins once",
+          "expected": "a page puts a moment on another day than the books"
+        }
+      ]
+    },
+    {
+      "name": "calendar-set-days-follow",
+      "claim": "A change of the calendar leaves no day out and brings none back.",
+      "file": "db/migrations/0460_calendar_set.sql",
+      "original": "  IF north_star_internal.business_day_of(zone,day_begins,starts) NOT IN (first_day,first_day-1)",
+      "replacement": "  IF false",
+      "test": {
+        "files": ["test/postgres/calendar-set-days.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calendar-set-days.test.ts",
+          "name": "a change that would leave a day out, or bring one back, is no change",
+          "expected": "a day was passed over"
+        }
+      ]
+    },
+    {
+      "name": "calendar-set-no-day-twice",
+      "claim": "A change back by exactly a whole day, after which one day would stand twice, is refused.",
+      "file": "db/migrations/0460_calendar_set.sql",
+      "original": "    OR north_star_internal.business_day_of(zone,day_begins,starts-interval '1 microsecond') NOT IN (first_day,first_day-1) THEN RAISE",
+      "replacement": "    THEN RAISE",
+      "test": {
+        "files": ["test/postgres/calendar-set-days.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calendar-set-days.test.ts",
+          "name": "a change that would leave a day out, or bring one back, is no change",
+          "expected": "a day stood twice"
+        }
+      ]
+    },
+    {
+      "name": "calendar-set-opens-no-other-act",
+      "claim": "In the real sign-in the name setCalendar opens that one act of an engine and no other, in the database.",
+      "file": "db/migrations/0460_calendar_set.sql",
+      "original": "    AND member#>>'{target,action}'=ANY(ARRAY['setCalendar']) AND member#>>'{target,action}'=ANY(opened)",
+      "replacement": "    AND 'setCalendar'=ANY(opened)",
+      "test": {
+        "files": ["test/postgres/staff-calendar-set.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-calendar-set.test.ts",
+          "name": "an owner sets the time zone in the real sign-in, once that one act is opened",
+          "expected": "more was opened than the one act"
+        }
+      ]
+    },
+    {
+      "name": "calendar-set-opens-nothing-beside",
+      "claim": "A button of the opened act that holds something else that is closed stays closed.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "    !holdsClosedPart({\n      ...member,",
+      "replacement": "    'boolean' === typeof holdsClosedPart({\n      ...member,",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "one act behind a button opens by its name, the same in SQL, and nothing else with it",
+          "expected": "\"scan\":true"
+        }
+      ]
+    }
+  ]
+}

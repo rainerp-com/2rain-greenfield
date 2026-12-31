@@ -70,7 +70,7 @@ jobs:
         shard: [1, 2, 3, 4]
     steps:
       - name: Check schema drift
-        if: matrix.shard == 1
+        if: \${{ !cancelled() && steps.ready.outcome == 'success' && matrix.shard == 1 }}
         run: corepack pnpm check:schema
       - name: Build
         if: matrix.shard == 2
@@ -578,6 +578,30 @@ test('a suite job with a step of its own is not repeated alone, and the step is 
   );
 });
 
+test('in the real workflow shard 1 has steps of its own, and a condition on the shard nobody can read runs everything', async () => {
+  // FULL-RUN-TELLS-ALL-1: other words of the same condition hid shard 1 here.
+  const { shardsWithOwnSteps } = await load<{
+    shardsWithOwnSteps: (workflow: string) => Map<string, string>;
+  }>('pr-narrow-reuse.mjs');
+  assert.deepEqual(
+    [...shardsWithOwnSteps(readFileSync('.github/workflows/ci.yml', 'utf8'))],
+    [['1', 'Check schema drift']],
+  );
+  for (const other of [
+    'matrix.shard < 3',
+    "matrix.shard == 1 || github.ref == 'x'",
+    'contains(fromJSON(x), matrix.shard)',
+  ])
+    assert.throws(
+      () =>
+        shardsWithOwnSteps(
+          WORKFLOW.replace('if: matrix.shard == 2', `if: ${other}`),
+        ),
+      /unreadable condition of "Build"/u,
+      other,
+    );
+});
+
 test('a suite job that was stopped is repeated, and a second attempt is full', async (t) => {
   const w = world(t);
   w.ran(w.previous, { [INSTALL]: 'cancelled' }, { conclusion: 'cancelled' });
@@ -694,7 +718,7 @@ test("ci.yml's own jobs: which are repeated whole, by which suite, on both tiers
     assert.match(
       ci,
       new RegExp(
-        `if: needs\\.select\\.outputs\\.tier == 'full' \\|\\| contains\\(fromJSON\\(needs\\.select\\.outputs\\.repeat\\), 'node-suites'\\)[^\\n]*\\n {8}run: corepack pnpm test:${script}\\n`,
+        `if: \\$\\{\\{ !cancelled\\(\\) && steps\\.ready\\.outcome == 'success' && \\(needs\\.select\\.outputs\\.tier == 'full' \\|\\| contains\\(fromJSON\\(needs\\.select\\.outputs\\.repeat\\), 'node-suites'\\)[^\\n]*\\) \\}\\}\\n {8}run: corepack pnpm test:${script}\\n`,
         'u',
       ),
     );

@@ -1,0 +1,178 @@
+{
+  "version": 1,
+  "packet": "BATCH-303",
+  "entries": [
+    {
+      "name": "b303-a-look-holds-nothing",
+      "claim": "Who only looks at what an action still needs holds no record of the trip still and gets the answer, also while somebody else changes a stop.",
+      "file": "packages/postgres-provider/src/record-facts.ts",
+      "original": "    const holds = holdsStill(asked);\n",
+      "replacement": "    const holds = asked.condition.otherwise === 'refuse';\n",
+      "test": {
+        "files": ["test/postgres/place-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/place-plan.test.ts",
+          "name": "a stop that is being changed at that moment: nobody waits, and it is said",
+          "expected": "BATCH-303 a look holds nothing"
+        }
+      ]
+    },
+    {
+      "name": "b303-plan-closed-in-sets",
+      "claim": "Permissions: an action that waits for a plan stays closed inside a set of changes too, whatever is opened.",
+      "file": "db/migrations/0458_plan_holds_closed.sql",
+      "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"guardMove\").**.kind ? (@ == \"planHolds\")')\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/closed-parts-in-sets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "the parts of a work plan at a place",
+          "expected": "BATCH-303 a plan that has to hold is open in a set"
+        }
+      ]
+    },
+    {
+      "name": "b303-set-parts-closed-in-sets",
+      "claim": "Permissions: a set whose times change, and roles that book what a link names, stay closed inside a set of changes too.",
+      "file": "db/migrations/0459_booking_set_times.sql",
+      "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"declareBookingSet\").** ? (exists(@.times) || exists(@.links))')\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/closed-parts-in-sets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "the parts of a work plan at a place",
+          "expected": "BATCH-303 a part of a booking set is open in a set"
+        }
+      ]
+    },
+    {
+      "name": "b303-kept-field-of-the-plan",
+      "claim": "Rights: from whom a field that a plan is worked out from is kept, the page of a trip does not say whether the plan holds.",
+      "file": "packages/postgres-provider/src/step-needs.ts",
+      "original": "        .map(planRests);\n",
+      "replacement": "        .map(() => null);\n",
+      "test": {
+        "files": ["test/postgres/place-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/place-plan.test.ts",
+          "name": "from whom a field of the plan is kept: the page does not say whether it holds",
+          "expected": "BATCH-303 no-weight reads met where it is met"
+        }
+      ]
+    },
+    {
+      "name": "b303-moved-to-the-hours-that-were-typed",
+      "claim": "Bookings: a booking made before the company changed its time zone, and moved after it, gets the hours that were typed and told, in the zone of now.",
+      "file": "db/migrations/0460_calendar_set.sql",
+      "original": "CASE WHEN previous_agreement IS NULL OR entered->>'kind'='date' THEN",
+      "replacement": "CASE WHEN true OR previous_agreement IS NULL OR entered->>'kind'='date' THEN",
+      "test": {
+        "files": ["test/postgres/calendar-set-days.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calendar-set-days.test.ts",
+          "name": "a booking keeps the calendar it was made in, and the next one has the new",
+          "expected": "BATCH-303 moved to other hours than were typed"
+        }
+      ]
+    },
+    {
+      "name": "b303-valid-by-the-calendar-of-its-moment",
+      "claim": "Days: until when a linked record is valid goes by the calendar of that moment, not by the one of today.",
+      "file": "packages/postgres-provider/src/linked-has.ts",
+      "original": "  return `(${sql} AT TIME ZONE ${its.zone} - ${its.boundary})::date`;\n",
+      "replacement": "  void its;\n  return `(${sql} AT TIME ZONE ${bind(day.zone)}::text - ${bind(day.boundary)}::time)::date`;\n",
+      "test": {
+        "files": ["test/unit/day-spans.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/day-spans.test.ts",
+          "name": "who asks the calendar of a moment uses it in each statement",
+          "expected": "BATCH-303 the zone of today for a moment"
+        }
+      ]
+    },
+    {
+      "name": "b303-notice-points-to-the-press",
+      "claim": "Customize: where the buttons a new version would take away can be kept on the page, the notice points to that press.",
+      "file": "apps/web/src/customize-screen.ts",
+      "original": "    upgradeNotice(status.upgradeStands, forms.includes('data-keep-buttons')),\n",
+      "replacement": "    upgradeNotice(status.upgradeStands),\n",
+      "test": {
+        "files": ["test/unit/upgrade-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/upgrade-stands.test.ts",
+          "name": "the signed-in page shows it, and nothing where there is none",
+          "expected": "BATCH-303 the notice denies the press below it"
+        }
+      ]
+    },
+    {
+      "name": "b303-moved-into-the-night",
+      "claim": "Bookings: what is moved after the company changed its time zone keeps to the working hours in the zone of now.",
+      "file": "db/migrations/0460_calendar_set.sql",
+      "original": "$a$CASE WHEN NEW.entered_interval->>'kind'='date' THEN",
+      "replacement": "$a$CASE WHEN true OR NEW.entered_interval->>'kind'='date' THEN",
+      "test": {
+        "files": ["test/postgres/resource-allocation-part-3.test.ts"],
+        "namePattern": "a calendar and a day off are checked again"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/resource-allocation-part-3.test.ts",
+          "name": "a calendar and a day off are checked again on Confirm and on Change hours",
+          "expected": "BATCH-303 a booking was moved into the night"
+        }
+      ]
+    },
+    {
+      "name": "b303-booked-hours-told-in-one-zone",
+      "claim": "Bookings: what a thing is booked for is told in the zone of now, also where it was typed in an older one.",
+      "file": "db/migrations/0460_calendar_set.sql",
+      "original": "(SELECT CASE WHEN f.entered_interval->>'kind' = 'date'",
+      "replacement": "(SELECT CASE WHEN true OR f.entered_interval->>'kind' = 'date'",
+      "test": {
+        "files": ["test/postgres/calendar-set-days.test.ts"],
+        "namePattern": "a booking keeps the calendar"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calendar-set-days.test.ts",
+          "name": "a booking keeps the calendar it was made in, and the next one has the new",
+          "expected": "BATCH-303 the hours of a booking are told in another zone than that of now"
+        }
+      ]
+    },
+    {
+      "name": "b303-an-app-asks-and-the-person-gives",
+      "claim": "Apps: an act that an app asks for and that asks whoever does it for a value gets that value from the person who says yes.",
+      "file": "packages/postgres-provider/src/workflow-answers.ts",
+      "original": "        (await rowsOf(view, { proposal: proposalId }, 1))[0] ??\n        (await asksOf(view, { proposal: proposalId }, 1))[0];\n      const definition",
+      "replacement": "        (await rowsOf(view, { proposal: proposalId }, 1))[0];\n      const definition",
+      "test": {
+        "files": ["test/postgres/program-app-ask.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-ask.test.ts",
+          "name": "BATCH-303: what the act asks is given by whoever says yes",
+          "expected": "BATCH-303 the person is not asked"
+        }
+      ]
+    }
+  ]
+}

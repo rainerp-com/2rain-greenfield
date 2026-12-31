@@ -32,7 +32,7 @@ test(
         const { prototype } = PostgresModuleRuntimeInterpreter;
         const { executeRaisedCreate } = prototype;
         prototype.executeRaisedCreate = function (request, lines) {
-          raised.push(lines.lines?.readsLinks ?? null);
+          raised.push(lines.tables[0]?.readsLinks ?? null);
           return executeRaisedCreate.call(this, request, lines);
         };
         const w = await finishWorld('stock-finish', connection, pool);

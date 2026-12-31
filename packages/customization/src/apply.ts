@@ -1,4 +1,6 @@
 import { linkNames } from './starting-value-offers.js';
+import { rulesNotSeenBefore, rulesWithoutUndo } from './row-rule-words.js';
+import { rowRulesIn } from '../../canonical-model/src/row-rule.js';
 import { startedLinkProblem } from '../../canonical-model/src/link-start.js';
 import {
   pricesTellingCosts,
@@ -13,9 +15,11 @@ import {
   menuCountSources,
 } from '../../canonical-model/src/menu-count.js';
 import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
+import { outsideFormProblem } from '../../canonical-model/src/outside-form.js';
 import { outsidePageProblem } from '../../canonical-model/src/outside-page.js';
 import { outsideViewProblem } from '../../canonical-model/src/outside-view.js';
 import { stepDeadlineProblem } from '../../canonical-model/src/step-deadline.js';
+import { placePlanProblem } from '../../canonical-model/src/place-plan.js';
 import { declareJournalCostObject } from './apply/ledger-cost-object.js';
 import { keepByNameFamilies } from './apply/declare-permission-by-name.js';
 import type { ReplayOrigin } from './upgrade-diagnostics.js';
@@ -280,6 +284,10 @@ export function applyCustomizationPatches(
   let restedBefore: ReadonlySet<string> | undefined;
   /** SMART-LIST-1: what gave the rows of lists on first pages before it. */
   let givenBefore: ReadonlySet<string> | undefined;
+  /** BANK-RULES-1: rules for rows whose undo did not run before it already. */
+  let strandedBefore: ReadonlySet<string> | undefined;
+  /** The rules for rows that were live before it. */
+  let rowRulesBefore: ReadonlySet<string> | undefined;
   /** SMART-LIST-1: the members of the last change, as they are recorded. */
   const settledMembers: SingleCustomizationPatch[] = [];
   for (let index = resumed?.length ?? 0; index < patches.length; index += 1) {
@@ -293,6 +301,12 @@ export function applyCustomizationPatches(
       if (members.some(({ kind }) => kind === 'declareRoleReads'))
         restedBefore = restBesideRole(authored);
       givenBefore = givenSources(authored);
+      strandedBefore = new Set(
+        rulesWithoutUndo(authored).map(({ ruleId }) => ruleId),
+      );
+      rowRulesBefore = new Set(
+        rowRulesIn(authored).map(({ ruleId }) => ruleId),
+      );
     }
     // BOOKING-EDGES-1: which steps asked who has the record before a change
     // that is being saved; a recorded change is applied as it was accepted.
@@ -542,6 +556,37 @@ export function applyCustomizationPatches(
         message: loose.rule,
         patchIndex: patches.length - 1,
       });
+    // BANK-RULES-1: a rule for rows and what its undo needs: Remove in the stage
+    // its last step leaves, whichever came last.
+    const stranded = recorded ? [] : rulesWithoutUndo(authored);
+    const alone = recorded
+      ? []
+      : rowRulesIn(authored).filter((one) => one.alone);
+    if (
+      (stranded.length && !strandedBefore) ||
+      (alone.length && !rowRulesBefore)
+    )
+      return applyCustomizationPatches(
+        base,
+        patches,
+        origins,
+        checkLinksOnLastChange,
+        recheckHeaderReads,
+        undefined,
+        undefined,
+        recorded,
+        held,
+      );
+    const without =
+      stranded.find(({ ruleId }) => !strandedBefore?.has(ruleId)) ??
+      rulesNotSeenBefore(alone, rowRulesBefore);
+    if (without)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_ROW_RULE_INVALID' as const,
+        message: without.says,
+        patchIndex: patches.length - 1,
+      });
     // LINK-START-1: a link that is filled in by itself and is made to decide
     // something, whichever came last. Both ways out are named.
     const decides = recorded
@@ -661,6 +706,15 @@ export function applyCustomizationPatches(
         message: outside.rule,
         patchIndex: patches.length - 1,
       });
+    // OUTSIDE-1-C6: a new thing an action, an approval or a rule looks at.
+    const outsideForm = recorded ? null : outsideFormProblem(authored);
+    if (outsideForm)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_OUTSIDE_FORM_INVALID' as const,
+        message: outsideForm.rule,
+        patchIndex: patches.length - 1,
+      });
     const outsidePage = recorded ? null : outsidePageProblem(authored);
     if (outsidePage)
       return Object.freeze({
@@ -676,6 +730,15 @@ export function applyCustomizationPatches(
         status: 'refused' as const,
         code: 'CUSTOMIZE_MENU_COUNT_INVALID' as const,
         message: counted.rule,
+        patchIndex: patches.length - 1,
+      });
+    // ROUTES-3: a field, link or stage taken away that a place plan reads.
+    const placed = recorded ? null : placePlanProblem(authored);
+    if (placed)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_PLACE_PLAN_INVALID' as const,
+        message: placed.message,
         patchIndex: patches.length - 1,
       });
     // GREEN-TAG-1 (review B1): an approval, a posting, an open amount or a

@@ -1,7 +1,7 @@
 /**
  * BOOKS-PROOF-1: which proof the act that is done now belongs to. Whoever acts
  * for the assistant names it here; each transaction opened meanwhile says it to
- * the database, where the guard on the receipts ties the two together (0443).
+ * the database, where the guard on the receipts ties the two together (0441).
  * No engine knows of it.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';

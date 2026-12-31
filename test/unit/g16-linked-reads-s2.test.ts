@@ -1067,6 +1067,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     .filter((file) => /^(?:packages|apps)\/[^/]+\/src\//u.test(file))
     .sort();
   assert.deepEqual(files, [
+    // OUTSIDE-1-A1: which records changed last, in what order; see below.
+    'packages/postgres-provider/src/asked-of-last.ts',
     // HIRE-CORRECT-1: whether two agreed dates were ever changed, yes or no.
     'packages/postgres-provider/src/billing-corrected.ts',
     // LAST-RULES-1: whether a line stood on a record when a bill was written; see below.
@@ -1106,6 +1108,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/module-runtime-interpreter.ts',
     // FIND-AND-NOTICE-1: when what a view goes by last changed; see below.
     'packages/postgres-provider/src/notice-read.ts',
+    // EXPLAIN-1: who said that an entry is right, and when; no value.
+    'packages/postgres-provider/src/odd-source-read.ts',
     'packages/postgres-provider/src/open-accounts.ts',
     // LOST-UNIT-1B: which press an undo takes back, and what was credited since,
     // by their operation, key and time only.
@@ -1132,6 +1136,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/verification-leftovers.ts',
     // WAITING-STOCK-1: when a line was made, for “the one that waits longest”.
     'packages/postgres-provider/src/waiting-stock.ts',
+    // OUTSIDE-1-A4: whether words were agreed to, yes or no; see below.
+    'packages/postgres-provider/src/words-agreed.ts',
     // SHOP-PLAN-2: whether the plan's own press left a date; see below.
     'packages/postgres-provider/src/work-plan-dates.ts',
     'packages/postgres-provider/src/workflow-consumer.ts',
@@ -1160,6 +1166,13 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     source('file-row-records'),
     /\bchanges\b/u,
     'what went with an import reads a change document’s values',
+  );
+  // OUTSIDE-1-A1: it finds the records that changed last, by type and outcome,
+  // and reads what they are now from their own rows.
+  assert.doesNotMatch(
+    source('asked-of-last'),
+    /\bchanges\b/u,
+    'the count of the last records reads a change document’s values',
   );
   // LINES-AT-ONCE-1: whether a request of its own made a record: it returns the
   // record's ID and the request's, and no value.
@@ -1359,6 +1372,23 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     ],
     [null, ['SELECT FROM platform.trust_business_change_documents d']],
     'who made a line is told as more than yes or no',
+  );
+  // OUTSIDE-1-A4: it asks whether an entry is there by its key, which holds a
+  // digest, and selects neither the words nor who agreed.
+  const agreed = source('words-agreed');
+  assert.deepEqual(
+    [
+      agreed.match(/\bd\.changes\b[^\n]*|\b(?:oldState|newState)\b/gu),
+      agreed.match(/SELECT[^\n]*/gu),
+    ],
+    [
+      ['d.changes @> $3::jsonb) AS agreed`,'],
+      [
+        'SELECT EXISTS (',
+        'SELECT FROM platform.trust_business_change_documents d',
+      ],
+    ],
+    'what was agreed to is told as more than yes or no',
   );
   // WAITING-STOCK-1: the day and hour a line or its record was made, no more.
   const waiting = source('waiting-stock');

@@ -1686,6 +1686,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // BOOKS-MONTH-1: the same form; parity is asserted in
   // declare-monthly-books-customize.test.ts.
   'declareMonthlyBooks',
+  // ACCRUE-1: the same form; parity is asserted in
+  // declare-no-bill-yet-customize.test.ts.
+  'declareNoBillYet',
   // INTERCO-BILL-1: the same form; parity is asserted in
   // declare-own-company-bills-customize.test.ts.
   'declareOwnCompanyBills',
@@ -1733,15 +1736,27 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // declare-taken-limit-customize.test.ts.
   'declareTakenLimit',
   'declareMatching',
+  // BANK-RULES-1: the same form; parity is asserted in
+  // declare-row-rule-customize.test.ts.
+  'declareRowRule',
+  // ROUTES-3: the same; parity is asserted in
+  // declare-place-plan-customize.test.ts.
+  'declarePlacePlan',
+  'declareLoadLimits',
   // IMPORT-FILE-1: the same form, linked from the Customize page; parity is
   // asserted in declare-file-import-customize.test.ts.
   'declareFileImport',
   // SCAN-1: the same form; parity is asserted in
   // declare-record-codes-customize.test.ts.
   'declareRecordCodes',
+  // EXPLAIN-1: the same form; parity is asserted in
+  // declare-odd-rule-customize.test.ts.
+  'declareOddRule',
   // COPY-RECORD-1: the same form; parity is asserted in
   // declare-record-copy-customize.test.ts.
   'declareRecordCopy',
+  // OTHER-NAMES-1: likewise, in declare-other-names-customize.test.ts.
+  'declareOtherNames',
   // PARTNER-CODES-1: the same form; parity is asserted in
   // declare-partner-codes-customize.test.ts.
   'declarePartnerCodes',
@@ -1767,6 +1782,8 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   'declareOutsideView',
   // and in outside-page.test.ts.
   'declareOutsidePage',
+  // OUTSIDE-1-C6: and in outside-form.test.ts.
+  'declareOutsideForm',
   // MENU-COUNT-1: and in declare-menu-count-customize.test.ts.
   'declareMenuCount',
   // SCREENS-UPGRADE-1: and in declare-company-look-customize.test.ts.

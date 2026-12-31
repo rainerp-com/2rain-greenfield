@@ -1,3 +1,5 @@
+import { minorText } from './money-text.js';
+
 /**
  * MAKE-STOCK-1: finished goods go into stock at what the record they were made
  * on cost. The ledger works everything out (`stock_finish_plan`); this is what
@@ -108,11 +110,7 @@ export function finishMoney(
   minor: string,
   plan: { readonly currency: string | null; readonly scale: number | null },
 ): string {
-  const scale = plan.scale ?? 0;
-  const sign = minor.startsWith('-') ? '-' : '';
-  const digits = minor.replace('-', '').padStart(scale + 1, '0');
-  const whole = digits.slice(0, digits.length - scale);
-  return `${plan.currency ?? ''} ${sign}${whole}${scale ? '.' + digits.slice(-scale) : ''}`.trim();
+  return `${plan.currency ?? ''} ${minorText(BigInt(minor), plan.scale ?? 0)}`.trim();
 }
 
 /** MADE-COST-1: what the ledger tells of the cost lines beside the amount. */

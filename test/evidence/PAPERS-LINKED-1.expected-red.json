@@ -110,7 +110,7 @@
     {
       "name": "papers-linked-move-on-old-paper",
       "claim": "A move that waits for the signature does not go through once a linked record differs from the signed paper.",
-      "file": "db/migrations/0349_paper_names.sql",
+      "file": "db/migrations/0456_signed_looked_at.sql",
       "original": "IF NOT platform.document_path_unchanged(t, e, storage, q, o.company_id::text, record_key, false) THEN RETURN false; END IF;",
       "replacement": "IF platform.document_path_unchanged(t, e, storage, q, o.company_id::text, record_key, false) IS NULL THEN RETURN false; END IF;",
       "test": {
@@ -144,7 +144,7 @@
     {
       "name": "papers-linked-closed-for-staff",
       "claim": "A signed-in owner cannot open papers of linked records before their own review.",
-      "file": "db/migrations/0442_try_it_closed.sql",
+      "file": "db/migrations/0451_try_it_closed.sql",
       "original": "      ('addDocumentTemplateRevision','$.**.kind ? (@ == \"linkedTable\")'),\n",
       "replacement": "",
       "test": {

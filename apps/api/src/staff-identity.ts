@@ -56,12 +56,17 @@ function field(value: unknown, limit: number): string {
 /**
  * OWNER-JOURNEYS-5 (ruling 4): the title of a reviewed Customize change from
  * its terms (the patches the review shows), or undefined when the terms name
- * no patch.
+ * no patch. UPGRADE-REPAIR-1: a new version of ours carries every change of the
+ * company, so it is called by what is new in it.
  */
 export function customizeDecisionTitle(terms: unknown): string | undefined {
   const target = (terms as { targets?: unknown } | null)?.targets;
   const first = Array.isArray(target) ? (target[0] as unknown) : undefined;
-  const patches = (first as { patches?: unknown } | undefined)?.patches;
+  const { patches, upgrade } = (first ?? {}) as {
+    patches?: unknown;
+    upgrade?: unknown;
+  };
+  if (upgrade) return 'New version of the application';
   if (!Array.isArray(patches) || patches.length === 0) return undefined;
   const changes = patches.map(
     (patch) => (patch as { change?: unknown } | null)?.change,

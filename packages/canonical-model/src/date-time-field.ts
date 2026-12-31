@@ -525,6 +525,11 @@ const ADMITTED = new Set([
   // day, and a record follows it so; their binders check both ends by type.
   'documentGenerations.target.header.from',
   'documentGenerations.target.header.to',
+  // OUTSIDE-1-A5: and so do the lines of each list that goes along.
+  'documentGenerations.target.lines.map.from',
+  'documentGenerations.target.lines.map.to',
+  'documentGenerations.target.moreLines.map.from',
+  'documentGenerations.target.moreLines.map.to',
   'recordFollowers.date.from',
   'recordFollowers.date.to',
   // BILL-FIRST-1: a step sets it from a day of the pressed record, as a whole
@@ -605,6 +610,11 @@ export function dateTimeConsumerRefusal(
       if (path.startsWith('derivedDecimals.')) return;
       // SMART-LIST-1: a condition compares the day it falls on for the company.
       if (path.startsWith('surfaces.list.views.conditions.')) return;
+      // OUTSIDE-1-A3: "valid until" compares the days, as such a condition does.
+      if (ancestors.at(-2)?.kind === 'linkedHas') return;
+      // ROUTES-3: a place plan reads the instant; its binder asks that these
+      // four are moments, and nothing else of it may name one.
+      if (/^placePlans\.(?:from|until|leaves|back)FieldId$/u.test(path)) return;
       // LINK-START-1: a moment starts as the same kind of moment of a linked
       // record; its binder asks that both keep time the same way.
       if (

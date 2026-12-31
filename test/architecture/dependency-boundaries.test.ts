@@ -306,7 +306,7 @@ test('only what empties a basket, and its snapshot, may delete what a guest of a
     "DELETE FROM platform.outside_guests o WHERE (o.tenant_id, o.environment_id, o.guest_id) IN (SELECT g.tenant_id, g.environment_id, g.guest_id FROM platform.outside_guests g WHERE g.key_digest IS NULL AND g.last_visit <= clock_timestamp() - interval '90 days' LIMIT $1 FOR UPDATE SKIP LOCKED) OR true;",
   ].join('\n');
   const approved = [
-    'db/migrations/0440_outside_guest.sql',
+    'db/migrations/0449_outside_guest.sql',
     'db/schema.snapshot.json',
   ];
   const elsewhere = 'db/migrations/0206_other.sql';
@@ -323,6 +323,37 @@ test('only what empties a basket, and its snapshot, may delete what a guest of a
     for (const path of approved)
       assert.deepEqual(lines(path), [4, 5, 6, 7, 8, 9]);
     assert.deepEqual(lines(elsewhere), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  } finally {
+    removeArchitectureFixture(root);
+  }
+});
+
+test('the words of one stored file go when it goes or is read again, and nothing else is deleted', () => {
+  const body = [
+    'DELETE FROM platform.file_text_reads x WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (OLD.tenant_id, OLD.environment_id, OLD.owner_scope, OLD.digest);',
+    'DELETE FROM platform.file_texts x WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (r.tenant_id, r.environment_id, r.owner_scope, r.digest);',
+    'DELETE FROM platform.file_texts;',
+    'DELETE FROM platform.file_text_reads x WHERE true;',
+    'DELETE FROM platform.document_blobs;',
+    'DELETE FROM platform.file_texts x WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (r.tenant_id, r.environment_id, r.owner_scope, r.digest) OR true;',
+  ].join('\n');
+  const approved = [
+    'db/migrations/0466_file_texts.sql',
+    'db/schema.snapshot.json',
+  ];
+  const elsewhere = 'db/migrations/0206_other.sql';
+  const root = createArchitectureFixture({
+    'package.json': packageManifest('fixture'),
+    ...Object.fromEntries([...approved, elsewhere].map((path) => [path, body])),
+  });
+  try {
+    const deletes = checkArchitecture(root).violations.filter(
+      (v) => v.ruleId === 'AUTH006_HARD_DELETE',
+    );
+    const lines = (path: string) =>
+      deletes.filter((v) => v.file === path).map((v) => v.line);
+    for (const path of approved) assert.deepEqual(lines(path), [3, 4, 5, 6]);
+    assert.deepEqual(lines(elsewhere), [1, 2, 3, 4, 5, 6]);
   } finally {
     removeArchitectureFixture(root);
   }

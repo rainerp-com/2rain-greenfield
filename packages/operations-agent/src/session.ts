@@ -4,6 +4,7 @@ import {
   standingWords,
 } from '../../canonical-model/src/ready-before.js';
 import { readyBeforePress } from '../../runtime/src/ready-before-press.js';
+import { wordsElsewhere } from '../../canonical-model/src/words-agreed.js';
 import { reachWords } from '../../canonical-model/src/source-list.js';
 import { bulkStays } from '../../canonical-model/src/bulk-change.js';
 import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
@@ -66,12 +67,15 @@ import {
   type RecordWithLinesReady,
   type RecordWithLinesRequest,
 } from '../../runtime/src/record-with-lines.js';
+import { normalizeSearchText } from '../../canonical-model/src/search-key.js';
+import { foundByName, recordsCalled } from '../../runtime/src/other-names.js';
 import {
   partnerCodesNamed,
   thingsOf,
 } from '../../runtime/src/partner-codes.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import { personFacingRefusal } from '../../runtime/src/refusal-sentences.js';
+import { readByAPerson } from '../../runtime/src/review-warnings.js';
 import {
   availablePopups,
   CompiledPopupSchema,
@@ -866,6 +870,8 @@ interface ListedPage {
   before: number;
   total: number | null;
   presentationFields?: readonly string[];
+  /** OTHER-NAMES-1: words of the company that were looked for as well. */
+  searchedAlso?: readonly string[];
 }
 /** A record as a mark is held against it. */
 const heldRow = ({ recordId, revision }: SemanticRecordDto) => [
@@ -3387,8 +3393,28 @@ export class OperationsAgentSession {
               ).codes,
             )
           : [];
-        if (byCode.length) {
-          const known = new Set(byCode.map(({ thing }) => thing.recordId));
+        // OTHER-NAMES-1: what else people here call it, each by which name.
+        const byName = type
+          ? (
+              await recordsCalled(
+                {
+                  view,
+                  company: this.#options.companyId,
+                  queries: this.#options.runtime.queryGateway,
+                },
+                text,
+                type,
+              )
+            ).called.filter(
+              ({ record }) =>
+                !byCode.some(({ thing }) => thing.recordId === record.recordId),
+            )
+          : [];
+        if (byCode.length || byName.length) {
+          const known = new Set([
+            ...byCode.map(({ thing }) => thing.recordId),
+            ...byName.map(({ record }) => record.recordId),
+          ]);
           const own = query
             ? (
                 await this.#options.runtime.queryGateway.invoke(view, {
@@ -3404,16 +3430,26 @@ export class OperationsAgentSession {
             : [];
           for (const { thing } of byCode)
             this.#noteCandidate(type!, thing.recordId);
-          this.#learn(type!, own.slice(0, limit));
+          this.#learn(type!, [
+            ...byName.map(({ record }) => record),
+            ...own.slice(0, limit),
+          ]);
           return {
             mode,
             queryId: (query ?? list)!.queryId,
-            outcome: byCode.length + own.length === 1 ? 'exact' : 'ambiguous',
+            outcome: known.size + own.length === 1 ? 'exact' : 'ambiguous',
             candidates: [
               ...byCode.map(({ thing, said }) => ({
                 recordId: thing.recordId,
                 ...(thing.label ? { name: thing.label } : {}),
                 partnerCode: said,
+              })),
+              ...byName.map(({ record, by }) => ({
+                ...(compactRecord(record) as Record<
+                  string,
+                  ImmutableJsonValue
+                >),
+                otherName: by.name,
               })),
               ...own.map((record) => compactRecord(record)),
             ].slice(0, limit),
@@ -3450,6 +3486,9 @@ export class OperationsAgentSession {
             return content;
           }
         }
+        // OTHER-NAMES-1: part of another name, or a word that means the same, is
+        // a reason to ask and never the record itself.
+        let inferred = false;
         const { content, records } = await this.#listed(
           view,
           list!,
@@ -3462,10 +3501,47 @@ export class OperationsAgentSession {
             mode,
             queryId: list!.queryId,
             outcome:
-              total === 0 ? 'not-found' : total === 1 ? 'exact' : 'ambiguous',
+              total === 0
+                ? 'not-found'
+                : total === 1 && !inferred
+                  ? 'exact'
+                  : 'ambiguous',
             candidates: rows,
             ...more,
           }),
+          async (found, searchedAlso) => {
+            const typed = normalizeSearchText(text);
+            const shown = found.map((record) => ({
+              recordId: record.recordId,
+              texts: [
+                ...Object.values(record.values),
+                ...Object.values(record.relationLabels ?? {}).map(
+                  ({ label }) => label,
+                ),
+              ],
+            }));
+            const byOther = await foundByName(
+              {
+                view,
+                company: this.#options.companyId,
+                queries: this.#options.runtime.queryGateway,
+              },
+              list!.sourceEntityId,
+              text,
+              shown,
+            );
+            const [only] = shown;
+            inferred =
+              byOther.size > 0 ||
+              (searchedAlso !== undefined &&
+                only !== undefined &&
+                !only.texts.some(
+                  (one) =>
+                    typeof one === 'string' &&
+                    normalizeSearchText(one).includes(typed),
+                ));
+            return byOther;
+          },
         );
         this.#learn(list!.sourceEntityId, records);
         return content;
@@ -3598,6 +3674,11 @@ export class OperationsAgentSession {
       more: Record<string, ImmutableJsonValue>,
       total: number,
     ) => Record<string, ImmutableJsonValue>,
+    /** By which other name each of them was found. */
+    otherNames?: (
+      found: readonly SemanticRecordDto[],
+      searchedAlso: readonly string[] | undefined,
+    ) => Promise<ReadonlyMap<string, string>>,
   ): Promise<{
     content: Record<string, ImmutableJsonValue>;
     records: readonly SemanticRecordDto[];
@@ -3634,12 +3715,16 @@ export class OperationsAgentSession {
       const same = () =>
         givenSoFar(question, [...before, ...records.map(heldRow)]);
       const total = listed.total ?? passed + records.length;
-      const rows = records.map((record) =>
-        compactRecord(record, selection ?? listed.presentationFields ?? null, {
-          links: true,
-          named: names.fields,
-        }),
-      );
+      const called = await otherNames?.(records, listed.searchedAlso);
+      const rows = records.map((record) => {
+        const row = compactRecord(
+          record,
+          selection ?? listed.presentationFields ?? null,
+          { links: true, named: names.fields },
+        );
+        const otherName = called?.get(record.recordId);
+        return otherName === undefined ? row : { ...row, otherName };
+      });
       const parted = nextCursor !== null || passed > 0;
       const goesOn = (count: number) =>
         count < rows.length
@@ -3662,6 +3747,8 @@ export class OperationsAgentSession {
             }),
             ...(next !== undefined && { nextCursor: next }),
             ...(own && { onlyTheirOwn: ONLY_THEIR_OWN }),
+            ...(otherNames &&
+              listed.searchedAlso && { searchedAlso: listed.searchedAlso }),
             ...keptBack(records, selection, names.kept),
           },
           total,
@@ -4560,6 +4647,9 @@ export class OperationsAgentSession {
       nextCursor: result.listCoverage?.nextCursor ?? null,
       before: result.listCoverage?.pageOffset ?? 0,
       total: result.listCoverage?.totalCount ?? null,
+      ...(result.listCoverage?.searchedAlso && {
+        searchedAlso: result.listCoverage.searchedAlso,
+      }),
       ...(presetView?.columns
         ? { presentationFields: presetView.columns }
         : {}),
@@ -4712,6 +4802,15 @@ export class OperationsAgentSession {
           companyId,
         )
       : null;
+    const words = wordsElsewhere(
+      operation.label ?? 'This action',
+      await operationGateway.previewWords(
+        view,
+        operation.operationId,
+        recordId,
+        companyId,
+      ),
+    );
     const unposted = unpostedMoveSentence(
       view.projections.query.payload,
       view.projections.operation.payload,
@@ -4747,6 +4846,7 @@ export class OperationsAgentSession {
           ]
         : []),
       ...(stop ? [stop] : []),
+      ...(words ? [words.sentence] : []),
       ...(unposted ? [unposted] : []),
       ...looked,
     ];
@@ -5162,26 +5262,31 @@ export class OperationsAgentSession {
       // BOOKING-EDGES-1 (N8): the owner's warning is said before the yes. A
       // record an earlier step makes is not there to look at yet: that move is
       // looked at when it runs, and stops there if it must be warned of.
-      for (const [index, step] of ofTheDesign())
+      // AI-WARNS-1: so is one that the review of an Issue says.
+      for (const [index, step] of ofTheDesign()) {
+        const said = readByAPerson(step.issue?.review ?? {});
         // BULK-1: a record with a warning is left out of a job, with the words.
-        if (
+        const moves =
           !step.bulk &&
           !step.act &&
           (warnsBeforeMove(catalog.operations, step.operation) ||
-            readyBeforePress(view, step.operation.operationId))
-        )
+            readyBeforePress(view, step.operation.operationId));
+        if (said || moves)
           steps[index] = {
             ...step,
-            warnings:
-              typeof step.recordId === 'string'
+            warnings: [
+              ...(said ?? []),
+              ...(moves && typeof step.recordId === 'string'
                 ? await this.#moveWarnings(
                     view,
                     step.operation,
                     step.recordId,
                     step.arguments,
                   )
-                : [],
+                : []),
+            ],
           };
+      }
       const only = steps.length === 1 ? steps[0] : undefined;
       const differs = steps.map((step) =>
         step.together ? differencesTold(step.together.ready.differs) : null,

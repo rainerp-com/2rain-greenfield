@@ -14,6 +14,7 @@
  */
 import { buttonCondition, factOffers } from '../when-then.js';
 import type { BillRules } from '../../../canonical-model/src/bill-rules.js';
+import { withoutPartner } from '../../../canonical-model/src/created-lists.js';
 import {
   billRulesProblem,
   readyStagesProblem,
@@ -24,6 +25,10 @@ import {
   toldApart,
   docgenLineNumberFieldId,
   documentGenerationProblem,
+  canonicalize,
+  createdLists,
+  type DocumentGenerationCreateLines,
+  type DocumentGenerationCreateMapping,
   lineStockBindings,
   normalizeApplicationPackage,
   TAKE_BACK_REASON,
@@ -34,7 +39,8 @@ import {
 import {
   DeclareDocumentGenerationSchema,
   deriveGenerationIds,
-  generationLineTable,
+  generationLineTables,
+  type CreateLinesMember,
   type DeclareDocumentGeneration,
   type LineWords,
 } from '../document-generation.js';
@@ -156,6 +162,8 @@ function buildGeneration(
   if (target.kind === 'ready') return setReadyStages(authored, patch, target);
   if (target.kind === 'condition')
     return setButtonCondition(authored, patch, target);
+  if (target.kind === 'answers') return setAnswers(authored, patch, target);
+  if (target.kind === 'files') return setFiles(authored, patch, target);
   if (target.kind === 'rules') return setBillRules(authored, patch, target);
   // The record the grant and the confirmation are copied from: the created
   // type's, or (bill) the invoice type's.
@@ -209,14 +217,45 @@ function buildGeneration(
       operations.some((o) => o.operationId === id),
     );
   if (target.kind === 'create') {
-    const timed = rows(authored, 'fields').find(
-      (field) =>
-        (field.fieldType as Json | undefined)?.kind === 'dateTimeFieldType' &&
-        target.header.some(({ from }) => from === field.fieldId),
+    // What says more than from and to stands under its own key, where the
+    // reviewer and the database look for it.
+    const plain = new Set<string>(
+      [
+        target.header,
+        target.lines?.map,
+        ...(target.moreLines ?? []).map((l) => l.map),
+      ]
+        .flatMap((map) => map ?? [])
+        .map(({ from }) => from),
     );
-    if (timed && !builtInTarget)
+    for (const { fieldId, fieldType, label: name } of rows(
+      authored,
+      'fields',
+    )) {
+      const kind = (fieldType as Json | undefined)?.kind;
+      if (!plain.has(String(fieldId)) || builtInTarget) continue;
+      if (kind === 'dateTimeFieldType')
+        return invalid(
+          `${String(name)} has a time. List it among the dates that are copied with a time.`,
+        );
+      if (kind === 'addressFieldType')
+        return invalid(
+          `${String(name)} is an address. List it among the addresses.`,
+        );
+    }
+    const many = [target, target.lines, ...(target.moreLines ?? [])].some(
+      (one) => one && copiesOf(one).length > 24,
+    );
+    if (many)
       return invalid(
-        `${String(timed.label)} has a time. List it among the dates that are copied with a time.`,
+        `${patch.label} copies at most 24 values into the record, and 24 into each of its lists.`,
+      );
+    const empty = [target.lines, ...(target.moreLines ?? [])].some(
+      (one) => one && !copiesOf(one).length,
+    );
+    if (empty)
+      return invalid(
+        `${patch.label} copies nothing into a list. Choose at least one value for each list.`,
       );
   }
   const beside = besideProblem(authored, patch, made, {
@@ -342,24 +381,9 @@ function buildGeneration(
           admission?.stamp?.length && { stampFieldIds: admission.stamp }),
         ...(!builtInTarget &&
           target.stamp && { stampFieldIds: [target.stamp] }),
-        header: [...target.header, ...(target.moments ?? [])],
-        ...(target.lines && {
-          lines: {
-            fromRelationId: target.lines.from,
-            toRelationId: target.lines.to,
-            ...(target.lines.backLink && {
-              backLinkRelationId: target.lines.backLink,
-            }),
-            map: target.lines.map,
-            ...(target.lines.short && {
-              shortfall: {
-                neededFieldId: target.lines.short.needed,
-                haveFieldId: target.lines.short.have,
-                toFieldId: target.lines.short.into,
-              },
-            }),
-          },
-        }),
+        header: copiesOf(target),
+        ...(target.lines && { lines: listOf(target.lines) }),
+        ...(target.moreLines && { moreLines: target.moreLines.map(listOf) }),
         ...(target.ownLine && {
           ownLine: {
             toRelationId: target.ownLine.to,
@@ -483,18 +507,28 @@ function buildGeneration(
   // from both modules' declarations, never chosen by hand (the binder
   // compares it below).
   if (declaration.target.kind === 'create' && declaration.target.lines) {
-    const need = docgenLineUnit(
-      work as unknown as VersionedNormalizedApplicationPackage,
-      declaration,
-    );
-    if (typeof need !== 'string' && need.unit)
-      declaration = {
-        ...declaration,
-        target: {
-          ...declaration.target,
-          lines: { ...declaration.target.lines, unit: need.unit },
-        },
-      };
+    const drafted = declaration;
+    const counted = (
+      list: DocumentGenerationCreateLines,
+    ): DocumentGenerationCreateLines => {
+      const need = docgenLineUnit(
+        work as unknown as VersionedNormalizedApplicationPackage,
+        drafted,
+        list,
+      );
+      return typeof need !== 'string' && need.unit
+        ? { ...list, unit: need.unit }
+        : list;
+    };
+    const { lines, moreLines } = declaration.target;
+    declaration = {
+      ...declaration,
+      target: {
+        ...declaration.target,
+        lines: counted(lines),
+        ...(moreLines && { moreLines: moreLines.map(counted) }),
+      },
+    };
   }
   // RECORD-FOLLOWS-2: the first button writes its own choice from now on.
   if (target.kind === 'create' && target.mark?.first) {
@@ -606,7 +640,176 @@ function buildGeneration(
       ) as VersionedNormalizedApplicationPackage);
   const problem = documentGenerationProblem(after, declaration);
   if (problem) return invalid(problem);
+  const open = partnersProblem(work, declaration);
+  if (open) return invalid(open);
   if (!probe) for (const key of Object.keys(work)) authored[key] = work[key];
+  return null;
+}
+
+/** Every copy of the record or of one list, in the order they are written. */
+const copiesOf = (
+  one: Pick<CreateLinesMember, 'moments' | 'answers'> & {
+    readonly addresses?: CreateLinesMember['moments'];
+    readonly header?: CreateLinesMember['map'];
+    readonly map?: CreateLinesMember['map'];
+  },
+): readonly DocumentGenerationCreateMapping[] => [
+  ...(one.header ?? []),
+  ...(one.map ?? []),
+  ...(one.moments ?? []),
+  ...(one.addresses ?? []),
+  ...(one.answers ?? []).map(({ from, to, map }) => ({
+    from,
+    to,
+    options: map,
+  })),
+];
+const listOf = (lines: CreateLinesMember): DocumentGenerationCreateLines => ({
+  fromRelationId: lines.from,
+  toRelationId: lines.to,
+  ...(lines.backLink && { backLinkRelationId: lines.backLink }),
+  map: copiesOf(lines),
+  ...(lines.only && {
+    only: { fieldId: lines.only.field, optionIds: lines.only.options },
+  }),
+  ...(lines.short && {
+    shortfall: {
+      neededFieldId: lines.short.needed,
+      haveFieldId: lines.short.have,
+      toFieldId: lines.short.into,
+    },
+  }),
+});
+
+/** OUTSIDE-1-A5: a new or changed button leaves no answer without a partner. */
+function partnersProblem(
+  authored: Json,
+  declaration: DocumentGenerationDeclaration,
+): string | null {
+  const [open] = withoutPartner(rows(authored, 'fields'), declaration);
+  return open
+    ? `${declaration.label} does not say what ${open.answers.map((one) => `“${one}”`).join(', ')} of ${open.choice} becomes. Give every answer a partner.`
+    : null;
+}
+
+/** OUTSIDE-1-A6: the files a live button takes along; what else it copies, whom
+ * it lets and what it makes stay as they are. */
+function setFiles(
+  authored: Json,
+  patch: DeclareDocumentGeneration,
+  asked: Extract<DeclareDocumentGeneration['target'], { kind: 'files' }>,
+): Outcome | null {
+  const buttons = (authored.documentGenerations ??
+    []) as unknown as DocumentGenerationDeclaration[];
+  const at = buttons.findIndex(
+    (one) =>
+      one.operationId === asked.button &&
+      one.sourceEntityId === patch.source &&
+      one.label === patch.label,
+  );
+  const button = buttons[at];
+  if (button?.target.kind !== 'create')
+    return invalid('Choose a button that makes a record.');
+  const place = (one: (typeof asked.files)[number]['from']) => ({
+    fieldId: one.field,
+    ...(one.kind && { categoryId: one.kind }),
+  });
+  const { files: before, ...target } = button.target;
+  const files = asked.files.length
+    ? {
+        places: asked.files.map(({ from, to }) => ({
+          from: place(from),
+          to: place(to),
+        })),
+        whenLeft: asked.whenLeft,
+      }
+    : undefined;
+  if (canonicalize(before ?? null) === canonicalize(files ?? null))
+    return invalid(
+      `“${button.label}” already says that. Choose something else.`,
+    );
+  const after: DocumentGenerationDeclaration = {
+    ...button,
+    target: { ...target, ...(files && { files }) },
+  };
+  const documentGenerations = buttons.with(
+    at,
+    after,
+  ) as unknown as Json['documentGenerations'];
+  const problem = documentGenerationProblem(
+    normalizeApplicationPackage(
+      structuredClone({ ...authored, documentGenerations }),
+    ) as VersionedNormalizedApplicationPackage,
+    after,
+  );
+  if (problem) return invalid(problem);
+  authored.documentGenerations = documentGenerations;
+  return null;
+}
+
+/** OUTSIDE-1-A5: new partners for choices a live button copies already; what it
+ * copies, whom it lets and what it makes stay as they are. */
+function setAnswers(
+  authored: Json,
+  patch: DeclareDocumentGeneration,
+  asked: Extract<DeclareDocumentGeneration['target'], { kind: 'answers' }>,
+): Outcome | null {
+  const buttons = (authored.documentGenerations ??
+    []) as unknown as DocumentGenerationDeclaration[];
+  const at = buttons.findIndex(
+    (one) =>
+      one.operationId === asked.button &&
+      one.sourceEntityId === patch.source &&
+      one.label === patch.label,
+  );
+  const button = buttons[at];
+  if (button?.target.kind !== 'create')
+    return invalid('Choose a button that makes a record.');
+  const wanted = new Map(
+    asked.answers.map((one) => [`${one.from} ${one.to}`, one.map]),
+  );
+  const met = new Set<string>();
+  const renewed = (map: readonly DocumentGenerationCreateMapping[]) =>
+    map.map((pair) => {
+      const key = `${pair.from} ${pair.to}`;
+      const options = pair.options && wanted.get(key);
+      if (!options) return pair;
+      met.add(key);
+      return { ...pair, options };
+    });
+  const { target } = button;
+  const list = (one: DocumentGenerationCreateLines) => ({
+    ...one,
+    map: renewed(one.map),
+  });
+  const after: DocumentGenerationDeclaration = {
+    ...button,
+    target: {
+      ...target,
+      header: renewed(target.header),
+      ...(target.lines && { lines: list(target.lines) }),
+      ...(target.moreLines && { moreLines: target.moreLines.map(list) }),
+    },
+  };
+  if (met.size !== wanted.size)
+    return invalid(`Choose a choice that “${button.label}” copies.`);
+  if (JSON.stringify(after) === JSON.stringify(button))
+    return invalid(
+      `“${button.label}” already says that. Choose something else.`,
+    );
+  const documentGenerations = buttons.with(
+    at,
+    after,
+  ) as unknown as Json['documentGenerations'];
+  const problem =
+    documentGenerationProblem(
+      normalizeApplicationPackage(
+        structuredClone({ ...authored, documentGenerations }),
+      ) as VersionedNormalizedApplicationPackage,
+      after,
+    ) ?? partnersProblem(authored, after);
+  if (problem) return invalid(problem);
+  authored.documentGenerations = documentGenerations;
   return null;
 }
 
@@ -654,7 +857,7 @@ function besideProblem(
       operationId !== patch.ids?.operationId &&
       (target.kind === 'create' ? target.entityId : madeBy(target)) === made,
   );
-  const own = generationLineTable(asked);
+  const own = generationLineTables(asked);
   // Both raise one record from the whole of this one: then each says by its
   // lines what it raised, and a button without any says all of it (0274).
   const whole = (target: {
@@ -687,11 +890,11 @@ function besideProblem(
       )
     )
       return false;
-    const theirs = tableOf(g);
+    const theirs = tablesOf(g);
     return (
       g.target.kind !== asked.kind ||
-      theirs === own ||
-      ((theirs === undefined || own === undefined) &&
+      theirs.some((table) => own.includes(table)) ||
+      ((!theirs.length || !own.length) &&
         whole(g.target as object) &&
         whole(asked as object))
     );
@@ -764,16 +967,18 @@ const madeBy = (target: DocumentGenerationDeclaration['target']) =>
     : undefined;
 
 /** The line table a live button reads line by line, if it reads one. */
-const tableOf = ({
+const tablesOf = ({
   target,
-}: DocumentGenerationDeclaration): string | undefined =>
-  target.kind === 'create'
-    ? (target.lines?.fromRelationId ??
-      target.perLine?.relationId ??
-      target.perLinked?.relationId)
+}: DocumentGenerationDeclaration): readonly string[] => {
+  const one = target.kind === 'create' && (target.perLine ?? target.perLinked);
+  return target.kind === 'create'
+    ? one
+      ? [one.relationId]
+      : createdLists(target).map(({ fromRelationId }) => fromRelationId)
     : target.kind === 'bill' && target.lines.kind !== 'time'
-      ? target.lines.relationId
-      : undefined;
+      ? [target.lines.relationId]
+      : [];
+};
 
 type BillMember = Extract<
   DeclareDocumentGeneration['target'],
@@ -926,6 +1131,7 @@ function billDeclaration(
           describeFieldId: bill.lines.share.describe,
         },
       }),
+      ...(bill.lines.eachCustomer && { eachCustomer: true as const }),
       ...(bill.lines.lock && { lock: bill.lines.lock }),
     };
   return {

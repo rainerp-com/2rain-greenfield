@@ -482,15 +482,27 @@ test('a calendar change starts a future business day', async () => {
   );
 });
 
-test('a tenant default keeps one version while its mirror exists', async () => {
+// CALENDAR-SET-1: every reader of the frozen copy asks the versions now.
+test('a tenant default takes a later version, and its frozen mirror stays as provisioned', async () => {
   const scope = await tenant('UTC');
   const { tomorrow } = await one<{ tomorrow: string }>(
     "SELECT ((date_trunc('day', now() AT TIME ZONE 'UTC') + interval '1 day') AT TIME ZONE 'UTC')::text AS tomorrow",
   );
-  await assert.rejects(
-    put({ id: scope.id, environment: null }, null, tomorrow),
-    { message: 'calendar.defaultVersionClosed' },
-    'a second tenant-default version was written beside the mirror',
+  const before = await one<{ day: string }>(
+    'SELECT north_star_internal.inventory_business_period($1, now())::text AS day',
+    [scope.id],
+  );
+  assert.equal(
+    (await put({ id: scope.id, environment: null }, null, tomorrow)).version,
+    2,
+  );
+  assert.deepEqual(
+    await one(
+      'SELECT time_zone, north_star_internal.inventory_business_period($1, now())::text AS day FROM platform.inventory_tenant_calendars WHERE tenant_id=$1',
+      [scope.id],
+    ),
+    { time_zone: 'UTC', day: before.day },
+    'a later version moved the mirror or the day it is now',
   );
 });
 

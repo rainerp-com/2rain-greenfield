@@ -4,6 +4,8 @@
  * on the kilns' own list, and its cost on a field of the skiffs that a role may
  * be kept from.
  */
+import assert from 'node:assert/strict';
+
 import {
   registerEngineSourceProvider,
   type EngineSourceDeclaration,
@@ -137,7 +139,10 @@ registerEngineSourceProvider({
 export const slowness = { ms: 0 };
 registerEngineSourceReader({
   provider: P,
-  source: async (at) => {
+  // As the engines of the platform do: what it is asked is found in the view.
+  source: async (at, sourceId) => {
+    if (!at.view.engines?.sources.some((one) => one.sourceId === sourceId))
+      return { kind: 'rows', rows: [] };
     await new Promise((done) => setTimeout(done, slowness.ms));
     return {
       kind: 'rows',
@@ -154,13 +159,18 @@ registerEngineSourceReader({
       })),
     };
   },
-  figure: (_at, _figureId, recordIds) =>
-    Promise.resolve({
+  figure: (at, figureId, recordIds) => {
+    const { ofTypeId } = at.view.engines!.figures.find(
+      (one) => one.figureId === figureId,
+    )!;
+    assert.equal(ofTypeId, entity(KILN));
+    return Promise.resolve({
       kind: 'rows',
       rows: firings
         .filter(({ kiln }) => !recordIds || recordIds.includes(kiln))
         .map(({ kiln, heat }) => ({ rowId: kiln, values: { [HEAT]: heat } })),
-    }),
+    });
+  },
 });
 
 /** "How much wood did each kiln take, and how hot is it?" */

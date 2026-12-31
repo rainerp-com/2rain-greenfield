@@ -322,6 +322,7 @@ export async function createPilotApplication(options: {
           operationGateway,
           operationMediation,
           queryGateway,
+          readyBefore,
         },
         options.chat,
       );

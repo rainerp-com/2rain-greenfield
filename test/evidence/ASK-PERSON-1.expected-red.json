@@ -56,7 +56,7 @@
     {
       "name": "ask-only-the-asked",
       "claim": "Only the person asked can answer.",
-      "file": "db/migrations/0444_person_tells.sql",
+      "file": "db/migrations/0452_person_tells.sql",
       "original": " OR who IS DISTINCT FROM q.asked_of THEN RETURN 'refused'",
       "replacement": " THEN RETURN 'refused'",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "ask-right-gone-meanwhile",
       "claim": "Whoever does not work there any more when the answer is written gives none.",
-      "file": "db/migrations/0444_person_tells.sql",
+      "file": "db/migrations/0452_person_tells.sql",
       "original": "  IF NOT north_star_internal.person_askable(tn,en,q.company_id,who) THEN RETURN 'refused'; END IF;\n",
       "replacement": "",
       "test": {

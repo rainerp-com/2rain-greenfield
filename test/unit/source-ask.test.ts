@@ -230,26 +230,6 @@ test('words become the choices of a report', () => {
   assert.match(JSON.stringify(choices.keep), /"value":"high"/u);
 });
 
-test('BATCH-298: a report with two sides is never answered with one of them', () => {
-  assert.throws(
-    () =>
-      askSource(
-        TIDES,
-        { from: '2024-02', through: '2024-02' },
-        {
-          sourceId: TIDES.sourceId,
-          rows: { kind: 'by', columns: [{ columnId: column('bay') }] },
-          figures: [{ columnId: column('worth'), label: 'Worth', show: 'net' }],
-          beside: { sourceId: 'made.up:source.boats' },
-        } as never,
-        PAGE,
-      ),
-    (error: unknown) =>
-      error instanceof SourceAskProblem &&
-      /two lists side by side.*made\.up:source\.boats/u.test(error.message),
-  );
-});
-
 test('what cannot be used is refused by its name', () => {
   assert.match(
     refusal({ by: ['tide'] }),

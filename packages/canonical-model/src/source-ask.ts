@@ -429,11 +429,6 @@ export function askSource(
     throw new SourceAskProblem(
       `A report or a source is not asked with ${strange.map((word) => `"${word}"`).join(', ')}. Its words: ${SOURCE_WORDS.join(', ')}`,
     );
-  // REPORT-TWO-1: read as one list it would lose the other without a word.
-  if (base?.beside)
-    throw new SourceAskProblem(
-      `This report sets two lists side by side, and is read whole on its own page. Ask each of them itself, with "by": ${JSON.stringify(source.sourceId)} and ${JSON.stringify(base.beside.sourceId)}`,
-    );
   const single = words.rows === true;
   if (words.rows !== undefined && typeof words.rows !== 'boolean')
     throw new SourceAskProblem('"rows" is true for the single rows');
@@ -703,6 +698,11 @@ export function askSource(
     ...(asItStands && !rest && base.balance && { balance: base.balance }),
     ...(compare && { compare }),
     ...(base?.opens && { opens: base.opens }),
+    // EXPLAIN-1: what changed is said of the report's own lines and figures.
+    ...(asItStands &&
+      !wanted.length &&
+      (compare !== undefined || against !== undefined) &&
+      base.explain && { explain: base.explain }),
     csv: false,
   };
   // One statement has one currency or unit; other figures need rows of words.

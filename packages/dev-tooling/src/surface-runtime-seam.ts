@@ -679,6 +679,8 @@ function scanForBypass(
     'apps/web/src/outside-page.ts',
     // The attributes by which a page answers to the company's look.
     'apps/web/src/look-attributes.ts',
+    // OUTSIDE-1-C6: any form on such a page, by the kind of each box.
+    'apps/web/src/outside-form-parts.ts',
     // TICK-ACT-1: the one review of every action on ticked rows, imported only
     // by surface-runtime.ts; it writes values with the interpreter's own words.
     'apps/web/src/tick-actions.ts',
@@ -728,6 +730,12 @@ function scanForBypass(
     // SMART-LIST-1's rows of a condition, moved out of customize-screen.ts so
     // that this form asks in the same ones; imported by those two alone.
     'apps/web/src/customize-condition.ts',
+    // OUTSIDE-1-A3's questions on a rule form, imported only by
+    // customize-screen.ts and its rule forms (record-fact-forms.ts); the same.
+    'apps/web/src/linked-has-forms.ts',
+    // UPGRADE-REPAIR-1's notice of a new version, imported only by
+    // customize-screen.ts; the same.
+    'apps/web/src/customize-upgrade-answers.ts',
     // START-UNDO-1's form, imported only by customize-screen.ts; the same.
     'apps/web/src/customize-press-undo-form.ts',
     // STARTER-2's panel of the starter app, imported only by
@@ -747,12 +755,20 @@ function scanForBypass(
     'apps/web/src/figure-text.ts',
     'apps/web/src/customize-source-beside.ts',
     'apps/web/src/customize-source-inputs.ts',
+    // EXPLAIN-1: what changed, on that same page, and its part of the form; the
+    // same.
+    'apps/web/src/source-explain.ts',
+    'apps/web/src/customize-source-explain.ts',
     // CLOSE-LIST-1: what a press waits for and the reason to go past it, inside
     // the yes of SurfaceRuntime and of the composition; imported by those two
     // alone, no form or page of its own.
     'apps/web/src/ready-before-page.ts',
     // LINES-MOVE-1's form, the same.
     'apps/web/src/customize-line-move-form.ts',
+    // OUTSIDE-1-A5: the parts of the button forms for lists and answers.
+    'apps/web/src/customize-button-lists-form.ts',
+    // OUTSIDE-1-A6: which files such a button takes along.
+    'apps/web/src/customize-button-files-form.ts',
     // SALES-TAX-T3A's sales tax form, imported only by customize-screen.ts;
     // same local-demo exception.
     'apps/web/src/customize-sales-tax-form.ts',

@@ -67,6 +67,8 @@ const ALONE_TITLES: Readonly<Record<string, string>> = {
   outsideBasket:
     'People outside may keep records of those pages in a basket for 30 days',
   approvalStock: 'An approval says in which stages goods are taken from stock',
+  setCalendar:
+    'An owner sets the time zone of the business and the hour its day begins',
 };
 export const kindTitle = (kind: string): string =>
   ALONE_TITLES[kind] ?? changeMemberTitle({ kind });

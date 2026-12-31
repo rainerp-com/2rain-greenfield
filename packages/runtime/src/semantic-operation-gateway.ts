@@ -4,6 +4,7 @@ import {
   AloneActSchema,
   type AloneAct,
 } from '../../canonical-model/src/app-alone.js';
+import type { StepNeeds } from '../../canonical-model/src/step-needs.js';
 import { JOURNAL_ENGINE } from '../../canonical-model/src/journal-engine.js';
 import {
   LEFT_EMPTY_INPUT,
@@ -32,6 +33,12 @@ import {
   letsThroughCredit,
 } from '../../canonical-model/src/credit-limit.js';
 import {
+  WORDS_READ,
+  wordsElsewhere,
+  wordsOf,
+  type WordsAsked,
+} from '../../canonical-model/src/words-agreed.js';
+import {
   emptiedUnseen,
   fieldsWithheldFrom,
   readBackWithoutGuardedFields,
@@ -56,6 +63,7 @@ import {
   sharedRecordFieldIds,
   type PressTick,
 } from '../../canonical-model/src/role-choices.js';
+import { CompiledGuardAsked } from '../../canonical-model/src/asked-when-schema.js';
 import {
   CompiledIssueConditions,
   CompiledMoveConditions,
@@ -561,6 +569,8 @@ export interface RegisteredTransitionOperationDefinition extends RegisteredOpera
     readonly cancels?: true;
     /** BOOKING-EDGES-1: looked at under the record's lock before the move. */
     readonly conditions?: readonly CompiledMoveCondition[];
+    /** OUTSIDE-1-A1: guard rules that are asked only of some records. */
+    readonly guardsAsked?: CompiledGuardAsked;
     readonly fromStateId: string;
     readonly kind: 'transitionStateEffect';
     readonly schemaVersion: string;
@@ -1025,6 +1035,15 @@ export interface SemanticOperationExecutor {
     readonly recordId: string;
     readonly company: string | null;
   }): Promise<{ readonly sentence: string | null; readonly seen: string }>;
+  /** OUTSIDE-1-A4: read-only; the words this move asks a person to agree to
+   * for this record and that nobody has agreed to yet. */
+  previewWords?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly definition: RegisteredTransitionOperationDefinition;
+    readonly recordId: string;
+    readonly company: string | null;
+  }): Promise<readonly WordsAsked[]>;
   /** BOOKING-EDGES-1: read-only; what the owner wants the person warned of
    * before this move, as sentences the person may read. */
   previewMoveWarnings?(request: {
@@ -1045,6 +1064,16 @@ export interface SemanticOperationExecutor {
     readonly recordId: string;
     readonly company: string;
   }): Promise<string | null>;
+  /** OUTSIDE-1-A2: read-only; what these actions ask of this record and how
+   * each thing stands, as this person may be told; null: they may not read it. */
+  whatIsNeeded?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly definitions: readonly RegisteredTransitionOperationDefinition[];
+    readonly entityId: string;
+    readonly recordId: string;
+    readonly company: string | null;
+  }): Promise<readonly StepNeeds[] | null>;
   /** GOING-OUT-1: read-only; the bills of this record that are in draft or
    * still owe, by what this person may read; none where they may not. */
   previewUnpaid?(request: {
@@ -1344,6 +1373,9 @@ export interface OperationReview {
   readonly summary: string;
   readonly columns: readonly string[];
   readonly rows: readonly (readonly string[])[];
+  /** AI-WARNS-1: what the company wants a person to read before this. Its text
+   * says it too; only `withWarnings` writes them, `readByAPerson` decides. */
+  readonly warnings?: readonly string[];
   /** REPEAT-BILL-1: the total an issue books, for a review of several. */
   readonly money?: { readonly currency: string; readonly total: string };
   /** CREDIT-PART-1: the summary names credit of the customer on no invoice, so
@@ -1809,6 +1841,8 @@ export interface IssueReviewRequest {
   /** CREDIT-FREES-1: whether what a credit takes back whole is billed again;
    * "ask" is a page that can put the question. */
   readonly creditAgain?: CreditAgainAnswer;
+  /** BANK-RULES-1: the day on which a posted journal is turned back. */
+  readonly turnBackOn?: string;
   readonly view: IssuedRequestRuntimeView;
   readonly context: TrustedRequestContext;
   readonly definition: RegisteredCapabilityOperationDefinition;
@@ -3011,6 +3045,8 @@ export class SemanticOperationGateway {
     stated?: StatedMoment,
     /** BILLED-STANDS-1: the yes to never billing the rest, as it was given. */
     rest?: BilledRestYes,
+    /** OUTSIDE-1-A4: the words the person ticked, by their digests. */
+    words: readonly string[] = [],
   ): Promise<{
     readonly review: LinkedStepPreview;
     readonly input?: Record<string, ImmutableJsonValue>;
@@ -3033,6 +3069,7 @@ export class SemanticOperationGateway {
       describe,
       stated,
       rest,
+      words,
     );
     return reviewed.grant
       ? {
@@ -3059,6 +3096,7 @@ export class SemanticOperationGateway {
     describe?: DescribeStepDraft,
     stated?: StatedMoment,
     rest?: BilledRestYes,
+    words: readonly string[] = [],
   ): Promise<{
     readonly review: LinkedStepPreview;
     readonly input?: Record<string, ImmutableJsonValue>;
@@ -3151,12 +3189,19 @@ export class SemanticOperationGateway {
       company,
     );
     if (denied) return { review, denied };
-    const credit = await this.previewCreditFigures(
+    // OUTSIDE-1-A4: where the page says why it is refused, it shows no figures,
+    // so no yes to them goes along.
+    const figures = await this.previewCreditFigures(
       view,
       operationId,
       recordId,
       company,
     );
+    const credit =
+      figures &&
+      !(await this.previewMoveStop(view, operationId, recordId, company))
+        ? figures
+        : null;
     const inputOf = (
       told: LinkedStepPreview,
     ): Record<string, ImmutableJsonValue> => ({
@@ -3166,6 +3211,7 @@ export class SemanticOperationGateway {
       ...(asked ? { ruleInputs: asked.inputs } : {}),
       ...(credit ? { [FIGURES_SEEN]: credit.seen } : {}),
       ...(rest ? { [BILLED_REST]: { ...rest } } : {}),
+      ...(words.length ? { [WORDS_READ]: [...words] } : {}),
       linkedSteps: told.linkedSteps!.map(
         (step) => ({ ...step }) as Record<string, ImmutableJsonValue>,
       ),
@@ -3390,6 +3436,44 @@ export class SemanticOperationGateway {
     )
       return null;
     return this.executor.previewCreditFigures({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition: definition as RegisteredTransitionOperationDefinition,
+      recordId,
+      company,
+    });
+  }
+
+  /**
+   * OUTSIDE-1-A4: the words a page shows with an empty box before this action.
+   * The confirmed input carries the digests of those that were ticked, and the
+   * writer compares them with the words as they are then. Only for a person who
+   * may make the move, of the record's own company.
+   */
+  async previewWords(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    company: string | null,
+  ): Promise<readonly WordsAsked[]> {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    if (
+      definition?.lifecycle !== 'active' ||
+      definition.effect.kind !== 'transitionStateEffect' ||
+      !wordsOf(definition.effect).length ||
+      !this.executor?.previewWords
+    )
+      return [];
+    await this.#requireOwn(view, operationId, recordId);
+    if (
+      (await this.previewTaskEligibility(view, [operationId], company)) !==
+      'eligible'
+    )
+      return [];
+    return this.executor.previewWords({
       view,
       context: trustedContextForRequestRuntimeView(view),
       definition: definition as RegisteredTransitionOperationDefinition,
@@ -3697,6 +3781,39 @@ export class SemanticOperationGateway {
   }
 
   /**
+   * OUTSIDE-1-A2: what these actions of one record's type still need, for the
+   * page of that record. It tells how things stand and offers no action: who
+   * may press is asked at the press. Null: this person may not be told.
+   */
+  async whatIsNeeded(
+    view: IssuedRequestRuntimeView,
+    record: { readonly entityId: string; readonly recordId: string },
+    operationIds: readonly string[],
+    company: string | null,
+  ): Promise<readonly StepNeeds[] | null> {
+    assertRequestRuntimeView(view);
+    const { entityId, recordId } = record;
+    const definitions = readPinnedOperationCatalog(view).filter(
+      (one): one is RegisteredTransitionOperationDefinition =>
+        one.lifecycle === 'active' &&
+        one.effect.kind === 'transitionStateEffect' &&
+        one.effect.entity.targetId === entityId &&
+        operationIds.includes(one.operationId),
+    );
+    if (!definitions.length) return [];
+    if (!this.executor?.whatIsNeeded || !(await this.#mayTouch(view, [record])))
+      return null;
+    return this.executor.whatIsNeeded({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definitions,
+      entityId,
+      recordId,
+      company,
+    });
+  }
+
+  /**
    * LINKED-STEP S1 (note §7): the linked-step runs a record shows as the
    * linked record B, for the linkable operation `operationId` on B's type.
    * Authorised by B's own read permission (the role's owner read, checked in
@@ -3883,6 +4000,7 @@ export class SemanticOperationGateway {
     rendered: boolean | 'within' = true,
     endsRecord?: string,
     creditAgain?: CreditAgainAnswer,
+    turnBackOn?: string,
   ) {
     await this.#requireOwn(view, operationId, recordId);
     assertRequestRuntimeView(view);
@@ -3959,6 +4077,7 @@ export class SemanticOperationGateway {
       ...(cashAccount !== undefined && { cashAccount }),
       ...(endsRecord !== undefined && { endsRecord }),
       ...(creditAgain !== undefined && { creditAgain }),
+      ...(turnBackOn !== undefined && { turnBackOn }),
       view,
       context: trustedContextForRequestRuntimeView(view),
       definition,
@@ -4702,17 +4821,26 @@ export class SemanticOperationGateway {
       recordId: replacementResourceId,
       company,
     });
-    const warnings = await this.previewMoveWarnings(
-      view,
-      mine,
-      replacementResourceId,
-      company,
+    // OUTSIDE-1-A4: nobody agrees to words inside an exchange.
+    const words = wordsElsewhere(
+      move.label ?? 'This action',
+      await this.previewWords(view, mine, replacementResourceId, company),
     );
+    const stop = refusal ?? (words?.sure ? words.sentence : undefined);
+    const warnings = [
+      ...(await this.previewMoveWarnings(
+        view,
+        mine,
+        replacementResourceId,
+        company,
+      )),
+      ...(words && !words.sure ? [words.sentence] : []),
+    ];
     return {
       ...stage,
       operationId: mine,
       ...(warnings.length ? { warnings } : {}),
-      ...(refusal ? { refusal } : {}),
+      ...(stop ? { refusal: stop } : {}),
     };
   }
 
@@ -9708,6 +9836,8 @@ function assertClosedOperationArguments(
     admitted.add(BILLED_REST);
   // CREDIT-LIMIT-2: the figures the yes to let a record through was given to.
   if (letsThroughCredit(definition.effect)) admitted.add(FIGURES_SEEN);
+  // OUTSIDE-1-A4: the words a person ticked on the page of the record.
+  if (wordsOf(definition.effect).length) admitted.add(WORDS_READ);
   if (Object.keys(value).some((key) => !admitted.has(key))) {
     throw new MalformedSemanticOperationRequestError(
       'semantic operation input contains a key outside its compiled contract',
@@ -10714,6 +10844,7 @@ export function assertPinnedOperationDefinition(
           : []),
         ...(Object.hasOwn(value.effect, 'cancels') ? ['cancels'] : []),
         ...(Object.hasOwn(value.effect, 'conditions') ? ['conditions'] : []),
+        ...(Object.hasOwn(value.effect, 'guardsAsked') ? ['guardsAsked'] : []),
         'entity',
         'fromStateId',
         'kind',
@@ -10738,6 +10869,12 @@ export function assertPinnedOperationDefinition(
       !CompiledMoveConditions.safeParse(value.effect.conditions).success
     )
       throw invalid('a move condition is malformed');
+    // OUTSIDE-1-A1: a malformed one refuses the catalogue as well.
+    if (
+      Object.hasOwn(value.effect, 'guardsAsked') &&
+      !CompiledGuardAsked.safeParse(value.effect.guardsAsked).success
+    )
+      throw invalid('of which records an action asks something is malformed');
     // LINKED-STEP S1: a declared step is closed and fully typed. ONE-DOOR-1:
     // on a move that needs an approval it is part of what is approved; with
     // values to enter as well it is still refused, as at compile.

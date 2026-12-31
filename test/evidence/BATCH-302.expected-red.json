@@ -1,0 +1,197 @@
+{
+  "version": 1,
+  "packet": "BATCH-302",
+  "entries": [
+    {
+      "name": "b302-issue-refuses-some",
+      "claim": "A rule that the books ask at Issue is never asked only of some in the words alone: the engine asks it of every document, so a design that says otherwise is refused (money).",
+      "file": "packages/canonical-model/src/move-condition.ts",
+      "original": "      if (issue && conditions.some((one) => one.askedWhen))\n",
+      "replacement": "      if (issue && conditions.length < 0)\n",
+      "test": {
+        "files": ["test/unit/pay-file-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/pay-file-customize.test.ts",
+          "name": "where the books issue the document it is asked of every one, never only of some",
+          "expected": "The books issue this document by themselves"
+        }
+      ]
+    },
+    {
+      "name": "b302-issue-refused-in-customize",
+      "claim": "Customize says so at once, also where the rule stands already (money).",
+      "file": "packages/customization/src/guard-move.ts",
+      "original": "        issues.has(String(move.transitionId)),\n",
+      "replacement": "        issues.has('') && issues.has(String(move.transitionId)),\n",
+      "test": {
+        "files": ["test/unit/pay-file-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/pay-file-customize.test.ts",
+          "name": "where the books issue the document it is asked of every one, never only of some",
+          "expected": "ask this of every one, so it cannot be asked only of some"
+        }
+      ]
+    },
+    {
+      "name": "b302-asked-only-of-some-closed-in-sets",
+      "claim": "A rule asked only of some waits inside a set of a ready form, also beside a signature (permissions).",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "        (one.kind === 'guardMove' && carries(one, 'askedWhen')) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/closed-parts-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/closed-parts-kept.test.ts",
+          "name": "every closed part of a kind that a ready form writes waits inside a set too",
+          "expected": "guardMove askedWhen"
+        }
+      ]
+    },
+    {
+      "name": "b302-files-row-read-in-place",
+      "claim": "The row that closes the files of a button is in the last text, though its migration changes that text in place (permissions).",
+      "file": "db/migrations/0454_button_files.sql",
+      "original": "      ('declareDocumentGeneration','$.**.files'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/closed-parts-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/closed-parts-kept.test.ts",
+          "name": "the last text of the closed parts holds the rows of OUTSIDE-1-A6",
+          "expected": "declareDocumentGeneration"
+        },
+        {
+          "file": "test/unit/closed-parts-kept.test.ts",
+          "name": "the last text that the tests read is the one that lives in the database, with every change in place",
+          "expected": "staff_member_closed_part"
+        }
+      ]
+    },
+    {
+      "name": "b302-namers-ask-their-right",
+      "claim": "Whether something names the record is told only to somebody who may read what would (rights).",
+      "file": "packages/postgres-provider/src/step-needs.ts",
+      "original": "      ...(when.namers ?? []).flatMap((one) =>\n        linkedHasReads(one).map(({ queryId }) => queryId),\n      ),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/step-needs-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-needs-kept.test.ts",
+          "name": "whether something names the record is told to nobody who may not read it",
+          "expected": "OUTSIDE-1-A3 namers"
+        }
+      ]
+    },
+    {
+      "name": "b302-bank-of-one-company",
+      "claim": "What the bank showed of a record of another company that links here is told to nobody (company separation).",
+      "file": "packages/postgres-provider/src/step-needs.ts",
+      "original": "    (condition.kind === 'bankMatched' &&\n",
+      "replacement": "    (condition.kind === 'bankMatched' && known === false &&\n",
+      "test": {
+        "files": ["test/unit/step-needs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-needs.test.ts",
+          "name": "what the bank showed of a record of another company is told to nobody here",
+          "expected": "BATCH-302 another company"
+        }
+      ]
+    },
+    {
+      "name": "b302-warned-of-what-is-just-made",
+      "claim": "What the company wants a person warned of is looked at on the record a rule has just made, in the very transaction; elsewhere that record is not there and a warning can go by unseen (money).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    // could go by without its warning.\n    return withRecordWrite(this.pool, request.context, async (client) => {\n",
+      "replacement": "    // could go by without its warning.\n    return withTrustedRequestTransaction(this.pool, request.context, async (client) => {\n",
+      "test": {
+        "files": ["test/postgres/batch-302-some-warned.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-302-some-warned.test.ts",
+          "name": "of many rows only the one it is asked of is left out, with the words",
+          "expected": "South pier: A person has to read a warning first"
+        },
+        {
+          "file": "test/postgres/batch-302-some-warned.test.ts",
+          "name": "where it asks to agree to words, the row says so and offers no yes",
+          "expected": "0 !== 1"
+        },
+        {
+          "file": "test/postgres/batch-302-some-warned.test.ts",
+          "name": "at the row itself the words stand before the yes, and the yes is to them",
+          "expected": "0 !== 1"
+        }
+      ]
+    },
+    {
+      "name": "b302-refused-in-words-at-a-row",
+      "claim": "A rule for rows whose move the company’s own rule refuses says why and goes on with the next row, instead of ending with an error (money).",
+      "file": "packages/postgres-provider/src/row-make.ts",
+      "original": "      case 'MODULE_TRANSITION_GUARD_REFUSED':\n",
+      "replacement": "      case 'BATCH_302_NEVER':\n",
+      "test": {
+        "files": ["test/postgres/batch-302-some-warned.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-302-some-warned.test.ts",
+          "name": "of many rows only the one it is asked of is left out, with the words",
+          "expected": "A person has to read a warning first"
+        },
+        {
+          "file": "test/postgres/batch-302-some-warned.test.ts",
+          "name": "where it asks to agree to words, the row says so and offers no yes",
+          "expected": "Nobody has agreed"
+        }
+      ]
+    },
+    {
+      "name": "b302-figures-of-an-action-with-steps",
+      "claim": "Money: in the review of an action with steps no yes goes along to figures over a limit that the page did not show.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "      !(await this.previewMoveStop(view, operationId, recordId, company))\n",
+      "replacement": "      operationId\n",
+      "test": {
+        "files": ["test/postgres/words-agreed-paid.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/words-agreed-paid.test.ts",
+          "name": "figures and the review of an action with steps",
+          "expected": "BATCH-302 a yes goes to figures the review did not show"
+        }
+      ]
+    },
+    {
+      "name": "b302-words-inside-an-exchange",
+      "claim": "An exchange says beforehand that words have to be agreed to, and offers no yes that could not go through.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "refusal ?? (words?.sure ? words.sentence : undefined)",
+      "replacement": "refusal ?? undefined",
+      "test": {
+        "files": ["test/postgres/booking-edges-exchange-return.test.ts"],
+        "namePattern": "words have to be agreed to"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-exchange-return.test.ts",
+          "name": "an exchange says beforehand that words have to be agreed to, and offers no yes",
+          "expected": "BATCH-302 the review did not say that words are asked"
+        }
+      ]
+    }
+  ]
+}

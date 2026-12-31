@@ -1,3 +1,13 @@
+import {
+  declaresCreatedFiles,
+  DOCGEN_FILES_SURFACE_READER,
+} from '../../canonical-model/src/created-files.js';
+import { declaresCreatedLists } from '../../canonical-model/src/created-lists.js';
+import { createdLists } from '../../canonical-model/src/document-generation-schema.js';
+import {
+  EXPLAIN_SURFACE_READER,
+  saysWhatChanged,
+} from '../../canonical-model/src/source-explain-schema.js';
 import { askedOperations } from '../../canonical-model/src/books-acts.js';
 import {
   PLACED_THINGS_AGENT_READER,
@@ -21,6 +31,10 @@ import { releasedAloneActs } from '../../canonical-model/src/app-alone.js';
 import { ownLineRoles } from '../../canonical-model/src/own-lines.js';
 import { lineLinkSetters } from '../../canonical-model/src/line-stock.js';
 import {
+  bindNoBillYet,
+  declaresNoBillYet,
+} from '../../canonical-model/src/no-bill-yet.js';
+import {
   bindMonthlyBooks,
   declaresMonthlyBooks,
 } from '../../canonical-model/src/monthly-books.js';
@@ -43,6 +57,10 @@ import {
   bindFileImports,
   declaresFileImport,
 } from '../../canonical-model/src/file-import.js';
+import {
+  bindOtherNames,
+  declaresOtherNames,
+} from '../../canonical-model/src/other-names.js';
 import {
   bindPartnerCodes,
   declaresPartnerCodes,
@@ -89,6 +107,11 @@ import {
 } from '../../canonical-model/src/first-page.js';
 import { bindOutsideViews } from '../../canonical-model/src/outside-binding.js';
 import {
+  bindOutsideForms,
+  declaresOutsideForms,
+  OUTSIDE_FORM_SURFACE_READER,
+} from '../../canonical-model/src/outside-form.js';
+import {
   declaresOutsidePages,
   outsidePagesOf,
 } from '../../canonical-model/src/outside-page.js';
@@ -134,6 +157,17 @@ import {
   printsAmountInWords,
 } from '../../canonical-model/src/amount-words.js';
 import {
+  askedOf,
+  compiledGuardAsked,
+} from '../../canonical-model/src/asked-when.js';
+import {
+  PLACE_PLAN_DAY_SURFACE_READER,
+  PLACE_PLAN_SURFACE_READER,
+  bindPlacePlans,
+  declaresPlacePlans,
+  declaresPlannedDays,
+} from '../../canonical-model/src/place-plan.js';
+import {
   compiledMoveConditions,
   doneByOwnStep,
   issueConditionsOf,
@@ -178,9 +212,12 @@ import {
   DOCGEN_RATED_SURFACE_READER,
   DOCGEN_CREDIT_SURFACE_READER,
   DOCGEN_TIME_SURFACE_READER,
+  customerOnLine,
+  DOCGEN_LINE_CUSTOMER_SURFACE_READER,
   DOCGEN_WORDS_SURFACE_READER,
   DOCGEN_READY_SURFACE_READER,
   DOCGEN_BOUGHT_SURFACE_READER,
+  DOCGEN_LISTS_SURFACE_READER,
   DOCGEN_RULES_SURFACE_READER,
   DOCGEN_SHARE_SURFACE_READER,
   DOCGEN_PER_LINE_SURFACE_READER,
@@ -535,6 +572,8 @@ import {
   CUSTOMER_UPLOAD_SURFACE_READER,
   customerUploads,
   DOCUMENT_FILES_SURFACE_FLOOR,
+  FILE_KINDS_SURFACE_READER,
+  takesNewerFiles,
   DOCUMENT_TEMPLATES_SURFACE_FLOOR,
   DOCUMENTS_PAYLOAD_VERSION,
   RETIRED_SIGNATURE_SURFACE_READER,
@@ -1096,6 +1135,10 @@ export function lowerBaseProjectionPayloads(
       )
         ? BESIDE_SURFACE_READER
         : 0,
+      // EXPLAIN-1: so it does the choice to say what changed.
+      surfaces.some((s) => saysWhatChanged(s.report?.body))
+        ? EXPLAIN_SURFACE_READER
+        : 0,
       surfaces.some((s) => 'measure' in s && s.measure)
         ? REPORT_MEASURE_READER
         : 0,
@@ -1274,6 +1317,10 @@ export function lowerBaseProjectionPayloads(
                   ? CUSTOMER_LINK_SURFACE_READER
                   : 0,
               customerUploads(documents) ? CUSTOMER_UPLOAD_SURFACE_READER : 0,
+              // FILE-ROOM-1: nor a kind or a size it would refuse.
+              documents.categories?.some(takesNewerFiles)
+                ? FILE_KINDS_SURFACE_READER
+                : 0,
               documents.customerLinks?.some(staysOpenForDays)
                 ? CUSTOMER_LINK_DAYS_SURFACE_READER
                 : 0,
@@ -1582,6 +1629,15 @@ export function lowerBaseProjectionPayloads(
       outsidePages: outsidePagesOf(verificationPackageRevision),
     };
   }
+  if (declaresOutsideForms(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      outsideForms: bindOutsideForms(verificationPackageRevision),
+    };
+  }
   // MENU-COUNT-1: the entries of the menu that say how many there are.
   const menuCounts = menuCountsOf(verificationPackageRevision);
   if (menuCounts.length) {
@@ -1589,6 +1645,16 @@ export function lowerBaseProjectionPayloads(
       (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
     )!;
     surface.payload = { ...(surface.payload as object), menuCounts };
+  }
+  // ROUTES-3: the place plans, with every name and list the engine reads by.
+  if (declaresPlacePlans(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      placePlans: bindPlacePlans(verificationPackageRevision),
+    };
   }
   // SCREENS-UPGRADE-1: how the application looks.
   const look = companyLookOf(verificationPackageRevision);
@@ -1693,6 +1759,16 @@ export function lowerBaseProjectionPayloads(
       partnerCodes: bindPartnerCodes(verificationPackageRevision),
     };
   }
+  // OTHER-NAMES-1: the types whose rows are other names, or words.
+  if (declaresOtherNames(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      otherNames: bindOtherNames(verificationPackageRevision),
+    };
+  }
   // CLOSE-LIST-1: the presses that wait until lists are empty.
   if (declaresReadyBefore(verificationPackageRevision)) {
     const surface = plans.find(
@@ -1712,6 +1788,16 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       ...bindMonthlyBooks(verificationPackageRevision),
+    };
+  }
+  // ACCRUE-1: what is expected, with everything it goes by.
+  if (declaresNoBillYet(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      noBillYet: bindNoBillYet(verificationPackageRevision),
     };
   }
   // INTERCO-BILL-1: which bill type an invoice becomes in our other companies.
@@ -1768,13 +1854,17 @@ export function lowerBaseProjectionPayloads(
           : DOCGEN_SURFACE_READER,
         // DOCUMENT-FROM-SOURCE-1: copying only the short lines.
         generations.some(
-          (g) => g.target.kind === 'create' && g.target.lines?.shortfall,
+          (g) =>
+            g.target.kind === 'create' &&
+            createdLists(g.target).some((one) => one.shortfall),
         )
           ? DOCGEN_SHORTFALL_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // BUILTIN-LINKS-2: the press checks each copied line's unit.
         generations.some(
-          (g) => g.target.kind === 'create' && g.target.lines?.unit,
+          (g) =>
+            g.target.kind === 'create' &&
+            createdLists(g.target).some((one) => one.unit),
         )
           ? DOCGEN_LINE_UNIT_SURFACE_READER
           : DOCGEN_SURFACE_READER,
@@ -1783,6 +1873,19 @@ export function lowerBaseProjectionPayloads(
           (g) => g.target.kind === 'create' && g.target.ownLine !== undefined,
         )
           ? DOCGEN_OWN_LINE_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // OUTSIDE-1-A5: several lists, chosen lines, choices, addresses.
+        declaresCreatedLists(
+          verificationPackageRevision as Parameters<
+            typeof declaresCreatedLists
+          >[0],
+          generations,
+        )
+          ? DOCGEN_LISTS_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // OUTSIDE-1-A6: the files that go along.
+        declaresCreatedFiles(generations)
+          ? DOCGEN_FILES_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // SUPPLIER-CREDIT-1: each new line links to the line it came from.
         declaresGenerationLineLink(generations)
@@ -1868,6 +1971,20 @@ export function lowerBaseProjectionPayloads(
         // INVOICE-WORDS-1: a line that says what is billed needs its reader.
         generations.some(declaresLineWords)
           ? DOCGEN_WORDS_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // TOGETHER-1: a customer of each line.
+        generations.some(
+          ({ target }) =>
+            target.kind === 'bill' &&
+            customerOnLine(
+              verificationPackageRevision.relations.map((one) => ({
+                relationId: one.relationId,
+                sourceEntityId: one.sourceEntity.targetId,
+              })),
+              target,
+            ),
+        )
+          ? DOCGEN_LINE_CUSTOMER_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         surface.requiredRuntimeCapability.minimumVersion,
       ),
@@ -2260,6 +2377,7 @@ function resolvedEffect(
   packageRevision: NormalizedApplicationPackage,
   /** FACTS-1: the package as written, with its counts and read models. */
   original: unknown,
+  operationId: string,
 ): unknown {
   if (effect.kind === 'archiveRecordEffect' && effect.keeps) {
     const keeps = compiledKeptRecords(
@@ -2294,6 +2412,8 @@ function resolvedEffect(
     machine,
     transition,
     original,
+    // The totals it may go by stand in the package before it is lowered.
+    askedOf(original, machine.entity.targetId),
   );
   // A condition that is declared and not compiled would let the move through.
   const declared = (
@@ -2310,6 +2430,8 @@ function resolvedEffect(
     throw new Error(
       `a condition of ${transition.transitionId} could not be compiled`,
     );
+  // OUTSIDE-1-A1: a guard rule that is asked only of some records.
+  const guardsAsked = compiledGuardAsked(original, operationId);
   return {
     // CANCEL-EFFECTS-1: a move the owner marked as cancelling says so in its
     // compiled effect, so the writer refuses a cancellation that would leave
@@ -2318,6 +2440,7 @@ function resolvedEffect(
     ...(transition.meaning === 'cancels' ? { cancels: true } : {}),
     // BOOKING-EDGES-1: what the writer looks at before this move.
     ...(conditions ? { conditions } : {}),
+    ...(guardsAsked ? { guardsAsked } : {}),
     entity: machine.entity,
     fromStateId: transition.fromState.targetId,
     kind: effect.kind,
@@ -2544,6 +2667,7 @@ function operationCatalogPayload(
                     operation.effect,
                     packageRevision,
                     original,
+                    operation.operationId,
                   ) as object),
                 }
               : capabilityDeclarations.operations.has(operation.operationId) &&
@@ -2554,7 +2678,12 @@ function operationCatalogPayload(
                       operation.operationId,
                     )!,
                   )
-                : resolvedEffect(operation.effect, packageRevision, original),
+                : resolvedEffect(
+                    operation.effect,
+                    packageRevision,
+                    original,
+                    operation.operationId,
+                  ),
         ),
         ...(progress.status === 'bound' &&
           progress.operations.has(operation.operationId) && {
@@ -3117,12 +3246,16 @@ function surfaceManifestPayload(
     declaresOutsideViews(original) || declaresOutsidePages(original)
       ? OUTSIDE_VIEW_SURFACE_READER
       : 0,
+    // OUTSIDE-1-C6: nor a form, or a part of a page that shows one.
+    declaresOutsideForms(original) ? OUTSIDE_FORM_SURFACE_READER : 0,
     declaresSidePages(original) ? SIDE_PAGE_SURFACE_READER : 0,
     declaresCompanyLook(original) ? COMPANY_LOOK_SURFACE_READER : 0,
     declaresNewBeside(original) ? NEW_BESIDE_SURFACE_READER : 0,
     // MENU-COUNT-1: an older reader would show no number.
     menuCountsOf(original).length ? MENU_COUNT_SURFACE_READER : 0,
     declaresStepDeadlines(original) ? STEP_DEADLINE_SURFACE_READER : 0,
+    declaresPlacePlans(original) ? PLACE_PLAN_SURFACE_READER : 0,
+    declaresPlannedDays(original) ? PLACE_PLAN_DAY_SURFACE_READER : 0,
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
     declaresShowWhen(original.surfaces) ? LAYOUT_SHOW_WHEN_SURFACE_READER : 0,
     holdsParts(original.surfaces) ? LAYOUT_PARTS_SURFACE_READER : 0,

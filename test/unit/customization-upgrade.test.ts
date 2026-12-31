@@ -1,10 +1,19 @@
 import '../helpers/use-orders-design.js';
+import { HARNESS, kennelTypes, named } from '../helpers/other-names-types.js';
 import { gardenTypes, TAGS_ARE_CODES } from '../helpers/partner-codes-types.js';
 import {
   BEFORE_OWN_BILLS,
   becomesBill,
   ownBillsDesign,
 } from '../helpers/own-company-bills-design.js';
+import {
+  HAULAGE,
+  names,
+  placed,
+  placePlan,
+  placeTypes,
+  whatFits,
+} from '../helpers/place-plan-fixture.js';
 import { BUYING, withoutBuying } from '../helpers/buying-orders.js';
 import {
   BUDGET,
@@ -75,6 +84,12 @@ import {
 import { clockedJobs, COST_LINES } from '../helpers/made-cost-designs.js';
 import { HELD, MONEY_STEPS } from '../helpers/money-asks-design.js';
 import { composeSteps } from '../helpers/three-in-one-setup.js';
+import {
+  CASK,
+  CASK_RULES,
+  CASKS,
+  withCasks,
+} from '../helpers/odd-entries-design.js';
 import * as customization from '../../packages/customization/src/index.js';
 import * as openItemFixture from '../helpers/open-item-fixture.js';
 import * as postingRuleFixture from '../helpers/posting-rule-fixture.js';
@@ -159,6 +174,19 @@ function applied(source: Base, changes: unknown[]) {
   );
   return result.authored;
 }
+/** BANK-RULES-1: rent, once a month, from a line of the bank. */
+const ROW_RULE = {
+  kind: 'declareRowRule',
+  label: 'Rent',
+  source: 'northstar.bank:source.lines',
+  make: 'northstar.app:entity.bookkeeping_draft',
+  direction: 'out',
+  words: 'RENT',
+  exactly: '850.00',
+  currency: 'CAD',
+  once: 'month',
+  parts: '6050',
+};
 const id = (s: string) => 'northstar.app:' + s;
 const equipment = id('entity.custom_equipment');
 const record = {
@@ -770,6 +798,10 @@ declaration(
 // stock, and the same with the repair order retired.
 const repairOrders = applied(base, [lineStockFixture.hostChange()]) as Base;
 const retiredRepairOrders = structuredClone(repairOrders);
+// EXPLAIN-1: casks by litres, and the same retired.
+const casks = withCasks(base as never) as unknown as Base;
+const retiredCasks = structuredClone(casks);
+declaration(retiredCasks, 'entities', 'entityId', CASK).lifecycle = 'retired';
 // MADE-COST-1: jobs whose hours have a cost rate, and the same retired.
 const clockedBase = clockedJobs() as Base;
 const retiredClockedBase = structuredClone(clockedBase);
@@ -844,6 +876,11 @@ declaration(
   'entityId',
   TAGS_ARE_CODES.entity,
 ).lifecycle = 'retired';
+// OTHER-NAMES-1: the types, before the records of one have other names.
+const harnessTypes = applied(base, kennelTypes()) as Base;
+const retiredHarnessTypes = structuredClone(harnessTypes);
+declaration(retiredHarnessTypes, 'entities', 'entityId', HARNESS).lifecycle =
+  'retired';
 // BUDGET-CHARTS-1: the owner's own budget rows, before they are named.
 const budgetRows = applied(base, [budgetType()]) as Base;
 const retiredBudgetRows = structuredClone(budgetRows);
@@ -952,6 +989,25 @@ declaration(
   'entityId',
   id('entity.custom_repair_order'),
 ).lifecycle = 'retired';
+const goneTo = placed(
+  base as never,
+  placeTypes(HAULAGE),
+) as typeof repairOrders;
+const plannedGoneTo = placed(goneTo as never, [
+  placePlan(HAULAGE),
+]) as typeof repairOrders;
+const retiredStop = (from: typeof repairOrders) => {
+  const retired = structuredClone(from);
+  declaration(
+    retired,
+    'entities',
+    'entityId',
+    names(HAULAGE).stopType,
+  ).lifecycle = 'retired';
+  return retired;
+};
+const retiredGoneTo = retiredStop(goneTo);
+const retiredPlannedGoneTo = retiredStop(plannedGoneTo);
 const retiredJobJournal = structuredClone(repairOrders);
 declaration(
   retiredJobJournal,
@@ -2087,6 +2143,14 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: TAGS_ARE_CODES.entity,
   },
+  // OTHER-NAMES-1: a retired type identifies the names of its records.
+  declareOtherNames: {
+    source: harnessTypes,
+    conflict: retiredHarnessTypes,
+    change: named(HARNESS),
+    code: 'RETIRED_TARGET',
+    subject: HARNESS,
+  },
   // BUY-FROM-LIST-1: a retired kind of order identifies it.
   declareBuyingOrders: {
     source: buyableOrders,
@@ -2190,6 +2254,19 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id('entity.bookkeeping_draft'),
   },
+  // ACCRUE-1: a record type that is looked at identifies it.
+  declareNoBillYet: {
+    source: base,
+    conflict: retiredJournal,
+    change: {
+      kind: 'declareNoBillYet',
+      label: 'Monthly journals',
+      entity: id('entity.bookkeeping_draft'),
+      day: id('field.bookkeeping_draft_date'),
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.bookkeeping_draft'),
+  },
   // SMALL-GAPS-271: the record type whose cost is told identifies it.
   declareOrderedCost: {
     source: assemblies,
@@ -2225,6 +2302,18 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: OUTSIDE_VIEW,
+  },
+  // OUTSIDE-1-C6: the record type a form makes identifies it.
+  declareOutsideForm: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareOutsideForm',
+      entity: id('entity.custom_repair_order'),
+      fields: [id('field.custom_repair_order_name')],
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
   },
   // FIRST-PAGE-1: a list the destination took away cannot stand on a page.
   declareFirstPage: {
@@ -2360,6 +2449,14 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: COST_LINES.entity as string,
   },
+  // EXPLAIN-1: the list a rule goes over identifies it; here its type retired.
+  declareOddRule: {
+    source: casks,
+    conflict: retiredCasks,
+    change: CASK_RULES.twice,
+    code: 'RETIRED_TARGET',
+    subject: CASKS,
+  },
   // DEMAND-1: a retired record type of expected numbers identifies it.
   declareExpectedNeed: {
     source: kilnLists,
@@ -2441,6 +2538,28 @@ const cases = {
     change: { kind: 'declareMatching', days: '3' },
     code: 'RETIRED_TARGET',
     subject: 'declareMatching',
+  },
+  // BANK-RULES-1: another rule of that name stands in the new base.
+  declareRowRule: {
+    conflict: applied(base, [ROW_RULE]) as Base,
+    change: ROW_RULE,
+    code: 'RETIRED_TARGET',
+    subject: 'declareRowRule',
+  },
+  // ROUTES-3: a retired stop identifies both.
+  declarePlacePlan: {
+    source: goneTo,
+    conflict: retiredGoneTo,
+    change: placePlan(HAULAGE),
+    code: 'RETIRED_TARGET',
+    subject: names(HAULAGE).stopType,
+  },
+  declareLoadLimits: {
+    source: plannedGoneTo,
+    conflict: retiredPlannedGoneTo,
+    change: whatFits(HAULAGE)[0]!,
+    code: 'RETIRED_TARGET',
+    subject: names(HAULAGE).stopType,
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

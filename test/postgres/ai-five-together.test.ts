@@ -404,10 +404,15 @@ test(
               // It stands under the box that others depend on, in that ask.
               assert.equal(await upTo.count(), 1);
               // A long list is a box that is typed in, a short one a menu.
-              const on = form.getByLabel('On', { exact: true });
-              if (await on.evaluate((one) => one instanceof HTMLSelectElement))
-                await on.selectOption({ label: 'Barrels' });
-              else await on.fill('Barrels');
+              const answer = async (ask: string, words: string) => {
+                const at = form.getByLabel(ask, { exact: true });
+                if (
+                  await at.evaluate((one) => one instanceof HTMLSelectElement)
+                )
+                  await at.selectOption({ label: words });
+                else await at.fill(words);
+              };
+              await answer('On', 'Barrels');
               await upTo.click();
               await ana.waitForLoadState('load');
               const step = form.getByLabel('Step, line 1');
@@ -460,12 +465,8 @@ test(
                 }
               }
               await ana.setViewportSize({ width: 1280, height: 900 });
-              await form
-                .getByLabel('The AI', { exact: true })
-                .selectOption({ label: 'Asks first' });
-              await form
-                .getByLabel('What', { exact: true })
-                .selectOption({ label: 'Many changes at once' });
+              await answer('The AI', 'Asks first');
+              await answer('What', 'Many changes at once');
               await form.getByLabel(/^Only above this amount/u).fill('500');
               await form.getByRole('button', { name: 'Review' }).click();
               await ana.locator('[data-step-review] button').click();
@@ -582,8 +583,10 @@ test(
               };
               // Half of its records are in other hands, so it is in the middle for
               // as long as that is wanted, on a machine of any speed.
+              // The new card, not the settled one above it: with the records in
+              // other hands already, the new one could not come.
               await panel
-                .getByRole('button', { name: 'Yes, do it' })
+                .locator('[data-live-yes]:not([disabled])')
                 .last()
                 .waitFor();
               const hands = await w.pool.connect();

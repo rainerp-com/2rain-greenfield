@@ -95,6 +95,8 @@ import {
   DOCUMENT_BRAND_COMPANY_ENTITY,
   type CompanyDocumentBrandResolver,
 } from './document-company-brand.js';
+import { fileTakenIn, mostOnTheWay } from './file-taken-in.js';
+import { smallPictureOf, type NoCopy } from './small-picture.js';
 import { renderDocumentPdf, type DocumentPdfInput } from './document-pdf.js';
 import { lotDaysOfLines } from './lot-lines.js';
 import {
@@ -1024,6 +1026,86 @@ export class PostgresDocumentGateway implements DocumentGateway {
         const [row] = rows;
         if (!row) throw notFound();
         return row.why === null ? { copy: row.copy } : { why: row.why };
+      },
+      { noTotals: true },
+    );
+  }
+
+  async listPicture(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    linkId: string,
+    versionId: string,
+    deadline = documentDeadline(),
+  ): Promise<SmallPictureShown> {
+    if (![linkId, versionId].every((id) => uuid.test(id))) throw notFound();
+    const asked = <T>(
+      work: (client: PoolClient, args: readonly string[]) => Promise<T>,
+    ) =>
+      this.withRecord(
+        view,
+        target,
+        [DOCUMENT_PERMISSIONS.view, DOCUMENT_PERMISSIONS.download],
+        deadline,
+        (client, record) =>
+          work(client, [
+            record.scope,
+            record.entity.entityId,
+            record.recordId,
+            linkId,
+            versionId,
+          ]),
+        { noTotals: true },
+      );
+    type Made = { copy: Buffer | null; why: NoCopy | null };
+    const found = await asked(async (client, args) => {
+      const { rows } = await client.query<Made>(
+        'SELECT copy, why FROM platform.file_small_picture($1,$2,$3,$4,$5)',
+        [...args],
+      );
+      const [row] = rows;
+      if (!row) throw notFound();
+      if (row.copy) return { copy: row.copy };
+      if (row.why) return { why: row.why };
+      const file = await client.query<{ bytes: Buffer }>(
+        'SELECT bytes FROM platform.read_document_version($1,$2,$3,$4,$5)',
+        [...args],
+      );
+      if (!file.rows[0]) throw notFound();
+      return { original: file.rows[0].bytes };
+    });
+    if (!('original' in found)) return found;
+    // No transaction is open while the points are worked on.
+    const made = await smallPictureOf(found.original, deadline.signal, 'list');
+    await asked((client, args) =>
+      client.query(
+        'SELECT platform.file_small_picture_keep($1,$2,$3,$4,$5,$6,$7)',
+        [
+          ...args,
+          'copy' in made ? made.copy : null,
+          'why' in made ? made.why : null,
+        ],
+      ),
+    );
+    return made;
+  }
+
+  async roomUsed(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    deadline = documentDeadline(),
+  ): Promise<number | null> {
+    return this.withRecord(
+      view,
+      target,
+      [DOCUMENT_PERMISSIONS.view],
+      deadline,
+      async (client, record) => {
+        const { rows } = await client.query<{ used: number | null }>(
+          'SELECT platform.file_room_told($1,$2) AS used',
+          [record.scope, record.entity.entityId],
+        );
+        return rows[0]?.used ?? null;
       },
       { noTotals: true },
     );
@@ -2251,8 +2333,8 @@ export class PostgresDocumentGateway implements DocumentGateway {
     if (!uuid.test(upload.retryKey))
       throw new DocumentRequestError(400, 'Invalid upload retry key.');
     const uploadId = scopedUploadId(view, upload.retryKey);
-    const fileName = upload.fileName.trim().replace(/[\\/\p{Cc}\p{Cf}]/gu, '_');
-    if (!fileName || fileName.length > 180)
+    const sentName = upload.fileName.trim().replace(/[\\/\p{Cc}\p{Cf}]/gu, '_');
+    if (!sentName || sentName.length > 180)
       throw new DocumentRequestError(
         400,
         'Use a filename with 1 to 180 characters.',
@@ -2294,23 +2376,14 @@ export class PostgresDocumentGateway implements DocumentGateway {
       },
     );
     const maximumBytes = category?.maxBytes ?? DOCUMENT_BLOB_MAX_BYTES;
-    const bytes = await receive(maximumBytes);
+    const takes = category?.contentTypes ?? null;
+    const sent = await receive(mostOnTheWay(maximumBytes, takes));
     deadline.remainingMilliseconds();
-    if (bytes.length > maximumBytes)
-      throw new DocumentRequestError(
-        413,
-        'The file exceeds this upload limit.',
-      );
-    const contentType = await validateDocumentContent(
-      bytes,
-      upload.contentType,
+    const { bytes, contentType, fileName } = await fileTakenIn(
+      { bytes: sent, declared: upload.contentType, fileName: sentName },
+      { most: maximumBytes, takes },
       deadline.signal,
     );
-    if (category && !category.contentTypes.some((type) => type === contentType))
-      throw new DocumentRequestError(
-        415,
-        'This category does not accept that file type.',
-      );
     const digest = documentDigest(bytes);
     const receipt = await this.withRecord(
       view,

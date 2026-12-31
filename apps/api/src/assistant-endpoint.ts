@@ -93,7 +93,10 @@ export interface AssistantEndpointOptions {
     'entry' | 'operationGateway' | 'operationMediation' | 'queryGateway'
   > &
     Partial<
-      Pick<ComposedApplicationRuntime, 'fileImport' | 'bulkJobs' | 'agentTrail'>
+      Pick<
+        ComposedApplicationRuntime,
+        'agentTrail' | 'bulkJobs' | 'fileImport' | 'readyBefore'
+      >
     >;
   /** What of the books this host opens to the assistant. */
   readonly parts?: OperationsAgentSessionOptions['parts'];

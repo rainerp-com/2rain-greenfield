@@ -503,11 +503,13 @@ export async function executeCredit(
       }),
     ),
     {
-      lines: {
-        lineEntityId: lines.entityId,
-        parentRelationId: credit.lines.relationId,
-        lineNumberFieldId: has(lines, lineNumber) ? lineNumber : undefined,
-      },
+      tables: [
+        {
+          lineEntityId: lines.entityId,
+          parentRelationId: credit.lines.relationId,
+          lineNumberFieldId: has(lines, lineNumber) ? lineNumber : undefined,
+        },
+      ],
       rows: rowsFor(first),
       further: others.map((draft) => ({
         request: requestFor(

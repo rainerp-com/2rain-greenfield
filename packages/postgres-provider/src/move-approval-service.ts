@@ -45,6 +45,7 @@ import type {
   ApprovalDeparture,
   ApprovalStepTold,
   RecordApprovalRequest,
+  RequestTakenBack,
 } from '../../runtime/src/record-approvals.js';
 import {
   pinnedRecordReadQuery,
@@ -767,6 +768,41 @@ export class PostgresMoveApprovalService {
       untold: said.filter((one) => one === 'untold').length,
       elsewhere: said.filter((one) => one === 'elsewhere').length,
     };
+  }
+
+  /** UPGRADE-REPAIR-1: also where the action asks for no yes any more, which is
+   * why it was taken back. Told to whoever asked, and to nobody else. */
+  async takenBack(
+    view: RequestRuntimeView,
+    context: TrustedRequestContext,
+    record: {
+      readonly entityId: string;
+      readonly recordId: string;
+      readonly companyId?: string | null;
+    },
+  ): Promise<readonly RequestTakenBack[]> {
+    return this.#begin(view, context, false, async (client, storage) => {
+      const entity = entityOf(storage, record.entityId);
+      if (!entity) return [];
+      const { rows } = await client.query<{
+        operation_id: string;
+        at: Date;
+        had_yes: boolean;
+      }>(
+        `SELECT operation_id, taken_back_at AS at, had_a_yes AS had_yes
+           FROM north_star_internal.move_approvals_taken_back($1::text, $2::uuid, $3::uuid)`,
+        [
+          record.entityId,
+          record.recordId,
+          entity.legalEntity ? (record.companyId ?? null) : null,
+        ],
+      );
+      return rows.map(({ operation_id, at, had_yes }) => ({
+        operationId: operation_id,
+        at: at.toISOString(),
+        hadYes: had_yes,
+      }));
+    });
   }
 
   async worklist(

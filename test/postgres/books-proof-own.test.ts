@@ -1,4 +1,4 @@
-// postgres-suite: postgres-866 (estimate 60 s)
+// postgres-suite: postgres-230 (estimate 60 s)
 /**
  * BOOKS-PROOF-1: a row stands only where whoever looks may open that very
  * record today, value by value. The assistant of Ana reads all jobs and a

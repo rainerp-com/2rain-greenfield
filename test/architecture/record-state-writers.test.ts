@@ -40,6 +40,11 @@ export const OTHER_UPSERTS: Readonly<
     count: 5,
     reason: 'Tenant, environment and local demo policy rows (platform tables).',
   },
+  'apps/api/src/staff-file-room.ts': {
+    count: 3,
+    reason:
+      'How much a company, or the server, may keep in files (platform tables).',
+  },
   'packages/postgres-provider/src/upgrade-refusal.ts': {
     count: 1,
     reason: 'An upgrade refusal row (platform table).',
@@ -292,7 +297,7 @@ export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       reason:
         'CREDIT-LIMIT-2 turns a 0 into empty in the one limit column of a customer type, one time, when the rule first goes live. It moves no state.',
     },
-    'db/migrations/0441_program_door.sql': {
+    'db/migrations/0450_program_door.sql': {
       updates: 1,
       reason:
         'DOOR-2: the one record of an act that an app does alone, at the revision it read. It writes only fields that the owner signed, refuses a record that is not in its first stage before and after, and so moves no state.',
@@ -745,7 +750,7 @@ export const POSTING_RULE_WRITER_CENSUS: Readonly<Record<string, string>> =
       'Empties a 0 in the limit field of a customer type; it moves no state, so no posting rule is met.',
     'db/migrations/0264_record_holds.sql':
       'Customer decision: postingRule.customerDecision and the compiler sentence.',
-    'db/migrations/0441_program_door.sql':
+    'db/migrations/0450_program_door.sql':
       'A draft in its first stage, new or changed by an app: it moves no state, and the guard of an edit runs after it as after a person’s.',
   });
 

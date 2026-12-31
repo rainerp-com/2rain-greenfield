@@ -1,0 +1,300 @@
+{
+  "version": 1,
+  "packet": "OUTSIDE-1-A3",
+  "entries": [
+    {
+      "name": "lh-other-customer",
+      "claim": "A paper of another customer never counts, wherever the question is asked (permissions).",
+      "file": "packages/postgres-provider/src/linked-has.ts",
+      "original": "AND p.${linkOf(storage, asked.relationId, asked.sourceEntityId)} = ${bind(named)}::uuid",
+      "replacement": "AND (p.${linkOf(storage, asked.relationId, asked.sourceEntityId)} = ${bind(named)}::uuid OR ${through ? 'true' : 'false'})",
+      "test": {
+        "files": ["test/postgres/linked-has.test.ts"],
+        "namePattern": "at least one record of a type names it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "another customer’s does not count",
+          "expected": "OUTSIDE-1-A3 other customer"
+        },
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "nor another company’s, of the same customer",
+          "expected": "OUTSIDE-1-A3 other company"
+        },
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "valid until the very day, and not a day less",
+          "expected": "OUTSIDE-1-A3 a day before"
+        },
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "a moment is the day it falls on for the company",
+          "expected": "OUTSIDE-1-A3 moment before"
+        },
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "withdrawn or archived, it does not count",
+          "expected": "OUTSIDE-1-A3 withdrawn"
+        },
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "of its own type, never the record itself",
+          "expected": "OUTSIDE-1-A3 itself"
+        },
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "asked only when there is none, or only when there is one",
+          "expected": "OUTSIDE-1-A3 has none"
+        },
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "a warning says the same and lets it go",
+          "expected": "OUTSIDE-1-A3 warned"
+        },
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "taken back while the action runs",
+          "expected": "OUTSIDE-1-A3 meanwhile"
+        },
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "who may not read them is told what is asked, no more",
+          "expected": "OUTSIDE-1-A3 told first"
+        }
+      ]
+    },
+    {
+      "name": "lh-other-record",
+      "claim": "Without a link a paper that names another record does not count (permissions).",
+      "file": "packages/postgres-provider/src/linked-has.ts",
+      "original": "AND p.${linkOf(storage, asked.relationId, asked.sourceEntityId)} = ${bind(named)}::uuid",
+      "replacement": "AND (p.${linkOf(storage, asked.relationId, asked.sourceEntityId)} = ${bind(named)}::uuid OR ${through ? 'false' : 'true'})",
+      "test": {
+        "files": ["test/postgres/linked-has.test.ts"],
+        "namePattern": "at least one record of a type names it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "without a link it has to name the record itself",
+          "expected": "OUTSIDE-1-A3 another record"
+        }
+      ]
+    },
+    {
+      "name": "lh-other-company",
+      "claim": "A paper that another company holds of the same customer does not count (company separation).",
+      "file": "packages/postgres-provider/src/linked-has.ts",
+      "original": "AND p.${q(source.legalEntity.column)} = ${bind(company)}::uuid",
+      "replacement": "AND (p.${q(source.legalEntity.column)} = ${bind(company)}::uuid OR true)",
+      "test": {
+        "files": ["test/postgres/linked-has.test.ts"],
+        "namePattern": "at least one record of a type names it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "nor another company’s, of the same customer",
+          "expected": "OUTSIDE-1-A3 other company"
+        }
+      ]
+    },
+    {
+      "name": "lh-a-day-short",
+      "claim": "A paper that ends a day before does not count (permissions).",
+      "file": "packages/postgres-provider/src/linked-has.ts",
+      "original": ">= ${bind(row.day)}::date`",
+      "replacement": "+ 1 >= ${bind(row.day)}::date`",
+      "test": {
+        "files": ["test/postgres/linked-has.test.ts"],
+        "namePattern": "at least one record of a type names it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "valid until the very day, and not a day less",
+          "expected": "OUTSIDE-1-A3 a day before"
+        },
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "a moment is the day it falls on for the company",
+          "expected": "OUTSIDE-1-A3 moment before"
+        },
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "asked only when there is none, or only when there is one",
+          "expected": "OUTSIDE-1-A3 has none"
+        },
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "who may not read them is told what is asked, no more",
+          "expected": "OUTSIDE-1-A3 told first"
+        }
+      ]
+    },
+    {
+      "name": "lh-taken-back",
+      "claim": "A paper cannot be taken back while the action that rests on it runs (permissions).",
+      "file": "packages/postgres-provider/src/linked-has.ts",
+      "original": "if (await find('FOR SHARE OF p SKIP LOCKED')) return",
+      "replacement": "if (await find('')) return",
+      "test": {
+        "files": ["test/postgres/linked-has.test.ts"],
+        "namePattern": "at least one record of a type names it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "taken back while the action runs",
+          "expected": "OUTSIDE-1-A3 (?:meanwhile|held)"
+        }
+      ]
+    },
+    {
+      "name": "lh-left-out-is-held",
+      "claim": "Nor one because of which a thing was not asked (permissions, signing).",
+      "file": "packages/postgres-provider/src/asked-when-read.ts",
+      "original": "holds === true,",
+      "replacement": "false,",
+      "test": {
+        "files": ["test/postgres/linked-has.test.ts"],
+        "namePattern": "at least one record of a type names it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "taken back while the action runs",
+          "expected": "OUTSIDE-1-A3 meanwhile asked"
+        }
+      ]
+    },
+    {
+      "name": "lh-unknown-is-asked",
+      "claim": "What nobody can tell is asked, whether it says has or has none (permissions, signing).",
+      "file": "packages/postgres-provider/src/asked-when-read.ts",
+      "original": "is === 'there' ? 'true' : is === 'none' ? 'false' : 'unknown'",
+      "replacement": "is === 'there' ? 'true' : 'false'",
+      "test": {
+        "files": ["test/postgres/linked-has.test.ts"],
+        "namePattern": "at least one record of a type names it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "asked only when there is none, or only when there is one",
+          "expected": "OUTSIDE-1-A3 unknown"
+        }
+      ]
+    },
+    {
+      "name": "lh-told",
+      "claim": "Who may not read the papers is told nothing that stands in them (permissions).",
+      "file": "packages/postgres-provider/src/linked-has.ts",
+      "original": "const may = told(of, id);",
+      "replacement": "const may = told(of, id) ?? { title: 'P' };",
+      "test": {
+        "files": ["test/postgres/linked-has.test.ts"],
+        "namePattern": "at least one record of a type names it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "who may not read them is told what is asked, no more",
+          "expected": "OUTSIDE-1-A3 told"
+        }
+      ]
+    },
+    {
+      "name": "lh-now-the-other-one",
+      "claim": "After an exchange the machine the record has now has to be named, not the first (permissions).",
+      "file": "packages/postgres-provider/src/linked-has.ts",
+      "original": "if (now && now !== row.named) row = await read(now);",
+      "replacement": "void now;",
+      "test": {
+        "files": ["test/postgres/booking-edges-exchange-return.test.ts"],
+        "namePattern": "what has to name the loader names the one the rent has now"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-edges-exchange-return.test.ts",
+          "name": "what has to name the loader names the one the rent has now, not the first",
+          "expected": "OUTSIDE-1-A3 the first loader was asked"
+        }
+      ]
+    },
+    {
+      "name": "lh-closed",
+      "claim": "It waits for its own review in the real sign-in (permissions).",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "      'kind=linkedHas',\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/linked-has.test.ts"],
+        "namePattern": "it waits for its own review"
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-has.test.ts",
+          "name": "it waits for its own review, alone and in a set, whatever is opened",
+          "expected": "OUTSIDE-1-A3 closed"
+        }
+      ]
+    },
+    {
+      "name": "lh-closed-in-a-set",
+      "claim": "No name opens it inside a set, by our list (permissions).",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "(one.kind === 'guardMove' && carries(one, 'kind=linkedHas')) ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/linked-has.test.ts"],
+        "namePattern": "it waits for its own review"
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-has.test.ts",
+          "name": "it waits for its own review, alone and in a set, whatever is opened",
+          "expected": "OUTSIDE-1-A3 closed set"
+        }
+      ]
+    },
+    {
+      "name": "lh-row-in-the-database",
+      "claim": "The database keeps it closed too, alone (permissions).",
+      "file": "db/migrations/0455_linked_has_closed.sql",
+      "original": "      ('guardMove','$.**.kind ? (@ == \"linkedHas\")'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/linked-has.test.ts"],
+        "namePattern": "at least one record of a type names it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "closed in the database, alone and in a set",
+          "expected": "OUTSIDE-1-A3 row"
+        }
+      ]
+    },
+    {
+      "name": "lh-set-in-the-database",
+      "claim": "The database keeps it closed too, inside a set (permissions).",
+      "file": "db/migrations/0455_linked_has_closed.sql",
+      "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"guardMove\").**.kind ? (@ == \"linkedHas\")')\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/linked-has.test.ts"],
+        "namePattern": "at least one record of a type names it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-has.test.ts",
+          "name": "closed in the database, alone and in a set",
+          "expected": "OUTSIDE-1-A3 set"
+        }
+      ]
+    }
+  ]
+}

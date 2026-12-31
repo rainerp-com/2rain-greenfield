@@ -533,3 +533,13 @@ same in substance). It settles what the amendments of 2026-12-11 and 2026-12-26 
   nor its rights. Where it went is told only to who may read what the goods cost. A credit or void takes both parts back.
 - Tax that is claimed back is never in a cost and refuses nothing. No rate, share or claim is ruled here.
 - Not settled: tax a company works out itself, tax in a bad debt, tax in money received ahead, tax between own companies.
+
+### 2026-12-30 amendment to §3 · An account may have statement lines (CARD-1)
+
+- **An account may have statement lines.** A cash account has them. Of any other account of what the company has or owes
+  it is said, by who may match with the bank; it is no kind of its own, and never an account that customers, suppliers
+  or own companies stand on.
+- An account that owes counts the other way round on its paper, not in the books.
+- Moving money between two such accounts writes no income and no cost.
+- Counted by when paid, a purchase on such an account counts on its own day; only on an account for costs still owed
+  does it count on the day that account is paid. Either way it counts once.

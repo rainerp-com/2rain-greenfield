@@ -11,6 +11,15 @@
 import { percentText, percentUnits } from './bill-share.js';
 import { creditAmountText } from './credit-limit.js';
 import { heldForRelationId } from './held-for.js';
+import { linkLabels } from './link-labels.js';
+import {
+  amountAsksAsMuch,
+  compilePaidAmount,
+  customerLinks,
+  paidAmountFields,
+  paidAmountProblem,
+} from './paid-amount.js';
+import type { PaidAmount } from './paid-amount-schema.js';
 import { active, recordGetOf, rows, target, type Json } from './record-fact.js';
 
 /** The condition as the design keeps it. */
@@ -18,6 +27,9 @@ export interface BillsPaidDeclaration {
   readonly kind: 'billsPaid';
   /** So many percent of what was billed; absent, all of it. */
   readonly share?: string | undefined;
+  /** OUTSIDE-1-A7: so much is paid, also before there is a bill; never beside
+   * a share. */
+  readonly amount?: PaidAmount | undefined;
   /** The kinds of held money (record types) that count as paid; absent, none. */
   readonly held?: readonly string[] | undefined;
   /** And again when something of the record goes out. */
@@ -49,7 +61,14 @@ function billedFrom(revision: unknown, entityId: string): boolean {
     rows(revision, 'documentGenerations').some((button) => {
       const bill = button.target as Json | undefined;
       return (
-        invoices.has(String(bill?.documentEntityId)) &&
+        // A button that collects stands on the invoice itself.
+        invoices.has(
+          String(
+            bill?.kind === 'collect'
+              ? button.sourceEntityId
+              : bill?.documentEntityId,
+          ),
+        ) &&
         (bill?.kind === 'collect'
           ? rows(bill, 'sources').some((one) => one.entityId === entityId)
           : bill?.kind === 'bill' && button.sourceEntityId === entityId)
@@ -112,15 +131,25 @@ export interface BillsPaidOffer {
   readonly bills: readonly string[];
   readonly held: readonly HeldKindOffer[];
   readonly goesOut: boolean;
+  /** OUTSIDE-1-A7: the money fields of the record that can say how much. */
+  readonly amounts?: readonly {
+    readonly fieldId: string;
+    readonly label: string;
+  }[];
+  /** Nothing bills a customer from it: only an amount can be asked, of the
+   * money that is held for it. */
+  readonly unbilled?: true;
 }
 export function billsPaidOffer(
   revision: unknown,
   entityId: string,
 ): BillsPaidOffer | null {
+  const billed = billedFrom(revision, entityId);
+  const amounts = paidAmountFields(revision, entityId);
   if (
     rows(revision, 'entities').find((e) => e.entityId === entityId)
       ?.companyOwnership !== 'entityOwned' ||
-    !billedFrom(revision, entityId)
+    (!billed && !heldFor(revision, entityId).length)
   )
     return null;
   return {
@@ -133,6 +162,10 @@ export function billsPaidOffer(
       partOfPrice: item.heldAs === 'partOfPrice',
     })),
     goesOut: goesOut(revision, entityId),
+    ...(amounts.length
+      ? { amounts: amounts.map(({ fieldId, label }) => ({ fieldId, label })) }
+      : {}),
+    ...(billed ? {} : { unbilled: true as const }),
   };
 }
 
@@ -165,8 +198,12 @@ export function billsPaidProblem(
   c: BillsPaidDeclaration,
 ): string | null {
   const offer = billsPaidOffer(revision, entityId);
-  if (!offer)
+  if (!offer || (offer.unbilled && !c.amount))
     return 'only a record type of one company, from which a button or a price rule bills a customer, can wait until its bills are paid';
+  if (c.amount && c.share !== undefined)
+    return 'either a share of the bills has to be paid or an amount, not both';
+  const amount = c.amount && paidAmountProblem(revision, entityId, c.amount);
+  if (amount) return amount;
   if (c.share !== undefined && paidShareText(c.share) !== c.share)
     return 'the share that has to be paid is a percentage between 0 and 100';
   if (c.held?.some((id) => !offer.held.some((one) => one.entityId === id)))
@@ -187,6 +224,7 @@ const asksAsMuch = (
   const share = (c: BillsPaidDeclaration) =>
     (c.share === undefined ? null : percentUnits(c.share)) ?? ALL;
   return (
+    amountAsksAsMuch(letting.amount, rule.amount) &&
     share(letting) >= share(rule) &&
     (letting.held ?? []).every((id) => rule.held?.includes(id))
   );
@@ -358,6 +396,25 @@ export function letGoStageProblem(
   return null;
 }
 
+const customerItems = (revision: unknown, entityId: string) => [
+  ...customerBills(revision),
+  ...heldFor(revision, entityId),
+];
+/** The names of the links that say whose money pays an amount of the record. */
+export const amountPayers = (
+  revision: unknown,
+  entityId: string,
+): readonly string[] => {
+  const ids = customerLinks(
+    revision,
+    entityId,
+    customerItems(revision, entityId),
+  );
+  const nameOf = linkLabels(revision);
+  return rows(revision, 'relations').flatMap((one) =>
+    ids.includes(String(one.relationId)) ? [nameOf(one)] : [],
+  );
+};
 export function compileBillsPaid(
   revision: unknown,
   entityId: string,
@@ -371,9 +428,18 @@ export function compileBillsPaid(
         return get ? [String(get.queryId)] : [];
       })
       .sort();
+  const amount =
+    c.amount &&
+    compilePaidAmount(
+      revision,
+      entityId,
+      c.amount,
+      customerItems(revision, entityId),
+    );
   return {
     kind: 'billsPaid' as const,
     ...(c.share === undefined ? {} : { share: c.share }),
+    ...(amount ? { amount } : {}),
     billReadQueryIds: reads(customerBills(revision)),
     heldReadQueryIds: reads(heldFor(revision, entityId)),
     held: heldFor(revision, entityId).map((item) => ({

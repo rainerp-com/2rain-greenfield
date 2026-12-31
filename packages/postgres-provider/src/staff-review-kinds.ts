@@ -1,4 +1,6 @@
+import '../../canonical-model/src/books-acts.js';
 import { CUSTOMER_LINK_HOURS } from '../../canonical-model/src/documents.js';
+import { enginePart } from '../../canonical-model/src/engine-parts.js';
 import type { RoleChoice } from '../../canonical-model/src/role-choices.js';
 import type {
   CustomizationPatch,
@@ -108,6 +110,17 @@ const EVERYDAY_KINDS = [
 ] as const;
 
 /**
+ * Money, stock and booking parts whose own review is done (`docs/execution/
+ * packets`, the record named beside each). The installer's command takes them;
+ * until it does so, with the owner's ruling by name, each stays closed.
+ */
+const REVIEWED_KINDS = [
+  // PART-OPEN-1: the acts, lists and pages of an engine, put on a page or taken
+  // off. It gives nobody a right and posts nothing: each act asks its own.
+  'declareEnginePart',
+] as const;
+
+/**
  * Owner's Q3: money, stock and booking parts, each opened only after a full
  * review of its own. None is done yet, so the command refuses them; the slice
  * that reviews one moves it to the list above. Also here: a step an action also
@@ -132,10 +145,17 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareFarDates',
   // BANK-MATCH-1: what is booked with a match.
   'declareMatching',
+  // BANK-RULES-1: what is made, and booked, of a row.
+  'declareRowRule',
   'declareFileImport',
+  // ROUTES-3: they read where people go, and bookings follow in a later slice.
+  'declarePlacePlan',
+  'declareLoadLimits',
   'declareRecordCodes',
+  'declareOddRule',
   'declareRecordCopy',
   'declarePartnerCodes',
+  'declareOtherNames',
   'declareNewBeside',
   'declareReadyBefore',
   'declareClockStages',
@@ -164,12 +184,14 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declarePreparedBills',
   'declareBuyingOrders',
   'declareMonthlyBooks',
+  // ACCRUE-1: what is expected and not here.
+  'declareNoBillYet',
   'declareOwnCompanyBills',
-  // BOOKS-PARTS-1: a part of an engine on a page.
-  'declareEnginePart',
   'declareOrderedCost',
   'declareOutsideView',
   'declareOutsidePage',
+  // OUTSIDE-1-C6: what a stranger may fill in and send.
+  'declareOutsideForm',
   'declareMadePlan',
   'declareExpectedNeed',
   'declareCostPlan',
@@ -189,10 +211,83 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'limitBookingStates',
 ]);
 
+/**
+ * PART-OPEN-1: the parts of engines whose review is done, each with the acts and
+ * lists it had then. The yes to `declareEnginePart` is a yes to these: any other
+ * part, and one of these with an act or a list more, is closed in the real sign-in
+ * and not offered there, whatever is opened. A unit test fails when a part is
+ * registered that stands neither here nor on the list below.
+ */
+export const REVIEWED_PARTS: Readonly<
+  Record<
+    string,
+    { readonly acts: readonly string[]; readonly lists?: readonly string[] }
+  >
+> = Object.freeze({
+  'northstar.ledger:part.bank': {
+    acts: [
+      'depositReceipts',
+      'voidDeposit',
+      'startReconciliation',
+      'matchBankLines',
+      'postBankLine',
+      'completeReconciliation',
+      'reopenReconciliation',
+      'discardReconciliation',
+    ],
+  },
+  'northstar.ledger:part.between_own_companies': {
+    acts: [
+      'chooseBetweenAccounts',
+      'postBetweenCompanies',
+      'reverseBetweenCompanies',
+    ],
+  },
+  'northstar.ledger:part.books': {
+    acts: [
+      'setBooksStart',
+      'putAccount',
+      'setUpChart',
+      'closeBooks',
+      'closeYear',
+      'reopenBooks',
+    ],
+  },
+  'northstar.ledger:part.fixed_assets': {
+    acts: [
+      'chooseAssetAccounts',
+      'putAssetInService',
+      'chooseWear',
+      'depreciateAssets',
+      'disposeOfAsset',
+    ],
+  },
+  'northstar.ledger:part.over_time': {
+    acts: ['recognizeOverTime', 'reverseRecognized'],
+  },
+  'northstar.ledger:part.stock_in_books': { acts: ['setUpStockBooks'] },
+});
+/** Parts that wait for a review of their own. */
+export const PARTS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([]);
+/** Whether a part is one that was reviewed, with nothing in it that came since. */
+export function isReviewedPart(partId: string): boolean {
+  const known = Object.hasOwn(REVIEWED_PARTS, partId)
+    ? REVIEWED_PARTS[partId]!
+    : undefined;
+  const { acts = [], lists = [] } = enginePart(partId) ?? {};
+  return (
+    !!known &&
+    acts.every((act) => known.acts.includes(act)) &&
+    lists.every((list) => known.lists?.includes(list))
+  );
+}
+
 /** What the installer's command may name. A new kind is on none of the three
  * lists, so it stays closed until somebody decides (a unit test asks for it). */
-export const STAFF_KINDS_OPENABLE: readonly string[] =
-  Object.freeze(EVERYDAY_KINDS);
+export const STAFF_KINDS_OPENABLE: readonly string[] = Object.freeze([
+  ...EVERYDAY_KINDS,
+  ...REVIEWED_KINDS,
+]);
 
 /** SOURCES-MORE-1: whether a signed-in owner can make a list over an engine's
  * rows. Until that part has its own review nothing leads there. */
@@ -259,6 +354,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     declareBudget: ['step'],
     // BANK-MATCH-1: what is booked with nobody asked.
     declareMatching: ['byItself'],
+    // BANK-RULES-1: a rule that goes with nobody asked.
+    declareRowRule: ['alone'],
     declareOpenItemCarryIn: ['step'],
     // PAPERS-LINKED-1: linked records and worked-out figures on a paper.
     // PAPER-NAMES-1: and a field of a linked record.
@@ -272,6 +369,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       // PAY-FILE-1: an amount in words.
       'words',
     ],
+    // ROUTES-3B: a set whose times change, roles that book what a link names.
+    declareBookingSet: ['times', 'links'],
     // SCAN-1: the camera of a phone.
     declareRecordCodes: ['camera'],
     addRecordType: ['pricedLines'],
@@ -311,6 +410,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     declareDocumentGeneration: [
       'perLinked',
       'share',
+      // TOGETHER-1: a customer of each line, one draft for each.
+      'eachCustomer',
       'kind=unusedTime',
       'mark',
       'moments',
@@ -324,6 +425,16 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=moveLines',
       // STAGE-BILLS-1: an agreed total, what waits, a difference, a deposit.
       'kind=rules',
+      // OUTSIDE-1-A5: several lists, chosen lines, and copied choices and
+      // addresses.
+      'moreLines',
+      'only',
+      'answers',
+      'kind=answers',
+      'addresses',
+      // OUTSIDE-1-A6: files that go along.
+      'files',
+      'kind=files',
     ],
     // FACTS-OF-DATES-1: a rule about a link and the record behind it.
     // FORMULAS-1: and a rule with a formula.
@@ -365,16 +476,31 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=noOther',
       // PAY-FILE-1: who pays is told who changed a field, and when.
       'kind=unchangedFor',
+      // ROUTES-3: an action that waits until a trip holds.
+      'kind=planHolds',
       'kind=numberGiven',
       'kind=filesGiven',
       'kind=whenThen',
+      // OUTSIDE-1-A4: words a person agrees to.
+      'kind=wordsAgreed',
+      // OUTSIDE-1-A1: of which records an action asks something at all.
+      'askedWhen',
+      // OUTSIDE-1-A3: a record of another type that has to name it.
+      'kind=linkedHas',
       'nobodyHas',
       'stockLeaves',
     ],
     // JOB-GAPS-276: prices that come with a ready-made list.
     declareLineFill: ['amounts'],
     // BUDGET-CHARTS-1: a report may open while its chart is not reviewed.
-    addReportRevision: ['kind=chart', 'raised', 'booked', 'sourceId'],
+    // EXPLAIN-1: a report over a source may open while “say what changed” waits.
+    addReportRevision: [
+      'kind=chart',
+      'raised',
+      'booked',
+      'sourceId',
+      'explain',
+    ],
     addMeasureRevision: ['kind=chart', 'raised', 'booked'],
     // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
     // put right after the fact.
@@ -487,7 +613,7 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   roleMonthPrepare the tick by which it books due costs and prepares the bank
  * and ROLE-SEND-1 (migration 0379), another of them, with its own as well:
  *   roleSends      a role sends customers the papers it can open
- * and DOOR-1 (migration 0441), another of them, with its own as well:
+ * and DOOR-1 (migration 0450), another of them, with its own as well:
  *   roleForApps    a role is for an app that reads lists of the company
  * and SHOP-STOCK-1, no part of a design, asked by its own reads (migration 0306):
  *   lotExpiry      a date on a lot, and a yes with a reason for an expired one
@@ -503,6 +629,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   outsideBasket  people outside may keep records of those pages in a basket
  * and BILL-FIRST-1, money (migration 0407):
  *   billArrivalAlone a supplier's bill is compared with its arrival, without an order
+ * and CALENDAR-SET-1, one act of an engine behind a button (STAFF_ACTS_OPENABLE):
+ *   setCalendar    an owner sets the time zone and the start of the day
  */
 export const STAFF_PARTS_OPENABLE = Object.freeze([
   'finishedGoods',
@@ -533,6 +661,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'stockHold',
   'outsideDoor',
   'outsideBasket',
+  'setCalendar',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 
@@ -630,6 +759,16 @@ const partsHeld = (change: unknown): readonly TickPart[] => {
   ];
 };
 
+/** The kinds of the forms of which no form writes a part that is closed for
+ * good. The others do: a signature, and people shared by all companies. */
+const CLOSED_FOR_GOOD_IN_SETS: readonly string[] = [
+  'addDocumentTemplateRevision',
+  'addRatePlanVersion',
+  'bindRatePlan',
+  'declareDocumentGeneration',
+  'requireApproval',
+];
+
 /**
  * Parts of kinds the forms use that no form writes (BATCH-264, BATCH-266,
  * BATCH-268, CLOCK-FIX-1): one press for each linked record, a line billed in
@@ -639,8 +778,12 @@ const partsHeld = (change: unknown): readonly TickPart[] => {
  * with the first bill of its time (FEE-AT-28-1), a bill's cost
  * or an invoice's income spread over months, a customer link that stays open for
  * days, the list of what is ready to bill (SMALL-GAPS-275), a credit that lowers
- * the account each of its lines was billed to (BATCH-276). No name opens them
- * inside a set.
+ * the account each of its lines was billed to (BATCH-276), a rule on an action
+ * that is asked only of some records (OUTSIDE-1-A1), needs a record that names it
+ * (OUTSIDE-1-A3) or asks a person to agree to words (OUTSIDE-1-A4). No name opens
+ * them inside a set. A part closed for a kind on `STAFF_FORM_KINDS` belongs here
+ * and in `staff_part_waits` too, or on the short list of
+ * `closed-parts-kept.test.ts` with its reason (OUTSIDE-1-A5).
  */
 const onNoForm = (change: unknown): boolean => {
   const { patches } = change as { patches?: unknown };
@@ -665,6 +808,17 @@ const onNoForm = (change: unknown): boolean => {
             'kind=moveLines',
             // STAGE-BILLS-1: what the lines of a bill button are.
             'kind=rules',
+            // OUTSIDE-1-A5: several lists, chosen lines, choices, addresses.
+            'moreLines',
+            'only',
+            'answers',
+            'kind=answers',
+            'addresses',
+            // TOGETHER-1: a customer of each line.
+            'eachCustomer',
+            // OUTSIDE-1-A6: files that go along.
+            'files',
+            'kind=files',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addBookingSlotTasks' &&
           [
@@ -679,12 +833,40 @@ const onNoForm = (change: unknown): boolean => {
             // KIND-COUNT-1: what is booked by name asked for by kind too.
             'byKind',
             'moments',
+            // GOING-OUT-1: what goes out after its booked end.
+            'late',
           ].some((part) => carries(one, part))) ||
+        // OUTSIDE-1-A1: of which records an action asks something at all.
+        (one.kind === 'guardMove' && carries(one, 'askedWhen')) ||
+        // OUTSIDE-1-A3: a record of another type that has to name it.
+        (one.kind === 'guardMove' && carries(one, 'kind=linkedHas')) ||
+        // ROUTES-3: an action that waits until a trip holds, a set whose times
+        // change, and roles that book what a link names.
+        (one.kind === 'guardMove' && carries(one, 'kind=planHolds')) ||
+        (one.kind === 'declareBookingSet' &&
+          (carries(one, 'times') || carries(one, 'links'))) ||
         (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
         // OUTSIDE-1-B1: a page that asks an engine a question.
         (one.kind === 'declareFirstPage' && carries(one, 'asks')) ||
+        // OUTSIDE-1-A4: words a person agrees to.
+        (one.kind === 'guardMove' && carries(one, 'kind=wordsAgreed')) ||
         ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&
           (carries(one, 'within') || carries(one, 'rhythm'))) ||
+        // OUTSIDE-1-A5: what is closed for good is so inside a set as well.
+        (CLOSED_FOR_GOOD_IN_SETS.includes(String(one.kind)) &&
+          STAFF_PARTS_CLOSED.forGood[String(one.kind)]!.some((part) =>
+            carries(one, part),
+          )) ||
+        (one.kind === 'addDocumentTemplateRevision' &&
+          [
+            'via',
+            'kind=linkedTable',
+            'kind=worked',
+            'kind=code',
+            'documentKind=label',
+          ].some((part) => carries(one, part))) ||
+        (one.kind === 'addRecordType' && carries(one, 'pricedLines')) ||
+        (one.kind === 'declareLineStock' && carries(one, 'beforeApproval')) ||
         (one.kind === 'addRatePlanVersion' &&
           (carries(one, 'closingDay') || carries(one, 'orWith'))) ||
         // PREPAID-SPREAD-1: costs that are booked over months. BATCH-272: income too.
@@ -745,6 +927,13 @@ export function staffReviewAdmits(
   opened: OpenedKinds,
 ): boolean {
   const base = STAFF_REVIEWABLE[record.channel];
+  // CALENDAR-SET-1: which act it is, `everyKindOpened` asks of the change itself.
+  if (
+    base &&
+    record.kind === 'addPopupActionRevision' &&
+    STAFF_ACTS_OPENABLE.some((act) => opened.has(act))
+  )
+    return true;
   return !!base && (base.includes(record.kind) || opened.has(record.kind));
 }
 
@@ -817,18 +1006,50 @@ function carries(value: unknown, part: string): boolean {
 
 /** Whether a single change holds a part that stays closed. */
 export const holdsClosedPart = (member: SingleCustomizationPatch): boolean =>
+  (member.kind === 'declareEnginePart' && !isReviewedPart(member.part)) ||
   Object.values(STAFF_PARTS_CLOSED).some((kinds) =>
     kinds[member.kind]?.some((part) => carries(member, part)),
   );
+
+/**
+ * CALENDAR-SET-1: acts of engines that open by a name of their own, while
+ * `engineAction` stays a closed part of every other button. The owner's yes of
+ * 31 December 2026 is to this one. `staff_act_opened` holds the same list.
+ */
+export const STAFF_ACTS_OPENABLE: readonly StaffPart[] = Object.freeze([
+  'setCalendar',
+]);
+/** A button of such an act, with nothing else in it that is closed. */
+export function isOpenedAct(
+  member: SingleCustomizationPatch,
+  opened: OpenedKinds,
+): boolean {
+  if (
+    member.kind !== 'addPopupActionRevision' ||
+    member.target?.kind !== 'engineAction'
+  )
+    return false;
+  const { action } = member.target;
+  return (
+    (STAFF_ACTS_OPENABLE as readonly string[]).includes(action) &&
+    opened.has(action) &&
+    !holdsClosedPart({
+      ...member,
+      target: { ...member.target, kind: 'openedAct' },
+    } as unknown as SingleCustomizationPatch)
+  );
+}
 
 /** Whether every kind in a change was opened; one closed member closes a set. */
 export function everyKindOpened(
   change: CustomizationPatch,
   opened: OpenedKinds,
 ): boolean {
-  const members = change.kind === 'changeSet' ? change.patches : [change];
+  const all = change.kind === 'changeSet' ? change.patches : [change];
+  // One that opens by a name of its own is asked by that name.
+  const members = all.filter((member) => !isOpenedAct(member, opened));
   return (
-    members.length > 0 &&
+    all.length > 0 &&
     members.every(
       (member) => opened.has(member.kind) && !holdsClosedPart(member),
     )

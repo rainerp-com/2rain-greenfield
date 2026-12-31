@@ -21,14 +21,10 @@ import {
 import { active, rows } from './record-fact.js';
 import { nameFieldsOf } from './record-name-fields.js';
 import { titlesOf } from './step-deadline.js';
+import { recordSourceId, recordSourceList } from './record-source-id.js';
 
 export const RECORDS_PROVIDER = 'northstar.records';
-const LIST = ':surface.';
-const SOURCE = ':source.records_of_';
-export const recordSourceId = (listSurfaceId: string) =>
-  listSurfaceId.replace(LIST, SOURCE);
-export const recordSourceList = (sourceId: string): string | null =>
-  sourceId.includes(SOURCE) ? sourceId.replace(SOURCE, LIST) : null;
+export { recordSourceId, recordSourceList };
 
 /** A field of a linked record as one column: its link, then the field. */
 const LINKED = ':linked.';
@@ -306,6 +302,11 @@ export function recordSource(
     speaksOf: 'now',
     order: [],
     limits: { rows: 200_000 },
+    // BANK-RULES-1: a record is itself, whichever of its lists shows it.
+    carries: {
+      thing: offer.source.entityId,
+      called: offer.grain === 'line' ? 'line' : typeLabel,
+    },
     detail: {
       entityId: offer.source.entityId,
       ...(parent && { parentRelationId: parent.link.via[0] }),

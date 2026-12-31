@@ -155,9 +155,15 @@ import {
   amountMatchingIn,
   declaresAmountMatching,
 } from '../../canonical-model/src/amount-matching.js';
+import {
+  declaresRowRules,
+  rowRulesIn,
+} from '../../canonical-model/src/row-rule.js';
 import { farDatesProblem } from '../../canonical-model/src/far-dates.js';
 import { changeHistoryProblem } from '../../canonical-model/src/change-history.js';
 import { fileImportStops } from '../../canonical-model/src/file-import.js';
+import { oddRulesStop } from '../../canonical-model/src/odd-source.js';
+import { otherNameProblem } from '../../canonical-model/src/other-names.js';
 import { partnerCodeProblem } from '../../canonical-model/src/partner-codes.js';
 import { recordCodeProblem } from '../../canonical-model/src/record-codes.js';
 import { recordCopyStops } from '../../canonical-model/src/record-copy.js';
@@ -167,10 +173,11 @@ import {
 } from '../../canonical-model/src/ready-before.js';
 import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
 import { companyBudgetProblem } from '../../canonical-model/src/company-budget.js';
+import { noBillYetProblem } from '../../canonical-model/src/no-bill-yet.js';
 import {
   unplacedThings,
+  untriedOf,
   withoutUnplacedPages,
-  withTheirRecords,
 } from '../../canonical-model/src/placed-things.js';
 import { monthlyBooksProblem } from '../../canonical-model/src/monthly-books.js';
 import { ownCompanyBillsProblem } from '../../canonical-model/src/own-company-bills.js';
@@ -179,10 +186,12 @@ import { orderedCostProblem } from '../../canonical-model/src/ordered-cost.js';
 import { dueAgainProblem } from '../../canonical-model/src/due-again.js';
 import { recordFollowerProblem } from '../../canonical-model/src/record-follower.js';
 import { pagesProblem } from '../../canonical-model/src/own-page.js';
+import { outsideFormProblem } from '../../canonical-model/src/outside-form.js';
 import { outsidePageProblem } from '../../canonical-model/src/outside-page.js';
 import { outsideViewProblem } from '../../canonical-model/src/outside-view.js';
 import { menuCountProblem } from '../../canonical-model/src/menu-count.js';
 import { stepDeadlineProblem } from '../../canonical-model/src/step-deadline.js';
+import { placePlanProblem } from '../../canonical-model/src/place-plan.js';
 import { documentGenerationProblems } from '../../canonical-model/src/document-generation.js';
 import {
   WorkflowGrantBindingError,
@@ -273,6 +282,7 @@ import { guardableMachineIds } from './workflows.js';
 import { laterLinkProblem } from '../../canonical-model/src/link-later.js';
 import { openedStagesProblem } from '../../canonical-model/src/opened-stages.js';
 import { pairWaits } from '../../canonical-model/src/record-hold.js';
+import { askedWhenProblem } from '../../canonical-model/src/asked-when.js';
 import { givenTextProblem } from '../../canonical-model/src/given-text.js';
 import { moveNumberingProblem } from '../../canonical-model/src/field-numbering.js';
 import { moveConditionProblem } from '../../canonical-model/src/move-condition.js';
@@ -892,6 +902,24 @@ function compileApplicationInternal(
       ],
       maximumDiagnostics,
     );
+  // EXPLAIN-1: a rule over the company's own records, or its "it is right", that
+  // lost what it goes by; one over an engine is idle by itself instead.
+  const oddProblem = oddRulesStop(packageRevision);
+  if (oddProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.oddRules',
+            oddProblem.id,
+          ),
+          rule: oddProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
   // IMPORT-FILE-1: the same check Customize apply calls.
   const fileProblem = fileImportStops(packageRevision);
   if (fileProblem)
@@ -960,6 +988,23 @@ function compileApplicationInternal(
       ],
       maximumDiagnostics,
     );
+  // OTHER-NAMES-1: the same check Customize apply calls.
+  const nameProblem = otherNameProblem(packageRevision);
+  if (nameProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.otherNames',
+            nameProblem.entityId,
+          ),
+          rule: nameProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
   // CLOSE-LIST-1: a list that a press waits for is there and can be known whole.
   const readyProblem = readyBeforeProblem(
     declaresReadyBefore(packageRevision)
@@ -1013,6 +1058,23 @@ function compileApplicationInternal(
             booksProblem.entityId,
           ),
           rule: booksProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // ACCRUE-1: the same check Customize apply calls.
+  const noBillYetWrong = noBillYetProblem(packageRevision);
+  if (noBillYetWrong)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.noBillYetRules',
+            noBillYetWrong.subject,
+          ),
+          rule: noBillYetWrong.message,
         },
       ],
       maximumDiagnostics,
@@ -1105,7 +1167,9 @@ function compileApplicationInternal(
     );
   // OUTSIDE-1: the same check Customize apply calls.
   const outsideView = outsideViewProblem(packageRevision);
-  const outside = outsideView ?? outsidePageProblem(packageRevision);
+  const outsideForm = outsideView ? null : outsideFormProblem(packageRevision);
+  const outside =
+    outsideView ?? outsideForm ?? outsidePageProblem(packageRevision);
   if (outside)
     return failure(
       [
@@ -1113,7 +1177,11 @@ function compileApplicationInternal(
           ...compilerDiagnostic(
             'COMPILER_TYPE_INVALID',
             'typeCheck',
-            outsideView ? '$.outsideViews' : '$.outsidePages',
+            outsideView
+              ? '$.outsideViews'
+              : outsideForm
+                ? '$.outsideForms'
+                : '$.outsidePages',
             outside.subject,
           ),
           rule: outside.rule,
@@ -1134,6 +1202,23 @@ function compileApplicationInternal(
             menuCount.subject,
           ),
           rule: menuCount.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // ROUTES-3: the same check Customize apply calls.
+  const placeProblem = placePlanProblem(packageRevision);
+  if (placeProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.placePlans',
+            placeProblem.subject,
+          ),
+          rule: placeProblem.message,
         },
       ],
       maximumDiagnostics,
@@ -1471,7 +1556,9 @@ function compileApplicationInternal(
       packageRevision,
       guardableMachineIds(packageRevision),
       () => directlyWrittenEntityIds(packageRevision as never),
-    ) ?? givenTextProblem(packageRevision);
+    ) ??
+    givenTextProblem(packageRevision) ??
+    askedWhenProblem(packageRevision);
   if (conditionProblem)
     return failure(
       [
@@ -1790,7 +1877,7 @@ function compileApplicationInternal(
           withoutUnplaced(
             basePlans,
             unplaced,
-            withTheirRecords(packageRevision, unplaced),
+            untriedOf(packageRevision, unplaced),
           ),
         ),
         ...(transition ? [transition] : []),
@@ -2856,6 +2943,10 @@ function decorateV3ProjectionPlans(
           // BANK-MATCH-1: read by the database at each match.
           ...(declaresAmountMatching(packageRevision) && {
             amountMatching: amountMatchingIn(packageRevision),
+          }),
+          // BANK-RULES-1: read where a person or a run books a row.
+          ...(declaresRowRules(packageRevision) && {
+            rowRules: rowRulesIn(packageRevision),
           }),
           ...(postingRules && { postingRules }),
           ...(roleReads && { roleReads }),

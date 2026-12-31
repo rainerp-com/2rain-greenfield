@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "ROUTES-3",
+  "entries": [
+    {
+      "name": "rt-every-part-its-right",
+      "claim": "Permissions: a list of a trip rests on every field it is worked out from. Without the numbers of what is carried, somebody who may not see a weight reads from the times and from \"holds\" that a vehicle is full.",
+      "file": "packages/canonical-model/src/place-plan.ts",
+      "original": "          ...numbers.flatMap((one) => [one.fieldId, one.total?.fieldId]),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/place-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/place-plan.test.ts",
+          "name": "who may not read one part of it is told nothing by it",
+          "expected": "no-weight"
+        },
+        {
+          "file": "test/postgres/place-plan.test.ts",
+          "name": "nobody leaves with an order that does not hold, or is not known",
+          "expected": "waits for something you cannot see"
+        }
+      ]
+    },
+    {
+      "name": "rt-lines-their-own-list",
+      "claim": "Permissions: a total of lines rests on the list of the lines. Without it somebody who may not read the lines reads their sum on board, and in the refusal of the action.",
+      "file": "packages/canonical-model/src/place-plan.ts",
+      "original": "      ...numbers.flatMap((one) => one.total?.lineQueryId ?? []),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/place-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/place-plan.test.ts",
+          "name": "who may not read the lines is told no sum of them",
+          "expected": "succeeded"
+        }
+      ]
+    },
+    {
+      "name": "rt-refusal-says-no-part",
+      "claim": "Permissions: a refused action tells why only to a person who may read all it is worked out from. Without it the sentence says a weight that is kept from them.",
+      "file": "packages/postgres-provider/src/plan-holds-fact.ts",
+      "original": "    may ? said : null,",
+      "replacement": "    may || !may ? said : null,",
+      "test": {
+        "files": ["test/postgres/place-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/place-plan.test.ts",
+          "name": "nobody leaves with an order that does not hold, or is not known",
+          "expected": "waits for something you cannot see"
+        }
+      ]
+    },
+    {
+      "name": "rt-fields-judged-for-the-person",
+      "claim": "Permissions: whoever does not see one field of a plan does not hold the right by which a refusal says why.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          if (!kept.size)",
+      "replacement": "          if (!kept.size || kept.size)",
+      "test": {
+        "files": ["test/postgres/place-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/place-plan.test.ts",
+          "name": "nobody leaves with an order that does not hold, or is not known",
+          "expected": "waits for something you cannot see"
+        }
+      ]
+    },
+    {
+      "name": "rt-closed-in-sign-in",
+      "claim": "Permissions: in the real sign-in an action that waits for a plan stays closed until its own review, in the database too.",
+      "file": "db/migrations/0458_plan_holds_closed.sql",
+      "original": "      ('guardMove','$.**.kind ? (@ == \"planHolds\")'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "planHolds"
+        }
+      ]
+    }
+  ]
+}

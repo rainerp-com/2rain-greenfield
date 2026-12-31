@@ -1,7 +1,7 @@
 {
   "schemaVersion": "northstar.tenant-completeness-manifest/v1",
   "tenantIndependentDefinition": "A table is tenant-independent only when its rows represent a database-wide kernel mechanism or immutable content deliberately shared across tenants; business records are never tenant-independent, and absence of a tenant column is not evidence.",
-  "expectedTableCount": 439,
+  "expectedTableCount": 451,
   "tables": [
     {
       "schema": "north_star_internal",
@@ -16,6 +16,13 @@
       "classification": "tenant-independent",
       "reasonCode": "kernel-integrity-witness",
       "reason": "Pins the physical tables whose funded receipt guard must remain installed across release rollback. Each row contains only a physical table name."
+    },
+    {
+      "schema": "north_star_internal",
+      "table": "file_room_server",
+      "classification": "tenant-independent",
+      "reasonCode": "kernel-integrity-witness",
+      "reason": "Holds how many bytes of files all companies of this server may keep together. The singleton contains one number, whose word it was and when."
     },
     {
       "schema": "north_star_internal",
@@ -269,6 +276,12 @@
     },
     {
       "schema": "platform",
+      "table": "business_calendar_changes",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "business_calendar_versions",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
@@ -378,6 +391,18 @@
     {
       "schema": "platform",
       "table": "file_imports",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "file_room",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "file_small_pictures",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
@@ -2662,6 +2687,54 @@
       "classification": "tenant-independent",
       "reasonCode": "shared-immutable-catalog",
       "reason": "CLOSE-LIST-1: which action of the program closes which boundary; migration-only reference data that names no company, record or tenant."
+    },
+    {
+      "schema": "platform",
+      "table": "no_bill_yet_words",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "no_bill_yet_takes",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "bank_account_holders",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "bank_line_papers",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "row_makes",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "row_rule_looks",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "file_text_reads",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "file_texts",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
     }
   ]
 }

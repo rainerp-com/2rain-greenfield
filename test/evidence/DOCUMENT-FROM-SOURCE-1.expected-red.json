@@ -40,7 +40,7 @@
       "name": "dfs-line-company-dropped",
       "claim": "Crossed company: only the source record company's own lines are copied; a line stored in another company under the same parent is never read into the new document.",
       "file": "packages/postgres-provider/src/docgen-copied-lines.ts",
-      "original": "          AND ${identifier(entity.legalEntity.column)}=$4\n",
+      "original": "          AND ${ofCompany}=$4\n",
       "replacement": "          AND $4::uuid IS NOT NULL\n",
       "kills": [
         {

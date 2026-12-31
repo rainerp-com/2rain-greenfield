@@ -396,12 +396,13 @@ export async function runApprovedActivations(
               AND pointer.pointer_id = approval.expected_pointer_id
             WHERE attempt.tenant_id = $1 AND attempt.environment_id = $2
               AND approval.staff_proof_id IS NOT NULL
-              -- SOLE-OWNER-APPROVAL-1: or the sole owner's own design, as
-              -- the database recorded it when the approval was stored.
+              -- SOLE-OWNER-APPROVAL-1: or the sole owner's own design, or a
+              -- new version with it (0462), as the database recorded it when
+              -- the approval was stored.
               AND (approval.approving_human_id <> approval.initiating_human_id
                 OR (approval.staff_own_approval IS NOT NULL
-                    AND approval.customization_upgrade_id IS NULL
-                    AND prep.staff_review_patch_id IS NOT NULL))
+                    AND (approval.customization_upgrade_id IS NULL)
+                      = (prep.staff_review_patch_id IS NOT NULL)))
               AND (prep.staff_review_patch_id IS NOT NULL
                 OR (approval.customization_upgrade_id IS NOT NULL
                     -- OWNER-ACTIVATION-3: a committed switch is always
@@ -662,6 +663,14 @@ const WAITING_CODES = new Set([
   'MIGRATION_LOCK_TIMEOUT',
   // CODE-ROOM-1: the room where a company's programs run did not answer.
   'COMPANY_CODE_NO_ROOM',
+  // UPGRADE-REPAIR-1: somebody ends what is under way, and then it goes on.
+  'CUSTOMIZE_UNDER_WAY',
+  'CUSTOMIZE_STOCK_UNITS_OUT',
+]);
+/** The refusals of these say who ends what: the owner reads them as they are. */
+const PEOPLE_END_IT = new Set([
+  'CUSTOMIZE_UNDER_WAY',
+  'CUSTOMIZE_STOCK_UNITS_OUT',
 ]);
 const NODE_NETWORK_CODES = new Set([
   'ECONNREFUSED',
@@ -700,7 +709,11 @@ export function describeRefusal(error: unknown): Refusal {
     return {
       status: 'WAITING',
       reason: (typeof code === 'string' ? code + ': ' : '') + message,
-      owner: waitingReason(code),
+      owner:
+        typeof code === 'string' && PEOPLE_END_IT.has(code)
+          ? message.replace(/, then publish this change again\.$/u, '.') +
+            ' The staff worker keeps trying: it goes live by itself after that, within a day of its approval. Later it has to be sent and approved again.'
+          : waitingReason(code),
     };
   if (
     error instanceof CustomizationServiceRefusal ||

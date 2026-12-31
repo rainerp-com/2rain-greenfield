@@ -62,7 +62,10 @@ test(
           next.envelope,
         );
         malformed.envelope.applications.splice(-2, 1);
-        async function assertServesPrevious(compiledApplication: unknown) {
+        async function assertServesPrevious(
+          compiledApplication: unknown,
+          stands?: string,
+        ) {
           const boot = await openComposedApplicationRuntime({
             ...options,
             compiledApplication,
@@ -74,6 +77,19 @@ test(
               await boot.entry.run({}, (view) => view.release.releaseId),
               previous,
             );
+            if (!stands) return;
+            // It has no change of its own, and is told all the same.
+            const customize = await openCustomizeService({
+              ...options,
+              compiledApplication,
+            });
+            try {
+              const status = await customize.service.status();
+              assert.equal(status.activeChain.length, 0);
+              assert.equal(status.upgradeStands?.state, stands);
+            } finally {
+              await customize.close();
+            }
           } finally {
             await boot.close();
           }
@@ -96,7 +112,7 @@ test(
       CREATE TRIGGER refuse_successor BEFORE UPDATE ON platform.active_release_pointers
         FOR EACH ROW EXECUTE FUNCTION public.refuse_successor()`);
         try {
-          await assertServesPrevious(next.envelope);
+          await assertServesPrevious(next.envelope, 'stopped');
         } finally {
           await pool.query(
             'DROP TRIGGER refuse_successor ON platform.active_release_pointers',

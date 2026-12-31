@@ -51,6 +51,11 @@ import {
 import { RECORDS_PER_PAGE, type OpenedRecord } from './report-records.js';
 import { keptFromRoles } from '../../../packages/runtime/src/role-reads.js';
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
+import {
+  wordsElsewhere,
+  wordsOf,
+  type WordsAsked,
+} from '../../../packages/canonical-model/src/words-agreed.js';
 import { stockBesideMove } from '../../../packages/canonical-model/src/stock-beside-move.js';
 import { labelOrName } from '../../../packages/canonical-model/src/called-by-number.js';
 import { guardedFieldIds } from '../../../packages/runtime/src/agreed-prices.js';
@@ -281,6 +286,7 @@ import {
   recordPeriod,
   bookingValue,
   exchangedFor,
+  needlessInputs,
   exchangeReview,
   firstStepBooking,
   intervalEntry,
@@ -463,7 +469,9 @@ import {
   approvalFormOffered,
   type ApprovalStepTold,
   type RecordApprovalGateway,
+  takenBackWords,
   type RecordApprovalRequest,
+  type RequestTakenBack,
 } from '../../../packages/runtime/src/record-approvals.js';
 import {
   approvalFactRows,
@@ -679,6 +687,9 @@ export interface CompositionData {
    */
   bookings?: LiveBookings;
   approvals?: readonly RecordApprovalRequest[] | 'failed';
+  /** UPGRADE-REPAIR-1: the reader's requests that a change of the application
+   * took back. */
+  takenBack?: readonly RequestTakenBack[];
   /**
    * TIME-CLOCK T7: the viewer's own open clocks, read once per render when a
    * Task of the page reads a time-clock value. 'failed' makes every such
@@ -1275,6 +1286,9 @@ export function allowedStatesWords(
  * cannot evaluate (a compared value absent from the image included) keeps
  * today's offer, because the executor (for booking,
  * `booking_apply`) is the authority either way.
+ *
+ * COUNT-BUTTON-2: nor is a Task whose first operation refuses every answer on
+ * this type. The release's loader says which: the page sees no links.
  */
 export function firstStepGuardHolds(
   view: RequestRuntimeView,
@@ -1283,6 +1297,8 @@ export function firstStepGuardHolds(
   action: SurfaceComposition['actions'][number],
 ): boolean {
   const step = action.steps[0];
+  if (step && view.neverAnswered?.includes(step.operation.targetId))
+    return false;
   if (
     !step?.bindings.some(
       (binding) =>
@@ -2348,11 +2364,33 @@ export async function loadSurfaceComposition(
   data.selected = data.selectedDatasetId
     ? data.selections[data.selectedDatasetId]!
     : null;
-  const approvals = await gateways.recordApprovals
-    ?.history(view, { ...record, companyId: scope })
-    .then((requests) => nameRecordApprovals(view, gateways, requests))
-    .catch(() => 'failed' as const);
+  const [approvals, takenBack] = await Promise.all([
+    gateways.recordApprovals
+      ?.history(view, { ...record, companyId: scope })
+      .then((requests) => nameRecordApprovals(view, gateways, requests))
+      .catch(() => 'failed' as const),
+    gateways.recordApprovals
+      ?.takenBack?.(view, { ...record, companyId: scope })
+      .catch(() => []),
+  ]);
   if (approvals !== undefined) data.approvals = approvals;
+  // Told until the record has left the stage it was asked in.
+  const operations = takenBack?.length
+    ? parsePinnedOperationCatalog(view.projections.operation.payload)
+    : [];
+  const stands = takenBack?.filter(({ operationId }) => {
+    const effect = operations.find(
+      (one) => one.operationId === operationId && one.lifecycle === 'active',
+    )?.effect;
+    return (
+      effect?.kind !== 'transitionStateEffect' ||
+      record.values[effect.stateFieldId] === effect.fromStateId
+    );
+  });
+  if (stands?.length) {
+    data.takenBack = stands;
+    data.companyZone = (await gateways.pressTold?.zoneOf(view, scope)) ?? null;
+  }
   if (gateways.taskJournal && journalsCanExist(surface)) {
     const actions = new Set([
       ...composition.actions.map((action) => action.actionId),
@@ -4478,6 +4516,36 @@ export function renderCompositionChildren(
         data.companyZone,
       ),
     );
+  if (region !== 'body' && view && data.takenBack?.length) {
+    const operations = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    );
+    rail.push(
+      `<section class="composition-rail__group" data-requests-taken-back><h3>Taken back</h3>${data.takenBack
+        .map(({ operationId, at, hadYes }) => {
+          const action = operations.find(
+            (one) =>
+              one.operationId === operationId && one.lifecycle === 'active',
+          );
+          return `<p>${h(
+            takenBackWords(
+              action
+                ? {
+                    label: action.label ?? 'this action',
+                    asks:
+                      approvedMoveOf(action) !== undefined ||
+                      ('changeApproval' in action &&
+                        action.changeApproval !== undefined),
+                  }
+                : null,
+              companyMomentWords(at, data.companyZone ?? null),
+              hadYes,
+            ),
+          )}</p>`;
+        })
+        .join('')}</section>`,
+    );
+  }
   if (region !== 'body' && data.approvals?.length) {
     const operations = view
       ? parsePinnedOperationCatalog(view.projections.operation.payload)
@@ -6901,7 +6969,12 @@ async function submitTaskStage(
     rowsDataset?.rows.find(
       (row) => row.record.recordId === rowId.split('#', 1)[0],
     );
+  const needless = needlessInputs(view, current.action);
   const headerInputs = current.action.inputs.filter((input) => !input.perRow);
+  // One that is not asked is still sent, as left empty.
+  const askedInputs = headerInputs.filter(
+    ({ inputId }) => inputId !== needless.into,
+  );
   const perRowInputs = ordered(current.action.inputs).filter(
     (input) => input.perRow,
   );
@@ -7139,7 +7212,7 @@ async function submitTaskStage(
           current.action.presentation.task,
           current.prepared.presentation,
         )
-      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${current.prepared?.when ? `<p class="composition-task-booking" data-task-when>${h(current.prepared.when.words)}</p>` : ''}${(current.prepared?.downTime ?? []).map((line) => `<p class="composition-task-booking" data-task-down-time>${h(line)}</p>`).join('')}${(current.prepared?.exchange ?? []).map((line) => `<p class="composition-task-booking" data-task-exchange>${h(line)}</p>`).join('')}${(current.prepared?.dates?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-dates>${h(line)}</p>`).join('')}${followsHtml(current.prepared?.dates?.follows ?? current.prepared?.follows)}${(current.prepared?.correction?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-correction>${h(line)}</p>`).join('')}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}${periodReview()}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs
+      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${current.prepared?.when ? `<p class="composition-task-booking" data-task-when>${h(current.prepared.when.words)}</p>` : ''}${(current.prepared?.downTime ?? []).map((line) => `<p class="composition-task-booking" data-task-down-time>${h(line)}</p>`).join('')}${(current.prepared?.exchange ?? []).map((line) => `<p class="composition-task-booking" data-task-exchange>${h(line)}</p>`).join('')}${(current.prepared?.dates?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-dates>${h(line)}</p>`).join('')}${followsHtml(current.prepared?.dates?.follows ?? current.prepared?.follows)}${(current.prepared?.correction?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-correction>${h(line)}</p>`).join('')}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}${periodReview()}<dl class="composition-reviewed-inputs">${sourcesReview()}${askedInputs
           .filter((input) => input.inputId !== move?.inputId)
           .map(
             (input) =>
@@ -8518,6 +8591,34 @@ async function submitTaskStage(
           bound?.source === 'selected' ||
           bound?.source === 'literal';
         if (!known) unlooked.add(step.operation.targetId);
+        // OUTSIDE-1-A4: words are agreed to on the page of a record, never in a
+        // Task: said before the steps that go first are done.
+        const stepMove = moves.find(
+          (m) => m.operationId === step.operation.targetId,
+        );
+        const wordsFirst = (asked: readonly WordsAsked[]) => {
+          const words = wordsElsewhere(stepMove?.label ?? 'This action', asked);
+          if (words && !words.sure) looked.push(words.sentence);
+          return words?.sure
+            ? taskDocument(
+                () =>
+                  `<div role="alert" data-task-review-refusal><p>${h(words.sentence)} Nothing was changed.</p></div>${back}`,
+              )
+            : null;
+        };
+        // Nobody can have agreed for a record this Task makes first.
+        const unread =
+          !known && stepMove
+            ? wordsFirst(
+                wordsOf(stepMove.effect).map(({ consent, askedWhen }) => ({
+                  digest: '',
+                  title: consent.title,
+                  text: consent.text,
+                  sure: askedWhen === undefined,
+                })),
+              )
+            : null;
+        if (unread) return unread;
         const ids =
           step.each && bound?.source === 'selected'
             ? includedRows
@@ -8541,6 +8642,15 @@ async function submitTaskStage(
                 () =>
                   `<div role="alert" data-task-review-refusal><p>${h(stop)}</p></div>${back}`,
               );
+            const words = wordsFirst(
+              await gateways.operationGateway.previewWords(
+                view as never,
+                step.operation.targetId,
+                id,
+                current.data.scope,
+              ),
+            );
+            if (words) return words;
             looked.push(
               ...(await gateways.operationGateway.previewMoveWarnings(
                 view as never,
@@ -9900,8 +10010,10 @@ async function submitTaskStage(
       return takes;
     };
     const controls = ordered(
-      headerInputs.filter((input) => input.inputId !== move?.inputId),
+      askedInputs.filter((input) => input.inputId !== move?.inputId),
     ).map((input) => {
+      if (input.inputId === needless.count)
+        return `<input type="hidden" name="${h(input.inputId)}" value="1">`;
       const presentation = input.presentation;
       const problem = fieldErrors.get(input.inputId);
       const takesFocus = presentation?.kind !== 'derived' && focus(problem);
@@ -11662,6 +11774,8 @@ export function renderFillButton(target: {
   readonly mode: FillMode | 'popup';
   readonly recordId: string | null;
   readonly actionId?: string;
+  /** Where files go on the saved record that the form shows. */
+  readonly filesAt?: string | null;
   readonly fieldIds: readonly string[];
 }): string {
   if (!formFillOffered() || target.fieldIds.length === 0) return '';
@@ -11672,10 +11786,11 @@ export function renderFillButton(target: {
     ['data-fill-mode', target.mode],
     ['data-fill-record', target.recordId ?? ''],
     ['data-fill-action', target.actionId ?? ''],
+    ...(target.filesAt ? [['data-fill-files', target.filesAt]] : []),
   ]
     .map(([name, value]) => ` ${name}="${h(value!)}"`)
     .join('');
-  return `<div class="form-fill"${attributes} hidden><button type="button" class="secondary-action" data-fill-pick>Fill from file</button><input type="file" accept="application/pdf,image/jpeg,image/png,text/csv,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.xlsx" multiple hidden data-fill-input aria-label="Files to fill this form from"><span class="form-fill__status" role="status" aria-live="polite" data-fill-status>PDF, picture or spreadsheet. Nothing is saved until you save it yourself.</span><button type="button" class="link-action" data-fill-undo hidden>Undo fill</button><template data-fill-mark-template><button type="button" class="form-fill__mark" data-fill-mark></button><span class="form-fill__source" data-fill-source hidden></span></template></div>`;
+  return `<div class="form-fill"${attributes} hidden><button type="button" class="secondary-action" data-fill-pick>Fill from file</button><input type="file" accept="application/pdf,image/jpeg,image/png,text/csv,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.xlsx" multiple hidden data-fill-input aria-label="Files to fill this form from"><button type="button" class="secondary-action" data-fill-photo hidden>Take photo</button><input type="file" accept="image/jpeg,image/png" capture="environment" hidden data-fill-camera aria-label="Photo to fill this form from"><span class="form-fill__status" role="status" aria-live="polite" data-fill-status>PDF, picture or spreadsheet. Nothing is saved until you save it yourself.</span><button type="button" class="link-action" data-fill-undo hidden>Undo fill</button><template data-fill-again-template><button type="button" class="secondary-action" data-fill-again>Add the photo</button></template><template data-fill-mark-template><button type="button" class="form-fill__mark" data-fill-mark></button><span class="form-fill__source" data-fill-source hidden></span></template></div>`;
 }
 
 /**

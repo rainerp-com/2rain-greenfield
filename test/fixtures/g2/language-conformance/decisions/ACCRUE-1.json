@@ -1,0 +1,20 @@
+{
+  "packet": "ACCRUE-1",
+  "rationale": {
+    "unobserved": "ACCRUE-1 adds noBillYetRules, what a company says comes every month. No first-party package declares it, so the coverage packages do not observe it. noBillYetProblem is its one check, called by Customize apply and the compiler; test/unit/declare-no-bill-yet-customize.test.ts observes the block present, absent and refused, and test/postgres/no-bill-yet.test.ts, no-bill-yet-twice.test.ts and no-bill-yet-carry.test.ts what it does on PostgreSQL; finished work, its parts that may be left out and the period of a paper are observed by the same unit test and no-bill-yet-done.test.ts and no-bill-yet-corrected.test.ts, what is counted and paid by no-bill-yet-hours.test.ts and no-bill-yet-lists.test.ts."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.noBillYetRules.$presence",
+    "authoredLanguage:$.noBillYetRules[].counted.$presence",
+    "authoredLanguage:$.noBillYetRules[].counted.paid.$presence",
+    "authoredLanguage:$.noBillYetRules[].period.$presence",
+    "authoredLanguage:$.noBillYetRules[].records.$presence",
+    "authoredLanguage:$.noBillYetRules[].records.amountFieldId.$presence",
+    "authoredLanguage:$.noBillYetRules[].records.done.$presence",
+    "authoredLanguage:$.noBillYetRules[].records.done.billedQuantityFieldId.$presence",
+    "authoredLanguage:$.noBillYetRules[].records.done.priceFieldId.$presence",
+    "authoredLanguage:$.noBillYetRules[].records.done.quantityFieldId.$presence",
+    "authoredLanguage:$.noBillYetRules[].records.done.stateIds.$presence",
+    "authoredLanguage:$.noBillYetRules[].records.partyRelationId.$presence"
+  ]
+}

@@ -129,6 +129,9 @@ const STEP_EXEMPT: Exempt = {
     'writeOff',
   'a person chooses the link; what follows from it is what a field starts from, read apart by those who ask':
     'changeLink',
+  // ROUTES-3B: the link to what goes out, turns of 1, 2, 3 and what is booked.
+  'a person chooses the place and reads the new order and times before the yes: they are worked out, and no field or amount is copied':
+    'fitIn bookNewTimes planDay',
   'a person asked for the change and typed it; the steps of an action it lets through are on the list':
     'approveRequest',
   'it opens the form of the record with one more on a line: what that form fills in is on the list':
@@ -139,8 +142,18 @@ const STEP_EXEMPT: Exempt = {
     'markSent takeBackSent dateLot allowExpiredLot addCode makeCode takeOffCode moveCode',
   'what an owner lets the AI do, what a colleague answers it, and what one colleague tells another: kept by the engine, never on a record':
     'addAiLimit liftAiLimit answerAsk send',
+  'the time zone and the start of the day are kept by the calendar, never on a record':
+    'setCalendar',
+  'a journal draft, whose day and amounts are the books’ own; no field of a design is chosen for them':
+    'draftNoBillYet',
+  'what a person says of something expected is kept by the engine, never on a record':
+    'answerNoBillYet sayNoBillYet',
+  'what an owner says of an app, its role and its key is kept beside its connection, never on a record':
+    'connectApp chooseAppRole newAppKey endAppKeys turnAppOff turnAppOn pauseApp endApp',
   'it writes again what stood there before, by the edit of the record that wrote it':
-    'takeActBack',
+    'takeActBack undoAppAct',
+  'the ID of the row and the reason a person typed: no amount and no day':
+    'sayRight',
   'the clock says it': 'clockIn clockOut',
   'the engine’s own record of goods on hold, of the clock of a workflow, or of who looks after one':
     'holdStock holdTraced releaseStock setClock holdClock startNow giveWorkflow answerFailed',
@@ -151,6 +164,10 @@ const STEP_EXEMPT: Exempt = {
     'matchLine undoMatch',
   'a connection, its key, and what a person says of its rows are kept beside the lines, never on a record':
     'connectRows askRowsNow renewRowsKey endRows rowsKeyGone answerRow',
+  'whose an account is, and which record proves a line, is kept beside both; no field of a record is written':
+    'sayHolder unsayHolder tieToLine takeOffLine',
+  'every field it writes is named in the rule, and read before the yes; the undo writes none':
+    'makeFromRow bookByRules undoMake',
   'it reads, or answers, and writes no record':
     'sendReminder ledgerFile sayYes sayNo stopRun tryAgain emailPaper sendBackRequest customerAccess openLabels goTo openCamera stopBulkJob',
 };
@@ -207,15 +224,21 @@ const SECTION_EXEMPT: Exempt = {
   'it says of the design itself what it is, or how it was tried':
     'assertions canonicalizationProfileVersion hashAlgorithm impactAnalyses kind languageVersion normalizationProfileVersion schemaVersion',
   'it shows, finds, prints or sends what is there':
-    'changeHistories companyBudget companyLook customerLinks documentEmails documentTemplatePointers documentTemplateRevisions dueRules farDates firstPages mapPlacements menuCounts monthlyBooks newBeside orderedCosts partnerCodes stepDeadlines outsidePages outsideViews ownPages',
+    'changeHistories companyBudget companyLook customerLinks documentEmails documentTemplatePointers documentTemplateRevisions dueRules farDates firstPages mapPlacements menuCounts monthlyBooks newBeside noBillYetRules orderedCosts otherNames outsideForms outsidePages outsideViews ownPages partnerCodes stepDeadlines',
   'which records can have codes; a code is no field of theirs': 'recordCodes',
   'the copy writes each field from the same field of the first record':
     'recordCopies',
   'which pages and statements of an engine a company placed': 'placedThings',
+  'in what order work at a place is reached and what may stand on what: it is worked out and read; its three buttons are ruled on as steps':
+    'placePlans',
   'which lists have to be empty before a step: it only refuses': 'readyBefore',
   'how many days back goods may be dated: a limit, and no field': 'stockBack',
   'what a match with the bank may miss: days, an amount and an account':
     'amountMatching',
+  'what a rule writes into the fields of what it makes stands in it, field by field, and is read before the yes':
+    'rowRules',
+  'which entries are worth a look: it finds them and writes nothing':
+    'oddRules',
   'a person types or uploads it':
     'documentCategories documentFields fileImports meterReadings timeClockRules',
   'an engine works it out, on a bill or in the books, by rules of its own':
@@ -445,6 +468,9 @@ const WRITTEN = [
   'documentGenerations[].target(create).lines.map[].to',
   'documentGenerations[].target(create).lines.shortfall.toFieldId',
   'documentGenerations[].target(create).mark.fieldId',
+  'documentGenerations[].target(create).moreLines[].backLinkRelationId',
+  'documentGenerations[].target(create).moreLines[].map[].to',
+  'documentGenerations[].target(create).moreLines[].shortfall.toFieldId',
   'documentGenerations[].target(create).ownLine.map[].to',
   'documentGenerations[].target(create).ownLine.unit.toFieldId',
   'documentGenerations[].target(create).stampFieldIds[]',
@@ -488,8 +514,14 @@ const WRITTEN = [
   'surfaces[].list.madePlan.unit',
 ];
 const NOT_WRITTEN: Exempt = {
+  'by which links a place plan reads an amount':
+    'placePlans[].limits[].amount[].path[] placePlans[].limits[].counts[].path[] placePlans[].limits[].most[].path[]',
+  'an answer that a copied choice becomes, no field':
+    'documentGenerations[].target(create).header[].options[].to documentGenerations[].target(create).lines.map[].options[].to documentGenerations[].target(create).moreLines[].map[].options[].to',
   'the end of days, or of rows that are looked in':
     'catalogPricing.selectionPolicy.assignmentRange.toFieldId catalogPricing.selectionPolicy.rowRange.toFieldId documentGenerations[].target(collect).periodToFieldId operations[].booking(class).resourcePlan.timeOff.toFieldId operations[].booking(unit).resourcePlan.timeOff.toFieldId operations[].booking(unit|pool|class).resourcePlan.timeOff.toFieldId resolvedValues[](start).bands.upToFieldId resolvedValues[](start).prices.source(lists).assignment.range.toFieldId resolvedValues[](start).prices.source(lists).range.toFieldId resolvedValues[](start).prices.source(offers).range.toFieldId resolvedValues[].selectionPolicy.assignmentRange.toFieldId resolvedValues[].selectionPolicy.rowRange.toFieldId stepDeadlines[].by(workingDays).closed.toFieldId',
+  'the last day a paper says it is for: it is read there':
+    'noBillYetRules[].period.toFieldId',
   'the stage a paper goes to': 'operations[].documentPosting.state.to',
   'where the partner’s words for a thing are read':
     'partnerCodes[].wordsFieldId',
@@ -611,6 +643,17 @@ const EXAMPLE = {
             toFieldId: into('short'),
           },
         },
+        moreLines: [
+          {
+            map: [takes('made_more')],
+            backLinkRelationId: linkTo('more_back'),
+            shortfall: {
+              neededFieldId: from('more_needed'),
+              haveFieldId: from('more_have'),
+              toFieldId: into('more_short'),
+            },
+          },
+        ],
         ownLine: {
           map: [takes('own_line')],
           unit: {
@@ -1125,14 +1168,16 @@ const MAY_WRITE = {
   saveLogicBlock: 'the steps a rule proposes, below',
 };
 const CHANGE_EXEMPT: Exempt = {
+  'it says what is read to work out an order, its times and what fits':
+    'declarePlacePlan declareLoadLimits',
   'what a field starts from or is worked out from, read apart':
     'addCalculatedDisplayField addDerivedValue declareStartingValue',
   'it shows, orders, finds or lays out what is there':
-    'addBoardViewRevision addCalendarResourceRowsRevision addCalendarViewRevision addLayoutRevision addMapPlacement addMapViewRevision addMeasureRevision addMetricCard addPresentationRevision addRecordTemplateBindingRevision addReportRevision addTimelineViewRevision addWorkPlan arrangeLayout declareBudget declareChangeHistory declareCompanyLook declareDue declareEnginePart declareFarDates declareFirstPage declareMatching declareMenuCount declareMonthlyBooks declareNewBeside declareOrderedCost declareOutsidePage declareOutsideView declarePartnerCodes declareStepDeadline saveListView',
+    'addBoardViewRevision addCalendarResourceRowsRevision addCalendarViewRevision addLayoutRevision addMapPlacement addMapViewRevision addMeasureRevision addMetricCard addPresentationRevision addRecordTemplateBindingRevision addReportRevision addTimelineViewRevision addWorkPlan arrangeLayout declareBudget declareChangeHistory declareCompanyLook declareDue declareEnginePart declareFarDates declareFirstPage declareMatching declareMenuCount declareMonthlyBooks declareNewBeside declareNoBillYet declareOrderedCost declareOtherNames declareOutsideForm declareOutsidePage declareOutsideView declarePartnerCodes declareStepDeadline saveListView',
   'it adds a type, a field, a link or a choice, and a person fills it':
     'addAddressField addChoice addDateTimeField addDocumentField addField addLink addMeterReading addRecordType addUploadCategory declareFileImport declareLinkLater declareResultMark',
   'it says who may do or see something, and when':
-    'addValidation declareKeptLinks declareKeptWhile declarePermissionByName declareReadyBefore declareRecordCodes declareResourceBlock declareResourceEligibility declareRoleReads declareTakenLimit guardMove limitBookingStates narrowPermission removeCompanyRule requireApproval saveStaffRole unNarrowPermission',
+    'addValidation declareKeptLinks declareKeptWhile declareOddRule declarePermissionByName declareReadyBefore declareRecordCodes declareResourceBlock declareResourceEligibility declareRoleReads declareTakenLimit guardMove limitBookingStates narrowPermission removeCompanyRule requireApproval saveStaffRole unNarrowPermission',
   'a copy writes each field from the same field of the first record':
     'declareRecordCopy',
   'an engine works it out, on a bill, in the books or in stock':
@@ -1141,6 +1186,8 @@ const CHANGE_EXEMPT: Exempt = {
     'addBookingSlotTasks addTimeEntries addWorkLog declareBookableResource declareBookingClass declareBookingSet declareClockAsks declareClockStages declareDayClock declareNumbering declareTimeCorrections setTimeClockRules',
   'it prints, sends or shows somebody outside what is there':
     'addDocumentTemplateRevision amendSignatureConsent declareCustomerLink declareDocumentEmail retireDocumentTemplate retireSignatureSlot',
+  'a rule for rows: every field it writes is named in it, and what comes of a row is read before the yes':
+    'declareRowRule',
   'a person reads each price on the form, and it starts as the same field did':
     'declareBuyingOrders',
   'a company’s own code: the design names what it may do, never which value':
@@ -1821,7 +1868,7 @@ test('nothing that main withholds is shown: each way, on a record and on an invo
     now.filter((id) => !main.includes(id));
   assert.deepEqual(
     more(record),
-    'added address day_copied exchanged expected_high expected_likely expected_low filled follows form form_line own_line own_unit part_each part_quantity pressed quantity short spare tasked unit_price'.split(
+    'added address day_copied exchanged expected_high expected_likely expected_low filled follows form form_line made_more more_short own_line own_unit part_each part_quantity pressed quantity short spare tasked unit_price'.split(
       ' ',
     ),
     'a way is withheld that was not, or no longer',

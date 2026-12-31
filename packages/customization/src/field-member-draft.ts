@@ -1,3 +1,7 @@
+import {
+  DOCUMENT_BLOB_MAX_BYTES,
+  DOCUMENT_CONTENT_TYPES,
+} from '../../canonical-model/src/documents.js';
 import { slug } from './apply.js';
 import type { CustomizationPatch } from './patch.js';
 
@@ -59,6 +63,10 @@ export function mapPlacementMember(
   };
 }
 
+/** FILE-ROOM-1: a manual may be large; a photo is made smaller. */
+export const acceptedMostBytes = (accepted: AcceptedTypes | undefined) =>
+  accepted === 'images' ? 20 * 1024 * 1024 : DOCUMENT_BLOB_MAX_BYTES;
+
 /** What a files field accepts: any document or picture, or pictures only. */
 export type AcceptedTypes = 'files' | 'images';
 
@@ -67,7 +75,7 @@ export function acceptedContentTypes(
 ): string[] {
   return accepted === 'images'
     ? ['image/jpeg', 'image/png']
-    : ['application/pdf', 'image/jpeg', 'image/png'];
+    : [...DOCUMENT_CONTENT_TYPES];
 }
 
 export function uploadCategoryMember(
@@ -91,7 +99,7 @@ export function uploadCategoryMember(
     visibility: 'internal',
     retentionClass: 'northstar.documents:retention.manual',
     documentExpiryDate: null,
-    maxBytes: 20 * 1024 * 1024,
+    maxBytes: acceptedMostBytes(accepted),
     contentTypes: acceptedContentTypes(accepted),
   } as Extract<Member, { kind: 'addUploadCategory' }>;
 }

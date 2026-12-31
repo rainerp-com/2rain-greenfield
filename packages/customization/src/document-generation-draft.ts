@@ -9,6 +9,17 @@ import {
   draftButtonCondition,
   type ConditionButton,
 } from './button-condition-draft.js';
+import {
+  ButtonAnswers,
+  draftButtonAnswers,
+  type AnswerButton,
+} from './button-answers-draft.js';
+import {
+  ButtonFiles,
+  draftButtonFiles,
+  type FileButton,
+} from './button-files-draft.js';
+import { DOCGEN_MORE_LISTS } from '../../canonical-model/src/document-generation-schema.js';
 import { noteUnreadOffer } from './unread-offers.js';
 import { taxLineFieldIds } from '../../canonical-model/src/document-tax.js';
 import {
@@ -120,6 +131,14 @@ export interface GenerationChoice {
   readonly withCurrency?: { readonly from: string; readonly to: string };
   /** RECORD-FOLLOWS-2: a date with a time, copied as such or as its day. */
   readonly timed?: true;
+  /** OUTSIDE-1-A5: an address, copied whole. */
+  readonly address?: true;
+  /** OUTSIDE-1-A5: its answers; each has to become one there. */
+  readonly answers?: readonly Answer[];
+}
+interface Answer {
+  readonly id: string;
+  readonly label: string;
 }
 
 /** One field or link of the new record and what it may be copied from. */
@@ -129,6 +148,8 @@ export interface GenerationCopy {
   /** Required on the new record: the button must fill it. */
   readonly required: boolean;
   readonly from: readonly GenerationChoice[];
+  /** OUTSIDE-1-A5: of a choice: what an answer may become. */
+  readonly answers?: readonly Answer[];
 }
 
 export interface DocumentGenerationTarget {
@@ -197,11 +218,42 @@ export interface DocumentGenerationTarget {
     readonly short?: readonly (GenerationChoice & {
       readonly numbers: readonly GenerationChoice[];
     })[];
+    /** OUTSIDE-1-A5: the choices of the source line that may say which lines
+     * go into this list. */
+    readonly choices?: readonly (Answer & {
+      readonly answers: readonly Answer[];
+    })[];
   }[];
 }
 
 const id = z.string().min(1).max(200);
 const pairs = z.array(z.strictObject({ from: id, to: id })).max(24);
+
+/** OUTSIDE-1-A5: what each answer of a copied choice (`to`) becomes. */
+const answersOf = z
+  .array(
+    z.strictObject({
+      to: id,
+      map: z.array(z.strictObject({ from: id, to: id })).max(100),
+    }),
+  )
+  .max(24);
+/** Only the lines with one of these answers in this choice of theirs. */
+const onlyLines = z.strictObject({
+  field: id,
+  options: z.array(id).max(100),
+});
+const copiedList = z.strictObject({
+  from: id,
+  to: id,
+  copy: pairs,
+  answers: answersOf.optional(),
+  only: onlyLines.optional(),
+  // DOCUMENT-FROM-SOURCE-1: only the lines whose needed is more than
+  // their have, the difference copied into `into`.
+  onlyShort: z.strictObject({ needed: id, have: id, into: id }).optional(),
+});
+const moreLines = z.array(copiedList).max(DOCGEN_MORE_LISTS);
 
 const ForEachLinked = z.strictObject({
   link: id,
@@ -240,16 +292,10 @@ export const DocumentGenerationDraft = z.strictObject({
   backLink: z.string().max(200),
   whenStates: z.array(id).min(1).max(12).optional(),
   copy: pairs,
-  copyLines: z
-    .strictObject({
-      from: id,
-      to: id,
-      copy: pairs,
-      // DOCUMENT-FROM-SOURCE-1: only the lines whose needed is more than
-      // their have, the difference copied into `into`.
-      onlyShort: z.strictObject({ needed: id, have: id, into: id }).optional(),
-    })
-    .optional(),
+  answers: answersOf.optional(),
+  copyLines: copiedList.optional(),
+  // OUTSIDE-1-A5: more lists beside the first one.
+  moreLines: moreLines.optional(),
   repeat: z.enum(['once', 'eachPress']).optional(),
   // MANY-MAKERS-1: one for each record that links here, in these stages.
   forEachLinked: ForEachLinked.optional(),
@@ -285,6 +331,29 @@ export function documentGenerationTargets(
         (f) => (f.fieldType as Row | undefined)?.kind === 'dateTimeFieldType',
       )
       .map((f) => String(f.fieldId)),
+  );
+  const addresses = new Set(
+    fields
+      .filter(
+        (f) => (f.fieldType as Row | undefined)?.kind === 'addressFieldType',
+      )
+      .map((f) => String(f.fieldId)),
+  );
+  const answers = new Map(
+    fields.flatMap((f) => {
+      const type = f.fieldType as Row | undefined;
+      return type?.kind === 'enumFieldType'
+        ? [
+            [
+              String(f.fieldId),
+              rows(type, 'options').map((one) => ({
+                id: String(one.optionId),
+                label: String(one.label),
+              })),
+            ] as const,
+          ]
+        : [];
+    }),
   );
   const lineTablesOf = (headerId: string) =>
     relations.filter(
@@ -350,8 +419,8 @@ export function documentGenerationTargets(
     skip: ReadonlySet<string>,
     allowed?: ReadonlySet<string>,
     also?: string,
-    /** RECORD-FOLLOWS-2: dates with a time too, for a button without lines. */
-    moments = false,
+    /** OUTSIDE-1-A5: choices, addresses and dates with a time too. */
+    wide = false,
   ): GenerationCopy[] | undefined => {
     const into = { entityId: to, label: label(to) };
     const unfilled = documentGenerationUnfilled(def, into, skip);
@@ -362,6 +431,7 @@ export function documentGenerationTargets(
         to: end.id,
         toLabel: end.label,
         required: required.has(end.id),
+        ...(wide && answers.has(end.id) && { answers: answers.get(end.id)! }),
         from: [from, ...(also ? [also] : [])].flatMap((holder) =>
           ends(holder).flatMap((candidate) => {
             const holders = [
@@ -377,7 +447,7 @@ export function documentGenerationTargets(
                 holders[1],
                 skip,
                 !!allowed,
-                moments,
+                wide,
               ) !== null
             )
               return [];
@@ -408,6 +478,10 @@ export function documentGenerationTargets(
                 }),
                 ...(currency && { withCurrency: currency }),
                 ...(timed.has(candidate.id) && { timed: true as const }),
+                ...(addresses.has(candidate.id) && { address: true as const }),
+                ...(answers.has(candidate.id) && {
+                  answers: answers.get(candidate.id)!,
+                }),
               },
             ];
           }),
@@ -474,7 +548,16 @@ export function documentGenerationTargets(
             docgenLineNumberFieldId(toLines),
           ]),
           allowed,
+          undefined,
+          !allowed,
         );
+        const choices = allowed
+          ? []
+          : ends(fromLines).flatMap((one) =>
+              answers.get(one.id)?.length
+                ? [{ ...one, answers: answers.get(one.id)! }]
+                : [],
+            );
         const short = copies?.length ? shortOf(fromLines, copies) : undefined;
         return copies?.length
           ? [
@@ -485,6 +568,7 @@ export function documentGenerationTargets(
                 toLabel: label(toLines),
                 copies,
                 ...(short && { short }),
+                ...(choices.length && { choices }),
               },
             ]
           : [];
@@ -619,9 +703,7 @@ export function documentGenerationTargets(
       raiseFrom: sourceId,
       creates: entityId,
       backLink: '',
-      copy: header
-        .filter((c) => c.required)
-        .map((c) => ({ from: c.from[0]!.id, to: c.to })),
+      ...firstCopies(header.filter((c) => c.required)),
     });
   };
   const buttons = documentGenerationsOf(def);
@@ -651,9 +733,7 @@ export function documentGenerationTargets(
         copyLines: {
           from: table.from,
           to: table.to,
-          copy: (required.length ? required : table.copies.slice(0, 1)).map(
-            (c) => ({ from: c.from[0]!.id, to: c.to }),
-          ),
+          ...firstCopies(required.length ? required : table.copies.slice(0, 1)),
         },
       });
     });
@@ -737,17 +817,23 @@ export function documentGenerationTargets(
       const marks = marksOf(entityId).filter(({ options }) => options.length);
       // One the new record cannot do without is written by the button.
       const needed = marks.find((one) => one.required);
-      const header = copiesOf(
-        sourceId,
-        entityId,
-        new Set([
-          ...backLinks.map((b) => b.id),
-          ...(needed ? [needed.field] : []),
-        ]),
-        undefined,
-        undefined,
-        true,
-      );
+      const back = backLinks.map((b) => b.id);
+      const headerOf = (skip: readonly string[]) =>
+        copiesOf(
+          sourceId,
+          entityId,
+          new Set([...back, ...skip]),
+          undefined,
+          undefined,
+          true,
+        );
+      // OUTSIDE-1-A5: or copied from a choice of the record, by the button's
+      // maker's choice (`markChoiceProblem`).
+      const header =
+        headerOf([])?.map((copy) =>
+          copy.to === needed?.field ? { ...copy, required: false } : copy,
+        ) ??
+        (needed && headerOf([needed.field]));
       if (!header) continue;
       const lineTables = lineTablesFor(sourceId, lineTablesOf(entityId));
       const target: DocumentGenerationTarget = {
@@ -773,9 +859,7 @@ export function documentGenerationTargets(
         raiseFrom: sourceId,
         creates: entityId,
         backLink: backLinks[0]!.id,
-        copy: header
-          .filter((c) => c.required)
-          .map((c) => ({ from: c.from[0]!.id, to: c.to })),
+        ...firstCopies(header.filter((c) => c.required)),
         ...(settled && { whenStates: settled.map((s) => s.id) }),
         ...(needed && {
           writesChoice: {
@@ -812,6 +896,7 @@ export function documentGenerationTargets(
         new Set(backLinks.map((b) => b.id)),
         undefined,
         sourceId,
+        true,
       );
       if (!header) continue;
       const target: DocumentGenerationTarget = {
@@ -836,9 +921,7 @@ export function documentGenerationTargets(
         raiseFrom: sourceId,
         creates: entityId,
         backLink: backLinks[0]!.id,
-        copy: header
-          .filter((c) => c.required)
-          .map((c) => ({ from: c.from[0]!.id, to: c.to })),
+        ...firstCopies(header.filter((c) => c.required)),
         forEachLinked: {
           link: String(link.relationId),
           states: [states.at(-1)!.id],
@@ -869,15 +952,78 @@ export const forEachName = (target: DocumentGenerationTarget): string =>
     60,
   );
 
+/** The first copy of each, with a partner for every answer, to try a pair. */
+const firstCopies = (copies: readonly GenerationCopy[]) => {
+  const answers = copies.flatMap(({ to, from, answers: into }) =>
+    from[0]?.answers && into?.length
+      ? [
+          {
+            to,
+            map: from[0].answers.map((one) => ({
+              from: one.id,
+              to: into[0]!.id,
+            })),
+          },
+        ]
+      : [],
+  );
+  return {
+    copy: copies.map((c) => ({ from: c.from[0]!.id, to: c.to })),
+    ...(answers.length && { answers }),
+  };
+};
+
+/** The chosen copies, each kind under the key the change has for it. */
+function sorted(
+  copies: readonly GenerationCopy[],
+  chosen: readonly { from: string; to: string }[],
+  answers: DocumentGenerationChoice['answers'] = [],
+) {
+  const fromOf = ({ from, to }: { from: string; to: string }) =>
+    copies.find((copy) => copy.to === to)?.from.find((one) => one.id === from);
+  const moments = chosen.filter((one) => fromOf(one)?.timed);
+  const addresses = chosen.filter((one) => fromOf(one)?.address);
+  const choices = chosen.filter((one) => fromOf(one)?.answers);
+  return {
+    plain: chosen.filter(
+      (one) => ![moments, addresses, choices].some((l) => l.includes(one)),
+    ),
+    wide: {
+      ...(moments.length && { moments }),
+      ...(addresses.length && { addresses }),
+      ...(choices.length && {
+        answers: choices.map((one) => ({
+          ...one,
+          map: answers.find(({ to }) => to === one.to)?.map ?? [],
+        })),
+      }),
+    },
+  };
+}
+
 function documentGenerationMember(
   target: DocumentGenerationTarget,
   choice: DocumentGenerationChoice,
 ): DeclareDocumentGeneration {
-  const isTimed = ({ from, to }: { from: string; to: string }) =>
-    target.header
-      .find((copy) => copy.to === to)
-      ?.from.some((one) => one.id === from && one.timed) === true;
-  const moments = choice.copy.filter(isTimed);
+  const header = sorted(target.header, choice.copy, choice.answers);
+  const listOf = (list: z.infer<typeof copiedList>) => {
+    const table = target.lineTables.find(
+      (one) => one.from === list.from && one.to === list.to,
+    );
+    const { plain, wide } = sorted(
+      table?.copies ?? [],
+      list.copy,
+      list.answers,
+    );
+    return {
+      from: list.from,
+      to: list.to,
+      map: plain,
+      ...(list.onlyShort && { short: list.onlyShort }),
+      ...(list.only && { only: list.only }),
+      ...wide,
+    };
+  };
   return DeclareDocumentGenerationSchema.parse({
     kind: 'declareDocumentGeneration',
     schemaVersion: 'v6',
@@ -889,17 +1035,11 @@ function documentGenerationMember(
       entity: target.entity,
       // A built-in document has no link back (`builtIn`).
       ...(choice.backLink && { backLink: choice.backLink }),
-      header: choice.copy.filter((pair) => !isTimed(pair)),
-      ...(moments.length && { moments }),
-      ...(choice.copyLines && {
-        lines: {
-          from: choice.copyLines.from,
-          to: choice.copyLines.to,
-          map: choice.copyLines.copy,
-          ...(choice.copyLines.onlyShort && {
-            short: choice.copyLines.onlyShort,
-          }),
-        },
+      header: header.plain,
+      ...header.wide,
+      ...(choice.copyLines && { lines: listOf(choice.copyLines) }),
+      ...(choice.moreLines?.length && {
+        moreLines: choice.moreLines.map(listOf),
       }),
       ...(choice.forEachLinked && { perLinked: choice.forEachLinked }),
       repeat: choice.repeat ?? 'once',
@@ -911,11 +1051,11 @@ function documentGenerationMember(
 /** RECORD-FOLLOWS-2: why the choice it writes does not fit, or null. */
 function markChoiceProblem(
   { marks = [], whole, beside, entityLabel }: DocumentGenerationTarget,
-  { writesChoice: mark, copyLines }: DocumentGenerationChoice,
+  { writesChoice: mark, copyLines, copy }: DocumentGenerationChoice,
 ): string | null {
   const needed = marks.find((one) => one.required);
   if (!mark)
-    return needed
+    return needed && !copy.some(({ to }) => to === needed.field)
       ? `Say what the button writes into ${needed.label}: required on ${entityLabel}.`
       : null;
   if (copyLines)
@@ -938,6 +1078,7 @@ function copiesProblem(
   copies: readonly GenerationCopy[],
   chosen: readonly { from: string; to: string }[],
   into: string,
+  answers: DocumentGenerationChoice['answers'] = [],
 ): string | null {
   const seen = new Set<string>();
   const label = (id: string) => copies.find((c) => c.to === id)?.toLabel ?? id;
@@ -950,6 +1091,14 @@ function copiesProblem(
     const from = copy.from.find((f) => f.id === pair.from);
     if (!from)
       return `${copy.toLabel} on ${into} can be copied only from ${copy.from.map((f) => f.label).join(', ')}.`;
+    if (from.answers) {
+      const map = answers.find(({ to }) => to === pair.to)?.map ?? [];
+      const open = from.answers.filter(
+        (one) => !map.some((given) => given.from === one.id),
+      );
+      if (open.length)
+        return `Say what ${open.map((one) => `“${one.label}”`).join(', ')} of ${from.label} becomes in ${copy.toLabel} on ${into}: ${(copy.answers ?? []).map((one) => one.label).join(', ')}.`;
+    }
     const currency = from.withCurrency;
     if (
       currency &&
@@ -1049,11 +1198,21 @@ export function draftDocumentGeneration(
         ? `Choose states of ${target.sourceLabel} for when the button can be used: ${target.states.map((s) => s.label).join(', ')}.`
         : `${target.sourceLabel} has no lifecycle: the button can always be used.`,
     );
-  const header = copiesProblem(target.header, choice.copy, target.entityLabel);
+  const header = copiesProblem(
+    target.header,
+    choice.copy,
+    target.entityLabel,
+    choice.answers,
+  );
   if (header) throw new Error(header);
-  if (choice.copyLines) {
+  if (choice.moreLines?.length && !choice.copyLines)
+    throw new Error('Choose the first list in copyLines, and more beside it.');
+  for (const list of [
+    ...(choice.copyLines ? [choice.copyLines] : []),
+    ...(choice.moreLines ?? []),
+  ]) {
     const lines = target.lineTables.find(
-      (l) => l.from === choice.copyLines!.from && l.to === choice.copyLines!.to,
+      (l) => l.from === list.from && l.to === list.to,
     );
     if (!lines)
       throw new Error(
@@ -1061,11 +1220,27 @@ export function draftDocumentGeneration(
           ? `Choose listed line tables to copy: ${target.lineTables.map((l) => `${l.fromLabel} into ${l.toLabel}`).join(', ')}.`
           : `${target.sourceLabel} has no lines that can be copied into ${target.entityLabel}.`,
       );
-    if (!choice.copyLines.copy.length)
+    if (!list.copy.length)
       throw new Error(
         `Choose at least one value to copy into the ${lines.toLabel} lines, or choose No lines.`,
       );
-    const only = choice.copyLines.onlyShort;
+    if (
+      list.only &&
+      (!list.only.options.length ||
+        !lines.choices?.some(
+          (one) =>
+            one.id === list.only!.field &&
+            list.only!.options.every((o) =>
+              one.answers.some((a) => a.id === o),
+            ),
+        ))
+    )
+      throw new Error(
+        lines.choices?.length
+          ? `Choose which ${lines.fromLabel} lines go into ${lines.toLabel} by the answers of one choice of theirs: ${lines.choices.map((one) => `${one.label} (${one.answers.map((a) => a.label).join(', ')})`).join('; ')}.`
+          : `${lines.fromLabel} has no choice that says which lines go into ${lines.toLabel}; copy every line.`,
+      );
+    const only = list.onlyShort;
     if (only) {
       const into = lines.short?.find((i) => i.id === only.into);
       if (!into)
@@ -1088,11 +1263,9 @@ export function draftDocumentGeneration(
     // listed-copy, no-field-twice and required rules apply to it as well.
     const problem = copiesProblem(
       lines.copies,
-      [
-        ...choice.copyLines.copy,
-        ...(only ? [{ from: only.needed, to: only.into }] : []),
-      ],
+      [...list.copy, ...(only ? [{ from: only.needed, to: only.into }] : [])],
       lines.toLabel,
+      list.answers,
     );
     if (problem) throw new Error(problem);
   }
@@ -1115,26 +1288,37 @@ export function documentGenerationSentence(
       const from = copy?.from.find((f) => f.id === p.from)?.label ?? p.from;
       return `${from} into ${copy?.toLabel ?? p.to}`;
     });
-  const lines =
-    t.lines &&
-    target.lineTables.find(
-      (l) => l.from === t.lines!.from && l.to === t.lines!.to,
+  const listWords = (list: NonNullable<typeof t.lines>): string[] => {
+    const lines = target.lineTables.find(
+      (l) => l.from === list.from && l.to === list.to,
     );
-  const short = t.lines?.short;
-  const named = (id: string) =>
-    [
-      ...(lines?.short ?? []),
-      ...(lines?.short ?? []).flatMap((i) => i.numbers),
-    ].find((n) => n.id === id)?.label ?? id;
+    if (!lines) return [];
+    const { short, only } = list;
+    const named = (id: string) =>
+      [
+        ...(lines.short ?? []),
+        ...(lines.short ?? []).flatMap((i) => i.numbers),
+      ].find((n) => n.id === id)?.label ?? id;
+    const by = lines.choices?.find((one) => one.id === only?.field);
+    const which = by
+      ? ` that is ${only!.options.map((o) => by.answers.find((a) => a.id === o)?.label ?? o).join(' or ')} in ${by.label}`
+      : '';
+    return [
+      short
+        ? `each ${lines.fromLabel} line${which}${which ? ' and' : ''} whose ${named(short.needed)} is more than its ${named(short.have)} as a ${lines.toLabel} line with the difference in ${named(short.into)}`
+        : `each ${lines.fromLabel} line${which} as a ${lines.toLabel} line`,
+    ];
+  };
   const parts = [
-    ...copied(target.header, [...t.header, ...(t.moments ?? [])]),
-    ...(lines
-      ? [
-          short
-            ? `each ${lines.fromLabel} line whose ${named(short.needed)} is more than its ${named(short.have)} as a ${lines.toLabel} line with the difference in ${named(short.into)}`
-            : `each ${lines.fromLabel} line as a ${lines.toLabel} line`,
-        ]
-      : []),
+    ...copied(target.header, [
+      ...t.header,
+      ...(t.moments ?? []),
+      ...(t.addresses ?? []),
+      ...(t.answers ?? []),
+    ]),
+    ...[...(t.lines ? [t.lines] : []), ...(t.moreLines ?? [])].flatMap(
+      listWords,
+    ),
   ];
   const back = t.backLink
     ? target.backLinks.find((b) => b.id === t.backLink)?.label
@@ -1189,6 +1373,8 @@ export interface LineBillingTarget {
    * chooses one; absent, the bill has one account for every line. */
   readonly roles?: readonly GenerationChoice[];
   readonly description: string;
+  /** TOGETHER-1: `customer` is a link of each line: one draft for each. */
+  readonly eachCustomer?: true;
   /** BILL-TAKEN-1: `amount` is the price of one unit, billed for what the
    * lines took from stock; `describe` is the bill line's text field. */
   /** EVERY-LINKED-1: billed in shares, up to a percent typed at each press. */
@@ -1248,6 +1434,7 @@ export function lineBillingMember(
             kind: 'relation',
             relation: t.lines,
             amount: t.amount,
+            ...(t.eachCustomer && { eachCustomer: true }),
             ...(t.copy && { copy: t.copy }),
             ...(words && !t.share && { words }),
             ...(t.share && { share: t.share }),
@@ -1367,12 +1554,15 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
         header === doc
       )
         continue;
+      // TOGETHER-1: or a customer of each line, one draft for each of them.
       const customers = links.filter(
         (r) =>
           r.ownership === 'reference' &&
-          targetOf(r.sourceEntity) === header.entityId &&
+          (targetOf(r.sourceEntity) === header.entityId ||
+            (!taken && targetOf(r.sourceEntity) === table.entityId)) &&
           targetOf(r.targetEntity) === party,
       );
+      const eachLine = (r: Row) => targetOf(r.sourceEntity) === table.entityId;
       for (const entry of rows(table.reportSource, 'amounts')) {
         const amount = fields.find(
           (f) =>
@@ -1468,6 +1658,7 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
             source: String(header.entityId),
             document: invoice.entityId,
             customer: String(customer.relationId),
+            ...(eachLine(customer) && { eachCustomer: true as const }),
             lines: String(parent.relationId),
             amount: String(amount.fieldId),
             currency: { fieldId: String(code.fieldId) },
@@ -1476,7 +1667,7 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
             ...(words && { words }),
             ...(stages.length && { stages }),
             ...(roles && { roles }),
-            description: `${String(header.label)} → ${String(doc.label)} · ${String(table.label)} / ${taken ? `what was taken × ${String(amount.label)}` : String(amount.label)}${before && ` (${before})`} · ${linkLabel(String(customer.relationId))} · ${String(code.label)}${copied}${asked}${others && ` · ${others}`}${operation.tax ? ' · without a tax code, which is asked for when the invoice is issued' : ''}`,
+            description: `${String(header.label)} → ${String(doc.label)} · ${String(table.label)} / ${taken ? `what was taken × ${String(amount.label)}` : String(amount.label)}${before && ` (${before})`} · ${linkLabel(String(customer.relationId))}${eachLine(customer) ? ' of each line, one draft for each customer' : ''} · ${String(code.label)}${copied}${asked}${others && ` · ${others}`}${operation.tax ? ' · without a tax code, which is asked for when the invoice is issued' : ''}`,
             ...(taken && {
               taken: {
                 ...(typeof describe === 'string' && { describe }),
@@ -1747,7 +1938,17 @@ export const DocumentGenerationDrafterInput = z.strictObject({
   backLink: z.string().max(200).optional(),
   whenStates: z.array(id).min(1).max(12).optional(),
   copy: pairs.optional(),
-  copyLines: z.strictObject({ from: id, to: id, copy: pairs }).optional(),
+  copyLines: copiedList.omit({ onlyShort: true }).optional(),
+  // OUTSIDE-1-A5: what the answers of copied choices become; more lists.
+  answers: answersOf.optional(),
+  moreLines: z
+    .array(copiedList.omit({ onlyShort: true }))
+    .max(DOCGEN_MORE_LISTS)
+    .optional(),
+  // OUTSIDE-1-A5: partners for the answers of a listed live button.
+  buttonAnswers: ButtonAnswers.optional(),
+  // OUTSIDE-1-A6: which files a listed live button takes along.
+  buttonFiles: ButtonFiles.optional(),
   repeat: z.enum(['once', 'eachPress']).optional(),
   forEachLinked: ForEachLinked.optional(),
   /** STAGE-BILLS-1: what the lines of a listed live button are. */
@@ -1776,6 +1977,16 @@ export const DocumentGenerationDrafterInput = z.strictObject({
   undo: PressUndoDraft.optional(),
   // LINES-MOVE-1: listed lines that a person may move to another record.
   moveLines: LineMoveDraft.optional(),
+});
+const ButtonAnswersDraft = z.strictObject({
+  kind: z.literal('declareDocumentGeneration'),
+  label: z.string().trim().min(1).max(60),
+  buttonAnswers: ButtonAnswers,
+});
+const ButtonFilesDraft = z.strictObject({
+  kind: z.literal('declareDocumentGeneration'),
+  label: z.string().trim().min(1).max(60),
+  buttonFiles: ButtonFiles,
 });
 const MoveLinesDraft = z.strictObject({
   kind: z.literal('declareDocumentGeneration'),
@@ -1824,6 +2035,8 @@ export function draftDocumentGenerationFromInput(
     readonly wordedButtons?: readonly WordedButton[];
     readonly readyButtons?: readonly ReadyButton[];
     readonly conditionButtons?: readonly ConditionButton[];
+    readonly answerButtons?: readonly AnswerButton[];
+    readonly fileButtons?: readonly FileButton[];
     readonly billRules?: readonly BillRuleButton[];
     readonly pressUndos?: readonly PressUndoTarget[];
     readonly lineMoves?: readonly LineMoveTarget[];
@@ -1907,6 +2120,35 @@ export function draftDocumentGenerationFromInput(
       targets.conditionButtons ?? [],
       parsed.data.buttonWhen,
     );
+  }
+  // OUTSIDE-1-A5: and what the answers it copies become.
+  if (
+    input &&
+    typeof input === 'object' &&
+    (input as { buttonAnswers?: unknown }).buttonAnswers !== undefined
+  ) {
+    const parsed = ButtonAnswersDraft.safeParse(input);
+    if (!parsed.success)
+      throw new Error(
+        'What answers become has only kind, label (the button’s own) and buttonAnswers (a listed button and choice, and a partner for each answer).',
+      );
+    return draftButtonAnswers(
+      targets.answerButtons ?? [],
+      parsed.data.buttonAnswers,
+    );
+  }
+  // OUTSIDE-1-A6: and which files it takes along.
+  if (
+    input &&
+    typeof input === 'object' &&
+    (input as { buttonFiles?: unknown }).buttonFiles !== undefined
+  ) {
+    const parsed = ButtonFilesDraft.safeParse(input);
+    if (!parsed.success)
+      throw new Error(
+        'Files that go along have only kind, label (the button’s own) and buttonFiles (a listed button, listed places, and whether a press stops or goes on).',
+      );
+    return draftButtonFiles(targets.fileButtons ?? [], parsed.data.buttonFiles);
   }
   // STAGE-BILLS-1: and what its lines are.
   if (

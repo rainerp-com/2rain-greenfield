@@ -54,8 +54,8 @@ export async function oneListAway({
   roleKeys = null,
   typed = '',
   emptied = [],
-  sources = null,
   instead = {},
+  sources = null,
 }: {
   readonly admin: Pick<Pool, 'query'>;
   readonly gateway: SemanticQueryGateway;
@@ -73,11 +73,11 @@ export async function oneListAway({
    * the row rests on, and says so when the row is opened. Empty, and never
    * another value. */
   readonly emptied?: readonly string[];
-  /** These sources alone, where another list of the design has no row yet. */
-  readonly sources?: readonly string[] | null;
   /** Columns of a source that judges each value by itself, with the words that
    * stand in the place of one that is kept back: those words and no others. */
   readonly instead?: Readonly<Record<string, string>>;
+  /** These sources alone, where another list of the design has no row yet. */
+  readonly sources?: readonly string[] | null;
 }): Promise<{ readonly asked: readonly string[]; readonly away: number }> {
   const { asked, queries } = await run(async (view) => {
     const { queries: all } = payloadOf<{ queries: PinnedQuery[] }>(

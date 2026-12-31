@@ -14,7 +14,12 @@ import { mayGiveTimeBack } from './billing.js';
 import { givesTimeBack } from './document-generation-schema.js';
 import { takeBackProblem, type TakeBackDeclaration } from './press-undo.js';
 import { lineMoveProblem, type LineMoveDeclaration } from './line-move.js';
+import { createdLists } from './document-generation-schema.js';
+import { createdFilesProblem } from './created-files.js';
+import { answersProblem, listsProblem, sharesList } from './created-lists.js';
 import type {
+  DocumentGenerationCreateLines,
+  DocumentGenerationCreateMapping,
   DocumentGenerationBillableSource,
   DocumentGenerationCalculatedPrice,
   DocumentGenerationLookup,
@@ -140,13 +145,22 @@ export const DOCGEN_LINE_LINK_SURFACE_READER = 157;
  */
 export const DOCGEN_OWN_LINE_SURFACE_READER = 202;
 
+/**
+ * OUTSIDE-1-A5: surface manifest reader rung of a release whose button copies
+ * several lists, chosen lines, choices, addresses, or a date with a time beside
+ * lines; a lower runtime refuses the unknown keys. Provisional.
+ */
+export const DOCGEN_LISTS_SURFACE_READER = 319;
+
 export function declaresGenerationLineLink(
   generations: readonly DocumentGenerationDeclaration[],
 ): boolean {
   return generations.some(
     ({ target }) =>
       target.kind === 'create' &&
-      (target.lines?.backLinkRelationId !== undefined ||
+      (createdLists(target).some(
+        ({ backLinkRelationId }) => backLinkRelationId !== undefined,
+      ) ||
         (target.stampFieldIds !== undefined &&
           /:entity\.custom_/u.test(target.entityId))),
   );
@@ -186,6 +200,8 @@ export const DOCGEN_TIME_SURFACE_READER = 150;
  * refuses it, so no line is drafted without the words its owner chose.
  */
 export const DOCGEN_WORDS_SURFACE_READER = 184;
+/** TOGETHER-1: a lower runtime looks for the customer on the record alone. */
+export const DOCGEN_LINE_CUSTOMER_SURFACE_READER = 320;
 /** SMALL-GAPS-275: a button that names the stages that are ready to bill; an
  * older reader refuses the unknown key. Provisional: renumbered at merge. */
 export const DOCGEN_READY_SURFACE_READER = 242;
@@ -221,7 +237,11 @@ export const DOCGEN_CREDIT_CAP = 25;
 export const DOCGEN_COLLECT_CAP = 200;
 
 export {
+  createdLists,
+  DOCGEN_MORE_LISTS,
   documentGenerationSchemas,
+  type DocumentGenerationCreateLines,
+  type DocumentGenerationCreateMapping,
   type DocumentGenerationBillableSource,
   type DocumentGenerationCalculatedPrice,
   type DocumentGenerationLookup,
@@ -231,6 +251,7 @@ export {
   type DocumentGenerationCreateTarget,
   type DocumentGenerationCreditTarget,
   type DocumentGenerationDeclaration,
+  type DocumentGenerationFiles,
   type DocumentGenerationLineWords,
   type DocumentGenerationMapping,
   type DocumentGenerationTakeBackTarget,
@@ -305,8 +326,8 @@ const momentPair = (from: Field, to: Field): boolean =>
   from.fieldType.kind === 'dateTimeFieldType' &&
   (to.fieldType.kind === 'dateFieldType' ||
     to.fieldType.kind === 'dateTimeFieldType');
-/** A button that copies nothing but the record itself may copy such a date, and
- * write a choice: what it makes is then built in one place. */
+/** A button that copies nothing but the record itself may write a choice: what
+ * it makes is then built in one place. */
 const plainCreate = (target: DocumentGenerationCreateTarget): boolean =>
   /:entity\.custom_/u.test(target.entityId) &&
   !target.lines &&
@@ -314,18 +335,37 @@ const plainCreate = (target: DocumentGenerationCreateTarget): boolean =>
   !target.perLine &&
   !target.perLinked;
 
+/**
+ * OUTSIDE-1-A5: what a button that makes a record of an owner's type copies
+ * beside the plain values: choices with their partners, addresses, and dates
+ * with their time. `offered`: a choice without partners yet, for a form.
+ */
+interface Wide {
+  readonly offered?: boolean;
+}
+
 /** Why one field cannot be copied into another, or null. */
-function copyProblem(from: Field, to: Field): string | null {
+function copyProblem(
+  from: Field,
+  to: Field,
+  wide?: Wide,
+  options?: DocumentGenerationCreateMapping['options'],
+): string | null {
   const a = from.fieldType,
     b = to.fieldType;
   const pair = `${from.label} cannot be copied into ${to.label}`;
   if (a.kind !== b.kind) return `${pair}: they hold different kinds of value.`;
   switch (a.kind) {
     case 'enumFieldType':
+      if (wide)
+        return wide.offered && !options
+          ? null
+          : answersProblem(from, to, options);
       return `${pair}: choices are not copied between record types yet.`;
     case 'dateTimeFieldType':
       return `${pair}: date-times are not copied between record types yet.`;
     case 'addressFieldType':
+      if (wide) return null;
       return `${pair}: addresses are not copied between record types yet.`;
     case 'textFieldType':
       return b.kind === 'textFieldType' && b.maximumLength < a.maximumLength
@@ -412,13 +452,13 @@ function amountProblem(
  */
 function mappingProblem(
   def: Def,
-  map: readonly DocumentGenerationMapping[],
+  map: readonly DocumentGenerationCreateMapping[],
   fromHolders: DocumentGenerationHolder | readonly DocumentGenerationHolder[],
   to: DocumentGenerationHolder,
   skip: ReadonlySet<string>,
   copied: ReadonlyMap<string, string>,
   builtInTarget = false,
-  moments = false,
+  wide?: Wide,
 ): string | null {
   const seen = new Set<string>();
   for (const pair of map) {
@@ -433,7 +473,7 @@ function mappingProblem(
       skip,
       copied,
       builtInTarget,
-      moments,
+      wide,
     );
     if (problem) return problem;
   }
@@ -453,8 +493,8 @@ export function documentGenerationCopyProblem(
   // DOCUMENT-FROM-SOURCE-1: an admitted built-in target (its own create
   // refuses an over-long text by name), as the binder treats it.
   builtInTarget = false,
-  /** RECORD-FOLLOWS-2: a button without lines copies dates with a time. */
-  moments = false,
+  /** OUTSIDE-1-A5: an owner's type takes choices, addresses and moments. */
+  wide = false,
 ): string | null {
   if (def.languageVersion !== 'v6') return 'Choose a v6 release.';
   const currency = documentGenerationCurrencyCopy(def, pair, from, to);
@@ -466,7 +506,7 @@ export function documentGenerationCopyProblem(
     skip,
     new Map(currency ? [[currency.to, currency.from]] : []),
     builtInTarget,
-    moments,
+    wide ? { offered: true } : undefined,
   );
 }
 
@@ -528,7 +568,7 @@ export function documentGenerationUnfilled(
 
 function pairProblem(
   def: Def,
-  pair: DocumentGenerationMapping,
+  pair: DocumentGenerationCreateMapping,
   fromHolders: DocumentGenerationHolder | readonly DocumentGenerationHolder[],
   to: DocumentGenerationHolder,
   skip: ReadonlySet<string>,
@@ -536,7 +576,7 @@ function pairProblem(
   // X5-DOCGEN-3b: a built-in target's create refuses an over-long text by
   // name at the press (its own check), so a longer text may be copied in.
   builtInTarget = false,
-  moments = false,
+  wide?: Wide,
 ): string | null {
   // X5-DOCGEN-3a: a per-line header map reads the source header or its line.
   const froms = Array.isArray(fromHolders)
@@ -582,12 +622,14 @@ function pairProblem(
       return `Choose a field or link of ${to.label} to copy into.`;
     if (targetField && written.has(targetField.fieldId))
       return `${targetField.label} is calculated or assigned on ${to.label}; it cannot be copied.`;
+    if (pair.options && sourceField?.fieldType.kind !== 'enumFieldType')
+      return `Only a choice of ${from.label} has answers that become others.`;
     if (sourceField && targetField) {
       const shorterText =
         builtInTarget &&
         sourceField.fieldType.kind === 'textFieldType' &&
         targetField.fieldType.kind === 'textFieldType';
-      const moment = moments && momentPair(sourceField, targetField);
+      const moment = wide && momentPair(sourceField, targetField);
       if (
         moment &&
         targetField.fieldType.kind === 'dateTimeFieldType' &&
@@ -597,7 +639,7 @@ function pairProblem(
       const problem =
         (shorterText || moment
           ? null
-          : copyProblem(sourceField, targetField)) ??
+          : copyProblem(sourceField, targetField, wide, pair.options)) ??
         amountProblem(def, sourceField, targetField, copied);
       if (problem) return problem;
     } else if (sourceLink && targetLink) {
@@ -804,10 +846,12 @@ type LineUnit = NonNullable<
 export function docgenLineUnit(
   def: VersionedNormalizedApplicationPackage,
   decl: DocumentGenerationDeclaration,
+  /** OUTSIDE-1-A5: one of its lists; its first one if not said. */
+  list?: DocumentGenerationCreateLines,
 ): { readonly unit?: LineUnit } | string {
   if (def.languageVersion !== 'v6' || decl.target.kind !== 'create') return {};
   const v6 = def as Def;
-  const create = decl.target;
+  const create = list ? { ...decl.target, lines: list } : decl.target;
   const labelOf = (id: string) =>
     v6.fields.find((f) => f.fieldId === id)?.label ?? id;
   const entityLabel = (id: string) =>
@@ -1104,12 +1148,10 @@ export function documentGenerationProblem(
     );
     if (outside)
       return `${labelOf(outside.to)} cannot be filled by a button on ${target.label}.`;
-    if (create.lines) {
-      if (admission!.lines?.relation !== create.lines.toRelationId)
+    for (const list of createdLists(create)) {
+      if (admission!.lines?.relation !== list.toRelationId)
         return `${target.label} lines cannot be filled by a button.`;
-      const lineOutside = lineCopies(create.lines).find(
-        (p) => !lineAllowed.has(p.to),
-      );
+      const lineOutside = lineCopies(list).find((p) => !lineAllowed.has(p.to));
       if (lineOutside)
         return `${labelOf(lineOutside.to)} cannot be filled by a button on ${target.label}.`;
     }
@@ -1138,11 +1180,13 @@ export function documentGenerationProblem(
       return `Choose a line table of ${source.label} to raise one record per line from.`;
   }
   // Every copy of the button, target to source (header and line IDs differ).
-  const copied = new Map(
-    [...create.header, ...(create.lines ? lineCopies(create.lines) : [])].map(
-      (p) => [p.to, p.from] as const,
-    ),
-  );
+  const copiedWith = (list?: DocumentGenerationCreateLines) =>
+    new Map(
+      [...create.header, ...(list ? lineCopies(list) : [])].map(
+        (p) => [p.to, p.from] as const,
+      ),
+    );
+  const wide: Wide | undefined = builtIn ? undefined : {};
   const headerProblem = mappingProblem(
     v6,
     create.header,
@@ -1153,9 +1197,9 @@ export function documentGenerationProblem(
       ...stamp,
       ...(create.mark ? [create.mark.fieldId] : []),
     ]),
-    copied,
+    copiedWith(create.lines),
     builtIn,
-    plainCreate(create),
+    wide,
   );
   if (headerProblem) return headerProblem;
   const marked = markProblem(v6, decl, create, target, stamp);
@@ -1201,8 +1245,19 @@ export function documentGenerationProblem(
     );
     if (problem) return problem;
   }
-  const lines = create.lines;
-  if (lines) {
+  if (create.moreLines && !create.lines)
+    return `${decl.label} copies more lists only beside its first one.`;
+  const lists = createdLists(create);
+  const twice = listsProblem(v6, decl.label, lists);
+  if (twice) return twice;
+  if (create.moreLines) {
+    const other = documentGenerationsOf(def).find((one) =>
+      sharesList(decl, one),
+    );
+    if (other)
+      return `${decl.label} and ${other.label} both copy the same lines of ${source.label} into a ${target.label}. Let each copy lists of its own.`;
+  }
+  for (const lines of lists) {
     const fromLines = lineTable(v6, source.entityId, lines.fromRelationId);
     if (!fromLines) return `Choose a line table of ${source.label} to copy.`;
     const toLines = lineTable(v6, target.entityId, lines.toRelationId);
@@ -1262,20 +1317,26 @@ export function documentGenerationProblem(
         docgenLineNumberFieldId(toLines.entityId),
         ...(lines.backLinkRelationId ? [lines.backLinkRelationId] : []),
       ]),
-      copied,
+      copiedWith(lines),
       builtIn,
+      wide,
     );
     if (problem) return problem;
   }
   // BUILTIN-LINKS-2 (review S1): the line quantity keeps its unit.
-  const unitNeed = docgenLineUnit(def, decl);
-  if (typeof unitNeed === 'string') return unitNeed;
-  if (
-    canonicalize(unitNeed.unit ?? null) !==
-    canonicalize(create.lines?.unit ?? null)
-  )
+  for (const list of lists.length ? lists : [undefined]) {
+    const unitNeed = docgenLineUnit(def, decl, list);
+    if (typeof unitNeed === 'string') return unitNeed;
+    if (
+      canonicalize(unitNeed.unit ?? null) === canonicalize(list?.unit ?? null)
+    )
+      continue;
     return `${decl.label} must check each line's unit as ${target.label} declares.`;
-  return operationProblem(def, decl, source);
+  }
+  return (
+    createdFilesProblem(def, { ...decl, target: create }) ??
+    operationProblem(def, decl, source)
+  );
 }
 
 /** The choices a button may write into a record it makes: not worked out, and
@@ -1319,7 +1380,15 @@ export const toldApart = (
   one.mark.fieldId === two.mark?.fieldId &&
   one.mark.optionId !== two.mark.optionId;
 
-/** What a button's record answers for in the once-store (0274, 0328). */
+/**
+ * What a button's record answers for in the once-store (0274, 0328).
+ *
+ * OUTSIDE-1-A5: of a button with several lists it is the first one only. That
+ * holds because no two buttons share a list (`besideProblem`, `sharesList`) and
+ * the lists of a live button cannot be edited. Whoever lets them be edited has
+ * to give the mark another name first: with another first list the store would
+ * no longer know the record, and the next press would make a second one.
+ */
 export const raisedTable = ({
   operationId,
   target,
@@ -1383,7 +1452,7 @@ function lineCopies(
       { kind: 'create' }
     >['lines']
   >,
-): readonly DocumentGenerationMapping[] {
+): readonly DocumentGenerationCreateMapping[] {
   return lines.shortfall
     ? [
         ...lines.map,
@@ -1794,9 +1863,26 @@ function billProblem(
   const party = def.relations.find(
     (r) => r.relationId === item.counterpartyRelationId,
   );
-  const link = linkOn(source.entityId, bill.counterpartyRelationId);
+  // TOGETHER-1: or a link of each line, which then says who is billed for it.
+  const billedLines =
+    bill.lines.kind === 'time'
+      ? undefined
+      : lineTable(def, source.entityId, bill.lines.relationId);
+  const onLine =
+    billedLines && linkOn(billedLines.entityId, bill.counterpartyRelationId);
+  const link = linkOn(source.entityId, bill.counterpartyRelationId) ?? onLine;
   if (!link || link.targetEntity.targetId !== party?.targetEntity.targetId)
     return `Choose a link of ${source.label} to the ${document.label}'s customer.`;
+  if (onLine && (bill.lines.kind !== 'relation' || decl.rules))
+    return `${billedLines.label} says a customer for each line, so each line is billed at its amount or a share of it. Take off ${bill.lines.kind === 'relation' ? 'the rules of this button' : 'the billing by what was taken'}, or choose the customer of ${source.label}.`;
+  // Said by a name of its own, so that whoever admits a change sees it.
+  if (
+    !!onLine !==
+    (bill.lines.kind === 'relation' && bill.lines.eachCustomer === true)
+  )
+    return `Choose again who is billed for ${source.label}: the customer of the record, or one of each line.`;
+  if (onLine && decl.readyStateIds?.length)
+    return `${source.label} has a customer on each line, so it cannot stand in the list of what is ready to bill, which names one customer.`;
   if ('fieldId' in bill.currency) {
     const currency = fieldOn(source.entityId, bill.currency.fieldId);
     if (!currency || readOnlyComputed(def).has(currency.fieldId))
@@ -2811,6 +2897,22 @@ export function billDeclarationDigest(
  * field (fix round 1: a header tax code changed after billing must hold the
  * invoice), then the declared extras.
  */
+/** TOGETHER-1: whether each line of the source says its own customer. */
+export const customerOnLine = (
+  relations: readonly {
+    readonly relationId: string;
+    readonly sourceEntityId: string;
+  }[],
+  bill: DocumentGenerationBillTarget,
+): boolean => {
+  const { lines, counterpartyRelationId } = bill;
+  if (lines.kind !== 'relation') return false;
+  const sourceOf = (id: string) =>
+    relations.find(({ relationId }) => relationId === id)?.sourceEntityId;
+  const line = sourceOf(lines.relationId);
+  return line !== undefined && sourceOf(counterpartyRelationId) === line;
+};
+
 export function billFenceKeys(
   bill: DocumentGenerationBillTarget,
   earnedOnHeader: boolean,

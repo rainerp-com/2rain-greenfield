@@ -45,6 +45,8 @@ import {
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import { readByAPerson } from '../../runtime/src/review-warnings.js';
+import { warnsBeforeMove } from '../../operations-agent/src/catalog.js';
 import {
   MAXIMUM_RELATION_TARGETS,
   registeredSemanticQueryFromPinnedView,
@@ -93,6 +95,7 @@ type Operations = Pick<
   | 'previewTaskEligibility'
   | 'mayTouchRecord'
   | 'prepareIssueConfirmation'
+  | 'previewMoveWarnings'
 >;
 type Queries = Pick<
   SemanticQueryGateway,
@@ -175,6 +178,8 @@ export type FlowNames = Readonly<
 >;
 /** What the act does, as the person may read it. */
 export interface FlowDoes {
+  /** AI-WARNS-1: what the company wants read before this act. */
+  readonly warnings?: readonly string[];
   /** The record itself, its links too: what it is now and what it becomes. */
   readonly changes: readonly FlowFieldChange[];
   /** What the act makes, with its values and the records it is linked to. */
@@ -1550,6 +1555,26 @@ export function createWorkflowAnswers(options: {
     return over.includes(String(values?.[stage]));
   };
 
+  /** AI-WARNS-1: the company's warnings before this act, read apart from the
+   * press: the yes is bound to them. */
+  const warnedOf = async (view: RequestRuntimeView, row: Row) => {
+    const definition = definitionOf(view, row.act);
+    return definition &&
+      warnsBeforeMove(
+        parsePinnedOperationCatalog(view.projections.operation.payload),
+        definition,
+      )
+      ? readByAPerson({
+          warnings: await operations.previewMoveWarnings(
+            view as OwnView,
+            row.act,
+            row.record_id,
+            row.company_id,
+          ),
+        })
+      : null;
+  };
+
   /** What stands before any reading of the act, or null: it may be read. */
   const stopped = async (
     view: RequestRuntimeView,
@@ -1749,6 +1774,7 @@ export function createWorkflowAnswers(options: {
           digest: digestOf(view, row, row.seen_now, null),
         };
       try {
+        const warnings = await warnedOf(view, row);
         const { does, agreed } = await rehearseConfirmedSteps(
           pool,
           trustedContextForRequestRuntimeView(view),
@@ -1758,9 +1784,12 @@ export function createWorkflowAnswers(options: {
         return {
           status: 'review',
           proposal: shown,
-          does,
+          does: warnings ? { ...does, warnings } : does,
           moved,
-          digest: digestOf(view, row, row.seen_now, agreed),
+          digest: digestOf(view, row, row.seen_now, [
+            ...agreed,
+            ...(warnings ?? []),
+          ]),
         };
       } catch (error) {
         if (error instanceof Unseen) return withheld(shown, error);
@@ -1783,9 +1812,11 @@ export function createWorkflowAnswers(options: {
       const stop = await stopped(view, row, shown, rests);
       if (stop) return stop;
       try {
+        const warnings = await warnedOf(view, row);
         const does = await taking(view, row, async (seen) => {
           const done = await pressed(view, row, given, cash);
-          if (digestOf(view, row, seen, done.agreed) !== digest)
+          const agreed = [...done.agreed, ...(warnings ?? [])];
+          if (digestOf(view, row, seen, agreed) !== digest)
             throw new FiguresChanged();
           return done.does;
         });

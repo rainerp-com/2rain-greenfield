@@ -5,7 +5,7 @@
     {
       "name": "outside-customer-whose-record",
       "claim": "A customer reads no record that names another customer.",
-      "file": "db/migrations/0439_outside_more.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": "format(' AND r.%I = $7', place #>> '{customer,by}')",
       "replacement": "''",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "outside-customer-linked-from-a-record",
       "claim": "A linked record of another customer is not shown beside a record.",
-      "file": "db/migrations/0439_outside_more.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": "CASE WHEN o.link->'whose' IS NULL THEN ''",
       "replacement": "CASE WHEN o.link->'whose' IS NULL OR NOT o.line THEN ''",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "outside-customer-linked-from-a-line",
       "claim": "A linked record of another customer is not shown on a line.",
-      "file": "db/migrations/0439_outside_more.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": "CASE WHEN o.link->'whose' IS NULL THEN ''",
       "replacement": "CASE WHEN o.link->'whose' IS NULL OR o.line THEN ''",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "outside-customer-each-link-fits",
       "claim": "Of several links to a customer each that is filled must name this one.",
-      "file": "db/migrations/0439_outside_more.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": "string_agg(format(' AND coalesce(%I.%I = $7, true)', o.link->>'by', n), '')",
       "replacement": "' AND (' || string_agg(format('%I.%I = $7', o.link->>'by', n), ' OR ') || ')'",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "outside-customer-one-link-is-filled",
       "claim": "A linked record that could name a customer and names none is not shown.",
-      "file": "db/migrations/0439_outside_more.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": "|| format(' AND num_nonnulls(%s) > 0', string_agg(format('%I.%I', o.link->>'by', n), ', '))",
       "replacement": "",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "outside-customer-another-customer-itself",
       "claim": "A link to another customer does not tell who that is.",
-      "file": "db/migrations/0439_outside_more.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": "format(' AND %I.%I = $7', o.link->>'by', o.link->>'id')",
       "replacement": "''",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "outside-customer-line-of-another",
       "claim": "A customer reads no line that names another customer.",
-      "file": "db/migrations/0439_outside_more.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": "format('(l.%1$I IS NULL OR l.%1$I = $7)', n)",
       "replacement": "'true'",
       "test": {
@@ -257,7 +257,7 @@
     {
       "name": "outside-customer-company-of-the-records",
       "claim": "A customer of two companies reads of each only its own records.",
-      "file": "db/migrations/0439_outside_more.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": "format(' AND r.%I = $3', place->>'company') END\n    || CASE WHEN place->>'only' IS NULL THEN '' ELSE format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "replacement": "'' END\n    || CASE WHEN place->>'only' IS NULL THEN '' ELSE format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "test": {
@@ -329,7 +329,7 @@
     {
       "name": "outside-customer-asked-after-the-read",
       "claim": "What ends while a customer reads gives nothing.",
-      "file": "db/migrations/0439_outside_more.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": "\n    OR (for_audience <> 'everyone' AND north_star_internal.outside_customer(session, d, place->'customer') IS DISTINCT FROM whose) THEN RETURN NULL; END IF;\n  RETURN answer; END $$;\n-- The visitor's question for a page of records, with what they ask of it. It",
       "replacement": " THEN RETURN NULL; END IF;\n  RETURN answer; END $$$$;\n-- The visitor's question for a page of records, with what they ask of it. It",
       "test": {
@@ -347,7 +347,7 @@
     {
       "name": "outside-customer-no-door-without-a-customer",
       "claim": "A door for customers shows nothing where it is not said whose records they are.",
-      "file": "db/migrations/0439_outside_more.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": "\n    OR (place->'customer' IS NULL) <> (whose IS NULL) THEN RETURN NULL; END IF;",
       "replacement": " THEN RETURN NULL; END IF;",
       "test": {
@@ -383,7 +383,7 @@
     {
       "name": "outside-customer-sessions-of-customers-end",
       "claim": "The job ends sessions of customers that stand open too long.",
-      "file": "db/migrations/0440_outside_guest.sql",
+      "file": "db/migrations/0449_outside_guest.sql",
       "original": "IN ('north_star_visitor', 'north_star_customer', 'north_star_guest')",
       "replacement": "IN ('north_star_visitor', 'north_star_guest')",
       "test": {

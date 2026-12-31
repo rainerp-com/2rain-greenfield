@@ -1,15 +1,17 @@
 /**
  * SMART-LIST-1: what the engines of ONE release declare, as far as its lists use
- * it, the parts of its record pages (RECORD-PARTS-1) and its workflows
- * (CODE-FLOW-1), the words of the
+ * it, the parts of its record pages (RECORD-PARTS-1), its workflows
+ * (CODE-FLOW-1) and its own queries (QUERY-FIGURES-1), the words of the
  * conditions its views go by, and (TICK-ACT-1) the buttons
  * over ticked rows with what each does. It is worked out by the
  * code of today from the release's own design whenever a release is loaded, and
  * stands in neither: a design or a compiled release that held a label of ours
  * could not be compiled to the same bytes again after we changed it.
  */
+import { companyQueries } from './company-query.js';
 import { conditionWords } from './condition.js';
 import { withChargeAsFigure } from './charge-figure-source.js';
+import { noBillYetRulesOf } from './no-bill-yet.js';
 import {
   engineCatalogue,
   engineSourceIndex,
@@ -24,7 +26,12 @@ import { hasCondition } from './list-conditions.js';
 import { isPageEntry, PAGE_FIGURES } from './page-entries.js';
 import { questionsAsked } from './own-page.js';
 import type { RecordPart } from './record-parts.js';
-import { recordSourceList } from './record-sources.js';
+import {
+  RECORDS_PROVIDER,
+  recordSource,
+  recordSourceList,
+} from './record-sources.js';
+import { rowRulesIn, sourcesOfRules } from './row-rule.js';
 import type { SurfaceList } from './schemas.js';
 import { conditionValuesOf } from './source-list.js';
 import {
@@ -87,6 +94,27 @@ interface Design {
   }[];
 }
 
+/** The lists of the company in use: of a rule for rows, whole (BANK-RULES-1), and
+ * those a question of a button is picked from. A list of both stands once. */
+function listsOfTheCompany(
+  definition: unknown,
+  ofRules: readonly string[],
+  surfaces: NonNullable<Design['surfaces']>,
+) {
+  const whole = ofRules.flatMap((id) => {
+    const source =
+      recordSourceList(id) === null ? null : recordSource(definition, id);
+    return source ? [{ ...source, provider: RECORDS_PROVIDER }] : [];
+  });
+  const held = new Set<string>(whole.map(({ sourceId }) => sourceId));
+  return [
+    ...whole,
+    ...pickedRecords(definition, surfaces).filter(
+      ({ sourceId }) => !held.has(sourceId),
+    ),
+  ];
+}
+
 /** BOOKS-EASE-1: the lists of the company that a question is picked from, with
  * the columns the questions name and those these need. */
 function pickedRecords(
@@ -130,7 +158,7 @@ function pickedRecords(
 
 /** Null for a release none of whose lists or reports uses an engine, a condition
  * or a button over ticked rows, none of whose record pages shows a part, and none of whose
- * workflows reads an engine, and none of whose pages asks a question. */
+ * workflows or queries reads an engine, and none of whose pages asks a question. */
 export function enginesInUse(definition: unknown): EnginesInUse | null {
   const {
     surfaces = [],
@@ -175,6 +203,21 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
       sources.add(id);
       figures.add(id);
     }
+  // QUERY-FIGURES-1: so does a query of the company, also where no list shows
+  // the same: the engine's reader looks here for what it is asked.
+  const ofCompany = companyQueries(definition);
+  for (const id of ofCompany.ids) {
+    const plan = ofCompany.of(id);
+    if (typeof plan !== 'object') continue;
+    for (const read of plan.reads) {
+      if (read.source) sources.add(read.source.sourceId);
+      for (const { figureId } of read.figures) figures.add(figureId);
+    }
+  }
+  // BANK-RULES-1: a rule reads its rows, and figures of other sources. The lists
+  // of the company are worked out below, for its catalogue does not hold them.
+  const ofRules = sourcesOfRules(rowRulesIn(definition));
+  for (const id of ofRules) if (recordSourceList(id) === null) sources.add(id);
   // BOOKS-REPORT-1: so does a report; the lists of the company are no engine's.
   for (const { lifecycle, report } of surfaces) {
     const engine = lifecycle === 'retired' ? undefined : report?.body.engine;
@@ -182,6 +225,9 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
       if (read !== undefined && recordSourceList(read) === null)
         sources.add(read);
   }
+  // ACCRUE-1: a rule of what is expected adds up a list of another engine.
+  for (const { counted } of noBillYetRulesOf(definition))
+    if (counted) sources.add(counted.sourceId);
   // BOOKS-EASE-1: a question of a button names the list it is picked from.
   for (const sourceId of askedSources(surfaces, true)) sources.add(sourceId);
   // BOOKS-EASE-1: a field of a record's form is picked from a source.
@@ -201,7 +247,8 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
     !figures.size &&
     !compared.length &&
     !tickActions.length &&
-    !questions.length
+    !questions.length &&
+    !ofRules.length
   )
     return null;
   return Object.freeze({
@@ -219,7 +266,7 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
         void ready;
         return sources.has(source.sourceId) ? [source] : [];
       }),
-      ...pickedRecords(definition, surfaces),
+      ...listsOfTheCompany(definition, ofRules, surfaces),
     ],
     figures: [...catalogue.figures.values()].filter(({ figureId }) =>
       figures.has(figureId),

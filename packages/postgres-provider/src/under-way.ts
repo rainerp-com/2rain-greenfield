@@ -1,0 +1,141 @@
+import type pg from 'pg';
+
+import type {
+  CountedSort,
+  PartThatRuns,
+} from '../../customization/src/parts-that-run.js';
+import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
+import { withTrustedRequestTransaction } from './request-context.js';
+
+/**
+ * UPGRADE-REPAIR-1: what is under way in a part of the design that nobody could
+ * end any more without it, in words: how many, who ends it, and where. It is
+ * counted in the database (`under_way_before`, 0461), before a press and once
+ * more inside the go-live. It knows nothing of why the part goes.
+ */
+export type { CountedSort } from '../../customization/src/parts-that-run.js';
+
+const many = (count: number, one: string, more: string) =>
+  `${String(count)} ${count === 1 ? one : more}`;
+
+type Told = Pick<PartThatRuns, 'label' | 'corrected'> | undefined;
+const of = (part: Told, before = ' of ') =>
+  part ? `${before}“${part.label}”` : '';
+
+const WORDS: Readonly<
+  Record<
+    CountedSort,
+    {
+      readonly now: (count: number, part: Told) => string;
+      /** A design without the act that ends it does not go live. */
+      readonly end: (part: Told, one: boolean) => string;
+      /** It does go live, for it is a way back. */
+      readonly until: string;
+    }
+  >
+> = Object.freeze({
+  clock: {
+    now: (count, part) =>
+      `${many(count, 'person is', 'people are')} on the clock${of(part)} now`,
+    end: (part, one) =>
+      `and could not clock out any more. ${one ? 'They clock out first' : 'Each of them clocks out first'}${part?.corrected ? ', or somebody who may correct time ends it for them on the record' : ''}.`,
+    until: 'and cannot clock out',
+  },
+  out: {
+    now: (count, part) =>
+      `${many(count, 'booking', 'bookings')}${of(part)} ${count === 1 ? 'is' : 'are'} out`,
+    end: (_, one) =>
+      `and could not be taken back any more. Take ${one ? 'it' : 'them'} back first, on the record that holds ${one ? 'it' : 'them'}.`,
+    until: 'and cannot be taken back',
+  },
+  held: {
+    now: (count, part) =>
+      `${many(count, 'booking', 'bookings')}${of(part)} ${count === 1 ? 'is' : 'are'} still to come`,
+    end: (_, one) =>
+      `and could not be called off any more. Cancel ${one ? 'it' : 'them'} first, on the record that holds ${one ? 'it' : 'them'}, or keep this and change it to fit.`,
+    until: 'and cannot be called off',
+  },
+  approval: {
+    now: (count, part) =>
+      `${many(count, 'request waits', 'requests wait')} for a yes${of(part, ' to ')}`,
+    end: (_, one) =>
+      `and that needs none any more. ${one ? 'It is' : 'They are'} taken back when this goes live, by this change and not by a person; whoever asked reads it on the record.`,
+    until: '',
+  },
+});
+
+export const underWayWords = (
+  sort: CountedSort,
+  count: number,
+  part?: Told,
+): string => {
+  const { now, end } = WORDS[sort];
+  return `${now(count, part)}, ${end(part, count === 1)}`;
+};
+/** The same before a step back, which goes through all the same. */
+const untilWords = (sort: CountedSort, count: number, part: Told): string =>
+  sort === 'approval'
+    ? underWayWords(sort, count, part)
+    : `${WORDS[sort].now(count, part)} ${WORDS[sort].until} until the newer version is live again.`;
+
+export interface UnderWay {
+  readonly sort: CountedSort;
+  readonly part: string;
+  readonly many: number | string;
+}
+const said = (
+  rows: readonly UnderWay[],
+  parts: readonly PartThatRuns[],
+  words: (sort: CountedSort, count: number, part: Told) => string,
+) =>
+  rows.map(({ sort, part, many: count }) =>
+    words(
+      sort,
+      Number(count),
+      parts.find((one) => one.sort === sort && one.id === part),
+    ),
+  );
+
+/** What a press leaves open: in sentences, and whether it is refused for it. */
+export interface LeftOpen {
+  readonly says: readonly string[];
+  readonly refused: boolean;
+}
+/** What a press would leave open, before it, for each release that somebody may
+ * make live now. A way back is never refused. */
+export async function underWayBefore(
+  runtime: pg.Pool,
+  context: TrustedRequestContext,
+  next: readonly string[],
+  /** The parts of the live design; read only where something is under way. */
+  parts: () => Promise<readonly PartThatRuns[]>,
+): Promise<ReadonlyMap<string, LeftOpen>> {
+  if (!next.length) return new Map();
+  const { rows } = await withTrustedRequestTransaction(
+    runtime,
+    context,
+    (client) =>
+      client.query<UnderWay & { release: string; back: boolean }>(
+        'SELECT release::text, sort, part, many, back FROM platform.under_way_before($1::uuid[])',
+        [next],
+      ),
+  );
+  if (!rows.length) return new Map();
+  const live = await parts();
+  return new Map(
+    [...new Set(rows.map(({ release }) => release))].map((release) => {
+      const own = rows.filter((row) => row.release === release);
+      const { back } = own[0]!;
+      return [
+        release,
+        {
+          says: said(own, live, back ? untilWords : underWayWords),
+          refused: !back && own.some(({ sort }) => sort !== 'approval'),
+        },
+      ];
+    }),
+  );
+}
+/** What the database refused inside the go-live. */
+export const strandedWords = (rows: readonly UnderWay[]): string =>
+  said(rows, [], underWayWords).join(' ');

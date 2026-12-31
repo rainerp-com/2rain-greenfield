@@ -118,14 +118,13 @@
     "'drawView'": "Customize: the view of any list a drawing starts from",
     "'changeDrawing'": "Customize: the drawing whose form is opened again",
     "'queryRows'": "Customize: a query tried with the first rows of the person who writes it",
+    "'ruleRows'": "Customize: what a drafted rule for rows, of any list, would have done with the rows of the person who is asked to agree to it; test/postgres/row-rule-look-back.test.ts, on a made-up harbour log",
     "'copy'": "Customize: a calculation or query opened again as a new one",
     "CODE": "the block of codes on a record type: what a tag or a QR code says behind our address, which opens the record or the button a company lets a scan start; test/postgres/scan-starts-clicks.test.ts",
     "'code'": "the same address, read back out of a scanned text by the reader of every page",
     "COUNT": "the button block: what the form of a record is opened with, one more on its lines; test/postgres/scan-starts-clicks.test.ts",
     "CAMERA_PATH": "the block of codes on a record type: the window that reads a code with the camera of a phone; test/postgres/scan-camera-clicks.test.ts",
     "'looks'": "Customize itself: which page or list the form for looks and rules is about",
-    "LIVE_DOOR": "the parts that show rows of any source by their form (a talk, what runs, tasks): what a page asks of the one door they share; proof test/postgres/live-parts.test.ts",
-    "apps/web/src/side-place.ts#*": "the same parts: which of the doors an address asks for, by the name each door gives itself; proof test/postgres/live-parts.test.ts",
     "'group'": "the list block: the column a person groups any list by",
     "'column'": "the list block: the columns a person keeps in sight on any list",
     "'typing'": "the list block: the row of any list a person types into",
@@ -143,10 +142,12 @@
     "OWN_PAGE_PARAMETER": "the page block: which page of the company's own design is drawn",
     "SHOWN_RECORD": "the page block: the record page or empty form of any type that stands beside a page",
     "'show'": "the page block: the same, as its script keeps it in the address",
-    "SIDE_PARAMETER": "the page block: which panel of the company's own design is read, the page that stands beside every other (CHAT-BLOCK-1; test/postgres/side-page-clicks.test.ts, on a made-up type)",
-    "'at'": "the page block: the page such a panel stands beside, whose company it is read for",
     "HOLDS": "the list block: a stage or choice that a column of any list is kept to",
-    "apps/web/src/own-page-client.ts#*": "the page block: how each list of a page is read now, and the record beside it"
+    "apps/web/src/own-page-client.ts#*": "the page block: how each list of a page is read now, and the record beside it",
+    "LIVE_DOOR": "the parts that show rows of any source by their form (a talk, what runs, tasks): what a page asks of the one door they share; proof test/postgres/live-parts.test.ts",
+    "apps/web/src/side-place.ts#*": "the same parts: which of the doors an address asks for, by the name each door gives itself; proof test/postgres/live-parts.test.ts",
+    "SIDE_PARAMETER": "the page block: which panel of the company's own design is read, the page that stands beside every other (CHAT-BLOCK-1; test/postgres/side-page-clicks.test.ts, on a made-up type)",
+    "'at'": "the page block: the page such a panel stands beside, whose company it is read for"
   },
   "handMadePages": {
     "BOOKS": {
@@ -378,6 +379,8 @@
     "add-work-plan.ts": "stood on 27 December 2026",
     "board-view.ts": "stood on 27 December 2026",
     "booking-set.ts": "stood on 27 December 2026",
+    "declare-load-limits.ts": "What fits, on any place plan: a company names the choice that brings, what a load stands on and each limit, all of them fields and links of its own types",
+    "declare-place-plan.ts": "Work plan: the work is at a place, for any record type that links to what goes out: order, address, times and speed are the company's own fields; lists over an engine's rows show it",
     "builder.ts": "stood on 27 December 2026",
     "calendar-view.ts": "stood on 27 December 2026",
     "declare-budget.ts": "stood on 27 December 2026",
@@ -397,6 +400,7 @@
     "declare-engine-part.ts": "the button block: the buttons, lists and pages of one part of an engine placed on any page in one press, and taken off again (BOOKS-PARTS-1; declare-engine-part-customize, on a made-up type and a made-up part)",
     "declare-far-dates.ts": "the form block: how far ahead a date may lie before any form says so, for a record type (GOING-OUT-1)",
     "declare-matching.ts": "the match of amounts, for any account that has lines: how late an entry may be dated and which difference is booked (BANK-MATCH-1)",
+    "declare-row-rule.ts": "a row of any source fits a condition, so a record of any type is made of it, with its steps (BANK-RULES-1)",
     "declare-file-import.ts": "stood on 27 December 2026",
     "declare-first-page.ts": "stood on 27 December 2026",
     "declare-follower.ts": "stood on 27 December 2026",
@@ -411,7 +415,9 @@
     "declare-monthly-books.ts": "stood on 27 December 2026",
     "declare-numbering.ts": "stood on 27 December 2026",
     "declare-ordered-cost.ts": "stood on 27 December 2026",
+    "declare-no-bill-yet.ts": "the list block over the shared catalogue: what a company says comes every month, of the books or of any record type (ACCRUE-1; no-bill-yet-carry, on a made-up type)",
     "declare-own-company-bills.ts": "turns on an engine and says what it copies; its buttons are the button block (INTERCO-BILL-1)",
+    "declare-other-names.ts": "the block \"Other names\", on any record type with a list of its own, ours or a company's: its records are found by other names in every list, box, search, scan and file, and one list of words that mean the same (other-names, other-names-rights, on made-up types)",
     "declare-partner-codes.ts": "the block \"Codes of a partner\", on any record type with two links and a text; it says how its rows are read by every box, search, scan, import and paper (partner-codes, partner-codes-clicks, partner-codes-customize-clicks, on made-up types)",
     "declare-permission-by-name.ts": "stood on 27 December 2026",
     "declare-prepared-bills.ts": "stood on 27 December 2026",
@@ -432,8 +438,10 @@
     "resource-rows-view.ts": "stood on 27 December 2026",
     "timeline-view.ts": "stood on 27 December 2026",
     "declare-company-look.ts": "the colours, corners and row height of the whole application, from closed lists; it is of the company, not of a page (SCREENS-UPGRADE-1)",
+    "declare-outside-form.ts": "Ask outside: a form for people nobody knows, on ANY record type a company keeps, with and without stages and lines; its fields, lines, words and whose questions it asks are the company's; proof on made-up types in test/unit/outside-form.test.ts",
     "declare-outside-page.ts": "Outside page: a page for people outside made of parts (words, any Show-outside view as cards or a table, a button to a page); proof on made-up types in test/unit/outside-page.test.ts",
-    "declare-outside-view.ts": "Show outside: what of ANY record type everyone, or the customer it belongs to, may be shown; proof on made-up types in test/unit/outside-view-customize.test.ts"
+    "declare-outside-view.ts": "Show outside: what of ANY record type everyone, or the customer it belongs to, may be shown; proof on made-up types in test/unit/outside-view-customize.test.ts",
+    "declare-odd-rule.ts": "a rule for the source \"Odd entries\" of the shared catalogue (`engine-sources.ts`), over any list or source with an amount and a day, shown by the ordinary list, report or part (odd-entries, on made-up types without money)"
   },
   "monthlyBookParts": ["repeatingJournal", "paymentRun", "cashFlow"]
 }

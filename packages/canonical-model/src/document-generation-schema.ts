@@ -31,6 +31,84 @@ export interface DocumentGenerationMapping {
   readonly to: string;
 }
 
+/** OUTSIDE-1-A5: a copy of a button that makes a record. */
+export interface DocumentGenerationCreateMapping extends DocumentGenerationMapping {
+  /** Of a choice: which answer there each answer here becomes, all of them. */
+  readonly options?: readonly DocumentGenerationMapping[] | undefined;
+}
+
+/** One list of the source copied into one list of the new record. */
+export interface DocumentGenerationCreateLines {
+  /** The source's line table relation (line -> source). */
+  readonly fromRelationId: string;
+  /** The target's line table relation (line -> target). */
+  readonly toRelationId: string;
+  /** SUPPLIER-CREDIT-1: a link on the target line to the source line,
+   * written with the source line's ID. */
+  readonly backLinkRelationId?: string | undefined;
+  readonly map: readonly DocumentGenerationCreateMapping[];
+  /** OUTSIDE-1-A5: only the lines with one of these answers in this choice of
+   * theirs (hired to one list, sold to another). */
+  readonly only?:
+    | { readonly fieldId: string; readonly optionIds: readonly string[] }
+    | undefined;
+  /**
+   * DOCUMENT-FROM-SOURCE-1: copy only the source lines whose needed
+   * quantity is more than what they have, writing the difference
+   * (needed less have) into a target line field. Both are stored
+   * decimals of the source line; an empty cell counts as zero.
+   */
+  readonly shortfall?:
+    | {
+        readonly neededFieldId: string;
+        readonly haveFieldId: string;
+        readonly toFieldId: string;
+      }
+    | undefined;
+  /**
+   * BUILTIN-LINKS-2 (review S1): the source line's quantity is counted
+   * in a stored unit, and the target line holds no unit: its quantity
+   * is in the item's own (base) unit. The press reads each copied
+   * line's unit and its item's base unit in the same transaction and
+   * refuses, naming the line, unless an exact conversion exists. The
+   * binder derives it from both modules' declarations; it is never
+   * chosen by hand.
+   */
+  readonly unit?:
+    | {
+        readonly fromFieldId: string;
+        readonly itemFieldId: string;
+        readonly baseUnitFieldId: string;
+      }
+    | undefined;
+}
+/** OUTSIDE-1-A6: a place for files: a files field, or one kind of it. */
+export interface DocumentGenerationFilePlace {
+  readonly fieldId: string;
+  readonly categoryId?: string | undefined;
+}
+/** Which files go along with what a button makes, each as a link of its own. */
+export interface DocumentGenerationFiles {
+  readonly places: readonly {
+    readonly from: DocumentGenerationFilePlace;
+    readonly to: DocumentGenerationFilePlace;
+  }[];
+  /** A file that does not go: nothing is made, or the rest goes on. */
+  readonly whenLeft: 'stop' | 'goOn';
+}
+/** Most places one button takes files from. */
+export const DOCGEN_FILE_PLACES = 24;
+/** Most further lists one button copies beside its first. */
+export const DOCGEN_MORE_LISTS = 7;
+/** Every list a button copies, its first one first. */
+export const createdLists = (target: {
+  readonly lines?: DocumentGenerationCreateLines | undefined;
+  readonly moreLines?: readonly DocumentGenerationCreateLines[] | undefined;
+}): readonly DocumentGenerationCreateLines[] => [
+  ...(target.lines ? [target.lines] : []),
+  ...(target.moreLines ?? []),
+];
+
 export interface DocumentGenerationDeclaration {
   readonly schemaVersion: 'v6';
   /** The generate operation this declaration drives (recorded once). */
@@ -314,6 +392,8 @@ export interface DocumentGenerationRelationLines {
         readonly describeFieldId: string;
       }
     | undefined;
+  /** TOGETHER-1: the customer is a link of each line; one draft for each. */
+  readonly eachCustomer?: true | undefined;
   /**
    * A7, the `invoiced` operand bound to the line table's update and
    * archive: `notOnInvoice` refuses while the line is on any live invoice
@@ -441,48 +521,11 @@ export interface DocumentGenerationCreateTarget {
   /** X5-DOCGEN-3b: built-in target fields the press stamps with its instant.
    * SUPPLIER-CREDIT-1: on a tenant target, its own date and time fields. */
   readonly stampFieldIds?: readonly string[] | undefined;
-  readonly header: readonly DocumentGenerationMapping[];
-  readonly lines?:
-    | {
-        /** The source's line table relation (line -> source). */
-        readonly fromRelationId: string;
-        /** The target's line table relation (line -> target). */
-        readonly toRelationId: string;
-        /** SUPPLIER-CREDIT-1: a link on the target line to the source line,
-         * written with the source line's ID. */
-        readonly backLinkRelationId?: string | undefined;
-        readonly map: readonly DocumentGenerationMapping[];
-        /**
-         * DOCUMENT-FROM-SOURCE-1: copy only the source lines whose needed
-         * quantity is more than what they have, writing the difference
-         * (needed less have) into a target line field. Both are stored
-         * decimals of the source line; an empty cell counts as zero.
-         */
-        readonly shortfall?:
-          | {
-              readonly neededFieldId: string;
-              readonly haveFieldId: string;
-              readonly toFieldId: string;
-            }
-          | undefined;
-        /**
-         * BUILTIN-LINKS-2 (review S1): the source line's quantity is counted
-         * in a stored unit, and the target line holds no unit: its quantity
-         * is in the item's own (base) unit. The press reads each copied
-         * line's unit and its item's base unit in the same transaction and
-         * refuses, naming the line, unless an exact conversion exists. The
-         * binder derives it from both modules' declarations; it is never
-         * chosen by hand.
-         */
-        readonly unit?:
-          | {
-              readonly fromFieldId: string;
-              readonly itemFieldId: string;
-              readonly baseUnitFieldId: string;
-            }
-          | undefined;
-      }
-    | undefined;
+  readonly header: readonly DocumentGenerationCreateMapping[];
+  readonly lines?: DocumentGenerationCreateLines | undefined;
+  /** OUTSIDE-1-A5: more lists, each from one of the source into one of the
+   * target. No line stands in two of them. Only beside `lines`. */
+  readonly moreLines?: readonly DocumentGenerationCreateLines[] | undefined;
   /**
    * MAKE-STOCK-1: one line of the target made from the source record itself:
    * its own fields and links, copied as typed, and the unit its linked item is
@@ -526,12 +569,57 @@ export interface DocumentGenerationCreateTarget {
    */
   readonly mark?:
     { readonly fieldId: string; readonly optionId: string } | undefined;
+  /** OUTSIDE-1-A6: the files that go along (created-files.ts). */
+  readonly files?: DocumentGenerationFiles | undefined;
 }
 
 export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
   const map = z
     .array(z.strictObject({ from: canonicalId, to: canonicalId }))
     .max(24);
+  const answers = z
+    .array(z.strictObject({ from: canonicalId, to: canonicalId }))
+    .min(1)
+    .max(100);
+  const filePlace = z.strictObject({
+    fieldId: canonicalId,
+    categoryId: canonicalId.optional(),
+  });
+  const createMap = z
+    .array(
+      z.strictObject({
+        from: canonicalId,
+        to: canonicalId,
+        options: answers.optional(),
+      }),
+    )
+    .max(24);
+  const createLines = z.strictObject({
+    fromRelationId: canonicalId,
+    toRelationId: canonicalId,
+    backLinkRelationId: canonicalId.optional(),
+    map: createMap.min(1),
+    only: z
+      .strictObject({
+        fieldId: canonicalId,
+        optionIds: z.array(canonicalId).min(1).max(100),
+      })
+      .optional(),
+    shortfall: z
+      .strictObject({
+        neededFieldId: canonicalId,
+        haveFieldId: canonicalId,
+        toFieldId: canonicalId,
+      })
+      .optional(),
+    unit: z
+      .strictObject({
+        fromFieldId: canonicalId,
+        itemFieldId: canonicalId,
+        baseUnitFieldId: canonicalId,
+      })
+      .optional(),
+  });
   const words = z
     .strictObject({
       toFieldId: canonicalId,
@@ -585,28 +673,12 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
         entityId: canonicalId,
         backLinkRelationId: canonicalId.optional(),
         stampFieldIds: z.array(canonicalId).min(1).max(4).optional(),
-        header: map,
-        lines: z
-          .strictObject({
-            fromRelationId: canonicalId,
-            toRelationId: canonicalId,
-            backLinkRelationId: canonicalId.optional(),
-            map: map.min(1),
-            shortfall: z
-              .strictObject({
-                neededFieldId: canonicalId,
-                haveFieldId: canonicalId,
-                toFieldId: canonicalId,
-              })
-              .optional(),
-            unit: z
-              .strictObject({
-                fromFieldId: canonicalId,
-                itemFieldId: canonicalId,
-                baseUnitFieldId: canonicalId,
-              })
-              .optional(),
-          })
+        header: createMap,
+        lines: createLines.optional(),
+        moreLines: z
+          .array(createLines)
+          .min(1)
+          .max(DOCGEN_MORE_LISTS)
           .optional(),
         ownLine: z
           .strictObject({
@@ -632,6 +704,15 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
         mark: z
           .strictObject({ fieldId: canonicalId, optionId: canonicalId })
           .optional(),
+        files: z
+          .strictObject({
+            places: z
+              .array(z.strictObject({ from: filePlace, to: filePlace }))
+              .min(1)
+              .max(DOCGEN_FILE_PLACES),
+            whenLeft: z.enum(['stop', 'goOn']),
+          })
+          .optional(),
       }),
       z.strictObject({
         kind: z.literal('bill'),
@@ -656,6 +737,7 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
                 describeFieldId: canonicalId,
               })
               .optional(),
+            eachCustomer: z.literal(true).optional(),
             lock: z.enum(['notOnInvoice', 'notIssued']).optional(),
           }),
           z.strictObject({

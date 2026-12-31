@@ -16,6 +16,7 @@ import {
 } from './ready-before-page.js';
 import type { ReadyBeforeGateway } from '../../../packages/runtime/src/ready-before-press.js';
 import { PAPERS_SOURCE } from '../../../packages/canonical-model/src/paper-source.js';
+import type { RowRuleTrial } from '../../../packages/runtime/src/row-rule-trial.js';
 import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
 import {
   FileLayoutRefusal,
@@ -254,6 +255,15 @@ import type {
 import { changeWords, type RecordChangesGateway } from './record-changes.js';
 import { type DuePageGateway } from './due-again.js';
 import {
+  WORDS_READ,
+  wordsReadOf,
+} from '../../../packages/canonical-model/src/words-agreed.js';
+import {
+  isWordsTick,
+  wordsStillToRead,
+  wordsTicked,
+} from './words-agreed-page.js';
+import {
   BILLED_REST,
   BILLED_STANDS,
   REST_REASON_LENGTH,
@@ -278,6 +288,7 @@ import {
   type BoundOutsideLinks,
   type BoundOutsideView,
 } from '../../../packages/canonical-model/src/outside-binding.js';
+import { boundOutsideForms } from '../../../packages/canonical-model/src/outside-form.js';
 import { outsidePagesOf } from '../../../packages/canonical-model/src/outside-page.js';
 import {
   formerCostsShown,
@@ -294,6 +305,7 @@ import {
   type OutsideDoorPress,
   type OutsideDoorsGateway,
 } from './outside-door.js';
+import { outsideFormPreview } from './outside-form-parts.js';
 import {
   CUSTOMER_PARAMETER,
   OUTSIDE_PARAMETER,
@@ -516,6 +528,7 @@ import {
   type RecordFileImportGateway,
 } from '../../../packages/runtime/src/record-file-import.js';
 import { recordsNamed } from '../../../packages/runtime/src/named-records.js';
+import { foundByName } from '../../../packages/runtime/src/other-names.js';
 import { partnersOf } from '../../../packages/runtime/src/partner-codes.js';
 import {
   everyPageButtons,
@@ -685,8 +698,10 @@ import {
 } from './surface-composition.js';
 import {
   bookingRefusal,
+  bookingVerb,
   refusalCode,
 } from '../../../packages/runtime/src/refusal-sentences.js';
+import { datesFollow } from '../../../packages/runtime/src/booking-dates-follow.js';
 import {
   workspaceEligible,
   workspaceGet,
@@ -977,6 +992,7 @@ import {
 } from './move-questions.js';
 import type { TimelineSource } from '../../../packages/canonical-model/src/resource-timeline-schema.js';
 import {
+  dateTimeWriteAt,
   offsetLabel,
   resolveTypedEntry,
 } from '../../../packages/canonical-model/src/date-time-field.js';
@@ -985,7 +1001,7 @@ import {
   ExactOwnerUsage as exactOwnerUsage,
   ExactResourceOffers,
   type SavedBooking,
-  ExactSetChangeInput,
+  exactSetInput,
   ExactSetHoldInput,
 } from '../../../packages/canonical-model/src/booking-binding-schema.js';
 import { escapeHtml, shortIdentity } from './html.js';
@@ -1803,6 +1819,13 @@ export interface SurfaceRuntimeGateways {
     view: RuntimeViewContract.RequestRuntimeView,
     sourceId: string,
   ) => Promise<boolean>;
+  /** BANK-RULES-1: whether this person may draft a change of this kind here. */
+  readonly draftsChange?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    kind: string,
+  ) => Promise<boolean>;
+  /** BANK-RULES-1: what a rule for rows would have done, for its review. */
+  readonly ruleTrial?: RowRuleTrial;
   readonly fieldPreview?: (
     view: RuntimeViewContract.RequestRuntimeView,
     target?: {
@@ -1867,7 +1890,10 @@ export interface SurfaceRuntimeGateways {
            * SOLE-OWNER-APPROVAL-1 (ruling 5): a change approved by its own
            * author as the sole owner (the reason says when).
            */
-          readonly ownApproval?: { readonly label: string };
+          readonly ownApproval?: {
+            readonly label: string;
+            readonly version?: true;
+          };
           /** GO-LIVE-WAIT-1: the author's requests could not be read. */
           readonly requestsUnread?: true;
         }[];
@@ -1933,7 +1959,10 @@ export interface SurfaceRuntimeGateways {
            * SOLE-OWNER-APPROVAL-1 (ruling 5): a change approved by its own
            * author as the sole owner (the reason says when).
            */
-          readonly ownApproval?: { readonly label: string };
+          readonly ownApproval?: {
+            readonly label: string;
+            readonly version?: true;
+          };
           /** GO-LIVE-WAIT-1: the author's requests could not be read. */
           readonly requestsUnread?: true;
         }[];
@@ -4602,6 +4631,29 @@ async function renderSurfaceRuntimeWithDataInContext(
             ...data,
             keptHeld: new Map([...held].map(([id, { short }]) => [id, short])),
           };
+      }
+      // OTHER-NAMES-1: a record that was found by another name says by which.
+      if (
+        ofRecords &&
+        data.status === 'READY' &&
+        data.records.length &&
+        data.result?.listCoverage?.search.trim()
+      ) {
+        const alsoCalled = await foundByName(
+          { view, company: compositionScope, queries: gateways.queryGateway },
+          binding.query.sourceEntityId,
+          data.result.listCoverage.search,
+          data.records.map(({ recordId, values, displayValues }) => ({
+            recordId,
+            texts: [
+              ...Object.values(values),
+              ...Object.values(displayValues ?? {}),
+            ],
+          })),
+        )
+          // The list itself still shows.
+          .catch(() => null);
+        if (alsoCalled?.size) data = { ...data, alsoCalled };
       }
       if (
         ofRecords &&
@@ -11951,6 +12003,13 @@ async function submitSurfaceRuntimeIntentInContext(
         submission,
         heldWarning,
         stillToComeFields,
+        (operationId) =>
+          gateways.operationGateway.previewWords(
+            view,
+            operationId,
+            submission.recordId ?? '',
+            context.company,
+          ),
       );
       if ('html' in task)
         return {
@@ -12742,6 +12801,36 @@ async function submitSurfaceRuntimeIntentInContext(
         };
     }
   }
+  /** OUTSIDE-1-A4: the words this action still asks a person to agree to, on a
+   * page of their own before the yes; null once each of them was ticked. */
+  let wordsYes: readonly string[] = operation.transition
+    ? wordsTicked(submission)
+    : [];
+  const wordsBefore = async (): Promise<SurfaceRuntimeResponse | null> => {
+    // A board shows no words and takes no yes to them: `boardTask` says where.
+    if (!operation.transition || boardOperation) return null;
+    const still = wordsStillToRead(
+      await gateways.operationGateway.previewWords(
+        view,
+        operation.operationId,
+        submission.recordId ?? '',
+        legalEntitySelectionForSurface(
+          binding,
+          new URL(requestUrl, 'http://surface-runtime.local'),
+        )[0] ?? null,
+      ),
+      wordsYes,
+    );
+    return (
+      still && {
+        statusCode: 200,
+        html: standalonePage(
+          operation.label,
+          wordsQuestion(operation.label, submission, requestUrl, still),
+        ),
+      }
+    );
+  };
   /** RECORD-FOLLOWS-1: what the confirmation will do to records that follow,
    * read with everything else; the words of a refusal; or null. */
   const followsBefore = async (
@@ -12771,6 +12860,8 @@ async function submitSurfaceRuntimeIntentInContext(
     /** When its units really left or came back: already read, or as typed. */
     stated?: StatedMoment,
   ) => {
+    const words = await wordsBefore();
+    if (words) return words;
     const company = legalEntitySelectionForSurface(
       binding,
       new URL(requestUrl, 'http://surface-runtime.local'),
@@ -12812,6 +12903,7 @@ async function submitSurfaceRuntimeIntentInContext(
         drafts.describe,
         at,
         restYes,
+        wordsYes,
       );
     try {
       let prepared = await reviewAt(stated);
@@ -13613,6 +13705,7 @@ async function submitSurfaceRuntimeIntentInContext(
       return operationDiagnostic('OPERATION_CONFIRMATION_REQUIRED', 422);
     }
     restYes = billedRestYes(input[BILLED_REST]) ?? undefined;
+    wordsYes = wordsReadOf(input[WORDS_READ]);
     // DELIVER-UNIT-1: a time that is typed is never dropped: Confirm does what
     // was reviewed only when that is what the page still says.
     const asked = linked && unreviewedTime(submission, input.linkedSteps);
@@ -13920,6 +14013,10 @@ async function submitSurfaceRuntimeIntentInContext(
       due: answer.again === 'notBilled' ? '' : voidDueHtml(due),
     };
   }
+  // OUTSIDE-1-A4: also at the yes itself: words that changed since they were
+  // read are shown again, and nothing is agreed to.
+  const words = await wordsBefore();
+  if (words) return words;
   if (
     operation.confirmation === 'humanRequired' &&
     typeof submission.confirmationGrant !== 'string'
@@ -13952,7 +14049,8 @@ async function submitSurfaceRuntimeIntentInContext(
         warned = await heldWarning(operation.operationId);
         credit = await figures();
       }
-      if (credit) {
+      // Figures this page does not show get no yes: the press asks for them.
+      if (credit && (!credit.sentence || warned?.includes(credit.sentence))) {
         submission = { ...submission, [FIGURES_SEEN]: credit.seen };
         input = { ...input, [FIGURES_SEEN]: credit.seen };
       }
@@ -14658,6 +14756,12 @@ async function submitSurfaceRuntimeIntentInContext(
       ...(savedDates && {
         proposedDates: { ...savedDates, words: 'The dates are saved.' },
       }),
+      // CARD-1: a saved record takes files on this page as when it is opened.
+      ...(selection.selected.surfaceRole === 'form' &&
+        gateways.documents &&
+        !result.readBack.archived && {
+          documentsUploads: gateways.documents.scannerLabel !== null,
+        }),
     },
     feedback,
     offeredOperations,
@@ -14903,8 +15007,15 @@ async function submitStepButton(
     answer.kind === 'review' && answer.ordinary
       ? await ordinaryWords(view, gateways, selection.surfaces, answer.ordinary)
       : [];
+  // BANK-RULES-1: a change it calls for is asked of who may draft one.
+  const drafts =
+    answer.kind === 'done' &&
+    answer.suggests !== undefined &&
+    ((await gateways.draftsChange?.(view, answer.suggests.change.kind)) ??
+      false);
   const { title, html, status } = stepPage(answer, asked, {
     ordinary,
+    drafts,
     url: url.pathname + url.search,
     link: (entityId, recordId, own, archived) =>
       mergeRecordLink(view, selection.surfaces, own ?? company)(
@@ -16603,6 +16714,10 @@ function operationInput(
         typeof submission[FIGURES_SEEN] === 'string' &&
         submission[FIGURES_SEEN]
           ? { [FIGURES_SEEN]: submission[FIGURES_SEEN] }
+          : {}),
+        // OUTSIDE-1-A4: the words that were ticked, by their digests.
+        ...(operation.transition && wordsTicked(submission).length
+          ? { [WORDS_READ]: wordsTicked(submission) }
           : {}),
       };
 }
@@ -22154,12 +22269,20 @@ export async function renderOutsidePreview(
   const views = boundOutsideViews(payload);
   const pages = outsidePagesOf(payload);
   const alone = views.find(({ viewId }) => viewId === asked);
+  // OUTSIDE-1-C6: a form stands alone too, before a page shows it.
+  const forms = boundOutsideForms(payload);
+  const form = forms.find(({ formId }) => formId === asked);
   const page =
     pages.find(({ pageId }) => pageId === asked) ??
     (alone && {
       title: alone.title,
       audience: alone.audience.kind,
       parts: [{ kind: 'records', viewId: alone.viewId, as: 'cards' } as const],
+    }) ??
+    (form && {
+      title: form.title,
+      audience: 'everyone' as const,
+      parts: [{ kind: 'form', formId: form.formId } as const],
     });
   const { outsideRecords, queryGateway } = gateways;
   const companies = await openAccountsCompanies(view, queryGateway);
@@ -22585,6 +22708,11 @@ export async function renderOutsidePreview(
       const to = pages.find(({ pageId }) => pageId === part.pageId);
       if (to)
         shown.push({ kind: 'page', title: to.title, href: href(to.pageId) });
+      continue;
+    }
+    if ('formId' in part) {
+      const one = forms.find(({ formId }) => formId === part.formId);
+      if (one) shown.push(outsideFormPreview(one, part.kind));
       continue;
     }
     const one = views.find(({ viewId }) => viewId === part.viewId);
@@ -26483,6 +26611,9 @@ const typedRestOf = (submission: SurfaceRuntimeSubmission) =>
     seen: submission[REST_SEEN_FIELD],
     reason: submission[REST_REASON_FIELD],
   });
+/** What is asked on a page of its own before the yes to an action. */
+const questionBeforeYes = (mark: string, label: string, asks: string) =>
+  `<main ${mark}><h1>${escapeHtml(label)}</h1>${asks}</main>`;
 function restQuestion(
   label: string,
   submission: SurfaceRuntimeSubmission,
@@ -26500,7 +26631,50 @@ function restQuestion(
         `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
     )
     .join('');
-  return `<main data-billed-rest><h1>${escapeHtml(label)}</h1><p>${escapeHtml(BILLED_STANDS.rest(rest.lines))}</p><p>Bill the rest first, or say why it never will be. The reason is kept with your name.</p><form method="post" action="${escapeHtml(pathname + search)}">${kept}<input type="hidden" name="${REST_SEEN_FIELD}" value="${escapeHtml(rest.seen)}"><label class="field">${escapeHtml(BILLED_STANDS.restAsk)}<input type="text" name="${REST_REASON_FIELD}" maxlength="${String(REST_REASON_LENGTH)}" required value="${escapeHtml(submission[REST_REASON_FIELD] ?? '')}"></label><button type="submit">Go on</button></form></main>`;
+  return questionBeforeYes(
+    'data-billed-rest',
+    label,
+    `<p>${escapeHtml(BILLED_STANDS.rest(rest.lines))}</p><p>Bill the rest first, or say why it never will be. The reason is kept with your name.</p><form method="post" action="${escapeHtml(pathname + search)}">${kept}<input type="hidden" name="${REST_SEEN_FIELD}" value="${escapeHtml(rest.seen)}"><label class="field">${escapeHtml(BILLED_STANDS.restAsk)}<input type="text" name="${REST_REASON_FIELD}" maxlength="${String(REST_REASON_LENGTH)}" required value="${escapeHtml(submission[REST_REASON_FIELD] ?? '')}"></label><button type="submit">Go on</button></form>`,
+  );
+}
+
+/** OUTSIDE-1-A4: the words an action asks a person to agree to, before its yes.
+ * Every box is empty, also when the page is shown again. */
+export function wordsQuestion(
+  label: string,
+  submission: Readonly<Record<string, string>>,
+  requestUrl: string,
+  { words, changed }: NonNullable<ReturnType<typeof wordsStillToRead>>,
+): string {
+  const { pathname, search } = new URL(
+    requestUrl,
+    'http://surface-runtime.local',
+  );
+  const action = escapeHtml(pathname + search);
+  const kept = Object.entries(submission)
+    .filter(
+      ([name]) =>
+        !isWordsTick(name) &&
+        name !== 'confirmationGrant' &&
+        name !== 'confirmed',
+    )
+    .map(
+      ([name, value]) =>
+        `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
+    )
+    .join('');
+  return questionBeforeYes(
+    'class="standalone__card" data-words-asked',
+    label,
+    `${changed ? '<p role="alert">The words were changed since you read them. Nothing was agreed to and nothing was changed. These are the new ones.</p>' : ''}<p>Read this first. Your name, the time and these very words are kept with the record.</p><form method="post" action="${action}">${kept}${words
+      .map(
+        ({ digest, title, text }) =>
+          `<section aria-labelledby="words_${digest}"><h2 id="words_${digest}">${escapeHtml(title)}</h2><p class="work-log-body">${escapeHtml(text)}</p><label><input type="checkbox" name="agree_${digest}" value="yes" required> I agree to “${escapeHtml(title)}”</label></section>`,
+      )
+      .join(
+        '',
+      )}<button class="primary-action" type="submit">Go on</button> <a class="secondary-action" href="${action}">Back to the record</a></form>`,
+  );
 }
 
 const withoutStatedTime = (submission: SurfaceRuntimeSubmission) =>
@@ -26803,7 +26977,7 @@ async function bookingSetTask(
   const groups = await readGroups();
   const current = groups.get(s.groupId ?? '');
   // Confirm and Cancel show the positions pinned at Hold, not the current declaration.
-  const { sources, body } = sourcesFor(
+  const { sources: declared, body } = sourcesFor(
     surfaces,
     d,
     d.b.operation === 'hold' || !current ? d.b.slots : current[0]!.set.slots,
@@ -26815,7 +26989,7 @@ async function bookingSetTask(
   };
   const get = async (
     queryId: string,
-    extra: Record<string, string | Record<string, string>> = {},
+    extra: Record<string, string | readonly string[]> = {},
   ) => {
     const scope = registeredSemanticQueryFromPinnedView(
       view,
@@ -26837,20 +27011,73 @@ async function bookingSetTask(
       throw new Error(label + ' is unavailable.');
     return res.records[0];
   };
-  const owner = await get(body.getQueryId);
+  // ROUTES-3B: a role that books what a link of the record names.
+  const links = d.b.operation === 'hold' ? (d.b.links ?? []) : [];
+  const owner = await get(
+    body.getQueryId,
+    links.length
+      ? { relationTargets: links.map(({ relationId }) => relationId) }
+      : {},
+  );
+  const named = new Map(
+    links.map(({ slotId, relationId }) => [
+      slotId,
+      owner.relationLabels?.[relationId]?.recordId ?? null,
+    ]),
+  );
+  const sources = declared.filter(
+    ({ slotId }) =>
+      named.get(slotId) !== null ||
+      !links.some((one) => one.slotId === slotId && one.mayBeEmpty),
+  );
   const title = d.op.label ?? 'Reserve resources';
+  // Said before anyone fills in times: a link that has to be filled is empty.
+  // One that leads where the person may not look is left to the writer.
+  const unnamed = declared.filter(({ slotId }) =>
+    links.some((one) => {
+      const says = owner.relationLabels?.[one.relationId];
+      return (
+        one.slotId === slotId &&
+        !one.mayBeEmpty &&
+        says?.recordId === null &&
+        says.label === null
+      );
+    }),
+  );
+  if (unnamed.length && !s.confirmationGrant)
+    return {
+      title,
+      html: `<p role="alert">${escapeHtml(`This ${label} does not say yet what to book for ${unnamed.map(({ roleLabel }) => roleLabel).join(', ')}. Fill that in on the ${label} first, then come back.`)}</p>`,
+    };
   const base = setHidden('bookingSet', d.op.operationId);
   let message = '',
     review = '';
   if (s.confirmationGrant && s.prepared && s.idempotencyKey) {
-    const args = (
-      d.b.operation === 'hold' ? ExactSetHoldInput : ExactSetChangeInput
-    ).parse(JSON.parse(s.prepared));
+    const args = exactSetInput(d.b.operation).parse(JSON.parse(s.prepared));
     // BOOKING-SLOT-UI-3: a member's state limit refuses the set in plain
     // words, naming the member's role and its allowed states (never the root's).
     const limitRefusal = (error: unknown) => {
-      if (refusalCode(error, 'booking') !== 'booking.ownerStateNotAllowed')
-        throw error;
+      const code = refusalCode(error, 'booking');
+      if (code !== 'booking.ownerStateNotAllowed') {
+        // ROUTES-3B: any other reason that has words is said in them.
+        const said =
+          code &&
+          bookingRefusal(
+            code,
+            d.b.operation,
+            {
+              unit: 'One of them',
+              owner: label,
+              role: title,
+              zone: null,
+              pinnedDeadline: null,
+              verb: bookingVerb(d.b.operation),
+            },
+            Date.now(),
+          );
+        if (!said) throw error;
+        return said.sentence;
+      }
       const limit = allowedStates(view, d.op.operationId);
       const slotId = limit?.slotIds.length === 1 ? limit.slotIds[0] : undefined;
       return bookingRefusal(
@@ -26921,9 +27148,12 @@ async function bookingSetTask(
         title,
         html:
           '<p role="status">Resources ' +
-          { hold: 'held', confirm: 'confirmed', cancel: 'cancelled' }[
-            d.b.operation
-          ] +
+          {
+            hold: 'held',
+            confirm: 'confirmed',
+            cancel: 'cancelled',
+            changeInterval: 'booked for the new times',
+          }[d.b.operation] +
           '.</p><ul>' +
           committed.join('') +
           '</ul>',
@@ -26941,7 +27171,8 @@ async function bookingSetTask(
       );
       const operand = query?.legalEntityScope?.operand.parameterId;
       const member = current?.find((m) => m.slotId === source.slotId);
-      const resource = member?.resourceId ?? s['resource' + i];
+      const link = named.get(source.slotId) ?? null;
+      const resource = member?.resourceId ?? link ?? s['resource' + i];
       const ask = async (selection: { ids?: string[]; cursor?: string }) => {
         const res = await gateways.queryGateway.invoke(view, {
           schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
@@ -26964,9 +27195,13 @@ async function bookingSetTask(
       };
       const cursor = s['more' + i] ?? s['page' + i];
       let page = await ask(
-        member ? { ids: [member.resourceId] } : cursor ? { cursor } : {},
+        member || link
+          ? { ids: [member?.resourceId ?? link!] }
+          : cursor
+            ? { cursor }
+            : {},
       );
-      if (page?.restart) page = await ask({});
+      if (page?.restart && !link) page = await ask({});
       if (
         !page ||
         (member &&
@@ -26976,6 +27211,7 @@ async function bookingSetTask(
       if (
         resource &&
         !member &&
+        !link &&
         !page.resources.some((r) => r.recordId === resource)
       ) {
         const selected = await ask({ ids: [resource] });
@@ -26997,17 +27233,38 @@ async function bookingSetTask(
     )
   )
     throw new Error('The company calendar changed.');
+  const times = d.b.operation === 'changeInterval';
+  /** The time it is booked for now, as the company's clock says it. */
+  const booked = (member: SavedBooking | undefined, end: 'start' | 'end') => {
+    if (!member || !times) return undefined;
+    const at = dateTimeWriteAt(
+      new Date(member.agreed[end]).toISOString(),
+      first.zone,
+    );
+    return {
+      civil: at.civil.replace(/(?::00)?\.000$/u, ''),
+      offset: String(at.offsetSeconds),
+    };
+  };
   const list = pages
     .map(({ source, page, member, resource, cursor }, i) => {
-      if (member)
+      if (member && !times)
         return `<li>${escapeHtml(source.roleLabel)} · ${escapeHtml(page.resources[0]?.label ?? 'Resource')} · ${escapeHtml(member.agreed.start)} – ${escapeHtml(member.agreed.end)} · ${escapeHtml(member.state)}</li>`;
-      return `<fieldset><legend>${escapeHtml(source.roleLabel)}</legend><label>Resource <select name="resource${i}" required><option value="">Choose a resource</option>${page.resources.map((r) => `<option value="${escapeHtml(r.recordId)}"${resource === r.recordId ? ' selected' : ''}>${escapeHtml(r.label ?? r.recordId)}</option>`).join('')}</select></label>${cursor ? setHidden('page' + i, cursor) : ''}${page.cursor ? '<button formnovalidate name="more' + i + '" value="' + escapeHtml(page.cursor) + '">More resources</button>' : ''}${(
+      return `<fieldset><legend>${escapeHtml(source.roleLabel)}</legend>${member ? `<p>${escapeHtml(page.resources[0]?.label ?? 'Resource')} · ${escapeHtml(member.agreed.start)} – ${escapeHtml(member.agreed.end)}</p>` : `<label>Resource <select name="resource${i}" required><option value="">Choose a resource</option>${page.resources.map((r) => `<option value="${escapeHtml(r.recordId)}"${resource === r.recordId ? ' selected' : ''}>${escapeHtml(r.label ?? r.recordId)}</option>`).join('')}</select></label>`}${cursor ? setHidden('page' + i, cursor) : ''}${page.cursor ? '<button formnovalidate name="more' + i + '" value="' + escapeHtml(page.cursor) + '">More resources</button>' : ''}${(
         ['start', 'end'] as const
       )
         .map((key) => {
           // No default hours: the first position's entry prefills the others.
-          const value = s[key + i] ?? (i > 0 ? s[key + '0'] : undefined) ?? '';
-          const offset = s[key + 'Offset' + i];
+          const value =
+            s[key + i] ??
+            booked(member, key)?.civil ??
+            (i > 0 ? s[key + '0'] : undefined) ??
+            '';
+          const offset =
+            s[key + 'Offset' + i] ??
+            (s[key + i] === undefined
+              ? booked(member, key)?.offset
+              : undefined);
           const resolved = resolveTypedEntry(value, first.zone);
           const offsets =
             resolved.status === 'refused' && 'offsets' in resolved
@@ -27074,12 +27331,12 @@ async function bookingSetTask(
             recordId,
             expectedOwnerRevision: owner.revision,
           };
-          if (member)
-            return {
-              ...ownerInput,
-              bookingId: member.bookingId,
-              bookingRevision: member.revision,
-            };
+          const known = member && {
+            ...ownerInput,
+            bookingId: member.bookingId,
+            bookingRevision: member.revision,
+          };
+          if (known && !times) return known;
           if (!resource || !page.resources.some((r) => r.recordId === resource))
             throw new Error('Choose an available resource for every position.');
           const bound = (key: string) => {
@@ -27096,6 +27353,18 @@ async function bookingSetTask(
             end = bound('end');
           if (start.instant >= end.instant)
             throw new Error('End must follow Start.');
+          const agreed = {
+            interval: {
+              kind: 'time' as const,
+              start: s['start' + i],
+              end: s['end' + i],
+              startOffsetSeconds: start.offsetSeconds,
+              endOffsetSeconds: end.offsetSeconds,
+            },
+            reviewed: { start: start.instant, end: end.instant },
+          };
+          // What is free is asked by the writer, without its own old times.
+          if (known) return { ...known, ...agreed };
           const availability =
             d.b.availabilityQueries?.[d.b.slots.indexOf(source.slotId)];
           const q =
@@ -27142,17 +27411,29 @@ async function bookingSetTask(
             ...ownerInput,
             resourceId: resource,
             quantity: '1',
-            interval: {
-              kind: 'time',
-              start: s['start' + i],
-              end: s['end' + i],
-              startOffsetSeconds: start.offsetSeconds,
-              endOffsetSeconds: end.offsetSeconds,
-            },
-            reviewed: { start: start.instant, end: end.instant },
+            ...agreed,
           };
         }),
       );
+      const follows = times
+        ? datesFollow(
+            view,
+            entity,
+            owner.values,
+            pages.flatMap(({ source, member }, i) =>
+              member
+                ? [
+                    {
+                      slotId: source.slotId,
+                      now: member.agreed,
+                      next: (members[i] as { reviewed: typeof member.agreed })
+                        .reviewed,
+                    },
+                  ]
+                : [],
+            ),
+          )
+        : undefined;
       const args =
         d.b.operation === 'hold'
           ? ExactSetHoldInput.parse({
@@ -27163,10 +27444,11 @@ async function bookingSetTask(
               },
               members,
             })
-          : ExactSetChangeInput.parse({
+          : exactSetInput(d.b.operation).parse({
               companyId: company,
               groupId: s.groupId,
               members,
+              ...(follows === undefined ? {} : { ownerDates: follows }),
             });
       const grant = await gateways.operationMediation.renderConfirmationGrant(
         view,
@@ -27181,9 +27463,9 @@ async function bookingSetTask(
         ),
       );
       const agreed =
-        'calendar' in args
+        'interval' in args.members[0]!
           ? '<ul>' +
-            args.members
+            (args as ReturnType<typeof ExactSetHoldInput.parse>).members
               .map(
                 (m, i) =>
                   '<li>' +
@@ -27191,8 +27473,8 @@ async function bookingSetTask(
                   ' · ' +
                   escapeHtml(
                     pages[i]!.page.resources.find(
-                      (r) => r.recordId === m.resourceId,
-                    )?.label ?? m.resourceId,
+                      (r) => r.recordId === pages[i]!.resource,
+                    )?.label ?? 'Resource',
                   ) +
                   ' · ' +
                   escapeHtml(m.interval.start) +
@@ -27205,7 +27487,10 @@ async function bookingSetTask(
                   ')</li>',
               )
               .join('') +
-            '</ul>'
+            '</ul>' +
+            (follows === undefined
+              ? ''
+              : `<p>${escapeHtml(follows ? `The own dates of this ${label} change with it.` : `The own dates of this ${label} stay as they are.`)}</p>`)
           : '';
       review =
         agreed +

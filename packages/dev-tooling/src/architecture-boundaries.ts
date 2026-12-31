@@ -460,6 +460,12 @@ function scanPlainAuthorityViolations(
   const guestRetention =
     /^db\/migrations\/\d{4}_outside_guest\.sql$/u.test(repoPath) ||
     repoPath === 'db/schema.snapshot.json';
+  // FILE-SEARCH-1: the words of a file are read from it anew at any time. They go
+  // when its bytes go, and when it is read again; only these two statements, each
+  // of one stored content, and their generated schema definition may delete them.
+  const wordsRetention =
+    /^db\/migrations\/\d{4}_file_texts\.sql$/u.test(repoPath) ||
+    repoPath === 'db/schema.snapshot.json';
   const ordinaryDeletes =
     /\b(?:hardDeleteBusinessRecord|physicalDeleteBusinessRecord|purgeBusinessData)\b|\bDELETE\s+FROM\b/gi;
   for (const match of source.matchAll(ordinaryDeletes)) {
@@ -510,6 +516,18 @@ function scanPlainAuthorityViolations(
         'DELETE FROM platform.outside_begun b WHERE b.guest_id = ANY(due);',
         "DELETE FROM platform.outside_guests o WHERE (o.tenant_id, o.environment_id, o.guest_id) IN (SELECT g.tenant_id, g.environment_id, g.guest_id FROM platform.outside_guests g WHERE g.key_digest IS NULL AND g.last_visit <= clock_timestamp() - interval '90 days' LIMIT $1 FOR UPDATE SKIP LOCKED);",
       ].some((statement) => source.startsWith(statement, match.index))
+    )
+      continue;
+    if (
+      wordsRetention &&
+      (source.startsWith(
+        'DELETE FROM platform.file_text_reads x WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (OLD.tenant_id, OLD.environment_id, OLD.owner_scope, OLD.digest);',
+        match.index,
+      ) ||
+        source.startsWith(
+          'DELETE FROM platform.file_texts x WHERE (x.tenant_id, x.environment_id, x.owner_scope, x.digest) = (r.tenant_id, r.environment_id, r.owner_scope, r.digest);',
+          match.index,
+        ))
     )
       continue;
     addViolation(

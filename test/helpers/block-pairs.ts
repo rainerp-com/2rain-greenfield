@@ -218,19 +218,29 @@ export const BLOCKS = {
       'declareChangeHistory',
       'declareFarDates',
       'declareMatching',
+      'declareRowRule',
       'declareFileImport',
       'declareRecordCodes',
+      'declareOddRule',
       'declarePartnerCodes',
+      'declareOtherNames',
       'declareNewBeside',
       'declareReadyBefore',
       'declareBudget',
       'declareMonthlyBooks',
+      'declareNoBillYet',
       // SCREENS-UPGRADE-1: colours, corners and rows of every page.
       'declareCompanyLook',
       // MENU-COUNT-1: how many a view holds, beside an entry of the menu.
       'declareMenuCount',
     ],
     engines: [],
+  },
+  place: {
+    label: 'Work at a place',
+    // ROUTES-3: the order, times and load of a trip, worked out when looked at.
+    kinds: ['declarePlacePlan', 'declareLoadLimits'],
+    engines: ['routing'],
   },
   role: {
     label: 'Roles',
@@ -244,6 +254,7 @@ export const BLOCKS = {
       // OUTSIDE-1: who may see what of a type, for people without a role.
       'declareOutsideView',
       'declareOutsidePage',
+      'declareOutsideForm',
     ],
     engines: [],
   },
@@ -312,6 +323,15 @@ const TYPED_ONLY = [
 const ONLY_READ = [
   CU + 'due-again-offers.ts',
   'nothing is created, sent or refused by itself.',
+] as const;
+const PLACE = CM + 'place-plan.ts';
+const PLACE_READ = [
+  PG + 'place-plan-read.ts',
+  'from the records as they stand now.',
+] as const;
+const PLACE_SAYS = [
+  CU + 'place-plan-words.ts',
+  'Nothing is booked, moved or stored',
 ] as const;
 const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
   record: [
@@ -1943,6 +1963,149 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'saveStaffRole: {',
     ],
   ],
+  // ROUTES-3: a trip is worked out from records and changes none.
+  place: [
+    [
+      'record',
+      'together',
+      'Any type the owner built can be gone to, by its own fields. Limit: it belongs to one company, has a list, and is no line.',
+      PLACE,
+      'be no line of another record.',
+    ],
+    [
+      'link',
+      'together',
+      'A single link leads to what goes out, and links of that to what carries.',
+      PLACE,
+      'to what goes out and comes back.',
+    ],
+    [
+      'line',
+      'together',
+      'A plain total of the lines can be what has to fit; without a line it is not known. Limit: a line itself is no stop.',
+      PLACE,
+      'Choose a number that is typed or kept, or a plain total of lines.',
+    ],
+    [
+      'stage',
+      'together',
+      'Stages in which nobody goes there any more are left out.',
+      PLACE,
+      'Choose stages of ${label}.',
+    ],
+    [
+      'rule',
+      'together',
+      'An action can wait until the order holds, or warn.',
+      CM + 'record-fact.ts',
+      'an action waits for the work plan at a place that goes by its own record type',
+    ],
+    [
+      'approval',
+      'silent',
+      'An action that waits for the order can need an approval too; the order is asked again when it is done.',
+      PG + 'module-runtime-interpreter.ts',
+      'async function requireConditionsMet(',
+    ],
+    [
+      'step',
+      'silent',
+      'A step moves or fills a stop as an edit does; the list shows it at the next look.',
+      ...PLACE_READ,
+    ],
+    [
+      'booking',
+      'silent',
+      'What is booked is not looked at yet, and nothing is booked.',
+      ...PLACE_SAYS,
+    ],
+    [
+      'stock',
+      'silent',
+      'A stop names a number, never an item: what is taken from stock is not on board by itself.',
+      ...PLACE_READ,
+    ],
+    [
+      'count',
+      'refused',
+      'A count of lines is no number a plan can add up.',
+      PLACE,
+      'is worked out each time it is shown.',
+    ],
+    [
+      'raise',
+      'silent',
+      'A button can make stops; each stands in the plan from its next look.',
+      ...PLACE_READ,
+    ],
+    [
+      'price',
+      'silent',
+      'Kilometres and minutes are estimates and bill nothing.',
+      ...PLACE_SAYS,
+    ],
+    ['owed', 'silent', 'A plan reads and changes no amount.', ...PLACE_SAYS],
+    ['books', 'silent', 'A plan posts nothing.', ...PLACE_SAYS],
+    [
+      'cost',
+      'silent',
+      'Kilometres and minutes are estimates and cost nothing in the books.',
+      ...PLACE_SAYS,
+    ],
+    [
+      'time',
+      'silent',
+      'Clocked time does not change a plan: the minutes there are typed.',
+      ...PLACE_READ,
+    ],
+    [
+      'paper',
+      'silent',
+      'No paper prints the order of a trip yet; a list of it can be a file.',
+      CM + 'route-source.ts',
+      'label: `${plan.label}: order and times`,',
+    ],
+    [
+      'auto',
+      'silent',
+      'An automation is not started by a plan that fails: nothing happens, it is only looked at.',
+      ...PLACE_SAYS,
+    ],
+    [
+      'calc',
+      'together',
+      'A stored calculation can be the amount, or the minutes there. A total with a condition is refused.',
+      PLACE,
+      'export function planTotalOf(',
+    ],
+    [
+      'view',
+      'together',
+      'A list over the plan, with views, conditions, totals and a file; and two columns beside a trip.',
+      T + 'place-plan.test.ts',
+      'an ordinary edit is worked out at the next look',
+    ],
+    [
+      'role',
+      'together',
+      'Who may not read one part of it is told nothing by it. Limit: a type with an address cannot be kept to own records.',
+      T + 'place-plan.test.ts',
+      'who may not read one part of it is told nothing by it',
+    ],
+    [
+      'assist',
+      'together',
+      'The assistant drafts the same change as the form.',
+      'test/unit/declare-place-plan-customize.test.ts',
+      'the form and the scripted assistant propose the same member',
+    ],
+    [
+      'due',
+      'silent',
+      'A stop can be due by a day as well; the plan goes by its own window.',
+      ...PLACE_READ,
+    ],
+  ],
   due: [
     [
       'record',
@@ -2128,15 +2291,18 @@ export const CAUSES = {
       'price+auto',
       'books+auto',
       'auto+view',
+      'place+approval',
+      'place+step',
+      'place+raise',
     ],
   },
   happened: {
     label: 'Most blocks do not say that something happened',
-    pairs: ['link+auto', 'count+auto', 'cost+auto', 'paper+auto'],
+    pairs: ['link+auto', 'count+auto', 'cost+auto', 'paper+auto', 'place+auto'],
   },
   now: {
     label: 'No shared record of who has a thing now',
-    pairs: ['link+booking', 'booking+cost', 'booking+time'],
+    pairs: ['link+booking', 'booking+cost', 'booking+time', 'place+booking'],
   },
   quantity: {
     label:
@@ -2147,6 +2313,7 @@ export const CAUSES = {
       'count+price',
       'due+stock',
       'due+count',
+      'place+stock',
     ],
   },
   read: {
@@ -2172,6 +2339,9 @@ export const CAUSES = {
       'due+time',
       'due+paper',
       'due+calc',
+      'place+count',
+      'place+paper',
+      'place+time',
     ],
   },
   line: {
@@ -2198,6 +2368,11 @@ export const CAUSES = {
       'time+assist',
       'due+owed',
       'due+books',
+      'place+due',
+      'place+price',
+      'place+owed',
+      'place+books',
+      'place+cost',
     ],
   },
 } as const satisfies Record<
@@ -2225,8 +2400,12 @@ export const CHOICES = {
     partsBilled: ['rule+stock'],
     clocksStopped: ['rule+time'],
     linkedHereIn: ['link+rule', 'stage+rule'],
+    // OUTSIDE-1-A3: at least one record of a type names it, in time.
+    linkedHas: ['link+rule', 'stage+rule'],
     countedInFull: ['rule+count'],
     textGiven: ['record+rule', 'stage+rule'],
+    // OUTSIDE-1-A4: words a person agrees to, kept with the record.
+    wordsAgreed: ['record+rule', 'stage+rule'],
     linkedActive: ['link+rule', 'line+rule'],
     linksAgree: ['link+rule'],
     numberGiven: ['record+rule', 'stage+rule'],
@@ -2235,6 +2414,7 @@ export const CHOICES = {
     noOther: ['record+rule', 'stage+rule'],
     // PAY-FILE-1: a field of the record, or of the one a link leads to.
     unchangedFor: ['record+rule', 'link+rule', 'stage+rule'],
+    planHolds: ['stage+rule', 'place+rule'],
     filesGiven: ['rule+paper', 'stage+paper'],
     whenThen: ['record+rule', 'link+rule', 'stage+rule'],
     creditLimit: ['link+rule', 'line+rule', 'stage+rule', 'rule+books'],
@@ -2258,8 +2438,12 @@ export const CHOICES = {
     partsBilled: ['rule+stock'],
     clocksStopped: ['rule+time'],
     linkedHereIn: ['link+rule', 'stage+rule'],
+    // OUTSIDE-1-A3: at least one record of a type names it, in time.
+    linkedHas: ['link+rule', 'stage+rule'],
     countedInFull: ['rule+count'],
     textGiven: ['record+rule', 'stage+rule'],
+    // OUTSIDE-1-A4: words a person agrees to, kept with the record.
+    wordsAgreed: ['record+rule', 'stage+rule'],
     linkedActive: ['link+rule', 'line+rule'],
     linksAgree: ['link+rule'],
     hasLine: ['line+rule', 'stage+rule'],
@@ -2267,6 +2451,7 @@ export const CHOICES = {
     noOther: ['record+rule', 'stage+rule'],
     // PAY-FILE-1: a field of the record, or of the one a link leads to.
     unchangedFor: ['record+rule', 'link+rule', 'stage+rule'],
+    planHolds: ['stage+rule', 'place+rule'],
     creditLimit: ['link+rule', 'line+rule', 'stage+rule', 'rule+books'],
     // GOING-OUT-1: asked again when what it booked or takes from stock goes.
     billsPaid: ['stage+rule', 'rule+booking', 'rule+stock', 'rule+books'],
@@ -2324,6 +2509,10 @@ export const CHOICES = {
     // The page of what a button has not billed yet.
     ready: ['stage+raise', 'raise+view'],
     condition: ['rule+raise', 'link+raise'],
+    // OUTSIDE-1-A5: what the answers of a copied choice become.
+    answers: ['record+raise', 'line+raise'],
+    // OUTSIDE-1-A6: files of the record and of its lines, onto what it makes.
+    files: ['record+raise', 'line+raise'],
   },
   /** What a total reads. */
   'total reads': {

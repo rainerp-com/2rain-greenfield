@@ -41,7 +41,7 @@
     {
       "name": "booking-state-limit-kit-members",
       "claim": "S8: an exact set cannot bypass a member role's limit; booking_apply_kit checks each member operation's own precondition at its own owner row (silent harm: the set holds a unit on a Quote order). The mutation checks the root's precondition (true) instead, still reading the owner's state.",
-      "file": "db/migrations/0141_booking_state_limit.sql",
+      "file": "db/migrations/0459_booking_set_times.sql",
       "original": "      IF NOT north_star_internal.booking_owner_state_allowed(t,e,storage,slot->>'ownerEntity',command,plan->'precondition',(m->>'recordId')::uuid)",
       "replacement": "      IF NOT north_star_internal.booking_owner_state_allowed(t,e,storage,slot->>'ownerEntity',command,group_op->'precondition',(m->>'recordId')::uuid)",
       "test": {

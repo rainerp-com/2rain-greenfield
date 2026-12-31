@@ -947,7 +947,7 @@
     {
       "name": "int1a-authority-permission",
       "claim": "Only the owner may decide a connection; who manages connections may not (DOOR-1, one ruling for every kind).",
-      "file": "db/migrations/0441_program_door.sql",
+      "file": "db/migrations/0450_program_door.sql",
       "original": "  SELECT c IS NOT NULL AND coalesce(north_star_internal.standing_is_owner(t, e, p), false)",
       "replacement": "  SELECT c IS NOT NULL AND (coalesce(north_star_internal.standing_is_owner(t, e, p), false) OR EXISTS (SELECT FROM platform.current_policy_memberships m WHERE (m.tenant_id, m.environment_id, m.principal_id) = (t, e, p)))",
       "test": {
@@ -975,7 +975,7 @@
     {
       "name": "int1a-authority-company-required",
       "claim": "A connection decision with no company is refused, even for the owner (INT-1a-confirm item 6).",
-      "file": "db/migrations/0441_program_door.sql",
+      "file": "db/migrations/0450_program_door.sql",
       "original": "  SELECT c IS NOT NULL AND coalesce(north_star_internal.standing_is_owner(t, e, p), false)",
       "replacement": "  SELECT coalesce(north_star_internal.standing_is_owner(t, e, p), false)",
       "test": {

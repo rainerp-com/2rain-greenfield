@@ -49,7 +49,7 @@
         {
           "file": "test/unit/several-units-twice.test.ts",
           "name": "one call for each provider, the price locks last",
-          "expected": "Expected values to be strictly"
+          "expected": "one record at two cursors has moved"
         }
       ]
     },
@@ -258,7 +258,7 @@
     {
       "name": "su-closed-in-sql",
       "claim": "Nor by the database (silent harm: the same, through a worker that does not ask).",
-      "file": "db/migrations/0416_stock_holds.sql",
+      "file": "db/migrations/0438_button_lists_closed.sql",
       "original": " || @.kind == \"addRatePlanVersion\").**.within')",
       "replacement": " || @.kind == \"addRatePlanVersion\").**.within_')",
       "test": {

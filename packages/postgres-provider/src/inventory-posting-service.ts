@@ -65,6 +65,7 @@ import {
 } from '../../runtime/src/operation-fault.js';
 import { runWriteCheck, setTrustedIdentity } from './request-context.js';
 import { closedThroughWords } from '../../runtime/src/company-time.js';
+import { calendarAt, daySpans } from './day-spans.js';
 import { companyAccountHorizon } from './open-item-detail.js';
 import {
   recordWriterAttempt,
@@ -7010,8 +7011,12 @@ async function enforcePeriodLock(
     const lock = closedThrough.toISOString();
     // LOST-SAYS-1: the day a person reads is the company's own.
     // Whatever happens to that read, this is still the refusal.
-    const calendar = await asRuntime(client, () =>
-      companyAccountHorizon(client, legalEntityId),
+    const calendar = await asRuntime(client, async () =>
+      calendarAt(
+        closedThrough,
+        await daySpans(client, legalEntityId),
+        await companyAccountHorizon(client, legalEntityId),
+      ),
     ).catch(() => null);
     throw postingError(
       'INVENTORY_PERIOD_CLOSED',

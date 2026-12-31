@@ -3,10 +3,26 @@
  * states the whole function again. The last text holds the rows of all of them.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { STAFF_KINDS_NEVER_OPENED } from '../../packages/postgres-provider/src/staff-review-kinds.js';
-import { functionTexts } from '../helpers/last-function-text.js';
+import {
+  openedKinds,
+  partWaits,
+  readyFormMember,
+  STAFF_KINDS_NEVER_OPENED,
+  STAFF_PARTS_OPENABLE,
+} from '../../packages/postgres-provider/src/staff-review-kinds.js';
+import {
+  closedInSets,
+  OPEN_IN_A_SET,
+  OPENS_BY_NAME,
+} from '../helpers/closed-in-sets.js';
+import {
+  changesInPlace,
+  functionTexts,
+  lastFunctionText,
+} from '../helpers/last-function-text.js';
 
 test('the last text of the closed parts holds the rows of every earlier one', () => {
   const rows = (sql: string) =>
@@ -42,6 +58,7 @@ const OF_LANES: Readonly<Record<string, readonly string[]>> = {
     'arrangeLayout $.**.written',
   ],
   'BOOKS-REPORT-1': ['addReportRevision $.**.sourceId'],
+  'EXPLAIN-1': ['addReportRevision $.**.explain'],
   'TICK-ACT-1': ['addPopupActionRevision $.**.kind ? (@ == "tickedRows")'],
   'RECORD-PARTS-1': [
     'addLayoutRevision $.**.kind ? (@ == "arrangeParts")',
@@ -83,6 +100,19 @@ const OF_LANES: Readonly<Record<string, readonly string[]>> = {
     'saveListView $.**.fileOnce',
     'addDocumentTemplateRevision $.**.words',
   ],
+  'TOGETHER-1': ['declareDocumentGeneration $.**.eachCustomer'],
+  'OUTSIDE-1-A1': ['guardMove $.**.askedWhen'],
+  'OUTSIDE-1-A3': ['guardMove $.**.kind ? (@ == "linkedHas")'],
+  'OUTSIDE-1-A4': ['guardMove $.**.kind ? (@ == "wordsAgreed")'],
+  'ROUTES-3': [
+    'guardMove $.**.kind ? (@ == "planHolds")',
+    'declareBookingSet $.**.times',
+    'declareBookingSet $.**.links',
+  ],
+  'OUTSIDE-1-A6': [
+    'declareDocumentGeneration $.**.files',
+    'declareDocumentGeneration $.**.kind ? (@ == "files")',
+  ],
   // A view kept by a comparison; a query, a drawing and a workflow are whole
   // kinds that are never opened (below).
   'CODE-READ-1': ['saveListView $.**.conditions'],
@@ -100,9 +130,9 @@ const OF_LANES: Readonly<Record<string, readonly string[]>> = {
 
 for (const [lane, closed] of Object.entries(OF_LANES))
   test(`the last text of the closed parts holds the rows of ${lane}`, () => {
-    const last = functionTexts(
+    const last = lastFunctionText(
       'north_star_internal.staff_member_closed_part',
-    ).at(-1)!.text;
+    );
     for (const row of closed) {
       const [kind, ...path] = row.split(' ');
       assert.equal(
@@ -142,9 +172,28 @@ for (const [name, row] of [
 /** BATCH-285: a part that waits for a yes of its own, by its name, in the other
  * list. The next text of that function has to hold these as well. */
 test('the last text of the parts that wait names those of BILL-CONTROL-1', () => {
-  const last = functionTexts('north_star_internal.staff_part_waits').at(-1)!;
+  const last = lastFunctionText('north_star_internal.staff_part_waits');
   for (const part of ['approvalLines', 'supplierMoney'])
-    assert.equal(last.text.split(`('${part}',jsonb_path_exists(`).length, 2);
+    assert.equal(last.split(`('${part}',jsonb_path_exists(`).length, 2);
+});
+
+test('every closed part of a kind that a ready form writes waits inside a set too', () => {
+  const taken = (names: readonly string[]) =>
+    closedInSets()
+      .filter(
+        ({ change }) =>
+          change.patches.every((one) => readyFormMember(one as never)) &&
+          !partWaits(change, openedKinds(names)),
+      )
+      .map(({ name }) => name)
+      .sort();
+  assert.ok(closedInSets().length > 50, 'the parts were not read');
+  assert.deepEqual(
+    taken(STAFF_PARTS_OPENABLE),
+    [...Object.keys(OPEN_IN_A_SET), ...Object.keys(OPENS_BY_NAME)].sort(),
+    'a part is closed alone and open inside a set. Put it into onNoForm and into staff_part_waits; if a ready form writes it, on the list of closed-in-sets.ts with the reason',
+  );
+  assert.deepEqual(taken([]), Object.keys(OPEN_IN_A_SET).sort());
 });
 
 test('what a company writes as code is never opened in the real sign-in, by our list or by the database', () => {
@@ -157,4 +206,31 @@ test('what a company writes as code is never opened in the real sign-in, by our 
     assert.ok(STAFF_KINDS_NEVER_OPENED.includes(kind), kind);
     assert.ok(last.includes(`'${kind}'`), kind);
   }
+});
+
+test('the last text that the tests read is the one that lives in the database, with every change in place', () => {
+  const { routines } = JSON.parse(
+    readFileSync('db/schema.snapshot.json', 'utf8'),
+  ) as { routines: { schema: string; name: string; definition: string }[] };
+  const body = (text: string) => /\$(\w*)\$([\s\S]*)\$\1\$/u.exec(text)![2];
+  for (const name of ['staff_member_closed_part', 'staff_part_waits']) {
+    const live = routines.filter(
+      (one) => one.schema === 'north_star_internal' && one.name === name,
+    );
+    assert.equal(live.length, 1);
+    assert.equal(
+      body(lastFunctionText(`north_star_internal.${name}`)),
+      body(live[0]!.definition),
+      name,
+    );
+  }
+  // A form nobody taught the reader is refused, never passed over.
+  assert.throws(
+    () =>
+      changesInPlace(
+        'x.y',
+        "DO $$ BEGIN EXECUTE overlay(pg_get_functiondef('x.y(uuid)'::regprocedure) placing 'a' from 1); END $$;",
+      ),
+    /in a form nobody can read/u,
+  );
 });

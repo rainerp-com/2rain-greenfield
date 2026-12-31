@@ -23,6 +23,7 @@ import {
 import { meetingColumns, meetingsOf } from './source-beside.js';
 import { takingColumns, type SourceTaking } from './source-ask.js';
 import { conditionColumns } from './source-condition.js';
+import { causeColumns, causesMeet } from './source-explain.js';
 
 /** A lower runtime does not know the body and could not run the report. */
 export const SOURCE_REPORT_SURFACE_READER = 275;
@@ -107,9 +108,10 @@ export function sourceReportBindingProblem(
 /** The columns a report uses, and those their figures cannot do without. */
 export function usedSourceColumns(
   source: ProvidedSource,
-  { keep, rows, figures, balance, day }: SourceReportChoices,
+  { keep, rows, figures, balance, day, explain }: SourceReportChoices,
 ): ReadonlySet<string> {
   const used = new Set([
+    ...(explain ? causeColumns(explain) : []),
     ...conditionColumns(keep),
     ...figures.map((one) => one.columnId),
     ...(balance?.by ?? []),
@@ -149,19 +151,10 @@ export const opensBy = (
 const only = (
   source: ProvidedSource,
   choices: SourceReportChoices,
-  /** A figure of two sides opens its rows: what names one is kept too. */
-  opens = false,
-  /** What its rows meet the other side by. */
-  meets: readonly string[] = [],
-  /** BOOKS-ASK-1: what is asked beside the report's own choices. */
-  also: readonly string[] = [],
+  /** Columns to keep beside those the report uses itself. */
+  also: Iterable<string> = [],
 ): ProvidedSource => {
-  const used = new Set([
-    ...usedSourceColumns(source, choices),
-    ...(opens ? opensBy(source) : []),
-    ...meets,
-    ...also,
-  ]);
+  const used = new Set([...usedSourceColumns(source, choices), ...also]);
   for (const { columnId, value } of source.columns)
     if (used.has(columnId) && value.kind === 'record' && value.title)
       used.add(value.title.columnId);
@@ -188,23 +181,30 @@ export function openedSourceReport(
   const beside = theirChoices(choices);
   const theirs = beside && sources.of(beside.sourceId);
   const met = (theirs && meetingsOf(choices, source, theirs)) ?? [];
+  const causes = theirs ? causesMeet(choices, source, theirs) : [];
   return {
     choices,
+    // A figure of two sides opens its rows: what names one is kept too, and
+    // what its rows meet the other side by.
     source: only(
       source,
       choices,
-      beside !== undefined,
-      meetingColumns(source, met, 'ours'),
+      // A figure of two sides opens its rows: what names one is kept too, and
+      // what its rows meet the other side by.
+      beside && [
+        ...opensBy(source),
+        ...meetingColumns(source, met, 'ours'),
+        ...causes.flatMap((one) => one.ours),
+      ],
     ),
     ...(stood && { stood: only(stood, choices) }),
     ...(beside &&
       theirs && {
-        theirs: only(
-          theirs,
-          beside,
-          true,
-          meetingColumns(theirs, met, 'theirs'),
-        ),
+        theirs: only(theirs, beside, [
+          ...opensBy(theirs),
+          ...meetingColumns(theirs, met, 'theirs'),
+          ...causes.flatMap((one) => one.theirs),
+        ]),
       }),
   };
 }
@@ -234,13 +234,7 @@ export function askedSourceReport(
               !(source.rowOf && columnId === source.standsFor?.columnId),
           ),
         }
-      : only(
-          source,
-          choices,
-          false,
-          [],
-          takingColumns(taking, conditionColumns),
-        ),
+      : only(source, choices, takingColumns(taking, conditionColumns)),
     ...(stood && { stood: only(stood, choices) }),
   };
 }

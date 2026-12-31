@@ -62,6 +62,7 @@ import {
 } from './ordered-for.js';
 import { COUNT } from './scan-starts.js';
 import { scannedThing } from '../../../packages/runtime/src/record-codes.js';
+import { foundByName } from '../../../packages/runtime/src/other-names.js';
 import { pinnedPartnerCodes } from '../../../packages/canonical-model/src/partner-codes.js';
 import {
   partnerCodesNamed,
@@ -2422,6 +2423,18 @@ async function editorResponse(
         break;
       }
     }
+    // OTHER-NAMES-1: a record found by another name says by which.
+    if (type && state.term)
+      for (const [recordId, name] of await foundByName(
+        { view, company: scope, queries: gateways.queryGateway },
+        type,
+        state.term,
+        records.map((record) => ({
+          recordId: record.recordId,
+          texts: Object.values(record.values),
+        })),
+      ).catch(() => new Map<string, string>()))
+        if (!said.has(recordId)) said.set(recordId, `also called ${name}`);
     const lookup = {
       term: state.term,
       records,

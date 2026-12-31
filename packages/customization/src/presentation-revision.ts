@@ -398,8 +398,16 @@ function lookCondition(
   ): Condition => {
     switch (one.kind) {
       case 'required':
+      case 'linkedHas':
         return one;
+      // What a page looks like is kept in the narrower language of its reader.
+      case 'hasWords':
+      case 'dayOfMonth':
+        throw new Error(
+          'What a page looks like cannot go by the words in a text or by the day of a month. Compare with a whole value or a fixed day.',
+        );
       case 'not':
+      case 'someLine':
         return { ...one, term: walk(one.term, each) };
       case 'all':
       case 'any':

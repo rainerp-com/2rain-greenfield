@@ -616,6 +616,8 @@ export function workflowEngines(
       if (stop || found?.status !== 'review') return stop!;
       const { proposal, does, moved, digest } = found;
       const parts = await before(view, proposal, moved);
+      if (does.warnings)
+        parts.push({ kind: 'follows', sentences: does.warnings });
       if (does.figures)
         parts.push({
           kind: 'table',

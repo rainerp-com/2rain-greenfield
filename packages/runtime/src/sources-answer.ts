@@ -48,6 +48,7 @@ import {
 export type { SourceTaking };
 import {
   askedSourceReport,
+  openedSourceReport,
   type SourceReport,
 } from '../../canonical-model/src/source-report-body.js';
 import {
@@ -67,6 +68,7 @@ import {
   isFigureColumn,
   reportColumns,
   ROWS_COLUMN,
+  theirChoices,
   type SourceReportChoices,
 } from '../../canonical-model/src/source-report.js';
 import {
@@ -79,7 +81,9 @@ import type {
   RequestRuntimeView,
 } from './request-runtime-view.js';
 import type { restsAsker } from './engine-rests.js';
+import { SHARED_LIST_QUERY_VERSION } from './list-behavior/index.js';
 import { reportBodyFields, reportCollection } from './report-authorization.js';
+import { besideRows, whatChanged } from './source-answer-changes.js';
 import {
   givenSoFar,
   holdMark,
@@ -116,6 +120,39 @@ export interface SourceRowsPage {
   readonly said: readonly string[];
   readonly workedOut?: WorkedOutMark;
 }
+/** What typed words found. `rows` is the first page alone; `count` is all. */
+export interface TypedRows extends Pick<
+  SourceRowsPage,
+  'rows' | 'count' | 'kept' | 'today'
+> {
+  /** There is more than is counted. */
+  readonly more: boolean;
+  /** Parts, by name, that could not be read just now. */
+  readonly unread: readonly string[];
+  /** What the source says of its answer itself. */
+  readonly said: string | null;
+}
+/** FILE-SEARCH-1: how the first page of what typed words find is asked. */
+export const typedRowsAsked = (
+  { order, sourceId }: ProvidedSource,
+  text: string,
+  most: number,
+) => ({
+  includeArchived: false,
+  list: {
+    schemaVersion: SHARED_LIST_QUERY_VERSION,
+    cursor: null,
+    pageSize: most,
+    search: text,
+    matchMode: 'substring',
+    sort: order.map(({ columnId, direction }) => ({
+      fieldId: columnId,
+      direction,
+    })),
+    relationLabels: [],
+    source: sourceId,
+  },
+});
 type SourceNone =
   | { readonly kind: 'days' | 'hidden' | 'narrow' | 'unavailable' }
   | { readonly kind: 'refused'; readonly why: string };
@@ -138,6 +175,9 @@ export interface SourceAnswerHost {
     parameters: SourceAsked['parameters'],
     taking: SourceAsked['taking'],
   ): Promise<SourceAskAnswer>;
+  /** FILE-SEARCH-1: what a source that answers typed words finds, as its list
+   * shows it to this person, the best first; null: nothing of it is theirs. */
+  typed?(source: ProvidedSource, text: string): Promise<TypedRows | null>;
   /** A report over the fields of a list, as its page reads it. */
   grouped(
     queryId: string,
@@ -245,7 +285,9 @@ function sourcesInUse(
     .sort((a, b) => (a < b ? -1 : 1))
     .flatMap((id) => {
       // The records of a list are asked by the list's own query.
-      const one = index.ofCompany(id) ? undefined : index.of(id);
+      const one = index.ofCompany(id)
+        ? undefined
+        : (index.of(id) ?? index.answering(id));
       return one ? [one] : [];
     });
 }
@@ -335,7 +377,7 @@ export async function askable(host: SourceAnswerHost): Promise<{
       id: source.sourceId,
       label: source.label,
       what: 'source',
-      words: `${source.row}; ${source.speaksOf === 'now' ? 'as it is now' : source.speaksOf === 'day' ? 'as it stood at the end of a day' : 'has a period'}`,
+      words: `${source.row}; ${source.answersText ? 'asked with arguments {"text"}, the words to look for' : source.speaksOf === 'now' ? 'as it is now' : source.speaksOf === 'day' ? 'as it stood at the end of a day' : 'has a period'}`,
     });
   }
   return { open, kept };
@@ -362,7 +404,9 @@ export function sourceContract(
     label: found.label,
     oneRowIs: source.row,
     ...(source.explains && { explains: source.explains }),
-    arguments: 'as erp_query says for a report or a source',
+    arguments: source.answersText
+      ? '{"text"}: the words to look for'
+      : 'as erp_query says for a report or a source',
     time:
       source.speaksOf === 'now'
         ? 'as it is now; "day" names the day its rows count on'
@@ -442,8 +486,9 @@ export async function seesWhole(
       from,
       ...asks,
     };
-  const { source, label } = found;
-  for (const { rests } of [...source.parts, ...source.columns]) {
+  const { label } = found;
+  const read = bothOf(found);
+  for (const { rests } of read.flatMap((of) => [...of.parts, ...of.columns])) {
     if (!rests) continue;
     const may = await ask(rests);
     if (
@@ -453,11 +498,14 @@ export async function seesWhole(
     )
       return { label, whole: false, from, ...asks };
   }
-  // One that judges its rows itself, or gives each person their own, is told
-  // to nobody else.
+  // One that judges its rows itself, gives each person their own, or adds up
+  // several companies (each asked by itself, and here only this one) is told to
+  // nobody else.
   return {
     label,
-    whole: !source.judged && source.rows !== 'mine',
+    whole: read.every(
+      (of) => !of.judged && of.rows !== 'mine' && of.companies !== 'several',
+    ),
     from,
     ...asks,
   };
@@ -495,14 +543,21 @@ export function workedOutFrom(found: Found): readonly string[] {
       ]),
     ].sort();
   }
-  const { source } = found;
+  const read = bothOf(found);
   const rests = restsTogether(
-    [...source.parts, ...source.columns].flatMap(({ rests }) => rests ?? []),
+    read
+      .flatMap((of) => [...of.parts, ...of.columns])
+      .flatMap(({ rests }) => rests ?? []),
   );
   return [
-    `source ${source.sourceId}`,
-    // Each person's own, or judged row by row: no right to a list says it.
-    ...(source.judged || source.rows === 'mine' ? ['for who asks alone'] : []),
+    ...new Set(read.map((of) => `source ${of.sourceId}`)),
+    // Each person's own, judged row by row, or of several companies: no right
+    // to a list here says it.
+    ...(read.some(
+      (of) => of.judged || of.rows === 'mine' || of.companies === 'several',
+    )
+      ? ['for who asks alone']
+      : []),
     ...Object.entries(rests).flatMap(([kind, all]) =>
       (all as readonly unknown[]).map(
         (one) => `${kind} ${typeof one === 'string' ? one : canonicalize(one)}`,
@@ -519,9 +574,19 @@ type Found =
       readonly source: ProvidedSource;
       /** The report's own, when a report is asked. */
       readonly choices: SourceReportChoices | null;
+      /** What a report of two lists reads beside it. */
+      readonly theirs?: ProvidedSource;
       readonly report?: RegisteredReport;
     }
   | { readonly kind: 'grouped'; readonly report: RegisteredReport };
+/** What it reads: one list, or the two that stand beside each other. */
+const bothOf = ({
+  source,
+  theirs,
+}: Extract<Found, { readonly kind: 'over' }>): readonly ProvidedSource[] => [
+  source,
+  ...(theirs ? [theirs] : []),
+];
 /** What an ID or a short name stands for in the design of this company. */
 export function lookedUp(
   { view, sources }: Pick<SourceAnswerHost, 'view' | 'sources'>,
@@ -538,7 +603,8 @@ export function lookedUp(
     const choices = sourceChoicesOf(report);
     if (!choices) return { kind: 'grouped', report };
     const source = sources?.of(choices.sourceId);
-    return source
+    const theirs = choices.beside && sources?.of(choices.beside.sourceId);
+    return source && (!choices.beside || theirs)
       ? {
           kind: 'over',
           queryId: report.queryId,
@@ -546,6 +612,7 @@ export function lookedUp(
           source,
           choices,
           report,
+          ...(theirs && { theirs }),
         }
       : null;
   }
@@ -670,10 +737,26 @@ async function answerFound(
       most,
       letters,
     );
-  const { source, choices: base, label } = found;
+  const { source, choices: base, label, theirs } = found;
+  if (source.answersText && !base)
+    return answerTyped(host, found, words, { offset, mark, most, letters });
   let asked: SourceAsked;
   try {
-    asked = askSource(source, words, base, { offset, most });
+    if (base?.beside && theirs) {
+      const other = Object.keys(words).filter(
+        (word) => !BESIDE_WORDS.includes(word),
+      );
+      if (other.length)
+        throw new SourceAskProblem(
+          `This report sets two lists beside each other and is read as it stands, for its days alone; it takes no ${other.join(', ')}. For more, ask ${[source, theirs].map((one) => `${JSON.stringify(one.sourceId)} (“${one.label}”)`).join(' or ')} by itself.`,
+        );
+    }
+    // The side with days of its own says which days may be asked.
+    const dated =
+      !base?.beside || !theirs || hasPeriod(source, base)
+        ? { source, base }
+        : { source: theirs, base: theirChoices(base)! };
+    asked = askSource(dated.source, words, dated.base, { offset, most });
   } catch (error) {
     if (!(error instanceof SourceAskProblem)) throw error;
     return {
@@ -686,6 +769,13 @@ async function answerFound(
       },
     };
   }
+  if (base?.beside)
+    return answerBeside(host, found, base, asked, words, {
+      offset,
+      mark,
+      most,
+      letters,
+    });
   const { choices, taking, parameters } = asked;
   const run = (one: Pick<SourceAsked, 'choices' | 'taking'>) => {
     const reading = askedSourceReport(host.sources!, one.choices, one.taking);
@@ -696,6 +786,21 @@ async function answerFound(
   let answer = await run(asked);
   if (answer.kind !== 'source' && answer.kind !== 'rows')
     return none(found.queryId, answer, label);
+
+  // What changed did not fit beside the figures: asked once more by itself.
+  // Not where a start and an end stand beside them: those are of this reading.
+  if (
+    answer.kind === 'source' &&
+    !choices.balance &&
+    answer.explained?.lines.some(({ why }) => why.kind === 'tooMuch')
+  ) {
+    const reading = askedSourceReport(host.sources!, choices, taking);
+    const alone =
+      reading &&
+      (await host.run(reading, { ...parameters, changed: 'alone' }, taking));
+    // All of it from the one reading, so that the two never disagree.
+    if (alone?.kind === 'source' && alone.changedOnly) answer = alone;
+  }
 
   // A line taken apart is held against the report itself. Somebody may have
   // written in between: then both are read once more.
@@ -844,6 +949,15 @@ async function answerFound(
           ? 'exact'
           : 'nothing-there',
         ...(shown as unknown as Record<string, ImmutableJsonValue>),
+        ...whatChanged(
+          { source, choices },
+          whole.explained,
+          (part, row) =>
+            whole.parts[part]!.rows[row]!.keys.map(
+              (key) => key ?? 'Not given',
+            ).join(', '),
+          shownRows,
+        ),
         ...(balances && { balances }),
         ...(agrees !== undefined && {
           partsMakeTheLineOfTheReport: agrees,
@@ -870,6 +984,87 @@ async function answerFound(
             same: givenSoFar(of, held.slice(0, next)),
           }),
         }),
+      },
+    };
+  });
+}
+
+/** What may be asked of a report of two lists beside its days. */
+const BESIDE_WORDS: readonly string[] = ['from', 'through', 'days', 'also'];
+/** EXPLAIN-1: such a report as its page shows it. */
+async function answerBeside(
+  host: SourceAnswerHost,
+  { queryId, label }: Extract<Found, { readonly kind: 'over' }>,
+  base: SourceReportChoices,
+  { parameters }: SourceAsked,
+  words: Readonly<Record<string, unknown>>,
+  { offset, mark, most, letters }: Omit<SourceQuestion, 'queryId' | 'words'>,
+): Promise<SourceAnswer> {
+  const report = openedSourceReport(host.sources!, base);
+  const answer = report
+    ? await host.run(report, parameters, {})
+    : ({ kind: 'hidden' } as const);
+  if (!report || answer.kind !== 'source')
+    return none(
+      queryId,
+      answer.kind === 'source' || answer.kind === 'rows'
+        ? { kind: 'hidden' }
+        : answer,
+      label,
+    );
+  const [period] = answer.times;
+  // BOOKS-READ-1: it goes on by the one kind of mark, held against its rows.
+  const of = [queryId, words];
+  const held = (answer.beside?.rows ?? []).map(({ keys, pairs }) => [
+    keys,
+    pairs,
+  ]);
+  try {
+    holdMark(mark ?? null, of, held.slice(0, offset));
+  } catch (error) {
+    if (error instanceof ReadMarkError)
+      return refusedMark(queryId, label, error);
+    throw error;
+  }
+  return fitted(most, letters, (shown): SourceAnswer => {
+    const { say = [], ...rows } = besideRows(report, answer, offset, shown);
+    const said = [
+      ...(answer.workedOut ? [workedOutWords(answer.workedOut)] : []),
+      ...answer.said,
+      ...(say as readonly string[]),
+    ];
+    return {
+      records: (answer.beside?.rows ?? [])
+        .slice(offset, offset + shown)
+        .flatMap(({ keys, opens }) =>
+          (opens ?? []).flatMap((record, i) =>
+            record ? [{ ...record, label: keys[i] ?? 'Not given' }] : [],
+          ),
+        )
+        .slice(0, 10),
+      content: {
+        queryId,
+        reads: label,
+        ...(period ? { time: { ...period } } : { asItIsNow: answer.today }),
+        readAt: answer.made,
+        outcome: answer.beside?.count.all ? 'exact' : 'nothing-there',
+        ...rows,
+        ...(rows.nextCursor !== undefined && {
+          nextCursor: markText({
+            place: offset + shown,
+            same: givenSoFar(of, held.slice(0, offset + shown)),
+          }),
+        }),
+        ...whatChanged(
+          report,
+          answer.explained,
+          (_, row) =>
+            answer
+              .beside!.rows[row]!.keys.map((key) => key ?? 'Not given')
+              .join(', '),
+          shown,
+        ),
+        ...(said.length && { sayBesideTheFigures: said }),
       },
     };
   });
@@ -1024,15 +1219,92 @@ function balancesOf(
   );
 }
 
+/** FILE-SEARCH-1: a source that answers typed words has nothing to add up: it is
+ * asked with the words, as its box on the page is, and tells what they found. */
+async function answerTyped(
+  host: SourceAnswerHost,
+  { source, queryId, label }: Extract<Found, { readonly kind: 'over' }>,
+  words: SourceQuestion['words'],
+  {
+    offset,
+    mark,
+    most,
+    letters,
+  }: Pick<SourceQuestion, 'offset' | 'mark' | 'most' | 'letters'>,
+): Promise<SourceAnswer> {
+  const { text, ...others } = words;
+  const refused = (reason: string): SourceAnswer => ({
+    records: [],
+    content: { queryId, reads: label, outcome: 'refused', reason },
+  });
+  if (typeof text !== 'string' || !text.trim())
+    return refused('Ask it with the words to look for: arguments {"text"}.');
+  if (Object.keys(others).length)
+    return refused(
+      `It takes "text" and nothing else, so no ${Object.keys(others).join(', ')}.`,
+    );
+  const found = await host.typed?.(source, text.trim());
+  if (!found) return none(queryId, { kind: 'hidden' }, label);
+  const of = [queryId, words];
+  try {
+    holdMark(mark ?? null, of, found.rows.slice(0, offset));
+  } catch (error) {
+    if (error instanceof ReadMarkError)
+      return refusedMark(queryId, label, error);
+    throw error;
+  }
+  // A record is said by its name, which stands in a column beside it.
+  const named = source.columns.flatMap(({ columnId, value }) =>
+    value.kind === 'record' && value.title
+      ? [{ columnId, title: value.title.columnId }]
+      : [],
+  );
+  const rest = found.rows.slice(offset).map(({ rowId, values }) => {
+    const said: Record<string, string | null> = { ...values };
+    for (const { columnId, title } of named)
+      if (values[columnId])
+        said[columnId] =
+          `${values[title] ?? ''}${RECORD_MARK}${values[columnId]}`;
+    return { rowId, values: said };
+  });
+  const names = found.kept.map((id) => sourceColumn(source, id).label);
+  return fitted(Math.max(1, Math.min(most, rest.length)), letters, (rows) => {
+    const shown = rest.slice(0, rows);
+    const after = offset + shown.length;
+    return listedAnswer(
+      source,
+      { figures: [] },
+      { rows: shown, count: found.count, sums: [], kept: found.kept },
+      { queryId, reads: label, words: text.trim(), asItIsNow: found.today },
+      {
+        // The person has to be able to look it up themselves.
+        sayWithIt:
+          'Where it was found, with the file and the page if one is named.',
+        ...(found.more && {
+          more: 'There is more than this: use fuller words.',
+        }),
+        ...(found.unread.length && { couldNotBeRead: found.unread }),
+        ...(found.said && { say: found.said }),
+        ...(names.length && { notShownToThisPerson: names }),
+      },
+      offset,
+      () => givenSoFar(of, found.rows.slice(0, after)),
+      after < found.rows.length ? undefined : null,
+    );
+  });
+}
+
 /** The rows behind a sum: what each says, and the record it opens. */
 function listedAnswer(
   source: ProvidedSource,
-  choices: SourceReportChoices,
-  answer: SourceRowsPage,
+  choices: Pick<SourceReportChoices, 'figures'>,
+  answer: Pick<SourceRowsPage, 'rows' | 'count' | 'sums' | 'kept'>,
   head: Readonly<Record<string, ImmutableJsonValue>>,
   tail: Readonly<Record<string, ImmutableJsonValue>>,
   offset: number,
   same: () => string,
+  /** Null: no next page can be asked, though there are more. */
+  next?: null,
 ): SourceAnswer {
   const kept = new Set(answer.kept);
   // A record that a column names is said by its name and opened by its ID.
@@ -1170,12 +1442,13 @@ function listedAnswer(
         ),
       }),
       ...tail,
-      ...(more > 0 && {
-        nextCursor: markText({
-          place: offset + answer.rows.length,
-          same: same(),
+      ...(more > 0 &&
+        next !== null && {
+          nextCursor: markText({
+            place: offset + answer.rows.length,
+            same: same(),
+          }),
         }),
-      }),
     },
   };
 }

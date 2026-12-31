@@ -120,6 +120,14 @@ function rowOf(source: EngineSourceDeclaration, one: Condition): Typed | null {
   switch (one.kind) {
     case 'required':
       return { of: operandKey(one.operand), is: 'filled', answers: '' };
+    case 'hasWords':
+      return { of: operandKey(one.operand), is: one.kind, answers: one.words };
+    case 'dayOfMonth':
+      return {
+        of: operandKey(one.operand),
+        is: 'daysOfMonth',
+        answers: `${String(one.first)}, ${String(one.last)}`,
+      };
     case 'not': {
       const { term } = one;
       if (term.kind === 'required')
@@ -154,6 +162,9 @@ function rowOf(source: EngineSourceDeclaration, one: Condition): Typed | null {
         ? answersIn(source, [one], operator)
         : null;
     }
+    case 'someLine':
+    case 'linkedHas':
+      return null;
     default: {
       const none = answersIn(source, one.terms, 'notEqual');
       if (none) return none;
@@ -271,7 +282,7 @@ export function conditionInputs(
   ).join('')}</select></label>`;
 }
 export const CONDITION_HINT =
-  'Answers: names with commas between; a number of days; two days or two numbers with a comma between, such as 2027-01-01, 2027-01-31; an amount after its currency, such as CAD 100.';
+  'Answers: names with commas between; a number of days; two days or two numbers with a comma between, such as 2027-01-01, 2027-01-31; two days of the month, such as 1, 7; the words as they stand in the text; an amount after its currency, such as CAD 100.';
 
 // ---- What the form sent -----------------------------------------------------
 /** One row as conditions of the one language; several answers are "any of". */
@@ -319,6 +330,8 @@ function sent(
       );
     return { kind: is === 'is' ? 'any' : 'all', schemaVersion, terms: equal };
   }
+  // A comma is one more sign between two words.
+  if (is === 'hasWords') return one({ a: typed });
   const [, currency = '', numbers = typed] =
     /^([A-Z]{3})\s+(.*)$/u.exec(typed) ?? [];
   const [a = '', b = '', more] = numbers.split(',').map((part) => part.trim());

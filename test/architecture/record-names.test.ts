@@ -46,12 +46,16 @@ const ADMITTED: readonly {
       'match-papers.ts': 2,
       'open-accounts.ts': 1,
       'open-documents-read.ts': 2,
+      // EXPLAIN-1: what an odd entry is called, told to who may read its whole
+      // list; and who said that it is right, by the function of the history.
+      'odd-source-read.ts': 2,
       'open-item-detail.ts': 2,
       'paper-read.ts': 1,
       'pick-sheet-read.ts': 3,
       // Who went past an open list: the same, and the company that was asked for.
       'ready-before-read.ts': 2,
-      'record-changes-read.ts': 1,
+      // The other is the name of an app that did it, which is no record.
+      'record-changes-read.ts': 2,
       'record-follows-host.ts': 2,
       'step-due-read.ts': 1,
       'time-read.ts': 1,
@@ -71,9 +75,15 @@ const ADMITTED: readonly {
     },
   },
   {
+    why: 'What is expected asks every list it reads, whole: who is kept from one, or to their own records, is told nothing of it (`restsOfNoBillYet`). One asks only which of its own journal drafts are archived; one the name of the supplier that others were merged into, whose list is asked whole as well; one a bill that names no work, whose list and whose supplier are asked too (ACCRUE-2).',
+    files: { 'no-bill-yet-read.ts': 4 },
+  },
+  {
     why: 'No record of a company: columns, constraints, files, the person themself.',
     files: {
       'document-attachments.ts': 1,
+      // The names of the person's own companies, told only where they passed.
+      'grouped-report.ts': 1,
       'migrations.ts': 12,
       'module-storage-materializer.ts': 13,
       'record-file-import.ts': 2,
@@ -100,8 +110,11 @@ const ADMITTED: readonly {
       'buying-orders.ts': 1,
       'credit-exposure.ts': 2,
       'direct-delivery.ts': 4,
-      'docgen-bill.ts': 3,
+      // One of them: the lines a press cannot bill, told only to who reads them.
+      'docgen-bill.ts': 4,
       'docgen-capability-executor.ts': 1,
+      // COLLECT-SAYS-1: of types that Collect bills, for who may read them.
+      'docgen-collect-blank.ts': 1,
       'docgen-collect.ts': 2,
       'docgen-hand-typed.ts': 1,
       'docgen-invoiced-guard.ts': 1,
@@ -169,8 +182,10 @@ test('OWN-NAMES-1: the shared place asks whose the record is, and is the only on
   for (const [file, text] of sources)
     if (file !== NAMER) assert.equal(count(text, /\bnames\.own\(/gu), 0, file);
   // A title column is found for the namer, for the pressed record, and for the
-  // record a limit is about, which asks whose it is first (TOTALS-RULE-1).
-  assert.equal(count(namer, /\blistTitleColumn\(/gu), 5, HOW);
+  // record a limit is about, which asks whose it is first (TOTALS-RULE-1); and
+  // once for the ID of the column alone: whether it is kept from the person is
+  // asked before anything is told, and no name is read there (OUTSIDE-1-A2).
+  assert.equal(count(namer, /\blistTitleColumn\(/gu), 6, HOW);
   // Granted reads are copied with whose records they show, or name nothing.
   assert.equal(
     count(namer, /new Set\(\s*await withRecordCompanyPolicyClient/gu),

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-864 (estimate 90 s)
+// postgres-suite: postgres-923 (estimate 90 s)
 /**
  * BOOKS-PROOF-1: every answer and act of the assistant shows how. On kettles, a
  * type the test makes, and on the books: the proof and the act are there

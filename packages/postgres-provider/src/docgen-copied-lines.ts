@@ -2,10 +2,16 @@ import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import {
+  createdLists,
   DOCGEN_BACK_LINE_CAP,
   docgenLineNumberFieldId,
+  type DocumentGenerationCreateLines as Lines,
+  type DocumentGenerationCreateMapping,
   type DocumentGenerationDeclaration,
+  type DocumentGenerationFiles,
 } from '../../canonical-model/src/document-generation.js';
+import { copiedAddress } from './address-storage.js';
+import { copiedMoment, dateTimeCheck } from './date-time-storage.js';
 import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
@@ -33,13 +39,14 @@ type CreateTarget = Extract<
   DocumentGenerationDeclaration['target'],
   { kind: 'create' }
 >;
-type Lines = NonNullable<CreateTarget['lines']>;
 type Scope = readonly [tenant: string, environment: string];
 type Cells = readonly (string | null)[];
 
 export interface CopiedLines {
   /** At most one more than a press copies, so a source over it is named. */
   readonly cells: readonly Cells[];
+  /** OUTSIDE-1-A6: the line each of them was read from, in the same order. */
+  readonly from: readonly string[];
   /** BUILTIN-LINKS-2: a unit that has no exact place in the new line. */
   readonly problem?: string | undefined;
 }
@@ -56,6 +63,145 @@ const columnOf = (entity: Entity, fieldId: string) => {
   if (!found) throw unbound();
   return identifier(found);
 };
+
+/**
+ * OUTSIDE-1-A5: how one copied value is read, for the record and for its lines
+ * alike: a date with its time or its day, an address whole, else as it stands.
+ */
+export function copiedCell(
+  storage: StorageTargetPayloadV1,
+  from: Entity,
+  to: Entity,
+  pair: DocumentGenerationCreateMapping,
+): string {
+  const link = storage.relations.find((r) => r.relationId === pair.from);
+  return link
+    ? identifier(link.relationColumn.physicalName)
+    : (copiedMoment(
+        from,
+        pair.from,
+        dateTimeCheck(to, pair.to) !== undefined,
+        identifier,
+      ) ??
+        copiedAddress(from, pair.from, identifier) ??
+        columnOf(from, pair.from));
+}
+
+/** What a copied value becomes there: of a choice, the answer's partner.
+ * Undefined: an answer that no button knows any more. `made`: the same press
+ * again, whose record stands. Its receipt answers, and what the source says
+ * since then only has to be an answer there, so it never refuses. */
+export const becomes = (
+  { options }: DocumentGenerationCreateMapping,
+  value: string | null,
+  made: boolean,
+): string | null | undefined =>
+  options && value !== null
+    ? (
+        options.find((one) => one.from === value) ??
+        (made ? options[0] : undefined)
+      )?.to
+    : value;
+export const NO_PARTNER =
+  'holds an answer that has none beside it on the new record; choose another answer, or let the button say what it becomes. Nothing was made.';
+
+/** The lines a link holds: their table, their record, and their company. */
+function linesOf(storage: StorageTargetPayloadV1, relationId: string) {
+  const relation = storage.relations.find((x) => x.relationId === relationId);
+  const entity = storage.entities.find(
+    (e) => e.entityId === relation?.sourceEntityId,
+  );
+  if (!relation || !entity?.legalEntity) throw unbound();
+  return {
+    entity,
+    table: fulfillmentTable(entity),
+    parent: identifier(relation.relationColumn.physicalName),
+    ofCompany: identifier(entity.legalEntity.column),
+  };
+}
+
+/** Each list of a button, with the tables its lines go into. */
+export function madeLists(
+  storage: StorageTargetPayloadV1,
+  target: Parameters<typeof createdLists>[0],
+): readonly Lines[] {
+  const lists = createdLists(target);
+  if (
+    lists.some(
+      ({ toRelationId }) =>
+        !storage.relations.some((r) => r.relationId === toRelationId),
+    )
+  )
+    throw unbound();
+  return lists;
+}
+
+/**
+ * OUTSIDE-1-A5: how all lines of these lists stand now, in one text for each
+ * source record. The press reads it before the lines and once more under its
+ * lock: a line changed, added or gone in between is never copied half, nor
+ * into two lists. Runs under the module role.
+ */
+export async function linesAsTheyStand(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  lists: readonly Pick<Lines, 'fromRelationId'>[],
+  scope: Scope,
+  company: string,
+  sourceIds: readonly string[],
+): Promise<ReadonlyMap<string, string>> {
+  const found = new Map<string, string>(sourceIds.map((id) => [id, '']));
+  for (const id of new Set(lists.map((one) => one.fromRelationId))) {
+    const { table, parent, ofCompany } = linesOf(storage, id);
+    const { rows } = await client.query<{ source: string; stand: string }>(
+      `SELECT ${parent}::text AS source,
+              md5(string_agg(record_id::text || ':' || revision::text, ',' ORDER BY record_id)) AS stand
+         FROM ${table}
+        WHERE tenant_id=$1 AND environment_id=$2 AND ${parent} = ANY($3::uuid[])
+          AND ${ofCompany}=$4 AND archived_at IS NULL
+        GROUP BY ${parent}`,
+      [...scope, [...sourceIds], company],
+    );
+    const at = new Map(rows.map((row) => [row.source, row.stand]));
+    for (const source of sourceIds)
+      found.set(source, `${found.get(source)!}|${at.get(source) ?? ''}`);
+  }
+  return found;
+}
+
+/** How many lines of each record no list took: their answer is in none. */
+export async function linesLeft(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  lists: readonly Lines[],
+  scope: Scope,
+  company: string,
+  sourceIds: readonly string[],
+): Promise<ReadonlyMap<string, number>> {
+  const left = new Map<string, number>();
+  for (const id of new Set(lists.map((one) => one.fromRelationId))) {
+    const mine = lists.filter((one) => one.fromRelationId === id);
+    if (mine.some(({ only }) => !only)) continue;
+    const { entity, table, parent, ofCompany } = linesOf(storage, id);
+    const { rows } = await client.query<{ source: string; n: number }>(
+      `SELECT ${parent}::text AS source, count(*)::int AS n
+         FROM ${table}
+        WHERE tenant_id=$1 AND environment_id=$2 AND ${parent} = ANY($3::uuid[])
+          AND ${ofCompany}=$4 AND archived_at IS NULL
+          AND coalesce(${columnOf(entity, mine[0]!.only!.fieldId)}::text, '') <> ALL($5::text[])
+        GROUP BY ${parent}`,
+      [
+        ...scope,
+        [...sourceIds],
+        company,
+        mine.flatMap(({ only }) => [...only!.optionIds]),
+      ],
+    );
+    for (const { source, n } of rows)
+      left.set(source, (left.get(source) ?? 0) + n);
+  }
+  return left;
+}
 
 /**
  * FACTS-OF-DATES-1: whether what an owner asked of a record for its button
@@ -112,6 +258,18 @@ export const copiedInto = (lines: Lines): readonly string[] => [
   ...(lines.shortfall ? [lines.shortfall.toFieldId] : []),
   ...(lines.backLinkRelationId ? [lines.backLinkRelationId] : []),
 ];
+
+/** One read line as it goes into its table. */
+export const lineOf = (
+  lines: Lines,
+  cells: Cells,
+  from: string | undefined,
+): CopiedLine => ({
+  from,
+  fromRelationId: lines.fromRelationId,
+  toRelationId: lines.toRelationId,
+  cells: copiedInto(lines).map((to, k) => [to, cells[k] ?? null] as const),
+});
 
 /**
  * BUILTIN-LINKS-2 (review S1, owner ruling 1): a copied line quantity keeps
@@ -171,21 +329,23 @@ export async function copiedLines(
   scope: Scope,
   company: string,
   sourceIds: readonly string[],
-  checkUnits: boolean,
+  /** False for a press that was made: neither units nor answers are asked. */
+  asks: boolean,
 ): Promise<ReadonlyMap<string, CopiedLines>> {
-  const relation = storage.relations.find(
-    (x) => x.relationId === lines.fromRelationId,
+  const { entity, table, parent, ofCompany } = linesOf(
+    storage,
+    lines.fromRelationId,
   );
-  const entity = storage.entities.find(
-    (e) => e.entityId === relation?.sourceEntityId,
+  const into = storage.entities.find(
+    (e) =>
+      e.entityId ===
+      storage.relations.find((x) => x.relationId === lines.toRelationId)
+        ?.sourceEntityId,
   );
-  if (!relation || !entity?.legalEntity) throw unbound();
-  const cells = lines.map.map(({ from }) => {
-    const link = storage.relations.find((r) => r.relationId === from);
-    return link
-      ? identifier(link.relationColumn.physicalName)
-      : columnOf(entity, from);
-  });
+  if (!into) throw unbound();
+  const cells = lines.map.map((pair) =>
+    copiedCell(storage, entity, into, pair),
+  );
   // DOCUMENT-FROM-SOURCE-1: only the lines needing more than they have, each
   // copied with the difference (an empty cell is 0).
   const short = lines.shortfall;
@@ -201,7 +361,7 @@ export async function copiedLines(
     : undefined;
   // BUILTIN-LINKS-2 (review S1): the line's unit, its item and its number
   // ride after the copied cells, for the unit check.
-  const unit = checkUnits ? lines.unit : undefined;
+  const unit = asks ? lines.unit : undefined;
   const copied = cells.length;
   if (unit)
     cells.push(
@@ -209,49 +369,64 @@ export async function copiedLines(
       columnOf(entity, unit.itemFieldId),
       number ?? 'NULL',
     );
-  const parent = identifier(relation.relationColumn.physicalName);
   // The largest cap plus one of each, so a source over its cap is named, not cut.
+  const { only } = lines;
   const { rows } = await client.query<{
     source: string;
+    spoken: string;
+    id: string;
     values: (string | null)[];
   }>(
-    `SELECT source, values FROM (
-       SELECT ${parent}::text AS source,
+    `SELECT source, id, values, coalesce(line, place::text) AS spoken FROM (
+       SELECT ${parent}::text AS source, record_id::text AS id,
               ARRAY[${cells.map((c) => `${c}::text`).join(',')}]::text[] AS values,
+              ${number ? `${number}::text` : 'NULL::text'} AS line,
               row_number() OVER (PARTITION BY ${parent} ORDER BY ${number ? `${number}, ` : ''}record_id) AS place
-         FROM ${fulfillmentTable(entity)}
+         FROM ${table}
         WHERE tenant_id=$1 AND environment_id=$2
           AND ${parent} = ANY($3::uuid[])
-          AND ${identifier(entity.legalEntity.column)}=$4
+          AND ${ofCompany}=$4
           AND archived_at IS NULL
+          ${only ? `AND ${columnOf(entity, only.fieldId)}::text = ANY($5::text[])` : ''}
           ${needed && have ? `AND COALESCE(${needed},0) > COALESCE(${have},0)` : ''}) l
       WHERE place <= ${String(DOCGEN_BACK_LINE_CAP + 1)} ORDER BY source, place`,
-    [...scope, [...sourceIds], company],
+    [...scope, [...sourceIds], company, ...(only ? [[...only.optionIds]] : [])],
   );
   const bySource = new Map<string, (string | null)[][]>();
-  for (const { source, values } of rows) {
+  const from = new Map<string, string[]>();
+  const strange = new Map<string, string>();
+  for (const { source, id, values, spoken } of rows) {
     const mine = bySource.get(source) ?? [];
     bySource.set(source, mine);
+    from.set(source, [...(from.get(source) ?? []), id]);
+    lines.map.forEach((pair, k) => {
+      const value = becomes(pair, values[k] ?? null, !asks);
+      if (value === undefined && !strange.has(source))
+        strange.set(source, `Line ${spoken} ${NO_PARTNER}`);
+      values[k] = value ?? null;
+    });
     mine.push(values);
   }
   const found = new Map<string, CopiedLines>();
   for (const [source, mine] of bySource)
     found.set(source, {
       cells: mine.map((x) => x.slice(0, copied)),
+      from: from.get(source)!,
       problem:
-        unit &&
-        (await unitProblem(
-          client,
-          storage,
-          scope,
-          company,
-          unit.baseUnitFieldId,
-          mine.map((x, k) => ({
-            unit: x[copied] ?? null,
-            item: x[copied + 1] ?? null,
-            number: x[copied + 2] ?? String(k + 1),
-          })),
-        )),
+        strange.get(source) ??
+        (unit &&
+          (await unitProblem(
+            client,
+            storage,
+            scope,
+            company,
+            unit.baseUnitFieldId,
+            mine.map((x, k) => ({
+              unit: x[copied] ?? null,
+              item: x[copied + 1] ?? null,
+              number: x[copied + 2] ?? String(k + 1),
+            })),
+          ))),
     });
   return found;
 }
@@ -273,6 +448,8 @@ export interface OwnButton {
     readonly when?: RecordCondition | undefined;
     readonly lines: Lines;
   }[];
+  /** OUTSIDE-1-A6: the files those buttons take along. */
+  readonly files: readonly DocumentGenerationFiles[];
   /** Own buttons that copy into another line table: said, never dropped. */
   readonly notCopied: readonly string[];
 }
@@ -290,25 +467,34 @@ export function ownButton(
   const operations = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   );
-  const own = generations.flatMap((one) =>
+  const own = generations.flatMap(({ target: made, ...one }) =>
     one.sourceEntityId === entity.entityId &&
-    one.target.kind === 'create' &&
-    one.target.entityId === target.entityId &&
-    !one.target.perLine &&
-    !one.target.perLinked &&
-    one.target.lines
-      ? [{ ...one, made: one.target, lines: one.target.lines }]
+    made.kind === 'create' &&
+    made.entityId === target.entityId &&
+    !made.perLine &&
+    !made.perLinked
+      ? createdLists(made).map((lines, k) => ({
+          ...one,
+          made,
+          lines,
+          first: k === 0,
+        }))
       : [],
   );
   const [first] = own;
   if (!first) return undefined;
-  const same = own.filter(
-    ({ lines }) => lines.toRelationId === first.lines.toRelationId,
+  // OUTSIDE-1-A5: every list of a button that shares the first one's table.
+  const beside = new Set(
+    own
+      .filter(({ lines }) => lines.toRelationId === first.lines.toRelationId)
+      .map(({ operationId }) => operationId),
   );
+  const same = own.filter(({ operationId }) => beside.has(operationId));
   const mapped = new Set<string>(target.header.map(({ to }) => to));
   return {
     entity,
     header: same
+      .filter((one) => one.first)
       .flatMap(({ made }) => made.header)
       .filter(({ to }) => !mapped.has(to) && mapped.add(to)),
     buttons: same.map(
@@ -325,16 +511,28 @@ export function ownButton(
         };
       },
     ),
-    notCopied: own.filter((one) => !same.includes(one)).map((x) => x.label),
+    files: same.flatMap(({ first, made }) =>
+      first && made.files ? [made.files] : [],
+    ),
+    notCopied: own
+      .filter((one) => one.first && !same.includes(one))
+      .map((x) => x.label),
   };
 }
 
+/** One new line: its table, and where each cell goes. */
+export interface CopiedLine {
+  readonly toRelationId: string;
+  /** OUTSIDE-1-A6: the line it was read from; none of a line that is made from
+   * the record itself. */
+  readonly from?: string | undefined;
+  readonly fromRelationId?: string | undefined;
+  readonly cells: readonly (readonly [to: string, value: string | null])[];
+}
+
 export interface Copies {
-  /** The new record's lines: where each cell goes, and the cell. */
-  readonly copies: readonly (readonly (readonly [
-    to: string,
-    value: string | null,
-  ])[])[];
+  /** The new record's lines. */
+  readonly copies: readonly CopiedLine[];
   /** Why nothing is made for it, as words behind its name; undefined when its
    * own button would make it for this person now. */
   readonly leftOut?: string | undefined;
@@ -402,8 +600,8 @@ export async function withCopies<
   return rows.map((row) => {
     const mine = read.map(([lines, by]) => [lines, by.get(row.id)] as const);
     const copies = mine.flatMap(([lines, found]) =>
-      (found?.cells ?? []).map((cells) =>
-        copiedInto(lines).map((to, k) => [to, cells[k] ?? null] as const),
+      (found?.cells ?? []).map((cells, at) =>
+        lineOf(lines, cells, found!.from[at]),
       ),
     );
     const stopped = own?.buttons.find(

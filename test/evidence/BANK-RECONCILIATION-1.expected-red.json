@@ -134,7 +134,7 @@
     {
       "name": "bank-statement-adds-up",
       "claim": "Wrong amount and dead end (review defect 2): a statement must add up (opening + lines = closing) to be started; without the check a statement one cent off is started and can never complete.",
-      "file": "db/migrations/0433_outside_rows.sql",
+      "file": "db/migrations/0440_account_holders.sql",
       "original": "  IF closing - opening <> (SELECT coalesce",
       "replacement": "  IF false AND closing - opening <> (SELECT coalesce",
       "test": {

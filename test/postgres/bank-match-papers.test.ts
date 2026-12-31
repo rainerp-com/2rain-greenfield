@@ -1,4 +1,4 @@
-// postgres-suite: postgres-862 (estimate 135 s)
+// postgres-suite: postgres-921 (estimate 135 s)
 /**
  * BANK-MATCH-1, slice 2, on real pages: a line of a statement finds what it stands for among
  * invoices and bills nobody booked a payment for. One press makes the payment, uses it, books
@@ -39,6 +39,8 @@ import {
   type Json,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
+import { PARTY_ACCOUNT } from '../helpers/bank-file-designs.js';
+import { partyAccount, warnedIssue } from '../helpers/pay-file-designs.js';
 import { readSourceView, readyList } from '../helpers/source-lists.js';
 import {
   MOORING,
@@ -69,7 +71,11 @@ test(
   { timeout: 700_000 },
   async (t) => {
     const chain: Json[] = [mooringInvoice()];
-    chain.push(mooringPayment(chain));
+    chain.push(
+      mooringPayment(chain),
+      partyAccount(),
+      warnedIssue(PAID, 'customer'),
+    );
     // A credit that writes off is used on invoices too, and is no payment.
     chain.push(neverPaid(chain), supplierTypes());
     // Invoices whose payment has to say one thing more than a press can fill in.
@@ -514,6 +520,11 @@ test(
           async () => {
             const paper = await invoice(await party('Broken Oar'), '610');
             const id = await line(61000, 'BROKEN OAR');
+            const { boxes } = await open(id);
+            const right = await review(
+              id,
+              boxes.filter(({ ticked }) => ticked).map(({ name }) => name),
+            );
             const { name } = w.table(`${NS}:entity.custom_payment_use`);
             await w.asOwner(
               `CREATE FUNCTION public.no_use() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'openItem.recordChanged'; END $$`,
@@ -526,11 +537,11 @@ test(
               await w.books(),
               await payments(),
             ];
-            const refused = await press(id);
+            const refused = await yes(linesAt, right.html);
             assert.match(
-              refused.done,
+              refused,
               /Something changed since you looked/u,
-              refused.done.slice(-1500),
+              refused.slice(-1500),
             );
             assert.equal(await w.entries(), entries);
             assert.deepEqual(await w.books(), books);
@@ -805,6 +816,44 @@ test(
               (await alone(await line(8900, 'SMALL CRAFT')))!,
               /fits but for the difference/u,
             );
+          },
+        );
+
+        await t.test(
+          'AI-WARNS-1: a warning on the payment is read by a person: by itself the line waits with the words, and its form shows them',
+          async () => {
+            const own = await party('Moved Wharf');
+            const paper = await invoice(own, '641');
+            const id = await line(64100, 'MOVED WHARF');
+            const calm = await open(id);
+            const ticked = calm.boxes
+              .filter((one) => one.ticked)
+              .map(({ name }) => name);
+            assert.doesNotMatch(
+              (await review(id, ticked)).text,
+              /was changed on/u,
+            );
+            await g.done('party_update', {
+              recordId: own,
+              expectedRevision: 1,
+              patch: { [PARTY_ACCOUNT]: '00-3333333-33' },
+            });
+            const at = await w.entries();
+            assert.match(
+              (await alone(id)) ?? 'AI-WARNS-1: matched past a warning',
+              /A person has to read a warning first\. “Bank account” of .* was changed on/u,
+            );
+            assert.equal(await w.entries(), at);
+            const read = await review(id, ticked);
+            assert.match(
+              read.text,
+              /“Bank account” of .* was changed on .* You can still confirm\. A payment of 641\.00/u,
+              'AI-WARNS-1: the form of a match says no warning',
+            );
+            // Reading did nothing; the person's own yes does it.
+            assert.equal(await w.entries(), at);
+            assert.match(await yes(linesAt, read.html), /matched/u);
+            assert.equal(await mooring(paper), 'settled 0');
           },
         );
 

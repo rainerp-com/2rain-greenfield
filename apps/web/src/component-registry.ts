@@ -1,3 +1,4 @@
+import { DOCUMENT_CONTENT_TYPES } from '../../../packages/canonical-model/src/documents.js';
 import { formPicks, type FieldPicks } from './field-picks.js';
 import {
   boxWords,
@@ -439,6 +440,7 @@ import {
 import { DRAWING } from './drawings.js';
 import { LINE_STOCK_SENTENCES } from '../../../packages/customization/src/apply/line-stock.js';
 import { PUT_BACK_ACCOUNTS_CAUTION } from '../../../packages/customization/src/existing-record-cautions.js';
+import { nothingYetWords } from '../../../packages/canonical-model/src/engine-sources.js';
 import type { SurfaceList } from '../../../packages/canonical-model/src/index.js';
 import type { SharedListCoverage } from '../../../packages/runtime/src/list-behavior/index.js';
 import type { QueryDiagnosticCode } from './message-catalog.js';
@@ -903,7 +905,10 @@ export type SurfaceDataRenderState =
            * SOLE-OWNER-APPROVAL-1 (ruling 5): a change approved by its own
            * author as the sole owner (the reason says when).
            */
-          readonly ownApproval?: { readonly label: string };
+          readonly ownApproval?: {
+            readonly label: string;
+            readonly version?: true;
+          };
           /** GO-LIVE-WAIT-1: the author's requests could not be read. */
           readonly requestsUnread?: true;
         }[];
@@ -1025,6 +1030,8 @@ export type SurfaceDataRenderState =
       readonly places?: ReadonlyMap<string, string>;
       /** LOT-TRACE-1: of records of the list, what is kept for them and held. */
       readonly keptHeld?: ReadonlyMap<string, string>;
+      /** OTHER-NAMES-1: by which other name the search found a record. */
+      readonly alsoCalled?: ReadonlyMap<string, string>;
       readonly status: 'READY';
     }
   | {
@@ -1913,6 +1920,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
             ? { places: context.data.places }
             : {}),
           ...(data.keptHeld && { keptHeld: data.keptHeld }),
+          ...(data.alsoCalled && { alsoCalled: data.alsoCalled }),
           chargeRefusal: totalled.missing,
           totalHref: listTotalHref(context),
           ...(data.result.listCoverage.totalCount === 0 && {
@@ -5311,7 +5319,11 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         (entry) => entry.ownApproval,
       );
       const selfApproved = ownApproved.length
-        ? '<section class="panel" role="status" data-own-approvals><h2>Changes approved by their own author</h2><ul>' +
+        ? '<section class="panel" role="status" data-own-approvals><h2>' +
+          (ownApproved.some((entry) => entry.ownApproval!.version)
+            ? 'Approved by one person alone'
+            : 'Changes approved by their own author') +
+          '</h2><ul>' +
           ownApproved
             .map(
               (entry) =>
@@ -7537,6 +7549,14 @@ function partWay(
   own: SemanticRecordDto | undefined,
 ): string {
   const { opens } = way;
+  const formOf = (entityId: string, editor: boolean) =>
+    context.surfaces?.find(
+      (surface) =>
+        surface.lifecycle === 'active' &&
+        surface.surfaceRole === 'form' &&
+        (surface.documentEditor !== undefined) === editor &&
+        surfaceSourceEntityId(context.view, surface) === entityId,
+    );
   const [page, recordId, archived] =
     opens === 'thisPage'
       ? [context.surface, own?.recordId, own?.archived ?? false]
@@ -7547,13 +7567,11 @@ function partWay(
             false,
           ]
         : [
-            context.surfaces?.find(
-              (surface) =>
-                surface.lifecycle === 'active' &&
-                surface.surfaceRole === 'form' &&
-                surface.documentEditor &&
-                surfaceSourceEntityId(context.view, surface) === opens.form,
-            ),
+            formOf(opens.form, true) ??
+              // A plain form of a new record: a type a company made.
+              (opens.recordId === undefined
+                ? formOf(opens.form, false)
+                : undefined),
             opens.recordId,
             false,
           ];
@@ -8004,9 +8022,31 @@ function renderSections(context: SurfaceComponentContext): string {
   );
   return slotPanel(
     context,
-    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}">${fields.summary}<div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context) + fromTimeline + (beside?.address ?? ''))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${beside?.key ?? randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${escapeHtml(posted?.revision ?? String(record.revision))}">` : ''}${posted?.list ? `<input type="hidden" name="${ROW_LIST}" value="${escapeHtml(posted.list)}">` : ''}${record && posted && posted.revision !== String(record.revision) ? `<p role="alert" data-form-changed>Somebody changed this record after you opened it. What you typed is kept here, but it cannot be saved over that change: <a href="${escapeHtml(surfaceHref(context.surface, record.recordId, false, context))}">open the record as it is now</a>.</p>` : ''}${besideDefault(relationContent.controls + fields.html, '<button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>') || (beside && sameName ? '<button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>' : '')}${fields.legend}${beside ? '' : renderFillButton({ surfaceId: context.surface.surfaceId, operationId: operation.operationId, mode: record ? 'edit' : 'create', recordId: record?.recordId ?? null, fieldIds: fields.fillable })}<div class="form-fields">${sameName ? sameNamePart(sameName, (id) => (home ? surfaceHref(home, id, false, context) : null), !!beside) : ''}${pressCompany}${layoutBound ? '' : relationContent.controls}${fields.html}</div>${beside ? besideFormPart(beside) : renderFormFilesFields(context, record)}</form></section>`,
+    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}">${fields.summary}<div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context) + fromTimeline + (beside?.address ?? ''))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${beside?.key ?? randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${escapeHtml(posted?.revision ?? String(record.revision))}">` : ''}${posted?.list ? `<input type="hidden" name="${ROW_LIST}" value="${escapeHtml(posted.list)}">` : ''}${record && posted && posted.revision !== String(record.revision) ? `<p role="alert" data-form-changed>Somebody changed this record after you opened it. What you typed is kept here, but it cannot be saved over that change: <a href="${escapeHtml(surfaceHref(context.surface, record.recordId, false, context))}">open the record as it is now</a>.</p>` : ''}${besideDefault(relationContent.controls + fields.html, '<button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>') || (beside && sameName ? '<button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>' : '')}${fields.legend}${beside ? '' : renderFillButton({ surfaceId: context.surface.surfaceId, operationId: operation.operationId, mode: record ? 'edit' : 'create', recordId: record?.recordId ?? null, filesAt: formFilesAt(context, record), fieldIds: fields.fillable })}<div class="form-fields">${sameName ? sameNamePart(sameName, (id) => (home ? surfaceHref(home, id, false, context) : null), !!beside) : ''}${pressCompany}${layoutBound ? '' : relationContent.controls}${fields.html}</div>${beside ? besideFormPart(beside) : renderFormFilesFields(context, record)}</form></section>`,
     'sections-slot',
   );
+}
+
+/** Whether files can be put on the record of a form: a saved record whose type
+ * has no record page has no upload address. */
+const formTakesFiles = (context: SurfaceComponentContext): boolean =>
+  Boolean(relatedSurface(context, 'record')) &&
+  context.data?.status === 'READY' &&
+  context.data.documentsUploads === true;
+
+/** CARD-1: the door for files of the saved record a form shows; null where
+ * there is none. The door asks for every right again. */
+function formFilesAt(
+  context: SurfaceComponentContext,
+  record: SemanticRecordDto | null,
+): string | null {
+  if (!record || !formTakesFiles(context)) return null;
+  const company = context.legalEntitySelection?.[0];
+  return `/documents?${new URLSearchParams({
+    surface: relatedSurface(context, 'record')!.surfaceId,
+    record: record.recordId,
+    ...(company && { company }),
+  }).toString()}`;
 }
 
 /**
@@ -8023,11 +8063,7 @@ function renderFormFilesFields(
   if (!entityId) return '';
   const home = relatedSurface(context, 'record');
   const companyId = context.legalEntitySelection?.[0] ?? null;
-  // A saved record whose type has no record page has no upload address.
-  const uploads =
-    Boolean(home) &&
-    context.data?.status === 'READY' &&
-    context.data.documentsUploads === true;
+  const uploads = formTakesFiles(context);
   return renderFilesFields(
     context.view,
     { surfaceId: home?.surfaceId ?? '', entityId, companyId },
@@ -10150,6 +10186,8 @@ export interface DeclaredListRenderInput {
   /** TOTALS-SHOWN-1: why a row's total is blank, if it is. */
   /** LOT-TRACE-1: said under the name of a record that reads as covered. */
   readonly keptHeld?: ReadonlyMap<string, string>;
+  /** OTHER-NAMES-1: by which other name the search found a record. */
+  readonly alsoCalled?: ReadonlyMap<string, string>;
   /** TOTALS-LINE-1: the way from a total of the row to what it counted. */
   readonly totalHref?: (
     record: SemanticRecordDto,
@@ -10881,6 +10919,9 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const unread = coverage.unread?.length
     ? `<p role="status" data-list-unread>${escapeHtml(unreadWords(coverage.unread, input.engine?.answersText))}</p>`
     : '';
+  const notYet = coverage.notYet?.length
+    ? `<p role="status" data-list-not-yet>${escapeHtml(nothingYetWords(coverage.notYet))}</p>`
+    : '';
   const untold = coverage.untold
     ? `<p role="status" data-list-untold>${escapeHtml(coverage.untold)}</p>`
     : '';
@@ -10899,7 +10940,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     !drawn && typed.size > 0 && input.records.length > 0
       ? `<a class="secondary-action" data-list-typing="${state.typing ? 'on' : 'off'}" href="${escapeHtml(`/?${declaredListParameters({ ...state, typing: undefined }, base, state.typing ? {} : { typing: 'on' }).toString()}`)}">${state.typing ? 'Done editing' : 'Edit rows'}</a>`
       : '';
-  const controlBar = `${workedOut}${explains}${reaches}${partly}${untold}${more}${unread}<div class="list-bar">${notes}${controls}<div class="list-tools">${display}${typingControl}${exportControl}</div></div>`;
+  const controlBar = `${workedOut}${explains}${reaches}${partly}${untold}${more}${unread}${notYet}<div class="list-bar">${notes}${controls}<div class="list-tools">${display}${typingControl}${exportControl}</div></div>`;
   const sortState = new Map(
     state.sort.map((sort) => [sort.columnId, sort.direction]),
   );
@@ -11084,7 +11125,8 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
             const title = text ?? record.recordId.slice(0, 8);
             const href = input.detailHref(record);
             const held = input.keptHeld?.get(record.recordId);
-            return `<td ${label}>${clipped(column, href ? `<a class="record-link" href="${escapeHtml(href)}" aria-label="Open ${escapeHtml(input.recordLabel)} ${escapeHtml(title)}">${escapeHtml(title)}</a>` : escapeHtml(title))}${record.archived ? ' <span class="status-pill" data-status-role="attention">Archived</span>' : ''}${judged?.row ? tonePill(judged.row) : ''}${pill}${held ? `<br><span class="muted" data-kept-held>${escapeHtml(held)}</span>` : ''}</td>`;
+            const called = input.alsoCalled?.get(record.recordId);
+            return `<td ${label}>${clipped(column, href ? `<a class="record-link" href="${escapeHtml(href)}" aria-label="Open ${escapeHtml(input.recordLabel)} ${escapeHtml(title)}">${escapeHtml(title)}</a>` : escapeHtml(title))}${record.archived ? ' <span class="status-pill" data-status-role="attention">Archived</span>' : ''}${judged?.row ? tonePill(judged.row) : ''}${pill}${held ? `<br><span class="muted" data-kept-held>${escapeHtml(held)}</span>` : ''}${called ? `<br><span class="muted" data-also-called>Also called: ${escapeHtml(called)}</span>` : ''}</td>`;
           }
           if (column.role === 'status') {
             const role = declaredStatusRole(column, record);
@@ -11208,7 +11250,11 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   // Figures withheld by current policy are said once, above the rows.
   const withheld =
     withheldFiguresNote(list, input.progressWithheld, input.supplyWithheld) +
-    withheldNamesNote(list, input.labelsWithheld);
+    withheldNamesNote(list, input.labelsWithheld) +
+    // OTHER-NAMES-1: a search that went by the word list says so.
+    (coverage.searchedAlso?.length
+      ? `<p class="muted" role="status" data-searched-also>Also looked for: ${escapeHtml(coverage.searchedAlso.join(', '))}</p>`
+      : '');
   // A rule that could not be judged on some row says so quietly, once.
   const toneNote = unavailable.size
     ? `<p class="muted list-tone-note" data-tone-unavailable="${escapeHtml([...unavailable].join(' '))}">Some colour rules could not be judged for every row: ${escapeHtml(
@@ -11277,7 +11323,7 @@ export function renderDocumentSection(
     .join('');
   const section = () => {
     const form = scannerLabel
-      ? `<form data-document-upload data-field=""><label>Choose file <input type="file" name="file" accept="application/pdf,image/jpeg,image/png"></label><label data-document-camera hidden>Take photo <input type="file" name="photo" accept="image/jpeg,image/png" capture="environment"></label><button type="submit">Attach</button></form>`
+      ? `<form data-document-upload data-field=""><label>Choose file <input type="file" name="file" accept="${DOCUMENT_CONTENT_TYPES.join(',')},.csv"></label><label data-document-camera hidden>Take photo <input type="file" name="photo" accept="image/jpeg,image/png" capture="environment"></label><button type="submit">Attach</button></form>`
       : '';
     return `<div data-document-field=""><h3>Attachments</h3><ul data-document-rows></ul>${form}</div>`;
   };
@@ -11290,7 +11336,7 @@ export function renderDocumentSection(
   const fieldBlocks = blocks
     ? `<section class="panel data-panel files-panel" data-files-section><h2>Images and files</h2>${blocks}</section>`
     : '';
-  return `${fieldBlocks}<section class="panel data-panel"><details data-documents="${escapeHtml(path)}"><summary><h2>${blocks ? 'Other attachments and documents' : 'Files'}</h2></summary>${scannerLabel ? `<p>${escapeHtml(scannerLabel)}</p>` : ''}<p role="status" data-documents-status></p>${actions}${section()}<button type="button" data-documents-more hidden>Show more files</button></details></section>${FILES_TAKEN_OFF}`;
+  return `${fieldBlocks}<section class="panel data-panel"><details data-documents="${escapeHtml(path)}"><summary><h2>${blocks ? 'Other attachments and documents' : 'Files'}</h2></summary>${scannerLabel ? `<p>${escapeHtml(scannerLabel)}</p>` : ''}<p role="status" data-documents-status></p>${scannerLabel ? '<p data-files-room hidden></p>' : ''}${actions}${section()}<button type="button" data-documents-more hidden>Show more files</button></details></section>${FILES_TAKEN_OFF}`;
 }
 
 /** FILE-OFF-1: the question for the reason, what was taken off, and the two

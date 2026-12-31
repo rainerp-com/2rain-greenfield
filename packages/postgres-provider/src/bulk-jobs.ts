@@ -39,6 +39,7 @@ import {
   writableBulkValue,
   type BulkDescription,
 } from '../../canonical-model/src/bulk-change.js';
+import { wordsElsewhere } from '../../canonical-model/src/words-agreed.js';
 import { DOCUMENT_POSTING_ENGINES } from '../../canonical-model/src/document-posting-engines.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import {
@@ -54,6 +55,10 @@ import {
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import { withoutBookDigests } from '../../runtime/src/paired-press.js';
+import {
+  readByAPerson,
+  type Warned,
+} from '../../runtime/src/review-warnings.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import { personFacingRefusal } from '../../runtime/src/refusal-sentences.js';
@@ -321,6 +326,12 @@ export const BULK_SAYS = {
     'Its old value was not shown to you, so it cannot be put back from here.',
 } as const;
 
+/** AI-WARNS-1: why a job leaves a record to a person, or null. */
+const waitsFor = (review: Warned): string | null => {
+  const words = readByAPerson(review);
+  return words && [BULK_SAYS.needsAPerson, ...words].join(' ');
+};
+
 const keysOf = ({ inputContract }: RegisteredOperationDefinition) =>
   new Set<string>(inputContract?.closedArgumentKeys ?? []);
 
@@ -476,6 +487,7 @@ export class BulkJobs {
       | 'prepareIssueConfirmation'
       | 'previewMoveWarnings'
       | 'previewMoveStop'
+      | 'previewWords'
     >,
     private readonly queries: Pick<SemanticQueryGateway, 'invoke'>,
     private readonly mediation: Pick<
@@ -944,6 +956,9 @@ export class BulkJobs {
             one.why = BULK_SAYS.changed;
             continue;
           }
+          // AI-WARNS-1: left out with the words, so it is in no sum either.
+          one.why = waitsFor(issue.review);
+          if (one.why) continue;
           review = withoutBookDigests(issue.review.input);
           moves.push(issue.review.money ?? null);
         } catch (error) {
@@ -1350,7 +1365,12 @@ export class BulkJobs {
     let denied = 0;
     const doer = job.description.file ? this.#doerOf(job) : null;
     if (doer && job.state === 'gathering') {
-      await doer.check(view, job, milliseconds, signal);
+      await doer.check(
+        view,
+        job,
+        Math.max(0, until - performance.now()),
+        signal,
+      );
       return this.look(view, companyId, jobId);
     }
     while (job.state === 'running' && !signal?.aborted) {
@@ -1805,12 +1825,20 @@ export class BulkJobs {
           job.companyId,
         );
         if (stop) return { ordinal, state: 'failed', why: stop };
-        if (warnings.length > 0)
-          return {
-            ordinal,
-            state: 'failed',
-            why: `${BULK_SAYS.needsAPerson} ${warnings.join(' ')}`,
-          };
+        // OUTSIDE-1-A4: words are agreed to on the page of the record alone.
+        const words = wordsElsewhere(
+          operation.label ?? 'This action',
+          await this.operations.previewWords(
+            view as never,
+            operationId,
+            one.recordId,
+            job.companyId,
+          ),
+        );
+        if (words?.sure)
+          return { ordinal, state: 'failed', why: words.sentence };
+        const why = waitsFor({ warnings });
+        if (why) return { ordinal, state: 'failed', why };
       }
       if (requiresIssueReview(view, operationId)) {
         unread = true;
@@ -1823,6 +1851,8 @@ export class BulkJobs {
         unread = false;
         if (issue.review.input.expectedRevision !== one.revision)
           return { ordinal, state: 'skipped', why: BULK_SAYS.changed };
+        const why = waitsFor(issue.review);
+        if (why) return { ordinal, state: 'failed', why };
         review = withoutBookDigests(issue.review.input);
         input = { ...issue.review.input } as typeof input;
         grant = issue.grant;

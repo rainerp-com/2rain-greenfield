@@ -15,11 +15,27 @@ interface Quote {
   readonly inputDigest: string;
   readonly resultDigest: string;
   readonly calendar: { readonly zoneData: string };
+  // Words beside the figures: `quote.ts` adds them after it took the digest.
+  readonly timeWindows?: unknown;
+  readonly timeShares?: unknown;
+  readonly keptAhead?: unknown;
+  readonly priceSources?: unknown;
+  readonly pricedAt?: unknown;
 }
 
 /** The quote as computed under zone data 2025c, every other byte unchanged. */
 export function quoteUnder2025c<Q extends Quote>(quote: Q): Q {
-  const { inputs, inputDigest, resultDigest, ...result } = quote;
+  const {
+    inputs,
+    inputDigest,
+    resultDigest,
+    timeWindows,
+    timeShares,
+    keptAhead,
+    priceSources,
+    pricedAt,
+    ...result
+  } = quote;
   assert.equal(result.calendar.zoneData, process.versions.tz);
   assert.equal(digest(result), resultDigest);
   const relabelled = {
@@ -31,6 +47,11 @@ export function quoteUnder2025c<Q extends Quote>(quote: Q): Q {
     inputs,
     inputDigest,
     resultDigest: digest(relabelled),
+    ...(timeWindows !== undefined && { timeWindows }),
+    ...(timeShares !== undefined && { timeShares }),
+    ...(keptAhead !== undefined && { keptAhead }),
+    ...(priceSources !== undefined && { priceSources }),
+    ...(pricedAt !== undefined && { pricedAt }),
   } as unknown as Q;
 }
 

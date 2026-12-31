@@ -133,6 +133,11 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'never',
     reason: 'the unit owner of a measured entry (quantity-entry.ts)',
   },
+  'operations[].booking.links[].relationId': {
+    class: 'emit',
+    reason:
+      'what a role of a set books is compared with the link when it is held, confirmed or moved; Cancel is always there (migration 0459)',
+  },
   'operations[].booking.resourceEligibility.relationId': {
     class: 'never',
     reason:
@@ -254,6 +259,19 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'never',
     reason: 'the line structure a generation writes (X5 generation)',
   },
+  // OUTSIDE-1-A5: the further lists of such a button, as its first one.
+  'documentGenerations[].target.moreLines[].backLinkRelationId': {
+    class: 'never',
+    reason: 'a raised line names the line it came from (created-lists.ts)',
+  },
+  'documentGenerations[].target.moreLines[].fromRelationId': {
+    class: 'never',
+    reason: 'the line structure a generation copies from (created-lists.ts)',
+  },
+  'documentGenerations[].target.moreLines[].toRelationId': {
+    class: 'never',
+    reason: 'the line structure a generation writes (created-lists.ts)',
+  },
   // MAKE-STOCK-1: the one line a Raise makes from the record itself.
   'documentGenerations[].target.ownLine.toRelationId': {
     class: 'never',
@@ -319,6 +337,62 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
   'stateMachines[].transitions[].conditions[].relationId': {
     class: 'emit',
     reason: 'read under the record lock when the move is made (N8)',
+  },
+  // OUTSIDE-1-A3: the record's own link to what has to be named.
+  'stateMachines[].transitions[].conditions[].throughRelationId': {
+    class: 'emit',
+    reason: 'read under the record lock when the action is made (OUTSIDE-1-A3)',
+  },
+  'stateMachines[].transitions[].conditions[].askedWhen.throughRelationId': {
+    class: 'emit',
+    reason: 'read under the record lock when the action is made (OUTSIDE-1-A3)',
+  },
+  'formulaRules[].askedWhen.throughRelationId': {
+    class: 'emit',
+    reason: 'read under the record lock when the action is made (OUTSIDE-1-A3)',
+  },
+  // OUTSIDE-1-A1: of which records an action asks something at all.
+  'stateMachines[].transitions[].conditions[].askedWhen.left.relationIds[]': {
+    class: 'emit',
+    reason: 'read under the record lock when the action is made (OUTSIDE-1-A1)',
+  },
+  'stateMachines[].transitions[].conditions[].askedWhen.operand.relationId': {
+    class: 'emit',
+    reason: 'read under the record lock when the action is made (OUTSIDE-1-A1)',
+  },
+  'stateMachines[].transitions[].conditions[].askedWhen.operand.relationIds[]':
+    {
+      class: 'emit',
+      reason:
+        'read under the record lock when the action is made (OUTSIDE-1-A1)',
+    },
+  'stateMachines[].transitions[].conditions[].askedWhen.right.relationIds[]': {
+    class: 'emit',
+    reason: 'read under the record lock when the action is made (OUTSIDE-1-A1)',
+  },
+  'stateMachines[].transitions[].conditions[].askedWhen.relationId': {
+    class: 'emit',
+    reason: 'read under the record lock when the action is made (OUTSIDE-1-A1)',
+  },
+  'formulaRules[].askedWhen.left.relationIds[]': {
+    class: 'emit',
+    reason: 'read under the record lock when the action is made (OUTSIDE-1-A1)',
+  },
+  'formulaRules[].askedWhen.operand.relationId': {
+    class: 'emit',
+    reason: 'read under the record lock when the action is made (OUTSIDE-1-A1)',
+  },
+  'formulaRules[].askedWhen.operand.relationIds[]': {
+    class: 'emit',
+    reason: 'read under the record lock when the action is made (OUTSIDE-1-A1)',
+  },
+  'formulaRules[].askedWhen.right.relationIds[]': {
+    class: 'emit',
+    reason: 'read under the record lock when the action is made (OUTSIDE-1-A1)',
+  },
+  'formulaRules[].askedWhen.relationId': {
+    class: 'emit',
+    reason: 'read under the record lock when the action is made (OUTSIDE-1-A1)',
   },
   // APPROVAL-STEPS-1: another link is another record, so the step is asked
   // again; after the action a link that a used yes went by is held.
@@ -498,6 +572,37 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
   'dueRules[].done.relationId': {
     class: 'emit',
     reason: 'the last time it was done is read live',
+  },
+  // ROUTES-3: what goes where is planned by filling these in later; every
+  // plan is worked out from the links as they stand (place-plan-read.ts).
+  'placePlans[].tripRelationId': {
+    class: 'emit',
+    reason: 'which trip a stop is in is read live; nothing is stored of it',
+  },
+  'placePlans[].carriers[].relationId': {
+    class: 'emit',
+    reason: 'what goes along with a trip is read live',
+  },
+  'placePlans[].books[].relationId': {
+    class: 'emit',
+    reason:
+      'what is booked is compared with it whenever somebody looks, and it says so where they differ',
+  },
+  'placePlans[].limits[].over[]': {
+    class: 'emit',
+    reason: 'what a limit is over is read live, as what goes along is',
+  },
+  'placePlans[].limits[].amount[].path[]': {
+    class: 'emit',
+    reason: 'an amount behind a link of the stop is read live',
+  },
+  'placePlans[].limits[].counts[].path[]': {
+    class: 'emit',
+    reason: 'what counts behind a link of the trip is read live',
+  },
+  'placePlans[].limits[].most[].path[]': {
+    class: 'emit',
+    reason: 'the most behind a link of the trip is read live',
   },
   'progressMeasures[].sourceParentRelation': {
     class: 'emit',
@@ -766,7 +871,7 @@ const DECLARATION_PATH = 'relations[].relationId';
 /** FACTS-OF-DATES-1: a condition reads its links the same at every depth, so
  * `all`, `any` and `not` name no path of their own. */
 const NESTED_CONDITION =
-  /^(formulaRules\[\]\.predicate|surfaces\[\]\.list\.views\[\]\.conditions\.where|stateMachines\[\]\.transitions\[\]\.approval\.inOrder\.steps\[\]\.when)(?:\.terms\[\]|\.term)+/u;
+  /^(formulaRules\[\]\.predicate|surfaces\[\]\.list\.views\[\]\.conditions\.where|stateMachines\[\]\.transitions\[\]\.approval\.inOrder\.steps\[\]\.when|stateMachines\[\]\.transitions\[\]\.conditions\[\]\.askedWhen|formulaRules\[\]\.askedWhen)(?:\.terms\[\]|\.term)+/u;
 /** The path a use is known by. Both walks below name it here. */
 const namedPath = (path: string) => path.replace(NESTED_CONDITION, '$1');
 

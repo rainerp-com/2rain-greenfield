@@ -6,7 +6,11 @@ import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composi
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
-import { handsChanges } from '../helpers/books-hands-world.js';
+import {
+  handsChanges,
+  INVOICE,
+  receiptChanges,
+} from '../helpers/books-hands-world.js';
 import { staffStartBooks } from '../helpers/staff-books-start.js';
 import { staffBillingCommands } from '../helpers/staff-issued-invoice.js';
 import {
@@ -404,12 +408,18 @@ test('the signed-in chat: only what the person may read, a press before every ch
 const DOCKET = 'custom_quarry_docket';
 const PAID = 'custom_quarry_payment';
 const PUT = 'custom_quarry_payment_use';
+const GOT = 'custom_quarry_receipt';
+const GOT_PUT = 'custom_quarry_receipt_use';
+const GAP = 'custom_quarry_gap';
+const LOAD = 'custom_quarry_load';
 
 // BATCH-298: the owner's yes of 30 December 2026. Three parts are open here from
 // the first day, each change waits for a press, and all of it leaves a proof.
-test('open in the signed-in chat: figures of what may be read, a payment on bills and off again, and its bank account', async () => {
+// On 31 December: the payment in both directions, a customer's on its invoices too.
+test('open in the signed-in chat: figures of what may be read, a payment on bills and off again, one of a customer on an invoice, and the bank account', async () => {
   const script = scriptedChat();
   const [paper, payment] = handsChanges();
+  const [invoice, receipt] = receiptChanges();
   await withStaffBrowser(
     async (f) => {
       assert.ok(f.review);
@@ -429,7 +439,9 @@ test('open in the signed-in chat: figures of what may be read, a payment on bill
         [
           { code: '1000', kind: 'cash', label: 'Till' },
           { code: '1010', kind: 'cash', label: 'Bank' },
+          { code: '1100', kind: 'receivable', label: 'Accounts receivable' },
           { code: '2000', kind: 'payable', label: 'Accounts payable' },
+          { code: '4000', kind: 'revenue', label: 'Sales' },
           { code: '6000', kind: 'expense', label: 'Rent' },
         ],
       );
@@ -447,21 +459,26 @@ test('open in the signed-in chat: figures of what may be read, a payment on bill
         number: 'S-01',
         name: 'Slate Hollow',
       });
-      const bill = async (name: string, amount: string) => {
-        const id = await create(DOCKET, { name, ...terms }, { supplier });
+      const issued = async (
+        type: string,
+        party: Record<string, string>,
+        name: string,
+        amount: string,
+      ) => {
+        const id = await create(type, { name, ...terms }, party);
         await invoke(
-          await request(DOCKET + '_lines_create', {
+          await request(type + '_lines_create', {
             recordId: randomUUID(),
             legalEntityId: f.company,
             values: {
-              [ns + 'field.' + DOCKET + '_lines_line_number']: '1',
-              [ns + 'field.' + DOCKET + '_lines_item']: 'Stone',
-              [ns + 'field.' + DOCKET + '_lines_amount']: amount,
+              [ns + 'field.' + type + '_lines_line_number']: '1',
+              [ns + 'field.' + type + '_lines_item']: 'Stone',
+              [ns + 'field.' + type + '_lines_amount']: amount,
             },
-            relations: { [ns + 'relation.' + DOCKET + '_lines_parent']: id },
+            relations: { [ns + 'relation.' + type + '_lines_parent']: id },
           }),
         );
-        const operationId = ns + 'operation.' + DOCKET + '_action_issue';
+        const operationId = ns + 'operation.' + type + '_action_issue';
         const { review, grant: agreed } = await entry.run({}, (view) =>
           operationGateway.prepareIssueConfirmation(
             view,
@@ -479,7 +496,10 @@ test('open in the signed-in chat: figures of what may be read, a payment on bill
         });
         return id;
       };
-      const bills = [await bill('One', '60'), await bill('Two', '40')];
+      const bills = [
+        await issued(DOCKET, { supplier }, 'One', '60'),
+        await issued(DOCKET, { supplier }, 'Two', '40'),
+      ];
       const money = await create(
         PAID,
         { name: 'Transfer', ...terms, amount: '100' },
@@ -608,10 +628,10 @@ test('open in the signed-in chat: figures of what may be read, a payment on bill
       );
 
       // 3. The payment on both bills, and off one of them again.
-      const uses = async () =>
+      const uses = async (type = PUT) =>
         (
           await f.pool.query<{ id: string }>(
-            `SELECT record_id AS id FROM north_star_module.${physicalNameFor('table', ns + 'entity.' + PUT)}
+            `SELECT record_id AS id FROM north_star_module.${physicalNameFor('table', ns + 'entity.' + type)}
               WHERE archived_at IS NULL ORDER BY record_id`,
           )
         ).rows;
@@ -640,6 +660,40 @@ test('open in the signed-in chat: figures of what may be read, a payment on bill
       );
       assert.deepEqual(await uses(), [put[1]]);
 
+      // The other direction: what a customer paid, on that customer's invoice.
+      const customer = await create('party', {
+        number: 'C-01',
+        name: 'Marl Terrace',
+      });
+      const owed = await issued(INVOICE, { customer }, 'Three', '70');
+      const got = await create(
+        GOT,
+        { name: 'Cheque', ...terms, amount: '70' },
+        { customer },
+      );
+      await agreed(
+        {
+          operationId: ns + 'operation.' + GOT + '_action_issue',
+          target: got,
+          arguments: { account: '1010' },
+        },
+        [look(GOT, got)],
+        ledger,
+      );
+      assert.match(
+        await agreed(
+          {
+            operationId: ns + 'operation.' + GOT_PUT + '_create',
+            target: got,
+            arguments: { lines: [{ target: owed, amount: '70' }] },
+          },
+          [look(GOT, got), look(INVOICE, owed)],
+          () => uses(GOT_PUT),
+        ),
+        /70/u,
+      );
+      assert.equal((await uses(GOT_PUT)).length, 1);
+
       // Each act stands in the proof, under the yes that was given to it.
       const acts = (await trail()).filter(({ kind }) => kind === 'act');
       assert.deepEqual(
@@ -648,9 +702,42 @@ test('open in the signed-in chat: figures of what may be read, a payment on bill
           ['yes', 1],
           ['yes', 1],
           ['yes', 1],
+          ['yes', 1],
+          ['yes', 1],
         ],
         'an act left no proof, or not under its yes',
       );
+
+      // What a press waits for stands on its card, before any yes (CLOSE-LIST-1).
+      await create(GAP, { name: 'A docket without its paper' }, {});
+      const load = await create(LOAD, { name: 'Load 1' }, {});
+      script.say(
+        look(LOAD, load),
+        call('erp_plan', {
+          intents: [
+            {
+              operationId: ns + 'operation.' + LOAD + '_action_go',
+              target: load,
+            },
+          ],
+        }),
+        () => ({ text: 'Not yet.' }),
+      );
+      const held = mine.ask('Let load 1 go', page);
+      const waits = await held.until('plan');
+      const { id: talk } = (await held.until('conversation')) as { id: string };
+      assert.match(
+        JSON.stringify(waits),
+        /Quarry gap/u,
+        'the card does not say what the press waits for',
+      );
+      await mine.send('decide', {
+        conversation: talk,
+        planId: waits.planId,
+        digest: waits.digest,
+        approve: false,
+      }).done;
+      await held.done;
 
       // The rest stays closed: it is not offered, and refused all the same.
       const closed: readonly (readonly [Record<string, unknown>, RegExp])[] = [
@@ -688,6 +775,44 @@ test('open in the signed-in chat: figures of what may be read, a payment on bill
         composeSteps([
           { name: 'Quarry docket', draft: () => paper },
           { name: 'Quarry payment', draft: () => payment },
+          { name: 'Quarry invoice', draft: () => invoice },
+          { name: 'Quarry receipt', draft: () => receipt },
+          {
+            name: 'Quarry gap',
+            draft: () => ({
+              kind: 'addRecordType',
+              label: 'Quarry gap',
+              companyOwnership: 'entityOwned',
+              fields: [{ label: 'Name', type: 'text', required: true }],
+            }),
+          },
+          {
+            name: 'Quarry load',
+            draft: () => ({
+              kind: 'addRecordType',
+              label: 'Quarry load',
+              companyOwnership: 'entityOwned',
+              fields: [{ label: 'Name', type: 'text', required: true }],
+            }),
+          },
+          {
+            name: 'A load stands and goes',
+            draft: () => ({
+              kind: 'declareLifecycle',
+              entity: ns + 'entity.' + LOAD,
+              initial: 'Here',
+              states: [{ label: 'Here' }, { label: 'Gone' }],
+              transitions: [{ label: 'Go', from: 'Here', to: 'Gone' }],
+            }),
+          },
+          {
+            name: 'No load goes while a gap is open',
+            draft: () => ({
+              kind: 'declareReadyBefore',
+              step: ns + 'operation.' + LOAD + '_action_go',
+              list: ns + 'surface.' + GAP + '_list',
+            }),
+          },
         ]),
       ),
     },

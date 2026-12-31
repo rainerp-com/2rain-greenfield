@@ -52,7 +52,10 @@ import {
 } from '../../runtime/src/request-runtime-view.js';
 import { companyBookYear } from './company-book-year.js';
 import { companyDays } from './condition-sql.js';
-import { activeReportCompany } from './grouped-report.js';
+import {
+  activeReportCompanies,
+  activeReportCompany,
+} from './grouped-report.js';
 import {
   engineSourceReader,
   type EngineReadAt,
@@ -62,6 +65,7 @@ import './books-source-read.js';
 import './accounts-source-read.js';
 import './record-source-read.js';
 import './stock-source-read.js';
+import './together-source-read.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { personOf } from './engine-read-common.js';
 import { withReportReadSnapshot } from './report-read-snapshot.js';
@@ -69,7 +73,14 @@ import {
   withoutReadSnapshot,
   withTrustedRequestRead,
 } from './request-context.js';
+import {
+  askedCauses,
+  explainIdle,
+  linesOfTimes,
+} from '../../canonical-model/src/source-explain.js';
 import { runBeside } from './source-beside-run.js';
+import { explainLines } from './source-explain-run.js';
+import { causesOfTimes, timesAtOnce } from './source-explain-sql.js';
 import {
   listSourceRows,
   sortLevelStatement,
@@ -89,14 +100,21 @@ export interface SourceRun {
   readonly storage: (client: PoolClient) => Promise<StorageTargetPayloadV1>;
   /** What this person may have of what something rests on, in this company. */
   readonly ask: ReturnType<typeof restsAsker>;
+  /** The same in another company of the same person. */
+  readonly askIn: (company: string) => ReturnType<typeof restsAsker>;
   readonly queries: SemanticQueryGateway;
   readonly remaining: () => number;
   /** Lines and groups one page shows. */
   readonly groups: number;
+  /** EXPLAIN-1: a file holds the figures alone, so nothing is taken apart. */
+  readonly figuresOnly?: true;
 }
 
 /** What this person may see of a source: the parts, and the columns kept. */
-export async function seen({ ask }: SourceRun, source: ProvidedSource) {
+export async function seen(
+  { ask }: Pick<SourceRun, 'ask'>,
+  source: ProvidedSource,
+) {
   const partIds: string[] = [];
   const own = new Map<string, readonly OwnRecordsPlan[]>();
   const names = new Set<string>();
@@ -126,6 +144,39 @@ export async function seen({ ask }: SourceRun, source: ProvidedSource) {
   };
 }
 export type Seen = Awaited<ReturnType<typeof seen>>;
+
+/**
+ * TOGETHER-1: a source of several companies is asked in each company by itself.
+ * A company in which a part is not this person's is none of theirs here, and
+ * that there is one is said; a
+ * column that is kept in one of the others is kept in all, because its figures
+ * would be added to those of that one.
+ */
+async function seenInEach(
+  { askIn }: SourceRun,
+  source: ProvidedSource,
+  companies: readonly string[],
+): Promise<{
+  readonly ids: readonly string[];
+  readonly kept: Set<string>;
+  readonly limited: Set<string>;
+  /** There is a company here in which this person lacks one of the rights. By
+   * the rights alone: nothing of such a company is ever read. */
+  readonly partly: boolean;
+}> {
+  const ids: string[] = [];
+  const kept = new Set<string>();
+  const limited = new Set<string>();
+  for (const company of companies) {
+    const may = await seen({ ask: askIn(company) }, source);
+    if (may.partly || [...may.own.values()].some((plans) => plans.length))
+      continue;
+    ids.push(company);
+    may.kept.forEach((columnId) => kept.add(columnId));
+    may.limited.forEach((columnId) => limited.add(columnId));
+  }
+  return { ids, kept, limited, partly: ids.length < companies.length };
+}
 
 /** Whether there is anything of the source for this person here. */
 export async function sourceReadable(
@@ -296,8 +347,32 @@ export async function runSource(
           ...report.choices,
           keep: withDays(report.choices.keep, asked.days),
         };
-  const mine = await seen(run, source);
+  const here = await seen(run, source);
   const theirs = stood && (await seen(run, stood));
+  const { pool, view, company, remaining, queries } = run;
+  const context = trustedContextForRequestRuntimeView(view);
+  const several =
+    source.companies === 'several' && here.partIds.length
+      ? await seenInEach(
+          run,
+          source,
+          await withTrustedRequestRead(pool, context, async (client) => {
+            const { entities } = await run.storage(client);
+            return withModuleRuntimeRole(client, async () =>
+              (await activeReportCompanies(client, entities, view)).map(
+                ({ id }) => id,
+              ),
+            );
+          }),
+        )
+      : undefined;
+  const mine: Seen = several
+    ? {
+        ...here,
+        kept: new Set([...here.kept, ...several.kept]),
+        limited: new Set([...here.limited, ...several.limited]),
+      }
+    : here;
   const by = [...sortedBy(choices), ...takingColumns(taking, conditionColumns)];
   const used = new Set([
     ...usedSourceColumns(source, choices),
@@ -313,8 +388,6 @@ export async function runSource(
   )
     return { kind: 'hidden' };
   const hidden = new Set([...figureIds(choices)].filter((id) => kept.has(id)));
-  const { pool, view, company, remaining, queries } = run;
-  const context = trustedContextForRequestRuntimeView(view);
   const budget = async (client: PoolClient) => {
     await client.query(
       "SELECT pg_catalog.set_config('statement_timeout',$1,true)",
@@ -351,7 +424,8 @@ export async function runSource(
       `“${source.label}” goes back to ${since}: nothing before that day is counted here.`,
     );
   // A part is never shown as the whole.
-  let partly = mine.partly || theirs?.partly === true;
+  let partly =
+    mine.partly || theirs?.partly === true || several?.partly === true;
   const answers = Object.fromEntries([...asked.also].map((id) => [id, 'yes']));
   const chosen = chosenOf(choices);
   /** What every reader is told, whichever step it is asked in. */
@@ -383,6 +457,7 @@ export async function runSource(
               queryGateway: queries,
               sourceId: source.sourceId,
               partIds: mine.partIds,
+              ...(several && { companies: several.ids }),
             }),
           )
         : null,
@@ -436,7 +511,10 @@ export async function runSource(
         if (relation.kind === 'statement')
           for (const [code, why] of Object.entries(relation.refusals ?? {}))
             refusals.set(code, why);
-        if (relation.kind === 'rows' && (relation.partly || relation.unread))
+        if (
+          relation.partly ||
+          (relation.kind === 'rows' && relation.unread?.length)
+        )
           partly = true;
         if (relation.kind === 'rows') workedOut ??= relation.workedOut;
         await budget(client);
@@ -482,13 +560,73 @@ export async function runSource(
           ? listed
           : ({ kind: 'listed', listed, ...answered() } as const);
       }
+      const kept = (id: string) =>
+        // A name of which this person has only their own is kept, too.
+        mine.kept.has(id) || mine.limited.has(id);
+      const partsOf = (from: readonly SourceReading[]) =>
+        composeSourceReport({
+          source,
+          choices,
+          readings: from,
+          hidden,
+          only: asked.only,
+        });
+      const inputs: SqlInput[] = [];
+      // EXPLAIN-1: the changes alone, on a page of their own.
+      // Where they are not said any more, the report says so on its own page.
+      if (
+        asked.changed &&
+        choices.explain &&
+        times.length === 2 &&
+        explainIdle(source, choices.explain, choices) === null
+      ) {
+        for (const [at, before] of ready.entries()) {
+          const found = await reading(times[at], before, (input) => {
+            inputs.push(input);
+            return Promise.resolve({ found: true });
+          });
+          if ('kind' in found) return found;
+        }
+        const { explain } = choices;
+        const { asked: by } = askedCauses(explain, kept);
+        await budget(client);
+        const [now, before] = inputs;
+        const all = await timesAtOnce(client, [now!, before!], {
+          explain,
+          asked: by,
+        });
+        if (all) {
+          const parts = partsOf(all.readings);
+          const explained = await explainLines(client, {
+            source,
+            choices,
+            lines: linesOfTimes(parts),
+            kept,
+            remaining,
+            known: true,
+            read: ({ over }) => Promise.resolve(all.found(over)),
+          });
+          return {
+            kind: 'read',
+            parts,
+            explained,
+            changedOnly: true,
+            ...answered(),
+          } as const;
+        }
+        inputs.length = 0;
+      }
       const readings: SourceReading[] = [];
+      const began = performance.now();
       for (const [at, before] of ready.entries()) {
         const time = times[at];
         const lines: SourceSorted | None = await reading(
           time,
           before,
-          (input) => sortSourceStatement(client, input),
+          (input) => {
+            inputs.push(input);
+            return sortSourceStatement(client, input);
+          },
         );
         if ('kind' in lines) return lines;
         if (!stood || !time || hidden.size) {
@@ -501,7 +639,27 @@ export async function runSource(
         if ('kind' in closing) return closing;
         readings.push({ sorted: lines, opening, closing });
       }
-      return { kind: 'read', readings, ...answered() } as const;
+      const parts: SourceReportPart[] = partsOf(readings);
+      const [one, two] = inputs;
+      const explained =
+        run.figuresOnly || !one || !two
+          ? undefined
+          : await explainLines(client, {
+              source,
+              choices,
+              lines: linesOfTimes(parts),
+              kept,
+              remaining,
+              spent: performance.now() - began,
+              read: (asks) => causesOfTimes(client, [one, two], asks),
+            });
+      return {
+        kind: 'read',
+        parts,
+        explained,
+        changedOnly: false,
+        ...answered(),
+      } as const;
     });
   }).catch((error: unknown): None => {
     const why =
@@ -524,13 +682,7 @@ export async function runSource(
     };
   }
   if (answer.kind !== 'read') return answer;
-  const parts: SourceReportPart[] = composeSourceReport({
-    source,
-    choices,
-    readings: answer.readings,
-    hidden,
-    only: asked.only,
-  });
+  const { parts, explained } = answer;
   const rows = parts.reduce(
     (all, part) => all + part.rows.length + (part.balances?.[0]?.length ?? 0),
     0,
@@ -548,5 +700,7 @@ export async function runSource(
     chosen: asked.only.size > 0,
     said: answer.said,
     ...(answer.workedOut && { workedOut: answer.workedOut }),
+    ...(explained && { explained }),
+    ...(answer.changedOnly && { changedOnly: true as const }),
   };
 }

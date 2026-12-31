@@ -308,14 +308,18 @@ function picked(
  * server adds up; the review says it again before the yes. */
 function tickedRows(
   ask: StepAskShown,
-  under: { readonly describedBy: string },
+  under: { readonly describedBy: string; readonly wrong: boolean },
 ): string {
   const choices = ask.choices ?? [];
   const now = tickedIn(ask.value);
   const known = new Set(choices.map(({ id }) => id));
+  // Never the first of them as if they were all: also where none can be written.
+  const part = ask.many
+    ? `<p class="form-field__hint">The first ${String(choices.length)} of ${String(ask.many)} stand here.${ask.open ? '' : ' The others cannot be ticked on this form.'}</p>`
+    : '';
   const more = !ask.open
-    ? ''
-    : `<p class="ask-written"><label>${h(choices.length ? 'Another one, by its number' : 'By its number')} <input name="${h(`${ANSWER}${ask.id}${TICKED}${WRITTEN}`)}" autocomplete="off" value="${h(now.filter((one) => !known.has(one)).join(', '))}"></label></p>${ask.many ? `<p class="form-field__hint">The first ${String(choices.length)} of ${String(ask.many)} stand here.</p>` : ''}`;
+    ? part
+    : `<p class="ask-written"><label>${h(choices.length ? 'Another one, by its number' : 'By its number')} <input name="${h(`${ANSWER}${ask.id}${TICKED}${WRITTEN}`)}" autocomplete="off" value="${h(now.filter((one) => !known.has(one)).join(', '))}"></label></p>${part}`;
   if (!choices.length)
     return `${hidden(ANSWER + ask.id, '')}<p data-step-none>There is nothing to tick here now.</p>${more}`;
   const heads = [
@@ -326,7 +330,7 @@ function tickedRows(
     ).values(),
   ];
   const box = (id: string, label: string) =>
-    `<input type="checkbox" name="${h(`${ANSWER}${ask.id}${TICKED}${id}`)}" id="${h(`${domId(ask.id)}-${id}`)}" value="yes"${now.includes(id) ? ' checked' : ''} aria-label="${h(label)}"${under.describedBy ? ` aria-describedby="${h(under.describedBy)}"` : ''}>`;
+    `<input type="checkbox" name="${h(`${ANSWER}${ask.id}${TICKED}${id}`)}" id="${h(`${domId(ask.id)}-${id}`)}" value="yes"${now.includes(id) ? ' checked' : ''} aria-label="${h(label)}"${under.wrong ? ' aria-invalid="true"' : ''}${under.describedBy ? ` aria-describedby="${h(under.describedBy)}"` : ''}>`;
   const rows = choices.map((one) => {
     const words = pickWords(one);
     const cells = one.cells ?? [{ label: '', value: words }];
@@ -459,6 +463,8 @@ export function stepPage(
     readonly beside?: BesideAsked;
     /** STANDING-YES-1: what the own page of the act says before its press. */
     readonly ordinary?: readonly string[];
+    /** BANK-RULES-1: this person may draft the change an act calls for. */
+    readonly drafts?: boolean;
     /** CLOSE-LIST-1: the address of a list a press waits for. */
     readonly readyList?: (
       operationId: string,
@@ -746,6 +752,10 @@ export function stepPage(
             : answer.more
               ? `<p data-step-more>${h(answer.more)}</p>${stepButton(page.url, button)}`
               : ''
+        }${
+          answer.suggests && page.drafts
+            ? `<form method="post" class="panel" data-step-suggests action="/?customize">${hidden('action', 'draft')}${hidden('suggested', JSON.stringify(answer.suggests.change))}<p>${h(answer.suggests.says)}</p><button class="secondary-action">${h(answer.suggests.label)}</button></form>`
+            : ''
         }`,
       );
   }

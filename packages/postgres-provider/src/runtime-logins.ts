@@ -3,7 +3,7 @@
  * place that names them. Every check of who a connection is asks here.
  *
  * DOOR-1: the process that answers a company's programs has a login of its own
- * with rights of its own, a member of nothing (migration 0441). It never changes
+ * with rights of its own, a member of nothing (migration 0450). It never changes
  * its role: `current_user` and `session_user` are always its own name.
  */
 export const RUNTIME_LOGIN = 'north_star_runtime';
@@ -28,7 +28,7 @@ const programs = new WeakSet<object>();
  * DOOR-2: a program's login has no right to change a table, so PostgreSQL gives
  * it no lock on a row either. The one function that writes for it locks the
  * record, what it names and what stands above it, and asks it all again
- * (`program_act_write`, 0441); the reads before that are only read.
+ * (`program_act_write`, 0450); the reads before that are only read.
  */
 const ROW_LOCK =
   /\bFOR (?:NO KEY UPDATE|KEY SHARE|UPDATE|SHARE)\b(?: OF [\w", ]+)?(?: NOWAIT| SKIP LOCKED)?/gu;

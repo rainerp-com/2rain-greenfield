@@ -109,8 +109,8 @@ separation above, and no wider (SOLE-OWNER-APPROVAL-1, migration 0209):
   press plainly, or makes a signed decision terminally not applied; the
   design then waits for that person. Once a second approver exists the rule
   above holds again by itself: there is no setting, flag or permission.
-- **Unchanged.** Platform releases and upgrades, appointing approvers or
-  owners, business approvals inside the application (X30; one exception since
+- **Unchanged.** Platform releases, and until the amendment of 2026-12-30
+  below also upgrades; appointing approvers or owners, business approvals inside the application (X30; one exception since
   2026-12-21, below), AI employees,
   worker processes and API keys. A draft the assistant wrote for the owner
   counts as the owner's, and the review says so.
@@ -146,7 +146,48 @@ separation above, and no wider (SOLE-OWNER-APPROVAL-1, migration 0209):
   approved it. The window is one worker pass, the approval was valid when
   given and is recorded as such, and re-asking at go-live would let a later
   arrival silently cancel a decision already taken; accepted.
-- **Follow-up, not built:** platform upgrades for a tenant with one person.
+- **Platform upgrades for a tenant with one person** came with the amendment of
+  2026-12-30 below.
+
+## Amendment 2026-12-30 — a sole owner may approve a new version with their own changes in it (accepted)
+
+Owner decision, 2026-12-30. Asked "May someone who runs a company alone approve our
+new versions themselves?", in the owner's words: "Yes, allow it". Told with the
+question: only while nobody else in the company can approve; the page says plainly
+that nobody else has checked it; as soon as there is a second approver, that person
+has to do it. Until then a company of one person could never take a new version once
+it had made a change of its own. It widens the exception above and adds no second one
+(UPGRADE-REPAIR-1, migration 0462).
+
+- **What it covers.** A platform upgrade of this tenant that replays exactly the
+  changes of its live design, each byte for byte by the approvals that put them there
+  (`staff_upgrade_replays_live`), in the order they were applied, and nothing else: a
+  change in it that is not live is refused as before, and so is one that is only tied to
+  the same release. A platform release that is no company's upgrade stays as it was.
+- **Whose changes they are does not matter.** An upgrade carries every change the
+  company ever made, also those of people who left; they were approved one by one and
+  are live. For a design it still has to be the owner's own, every part of it.
+- **Its condition is the one above**: the owner's seat, and nobody else who could
+  approve it at that moment, a person in recovery counted; never an AI employee, an
+  automation principal or a key; a fresh passkey. Asked at the review and the press, by
+  the verifier, and by the approval row.
+- **Whoever answers what a new version asks counts as its maker**, as the author of a
+  design does. Nobody approves their own answers, except by this same exception.
+- **Recorded** in `staff_own_approval`, as above, with who could approve and left in the
+  last 30 days. The review says: "You are the only person who can approve a new version,
+  so you are approving this one yourself. Nobody else has checked it with your own
+  changes. To have a second person check new versions, name a second approver."
+- **A design reviewer does not count here.** Somebody who reviews designs only may never
+  approve a new version, so an owner beside whom there is only a design reviewer is the
+  only one who can. The page therefore speaks of a second approver, not of a reviewer.
+- **Where everybody who can approve made a change that is live**, nobody may approve the
+  next version, as before this amendment: whoever made part of it does not approve it, and
+  the exception is for somebody who is alone. Then nobody finds it under Decisions. The
+  notice on Customize says so to everybody: that whoever made a change cannot approve it,
+  and that another second approver, who made none, has to be named. Who should decide there is an open question
+  for the owner.
+- **Where every live change is by people who left**, the owner made no part of the version
+  and approves it in the ordinary way: no sentence, and no own approval in the record.
 
 ## Amendment 2026-12-21 — a business approval with a named approver (accepted)
 

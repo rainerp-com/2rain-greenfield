@@ -9,7 +9,7 @@
  * A person's role gains nothing by it.
  *
  * One mark for each type: a role holds a permission on one resource only. The
- * database asks for the same one (`program_type`, migration 0441).
+ * database asks for the same one (`program_type`, migration 0450).
  */
 export const programSharedReadPermissionId = (entityId: string): string =>
   `northstar.programs:permission.shared_read_${entityId.slice(entityId.indexOf(':entity.') + ':entity.'.length)}`;

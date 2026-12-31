@@ -103,6 +103,10 @@ const WITHHELD: readonly RegExp[] = [
   // customer is shown. No person of a role reads by it; the page that shows
   // staff what outsiders see has to read as that person, through the gateway.
   /^outsideViews\[\]\.(?:(?:only|order|parts\[\](?:\.parts\[\])?)\.fieldId|narrowBy\[\])$/u,
+  // OUTSIDE-1-C6: what people outside fill in; it shows no record to anybody.
+  /^outsideForms\[\]\.(?:(?:lines\.)?fields\[\]\.fieldId|lines\.manyField|dates\.(?:from|until)|said\.(?:amountField|atField))$/u,
+  // ROUTES-3: a list tells nothing that rests on a field kept from the person.
+  /^placePlans\[\]\./u,
 ];
 
 /** Values worked out from a field: hidden with it, wherever they stand. */
@@ -127,6 +131,9 @@ const OWN_PARTS: ReadonlySet<string> = new Set([
   'derivedDecimals',
   'derivedTotals',
   'entities',
+  // BANK-RULES-1: its rows and records are read by the one who presses, through
+  // the reader of every source.
+  'rowRules',
   // GOING-OUT-1: says how far ahead a date lies; it reads no record.
   'farDates',
   // NEW-BESIDE-1: says which form opens beside a link; it reads no record.
@@ -136,6 +143,7 @@ const OWN_PARTS: ReadonlySet<string> = new Set([
   'logicalFields',
   'operations',
   // OUTSIDE-1: for people outside; the same holds as for a hidden field.
+  'outsideForms',
   'outsideViews',
   'permissions',
   'queries',
@@ -182,6 +190,8 @@ const OWN_NAMED_BY_OTHERS: readonly RegExp[] = [
   // OUTSIDE-1: a field of a linked record, for people outside. Staff who look
   // read it through the gateway, which says of others that they are not shown.
   /^outsideViews\[\]\.parts\[\](?:\.parts\[\])?\.(?:fieldId|relationId)$/u,
+  // OUTSIDE-1-C6: a line of a form names the type by the link it is chosen by.
+  /^outsideForms\[\]\.lines\.(?:relationId|chosen\.relationId)$/u,
 ];
 
 /**
@@ -413,6 +423,7 @@ const PART_WORDS: Readonly<Record<string, string>> = {
   queries: 'the search for records',
   resolvedValues: 'a price or value looked up on another record',
   stateMachines: 'an action, its condition or its approval',
+  placePlans: 'the order and times of work at a place',
   stepDeadlines: 'the day a stage must be done by',
   workflows: 'an automatic step',
 };
@@ -632,6 +643,11 @@ const peopleTypes = (definition: unknown): ReadonlySet<string> =>
       .filter((entity) => active(entity) && entity.accountLinkTarget)
       .map((entity) => String(entity.entityId)),
   );
+
+/** The types whose records stand for somebody who can sign in. */
+export const personTypes = (definition: unknown): readonly string[] => [
+  ...peopleTypes(definition),
+];
 
 /** The links of a type that can name the signed-in person. */
 export function personLinks(

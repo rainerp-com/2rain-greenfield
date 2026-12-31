@@ -4,6 +4,8 @@ import {
 } from '../../canonical-model/src/engine-sources.js';
 import type { LogicBlockOptions } from './logic-block-runtime.js';
 import { restsAsker } from '../../runtime/src/engine-rests.js';
+import { createCompaniesTogetherGateway } from './companies-together.js';
+import { answerTogetherOf } from './together-source-read.js';
 import { answerCompanyQueriesOf } from './company-query-source.js';
 import {
   companyQueriesOf,
@@ -25,6 +27,7 @@ import { statementIssuePermission } from '../../canonical-model/src/customer-sta
 import { postsWhatItMakes } from '../../canonical-model/src/linked-step.js';
 import { postgresConfirmationGrantStore } from './confirmation-grant-store.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
+import type { RowRuleTrial } from '../../runtime/src/row-rule-trial.js';
 import { NO_MAIL_SERVICE } from '../../runtime/src/mail-sender.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { STATED_TOTAL_CAPABILITY } from '../../canonical-model/src/stated-total.js';
@@ -82,7 +85,7 @@ import {
   workflowClockEngines,
 } from './workflow-clock-acts.js';
 import { createWorkflowClocks } from './workflow-clocks.js';
-import { mayReadEngine } from './workflow-engine-reads.js';
+import { mayReadEngine, mayReadRestsWhole } from './workflow-engine-reads.js';
 import { workflowReadsThen } from './workflow-read-then.js';
 import { createTimeClockGateway, timeEntriesReadModel } from './time-clock.js';
 import {
@@ -99,12 +102,15 @@ import './workflow-source-reads.js';
 import './agent-trail-read.js';
 import { AgentTrail } from './agent-trail.js';
 import { takeActBackEngine } from './agent-trail-action.js';
+import { sayRightEngine } from './odd-right-action.js';
 import './links-again-read.js';
 import './booking-free-read.js';
 import './time-price-question-read.js';
 import './outside-doors-read.js';
 import { engineQuestionsGateway } from './engine-questions.js';
 import './find-read.js';
+import './file-text-place.js';
+import './other-names-found.js';
 import './notice-read.js';
 import './files-source-read.js';
 import './approval-read.js';
@@ -116,6 +122,8 @@ import { takeOverEngine } from './expected-plans.js';
 import { buyingOrders } from './buying-orders.js';
 import './prepared-source-read.js';
 import './work-log-source-read.js';
+import { noBillYetEngines } from './no-bill-yet-action.js';
+import './no-bill-yet-read.js';
 import './repeat-months-read.js';
 import { figuresOfRecord } from './engine-figure-read.js';
 import { createSourceListReader } from './engine-source-list.js';
@@ -154,6 +162,7 @@ import { lotExpiryScreens } from './lot-expiry-screens.js';
 import { fillLinesEngine } from './line-fill-action.js';
 import { copyRecordEngine } from './record-copy-action.js';
 import { changeLinkEngine } from './link-change-action.js';
+import { placePlanEngines } from './place-plan-engines.js';
 import { createLinkChangeGateway } from './link-change-gateway.js';
 import { companyMoveEngines } from './company-move-step.js';
 import { createCompanyMoveGateway } from './company-moves.js';
@@ -190,6 +199,11 @@ import { moneyMoveEngine } from './money-move-step.js';
 import { companyActEngines } from './company-act-step.js';
 import { bankMatching } from './match-steps.js';
 import { outsideRowsEngines } from './outside-rows-acts.js';
+import { paperEngines } from './paper-steps.js';
+import { bankLineHost } from './row-hosts.js';
+import { bankBeside } from './row-bank-beside.js';
+import { rowMakeEngines, typeLabel } from './row-make.js';
+import { rowRuleTrial } from './row-rule-trial.js';
 import { statementEngines } from './statement-steps.js';
 import { assistantActs, assistantStands } from './assistant-acts.js';
 import { preparedOffers } from '../../canonical-model/src/prepared-acts.js';
@@ -207,6 +221,7 @@ import {
   ORDER_TOTAL_LABEL,
 } from '../../customization/src/move-approval-draft.js';
 import { aiLimitEngines } from './ai-limits-action.js';
+import { calendarEngine, CalendarOfOwner } from './calendar-action.js';
 import { bulkJobEngines } from './bulk-jobs-action.js';
 import { type BulkJobs, BulkJobsOfCompany } from './bulk-jobs.js';
 import { gatheredCostEngines } from './gathered-cost-step.js';
@@ -252,7 +267,11 @@ import {
 import type { ObservabilityMetrics } from '@north-star/observability';
 import { monotonicMilliseconds } from '@north-star/observability';
 import type { MintedUuid } from '@north-star/platform-runtime';
-import { ruleByActor, type TrustedRequestContext } from '@north-star/runtime';
+import {
+  ruleByActor,
+  whoActs,
+  type TrustedRequestContext,
+} from '@north-star/runtime';
 import {
   type RequestRuntimeView,
   RequestRuntimeViewRefusalError,
@@ -299,6 +318,7 @@ import { PostgresImmutableReleaseRepository } from './release-repository.js';
 import {
   detachedFromReadSnapshot,
   withManyReads,
+  withoutPageSnapshot,
   withoutReadSnapshot,
   withTrustedRequestRead,
   withTrustedRequestTransaction,
@@ -886,6 +906,12 @@ export function composeServingGateways(
         ),
       );
     },
+    takenBack: (view, record) =>
+      approvals.takenBack(
+        view,
+        trustedContextForRequestRuntimeView(view),
+        record,
+      ),
     async history(view, record) {
       return asRead(
         view,
@@ -1144,6 +1170,14 @@ export function composeServingGateways(
     mayDo,
     policy: async (view) => (await servingFor(view.release.releaseId)).policy,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
+    // Whoever is no person (an AI employee, work with nobody present, an app)
+    // is asked live at every read.
+    together: (view, rights, remaining) => {
+      const context = trustedContextForRequestRuntimeView(view);
+      return whoActs(context).kind === 'person'
+        ? withManyReads(runtimePool, rights, remaining)
+        : rights();
+    },
     // Built below; a page asks only once all of this stands.
     acts: (kind) => engines.of(kind),
     beside: {
@@ -1319,6 +1353,15 @@ export function composeServingGateways(
     operationGateway,
     operationMediation,
   );
+  // TOGETHER-1: the statements of several companies, for whatever lists them.
+  const companiesTogether = createCompaniesTogetherGateway({
+    pool: runtimePool,
+    readBetween: (view, companies, links) =>
+      ownCompanyBills.readBetween(view, companies, links),
+    linkedOwed: (view, seller, buyer, ...days) =>
+      ownCompanyBills.owedOnDay(view, openAccounts, seller, buyer, ...days),
+  });
+  answerTogetherOf(runtimePool, companiesTogether);
   // CODE-FLOW-1: a person answers what a company's own workflow proposes.
   const restsAskerOf = async (releaseId: string) => ({
     gateway: queryGateway,
@@ -1391,6 +1434,31 @@ export function composeServingGateways(
     operationGateway,
     operationMediation,
   );
+  const rowMaking = rowMakeEngines({
+    ...acting,
+    pool: runtimePool,
+    queryGateway,
+    rowsOf: sourceLists.rowsOfRecord,
+    hosts: [
+      bankLineHost({
+        ...acting,
+        pool: runtimePool,
+        beside: bankBeside({
+          pool: runtimePool,
+          policy,
+          queryGateway,
+          typeLabel,
+        }),
+      }),
+    ],
+    reverses: () => engines.of('turnBack'),
+    limitsNow: (view, company) =>
+      new AgentLimitsOfPerson(
+        runtimePool,
+        trustedContextForRequestRuntimeView(view),
+        company,
+      ).list(),
+  });
   const engines = stepEngines([
     ...approvalAnswerEngines({
       pool: runtimePool,
@@ -1436,6 +1504,19 @@ export function composeServingGateways(
       queryGateway,
       storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
     }),
+    ...placePlanEngines({
+      ...acting,
+      pool: runtimePool,
+      links: linkChanges,
+      queryGateway,
+      mayRead: async (view, rests, company) =>
+        mayReadRestsWhole(
+          await restsAskerOf(view.release.releaseId),
+          view,
+          [rests],
+          company,
+        ),
+    }),
     timeCorrectionEngine('correct', { ...acting, queryGateway }),
     timeCorrectionEngine('remove', { ...acting, queryGateway }),
     ...timeRuleEngines({
@@ -1453,6 +1534,12 @@ export function composeServingGateways(
     ...companyMoveEngines({ moves: companyMoves, queryGateway }),
     ...ownEquipmentEngines(stockActs),
     ...ownCompanyBillEngines({ bills: ownCompanyBills, queryGateway }),
+    ...noBillYetEngines({
+      ...acting,
+      pool: runtimePool,
+      policy,
+      queryGateway,
+    }),
     ...codeEngines,
     forgetChoiceEngine({
       pool: runtimePool,
@@ -1516,6 +1603,14 @@ export function composeServingGateways(
     }),
     issueEngine({ ...acting, pool: runtimePool }),
     ledgerFileEngine({ files: ledgerFiles, queryGateway }),
+    calendarEngine(
+      (view, companyId) =>
+        new CalendarOfOwner(
+          runtimePool,
+          trustedContextForRequestRuntimeView(view),
+          companyId,
+        ),
+    ),
     // AI-BASE-1: the local demo only, as the runs they are about.
     ...(options.localDemoIdentity
       ? aiLimitEngines(
@@ -1555,6 +1650,8 @@ export function composeServingGateways(
       engineOf: (kind) => engines.of(kind),
     }),
     journalRepeatEngine({ repeats, pool: runtimePool, actorIssuer }),
+    // EXPLAIN-1: a row of the odd entries that is right.
+    sayRightEngine({ ...acting, rowsOfSource: sourceLists.rowsOfRecord }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     ...companyActEngines({
       ...acting,
@@ -1564,7 +1661,9 @@ export function composeServingGateways(
       readyBefore,
     }),
     ...matching.engines,
+    ...paperEngines({ operationGateway, pool: runtimePool, queryGateway }),
     ...outsideRowsEngines({ pool: runtimePool }),
+    ...rowMaking.engines,
     ...statementEngines({
       ...acting,
       pool: runtimePool,
@@ -1625,14 +1724,21 @@ export function composeServingGateways(
     companyMoves,
     linkChanges,
     ownCompanyBills,
+    companiesTogether,
     engines,
     ledgerFiles,
     stepButtons,
     // BANK-MATCH-1: called by nobody; what may start it waits for the owner.
     matchItself: matching.itself,
+    bookRowsItself: rowMaking.itself,
     figuresOfRecord: figuresRead,
     engineQuestions,
     rowsOfRecord: sourceLists.rowsOfRecord,
+    // BANK-RULES-1: what a rule would have done, before anybody agrees to it.
+    ruleTrial: rowRuleTrial({
+      pool: runtimePool,
+      rowsOf: sourceLists.rowsOfRecord,
+    }) satisfies RowRuleTrial,
     operationGateway,
     queryGateway,
     recordApprovals,
@@ -1892,7 +1998,8 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     ...args: Parameters<SemanticQueryGateway['authorizeOwnOrWholeType']>
   ): ReturnType<SemanticQueryGateway['authorizeOwnOrWholeType']> {
     const gateway = await this.#gateway(args[0]);
-    return withoutReadSnapshot(() => gateway.authorizeOwnOrWholeType(...args));
+    // The rights of one source are asked together (`withManyReads`).
+    return withoutPageSnapshot(() => gateway.authorizeOwnOrWholeType(...args));
   }
 
   override async invokeOpenItemDetail(
@@ -2122,6 +2229,14 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     return withoutReadSnapshot(() => gateway.previewCreditFigures(...args));
   }
 
+  // OUTSIDE-1-A4: the words before a yes, routed the same way.
+  override async previewWords(
+    ...args: Parameters<SemanticOperationGateway['previewWords']>
+  ): ReturnType<SemanticOperationGateway['previewWords']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewWords(...args));
+  }
+
   // RECORD-FOLLOWS-1: what a press does to what follows, routed the same way.
   override async previewFollows(
     ...args: Parameters<SemanticOperationGateway['previewFollows']>
@@ -2162,6 +2277,14 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     if (!recordsPostByStep(args[0], args[1])) return [];
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.readStepPostings(...args));
+  }
+
+  // OUTSIDE-1-A2: what an action still needs, as it stands now.
+  override async whatIsNeeded(
+    ...args: Parameters<SemanticOperationGateway['whatIsNeeded']>
+  ): ReturnType<SemanticOperationGateway['whatIsNeeded']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.whatIsNeeded(...args));
   }
 
   // LINKED-STEP S1: the linked record's runs, routed the same way.

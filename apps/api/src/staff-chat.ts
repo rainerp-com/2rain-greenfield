@@ -27,7 +27,8 @@ const NOTICE =
 
 /**
  * What of the books the assistant does behind the real sign-in, from the first
- * day: the owner's yes of 30 December 2026 to these three and no others. A
+ * day: the owner's yes of 30 December 2026 to these three and no others (on 31
+ * December: money on papers both ways, bills and customers' invoices). A
  * person's yes stands before every change, and each answer and act leaves its
  * proof. This is the one place: `false` closes a part.
  */
@@ -56,6 +57,7 @@ export function staffChat(
     | 'operationGateway'
     | 'operationMediation'
     | 'queryGateway'
+    | 'readyBefore'
   >,
   assistant: Pick<StaffAssistant, 'chatModel' | 'prices'>,
 ): {

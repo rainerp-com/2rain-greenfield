@@ -27,6 +27,7 @@ import {
 } from '../helpers/company-query-fixture.js';
 import {
   firings,
+  HEAT,
   slowness,
   woodByKiln,
 } from '../helpers/company-query-engine.js';
@@ -308,4 +309,57 @@ test('a pottery: idle 25, 12 and 40 days in two shops, two refused requests', as
     assert.ok(answer.outcome === 'refused');
     assert.equal(answer.reason, 'notAPerson');
   });
+});
+
+test('a query that waits for its yes is tried with what it alone reads of the engines', async () => {
+  // No design here has the kilns' firings or their heat: the draft alone does.
+  const w = await companyQueryWorld(
+    'company-query-trial',
+    ...QUERIES(),
+    hideWorth,
+  );
+  await w.benInOneCompany();
+  const tall = await w.made(
+    KILN,
+    { name: 'Tall kiln', kind: option(`${KILN}_kind_gas`) },
+    {},
+    w.ana,
+  );
+  firings.splice(0, Infinity, {
+    kiln: tall,
+    name: 'Tall kiln',
+    wood: '1.25',
+    heat: '900',
+  });
+  const tried = (who: Person, withCost: boolean) =>
+    w.queries(who, async (asked) => {
+      const plan = asked.planned(woodByKiln(withCost));
+      assert.ok(typeof plan === 'object', String(plan));
+      const answer = await asked.ask({ plan, company: COMPANY });
+      // What is live answers on the same page as before.
+      const live = await asked.ask({
+        plan: asked.of('cold-kilns'),
+        company: COMPANY,
+      });
+      assert.equal(live.outcome, 'done', JSON.stringify(live));
+      return answer;
+    });
+  const his = await tried(w.ben, false);
+  assert.ok(his.outcome === 'done', JSON.stringify(his));
+  assert.deepEqual(
+    his.rows.map(({ titles, values }) => [
+      titles.kiln,
+      values.wood,
+      values.heat,
+    ]),
+    [['Tall kiln', '1.25', '900']],
+    'who tries a draft is told there are no rows',
+  );
+  // The rights are those of the person who tries it, as for a live one.
+  assert.deepEqual(await tried(w.ben, true), NOT_SHOWN);
+  assert.equal((await tried(w.ana, true)).outcome, 'done');
+  // Nothing of the draft stays: the release knows it as little as before.
+  await w.run(w.ana.actor, async ({ engines }) =>
+    assert.ok(!engines?.figures.some(({ figureId }) => figureId === HEAT)),
+  );
 });

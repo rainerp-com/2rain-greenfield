@@ -106,6 +106,7 @@ import {
   JOB,
   link,
   listOf,
+  moment,
   money,
   NS,
   operation,
@@ -2467,6 +2468,25 @@ part(
   },
 );
 part(
+  'form.outside',
+  // A job needs a currency and a machine its goods, which nobody outside may say.
+  'People outside may ask for something, on a record of its own',
+  ['declareOutsideForm', 'addRecordType'],
+  set([
+    recordType('Wishes', [{ label: 'What', type: 'text' }]),
+    {
+      kind: 'declareOutsideForm',
+      entity: entity('custom_wishes'),
+      title: 'Ask us',
+      fields: [
+        `${NS}:field.custom_wishes_name`,
+        `${NS}:field.custom_wishes_what`,
+      ],
+      must: [`${NS}:field.custom_wishes_name`],
+    },
+  ]),
+);
+part(
   'page.outsideJobs',
   'A page where a customer finds their finished jobs',
   'declareOutsidePage',
@@ -2705,6 +2725,86 @@ part(
   'declareFarDates',
   { kind: 'declareFarDates', entity: entity(ORDER), days: '90' },
 );
+// ---- Work at a place (ROUTES-3) ----------------------------------------------------------------
+const ROUND = 'custom_rounds';
+const place = (type: string, label: string, local: string) => ({
+  kind: 'addAddressField',
+  schemaVersion: v,
+  entity: entity(type),
+  fieldId: field(`${type}_${local}`),
+  label,
+  required: false,
+});
+part(
+  'place.plan',
+  'Orders are gone to on a round, in an order and in time',
+  'declarePlacePlan',
+  set([
+    recordType('Rounds', []),
+    place(ROUND, 'Starts at', 'starts_at'),
+    moment(ROUND, 'Leaves'),
+    {
+      kind: 'addField',
+      entity: entity(ORDER),
+      field: { label: 'Turn', type: 'number' },
+    },
+    place(ORDER, 'Goes to', 'goes_to'),
+    link(ORDER, 'Round', entity(ROUND)),
+    {
+      kind: 'declarePlacePlan',
+      entity: entity(ORDER),
+      trip: relation(`${ORDER}_round`),
+      order: field(`${ORDER}_turn`),
+      place: field(`${ORDER}_goes_to`),
+      leaves: field(`${ROUND}_leaves`),
+      start: field(`${ROUND}_starts_at`),
+      speed: '50',
+    },
+  ]),
+);
+part(
+  'place.fits',
+  'What an order brings has to fit on the van of its round',
+  'declareLoadLimits',
+  set([
+    {
+      kind: 'addField',
+      entity: entity(ORDER),
+      field: { label: 'There', type: 'choice', options: ['Bring', 'Fetch'] },
+    },
+    {
+      kind: 'addField',
+      entity: entity(ORDER),
+      field: { label: 'Heavy', type: 'decimal', scale: 2 },
+    },
+    recordType('Vans', [{ label: 'Carries', type: 'decimal', scale: 2 }]),
+    link(ROUND, 'Van', entity('custom_vans')),
+    {
+      kind: 'declareLoadLimits',
+      entity: entity(ORDER),
+      say: 'does',
+      brings: [`${NS}:option.${ORDER}_there_bring`],
+      collects: [`${NS}:option.${ORDER}_there_fetch`],
+    },
+    {
+      kind: 'declareLoadLimits',
+      entity: entity(ORDER),
+      say: 'carrier',
+      carrier: relation(`${ROUND}_van`),
+      reach: 'anywhere',
+    },
+    {
+      kind: 'declareLoadLimits',
+      entity: entity(ORDER),
+      say: 'limit',
+      limit: 'Weight',
+      amount: [field(`${ORDER}_heavy`)],
+      over: [relation(`${ROUND}_van`)],
+      most: [`${relation(`${ROUND}_van`)} ${field('custom_vans_carries')}`],
+    },
+  ]),
+  { needs: ['place.plan'] },
+);
 part(
   'step.readyBefore',
   'The books are not closed while an order is open',
@@ -2728,6 +2828,23 @@ part(
   },
 );
 part(
+  'books.rowRule',
+  'A line of the bank with RENT becomes an entry on 6100',
+  'declareRowRule',
+  {
+    kind: 'declareRowRule',
+    label: 'Rent',
+    source: 'northstar.bank:source.lines',
+    make: 'northstar.app:entity.bookkeeping_draft',
+    direction: 'out',
+    words: 'RENT',
+    exactly: '850.00',
+    currency: 'CAD',
+    once: 'month',
+    parts: '6100',
+  },
+);
+part(
   'view.fileImport',
   'The list of places takes a file',
   'declareFileImport',
@@ -2735,6 +2852,21 @@ part(
     kind: 'declareFileImport',
     entity: 'northstar.app:entity.location',
     take: true,
+  },
+);
+part(
+  'list.oddRule',
+  'An entry booked twice is worth a look',
+  'declareOddRule',
+  {
+    kind: 'declareOddRule',
+    source: 'northstar.ledger:source.posted_lines',
+    label: 'Booked twice',
+    how: 'twice',
+    day: 'northstar.ledger:column.day',
+    figure: 'northstar.ledger:column.net',
+    by: ['northstar.ledger:column.account_number'],
+    days: '0',
   },
 );
 part('record.codes', 'A place has codes to scan', 'declareRecordCodes', {
@@ -2772,6 +2904,17 @@ part(
         code: 'northstar.app:field.custom_their_code_code',
       },
     ],
+  },
+);
+// OTHER-NAMES-1: the names of a type of ours stand in a list it makes.
+part(
+  'record.otherNames',
+  'A place is found by other names',
+  'declareOtherNames',
+  {
+    kind: 'declareOtherNames',
+    entity: 'northstar.app:entity.location',
+    names: 'on',
   },
 );
 part(
@@ -2824,6 +2967,17 @@ part('view.books', 'A journal can repeat each month', 'declareMonthlyBooks', {
   entity: `${NS}:entity.bookkeeping_draft`,
   show: true,
 });
+part(
+  'view.no_bill_yet',
+  'What comes every month is missed',
+  'declareNoBillYet',
+  {
+    kind: 'declareNoBillYet',
+    label: 'Monthly journals',
+    entity: `${NS}:entity.bookkeeping_draft`,
+    day: `${NS}:field.bookkeeping_draft_date`,
+  },
+);
 part('view.arrange', 'The order list is arranged', 'arrangeLayout', {
   kind: 'arrangeLayout',
   surface: listOf(ORDER),

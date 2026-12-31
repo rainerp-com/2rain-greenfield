@@ -39,7 +39,7 @@
     {
       "name": "b298-file-without-proof",
       "claim": "A file that the assistant brings in, and its way back, are acts with their proof though they are written as a file is. The mutant ties only what is written as the assistant.",
-      "file": "db/migrations/0443_agent_trail.sql",
+      "file": "db/migrations/0452_person_tells.sql",
       "original": "coalesce(did,'') NOT IN ('IMPORT','UI')",
       "replacement": "coalesce(did,'') NOT IN ('nothing')",
       "test": {
@@ -50,23 +50,6 @@
           "file": "test/postgres/file-jobs-assistant.test.ts",
           "name": "the assistant sets the block up, and brings a workbook in for a person",
           "expected": "Expected values to be strictly deep-equal"
-        }
-      ]
-    },
-    {
-      "name": "b298-half-a-report",
-      "claim": "A report that sets two lists side by side is never answered with one of them alone. The mutant answers with the first.",
-      "file": "packages/canonical-model/src/source-ask.ts",
-      "original": "  if (base?.beside)\n",
-      "replacement": "  if (base?.beside && false)\n",
-      "test": {
-        "files": ["test/unit/source-ask.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/unit/source-ask.test.ts",
-          "name": "BATCH-298: a report with two sides is never answered with one of them",
-          "expected": "Missing expected exception"
         }
       ]
     },
@@ -274,7 +257,7 @@
       "kills": [
         {
           "file": "test/postgres/staff-chat.test.ts",
-          "name": "open in the signed-in chat: figures of what may be read, a payment on bills and off again, and its bank account",
+          "name": "open in the signed-in chat: figures of what may be read, a payment on bills and off again, one of a customer on an invoice, and the bank account",
           "expected": "an answer from the books left no proof"
         }
       ]
@@ -282,7 +265,7 @@
     {
       "name": "b298-message-is-no-app",
       "claim": "A message is of a colleague and carries nothing of an app: the rule of all four kinds forbids each the columns of the others. The mutant lets a connection and its input stand on a message.",
-      "file": "db/migrations/0444_person_tells.sql",
+      "file": "db/migrations/0452_person_tells.sql",
       "original": "      AND num_nonnulls(connection_id, asked_with, ask_key, taken_back_key, app_input, app_says, app_seen, contract_digest) = 0\n      AND status IN ('open','answered')",
       "replacement": "      AND status IN ('open','answered')",
       "test": {
@@ -299,7 +282,7 @@
     {
       "name": "b298-app-is-no-colleague",
       "claim": "What an app asks is told in nobody's name: the mutant lets a sender stand on it.",
-      "file": "db/migrations/0444_person_tells.sql",
+      "file": "db/migrations/0452_person_tells.sql",
       "original": "AND num_nonnulls(run_id, cursor, workflow_id, plan, plan_digest, fence, agent_run_id, asked_of, ask_body, answer, told_by) = 0",
       "replacement": "AND num_nonnulls(run_id, cursor, workflow_id, plan, plan_digest, fence, agent_run_id, asked_of, ask_body, answer) = 0",
       "test": {
@@ -344,6 +327,91 @@
           "file": "test/postgres/try-it-price.test.ts",
           "name": "how many, only where the rule counts them",
           "expected": "above the highest number the page gives no reason"
+        }
+      ]
+    },
+    {
+      "name": "b298-two-lists-go-on",
+      "claim": "A report of two lists that is given in parts goes on by the mark that every read of the assistant has. The mutant leaves the bare number it had, which the next read refuses: the rest of the report is never told.",
+      "file": "packages/runtime/src/sources-answer.ts",
+      "original": "        ...(rows.nextCursor !== undefined && {\n          nextCursor: markText({\n            place: offset + shown,\n",
+      "replacement": "        ...(rows.nextCursor === null && {\n          nextCursor: markText({\n            place: offset + shown,\n",
+      "test": {
+        "files": ["test/postgres/report-explain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-explain.test.ts",
+          "name": "the assistant tells the same figures",
+          "expected": "two lists do not go on after the first part"
+        }
+      ]
+    },
+    {
+      "name": "b298-card-holder-named-by-a-robot",
+      "claim": "Who says whose card a bank account is, and so who sees its lines, is a person and never a robot. The mutant leaves the guard off the table.",
+      "file": "db/migrations/0452_person_tells.sql",
+      "original": "CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id,back_principal_id ON platform.bank_account_holders\n  FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id','back_principal_id');\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/standing-authority.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-authority.test.ts",
+          "name": "a robot is refused in every column that records a person or their yes",
+          "expected": "a new person column must refuse a robot"
+        }
+      ]
+    },
+    {
+      "name": "b298-signed-in-waits",
+      "claim": "The card of the signed-in chat says what a press waits for before anybody says yes. The mutant hands the chat no such list.",
+      "file": "apps/api/src/pilot-composition-root.ts",
+      "original": "          queryGateway,\n          readyBefore,\n        },\n",
+      "replacement": "          queryGateway,\n          readyBefore: undefined as never,\n        },\n",
+      "test": {
+        "files": ["test/postgres/staff-chat.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-chat.test.ts",
+          "name": "open in the signed-in chat: figures of what may be read, a payment on bills and off again, one of a customer on an invoice, and the bank account",
+          "expected": "the card does not say what the press waits for"
+        }
+      ]
+    },
+    {
+      "name": "b298-alone-stays-closed",
+      "claim": "A rule that goes by itself stays closed though the list of closed parts is stated once more after batch 296. The mutant states it from the older text, without that row.",
+      "file": "db/migrations/0451_try_it_closed.sql",
+      "original": "      ('declareRowRule','$.**.alone'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/batch-297-closed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-297-closed.test.ts",
+          "name": "BATCH-298: what batch 296 closed stays closed under the list that came after it",
+          "expected": "alone is open"
+        }
+      ]
+    },
+    {
+      "name": "b298-no-journal-is-tried-out",
+      "claim": "A list that reads the journals of a company without them does not have a journal tried out, which nothing there can make: the whole release would be refused. The mutant tries out what can be read.",
+      "file": "packages/canonical-model/src/placed-things.ts",
+      "original": "    ...ofTypes(design, none),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/placed-things.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/placed-things.test.ts",
+          "name": "a list that reads the journals of a company without them has none tried out",
+          "expected": "is tried out"
         }
       ]
     }

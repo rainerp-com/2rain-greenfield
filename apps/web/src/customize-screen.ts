@@ -1,3 +1,5 @@
+import { upgradeNotice } from './customize-upgrade-answers.js';
+import type { UpgradeStands } from '../../../packages/customization/src/upgrade-stands.js';
 import {
   showWhenAnswers,
   showWhenCondition,
@@ -425,7 +427,10 @@ import {
   type Condition,
   type ConditionValue,
 } from '../../../packages/canonical-model/src/condition.js';
-import { acceptedContentTypes } from '../../../packages/customization/src/field-member-draft.js';
+import {
+  acceptedContentTypes,
+  acceptedMostBytes,
+} from '../../../packages/customization/src/field-member-draft.js';
 
 /*
  * The shapes this screen reads from the customization service, declared here:
@@ -461,6 +466,8 @@ interface ScreenPatch extends PatchSummary {
   readonly reuse?: readonly ReuseReport[];
   /** SOLE-OWNER-APPROVAL-1: approved by its own author as the sole owner. */
   readonly ownApproval?: true;
+  /** UPGRADE-REPAIR-1: what is under way that it would leave open now. */
+  readonly underWay?: readonly string[];
 }
 interface CustomizationStatus {
   readonly failedActivation?: {
@@ -472,6 +479,8 @@ interface CustomizationStatus {
   readonly rollbackAvailable: boolean;
   /** COST-HOME-1: what nobody is told any more once it is rolled back. */
   readonly rollbackHides?: string;
+  /** UPGRADE-REPAIR-1: what stays open until the newer version is live again. */
+  readonly rollbackLeaves?: readonly string[];
   /** Why the latest change cannot be rolled back, shown instead of the button. */
   readonly rollbackRefused?: string;
   readonly activeChain: readonly PatchSummary[];
@@ -482,6 +491,7 @@ interface CustomizationStatus {
     readonly report?: { readonly upgradeId: string };
     readonly issues?: readonly string[];
   } | null;
+  readonly upgradeStands?: UpgradeStands;
   readonly upgrades: readonly {
     readonly candidateReleaseId: string;
     readonly upgradeId: string;
@@ -517,6 +527,8 @@ interface CustomizationTargets {
   readonly wordedButtons?: ServiceTargets['wordedButtons'];
   readonly readyButtons?: ServiceTargets['readyButtons'];
   readonly conditionButtons?: ServiceTargets['conditionButtons'];
+  readonly answerButtons?: ServiceTargets['answerButtons'];
+  readonly fileButtons?: ServiceTargets['fileButtons'];
   readonly billRules?: ServiceTargets['billRules'];
   readonly stageBills?: ServiceTargets['stageBills'];
   readonly timeBilling?: ServiceTargets['timeBilling'];
@@ -776,8 +788,17 @@ import {
   type OpenCustomerLinks,
 } from '../../../packages/canonical-model/src/documents.js';
 import {
+  linkedHasQuestion,
+  NAMER_NAMES,
+  namerRows,
+  withNamers,
+} from './linked-has-forms.js';
+import { conditionOfRows } from '../../../packages/customization/src/condition-draft.js';
+import {
   conditionFromForm,
+  conditionNames,
   conditionRows,
+  typedCondition,
   customizeTable,
 } from './customize-condition.js';
 import { escapeHtml } from './html.js';
@@ -789,6 +810,22 @@ import {
 import { NOT_A_NUMBER } from '../../../packages/canonical-model/src/line-totals.js';
 import type { ReadAs } from '../../../packages/canonical-model/src/line-totals-schema.js';
 import { factSubmitted, whenThenSubmitted } from './when-then-form.js';
+import { draftButtonFiles } from '../../../packages/customization/src/button-files-draft.js';
+import {
+  buttonFilesForms,
+  submittedButtonFiles,
+} from './customize-button-files-form.js';
+import { draftButtonAnswers } from '../../../packages/customization/src/button-answers-draft.js';
+import {
+  answerFields,
+  buttonAnswerForms,
+  moreListFields,
+  onlyFields,
+  submittedButtonAnswers,
+  submittedCopies,
+  submittedMoreLists,
+  submittedOnly,
+} from './customize-button-lists-form.js';
 import {
   buttonConditionSentence,
   draftButtonCondition,
@@ -870,6 +907,10 @@ import {
   type CompanyAnswer,
 } from '../../../packages/canonical-model/src/company-code.js';
 import type { LogicBlockDefinition } from '../../../packages/canonical-model/src/logic-block.js';
+import type {
+  DraftedRules,
+  RuleTried,
+} from '../../../packages/runtime/src/row-rule-trial.js';
 import {
   logicBlockForm,
   logicBlockFromForm,
@@ -1028,6 +1069,12 @@ export interface CustomizeScreenService {
     patchId: string,
     actor?: TrustedRequestContext,
   ): Promise<LogicBlockDefinition | null>;
+  /** BANK-RULES-1: the rules for rows a recorded change makes or changes; `live`:
+   * those of the live design that may go by themselves. */
+  draftedRules?(
+    patchId: string,
+    actor?: TrustedRequestContext,
+  ): Promise<DraftedRules | null>;
 }
 
 const FIELD_ROWS = 6;
@@ -1056,6 +1103,9 @@ export async function renderCustomizeScreen(
   /** CODE-READ-1: a query's first rows, as the person looking at the form sees
    * them now. They are drawn and kept nowhere. */
   tryQuery?: QueryTrial,
+  /** BANK-RULES-1: what a rule for rows would have done, with the rows of the
+   * person who is asked to agree to it. Read, and kept nowhere. */
+  tryRules?: RuleTrial,
   /** COST-LATER-1: the fields that keep back what nothing copies any more. */
   keptBack: NonNullable<ServiceTargets['keptBack']> = [],
 ): Promise<CustomizeScreenResponse> {
@@ -1065,7 +1115,16 @@ export async function renderCustomizeScreen(
       ? { action: 'draft', kind: 'saveWorkflow', takeOff: posted.takeOff }
       : posted;
   const page = renderPage.bind(null, stylesheetHref);
-  const drafted = renderDraft.bind(null, page, !service.review);
+  const drafted = async (outcome: DraftOutcome, preview = '') =>
+    renderDraft(
+      page,
+      !service.review,
+      outcome,
+      outcome.status === 'drafted' && changesRules(outcome.renderedDiff)
+        ? preview +
+            (await rulesTried(service, outcome.patchId, actor, tryRules))
+        : preview,
+    );
   const failure = renderFailure.bind(null, page);
   const url = new URL(requestUrl, 'http://surface-runtime.local');
   const loadTargets = async () => {
@@ -1321,6 +1380,16 @@ export async function renderCustomizeScreen(
             backLink(),
         );
       }
+      // BANK-RULES-1: whoever is asked to agree to a rule sees what it would
+      // have done with their own rows.
+      const ruled = url.searchParams.get('ruleRows');
+      if (ruled)
+        return page(
+          'What the rule would have done',
+          pageHeading('What the rule would have done') +
+            (await rulesTried(service, ruled, actor, tryRules)) +
+            backLink(),
+        );
       const program = url.searchParams.get('logicBlock');
       if (program !== null) {
         const found = (await loadTargets()).programs?.find(
@@ -1391,9 +1460,22 @@ export async function renderCustomizeScreen(
     }
     switch (submission.action) {
       case 'draft':
+        // BANK-RULES-1: a change that what was done calls for, as it was shown.
+        // It is parsed, checked and drafted like one from any form.
+        if (submission.suggested !== undefined) {
+          let change: unknown;
+          try {
+            change = JSON.parse(submission.suggested);
+          } catch {
+            return failure('This change is no longer readable.');
+          }
+          return await drafted(
+            await service.draft(change, 'visualBuilder', undefined, actor),
+          );
+        }
         // CODE-READ-1: a query is taken off as any change is made.
         if (submission.kind === 'removeCompanyRule')
-          return drafted(
+          return await drafted(
             await service.draft(
               {
                 kind: 'removeCompanyRule',
@@ -1438,7 +1520,7 @@ export async function renderCustomizeScreen(
               logicBlockEditor(submission, check, undefined, rows) + backLink(),
             );
           }
-          return drafted(
+          return await drafted(
             await service.draft(member, 'visualBuilder', undefined, actor),
           );
         }
@@ -1463,7 +1545,7 @@ export async function renderCustomizeScreen(
                   );
             if (!members.length)
               return failure('No button of a page has to be kept any more.');
-            return drafted(
+            return await drafted(
               await service.draft(
                 (members.length === 1
                   ? members[0]
@@ -1496,7 +1578,7 @@ export async function renderCustomizeScreen(
               ? [timeClockRulesSentence(RECOMMENDED_TIME_CLOCK_RULES)]
               : []),
           ];
-          return drafted(
+          return await drafted(
             await service.draft(
               offer.change,
               'visualBuilder',
@@ -1520,7 +1602,7 @@ export async function renderCustomizeScreen(
               'Not drafted',
               `${pageHeading('This change cannot be drafted')}<p>${escapeHtml(fill)}</p>${backLink()}`,
             );
-          return drafted(
+          return await drafted(
             await service.draft(fill.member, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Fill preview"><ul>${fill.sentences
               .map((w) => `<li>${escapeHtml(w)}</li>`)
@@ -1589,7 +1671,7 @@ export async function renderCustomizeScreen(
             permissions: ids.permissions,
             rules,
           };
-          return drafted(
+          return await drafted(
             await service.draft(
               {
                 kind: 'addWorkLog',
@@ -1637,7 +1719,7 @@ export async function renderCustomizeScreen(
                 'entity',
                 `${target.label} has no posting rule to end.`,
               );
-            return drafted(
+            return await drafted(
               await service.draft(
                 {
                   kind: 'endPostingRule',
@@ -1653,7 +1735,7 @@ export async function renderCustomizeScreen(
           }
           const member = postingRuleSubmission(target, submission);
           if ('field' in member) return refused(member.field, member.message);
-          return drafted(
+          return await drafted(
             await service.draft(member, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Posting rule preview"><p data-posting-rule-preview>${escapeHtml(postingRulePreview(target, member))}</p></section>`,
           );
@@ -1674,7 +1756,7 @@ export async function renderCustomizeScreen(
                 operation,
                 openedRecordSubmission(submission),
               );
-          return drafted(
+          return await drafted(
             await service.draft(member, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Opened record preview"><p>${escapeHtml(
               removing
@@ -1700,7 +1782,7 @@ export async function renderCustomizeScreen(
               ...(submission.back ? { back: submission.back } : {}),
             },
           );
-          return drafted(
+          return await drafted(
             await service.draft(member, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Prepared bill preview">${sentences.map((one) => `<p>${escapeHtml(one)}</p>`).join('')}</section>`,
           );
@@ -1729,7 +1811,7 @@ export async function renderCustomizeScreen(
                   }
                 : {}),
             });
-            return drafted(
+            return await drafted(
               await service.draft(member, 'visualBuilder', undefined, actor),
               `<section class="panel" aria-label="Linked step preview"><p>${escapeHtml(
                 linkedStepRemovalSentence(
@@ -1760,7 +1842,7 @@ export async function renderCustomizeScreen(
           // STEPS-2: the date an issued invoice needs is offered with the step.
           const date =
             submission.dateIt === 'yes' ? draftIssueDate(targets, step) : null;
-          return drafted(
+          return await drafted(
             await service.draft(
               date ? { kind: 'changeSet', patches: [step, date] } : step,
               'visualBuilder',
@@ -1790,7 +1872,7 @@ export async function renderCustomizeScreen(
             cancelling,
             shownTicked,
           );
-          return drafted(
+          return await drafted(
             await service.draft(member, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="What the moves mean preview">${moveKindSentences(
               targets.find((t) => t.entity === entity)!,
@@ -1808,7 +1890,7 @@ export async function renderCustomizeScreen(
           const targets = (await loadTargets()).taxRules ?? [];
           const choice = taxRulesSubmission(submission);
           const patch = draftTaxRules(targets, choice);
-          return drafted(
+          return await drafted(
             await service.draft(patch, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Tax rules preview">${taxRulesSentences(
               targets.find((t) => t.invoice === choice.invoice)!,
@@ -1823,7 +1905,7 @@ export async function renderCustomizeScreen(
           const targets = (await loadTargets()).salesTax ?? [];
           const choice = salesTaxSubmission(submission);
           const patch = draftSalesTax(targets, choice);
-          return drafted(
+          return await drafted(
             await service.draft(patch, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Sales tax preview">${salesTaxSentences(
               targets.find((t) => t.invoice === choice.invoice)!,
@@ -1840,7 +1922,7 @@ export async function renderCustomizeScreen(
             String(submission.entity ?? ''),
             editStagesSubmission(submission),
           );
-          return drafted(
+          return await drafted(
             await service.draft(member, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Where it can be edited preview"><p>${escapeHtml(
               editStageSentence(
@@ -1854,7 +1936,7 @@ export async function renderCustomizeScreen(
           const targets = (await loadTargets()).lineStockEdits ?? [];
           const choice = lineStockEditSubmission(submission);
           const member = draftLineStockEdit(targets, choice);
-          return drafted(
+          return await drafted(
             await service.draft(member, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="How stock is held preview">${lineStockEditSentences(
               targets.find((t) => t.lines === choice.lines)!,
@@ -1870,7 +1952,7 @@ export async function renderCustomizeScreen(
             targets,
             lineStockSubmission(submission),
           );
-          return drafted(
+          return await drafted(
             await service.draft(member, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Lines take stock preview"><p>${escapeHtml(
               lineStockSentence(
@@ -1924,7 +2006,7 @@ export async function renderCustomizeScreen(
                 (await loadTargets()).collect ?? [],
               ),
             );
-            return drafted(
+            return await drafted(
               await service.draft(member, 'visualBuilder', undefined, actor),
               `<section class="panel" aria-label="Collect button preview"><p>${escapeHtml(`“${member.label}” collects open billable records onto a draft invoice for its customer and period, one line each, billed once.`)}</p><p>A person confirms each press. Issuing the invoice is a separate action.</p></section>`,
             );
@@ -1950,14 +2032,14 @@ export async function renderCustomizeScreen(
                 button?.offer,
               ),
             );
-            return drafted(
+            return await drafted(
               await service.draft(member, 'visualBuilder', undefined, actor),
               `<section class="panel" aria-label="Words preview"><p>${escapeHtml(sentence)}</p><p>Invoices that are already issued do not change.</p></section>`,
             );
           }
           // SMALL-GAPS-275: which stages of its record are ready to bill.
           if (submission.readyButton !== undefined)
-            return drafted(
+            return await drafted(
               await service.draft(
                 draftReadyStages((await loadTargets()).readyButtons ?? [], {
                   button: String(submission.readyButton),
@@ -1970,6 +2052,42 @@ export async function renderCustomizeScreen(
                 actor,
               ),
             );
+          // OUTSIDE-1-A5: what the answers of a copied choice become.
+          if (submission.answersButton !== undefined) {
+            const buttons = (await loadTargets()).answerButtons ?? [];
+            return await drafted(
+              await service.draft(
+                draftButtonAnswers(
+                  buttons,
+                  submittedButtonAnswers(
+                    (key) => String(submission[key] ?? '').trim(),
+                    buttons,
+                  ),
+                ),
+                'visualBuilder',
+                undefined,
+                actor,
+              ),
+            );
+          }
+          // OUTSIDE-1-A6: which files go along.
+          if (submission.filesButton !== undefined) {
+            const buttons = (await loadTargets()).fileButtons ?? [];
+            return drafted(
+              await service.draft(
+                draftButtonFiles(
+                  buttons,
+                  submittedButtonFiles(
+                    (key) => String(submission[key] ?? '').trim(),
+                    buttons,
+                  ),
+                ),
+                'visualBuilder',
+                undefined,
+                actor,
+              ),
+            );
+          }
           // FACTS-OF-DATES-1: what must hold of the record for a button.
           if (submission.conditionButton !== undefined) {
             const buttons = (await loadTargets()).conditionButtons ?? [];
@@ -1988,7 +2106,7 @@ export async function renderCustomizeScreen(
               button: String(submission.conditionButton),
               facts,
             });
-            return drafted(
+            return await drafted(
               await service.draft(member, 'visualBuilder', undefined, actor),
               `<section class="panel" aria-label="Button preview"><p>${escapeHtml(buttonConditionSentence(button!.description.split(' · ')[0]!, button!.label, button!.facts, facts))}</p></section>`,
             );
@@ -1996,7 +2114,7 @@ export async function renderCustomizeScreen(
           // STAGE-BILLS-1: what the lines of a live billing button are.
           if (submission.billRules !== undefined) {
             const buttons = (await loadTargets()).billRules ?? [];
-            return drafted(
+            return await drafted(
               await service.draft(
                 draftBillRules(
                   buttons,
@@ -2025,7 +2143,7 @@ export async function renderCustomizeScreen(
               !('approved' in member.target.lines)
                 ? billStagesSentence(timed?.stages, member.gate?.states)
                 : '';
-            return drafted(
+            return await drafted(
               await service.draft(member, 'visualBuilder', undefined, actor),
               `<section class="panel" aria-label="Clocked time button preview"><p>${escapeHtml(`“${member.label}” bills the time clocked on a record once, onto a draft invoice: ${timed?.description ?? ''}.`)}</p>${stages ? `<p>${escapeHtml(stages)}</p>` : ''}<p>A person confirms each press. Issuing the invoice is a separate action.</p></section>`,
             );
@@ -2113,14 +2231,14 @@ export async function renderCustomizeScreen(
                 ? submission.billRole
                 : undefined,
             );
-            return drafted(
+            return await drafted(
               await service.draft(member, 'visualBuilder', undefined, actor),
               `<section class="panel" aria-label="Billing button preview"><p>${escapeHtml(description)}</p>${total ? `<p>${escapeHtml(total)}</p>` : ''}${discounts.map((d) => `<p>${escapeHtml(d)}</p>`).join('')}${account ? `<p>${escapeHtml(account)}</p>` : ''}${stages ? `<p>${escapeHtml(stages)}</p>` : ''}<p>${escapeHtml(words)}</p><p>Confirmation drafts a separate invoice for this record. Issuing it is a separate action.</p></section>`,
             );
           }
           // LINES-MOVE-1: a button that moves chosen lines.
           if (submission.moveLines !== undefined)
-            return drafted(
+            return await drafted(
               await service.draft(
                 draftLineMove(
                   (await loadTargets()).lineMoves ?? [],
@@ -2149,7 +2267,7 @@ export async function renderCustomizeScreen(
             const says =
               presses.find((one) => one.press === submission.undoPress)?.says ??
               '';
-            return drafted(
+            return await drafted(
               await service.draft(member, 'visualBuilder', undefined, actor),
               `<section class="panel" aria-label="Undo button preview"><p>${escapeHtml(says)}</p></section>`,
             );
@@ -2169,7 +2287,7 @@ export async function renderCustomizeScreen(
             made.entity,
             made.perLinked?.link,
           )!;
-          return drafted(
+          return await drafted(
             await service.draft(member, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Button preview"><p>${escapeHtml(
               documentGenerationSentence(target, member),
@@ -2215,7 +2333,7 @@ export async function renderCustomizeScreen(
             },
             resource,
           );
-          return drafted(
+          return await drafted(
             await service.draft(
               resource.length
                 ? { kind: 'changeSet', patches: [...resource, slot] }
@@ -2230,7 +2348,7 @@ export async function renderCustomizeScreen(
           submission.kind === 'addBookingSlotTasks' &&
           submission.periodAction
         )
-          return drafted(
+          return await drafted(
             await service.draft(
               draftSlotPeriod(
                 (await loadTargets()).bookingSlotPeriods ?? [],
@@ -2276,7 +2394,7 @@ export async function renderCustomizeScreen(
                   }),
                 },
           );
-          return drafted(
+          return await drafted(
             await service.draft(
               members.length === 1
                 ? members[0]!
@@ -2291,7 +2409,7 @@ export async function renderCustomizeScreen(
           submission.kind === 'addBookingSlotTasks' &&
           submission.exchangeAction
         )
-          return drafted(
+          return await drafted(
             await service.draft(
               draftSlotExchange(
                 (await loadTargets()).bookingSlotExchange ?? [],
@@ -2308,7 +2426,7 @@ export async function renderCustomizeScreen(
             ),
           );
         if (submission.kind === 'addBookingSlotTasks' && submission.lateAction)
-          return drafted(
+          return await drafted(
             await service.draft(
               draftSlotLate((await loadTargets()).bookingSlotLate ?? [], {
                 action:
@@ -2326,7 +2444,7 @@ export async function renderCustomizeScreen(
           submission.kind === 'addBookingSlotTasks' &&
           submission.correctionsAction
         )
-          return drafted(
+          return await drafted(
             await service.draft(
               draftSlotCorrections(
                 (await loadTargets()).bookingSlotCorrections ?? [],
@@ -2347,7 +2465,7 @@ export async function renderCustomizeScreen(
           submission.kind === 'addBookingSlotTasks' &&
           submission.lossesAction
         )
-          return drafted(
+          return await drafted(
             await service.draft(
               draftSlotLosses((await loadTargets()).bookingSlotLosses ?? [], {
                 action:
@@ -2376,7 +2494,7 @@ export async function renderCustomizeScreen(
             ),
             sharesEditRight: submission.sharesEditRight === 'yes',
           });
-          return drafted(
+          return await drafted(
             await service.draft(member, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Action preview"><p>${escapeHtml(
               lifecycleActionSentence(
@@ -2387,7 +2505,7 @@ export async function renderCustomizeScreen(
           );
         }
         if (submission.kind === 'addBookingSlotTasks' && submission.datesAction)
-          return drafted(
+          return await drafted(
             await service.draft(
               draftSlotDates((await loadTargets()).bookingSlotDates ?? [], {
                 slotId: String(submission.slotId ?? ''),
@@ -2412,7 +2530,7 @@ export async function renderCustomizeScreen(
           submission.kind === 'addBookingSlotTasks' &&
           submission.downTimeAction
         )
-          return drafted(
+          return await drafted(
             await service.draft(
               draftSlotPause((await loadTargets()).bookingSlotDownTime ?? [], {
                 action:
@@ -2430,7 +2548,7 @@ export async function renderCustomizeScreen(
           submission.kind === 'addBookingSlotTasks' &&
           submission.chargeStopAction
         )
-          return drafted(
+          return await drafted(
             await service.draft(
               draftSlotStop((await loadTargets()).bookingSlotChargeStop ?? [], {
                 action:
@@ -2445,7 +2563,7 @@ export async function renderCustomizeScreen(
             ),
           );
         if (submission.kind === 'addBookingSlotTasks' && submission.kindAction)
-          return drafted(
+          return await drafted(
             await service.draft(
               draftSlotKind((await loadTargets()).bookingSlotKinds ?? [], {
                 slotId: String(submission.slotId ?? ''),
@@ -2471,7 +2589,7 @@ export async function renderCustomizeScreen(
         ) {
           const slotId = String(submission.slotId ?? '');
           const named = (key: string) => String(submission[key] ?? '').trim();
-          return drafted(
+          return await drafted(
             await service.draft(
               draftSlotMoments(
                 (await loadTargets()).bookingSlotMoments ?? [],
@@ -2493,7 +2611,7 @@ export async function renderCustomizeScreen(
         }
         if (submission.kind === 'addBookingSlotTasks') {
           const targets = (await loadTargets()).bookingSlotTasks ?? [];
-          return drafted(
+          return await drafted(
             await service.draft(
               draftBookingSlotTasksChoice(targets, {
                 kind: 'addBookingSlotTasks',
@@ -2514,7 +2632,7 @@ export async function renderCustomizeScreen(
             billedTypes: [],
             invoices: [],
           };
-          return drafted(
+          return await drafted(
             await service.draft(
               ratePlanChange(
                 withUnusedTimeCredit(
@@ -2540,6 +2658,17 @@ export async function renderCustomizeScreen(
             (m) => m.operationId === submission.operationId,
           );
           const message = String(submission.message ?? '').trim();
+          // OUTSIDE-1-A1: of which records it is asked, said on a page of its
+          // own, so that not every form carries the rows of a condition.
+          const named = linkedHasQuestion(target, submission);
+          if (named)
+            return page(
+              named.title,
+              pageHeading(named.title) + named.ask + backLink(),
+            );
+          const of = askedOfRecords(target, submission);
+          if (of && 'ask' in of) return page(of.title, of.ask + backLink());
+          const askedOf = of ?? {};
           // BOOKING-EDGES-1 (N8): refuse or warn, and the record's own bookings.
           const warn = submission.otherwise === 'warn';
           // SIGNED-MOVE-1: the same rule, waiting for a listed signature slot.
@@ -2563,10 +2692,11 @@ export async function renderCustomizeScreen(
               ),
               move.signedTerms ?? '',
             ];
-            return drafted(
+            return await drafted(
               await service.draft(
                 {
                   kind: 'guardMove',
+                  ...askedOf,
                   entity: target.entityId,
                   action: move.label,
                   requires: { kind: 'signed', field: signature.field },
@@ -2582,10 +2712,11 @@ export async function renderCustomizeScreen(
             );
           }
           if (submission.notBooked && target?.booked && move)
-            return drafted(
+            return await drafted(
               await service.draft(
                 {
                   kind: 'guardMove',
+                  ...askedOf,
                   entity: target.entityId,
                   action: move.label,
                   requires: notBookedRequirement(submission),
@@ -2600,10 +2731,11 @@ export async function renderCustomizeScreen(
           const own =
             target && move ? ownWorkSubmission(target, submission) : null;
           if (own && target && move)
-            return drafted(
+            return await drafted(
               await service.draft(
                 {
                   kind: 'guardMove',
+                  ...askedOf,
                   entity: target.entityId,
                   action: move.label,
                   requires: own,
@@ -2628,10 +2760,11 @@ export async function renderCustomizeScreen(
             );
           const allowed = submission.whenEmpty === 'allow' || warn;
           if (allowed)
-            return drafted(
+            return await drafted(
               await service.draft(
                 {
                   kind: 'guardMove',
+                  ...askedOf,
                   entity: target.entityId,
                   action: move.label,
                   requires: {
@@ -2657,10 +2790,11 @@ export async function renderCustomizeScreen(
             ),
             guardMoveEmptyLinkSentence(move.label, link.targetLabel),
           ];
-          return drafted(
+          return await drafted(
             await service.draft(
               {
                 kind: 'guardMove',
+                ...askedOf,
                 entity: target.entityId,
                 action: move.label,
                 requires: {
@@ -2705,7 +2839,7 @@ export async function renderCustomizeScreen(
               `${pageHeading('This change cannot be drafted')}<p>${escapeHtml(error instanceof Error && !error.message.startsWith('[') ? error.message : 'Choose at least one state.')}</p>${backLink()}`,
             );
           }
-          return drafted(
+          return await drafted(
             await service.draft(
               members.length === 1
                 ? members[0]!
@@ -2759,7 +2893,7 @@ export async function renderCustomizeScreen(
               `${pageHeading('This change cannot be drafted')}<p>${escapeHtml(error instanceof Error && !error.message.startsWith('[') ? error.message : 'Choose working days and hours, days off or a capacity.')}</p>${backLink()}`,
             );
           }
-          return drafted(
+          return await drafted(
             await service.draft(
               members.length === 1
                 ? members[0]!
@@ -2782,7 +2916,7 @@ export async function renderCustomizeScreen(
           );
           if (result.status === 'form')
             return page('Calculate a field', result.html);
-          return drafted(
+          return await drafted(
             await service.draft(
               result.member,
               'visualBuilder',
@@ -2818,7 +2952,7 @@ export async function renderCustomizeScreen(
             );
           if (!label || !stages.length || stages.length > 12)
             return failure('Name the total and choose 1 to 12 stages.');
-          return drafted(
+          return await drafted(
             await service.draft(
               {
                 kind: 'addDerivedValue',
@@ -2853,7 +2987,7 @@ export async function renderCustomizeScreen(
             return failure('Choose what to total and name the total.');
           const where = totalConditionsOf(submission, offer.relationId);
           if (typeof where === 'string') return failure(where);
-          return drafted(
+          return await drafted(
             await service.draft(
               {
                 kind: 'addDerivedValue',
@@ -2893,7 +3027,7 @@ export async function renderCustomizeScreen(
                 ? `Tick a place where “${total.label}” is not shown yet.`
                 : 'That total is shown everywhere already. Open Customize again.',
             );
-          return drafted(
+          return await drafted(
             await service.draft(
               {
                 kind: 'addDerivedValue',
@@ -2931,7 +3065,7 @@ export async function renderCustomizeScreen(
                   : 'A total of clocked time needs a record type with Time entries.',
               )}</p>${backLink()}`,
             );
-          return drafted(
+          return await drafted(
             await service.draft(
               {
                 kind: 'addDerivedValue',
@@ -2988,7 +3122,7 @@ export async function renderCustomizeScreen(
               'Not drafted',
               `${pageHeading('This change cannot be drafted')}<p>Choose a booking, give each figure a name of its own, and write what a month, a week and a day allow as numbers.</p>${backLink()}`,
             );
-          return drafted(
+          return await drafted(
             await service.draft(change, 'visualBuilder', undefined, actor),
           );
         }
@@ -3015,7 +3149,7 @@ export async function renderCustomizeScreen(
             return failure(
               'Name the total, and choose what it is left of from the same record type. Open Customize again if a button changed.',
             );
-          return drafted(
+          return await drafted(
             await service.draft(change, 'visualBuilder', undefined, actor),
           );
         }
@@ -3035,7 +3169,7 @@ export async function renderCustomizeScreen(
                   ? 'Name the total.'
                   : 'Nobody clocks on these lines any more. Open Customize again.',
             );
-          return drafted(
+          return await drafted(
             await service.draft(change, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Total preview"><p>${escapeHtml(
               lineHoursSentence(lines, String(submission.label).trim()),
@@ -3051,7 +3185,7 @@ export async function renderCustomizeScreen(
             flagOpenAfterHours: Number(submission.flagOpenAfterHours),
             selfCorrect: 'none' as const,
           };
-          return drafted(
+          return await drafted(
             await service.draft(
               draftTimeClockRules(namespace, choices),
               'visualBuilder',
@@ -3064,7 +3198,7 @@ export async function renderCustomizeScreen(
         if (submission.kind === 'addTimelineViewRevision') {
           const targets = (await loadTargets()).timelines ?? [];
           const { target, revision } = timelineSubmission(targets, submission);
-          return drafted(
+          return await drafted(
             await service.draft(revision, 'visualBuilder', undefined, actor),
             timelinePreview(target, revision),
           );
@@ -3072,7 +3206,7 @@ export async function renderCustomizeScreen(
         if (submission.kind === 'addWorkPlan') {
           const offers = (await loadTargets()).workPlans ?? [];
           // The draft's own sentences say every choice (workPlanSentences).
-          return drafted(
+          return await drafted(
             await service.draft(
               draftWorkPlan(offers, workPlanSubmission(offers, submission)),
               'visualBuilder',
@@ -3088,7 +3222,7 @@ export async function renderCustomizeScreen(
           const target = targets.find(
             (t) => t.frame.listSurfaceId === revision.body.listSurfaceId,
           )!;
-          return drafted(
+          return await drafted(
             await service.draft(revision, 'visualBuilder', undefined, actor),
             calendarPreview(target, revision),
           );
@@ -3099,7 +3233,7 @@ export async function renderCustomizeScreen(
         if (submission.kind === 'retireSignatureSlot') {
           if (!service.draftSlotRetire)
             return failure('Signature slots are unavailable here.');
-          return drafted(
+          return await drafted(
             await service.draftSlotRetire(
               String(submission.fieldId ?? ''),
               undefined,
@@ -3110,7 +3244,7 @@ export async function renderCustomizeScreen(
         if (submission.kind === 'amendSignatureConsent') {
           if (!service.draftConsentChange)
             return failure('Signature slots are unavailable here.');
-          return drafted(
+          return await drafted(
             await service.draftConsentChange(
               consentChangeSubmission(submission),
               undefined,
@@ -3121,7 +3255,7 @@ export async function renderCustomizeScreen(
         if (submission.kind === 'addSignatureSlot') {
           if (!service.draftSignatureSlot)
             return failure('Signature slots are unavailable here.');
-          return drafted(
+          return await drafted(
             await service.draftSignatureSlot(
               signatureSlotSubmission(submission),
               undefined,
@@ -3130,7 +3264,7 @@ export async function renderCustomizeScreen(
           );
         }
         if (submission.kind === 'declareCustomerLink' && submission.fieldId)
-          return drafted(
+          return await drafted(
             await service.draft(
               customerUploadSubmission(
                 (await loadTargets()).customerUploadTargets ?? [],
@@ -3142,7 +3276,7 @@ export async function renderCustomizeScreen(
             ),
           );
         if (submission.kind === 'declareCustomerLink')
-          return drafted(
+          return await drafted(
             await service.draft(
               draftCustomerLink(
                 (await loadTargets()).customerLinkTargets ?? [],
@@ -3189,7 +3323,7 @@ export async function renderCustomizeScreen(
           );
           if (offer) return page('Share a record type', offer);
         }
-        return drafted(
+        return await drafted(
           await service.draft(
             submission.kind === 'addMapViewRevision'
               ? mapSubmission((await loadTargets()).maps ?? [], submission)
@@ -3294,13 +3428,13 @@ export async function renderCustomizeScreen(
           undefined,
           actor,
         );
-        return drafted(outcome, starterWords(steps));
+        return await drafted(outcome, starterWords(steps));
       }
       case 'ask':
         if (!service.draftFromRequest) {
           return failure('Asking in plain English is not set up here.');
         }
-        return drafted(
+        return await drafted(
           await service.draftFromRequest(
             String(submission.request ?? ''),
             undefined,
@@ -3310,7 +3444,7 @@ export async function renderCustomizeScreen(
       case 'reviewChange':
         if (!service.reviewChange)
           return failure('Reviewing a set of changes is unavailable.');
-        return drafted(
+        return await drafted(
           await service.reviewChange(String(submission.patchId), actor),
         );
       // SHARED-RECORD-TYPE-1 (owner ruling 1): a set brought in by hand, or
@@ -3328,7 +3462,7 @@ export async function renderCustomizeScreen(
         }
         const offer = await sharingOffer(service, change, actor);
         if (offer) return page('Share a record type', offer);
-        return drafted(
+        return await drafted(
           await service.draft(change, 'visualBuilder', undefined, actor),
         );
       }
@@ -3341,7 +3475,7 @@ export async function renderCustomizeScreen(
         } catch {
           return failure('The set of changes is no longer readable.');
         }
-        return drafted(
+        return await drafted(
           await service.draft(
             {
               ...((change as { kind?: string }).kind === 'changeSet'
@@ -3358,7 +3492,7 @@ export async function renderCustomizeScreen(
       case 'reviewWorkflow':
         if (!service.reviewWorkflow)
           return failure('Workflow review is unavailable.');
-        return drafted(
+        return await drafted(
           await service.reviewWorkflow(String(submission.patchId), actor),
         );
       case 'sendReview':
@@ -3377,7 +3511,7 @@ export async function renderCustomizeScreen(
         );
         return page(
           'Approved',
-          `${pageHeading('Approved', 'Approved — not live yet')}${diffBlock(approved.renderedDiff)}${seeDrawing(String(submission.patchId), approved.renderedDiff)}${approved.deferredStartsToDiscard ? `<p role="status">Activation would discard ${approved.deferredStartsToDiscard} waiting workflow ${approved.deferredStartsToDiscard === 1 ? 'start' : 'starts'} at the current count.</p>` : ''}${await invitationWarning(service, actor, 'publishing')}${button('activate', 'Activate now', { patchId: String(submission.patchId) })}${backLink()}`,
+          `${pageHeading('Approved', 'Approved — not live yet')}${diffBlock(approved.renderedDiff)}${seeDrawing(String(submission.patchId), approved.renderedDiff)}${seeRules(String(submission.patchId), approved.renderedDiff)}${approved.deferredStartsToDiscard ? `<p role="status">Activation would discard ${approved.deferredStartsToDiscard} waiting workflow ${approved.deferredStartsToDiscard === 1 ? 'start' : 'starts'} at the current count.</p>` : ''}${await invitationWarning(service, actor, 'publishing')}${button('activate', 'Activate now', { patchId: String(submission.patchId) })}${backLink()}`,
         );
       }
       case 'activate': {
@@ -3541,7 +3675,11 @@ async function overview(
         ['drafted', 'approved'].includes(patch.state) &&
         service.recordedQuery
           ? ` <a href="/?customize&amp;queryRows=${encodeURIComponent(patch.patchId)}">First rows, if it is a query</a>`
-          : '';
+          : patch.kind === 'declareRowRule' &&
+              ['drafted', 'approved'].includes(patch.state) &&
+              service.draftedRules
+            ? ` <a href="/?customize&amp;ruleRows=${encodeURIComponent(patch.patchId)}">What it would have done</a>`
+            : '';
       return {
         attributes: `data-patch-id="${escapeHtml(patch.patchId)}" data-patch-state="${escapeHtml(patch.state)}"`,
         cells: [
@@ -3557,12 +3695,19 @@ async function overview(
           stateLabel(patch.state) +
             (patch.ownApproval
               ? ' <span data-own-approval>· approved by its own author; nobody else checked it</span>'
-              : ''),
+              : '') +
+            underWayList(patch.underWay),
           `<time datetime="${escapeHtml(patch.createdAt)}">${escapeHtml(displayInstant(patch.createdAt))}</time>`,
           action + rowsOf,
         ],
       };
     });
+  // BANK-RULES-1: a company that came later has not been looked at yet.
+  const rulesAlone =
+    status.patches.some(
+      ({ kind, state }) =>
+        state === 'live' && ['declareRowRule', 'changeSet'].includes(kind),
+    ) && (await service.draftedRules?.('live', actor));
   const groups = overviewGroups(service, targets);
   const starters = await service.starters?.(actor);
   return [
@@ -3574,7 +3719,7 @@ async function overview(
         : status.historyUnavailable
           ? '<p>The verified release is live. Its customization history is unavailable.</p>'
           : '<p>The standard application, with no customizations.</p>'
-    }${status.rollbackAvailable ? (await invitationWarning(service, actor, 'rolling back')) + (status.rollbackHides ? `<p data-rollback-hides>${escapeHtml(status.rollbackHides)}</p>` : '') + button('rollback', 'Roll back the latest change', { releaseId: status.activeReleaseId, fence: String(status.activeFence) }) : status.rollbackRefused ? `<p data-rollback-refused>${escapeHtml(status.rollbackRefused)}</p>` : ''}</section>`,
+    }${status.rollbackAvailable ? (await invitationWarning(service, actor, 'rolling back')) + (status.rollbackHides ? `<p data-rollback-hides>${escapeHtml(status.rollbackHides)}</p>` : '') + underWayList(status.rollbackLeaves) + button('rollback', 'Roll back the latest change', { releaseId: status.activeReleaseId, fence: String(status.activeFence) }) : status.rollbackRefused ? `<p data-rollback-refused>${escapeHtml(status.rollbackRefused)}</p>` : ''}</section>`,
     workflows.length
       ? `<section data-customize-workflows class="panel"><h2>Live workflows</h2>${workflows.map(renderLiveWorkflow).join('')}</section>${workflowsOff(workflows)}`
       : '',
@@ -3587,7 +3732,7 @@ async function overview(
         : status.historyUnavailable
           ? '<p>Recorded changes are unavailable.</p>'
           : '<p>No changes yet.</p>'
-    }</section>`,
+    }${rulesAlone ? '<p data-rules-alone><a href="/?customize&amp;ruleRows=live">Look again at the rules for rows that may go by themselves</a>. A rule goes by itself only in a company for which this was shown.</p>' : ''}</section>`,
     starters ? starterSections(starters) : '',
     `<section class="customize-editors"><h2>Describe a change</h2>
     ${groups.map(({ id, title, content }) => `<section class="customize-group" id="${id}"><h3>${title}</h3>${content}</section>`).join('')}</section>`,
@@ -3688,6 +3833,8 @@ function overviewGroups(
         wordedButtonForm(targets.wordedButtons ?? []),
         readyButtonForms(targets.readyButtons ?? []),
         conditionButtonForms(targets.conditionButtons ?? []),
+        buttonAnswerForms(targets.answerButtons ?? []),
+        buttonFilesForms(targets.fileButtons ?? []),
         billRuleForms(targets.billRules ?? []),
         stageBillForms(targets.stageBills ?? []),
         timeBillingForms(targets.timeBilling ?? []) +
@@ -3855,9 +4002,16 @@ function closedEditor(
       if (params.has('viewType')) continue;
       return KIND_NOT_OPEN;
     }
-    const kind = Object.hasOwn(EDITOR_KINDS, editor)
-      ? EDITOR_KINDS[editor]!
-      : undefined;
+    // PART-OPEN-1: a declarative form is named by the kind it drafts.
+    if (editor === 'offer' && params.has('changeKind')) continue;
+    const kind =
+      editor === 'changeKind'
+        ? Object.hasOwn(SIGNED_IN_FORMS, value)
+          ? value
+          : undefined
+        : Object.hasOwn(EDITOR_KINDS, editor)
+          ? EDITOR_KINDS[editor]!
+          : undefined;
     if (!kind || !kinds.includes(kind)) return KIND_NOT_OPEN;
   }
   return null;
@@ -3887,7 +4041,20 @@ export const SIGNED_IN_FORMS: Readonly<
   addMetricCard: metricPicker,
   addReportRevision: reportPicker,
   arrangeLayout: arrangePicker,
+  // PART-OPEN-1: what a new version waits for stands first, filled in.
+  declareEnginePart: (targets) =>
+    (partsKept(targets).length
+      ? `<section class="panel"><h3>Keep the buttons you have</h3>${keepsButtons(targets)}</section>`
+      : '') +
+    listedChangeKindForm(changeKindDescriptor('declareEnginePart')!, targets),
   saveListView: savedViewPicker,
+  // CALENDAR-SET-1: the one act of an engine that opens by its own name.
+  setCalendar: ({ popupActions = [] }) =>
+    missingButtons(
+      actsWithoutButton(popupActions).filter(
+        ({ engine }) => engine?.kind === 'setCalendar',
+      ),
+    ),
 });
 
 /** What may follow a saved change: send it, or why it cannot be sent. */
@@ -3953,6 +4120,7 @@ async function signedInOverview(
           ? `${String(count)} change${count === 1 ? '' : 's'} on top of the standard application.`
           : 'The standard application, with no customizations.'
     }</p></section>`,
+    upgradeNotice(status.upgradeStands, forms.includes('data-keep-buttons')),
     reviewRequests(await review.requests()),
     `<section class="panel" data-customize-changes><h2>Your changes</h2>${
       rows.length
@@ -5517,7 +5685,7 @@ export function patchFromForm(
           visibility: 'internal',
           retentionClass: 'northstar.documents:retention.manual',
           documentExpiryDate: null,
-          maxBytes: 20 * 1024 * 1024,
+          maxBytes: acceptedMostBytes(images ? 'images' : 'files'),
           contentTypes: acceptedContentTypes(images ? 'images' : 'files'),
         }))
         .concat(customer);
@@ -6230,6 +6398,12 @@ function describe(patch: PatchSummary): string {
   }
 }
 
+/** UPGRADE-REPAIR-1: read before the press it stands beside. */
+const underWayList = (says: readonly string[] | undefined): string =>
+  says?.length
+    ? `<ul data-under-way>${says.map((one) => `<li>${escapeHtml(one)}</li>`).join('')}</ul>`
+    : '';
+
 function stateLabel(state: string): string {
   return (
     {
@@ -6281,6 +6455,66 @@ const seeDrawing = (patchId: string, text: string): string =>
   /^(?:Adds|Updates) drawing “/mu.test(text)
     ? `<p><a class="secondary-action" href="/?drawingDraft=${encodeURIComponent(patchId)}" target="_blank" rel="noopener">See it with your own records</a></p>`
     : '';
+/** BANK-RULES-1: the approver's text of a rule for rows begins so; what an author
+ * wrote never begins a line. */
+const changesRules = (text: string): boolean =>
+  /^\W*(?:A rule changes|A new rule) for rows\. /mu.test(text);
+const seeRules = (patchId: string, text: string): string =>
+  changesRules(text)
+    ? `<p><a class="secondary-action" href="/?customize&amp;ruleRows=${encodeURIComponent(patchId)}">What it would have done with the last 31 days</a></p>`
+    : '';
+/** What each rule of a change would have done, or why that is not said. */
+async function rulesTried(
+  service: CustomizeScreenService,
+  patchId: string,
+  actor: TrustedRequestContext | undefined,
+  tryRules: RuleTrial | undefined,
+): Promise<string> {
+  const h = escapeHtml;
+  const panel = (inner: string, stands: string) =>
+    `<section class="panel" aria-label="What it would have done" data-rule-trial="${stands}"><h2>What it would have done with the last 31 days</h2>${inner}</section>`;
+  const not = (words: string) =>
+    panel(`<p role="alert">${h(words)}</p>`, 'refused');
+  if (!service.draftedRules || !tryRules)
+    return not('This cannot be looked at here.');
+  try {
+    const rules = await service.draftedRules(patchId, actor);
+    if (!rules)
+      return not(
+        patchId === 'live'
+          ? 'No rule of the live design may go by itself.'
+          : 'This change makes no rule, or the design changed since.',
+      );
+    const { shown, left } = await tryRules(rules);
+    if (!shown.length)
+      return not('You may open no company, so it has no rows.');
+    return panel(
+      `<p role="status">With the rows of ${shown.length === 1 ? h(shown[0]!.company) : `${String(shown.length)} companies`} as you may see them. A rule holds in every company of yours. Nothing is booked by looking.</p>${left.length ? `<p role="alert">Not shown on this page: ${h(left.join(', '))}. The rule holds there too.</p>` : ''}${shown
+        .flatMap(({ company, tried }) =>
+          tried.map((one) => ({ ...one, company })),
+        )
+        .map(
+          ({ label, says, rows, company }) =>
+            `<section data-rule-tried="${h(label)}" data-rule-company="${h(company)}"><h3>${h(shown.length === 1 ? label : `${label}, ${company}`)}</h3>${says.map((one) => `<p>${h(one)}</p>`).join('')}${
+              rows.length
+                ? `<table><thead><tr><th scope="col">Day</th><th scope="col">Row</th><th scope="col">Amount</th><th scope="col">What it would have done</th></tr></thead><tbody>${rows
+                    .map(
+                      (row) =>
+                        `<tr><td>${h(row.day)}</td><td>${h(row.what)}</td><td>${h(row.amount)}</td><td>${h(row.would)}</td></tr>`,
+                    )
+                    .join('')}</tbody></table>`
+                : ''
+            }</section>`,
+        )
+        .join('')}`,
+      'done',
+    );
+  } catch {
+    return not(
+      'What it would have done could not be worked out just now. Look again before you agree to it.',
+    );
+  }
+}
 function diffBlock(text: string): string {
   return `<section class="panel" data-customize-diff><h2>What this change does</h2><pre>${escapeHtml(text)}</pre></section>`;
 }
@@ -7333,12 +7567,17 @@ function popupPicker(
   ];
   // BUTTON-ACTS-1: an engine a company turned on before its buttons were there
   // brings none by itself; here they are added in one press.
-  const without = actsWithoutButton(options);
-  const missing = without.length
-    ? `<form method="post" data-acts-without-button><fieldset class="panel"><legend>Actions without a button</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addPopupActionRevision"><input type="hidden" name="addButtons" value="yes">${without.map((o) => `<label><input type="checkbox" name="add:${escapeHtml(popupOptionId(o))}" value="yes"> ${escapeHtml(o.page)} — ${escapeHtml(o.label)} (${escapeHtml(popupPlace(o) ?? '')})</label>`).join('')}<small class="form-hint">Tick what your people should have. One press adds what fits in one change; the rest stays on this list.</small><button class="primary-action">Add these buttons</button></fieldset></form>`
-    : '';
+  const missing = missingButtons(actsWithoutButton(options));
   return `${missing}${choices.length ? `<form method="get"><fieldset class="panel"><legend>Add a button</legend><input type="hidden" name="customize" value=""><label>Page and action <select name="popup">${choices.map((o) => `<option value="${escapeHtml(o.id)}">${escapeHtml(o.words)}</option>`).join('')}</select></label><button class="primary-action">Choose fields</button></fieldset></form>` : ''}${edit.length || ticked.length ? `<ul>${[...edit, ...ticked].join('')}</ul>` : ''}`;
 }
+
+/** The acts of engines that have no button yet, to be ticked. */
+const missingButtons = (
+  without: ReturnType<typeof actsWithoutButton>,
+): string =>
+  without.length
+    ? `<form method="post" data-acts-without-button><fieldset class="panel"><legend>Actions without a button</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addPopupActionRevision"><input type="hidden" name="addButtons" value="yes">${without.map((o) => `<label><input type="checkbox" name="add:${escapeHtml(popupOptionId(o))}" value="yes"> ${escapeHtml(o.page)} — ${escapeHtml(o.label)} (${escapeHtml(popupPlace(o) ?? '')})</label>`).join('')}<small class="form-hint">Tick what your people should have. One press adds what fits in one change; the rest stays on this list.</small><button class="primary-action">Add these buttons</button></fieldset></form>`
+    : '';
 
 function popupEditor(
   options: readonly PopupOption[],
@@ -9255,6 +9494,7 @@ export function ownWorkForms(target: GuardMoveTarget): string[] {
         given: [name, value],
         ask,
         choices = [],
+        words,
         boxes,
         number,
         alone,
@@ -9263,7 +9503,7 @@ export function ownWorkForms(target: GuardMoveTarget): string[] {
           legend,
           about,
           requires,
-          `<input type="hidden" name="${name}" value="${escapeHtml(value)}">${ask ? `<p>${escapeHtml(ask)}</p>` : ''}${choices.map((one) => `<p>${escapeHtml(one.ask)}</p>${one.selects.map((select) => `<label>${escapeHtml(select.label)} <select name="${escapeHtml(select.name)}">${select.required ? '' : '<option value="">Not looked at</option>'}${select.options.map((option) => `<option value="${escapeHtml(option.id)}">${escapeHtml(option.label)}</option>`).join('')}</select></label>`).join(' ')}`).join('')}${number ? `<label>${escapeHtml(number.label)} <input type="number" name="${number.name}" required min="1" max="${String(number.most)}" value="${String(number.value)}"></label>` : ''}${boxes.map((box) => `<label><input type="checkbox" name="${escapeHtml(box.name)}"${box.value ? ` value="${box.value}"` : ''}> ${escapeHtml(box.label)}</label>`).join(' ')}`,
+          `<input type="hidden" name="${name}" value="${escapeHtml(value)}">${words ? `<label>What they are called <input name="wordsTitle" maxlength="120" required></label><label>The words, as plain text of 20 to 4000 characters <textarea name="wordsText" rows="8" maxlength="4000" required></textarea></label><label>Language <select name="wordsLocale">${words.languages.map((one) => `<option>${escapeHtml(one)}</option>`).join('')}</select></label>` : ''}${ask ? `<p>${escapeHtml(ask)}</p>` : ''}${choices.map((one) => `<p>${escapeHtml(one.ask)}</p>${one.selects.map((select) => `<label>${escapeHtml(select.label)} <select name="${escapeHtml(select.name)}">${select.required ? '' : '<option value="">Not looked at</option>'}${select.options.map((option) => `<option value="${escapeHtml(option.id)}">${escapeHtml(option.label)}</option>`).join('')}</select></label>`).join(' ')}`).join('')}${number ? `<label>${escapeHtml(number.label)} <input type="number" name="${number.name}" required min="1" max="${String(number.most)}" value="${String(number.value)}"></label>` : ''}${boxes.map((box) => `<label><input type="checkbox" name="${escapeHtml(box.name)}"${box.value ? ` value="${box.value}"` : ''}> ${escapeHtml(box.label)}</label>`).join(' ')}`,
           alone,
         ),
     ),
@@ -9272,6 +9512,20 @@ export function ownWorkForms(target: GuardMoveTarget): string[] {
 
 const creditOption = (value: string, label: string) =>
   `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`;
+
+const PAID_SHARE =
+  '<label>How much has to be paid, in percent (leave empty for all of it) <input name="share" inputmode="decimal" maxlength="8"></label>';
+/** OUTSIDE-1-A7: a share of the bills, an amount, or an amount of the record;
+ * `type` is escaped already. */
+const howMuchPaid = (
+  offer: NonNullable<GuardMoveTarget['billsPaid']>,
+  type: string,
+): string =>
+  `${offer.unbilled ? '' : PAID_SHARE}<fieldset><legend>${offer.unbilled ? 'So much has to be paid' : 'Or so much has to be paid, also before there is a bill'}</legend><label>An amount <input name="paidAmount" inputmode="decimal" maxlength="20" placeholder="500.00"></label> <label>Its currency, by three letters <input name="paidCurrency" maxlength="3" placeholder="CAD"></label>${
+    offer.amounts?.length
+      ? `<label>Or the amount this ${type} has in <select name="paidField"><option value="">None</option>${offer.amounts.map((one) => `<option value="${escapeHtml(one.fieldId)}">${escapeHtml(one.label)}</option>`).join('')}</select></label>`
+      : ''
+  }<p class="hint">Only money in the same currency counts. Fill in ${offer.unbilled ? 'one of these' : 'a share, an amount or an amount of the record, never two of them'}.</p></fieldset>`;
 
 /** GOING-OUT-1: the form of the rule that waits for the bills of a record. */
 export function billsPaidForms(target: GuardMoveTarget): string[] {
@@ -9284,7 +9538,7 @@ export function billsPaidForms(target: GuardMoveTarget): string[] {
     .join('');
   const type = escapeHtml(target.label);
   return [
-    `<form method="post" data-customize-form="billsPaid"><fieldset class="panel"><legend>Rule on an action: ${type} only when it is paid</legend><p>Before the action, it is looked at what the issued bills of this ${type} still owe (${escapeHtml(offer.bills.join(', '))}). A bill in draft is not enough. If something is missing, the action is refused and the person reads what. Every action into the same stage is looked at too.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="requires" value="billsPaid"><label>Action <select name="operationId">${actions}</select></label><label>How much has to be paid, in percent (leave empty for all of it) <input name="share" inputmode="decimal" maxlength="8"></label>${offer.held.length ? `<fieldset><legend>Money held for it that counts as paid</legend><p class="hint">Tick only money that pays the price. A security that comes back, such as a damage deposit, pays nothing. What is not ticked is named and left out.</p>${offer.held.map((kind) => `<label><input type="checkbox" name="${escapeHtml(HELD_TICK + kind.entityId)}" value="yes"${kind.partOfPrice ? ' checked' : ''}> ${escapeHtml(kind.label)}</label>`).join(' ')}</fieldset>` : ''}${offer.goesOut ? '<label><input type="checkbox" name="atOut" value="yes" checked> Ask again when it is handed over, exchanged for another one, or its stock is taken, so that a payment taken back meanwhile stops it</label>' : ''}<label>Somebody may let one ${type} go unpaid with <select name="letThrough"><option value="">Nobody</option>${actions}</select></label><p class="hint">Add an action of its own for this first, for example “Let go unpaid”${offer.goesOut ? `, with a stage of its own that no other action leads to. One that was let go and then moves on to another stage is asked again when it goes out` : ''}. Only the roles you give that action to can press it, and it moves only that one ${type}.</p>${target.texts?.length ? `<label>The reason stands in <select name="reason">${target.texts.map((text) => option(text.fieldId, text.label)).join('')}</select></label>` : `<p class="hint">Letting one go needs a text for the reason. Add an optional text to ${type} first.</p>`}<button>Add rule on an action</button></fieldset></form>`,
+    `<form method="post" data-customize-form="billsPaid"><fieldset class="panel"><legend>Rule on an action: ${type} only when it is paid</legend><p>Before the action, it is looked at ${offer.unbilled ? `what is held for this ${type}` : `what the issued bills of this ${type} still owe (${escapeHtml(offer.bills.join(', '))}), or whether so much is paid. A bill in draft is not enough`}. If something is missing, the action is refused and the person reads what. Every action into the same stage is looked at too.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="requires" value="billsPaid"><label>Action <select name="operationId">${actions}</select></label>${howMuchPaid(offer, type)}${offer.held.length ? `<fieldset><legend>Money held for it that counts as paid</legend><p class="hint">Tick only money that pays the price. A security that comes back, such as a damage deposit, pays nothing. What is not ticked is named and left out.</p>${offer.held.map((kind) => `<label><input type="checkbox" name="${escapeHtml(HELD_TICK + kind.entityId)}" value="yes"${kind.partOfPrice ? ' checked' : ''}> ${escapeHtml(kind.label)}</label>`).join(' ')}</fieldset>` : ''}${offer.goesOut ? '<label><input type="checkbox" name="atOut" value="yes" checked> Ask again when it is handed over, exchanged for another one, or its stock is taken, so that a payment taken back meanwhile stops it</label>' : ''}<label>Somebody may let one ${type} go unpaid with <select name="letThrough"><option value="">Nobody</option>${actions}</select></label><p class="hint">Add an action of its own for this first, for example “Let go unpaid”${offer.goesOut ? `, with a stage of its own that no other action leads to. One that was let go and then moves on to another stage is asked again when it goes out` : ''}. Only the roles you give that action to can press it, and it moves only that one ${type}.</p>${target.texts?.length ? `<label>The reason stands in <select name="reason">${target.texts.map((text) => option(text.fieldId, text.label)).join('')}</select></label>` : `<p class="hint">Letting one go needs a text for the reason. Add an optional text to ${type} first.</p>`}<button>Add rule on an action</button></fieldset></form>`,
   ];
 }
 
@@ -9320,7 +9574,70 @@ export function notBookedRequirement(
   };
 }
 
+/** OUTSIDE-1-A1: beside every rule on an action, of which records it asks. */
+const RULE_BUTTON = '<button>Add rule on an action</button>';
+const ASKED_OF =
+  '<label>Asked of <select name="askedOf"><option value="">every record</option><option value="some">only some records (say which on the next page)</option><option value="every">every record again, where only some are asked now</option></select></label>';
+/** What was chosen: nothing said, the condition, or the page that asks it. */
+export function askedOfRecords(
+  target: GuardMoveTarget | undefined,
+  form: CustomizeScreenSubmission,
+):
+  | null
+  | { readonly askedWhen: Condition | null }
+  | { readonly title: string; readonly ask: string } {
+  if (form.askedOf === 'every') return { askedWhen: null };
+  const values = target?.askedBy ?? [];
+  if (form.askedOf !== 'some' || !target) return null;
+  const typed = form.askedSaid ? typedCondition(form, 'asked') : undefined;
+  const said =
+    typed &&
+    withNamers(
+      conditionOfRows(typed.rows, typed.match, values),
+      typed.match,
+      target,
+      form,
+    );
+  if (said) return { askedWhen: said };
+  const own = new Set([
+    'askedSaid',
+    ...conditionNames('asked'),
+    ...NAMER_NAMES,
+  ]);
+  const move = target.moves.find((m) => m.operationId === form.operationId);
+  return {
+    title: 'Asked only of some records',
+    ask: `${pageHeading('Of which records is it asked?')}<form method="post" data-customize-form="askedOf">${Object.entries(
+      form,
+    )
+      .filter(([name]) => !own.has(name))
+      .map(
+        ([name, value]) =>
+          `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
+      )
+      .join(
+        '',
+      )}<input type="hidden" name="askedSaid" value="yes"><p>The rule on “${escapeHtml(move?.label ?? 'the action')}” of ${escapeHtml(target.label)} is asked of a record only when this is so at the moment of the action.</p>${typed ? '<p role="alert">Say at least one condition, or go back and ask it of every record.</p>' : ''}${conditionRows(
+      values,
+      target.askedByDay === true,
+      undefined,
+      {
+        keep: 'Ask it only when',
+        id: 'asked',
+        legend: 'Asked only when',
+        prefix: 'asked',
+        known: true,
+        note: 'What cannot be told, such as an amount that is empty or in another currency, is asked. Rows about the same list are asked of one and the same line, where all of them have to be true.',
+        ...(typed && { typed }),
+      },
+    )}${namerRows(target, form)}${RULE_BUTTON}</form>`,
+  };
+}
+
 function guardMoveForms(targets: CustomizationTargets): string {
+  return ruleForms(targets).replaceAll(RULE_BUTTON, ASKED_OF + RULE_BUTTON);
+}
+function ruleForms(targets: CustomizationTargets): string {
   return (targets.guardMoves ?? [])
     .flatMap((target) => [
       ...(target.booked
@@ -10827,7 +11144,7 @@ function documentGenerationForms(
             (id) => copy.from.find((f) => f.id === id)?.label ?? '',
           )
         : `<option value="">Not copied</option>${options(copy.from.map((f) => [f.id, `from ${f.label}`]))}`
-    }</select></label>`;
+    }</select></label>${answerFields(name.slice(0, -copy.to.length), copy)}`;
   return targets
     .map(
       (t) =>
@@ -10849,10 +11166,10 @@ function documentGenerationForms(
                 )}</select></label>`
         }<fieldset><legend>Copy into the ${escapeHtml(t.entityLabel)}</legend>${t.header.map((c) => copySelect(`copy ${c.to}`, c)).join('')}</fieldset>${generationMarkFields(t)}${
           t.lineTables.length
-            ? `<label>Copy lines <select name="lines">${t.beside === undefined || t.whole ? '<option value="">No lines</option>' : ''}${options(t.lineTables.map((l) => [pair(l.from, l.to), `each ${l.fromLabel} line as a ${l.toLabel} line`]))}</select></label>${t.lineTables
+            ? `<label>Copy lines <select name="lines">${t.beside === undefined || t.whole ? '<option value="">No lines</option>' : ''}${options(t.lineTables.map((l) => [pair(l.from, l.to), `each ${l.fromLabel} line as a ${l.toLabel} line`]))}</select></label>${t.builtIn ? '' : moreListFields(t.lineTables)}${t.lineTables
                 .map(
                   (l) =>
-                    `<fieldset><legend>${escapeHtml(l.fromLabel)} into ${escapeHtml(l.toLabel)} (when chosen above)</legend>${l.copies.map((c) => copySelect(`line ${l.from} ${l.to} ${c.to}`, c)).join('')}${
+                    `<fieldset><legend>${escapeHtml(l.fromLabel)} into ${escapeHtml(l.toLabel)} (when chosen above)</legend>${l.copies.map((c) => copySelect(`line ${l.from} ${l.to} ${c.to}`, c)).join('')}${onlyFields(l)}${
                       l.short
                         ? `<fieldset><legend>Only lines short of what they need (optional)</legend><label>What a line needs <select name="${escapeHtml(`short ${l.from} ${l.to} needed`)}"><option value="">Copy every line</option>${options(shortNumbers(l.short))}</select></label><label>What it has <select name="${escapeHtml(`short ${l.from} ${l.to} have`)}"><option value="">Choose...</option>${options(shortNumbers(l.short))}</select></label><label>Put the difference in <select name="${escapeHtml(`short ${l.from} ${l.to} into`)}"><option value="">Choose...</option>${options(l.short.map((n) => [n.id, n.label]))}</select></label></fieldset>`
                         : ''
@@ -10911,15 +11228,32 @@ function documentGenerationSubmission(
     value('creates'),
     link || undefined,
   );
-  const chosen = (copies: DocumentGenerationTarget['header'], prefix: string) =>
-    copies.flatMap((c) => {
-      const from = value(`${prefix}${c.to}`);
-      return from ? [{ from, to: c.to }] : [];
-    });
   const [fromLines, toLines] = unpair(value('lines'));
-  const lines = target?.lineTables.find(
-    (l) => l.from === fromLines && l.to === toLines,
-  );
+  const tables = target?.lineTables ?? [];
+  // The one chosen first, then the ticked ones (OUTSIDE-1-A5).
+  const [first, ...more] = [
+    ...new Set([
+      ...tables.filter((l) => l.from === fromLines && l.to === toLines),
+      ...submittedMoreLists(value, tables),
+    ]),
+  ];
+  const listOf = (l: (typeof tables)[number]) => {
+    const short = (key: string) => value(`short ${l.from} ${l.to} ${key}`);
+    return {
+      from: l.from,
+      to: l.to,
+      ...submittedCopies(value, l.copies, `line ${l.from} ${l.to} `),
+      ...submittedOnly(value, l),
+      // DOCUMENT-FROM-SOURCE-1: "What a line needs" chosen turns it on.
+      ...(short('needed') && {
+        onlyShort: {
+          needed: short('needed'),
+          have: short('have'),
+          into: short('into'),
+        },
+      }),
+    };
+  };
   const ticked = (prefix: string) =>
     Object.keys(form)
       .filter((key) => key.startsWith(prefix))
@@ -10936,24 +11270,13 @@ function documentGenerationSubmission(
     creates: value('creates'),
     backLink: value('backLink'),
     ...(states.length && { whenStates: states }),
-    copy: target ? chosen(target.header, 'copy ') : [],
-    ...(fromLines && {
-      copyLines: {
-        from: fromLines,
-        to: toLines,
-        copy: lines
-          ? chosen(lines.copies, `line ${lines.from} ${lines.to} `)
-          : [],
-        // DOCUMENT-FROM-SOURCE-1: "What a line needs" chosen turns it on.
-        ...(value(`short ${fromLines} ${toLines} needed`) && {
-          onlyShort: {
-            needed: value(`short ${fromLines} ${toLines} needed`),
-            have: value(`short ${fromLines} ${toLines} have`),
-            into: value(`short ${fromLines} ${toLines} into`),
-          },
-        }),
-      },
-    }),
+    ...submittedCopies(value, target?.header ?? [], 'copy '),
+    ...(first
+      ? { copyLines: listOf(first) }
+      : fromLines
+        ? { copyLines: { from: fromLines, to: toLines, copy: [] } }
+        : {}),
+    ...(more.length && { moreLines: more.map(listOf) }),
     ...(repeat && { repeat }),
     ...(markField && {
       writesChoice: {
@@ -11496,6 +11819,15 @@ export type QueryTrial = (block: LogicBlockDefinition) => Promise<{
   /** The one company it was tried in, by name. */
   readonly company: string;
 }>;
+/** BANK-RULES-1: with the rows of each company this person opens, by name. */
+export type RuleTrial = (rules: DraftedRules) => Promise<{
+  readonly shown: readonly {
+    readonly company: string;
+    readonly tried: readonly RuleTried[];
+  }[];
+  /** Companies that are not on this page, by name. */
+  readonly left: readonly string[];
+}>;
 const TRIAL_ROWS = 10;
 const trialRefused = (words: string) =>
   `<section class="panel" aria-label="First rows" data-query-trial="refused"><p role="alert">${escapeHtml(words)}</p></section>`;
@@ -11920,19 +12252,29 @@ function listedChangeKindForms(
   /** SCREENS-UPGRADE-1: what is of the whole company, not of a record type. */
   ofTheCompany = false,
 ): string {
-  const h = escapeHtml;
-  return CHANGE_KINDS.flatMap((kind) => {
+  return CHANGE_KINDS.map((kind) => {
     const descriptor: AnyChangeKindDescriptor = kind;
-    if ((descriptor.kind === 'declareCompanyLook') !== ofTheCompany) return [];
-    const { listed, reviewLabel, offerLabel } = descriptor.builder;
-    const offers = listed
-      ? changeKindOffers(descriptor, targets as ServiceTargets)
-      : [];
-    if (!offers.length) return [];
-    return [
-      `<form method="get" action="/"><fieldset class="panel"><legend>${h(reviewLabel(''))}</legend><input type="hidden" name="customize" value=""><input type="hidden" name="changeKind" value="${h(descriptor.kind)}"><label>On <select name="offer">${offers.map((offer, at) => `<option value="${String(at)}">${h(offerLabel?.(offer) ?? `Choice ${String(at + 1)}`)}</option>`).join('')}</select></label><button class="primary-action">Continue</button></fieldset></form>`,
-    ];
+    return (descriptor.kind === 'declareCompanyLook') === ofTheCompany
+      ? listedChangeKindForm(descriptor, targets)
+      : '';
   }).join('');
+}
+/** The way to one of them, with what it can be used on. */
+function listedChangeKindForm(
+  descriptor: AnyChangeKindDescriptor,
+  targets: CustomizationTargets,
+): string {
+  const h = escapeHtml;
+  const { listed, reviewLabel, offerLabel, offered } = descriptor.builder;
+  // Its number is that among all offers, for the form opens it by that.
+  const offers = listed
+    ? changeKindOffers(descriptor, targets as ServiceTargets)
+        .map((offer, at) => ({ offer, at }))
+        .filter(({ offer }) => offered?.(offer) !== false)
+    : [];
+  return offers.length
+    ? `<form method="get" action="/"><fieldset class="panel"><legend>${h(reviewLabel(''))}</legend><input type="hidden" name="customize" value=""><input type="hidden" name="changeKind" value="${h(descriptor.kind)}"><label>On <select name="offer">${offers.map(({ offer, at }) => `<option value="${String(at)}">${h(offerLabel?.(offer) ?? `Choice ${String(at + 1)}`)}</option>`).join('')}</select></label><button class="primary-action">Continue</button></fieldset></form>`
+    : '';
 }
 
 /**

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-900 (estimate 420 s)
+// postgres-suite: postgres-927 (estimate 420 s)
 /**
  * DOOR-2, slice 2: an app does by itself what the design and the yes let it do
  * alone, once for each key, and everything else is told to ask. Through the door,

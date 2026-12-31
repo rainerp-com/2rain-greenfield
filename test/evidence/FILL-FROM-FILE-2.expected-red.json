@@ -6,8 +6,8 @@
       "name": "fill-page-never-saves",
       "claim": "Nothing is saved without the person: the page only marks values; the Save is theirs.",
       "file": "apps/web/src/surface-client.ts",
-      "original": "        undo.hidden = ours.size === 0;\n      } catch",
-      "replacement": "        undo.hidden = ours.size === 0;\n        form.requestSubmit();\n      } catch",
+      "original": "        undo.hidden = ours.size === 0 && !keeps;\n      } catch",
+      "replacement": "        undo.hidden = ours.size === 0 && !keeps;\n        form.requestSubmit();\n      } catch",
       "test": {
         "files": ["test/postgres/form-fill.test.ts"],
         "namePattern": "^a file fills an owner-built form for the signed-in person to check, and saves nothing$"

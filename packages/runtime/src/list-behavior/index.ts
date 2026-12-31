@@ -361,6 +361,15 @@ export interface AuthorizedSharedListRequest {
   readonly progress?: AuthorizedSharedListProgress;
   readonly figures?: AuthorizedSharedListFigures;
   readonly searchChildren?: readonly AuthorizedSharedListSearchChild[];
+  /** OTHER-NAMES-1: the types whose rows are other names of the listed records,
+   * and those that hold words that mean the same, each allowed by its own right.
+   * One this person may not read is left out without a word: a search never says
+   * that there are names it did not look at. */
+  readonly otherNames?: readonly AuthorizedSharedListSearchChild[];
+  readonly sameWords?: readonly {
+    readonly entityId: string;
+    readonly fieldId: string;
+  }[];
   /** SMALL-GAPS-271: every linked record type a condition reads, by its list. */
   readonly linkedTargets?: Readonly<
     Record<
@@ -389,6 +398,8 @@ export interface SharedListCoverage {
    */
   readonly parentScope: SharedListParentScope | null;
   readonly referenceScope?: SharedListParentScope;
+  /** OTHER-NAMES-1: what the search looked for besides, by the word list. */
+  readonly searchedAlso?: readonly string[];
   readonly fieldFilters?: readonly {
     readonly fieldId: string;
     readonly value: string;
@@ -418,6 +429,8 @@ export interface SharedListCoverage {
   /** Parts of the source, by name, that this person may read and that could not
    * be read just now: never one that is kept from them. */
   readonly unread?: readonly string[];
+  /** EXPLAIN-1: and those whose engine keeps nothing in this company yet. */
+  readonly notYet?: readonly string[];
   /** What is no row here, as a sentence, and part of no count and no sum: how many
    * wait for this person on records they may not open, in the words of the source
    * and nothing else; that only the newest of too many are here; or (LOT-TRACE-1)

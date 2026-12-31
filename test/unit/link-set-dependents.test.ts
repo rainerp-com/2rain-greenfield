@@ -354,6 +354,10 @@ test('each never entry alone keeps its link from being offered (S2 review G5, R3
     'documentGenerations[].target.lines.toRelationId',
     // SUPPLIER-CREDIT-1: the line a made line is of, and the goods a credit is for.
     'documentGenerations[].target.lines.backLinkRelationId',
+    // OUTSIDE-1-A5: and the same of every further list.
+    'documentGenerations[].target.moreLines[].backLinkRelationId',
+    'documentGenerations[].target.moreLines[].fromRelationId',
+    'documentGenerations[].target.moreLines[].toRelationId',
     'openItems[].returned.lineRelationId',
     'openItems[].returned.returnRelationId',
     // MAKE-STOCK-1: the lines the one own line is made on.

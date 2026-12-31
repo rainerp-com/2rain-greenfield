@@ -10,7 +10,29 @@ import { SCAN_CLIENT_SCRIPT } from './scan-client.js';
  * field's own server-rendered action, and every answer is server HTML.
  */
 export const SURFACE_CLIENT_SCRIPT =
-  String.raw`(() => {
+  String.raw`// FILE-ROOM-1: a photo is made smaller before it is sent: less to send, and a
+// browser reads kinds the server does not. What cannot be read goes as it is.
+const smallerPhoto = async (file, large, drawings) => {
+  const drawing = file.type === 'image/png';
+  if (file.type.indexOf('image/') !== 0 || file.type === 'image/svg+xml' || (drawing && !drawings) || typeof createImageBitmap !== 'function') return file;
+  try {
+    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const scale = Math.min(1, 2000 / Math.max(bitmap.width, bitmap.height));
+    if (scale === 1 && file.type === 'image/jpeg' && file.size < large) { bitmap.close(); return file; }
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const drawn = canvas.getContext('2d');
+    drawn.fillStyle = '#fff';
+    drawn.fillRect(0, 0, canvas.width, canvas.height);
+    drawn.imageSmoothingQuality = 'high';
+    drawn.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.8));
+    return blob ? new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' }) : file;
+  } catch { return file; }
+};
+(() => {
   // SCREENS-UPGRADE-1: light or dark, as this person chose it in this browser;
   // without a choice, or a script, the company's look and the device decide.
   const root = document.documentElement;
@@ -33,6 +55,17 @@ export const SURFACE_CLIENT_SCRIPT =
     try { if (button.value) localStorage.setItem(key, button.value); else localStorage.removeItem(key); } catch {}
     show(button.value);
   });
+})();
+(() => {
+  // SMALL-FIXES-1: menus lie over the page, so one that opens closes the others.
+  // One inside another, or around it, stays open.
+  const menus = 'details:has(> .action-overflow__menu), details.shell-account';
+  document.addEventListener('toggle', (event) => {
+    const menu = event.target;
+    if (!(menu instanceof HTMLDetailsElement) || !menu.open || !menu.matches(menus)) return;
+    for (const other of document.querySelectorAll(menus))
+      if (other.open && !other.contains(menu) && !menu.contains(other)) other.open = false;
+  }, true);
 })();
 (() => {
   // UI-POLISH-1: on a wide screen the sidebar's groups are disclosures. They
@@ -1028,6 +1061,16 @@ export const SURFACE_CLIENT_SCRIPT =
     input.addEventListener('input', update);
     installation.addEventListener('change', update);
   }
+  // FILE-ROOM-1: people are told before the room for files is full.
+  document.addEventListener('files-room', (event) => {
+    const used = Number(event.detail);
+    for (const place of document.querySelectorAll('[data-files-room]')) {
+      place.hidden = !used;
+      place.textContent = !used ? '' : used >= 100
+        ? 'The room for files is full. New files cannot be added until whoever runs this system gives your business more.'
+        : 'The room for files is ' + used + ' % full. Ask whoever runs this system for more before it is full.';
+    }
+  });
   for (const panel of document.querySelectorAll('[data-documents]')) {
     const status = panel.querySelector('[data-documents-status]');
     const requestURL = (mode) => {
@@ -1045,6 +1088,7 @@ export const SURFACE_CLIENT_SCRIPT =
       const response = await fetch(url, { cache: 'no-store' });
       if (!response.ok) throw new Error('Files are unavailable for this record.');
       if (response.headers.get('x-files-off')) document.dispatchEvent(new Event('files-off-open'));
+      if (!after) document.dispatchEvent(new CustomEvent('files-room', { detail: response.headers.get('x-file-room') }));
       const records = await response.json();
       if (request !== generation) return;
       next = response.headers.get('x-next-document-link');
@@ -1267,6 +1311,17 @@ export const SURFACE_CLIENT_SCRIPT =
     node.innerHTML = ICONS[kind];
     return node;
   };
+  // Some computers say nothing, or the wrong thing, of a file they know by its
+  // name; the server looks at what is in it.
+  const BY_NAME = {
+    txt: 'text/plain', csv: 'text/csv',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  };
+  const kindOf = (file, allowed) => {
+    const named = BY_NAME[(file.name.split('.').pop() || '').toLowerCase()];
+    return allowed.indexOf(file.type) < 0 && named ? named : file.type;
+  };
   const dataUrl = (blob) => new Promise((resolve) => {
     const reader = new FileReader();
     reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
@@ -1288,6 +1343,7 @@ export const SURFACE_CLIENT_SCRIPT =
         const response = await fetch(url, { cache: 'no-store' });
         if (!response.ok) throw new Error('unavailable');
         if (response.headers.get('x-files-off')) document.dispatchEvent(new Event('files-off-open'));
+        if (!after) document.dispatchEvent(new CustomEvent('files-room', { detail: response.headers.get('x-file-room') }));
         records.push(...(await response.json()));
         after = response.headers.get('x-next-document-link');
         if (!after) break;
@@ -1353,8 +1409,11 @@ export const SURFACE_CLIENT_SCRIPT =
         const isImage = record.contentType.indexOf('image/') === 0;
         link.append(icon(isImage ? 'image' : 'file'));
         if (isImage) {
+          // FILE-ROOM-1: the small copy; a picture that has none is shown itself.
+          const small = endpoint('small', { link: record.linkId, version: record.versionId });
           reads(() => retrying(async () => {
-            const response = await fetch(url);
+            let response = await fetch(small);
+            if (response.status === 404) response = await fetch(url);
             return { status: response.status, blob: response.ok ? await response.blob() : null };
           })).then(async (result) => {
             const source = result.blob ? await dataUrl(result.blob) : null;
@@ -1407,6 +1466,7 @@ export const SURFACE_CLIENT_SCRIPT =
         request.open('POST', endpoint('upload', uploadParams(item, fieldId)));
         const token = csrf();
         if (token) request.setRequestHeader(CSRF_HEADER, token);
+        if (item.kind) request.setRequestHeader('content-type', item.kind);
         request.upload.onprogress = (event) => {
           if (!event.lengthComputable) return;
           item.percent = Math.round((event.loaded / event.total) * 100);
@@ -1424,6 +1484,12 @@ export const SURFACE_CLIENT_SCRIPT =
         item.percent = 0;
         paint(item);
         say('Uploading ' + item.file.name);
+        if (item.photo) {
+          item.file = await uploads(() => smallerPhoto(item.file, 1048576, false));
+          item.photo = false;
+          item.kind = item.file.type;
+          if (item.rules.allowed.indexOf(item.kind) < 0) { fail(item, 'Only ' + item.rules.words, false); return; }
+        }
         const result = await uploads(() => send(item));
         if (result.status === 201) {
           const listed = await finishStored(item, refresh);
@@ -1498,8 +1564,10 @@ export const SURFACE_CLIENT_SCRIPT =
           const item = makeItem(file);
           local.push(item);
           paint(item);
-          if (item.rules.allowed.indexOf(file.type) < 0) fail(item, 'Only ' + item.rules.words, false);
-          else if (file.size > item.rules.limit) fail(item, 'Too large: limit is ' + item.rules.limitLabel, false);
+          item.photo = file.type.indexOf('image/') === 0 && file.type !== 'image/png' && item.rules.allowed.indexOf('image/jpeg') >= 0;
+          item.kind = kindOf(file, item.rules.allowed);
+          if (!item.photo && item.rules.allowed.indexOf(item.kind) < 0) fail(item, 'Only ' + item.rules.words, false);
+          else if (!item.photo && file.size > item.rules.limit) fail(item, 'Too large: limit is ' + item.rules.limitLabel, false);
           else if (room <= 0) fail(item, 'Up to ' + max + ' ' + noun + (max === 1 ? '' : 's') + ' can be added', false);
           else { room--; void start(item); }
         }
@@ -2042,6 +2110,107 @@ export const SURFACE_CLIENT_SCRIPT =
     kept = JSON.parse(sessionStorage.getItem(KEPT) || 'null');
     sessionStorage.removeItem(KEPT);
   } catch { kept = null; }
+  // CARD-1: the file a form was filled from goes on the record once that is
+  // saved, through the record's own door for files, so that nobody takes the
+  // photo twice. Until then it waits in this browser alone, for this person,
+  // until it is saved or they sign out; one older than half an hour is thrown away
+  // by the next page that opens. The server keeps nothing for an unsaved form.
+  const SAVED = 'northstar-fill-saved';
+  const who = document.querySelector('nav[data-principal]')?.getAttribute('data-principal') || '';
+  const waiting = async (mode, work) => {
+    const db = await new Promise((resolve, reject) => {
+      const asked = window.indexedDB.open('northstar-fill-files', 1);
+      asked.onupgradeneeded = () => asked.result.createObjectStore('files', { keyPath: 'recordId' });
+      asked.onsuccess = () => resolve(asked.result);
+      asked.onerror = () => reject(asked.error);
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const step = db.transaction('files', mode);
+        const asked = work(step.objectStore('files'));
+        step.oncomplete = () => resolve(asked.result);
+        step.onabort = () => reject(step.error);
+      });
+    } finally { db.close(); }
+  };
+  const forget = (recordId) => waiting('readwrite', (store) => store.delete(recordId)).catch(() => {});
+  // On a shared phone: whoever signs out leaves no file behind. The way out
+  // waits for that a second at most, and never fails on it.
+  document.addEventListener('submit', (event) => {
+    const out = event.target;
+    if (!window.indexedDB || out.getAttribute('action') !== '/auth/signout' || out.dataset.emptied) return;
+    event.preventDefault();
+    const by = event.submitter;
+    void Promise.race([waiting('readwrite', (store) => store.clear()).catch(() => {}), new Promise((resolve) => setTimeout(resolve, 1000))]).then(() => {
+      try { sessionStorage.removeItem(SAVED); } catch { /* Nothing was kept. */ }
+      out.dataset.emptied = 'true';
+      out.requestSubmit(by);
+    });
+  });
+  const FORM_REFUSED = '[data-form-error-summary], [data-form-validation-refusal], [data-move-refusal]';
+  // The record that was sent last. A refused save may draw its form again as
+  // another record: what waits goes along, and nothing was saved.
+  let sent = null;
+  try {
+    sent = sessionStorage.getItem(SAVED);
+    if (document.querySelector(FORM_REFUSED)) sessionStorage.removeItem(SAVED);
+  } catch { sent = null; }
+  const putOnRecord = async () => {
+    const saved = sent;
+    const all = await waiting('readonly', (store) => store.getAll());
+    for (const one of all) if (one.who !== who || Date.now() - one.at > 1800000) await forget(one.recordId);
+    const one = all.find(({ recordId, who: whose, at }) => recordId === saved && whose === who && Date.now() - at <= 1800000);
+    const recordOf = (address) => new URL(address, window.location.origin).searchParams.get('record');
+    const panel = Array.from(document.querySelectorAll('[data-documents]')).find((each) => recordOf(each.dataset.documents) === saved);
+    // The page of the record, or its form drawn again after the save.
+    const form = document.querySelector('.operation-feedback[data-operation-intent]') && Array.from(document.querySelectorAll('[data-form-fill]')).find((each) => each.dataset.fillRecord === saved);
+    if (!one || document.querySelector(FORM_REFUSED) || !(panel || form)) return;
+    const door = panel ? panel.querySelector('[data-document-upload]') && panel.dataset.documents : form.dataset.fillFiles;
+    const line = document.createElement('p');
+    line.className = 'form-fill__status';
+    line.dataset.fillKept = '';
+    line.setAttribute('role', 'status');
+    (document.querySelector('.operation-feedback') || document.getElementById('page-title') || document.querySelector('main')?.firstElementChild)?.after(line);
+    const names = (files) => files.map(({ file }) => '“' + file.name + '”').join(', ');
+    const over = async () => {
+      try { sessionStorage.removeItem(SAVED); } catch { /* It is forgotten below. */ }
+      await forget(saved);
+    };
+    if (!door) {
+      line.textContent = 'The record is saved. ' + names(one.files) + ' is not on it: no files can be added to it here.';
+      await over();
+      return;
+    }
+    const put = async () => {
+      line.textContent = 'Adding ' + names(one.files) + ' to this record…';
+      const left = [];
+      let why = '';
+      for (const each of one.files) {
+        const url = new URL(door, window.location.origin);
+        url.searchParams.set('mode', 'upload');
+        // The same key again adds nothing twice.
+        url.searchParams.set('retryKey', each.retryKey);
+        url.searchParams.set('fileName', each.file.name);
+        try {
+          const csrf = document.querySelector('meta[name=erp-csrf]')?.content;
+          const response = await fetch(url, { method: 'POST', headers: csrf ? { 'x-erp-csrf': csrf } : {}, body: each.file });
+          if (!response.ok) throw new Error((await response.json().catch(() => ({}))).message || 'The server did not take it.');
+        } catch (error) { left.push(each); why = error instanceof Error ? error.message : ''; }
+      }
+      document.dispatchEvent(new Event('files-turned'));
+      const there = one.files.filter((each) => !left.includes(each));
+      line.textContent = there.length ? names(there) + (there.length === 1 ? ' is' : ' are') + ' on this record.' : '';
+      if (!left.length) { await over(); return; }
+      one.files = left;
+      line.append((there.length ? ' ' : '') + 'The record is saved, but ' + names(left) + (left.length === 1 ? ' is' : ' are') + ' not on it. ' + why + ' ');
+      const again = document.querySelector('template[data-fill-again-template]')?.content.firstElementChild.cloneNode(true);
+      if (!again) { line.append('Add it under Files.'); return; }
+      if (!left.every(({ file }) => file.type.startsWith('image/'))) again.textContent = 'Add the file';
+      again.addEventListener('click', () => { void put(); });
+      line.append(again);
+    };
+    await put();
+  };
   const enhance = () => { for (const block of document.querySelectorAll('[data-form-fill][hidden]')) {
     const pick = block.querySelector('[data-fill-pick]');
     const input = block.querySelector('[data-fill-input]');
@@ -2054,6 +2223,21 @@ export const SURFACE_CLIENT_SCRIPT =
     const prefix = block.closest('form') ? 'value:' : '';
     const key = ['Surface', 'Operation', 'Mode', 'Record', 'Action'].map((name) => block.dataset['fill' + name]).join('|');
     block.hidden = false;
+    const photo = block.querySelector('[data-fill-photo]');
+    const camera = block.querySelector('[data-fill-camera]');
+    photo.hidden = !('capture' in camera) || !window.matchMedia('(pointer: coarse)').matches;
+    // A task has no record of its own to put a file on.
+    const recordId = prefix && (block.dataset.fillRecord || form.elements.namedItem('recordId')?.value);
+    let held = [];
+    if (recordId && window.indexedDB) void (async () => {
+      const before = sent && sent !== recordId && document.querySelector(FORM_REFUSED) ? sent : null;
+      const one = await waiting('readonly', (store) => store.get(before || recordId));
+      if (one?.who !== who) return;
+      held = one.files.concat(held);
+      if (!before) return;
+      await waiting('readwrite', (store) => store.put({ ...one, recordId, files: held }));
+      await forget(before);
+    })().catch(() => {});
     const control = (id) => Array.from(form.elements).find((element) => element.name === prefix + id && element.type !== 'hidden');
     const say = (text) => { status.textContent = text; };
     // What the file put in, with the value each field had before.
@@ -2130,20 +2314,7 @@ export const SURFACE_CLIENT_SCRIPT =
       button.addEventListener('click', () => { source.hidden = !source.hidden; button.setAttribute('aria-expanded', String(!source.hidden)); });
       return 'filled';
     };
-    const shrink = async (file) => {
-      if ((file.type !== 'image/jpeg' && file.type !== 'image/png') || typeof createImageBitmap !== 'function') return file;
-      try {
-        const bitmap = await createImageBitmap(file);
-        const scale = Math.min(1, 2000 / Math.max(bitmap.width, bitmap.height));
-        if (scale === 1 && file.type === 'image/jpeg' && file.size < 4000000) return file;
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-        canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-        const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
-        return blob ? new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' }) : file;
-      } catch { return file; }
-    };
+    const shrink = (file) => smallerPhoto(file, 4000000, true);
     const encode = (file) => new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = () => reject(new Error('The file could not be read. Try again.'));
@@ -2162,11 +2333,18 @@ export const SURFACE_CLIENT_SCRIPT =
           formFill: 'read', surface: block.dataset.fillSurface, operation: block.dataset.fillOperation,
           mode: block.dataset.fillMode, record: block.dataset.fillRecord, action: block.dataset.fillAction, page: window.location.search,
         });
-        const body = JSON.stringify({ files: await Promise.all(files.map(async (file) => encode(await shrink(file)))) });
+        const ready = await Promise.all(files.map(shrink));
+        const body = JSON.stringify({ files: await Promise.all(ready.map(encode)) });
         const csrf = document.querySelector('meta[name=erp-csrf]')?.content;
         const response = await fetch('/?' + query, { method: 'POST', credentials: 'same-origin', redirect: 'error', headers: { ...(csrf ? { 'x-erp-csrf': csrf } : {}), 'content-type': 'application/json' }, body });
         const answer = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(answer.message || 'The file could not be read. Try again.');
+        let keeps = false;
+        const papers = ready.filter(({ type }) => ['application/pdf', 'image/jpeg', 'image/png'].includes(type));
+        if (recordId && papers.length) {
+          held = held.concat(papers.map((file) => ({ file, retryKey: window.crypto.randomUUID() })));
+          keeps = await waiting('readwrite', (store) => store.put({ recordId, who, at: Date.now(), files: held })).then(() => true, () => false);
+        }
         const results = answer.fields.map((item) => mark(item));
         const unusable = answer.unsure.filter((entry) => entry.reason === 'notAccepted').concat(answer.fields.filter((item, index) => results[index] === 'none'));
         const unsure = answer.unsure.filter((entry) => entry.reason !== 'notAccepted');
@@ -2180,8 +2358,9 @@ export const SURFACE_CLIENT_SCRIPT =
           answer.unread.length ? 'Not found in the file: ' + names(answer.unread) + '.' : '',
           ...answer.notices,
           'Nothing is saved until you save it yourself.',
+          keeps ? 'The file is put on the record then.' : '',
         ].filter(Boolean).join(' '));
-        undo.hidden = ours.size === 0;
+        undo.hidden = ours.size === 0 && !keeps;
       } catch (error) {
         say(error instanceof Error ? error.message : 'The file could not be read. Try again.');
       } finally {
@@ -2190,12 +2369,15 @@ export const SURFACE_CLIENT_SCRIPT =
       }
     };
     pick.addEventListener('click', () => input.click());
-    input.addEventListener('change', () => { const list = Array.from(input.files); input.value = ''; void run(list); });
+    photo.addEventListener('click', () => camera.click());
+    for (const from of [input, camera]) from.addEventListener('change', () => { const list = Array.from(from.files); from.value = ''; void run(list); });
     undo.addEventListener('click', () => {
       for (const [element, had] of Array.from(ours)) { setValue(element, had); clearMark(element); }
       ours.clear();
       for (const element of form.querySelectorAll('[data-fill-mark], [data-fill-source]')) element.remove();
       undo.hidden = true;
+      held = [];
+      if (recordId) void forget(recordId);
       say('Fill undone. Nothing was saved.');
     });
     form.addEventListener('submit', () => {
@@ -2203,11 +2385,12 @@ export const SURFACE_CLIENT_SCRIPT =
       try {
         if (kept) sessionStorage.setItem(KEPT, JSON.stringify(kept));
         else sessionStorage.removeItem(KEPT);
+        if (held.length) { sent = recordId; sessionStorage.setItem(SAVED, recordId); }
       } catch { /* The marks still hold for a form redrawn on this page. */ }
     });
     // An edit that was SAVED draws the same form again: its values are the
     // record's now. Only a page that says no to the save gives marks back.
-    const refused = !prefix || document.querySelector('[data-form-error-summary], [data-form-validation-refusal], [data-move-refusal]');
+    const refused = !prefix || document.querySelector(FORM_REFUSED);
     if (kept && kept.key === key && refused) {
       for (const { item, had } of kept.marks) mark(item, false, { had });
       if (ours.size) {
@@ -2224,6 +2407,7 @@ export const SURFACE_CLIENT_SCRIPT =
     });
   } };
   enhance();
+  if (window.indexedDB) void putOnRecord().catch(() => {});
   document.addEventListener('northstar-form-ready', () => {
     try { sessionStorage.removeItem(KEPT); } catch { /* Nothing was kept. */ }
     if (document.querySelector('[data-task-result]')) kept = null;

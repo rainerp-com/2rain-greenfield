@@ -216,8 +216,9 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     'apps/web/src/surface-composition.ts',
     'apps/web/src/surface-runtime.ts',
     'packages/operations-agent/src/session.ts',
-    // BOOKS-PROOF-1: "Take this back" on an act of the assistant, by the type's own
-    // operation, at the person's yes and under their own right.
+    // BOOKS-PROOF-1: for the one step that takes an act of the assistant back,
+    // on the version the act left, with the old values the person read; spent
+    // at their own yes, under their own right to that step.
     'packages/postgres-provider/src/agent-trail-action.ts',
     // BULK-1: for one record of a job at its turn, on the revision the person
     // (or their AI, where no limit asks) said the one yes to. An operation with
@@ -247,6 +248,10 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // LINK-SET-LATER S3: for the one change of a link whose effects the page
     // showed, and the suggested one that goes with it, by the person's press.
     'packages/postgres-provider/src/link-change-gateway.ts',
+    // EXPLAIN-1: "It is right" makes the one record the company chose for it, by
+    // that type's own create step and right, with the mark and the reason the
+    // person read, spent at their own yes.
+    'packages/postgres-provider/src/odd-right-action.ts',
     // MADE-COST-1: the one stock document of a piece that becomes own equipment,
     // or comes back, bound to the digest of the amounts and accounts the person
     // read; resolved and asserted at their yes, in the transaction of the whole.
@@ -294,11 +299,22 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // journal it writes, marks ready and posts, all in one transaction; so does
     // the yes to a match of the two lines that are that money (BANK-MATCH-1).
     'packages/postgres-provider/src/own-money-journal.ts',
+    // ROUTES-3B: the one yes to a place in a trip, or to new times for what it
+    // has booked, covers the booking's own act and the order of each stop, over
+    // everything that was read, which is compared under the locks first.
+    'packages/postgres-provider/src/place-plan-engines.ts',
     // BOOKS-MONTH-1: the one yes to a run of supplier payments covers the
     // Issue and the use of each, over the figures whose digest was read.
     // TICK-ACT-1: that run is "settle" over ticked rows now; and the Issue of
     // each ticked row, compared with the review that was read before it stands.
     'packages/postgres-provider/src/release-verification-service.ts',
+    // BANK-RULES-1: the match alone, or its undo, of a line that is booked in the
+    // same press; spent inside that one transaction, on what the line still has.
+    'packages/postgres-provider/src/row-hosts.ts',
+    // BANK-RULES-1: the one yes to what is made of a row, or taken back, covers the
+    // record, its lines and its steps; the figures that were read are worked out
+    // again behind the locks and compared before anything is written.
+    'packages/postgres-provider/src/row-make.ts',
     'packages/postgres-provider/src/settle-rows.ts',
     // BANK-LINES-1: the one yes to a statement that comes in or is taken back, to
     // an account that has statements, and to a reconciliation started on its

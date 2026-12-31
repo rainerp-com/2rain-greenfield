@@ -226,7 +226,7 @@ const cents = (expression: string) =>
   figureSqlText(`coalesce(${expression},0)`);
 /** What came in is above 0; what takes an earlier one back is taken off on the
  * side where that one stood. */
-const SUMS = `${cents('sum(value)')} AS net,
+export const SUMS = `${cents('sum(value)')} AS net,
   ${cents('sum(value) FILTER (WHERE value<>0 AND (value>0)<>back)')} AS came,
   ${cents('-sum(value) FILTER (WHERE value<>0 AND (value>0)=back)')} AS went`;
 

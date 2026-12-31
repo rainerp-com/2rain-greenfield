@@ -5,7 +5,8 @@
  */
 import {
   CONDITION_TERMS,
-  operandKey,
+  lineQuestions,
+  valueKey,
   type Condition,
   type ConditionOperand,
   type ConditionOperator,
@@ -32,11 +33,13 @@ export const CONDITION_HOWS = [
   ['olderThanDays', 'is more than … days ago', DATED],
   ['laterThanDays', 'is more than … days from today', DATED],
   ['betweenDays', 'is from … to … (days)', DATED],
+  ['daysOfMonth', 'is from the … to the … of its month', DATED],
   ['moreThan', 'is more than …', NUMBERS],
   ['lessThan', 'is less than …', NUMBERS],
   ['between', 'is from … to … (numbers)', NUMBERS],
   ['is', 'is …', SAID],
   ['isNot', 'is not …', SAID],
+  ['hasWords', 'has the words …', ['text']],
   ['filled', 'is filled in', []],
   ['empty', 'is empty', []],
 ] as const satisfies readonly (readonly [string, string, Kinds])[];
@@ -44,6 +47,8 @@ export type ConditionHow = (typeof CONDITION_HOWS)[number][0];
 /** Those that need no company's day. */
 const WITHOUT_TODAY: ReadonlySet<string> = new Set([
   'betweenDays',
+  'daysOfMonth',
+  'hasWords',
   'moreThan',
   'lessThan',
   'between',
@@ -171,6 +176,14 @@ function rowCondition(
       return compare('greaterThan', today(days));
     case 'betweenDays':
       return both(day(a), day(b || a));
+    case 'daysOfMonth': {
+      const first = days;
+      const last =
+        b === '' ? first : /^\d{1,2}$/u.test(b) ? Number(b) : Number.NaN;
+      return { kind: 'dayOfMonth', schemaVersion, operand, first, last };
+    }
+    case 'hasWords':
+      return { kind: 'hasWords', schemaVersion, operand, words: a };
     case 'moreThan':
       return compare('greaterThan', number(a));
     case 'lessThan':
@@ -202,6 +215,8 @@ const written = (value: unknown): string =>
 function rowOf(
   condition: Condition,
   values: readonly ConditionValue[],
+  /** The list, for a question about one of its lines. */
+  of?: string,
 ): ConditionRow | null {
   const typed: string[] = [];
   let currency = '';
@@ -211,12 +226,17 @@ function rowOf(
       typed.push(String(scalar.value));
       currency = scalar.currency ?? currency;
     }
+    if (key === 'words' || key === 'first' || key === 'last')
+      typed.push(String(one));
     if (key === 'add' && one !== 0) typed.push(String(Math.abs(Number(one))));
     return one;
   });
   const meant = written(condition);
-  for (const value of values)
+  for (const value of of
+    ? values.filter(({ line }) => line?.relationId === of)
+    : values)
     for (const [is] of CONDITION_HOWS) {
+      if (!of && value.line) break;
       const [a = '', b = ''] = typed;
       for (const said of [
         { a: '', b: '', currency: '' },
@@ -224,7 +244,7 @@ function rowOf(
         { a, b, currency },
         { a, b: '', currency: '' },
       ]) {
-        const row = { of: operandKey(value.operand), is, ...said };
+        const row = { of: valueKey(value), is, ...said };
         if (written(rowCondition(row, value)) === meant)
           return {
             ...row,
@@ -248,10 +268,32 @@ export function rowsOfCondition(
 } | null {
   const one = rowOf(condition, values);
   if (one) return { match: 'all', rows: [one] };
-  if (condition.kind !== 'all' && condition.kind !== 'any') return null;
-  const rows = condition.terms.map((term) => rowOf(term, values));
-  return rows.length <= CONDITION_ROWS && rows.every((row) => row !== null)
-    ? { match: condition.kind, rows }
+  if (
+    condition.kind === 'not' ||
+    !('terms' in condition || 'term' in condition)
+  )
+    return null;
+  // Rows about one list are one question about the same line.
+  const said = (term: Condition): readonly (ConditionRow | null)[] => {
+    if (term.kind !== 'someLine') return [rowOf(term, values)];
+    const row = rowOf(term.term, values, term.relationId);
+    return row
+      ? [row]
+      : term.term.kind === 'all'
+        ? term.term.terms.map((each) => rowOf(each, values, term.relationId))
+        : [null];
+  };
+  const match = condition.kind === 'someLine' ? 'all' : condition.kind;
+  const rows = (
+    condition.kind === 'someLine' ? [condition] : condition.terms
+  ).flatMap(said);
+  if (rows.length > CONDITION_ROWS || !rows.every((row) => row !== null))
+    return null;
+  if (!lineQuestions(condition).length) return { match, rows };
+  // Of lines, only where the rows say exactly this again.
+  const again = conditionOfRows(rows, match, values);
+  return again && written(again) === written(condition)
+    ? { match, rows }
     : null;
 }
 
@@ -261,11 +303,42 @@ export function conditionOfRows(
   match: 'all' | 'any',
   values: readonly ConditionValue[],
 ): Condition | null {
-  const known = new Map(values.map((one) => [operandKey(one.operand), one]));
-  const terms = rows.flatMap((row) => {
+  const known = new Map(values.map((one) => [valueKey(one), one]));
+  const terms: Condition[] = [];
+  /** Where the question about each list stands, when all have to be true. */
+  const lists = new Map<string, number>();
+  const joined = new Set<string>();
+  for (const row of rows) {
     const value = known.get(row.of);
-    return value ? [rowCondition(row, value)] : [];
-  });
+    if (!value) continue;
+    const said = rowCondition(row, value);
+    const relationId = value.line?.relationId;
+    if (relationId === undefined) {
+      terms.push(said);
+      continue;
+    }
+    const at = lists.get(relationId);
+    const before = at === undefined ? undefined : terms[at];
+    if (before?.kind === 'someLine') {
+      terms[at!] = {
+        ...before,
+        term: {
+          kind: 'all',
+          schemaVersion,
+          terms: [
+            ...(joined.has(relationId) && before.term.kind === 'all'
+              ? before.term.terms
+              : [before.term]),
+            said,
+          ],
+        },
+      };
+      joined.add(relationId);
+      continue;
+    }
+    if (match === 'all') lists.set(relationId, terms.length);
+    terms.push({ kind: 'someLine', schemaVersion, relationId, term: said });
+  }
   if (terms.length === 0) return null;
   // A span alone is already "all of two": it needs no node around it.
   return terms.length === 1 ? terms[0]! : { kind: match, schemaVersion, terms };

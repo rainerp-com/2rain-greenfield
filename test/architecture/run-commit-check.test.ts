@@ -72,6 +72,10 @@ const COMMITS: Listed = {
     1,
     'The administrative login, when an application is installed.',
   ],
+  [`${PROVIDER}/customization-service.ts`]: [
+    1,
+    'The administrative login of the worker, when a prepared upgrade steps aside for a company’s own change.',
+  ],
   [`${PROVIDER}/migrations.ts`]: [1, 'Migrations.'],
   'apps/api/src/staff-identity.ts': [
     1,
@@ -81,7 +85,11 @@ const COMMITS: Listed = {
     1,
     'The installer’s own login: it opens or closes a kind of change.',
   ],
-  'apps/api/src/staged-scanner-worker.ts': [1, 'The scanner login.'],
+  'apps/api/src/staff-file-room.ts': [
+    1,
+    'The installer’s own login: how much a company, or the server, may keep in files.',
+  ],
+  'apps/api/src/staged-scanner-worker.ts': [2, 'The scanner login.'],
 };
 
 const NEEDS_A_PERSON =
@@ -106,6 +114,10 @@ const ALONE: Listed = {
   [`${PROVIDER}/document-stock-executor.ts`]: [1, NEEDS_A_PERSON],
   [`${PROVIDER}/ledger-capability-executor.ts`]: [1, NEEDS_A_PERSON],
   [`${PROVIDER}/document-send.ts`]: [1, NEEDS_A_PERSON],
+  [`${PROVIDER}/file-text-work.ts`]: [
+    4,
+    'The file reader’s own login. It sets no person, robot or authority; its functions decide.',
+  ],
   [`${PROVIDER}/record-import-jobs.ts`]: [
     1,
     'The scanner login, for a file a person uploads.',

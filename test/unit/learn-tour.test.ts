@@ -266,7 +266,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // TIME-RULES-1: another act that has to come first, offered filled in.
     // BUTTON-ACTS-2: one more way back.
     // BATCH-295: to look again whether a list is empty now, or to edit.
-    '<button class="secondary-action">': 7,
+    // BANK-RULES-1: to draft the rule that a booking by hand suggests.
+    '<button class="secondary-action">': 8,
     // EXCEL-OUT-1: the yes of an act that answers with a file, as Excel.
     '<button class="secondary-action" name="fileFormat" value="xlsx">': 1,
     // AI-BASE-1: “Update the choices below”, beside an ask others depend on.
@@ -303,6 +304,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button name="taskStage" value="way">': 1,
     // FILL-FROM-FILE-2: fill, undo and the mark on a filled field; none saves.
     '<button type="button" class="secondary-action" data-fill-pick>': 1,
+    // CARD-1: the same with the camera of a phone.
+    '<button type="button" class="secondary-action" data-fill-photo hidden>': 1,
+    '<button type="button" class="secondary-action" data-fill-again>': 1,
     '<button type="button" class="link-action" data-fill-undo hidden>': 1,
     '<button type="button" class="form-fill__mark" data-fill-mark>': 1,
     '<button type="submit" class="secondary-action" name="taskStage" value="f': 1,
@@ -372,7 +376,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // RECORD-FOLLOWS-1: + Confirm, on a save that changes records that follow.
     // LOST-UNIT-1B adds one: the review of an action that asks for fields,
     // which is no step of a declared Task.
-    '<button class="primary-action" type="submit">': 9,
+    // OUTSIDE-1-A4: + Go on, after the words an action asks to agree to.
+    '<button class="primary-action" type="submit">': 10,
     '<button name="taskStage" value="retry">': 1,
     '<button name="templateAction" value="${value}">': 1,
     '<button name="${escapeHtml(name)}" value="${escapeHtml(value)}">': 1,

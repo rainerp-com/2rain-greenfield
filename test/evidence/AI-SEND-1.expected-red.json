@@ -5,7 +5,7 @@
     {
       "name": "tell-once",
       "claim": "A message whose answer was lost is never written a second time: it stands under the key of its step.",
-      "file": "db/migrations/0444_person_tells.sql",
+      "file": "db/migrations/0452_person_tells.sql",
       "original": "      VALUES (tn,en,tell,c,'tells',who,person,",
       "replacement": "      VALUES (tn,en,gen_random_uuid(),c,'tells',who,person,",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "tell-own-company",
       "claim": "Nobody who does not work in this company today is sent anything.",
-      "file": "db/migrations/0444_person_tells.sql",
+      "file": "db/migrations/0452_person_tells.sql",
       "original": "    IF person=who OR NOT north_star_internal.person_askable(tn,en,c,person) THEN",
       "replacement": "    IF person=who THEN",
       "test": {
@@ -76,7 +76,7 @@
     {
       "name": "tell-own-name",
       "claim": "A message is from the AI of a person only under the key of a step that this AI has begun in that chat of theirs.",
-      "file": "db/migrations/0444_person_tells.sql",
+      "file": "db/migrations/0452_person_tells.sql",
       "original": "    IF body->>'chat' IS NOT NULL THEN\n",
       "replacement": "    IF false THEN\n",
       "test": {
@@ -93,7 +93,7 @@
     {
       "name": "tell-proof-own",
       "claim": "That the AI sent a message about no record is told to whoever it was sent for, and to nobody else.",
-      "file": "db/migrations/0444_person_tells.sql",
+      "file": "db/migrations/0452_person_tells.sql",
       "original": "OR (t.record_type_id IS NULL AND t.principal_id=who))",
       "replacement": "OR t.record_type_id IS NULL)",
       "test": {
