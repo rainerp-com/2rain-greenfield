@@ -289,7 +289,12 @@ test('where a step may write is said like where a step may move', () => {
   const report = checkConfig(
     designOf([
       type('Kiln', [{ label: 'Note', type: 'text' }]),
-      lockedStages('kiln', ['Hot'], ['Cold', 'Hot', 'Heat']),
+      lockedStages(
+        'kiln',
+        ['Hot'],
+        ['Cold', 'Hot', 'Heat'],
+        ['Hot', 'Cold', 'Cool'],
+      ),
       type('Batch'),
       link('batch', 'Kiln', 'kiln', true),
       stages('batch', ['Laid', 'Fired', 'Fire'], ['Laid', 'Broken', 'Break']),
