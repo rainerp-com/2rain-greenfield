@@ -6,8 +6,8 @@
       "name": "sf1-snapshot-opens-without-limit",
       "claim": "A snapshot opens within the time that is left: behind whoever holds the live policy it ends as out of time and does not wait on.",
       "file": "packages/postgres-provider/src/request-context.ts",
-      "original": "      await this.#limit(client);\n      await assertRuntimeLoginRole(client);\n",
-      "replacement": "      await assertRuntimeLoginRole(client);\n",
+      "original": "      await this.#begin(\n        client,\n        staffSessions.has(context)\n",
+      "replacement": "      await client.query(\n        staffSessions.has(context)\n",
       "test": {
         "files": ["test/postgres/read-snapshot.test.ts"]
       },
@@ -23,8 +23,8 @@
       "name": "sf1-snapshot-ends-without-limit",
       "claim": "The end of a snapshot, which asks for the live session, does not wait behind a long save of the same person beyond the time that is left.",
       "file": "packages/postgres-provider/src/request-context.ts",
-      "original": "      await this.#limit(client);\n      await setTrustedIdentity(client, identity);\n",
-      "replacement": "      await setTrustedIdentity(client, identity);\n",
+      "original": "      await this.#begin(\n        client,\n        staffSessions.has(identity) ? 'BEGIN' : 'BEGIN READ ONLY',\n",
+      "replacement": "      await client.query(\n        staffSessions.has(identity) ? 'BEGIN' : 'BEGIN READ ONLY',\n",
       "test": {
         "files": ["test/postgres/staff-signin.test.ts"]
       },

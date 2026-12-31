@@ -966,8 +966,9 @@ class ReadSnapshot {
       if (!this.#client || !this.#identity) await this.#open(context);
       const client = this.#client!;
       try {
-        if (this.deadline || requestDeadline.getStore())
-          await this.#limit(client);
+        const left =
+          this.deadline || requestDeadline.getStore() ? this.#left() : null;
+        if (left) await setTransactionDeadline(client, left);
         return await joinedReads.run(this, () =>
           run(this.#roleBound(client, role), this.#held),
         );
@@ -980,19 +981,29 @@ class ReadSnapshot {
     });
   }
 
-  /** The time that is left holds for every step of a snapshot: its opening, each
-   * read and its end. The end asks for the live session of a signed-in person,
-   * which a long save of the same person may be holding. */
-  async #limit(client: PoolClient): Promise<void> {
+  /** What is left for whatever the snapshot does next, where anybody says. */
+  #left(): (() => number) | null {
     const limits = [
       requestDeadline.getStore(),
       this.deadline?.remainingMilliseconds,
       this.within,
     ].filter((one) => one !== undefined);
-    if (limits.length > 0)
-      await setTransactionDeadline(client, () =>
-        Math.min(...limits.map((left) => left())),
-      );
+    return limits.length > 0
+      ? () => Math.min(...limits.map((left) => left()))
+      : null;
+  }
+
+  /** The time that is left holds for the opening of a snapshot and for its end
+   * too, as for each read: the end asks for the live session of a signed-in
+   * person, which a long save of the same person may be holding. It goes in one
+   * message with BEGIN, so that no page makes a statement more for it. */
+  async #begin(client: PoolClient, begin: string): Promise<void> {
+    const left = this.#left();
+    await client.query(
+      left
+        ? `${begin}; SET LOCAL statement_timeout = ${String(Math.max(1, Math.floor(left())))}`
+        : begin,
+    );
   }
 
   /**
@@ -1073,11 +1084,11 @@ class ReadSnapshot {
       this.deadline?.signal.throwIfAborted();
       await client.query('COMMIT');
       open = false;
-      await client.query(
+      await this.#begin(
+        client,
         staffSessions.has(identity) ? 'BEGIN' : 'BEGIN READ ONLY',
       );
       open = true;
-      await this.#limit(client);
       await setTrustedIdentity(client, identity);
       live =
         (
@@ -1119,12 +1130,12 @@ class ReadSnapshot {
     this.#client = client;
     this.#identity = context;
     try {
-      await client.query(
+      await this.#begin(
+        client,
         staffSessions.has(context)
           ? 'BEGIN ISOLATION LEVEL REPEATABLE READ'
           : 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY',
       );
-      await this.#limit(client);
       await assertRuntimeLoginRole(client);
       await setTrustedIdentity(client, context, 'read');
       // Session verification publishes a database clock observation. Seal the
