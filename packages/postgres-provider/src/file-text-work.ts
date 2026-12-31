@@ -10,6 +10,7 @@
 import pg, { type Pool } from 'pg';
 
 import { textWords } from '../../runtime/src/file-text-find.js';
+import { pictureTurns, takenBytes } from './file-picture-work.js';
 import {
   FILE_TEXT_READER,
   readFileText,
@@ -51,6 +52,8 @@ export function fileTextWorker(
   reader = FILE_TEXT_READER,
   /** Ends the reading at once; the file goes back to the line. */
   signal?: AbortSignal,
+  /** One turn of the second line, asked only when no file waits for its words. */
+  pictures: () => Promise<boolean> = () => Promise.resolve(false),
 ): ScheduledWorker & {
   /** Whether there was a file to read. */
   next(): Promise<boolean>;
@@ -66,7 +69,7 @@ export function fileTextWorker(
     // No connection is held while a file is read.
     let answer: FileTextAnswer;
     if (file.content_type.startsWith('image/'))
-      // A photo has no words until a reader of pictures is allowed.
+      // Its words, if any, come from the second line (file-picture-work.ts).
       answer = {
         kind: 'read',
         text: {
@@ -76,19 +79,11 @@ export function fileTextWorker(
         },
       };
     else {
-      const parts: Buffer[] = [];
-      for (let at = 0; at < file.byte_length; at += parts.at(-1)!.length) {
-        const { rows } = await pool.query<{ bytes: Buffer | null }>(
-          'SELECT platform.file_text_bytes($1,$2) AS bytes',
-          [file.ticket, at],
-        );
-        const bytes = rows[0]?.bytes;
-        // The file went, or the time is over: whoever takes it next reads it.
-        if (!bytes?.length) return true;
-        parts.push(bytes);
-      }
+      const bytes = await takenBytes(pool, file);
+      // The file went, or the time is over: whoever takes it next reads it.
+      if (!bytes) return true;
       try {
-        answer = await read(Buffer.concat(parts), file.content_type, signal);
+        answer = await read(bytes, file.content_type, signal);
       } catch (error) {
         // The reader did not start, or the server stops: nothing is said of the
         // file, and the try is not counted against it.
@@ -108,7 +103,9 @@ export function fileTextWorker(
     poll: async () => {
       for (
         let done = 0;
-        done < AT_A_TIME && !signal?.aborted && (await next());
+        done < AT_A_TIME &&
+        !signal?.aborted &&
+        ((await next()) || (await pictures()));
         done += 1
       );
     },
@@ -137,6 +134,9 @@ export function fileTextConfig(
 export function startFileText(
   { databaseUrl }: { readonly databaseUrl: string },
   reportFailure: () => void,
+  /** Said when it changes: what reads the words on pictures, or why nothing does. */
+  reportPictures: (what: string) => void = (what) =>
+    process.stderr.write(`FILE_PICTURES ${what}\n`),
 ): { close(): Promise<void> } {
   const pool = new pg.Pool({
     connectionString: databaseUrl,
@@ -145,8 +145,17 @@ export function startFileText(
   });
   pool.on('error', reportFailure);
   const ends = new AbortController();
+  const pictures = pictureTurns(pool, reportPictures, ends.signal);
   const stop = superviseWorkerPolls(
-    [fileTextWorker(pool, readFileText, FILE_TEXT_READER, ends.signal)],
+    [
+      fileTextWorker(
+        pool,
+        readFileText,
+        FILE_TEXT_READER,
+        ends.signal,
+        pictures.next,
+      ),
+    ],
     () => {
       if (!ends.signal.aborted) reportFailure();
     },
@@ -156,6 +165,7 @@ export function startFileText(
     async close() {
       ends.abort();
       await stop();
+      pictures.close();
       await pool.end();
     },
   };

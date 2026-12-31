@@ -730,6 +730,14 @@ jobs:
       # makes this job red.
       - name: Run compiler tests
         run: corepack pnpm test:compiler
+      # FILE-SEARCH-2: the program that reads printed words out of pictures, from
+      # the packages of the system and nowhere else, at the version that the record
+      # names. Only this job has it; test/integration/file-pictures.test.ts asks it.
+      - name: Install the reader of pictures
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'node-suites') || contains(fromJSON(needs.select.outputs.files), 'test/integration/file-pictures.test.ts')) }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends tesseract-ocr=5.3.4-1build5 tesseract-ocr-eng=1:4.1.0-2 tesseract-ocr-osd=1:4.1.0-2
       - name: Run integration tests
         if: ${{ !cancelled() && steps.ready.outcome == 'success' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'node-suites')) }}
         run: corepack pnpm test:integration

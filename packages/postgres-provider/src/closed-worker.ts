@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -17,6 +17,8 @@ export type ClosedWorkerAnswer =
   | { readonly output?: undefined; readonly ended: 'bounds' | 'failed' };
 
 const MB = 1024 * 1024;
+/** Milliseconds in which a program that was ended must be gone. */
+const GONE_MS = 5_000;
 
 /**
  * Hands bytes nobody has reason to trust to a program in a process of its own,
@@ -35,7 +37,6 @@ export async function inClosedWorker(
   signal?: AbortSignal,
 ): Promise<ClosedWorkerAnswer> {
   signal?.throwIfAborted();
-  const outputMax = worker.output * MB;
   // The production loader resolves from the source twin of a compiled module.
   const path =
     typeof import.meta.resolve === 'function'
@@ -56,37 +57,70 @@ export async function inClosedWorker(
     ],
     { stdio: ['pipe', 'pipe', 'ignore'], env: {} },
   );
-  const stop = () => {
+  const { output, code } = await overPipes(child, bytes, worker, signal);
+  if (output === undefined || code === null) return { ended: 'bounds' };
+  return code === 0 ? { output } : { ended: 'failed' };
+}
+
+/**
+ * Gives a program its bytes, and takes what it writes and how it ended. Without
+ * an output it said more than it may, or took too long, and was ended for it.
+ */
+export async function overPipes(
+  child: ChildProcess,
+  bytes: Uint8Array,
+  most: Pick<ClosedWorkerBounds, 'output' | 'clock'>,
+  signal?: AbortSignal,
+  /** How it is ended, where killing the child itself is not enough. */
+  end: () => void = () => {
     child.kill('SIGKILL');
+  },
+): Promise<{ readonly output?: string; readonly code: number | null }> {
+  const outputMax = most.output * MB;
+  let late = false;
+  let giveUp: () => void = () => undefined;
+  let left: NodeJS.Timeout | undefined;
+  const stop = () => {
+    end();
+    // Whatever still holds its pipe, nobody waits for it for ever.
+    left ??= setTimeout(() => giveUp(), GONE_MS);
   };
-  const timer = setTimeout(stop, worker.clock * 1000);
+  const timer = setTimeout(() => {
+    late = true;
+    stop();
+  }, most.clock * 1000);
   signal?.addEventListener('abort', stop, { once: true });
   try {
-    const answer = await new Promise<ClosedWorkerAnswer>((resolve, reject) => {
-      const chunks: Buffer[] = [];
-      let size = 0;
-      child.once('error', reject);
-      child.stdout.on('data', (chunk: Buffer) => {
-        size += chunk.length;
-        if (size > outputMax) stop();
-        else chunks.push(chunk);
-      });
-      child.once('close', (code) =>
-        resolve(
-          size > outputMax || code === null
-            ? { ended: 'bounds' }
-            : code === 0
-              ? { output: Buffer.concat(chunks).toString('utf8') }
-              : { ended: 'failed' },
-        ),
-      );
-      child.stdin.on('error', () => undefined);
-      child.stdin.end(bytes);
-    });
+    const answer = await new Promise<{ output?: string; code: number | null }>(
+      (resolve, reject) => {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        child.once('error', reject);
+        giveUp = () => {
+          child.stdout!.destroy();
+          resolve({ code: null });
+        };
+        child.stdout!.on('data', (chunk: Buffer) => {
+          size += chunk.length;
+          if (size > outputMax) stop();
+          else chunks.push(chunk);
+        });
+        child.once('close', (code) =>
+          resolve(
+            size > outputMax || late
+              ? { code }
+              : { output: Buffer.concat(chunks).toString('utf8'), code },
+          ),
+        );
+        child.stdin!.on('error', () => undefined);
+        child.stdin!.end(bytes);
+      },
+    );
     signal?.throwIfAborted();
     return answer;
   } finally {
     clearTimeout(timer);
+    clearTimeout(left);
     signal?.removeEventListener('abort', stop);
   }
 }
