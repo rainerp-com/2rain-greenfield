@@ -1326,9 +1326,16 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     [['d.changes) c'], ["c->>'fieldId' = $8"]],
     'Late reads a change document’s values elsewhere',
   );
+  // CALENDAR-SET-1: the moment stands apart, for its day goes by the calendar of
+  // that moment.
   assert.match(
     late,
-    /`SELECT asked\.id,\n\s+to_char\(\(\(CASE WHEN moved\.state = \$5 THEN moved\.at\n[\s\S]{0,160}'YYYY-MM-DD'\) AS day\n\s+FROM unnest/u,
+    /const began =\n\s+'CASE WHEN moved\.state = \$5 THEN moved\.at WHEN moved\.at IS NULL AND \$9 THEN made\.at END';/u,
+    'the moment a stage began is something else than a moment',
+  );
+  assert.match(
+    late,
+    /`SELECT asked\.id,\n\s+to_char\(\(\(\$\{began\}\) AT TIME ZONE \$\{its\.zone\} - \$\{its\.boundary\}\)::date, 'YYYY-MM-DD'\) AS day\n\s+FROM unnest/u,
     'Late returns something of a change document but a day',
   );
   // FIND-AND-NOTICE-1: it asks whether a field the view goes by was changed, of
