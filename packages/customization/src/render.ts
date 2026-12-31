@@ -3286,6 +3286,14 @@ export function renderReleaseDiff(input: {
         : `New record type "${label}" with ${String(fields.length)} field${fields.length === 1 ? '' : 's'}:`,
     );
     for (const field of fields) lines.push(`  - ${describeField(field, to)}`);
+    // LIST-LOOK-1: the form is called as one of them is.
+    const form = (to.surfaces as Json[]).find(
+      ({ surfaceId }) =>
+        surfaceId === `${entityId.replace(':entity.', ':surface.')}_form`,
+    );
+    const one = form && String(form.label).replace(/ form$/u, '');
+    if (!parent && one && one !== label)
+      lines.push(`  One of them is called "${one}".`);
     if (ownership === 'entityOwned')
       lines.push('  Each record belongs to one company.');
     if (ownership === 'tenantShared')

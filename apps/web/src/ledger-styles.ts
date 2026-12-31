@@ -336,7 +336,9 @@ body.customize-page{display:block;padding:0;overflow-wrap:anywhere}
 .data-panel,.data-empty{grid-column:1/-1}
 
 /* ---------- tables ---------- */
-.data-table-wrap{margin-top:12px;overflow-x:auto;-webkit-overflow-scrolling:touch}
+/* Positioned, so that words kept for a screen reader scroll with their column
+   and do not widen the page. */
+.data-table-wrap{position:relative;margin-top:12px;overflow-x:auto;-webkit-overflow-scrolling:touch}
 .data-table-wrap table{width:100%;border-collapse:collapse;text-align:left;font-size:var(--t-body)}
 .data-table-wrap th{height:auto;padding:calc(var(--row-y) - 1px) 12px;border-bottom:1px solid var(--rule);background:var(--sunk);color:var(--muted);font-size:var(--t-caption);font-weight:500;letter-spacing:0;text-transform:none;white-space:nowrap;vertical-align:middle}
 .data-table-wrap td{height:auto;padding:var(--row-y) 12px;border-bottom:1px solid var(--rule);vertical-align:middle}
@@ -660,8 +662,8 @@ a.known-tree__turn{border:1px solid var(--rule-2);border-radius:var(--r-sm);back
 .task-decision-slot,.task-scan-input-slot,.task-primary-action-slot,.task-primary-action,.launcher-tiles{grid-column:1/-1}
 .task-decision output{display:block;margin:8px 0;font-size:20px;font-weight:600}
 .task-primary-action{display:flex;justify-content:flex-end}
-.launcher-tiles ul{display:flex;flex-wrap:wrap;gap:1px;margin:0;padding:0;list-style:none;background:var(--rule);border:1px solid var(--rule);border-radius:var(--r-lg);overflow:hidden}
-.launcher-tiles li{display:flex;flex:1 1 calc(25% - 1px);min-width:0}
+.launcher-tiles>ul{display:flex;flex-wrap:wrap;gap:1px;margin:0;padding:0;list-style:none;background:var(--rule);border:1px solid var(--rule);border-radius:var(--r-lg);overflow:hidden}
+.launcher-tiles>ul>li{display:flex;flex:1 1 calc(25% - 1px);min-width:0}
 .launcher-tile{position:relative;display:grid;align-content:start;gap:4px;width:100%;min-height:88px;height:100%;padding:calc(var(--row-y) + 5px) 16px calc(var(--row-y) + 6px);border:0;border-radius:0;background:var(--sheet);color:var(--ink);text-decoration:none}
 .launcher-tile:hover{background:var(--sunk);text-decoration:none}
 .launcher-tile__label{display:flex;align-items:center;gap:7px;color:var(--ink-2);font-size:12px;font-weight:500}
@@ -1041,7 +1043,7 @@ td[data-cell-role=actions] a:not([class]){color:var(--muted);font-size:12px}
 @container ledger (max-width:1000px){
 .draft-header.form-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
 .record-fields,.key-fact-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-.launcher-tiles li{flex-basis:calc(50% - 1px)}
+.launcher-tiles>ul>li{flex-basis:calc(50% - 1px)}
 }
 
 /* ---------- 900px and below: the sidebar becomes a menu ---------- */
