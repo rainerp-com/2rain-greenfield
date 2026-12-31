@@ -26,7 +26,10 @@ import {
   type ProvidedSource,
 } from '../../canonical-model/src/engine-sources.js';
 import type { RegisteredReport } from '../../canonical-model/src/declared-report.js';
-import { recordSourceId } from '../../canonical-model/src/record-sources.js';
+import {
+  recordColumnLinks,
+  recordSourceId,
+} from '../../canonical-model/src/record-sources.js';
 import {
   answerTable,
   NOT_SHOWN,
@@ -682,25 +685,37 @@ async function answerFound(
     let under: SourceUnder | undefined;
     if (askedFor !== undefined && askedFor !== null) {
       const listOf = await host.treeLists();
+      // The records of a list stand in the tree themselves, or by a link of
+      // their own; what a linked record links to is not a way of theirs.
+      const itself = source.columns.find(
+        ({ columnId }) => recordColumnLinks(columnId)?.length === 0,
+      );
       const links = source.columns.flatMap(({ columnId, known, value }) =>
-        value.kind === 'record' && known !== 'shown'
+        value.kind === 'record' &&
+        known !== 'shown' &&
+        (recordColumnLinks(columnId)?.length ?? 1) === 1
           ? value.typeIds.map((to) => ({ relationId: columnId, to }))
           : [],
       );
       const scope = askedUnder(
         pinnedRecordTrees(host.view.projections.surface.payload),
         listOf,
-        { entityId: null, links },
+        { entityId: source.rowOf ?? null, links },
         askedFor as Readonly<Record<string, ImmutableJsonValue>>,
       );
       if (typeof scope === 'string') throw new SourceAskProblem(scope);
-      const { relationId: columnId, ...top } = scope;
-      under = { ...top, columnId: columnId! };
+      const { relationId, ...top } = scope;
+      const columnId = relationId ?? itself?.columnId;
+      if (columnId === undefined)
+        throw new SourceAskProblem(
+          'These rows do not say which record they are, so they cannot be kept to a tree.',
+        );
+      under = { ...top, columnId };
       toldOf.push(
         ...new Set([
           top.queryId,
           ...links
-            .filter(({ relationId }) => relationId === columnId)
+            .filter((one) => one.relationId === relationId)
             .flatMap(({ to }) => listOf(to) ?? []),
         ]),
       );

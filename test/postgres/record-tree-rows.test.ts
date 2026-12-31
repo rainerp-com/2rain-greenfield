@@ -15,7 +15,6 @@ import {
 } from '../../packages/canonical-model/src/index.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import { OperationsAgentSession } from '../../packages/operations-agent/src/index.js';
-import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
 import {
   clockOnJobs,
   entity,
@@ -67,6 +66,8 @@ test('the rows of an engine keep to what stands under a record', async (t) => {
   const mid = await job('Mid', { part_of: top }, w.ben);
   const low = await job('Low', { part_of: mid }, w.ana);
   const apart = await job('Apart', { machine: pump }, w.ana);
+  await w.made(VISIT, { name: 'Below' }, { job: low });
+  await w.made(VISIT, { name: 'Beside' }, { job: apart });
   // Another company's loader and job, under the very same IDs.
   for (const [local, recordId, values, relations] of [
     [MACHINE, loader, {}, {}],
@@ -242,15 +243,17 @@ test('the rows of an engine keep to what stands under a record', async (t) => {
     assert.match(text, /taken as it stands today/u);
     // The question behind the figure keeps to the tree as well.
     assert.match(text, /"behindARow":.*"under":/u);
-    // The records of a list, added up: Top, Mid and Low are worth 30.
-    const worth = JSON.stringify(
-      await asked(w.ana, listOf(JOB), {
-        under: { type: MACHINE, recordId: loader },
-        by: [],
-        figures: [`${N}field.${JOB}_value`],
-      }),
-    );
-    assert.match(worth, /30/u, worth);
+    // The records of a list, counted: jobs that stand in the tree themselves,
+    // and visits by the job they name.
+    const counted = async (type: string) =>
+      JSON.stringify(
+        await asked(w.ana, listOf(type), {
+          under: { type: MACHINE, recordId: loader },
+          figures: ['rows'],
+        }),
+      );
+    assert.match(await counted(JOB), /"whole":\{"figures":\{"[^"]+":"3\b/u);
+    assert.match(await counted(VISIT), /"whole":\{"figures":\{"[^"]+":"1\b/u);
     assert.match(
       JSON.stringify(
         await asked(w.ana, TIME_SOURCES.entries, {

@@ -249,6 +249,74 @@
           "expected": "a change to many left a word out"
         }
       ]
+    },
+    {
+      "name": "record-tree-rows-not-kept",
+      "claim": "Rows of an engine are kept to what stands under the record, in a list.",
+      "file": "packages/postgres-provider/src/engine-source-list.ts",
+      "original": "    ...(there\n      ? [namedUnderSql(there,",
+      "replacement": "    ...(there && allowed.length < 0\n      ? [namedUnderSql(there,",
+      "test": {
+        "files": ["test/postgres/record-tree-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-rows.test.ts",
+          "name": "at any depth, with the time of the record itself",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-sum-not-kept",
+      "claim": "A figure over an engine's rows is kept to what stands under the record.",
+      "file": "packages/postgres-provider/src/source-report-sql.ts",
+      "original": "    ...(under ? [",
+      "replacement": "    ...(under && under.names.length < 0 ? [",
+      "test": {
+        "files": ["test/postgres/record-tree-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-rows.test.ts",
+          "name": "the assistant adds up what stands under it",
+          "expected": "time beside the tree was added up"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-rows-own-records",
+      "claim": "Rights 1: rows that name a record kept from this person are left out, and nothing is told under one.",
+      "file": "packages/runtime/src/tree-asked.ts",
+      "original": "  return may && (may.own.get(queryId) ?? []);",
+      "replacement": "  return may && [];",
+      "test": {
+        "files": ["test/postgres/record-tree-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-rows.test.ts",
+          "name": "who sees only their own is told of that alone",
+          "expected": "what stands under a hidden job was told"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-word-in-filter-dropped",
+      "claim": "A change to many records refuses a word inside a filter that it does not read.",
+      "file": "packages/operations-agent/src/bulk-selection.ts",
+      "original": "    if (extra !== undefined)",
+      "replacement": "    if (extra === '')",
+      "test": {
+        "files": ["test/unit/bulk-selection.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bulk-selection.test.ts",
+          "name": "nor may one inside a filter, or beside the selection",
+          "expected": "a word inside a filter was dropped"
+        }
+      ]
     }
   ]
 }
