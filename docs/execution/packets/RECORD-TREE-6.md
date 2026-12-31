@@ -49,11 +49,11 @@ The same list for a person kept from nothing: 57 ms. Right after a bulk load, be
 
 ## Gates (Node 22.24.0, not the pinned 22.22.2; PostgreSQL 16)
 - Types (both projects), eslint, prettier, `regen-shared --check`, language coverage, `check-expected-red.sh`, the picture of the database: green.
-- PostgreSQL, 0 failed: `role-tree` (8), `role-tree-place` (1) and 33 neighbours one by one: the role-reads, role-papers, role-sends, role-shown-prices, link-later, link-start, record-tree, outside-preview, closed-parts, ended links and own-names files. After the cure again: AGAIN.
+- PostgreSQL, 0 failed: `role-tree` (8), `role-tree-place` (1) and 33 neighbours one by one: the role-reads, role-papers, role-sends, role-shown-prices, link-later, link-start, record-tree, outside-preview, closed-parts, ended links and own-names files. After the cure again: both `role-tree` files, `record-tree-rows`, `closed-parts-in-sets`, `role-reads-approvals`, `kept-at-change`, `change-link-button` and the five link-later files.
 - Unit: the 103 files that name what changed, 1306 passed, 0 failed. Compiler, agent and integration suites: green but for `determinism`, which wants Node 22.22.2.
 - Architecture suite: 11 of 567 red. Three were this lane's and are cured (older controls pointed at texts 0448 stated again; the unit test reached a helper that starts a database, two tests). The other eight are red on b790f19c46 here as well: no Docker, run as root, a shallow history.
 - Controls: the 15 of `RECORD-TREE-6.expected-red.json`, and four older ones whose text moved (`cs1-own-records-on-a-page`, `le271-new-record-of-somebody-else`, `company-code-own-read-through`, `role-sends-own-records`), each red for the reason it names, and restored.
-- The pair list: 2226 of 2227; the one left asked for the pairs of a tree, which RECORD-TREE-1 has written since and is merged in; that one again: PAIR.
+- The pair list: 2226 of 2227; the one left asked for the pairs of a tree, which RECORD-TREE-1 has written since and is merged in; that one again: green (117).
 - NOT VERIFIED: the whole suites, preflight as one run, clicks in a browser, a live model.
 
 ## Test it yourself
