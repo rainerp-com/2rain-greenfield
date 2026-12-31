@@ -3,6 +3,7 @@
  * PICK-LIST-1 on PostgreSQL, the second half of pick-sheet with a company of its
  * own: lots, 500 lines on a page, who may not see all of it, and two companies.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
