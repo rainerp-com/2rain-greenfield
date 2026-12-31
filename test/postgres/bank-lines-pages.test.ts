@@ -36,6 +36,7 @@ import {
   booksAuthored,
   firstOf,
   type Json,
+  today,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
 import { readSourceView, readyList } from '../helpers/source-lists.js';
@@ -507,7 +508,7 @@ test(
               to: '2150',
               amount: '25',
               currency: 'CAD',
-              day: firstOf(-7),
+              day: today(),
             };
             const review = await move.review(asked);
             assert.equal(review.status, 200, review.text.slice(0, 900));
