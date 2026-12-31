@@ -304,6 +304,25 @@ export const changedAt = async (
       )
     ).rows[0]!.at,
   );
+/** A change of this record happened two hours before. */
+export async function twoHoursAgo(
+  w: TimeWorld,
+  recordId: string,
+  action: string,
+) {
+  const client = await w.admin.connect();
+  try {
+    await client.query('SET session_replication_role = replica');
+    await client.query(
+      `UPDATE platform.trust_business_change_documents SET recorded_at = recorded_at - interval '2 hours'
+        WHERE record_id=$1 AND action_id LIKE '%' || $2`,
+      [recordId, action],
+    );
+  } finally {
+    await client.query('SET session_replication_role = origin');
+    client.release();
+  }
+}
 /** Hours from then to a day and time ahead, to the hundredth and not above. */
 export const hoursUntil = async (w: TimeWorld, from: number, civil: string) =>
   String(

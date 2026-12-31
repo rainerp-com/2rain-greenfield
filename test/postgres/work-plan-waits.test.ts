@@ -23,6 +23,7 @@ import {
   world,
   baked,
   thing,
+  twoHoursAgo,
   revisionOf,
   press,
   work,
@@ -230,9 +231,10 @@ test('time that must pass goes on over nights and days off, and after it is done
     { recordId: glaze, label: 'Glaze', within: 48 * H, after: 65 * H },
   ]);
 
-  // Done now; its time is made to end on Thursday at 09:30.
+  // Done two hours ago; its time is made to end on Thursday at 09:30.
   await press(w, 'batch', 'start', glaze);
   await press(w, 'batch', 'finish', glaze);
+  await twoHoursAgo(w, glaze, '_finish');
   const hours = await hoursUntil(
     w,
     await changedAt(w, glaze, '_finish'),
@@ -259,7 +261,7 @@ test('time that must pass goes on over nights and days off, and after it is done
     hours_after_it: '49.5',
   });
   assert.equal(start(await plan(w, shop), next), '3 11:00');
-  // A second stage that means done does not start its time again.
+  // A second stage that means done, two hours later, does not start it again.
   await edit(w, 'batch', glaze, {
     dry_from: null,
     hours_after_it: hours,
@@ -270,7 +272,14 @@ test('time that must pass goes on over nights and days off, and after it is done
   const sweet = await work(w, shop, 'Read in', {
     on: oven,
     quoted: true,
-    more: { hours_after_it: hours, hours_it_stands: '0' },
+    more: {
+      hours_after_it: await hoursUntil(
+        w,
+        Date.now() / 1000,
+        day(3) + 'T09:30:00',
+      ),
+      hours_it_stands: '0',
+    },
   });
   const fresh = await work(w, shop, 'Fresh', { on: other, after: sweet });
   const { table, state } = await stored(w, 'batch');

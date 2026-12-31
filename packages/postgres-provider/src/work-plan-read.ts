@@ -527,7 +527,7 @@ export function placeWork(
       now: quarterNow(facts.now),
       ...(facts.timed && { midnights: midnights.map((at) => at / 1000) }),
       ...(facts.standing && {
-        standing: facts.standing.map(({ recordId, diary: _, ...s }) => ({
+        standing: facts.standing.map(({ recordId, ...s }) => ({
           ...s,
           id: recordId,
           ...(around.has(recordId) && { around: around.get(recordId)! }),
