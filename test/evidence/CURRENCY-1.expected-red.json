@@ -952,8 +952,8 @@
       "name": "currency-worth-asks-the-operation",
       "claim": "An operation that is named opens what an amount is worth only to who may press it.",
       "file": "db/migrations/0438_home_currency.sql",
-      "original": "          AND north_star_internal.ledger_may(currency_worth_read.company, o->>'permissionId',\n            coalesce(o#>>'{openItem,item,entityId}', 'northstar.ledger:capability.bank'))) THEN\n",
-      "replacement": "          ) THEN\n",
+      "original": "          AND (north_star_internal.ledger_may(currency_worth_read.company, o->>'permissionId', o#>>'{openItem,item,entityId}')\n",
+      "replacement": "          AND (true OR north_star_internal.ledger_may(currency_worth_read.company, o->>'permissionId', o#>>'{openItem,item,entityId}')\n",
       "test": {
         "files": ["test/postgres/currency-said.test.ts"]
       },
@@ -962,6 +962,11 @@
           "file": "test/postgres/currency-said.test.ts",
           "name": "who may post no journal, or not take the step, is told no figure",
           "expected": "opens it for who may not press it"
+        },
+        {
+          "file": "test/postgres/currency-said.test.ts",
+          "name": "who holds only the right of the bank, or only that of deposits, books with it: in a company of one currency, and in dollars with the rate",
+          "expected": "opens the figure of another"
         }
       ]
     },
@@ -1070,6 +1075,91 @@
           "file": "test/postgres/currency-said.test.ts",
           "name": "the same over ticked rows, on a board and through the assistant",
           "expected": "booked from a board"
+        }
+      ]
+    },
+    {
+      "name": "currency-worth-asks-what-the-act-asks",
+      "claim": "Who holds the bank's own right, and no right to post a journal, books a fee and a deposit, also in a company of one currency.",
+      "file": "db/migrations/0438_home_currency.sql",
+      "original": "AND north_star_internal.ledger_may(currency_worth_read.company, g.permission_id, g.resource_id))",
+      "replacement": "AND north_star_internal.ledger_may(currency_worth_read.company, o->>'permissionId', g.resource_id))",
+      "test": {
+        "files": ["test/postgres/currency-said.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-said.test.ts",
+          "name": "who holds only the right of the bank, or only that of deposits, books with it: in a company of one currency, and in dollars with the rate",
+          "expected": "who may do this cannot"
+        }
+      ]
+    },
+    {
+      "name": "currency-job-at-home-goes-on",
+      "claim": "A job over records in the money of the books is not stopped because its step posts by a rule.",
+      "file": "packages/postgres-provider/src/bulk-jobs.ts",
+      "original": "      if (warnsBeforeMove(pinned.operations, operation)) {\n",
+      "replacement": "      if (pinned.postsByRule(operation) || warnsBeforeMove(pinned.operations, operation)) {\n",
+      "test": {
+        "files": ["test/postgres/currency-said.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-said.test.ts",
+          "name": "a job over 200 records in the money of the books goes through a limit that is not reached; one in dollars is left for a person",
+          "expected": "a job in home money stops"
+        }
+      ]
+    },
+    {
+      "name": "currency-answers-go-along",
+      "claim": "What a step fills in is in the worth that is read before its yes.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          await this.#asAnswered(client, request, null, request.answers),\n",
+      "replacement": "          null,\n",
+      "test": {
+        "files": ["test/postgres/currency-said.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-said.test.ts",
+          "name": "a step that asks for its day says and books the rate of the day that is answered, on its page and over ticked rows",
+          "expected": "two rates are said"
+        }
+      ]
+    },
+    {
+      "name": "currency-proposal-binds-its-worth",
+      "claim": "The yes to what a workflow proposes holds for the rate it was shown.",
+      "file": "packages/postgres-provider/src/workflow-answers.ts",
+      "original": "        ...(worth === null ? [] : [worth]),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/currency-said.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-said.test.ts",
+          "name": "what a workflow proposes says its rate before the yes, and is booked at it alone",
+          "expected": "booked at a rate nobody read"
+        }
+      ]
+    },
+    {
+      "name": "currency-unread-line-has-no-yes",
+      "claim": "A statement line that cannot be read is not booked without its rate.",
+      "file": "packages/postgres-provider/src/bank-completion-review.ts",
+      "original": "      if (!review)\n        return refused('The statement line could not be read. Try again.');\n",
+      "replacement": "      if (!review) return null;\n",
+      "test": {
+        "files": ["test/postgres/currency-said.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-said.test.ts",
+          "name": "a statement line that cannot be read has no yes, and nothing is booked",
+          "expected": "a line that nobody could read"
         }
       ]
     }

@@ -34,6 +34,7 @@ import {
   SemanticOperationPolicyDeniedError,
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
+  type StepAnswersGiven,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { figuresDigest } from '../../runtime/src/step-actions.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
@@ -97,6 +98,8 @@ export interface TickRequest {
   readonly beforeMove: (
     operationId: string,
     row: TickedRow,
+    /** CURRENCY-1: what the step fills in for this row. */
+    answers?: StepAnswersGiven,
   ) => Promise<readonly string[]>;
 }
 
@@ -236,6 +239,18 @@ export function tickRun(
       (op) => op.operationId === operationId && op.lifecycle === 'active',
     );
 
+  /** What the action asks, as it was answered for this row. */
+  const askedOf = (
+    action: CompiledTickAction,
+    row: TickedRow,
+    answers: TickAnswers,
+  ): Record<string, ImmutableJsonValue> =>
+    Object.fromEntries(
+      action.asks.flatMap(({ fieldId, per }) => {
+        const from = per === 'row' ? row.answers : answers.once;
+        return Object.hasOwn(from, fieldId) ? [[fieldId, from[fieldId]!]] : [];
+      }),
+    );
   /** The input the row's own button sends; an issue sends its review's. */
   const inputOf = (
     action: CompiledTickAction,
@@ -244,12 +259,7 @@ export function tickRun(
     /** CURRENCY-1: what a posting rule books at home, as `first` says it. */
     worth: string | null = null,
   ): Record<string, ImmutableJsonValue> => {
-    const asked = Object.fromEntries(
-      action.asks.flatMap(({ fieldId, per }) => {
-        const from = per === 'row' ? row.answers : answers.once;
-        return Object.hasOwn(from, fieldId) ? [[fieldId, from[fieldId]!]] : [];
-      }),
-    );
+    const asked = askedOf(action, row, answers);
     const entry = STEP_CATALOG[action.kind];
     return {
       recordId: row.recordId,
@@ -306,6 +316,7 @@ export function tickRun(
       const operationId = operationOf(action, row.entityId);
       const definition = operationId && definitionOf(view, operationId);
       if (!definition) continue;
+      const asked = askedOf(action, row, answers);
       const worth =
         action.kind === 'move'
           ? await operations.previewRuleWorth(
@@ -313,6 +324,7 @@ export function tickRun(
               operationId,
               row.recordId,
               company,
+              asked,
             )
           : null;
       const told = await operations
@@ -331,7 +343,7 @@ export function tickRun(
         .catch(() => null);
       const words =
         action.kind === 'move'
-          ? await beforeMove(operationId, row).catch((error: unknown) =>
+          ? await beforeMove(operationId, row, asked).catch((error: unknown) =>
               error instanceof Error ? error : new Error(String(error)),
             )
           : undefined;

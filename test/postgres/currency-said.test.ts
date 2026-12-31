@@ -72,6 +72,98 @@ import {
 
 const REPORT = cashFlowReport();
 
+/** A made-up type that a rule posts when it is kept: hours times a price. What its step asks
+ * for stands in the record only once it is taken. */
+const hold = (label: string, asks: readonly string[], more: Json[] = []) => {
+  const own = label.toLowerCase().replaceAll(' ', '_');
+  const id = (kind: string, name: string) =>
+    `${NS}:${kind}.custom_${own}${name}`;
+  const money = {
+    type: 'money',
+    currency: { kind: 'stored', fieldLabel: 'Currency' },
+  };
+  const leg = (legId: string, side: string, kind: string) => ({
+    legId,
+    side,
+    roleId: `northstar.ledger:role.${kind}`,
+    scope: 'header',
+    amount: { kind: 'field', fieldId: id('field', '_kept') },
+  });
+  const number = { type: 'decimal', scale: 2 };
+  return [
+    {
+      kind: 'addRecordType',
+      label,
+      companyOwnership: 'entityOwned',
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        { label: 'Currency', type: 'currency', required: true },
+        { label: 'Kept on', type: 'date', required: true },
+        { label: 'Hours', ...number, required: true },
+        { label: 'Price', ...money, required: true },
+        { label: 'Kept', ...money },
+      ],
+    },
+    {
+      kind: 'declareLifecycle',
+      entity: id('entity', ''),
+      initial: 'Held',
+      states: [{ label: 'Held' }, { label: 'Taken' }, { label: 'Let go' }],
+      transitions: [{ label: 'Let go', from: 'Held', to: 'Let go' }],
+    },
+    {
+      kind: 'extendLifecycle',
+      entity: id('entity', ''),
+      states: [],
+      transitions: [
+        {
+          label: 'Keep',
+          from: 'Held',
+          to: 'Taken',
+          ...(asks.length && {
+            asks: asks.map((one) => id('field', `_${one}`)),
+          }),
+        },
+        { label: 'Give back', from: 'Taken', to: 'Held' },
+      ],
+    },
+    {
+      kind: 'addDerivedValue',
+      schemaVersion: 'v6',
+      entity: id('entity', ''),
+      value: {
+        kind: 'derived',
+        fieldId: id('field', '_kept'),
+        expression: {
+          kind: 'arithmetic',
+          operator: 'multiply',
+          left: { kind: 'field', fieldId: id('field', '_hours') },
+          right: { kind: 'field', fieldId: id('field', '_price') },
+        },
+      },
+    },
+    ...more,
+    {
+      kind: 'addPostingRule',
+      schemaVersion: 'v6',
+      entity: id('entity', ''),
+      postStep: id('transition', '_keep'),
+      reverseStep: id('transition', '_give_back'),
+      dateField: id('field', '_kept_on'),
+      currencyField: id('field', '_currency'),
+      legs: [
+        leg('kept_from_hold', 'debit', 'other_current_liability'),
+        leg('hold_income', 'credit', 'other_income'),
+      ],
+    },
+  ] as unknown as Json[];
+};
+const [BERTH, QUAY, CRANE] = [
+  'custom_berth_hold',
+  'custom_quay_hold',
+  'custom_crane_hold',
+];
+
 test(
   'what is booked in another currency is said at home before the yes',
   { timeout: 600_000 },
@@ -105,6 +197,46 @@ test(
         label: 'Keep these',
         action: `${NS}:operation.custom_deposit_action_forfeit`,
         together: 'each',
+      }),
+    );
+    chain.push(
+      // One asks for its day on its page, one for day and hours over ticked rows, and one
+      // stops at the limit of its customer.
+      ...hold('Berth hold', ['kept_on']),
+      ...hold('Quay hold', ['kept_on', 'hours']),
+      ...hold(
+        'Crane hold',
+        [],
+        [
+          {
+            kind: 'addLink',
+            entity: `${NS}:entity.${CRANE}`,
+            label: 'Customer',
+            target: `${NS}:entity.party`,
+            required: true,
+          },
+          {
+            kind: 'guardMove',
+            entity: `${NS}:entity.${CRANE}`,
+            action: 'Keep',
+            requires: {
+              kind: 'creditLimit',
+              customer: `${NS}:relation.${CRANE}_customer`,
+              limit: `${NS}:field.party_credit_limit`,
+              amount: { field: `${NS}:field.${CRANE}_kept` },
+              agreed: ['Taken'],
+            },
+          },
+        ],
+      ),
+    );
+    chain.push(
+      tickedButton(booksAuthored(chain), {
+        list: `${NS}:surface.${QUAY}_list`,
+        label: 'Take these',
+        action: `${NS}:operation.${QUAY}_action_keep`,
+        together: 'each',
+        askOnce: [`${NS}:field.${QUAY}_kept_on`, `${NS}:field.${QUAY}_hours`],
       }),
     );
     const offer = boardTargets(
@@ -622,6 +754,37 @@ test(
         },
       );
 
+      /** A customer pays 80.00 at the till; its entry there, waiting for the bank. */
+      const tillPaid = async (
+        payer: string,
+        company: string = COMPANY,
+        currency = 'USD',
+      ) => {
+        const own = (local: string) =>
+          `${NS}:field.custom_till_payment_${local}`;
+        const recordId = randomUUID();
+        await g.done('custom_till_payment_create', {
+          recordId,
+          legalEntityId: company,
+          values: {
+            [own('name')]: 'At the till',
+            [own('currency')]: currency,
+            [own('document_date')]: day,
+            [own('amount')]: '80',
+          },
+          relations: {
+            [`${NS}:relation.custom_till_payment_customer`]:
+              await w.supplier(payer),
+          },
+        });
+        await w.issue('custom_till_payment', recordId, undefined, company);
+        const [waiting] = await w.asOwner<{ entry: string }>(
+          `SELECT x.entry_number||CASE l.line_number WHEN 1 THEN '' ELSE ':'||l.line_number END AS entry FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id)
+             JOIN platform.ledger_accounts a ON (a.company_id,a.account_id)=(l.company_id,l.account_id) WHERE x.company_id=$1 AND a.account_code='1050' ORDER BY x.entry_number DESC LIMIT 1`,
+          [company],
+        );
+        return waiting!.entry;
+      };
       await t.test(
         'a fee the bank took and a deposit say it too, and are booked at it alone',
         async () => {
@@ -640,32 +803,11 @@ test(
               periodStart: day,
               periodEnd: day,
               openingBalance: '0',
-              closingBalance: '-12.50',
-              statementCsv: `Date,Amount,Description\n${day},-12.50,Fee`,
+              closingBalance: '-19.50',
+              statementCsv: `Date,Amount,Description\n${day},-12.50,Fee\n${day},-7.00,Another fee`,
             }),
           );
           assert.match(started.text, /Done/u, started.text.slice(0, 600));
-          /** A customer pays USD 80.00 at the till. */
-          const tillPaid = async () => {
-            const own = (local: string) =>
-              `${NS}:field.custom_till_payment_${local}`;
-            const recordId = randomUUID();
-            await g.done('custom_till_payment_create', {
-              recordId,
-              legalEntityId: COMPANY,
-              values: {
-                [own('name')]: 'At the till',
-                [own('currency')]: 'USD',
-                [own('document_date')]: day,
-                [own('amount')]: '80',
-              },
-              relations: {
-                [`${NS}:relation.custom_till_payment_customer`]:
-                  await w.supplier('Member Two'),
-              },
-            });
-            await w.issue('custom_till_payment', recordId, undefined, COMPANY);
-          };
           const both = [
             [
               fee,
@@ -696,16 +838,11 @@ test(
               '1020D8000=10800 1050C8000=10800',
             ],
           ] as const;
-          await tillPaid();
-          const [waiting] = await w.asOwner<{ entry: string }>(
-            `SELECT x.entry_number||CASE l.line_number WHEN 1 THEN '' ELSE ':'||l.line_number END AS entry FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id)
-               JOIN platform.ledger_accounts a ON (a.company_id,a.account_id)=(l.company_id,l.account_id) WHERE x.company_id=$1 AND a.account_code='1050' ORDER BY x.entry_number DESC LIMIT 1`,
-            [COMPANY],
-          );
+          const waiting = await tillPaid('Member Two');
           for (const [action, kind, typed, amount, worth, booked] of both) {
             const asked = {
               ...typed,
-              ...('receipts' in typed && { receipts: waiting!.entry }),
+              ...('receipts' in typed && { receipts: waiting }),
             };
             const at = await entries();
             try {
@@ -736,7 +873,7 @@ test(
             }
             const fields =
               kind === 'depositReceipts'
-                ? { ...asked, [`receipts@${waiting!.entry}`]: '1' }
+                ? { ...asked, [`receipts@${waiting}`]: '1' }
                 : asked;
             const review = await on(action).review(fields);
             assert.ok(review.text.includes(worth), review.text.slice(0, 900));
@@ -744,6 +881,451 @@ test(
             assert.match(done.text, /Done/u, done.text.slice(0, 600));
             assert.equal(await last(), `USD: ${booked}`);
           }
+        },
+      );
+
+      await t.test(
+        'who holds only the right of the bank, or only that of deposits, books with it: in a company of one currency, and in dollars with the rate',
+        async () => {
+          // A second company, which knows one currency.
+          const one = randomUUID();
+          await g.done('legal_entity_create', {
+            recordId: one,
+            relations: {},
+            values: {
+              [`${NS}:field.legal_entity_name`]: 'One Yard',
+              [`${NS}:field.legal_entity_code`]: 'ONE',
+              [`${NS}:field.legal_entity_is_default`]: false,
+              [`${NS}:field.legal_entity_status`]: `${NS}:option.legal_entity_status_active`,
+            },
+          });
+          await w.openBooks(one);
+          const pages = new Map<string, string>([
+            [one, await g.log('Low tide', one)],
+            [COMPANY, await g.log('Low tide')],
+          ]);
+          const on = (
+            action: { readonly actionId: string },
+            company: string,
+            actor = 'buyer',
+          ) =>
+            g.at(LOG, pages.get(company)!, action.actionId, { actor, company });
+          const began = on(start, one, 'manager');
+          assert.match(
+            (
+              await began.yes(
+                await began.review({
+                  company: one,
+                  bankAccountId: '1010',
+                  currency: 'CAD',
+                  periodStart: day,
+                  periodEnd: day,
+                  openingBalance: '0',
+                  closingBalance: '-12.50',
+                  statementCsv: `Date,Amount,Description\n${day},-12.50,Fee`,
+                }),
+              )
+            ).text,
+            /Done/u,
+          );
+          const opens = ['legal_entity_read', `${LOG}_read`];
+          const count = async (company: string) =>
+            (await g.entries(company)).length;
+          const feeOf = (company: string) => ({
+            company,
+            bankAccountId: company === one ? '1010' : '1020',
+            currency: '',
+            statementLine: company === one ? '1' : '2',
+            accountId: company === one ? '6100' : '6900',
+          });
+          const depositOf = async (company: string) => {
+            const waiting = await tillPaid(
+              `Payer ${company === one ? 'One' : 'Two'}`,
+              company,
+              company === one ? 'CAD' : 'USD',
+            );
+            return {
+              company,
+              date: day,
+              bankAccountId: company === one ? '1010' : '1020',
+              receipts: waiting,
+              [`receipts@${waiting}`]: '1',
+              expectedTotal: '80.00',
+            };
+          };
+          for (const [action, right, askedOf, worth] of [
+            [
+              fee,
+              'bookkeeping_bank_reconcile',
+              feeOf,
+              /USD 7\.00 at 1\.35 of [\d-]+: CAD 9\.45\./u,
+            ],
+            [
+              bankIt,
+              'bookkeeping_bank_deposit',
+              depositOf,
+              /USD 80\.00 at 1\.35 of [\d-]+: CAD 108\.00\./u,
+            ],
+          ] as const)
+            for (const company of [one, COMPANY]) {
+              const asked = await askedOf(company);
+              const at = await count(company);
+              // Without the right, and with it in the other company alone.
+              for (const [where, rights] of [
+                [null, opens],
+                [company === one ? COMPANY : one, [...opens, right]],
+              ] as const) {
+                await g.holdsOnly('buyer', where, rights);
+                const no = await on(action, company).review(asked);
+                assert.doesNotMatch(no.text, /Yes, book it|CAD \d/u, no.text);
+              }
+              const buyer = await g.holdsOnly('buyer', null, [...opens, right]);
+              const review = await on(action, company).review(asked);
+              assert.match(
+                review.text,
+                /Yes, book it/u,
+                `who may do this cannot: ${review.text.slice(0, 700)}`,
+              );
+              if (company === one)
+                assert.doesNotMatch(review.text, / at \d|: CAD \d/u);
+              else assert.match(review.text, worth);
+              const done = await on(action, company).yes(review);
+              assert.match(done.text, /Done/u, done.text.slice(0, 700));
+              assert.equal(await count(company), at + 1);
+              // The right opens the figure in its own company and for its own act alone.
+              const told = async (operation: string, principal = buyer) =>
+                (
+                  await w.asOwner<{ told: unknown }>(
+                    "SELECT platform.currency_worth_read($1,'USD',$2,100,$3) AS told FROM set_config('north_star.principal_id',$4,true)",
+                    [COMPANY, day, `${NS}:operation.${operation}`, principal],
+                  )
+                )[0]!.told;
+              const acts = [
+                'bookkeeping_bank_line_post',
+                'bookkeeping_bank_deposit',
+              ];
+              const mine = acts[action === fee ? 0 : 1]!;
+              const other = acts[action === fee ? 1 : 0]!;
+              assert.ok(await told(mine));
+              await assert.rejects(
+                told(other),
+                /ledger\.unavailable/u,
+                'the right to one act opens the figure of another',
+              );
+              await assert.rejects(
+                told('bookkeeping_bank_reopen'),
+                /ledger\.unavailable/u,
+              );
+              await g.holdsOnly('buyer', one, [...opens, right]);
+              await assert.rejects(
+                told(mine),
+                /ledger\.unavailable/u,
+                'a right in one company opens the figures of another',
+              );
+            }
+        },
+      );
+
+      await t.test(
+        'a statement line that cannot be read has no yes, and nothing is booked',
+        async () => {
+          const record = await g.log('Fog');
+          const at = await entries();
+          await w.asOwner(
+            'ALTER FUNCTION platform.bank_match_review(uuid,uuid,bigint,jsonb) RENAME TO bank_match_review_away',
+          );
+          try {
+            const read = await g.at(LOG, record, fee.actionId).review({
+              company: COMPANY,
+              bankAccountId: '1020',
+              currency: '',
+              statementLine: '2',
+              accountId: '6900',
+            });
+            assert.match(
+              read.text,
+              /The statement line could not be read\. Try again\./u,
+              `a yes is offered for a line that nobody could read: ${read.text.slice(0, 700)}`,
+            );
+            assert.doesNotMatch(read.text, /Yes, book it/u);
+          } finally {
+            await w.asOwner(
+              'ALTER FUNCTION platform.bank_match_review_away(uuid,uuid,bigint,jsonb) RENAME TO bank_match_review',
+            );
+          }
+          assert.equal(await entries(), at);
+        },
+      );
+
+      /** One of the made-up holds, of so many hours at 10.00. */
+      const held = async (
+        type: string,
+        currency: string,
+        hours = '4',
+        relations: Json = {},
+      ) => {
+        const own = (local: string) => `${NS}:field.${type}_${local}`;
+        const recordId = randomUUID();
+        await g.done(`${type}_create`, {
+          recordId,
+          legalEntityId: COMPANY,
+          values: {
+            [own('name')]: 'Slip',
+            [own('currency')]: currency,
+            [own('kept_on')]: day,
+            [own('hours')]: hours,
+            [own('price')]: '10',
+          },
+          relations,
+        });
+        return recordId;
+      };
+      await t.test(
+        'a step that asks for its day says and books the rate of the day that is answered, on its page and over ticked rows',
+        async () => {
+          const answered = new Date(Date.parse(day) + 3 * 86_400_000)
+            .toISOString()
+            .slice(0, 10);
+          await rate(answered, '1.4');
+          const at = await entries();
+          const own = await held(BERTH, 'USD');
+          const page = w.recordUrl(BERTH, own);
+          const sent = {
+            operationId: `${NS}:operation.${BERTH}_action_keep`,
+            recordId: own,
+            expectedRevision: '1',
+            idempotencyKey: randomUUID(),
+          };
+          const read = await w.visit(page, {
+            ...sent,
+            moveAsked: 'yes',
+            [`value:${NS}:field.${BERTH}_kept_on`]: answered,
+          });
+          assert.match(
+            read.text,
+            /Booked as USD 40\.00 at 1\.4 of [\d-]+: CAD 56\.00\./u,
+            read.text.slice(0, 900),
+          );
+          assert.doesNotMatch(read.text, /at 1\.35/u, 'two rates are said');
+          const fields = Object.fromEntries(
+            [
+              ...read.html.matchAll(
+                /<input type="hidden" name="([^"]+)" value="([^"]*)">/gu,
+              ),
+            ].map(([, name, value]) => [name!, value!]),
+          );
+          const done = await w.visit(page, fields);
+          assert.equal(await entries(), at + 1, done.text.slice(0, 900));
+          assert.equal(await last(), 'USD: 2300D4000=5600 4900C4000=5600');
+
+          // Day and hours over ticked rows; the amount follows from the hours.
+          const list = w.listUrl(QUAY);
+          const rows = [await held(QUAY, 'USD'), await held(QUAY, 'USD')];
+          const { tick, review, yes } = tickPresses(
+            (form) => w.visit(list, form),
+            'Take these',
+          );
+          const asked = await tick(rows);
+          const named = (label: string) =>
+            new RegExp(`<label for="([^"]+)"><span>${label}<`, 'u').exec(
+              asked.html,
+            )?.[1] ?? assert.fail(pageText(asked.html).slice(0, 900));
+          const seen = await review(asked, {
+            [named('Kept on')]: answered,
+            [named('Hours')]: '5',
+          });
+          const words = pageText(seen.html);
+          assert.match(
+            words,
+            /Booked as USD 50\.00 at 1\.4 of [\d-]+: CAD 70\.00\./u,
+            words.slice(0, 1200),
+          );
+          assert.doesNotMatch(words, /at 1\.35|USD 40/u);
+          const pressed = await w.visit(list, yes(seen));
+          assert.equal(await entries(), at + 3, pressed.text.slice(0, 900));
+          assert.equal(await last(), 'USD: 2300D5000=7000 4900C5000=7000');
+        },
+      );
+
+      await t.test(
+        'what a workflow proposes says its rate before the yes, and is booked at it alone',
+        async () => {
+          const recordId = await held(BERTH, 'USD');
+          const at = await entries();
+          const digest = 'a'.repeat(64);
+          const proposalId = randomUUID();
+          const act = `${NS}:operation.${BERTH}_action_keep`;
+          const input = {
+            recordId,
+            arguments: { [`${NS}:field.${BERTH}_kept_on`]: day },
+          };
+          // Only what the database holds of the workflow is made up, for this test alone.
+          const row = {
+            proposal_id: proposalId,
+            run_id: randomUUID(),
+            release_id: w.releaseId,
+            workflow_id: 'made-up',
+            company_id: COMPANY,
+            record_type: `${NS}:entity.${BERTH}`,
+            record_id: recordId,
+            cursor: 1,
+            act,
+            plan: { release: w.releaseId, input, says: 'Keep it.', seen: [] },
+            digest,
+            status: 'open',
+            proposed_at: `${day}T10:00:00Z`,
+            seen_now: [],
+            reads: [],
+          };
+          const functions = await w.asOwner<{
+            name: string;
+            asks: string;
+            gives: string;
+            was: string;
+          }>(
+            `SELECT proname AS name, pg_get_function_arguments(oid) AS asks, pg_get_function_result(oid) AS gives, pg_get_functiondef(oid) AS was
+               FROM pg_proc WHERE pronamespace='platform'::regnamespace AND proname=ANY($1)`,
+            [['workflow_proposal_rows', 'workflow_take_proposal']],
+          );
+          assert.equal(functions.length, 2);
+          try {
+            for (const { name, asks, gives } of functions)
+              await w.asOwner(
+                `CREATE OR REPLACE FUNCTION platform.${name}(${asks}) RETURNS ${gives} LANGUAGE sql VOLATILE SECURITY DEFINER
+                   SET search_path = pg_catalog, pg_temp AS $held$ SELECT * FROM jsonb_to_recordset('${JSON.stringify(
+                     name === 'workflow_take_proposal'
+                       ? [{ answer: 'taken', seen: [] }]
+                       : [row],
+                   )}'::jsonb) AS x(${/^TABLE\((.*)\)$/su.exec(gives)![1]!}) $held$`,
+              );
+            const answers = w.app.runtime.workflowAnswers;
+            const as = <T>(work: (view: never) => Promise<T>) =>
+              w.app.runtime.entry.run(
+                { headers: { cookie: 'northstar-demo-actor=manager' } },
+                (view) => work(view as never),
+              );
+            const read = async () => {
+              const seen = await as((view) => answers.read(view, proposalId));
+              assert.ok(
+                seen?.status === 'review',
+                `${String(seen?.status)} ${String((seen as { error?: unknown })?.error)}`,
+              );
+              return seen;
+            };
+            const seen = await read();
+            assert.equal(
+              seen.does.worth,
+              `Booked as USD 40.00 at 1.35 of ${day}: CAD 54.00.`,
+            );
+            // The page says it.
+            const page = await as((view) =>
+              w.app.runtime.engines.of('sayYes')!.read(
+                view,
+                {
+                  entityId: null,
+                  recordId: null,
+                  rowId: proposalId,
+                  company: COMPANY,
+                },
+                {},
+                { filled: true, search: {} },
+              ),
+            );
+            assert.match(JSON.stringify(page), /at 1\.35 of [\d-]+: CAD 54/u);
+            assert.equal(await entries(), at, 'the look left something');
+            await rate(day, '1.25');
+            try {
+              const late = await as((view) =>
+                answers.yes(view, proposalId, seen.digest),
+              );
+              assert.equal(await entries(), at, 'booked at a rate nobody read');
+              assert.equal(late?.status, 'changed');
+            } finally {
+              await rate(day, '1.35');
+            }
+            const { digest: again } = await read();
+            const done = await as((view) =>
+              answers.yes(view, proposalId, again),
+            );
+            assert.equal(done?.status, 'answered');
+            assert.equal(await entries(), at + 1);
+            assert.equal(await last(), 'USD: 2300D4000=5400 4900C4000=5400');
+          } finally {
+            for (const { was } of functions) await w.asOwner(was);
+          }
+        },
+      );
+
+      await t.test(
+        'a job over 200 records in the money of the books goes through a limit that is not reached; one in dollars is left for a person',
+        async () => {
+          // A customer of its own for each, who may owe 10,000.00.
+          const slip = async (at: number, currency: string) => {
+            const customer = randomUUID();
+            await g.done('party_create', {
+              recordId: customer,
+              relations: {},
+              values: {
+                [`${NS}:field.party_number`]: `LIMIT-${String(at)}`,
+                [`${NS}:field.party_name`]: `Member ${String(at)}`,
+                [`${NS}:field.party_default_currency`]: `${NS}:option.party_default_currency_cad`,
+                [`${NS}:field.party_credit_limit`]: '10000',
+              },
+            });
+            return held(CRANE, currency, '4', {
+              [`${NS}:relation.${CRANE}_customer`]: customer,
+            });
+          };
+          const ids: string[] = [];
+          await Promise.all(
+            [1, 2, 3, 4].map(async (part) => {
+              for (let n = 0; n < 50; n += 1)
+                ids.push(await slip(part * 100 + n, 'CAD'));
+            }),
+          );
+          const foreign = await slip(1, 'USD');
+          const at = await entries();
+          const jobs = w.app.runtime.bulkJobs!;
+          const { job, left } = await w.app.runtime.entry.run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            async (view) => {
+              const { job: made } = await jobs.prepare(view, COMPANY, {
+                operationId: `${NS}:operation.${CRANE}_action_keep`,
+                queryId: `${NS}:query.${CRANE}_list`,
+                list: {
+                  [`${NS}:parameter.${CRANE}_list_legal_entity_scope`]: COMPANY,
+                },
+                recordIds: [...ids, foreign],
+                change: {},
+              });
+              await jobs.begin(view, COMPANY, made.jobId, randomUUID());
+              let now = await jobs.advance(view, COMPANY, made.jobId, 60_000);
+              // It says itself when it is done; a slow machine takes more turns.
+              for (
+                let turn = 0;
+                now.state === 'running' && turn < 60;
+                turn += 1
+              )
+                now = await jobs.advance(view, COMPANY, made.jobId, 60_000);
+              return {
+                job: now,
+                left: await jobs.records(view, COMPANY, made.jobId, [
+                  'skipped',
+                  'failed',
+                ]),
+              };
+            },
+          );
+          assert.deepEqual(
+            [job.state, job.done, job.failed, left.map((one) => one.recordId)],
+            ['done', 200, 1, [foreign]],
+            `a job in home money stops: ${String(left[0]?.why)}`,
+          );
+          assert.match(
+            String(left[0]!.why),
+            /Booked as USD 40\.00 at 1\.35 of [\d-]+: CAD 54\.00\./u,
+          );
+          assert.equal(await entries(), at + 200);
         },
       );
 
@@ -767,11 +1349,14 @@ test(
             'an operation that is named opens it for who may not press it',
           );
           await assert.rejects(
-            w.asOwner('SELECT platform.posting_rule_worth_read($1,$2,$3)', [
-              w.releaseId,
-              `${NS}:operation.custom_deposit_action_forfeit`,
-              await kept(day),
-            ]),
+            w.asOwner(
+              'SELECT platform.posting_rule_worth_read($1,$2,$3,NULL)',
+              [
+                w.releaseId,
+                `${NS}:operation.custom_deposit_action_forfeit`,
+                await kept(day),
+              ],
+            ),
             /ledger\.unavailable/u,
             'somebody without the step reads what it would book',
           );

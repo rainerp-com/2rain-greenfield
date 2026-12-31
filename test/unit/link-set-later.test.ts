@@ -283,8 +283,13 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     'apps/web/src/surface-runtime.ts',
     'packages/operations-agent/src/session.ts',
     'packages/postgres-provider/src/bulk-jobs.ts',
+    // CURRENCY-1: only looked at, here and in a match: what the ledger proposes
+    // for an act of the books, and what a payment made by a match is worth.
+    'packages/postgres-provider/src/company-act-step.ts',
     'packages/postgres-provider/src/journal-post-step.ts',
     'packages/postgres-provider/src/open-item-step-engines.ts',
+    // PAY-ONLINE-1: what a match makes, and what came online, by one runner.
+    'packages/postgres-provider/src/paper-payment.ts',
     'packages/postgres-provider/src/release-verification-service.ts',
     'packages/postgres-provider/src/serving-gateways.ts',
     'packages/postgres-provider/src/settle-rows.ts',
@@ -310,9 +315,6 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // yes to all of them, over the day, currency and sums that were read, for
     // the lines the list holds; one that comes out otherwise is not made.
     'packages/postgres-provider/src/journal-post-step.ts',
-    // BOOKS-GAPS-1: the one yes to the opposite of a posted journal, over the
-    // digest of the very lines that were read.
-    'packages/postgres-provider/src/journal-turn-back.ts',
     // IMPORT-BOOKS-1: the one yes to a list of rows covers the step of each,
     // over everything its engine read, which is compared first.
     'packages/postgres-provider/src/open-item-step-engines.ts',

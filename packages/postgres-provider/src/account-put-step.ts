@@ -25,7 +25,10 @@ import {
 import { booksRefused } from './books-refused.js';
 import { refusedAs } from './journal-post-step.js';
 import { getOf } from './line-stock-position-read.js';
-import { withRecordRead, withRecordWrite } from './record-writer-transaction.js';
+import {
+  withRecordRead,
+  withRecordWrite,
+} from './record-writer-transaction.js';
 import { cleanWords, foldedKey } from './row-matches.js';
 import type { StepEngine, StepRefused, StepThing } from './step-engines.js';
 

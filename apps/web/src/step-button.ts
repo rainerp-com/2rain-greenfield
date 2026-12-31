@@ -54,7 +54,7 @@ import type { GonePast } from '../../../packages/canonical-model/src/ready-befor
 
 export type { StepButtonGateway, StepButtonShown };
 
-const SEARCH = 'find:';
+export const ASK_SEARCH = 'find:';
 /** Between a question and one of the things ticked for it. */
 const TICKED = '@';
 /** What is written beside the ticks: more of them, by what they are sent as. */
@@ -150,7 +150,7 @@ export function readStepSubmission(
     asked: Object.keys(submission).some(isReadyField),
     answers: { ...named(ANSWER), ...ticked },
     ...(files.length && { files }),
-    search: named(SEARCH),
+    search: named(ASK_SEARCH),
     linked: named(LINKED),
     yes: {
       digest: stepDigest,
@@ -298,7 +298,7 @@ function picked(
     `<input ${attributes}${ask.many ? '' : ` list="${h(listId)}"`} autocomplete="off" placeholder="Letters of its number or name" value="${h(ask.letters ?? (now ? boxWords(now, choices) : (ask.open && ask.value) || search))}">${offers()}`;
   // Several lines of one group pick from one list, which stands there once; one
   // that letters made shorter is its own.
-  const find = `name="${h(SEARCH + ask.id)}"`;
+  const find = `name="${h(ASK_SEARCH + ask.id)}"`;
   // The words are a way to the menu below; the menu is what is sent.
   return few
     ? `${box(`${find} aria-label="${h(`Letters of ${aria || ask.label}`)}"`)}${menu.replace(' required', '')}`
@@ -365,7 +365,7 @@ function control(
     `<input ${type ? `type="${type}" ` : ''}${more}${name} value="${h(ask.value)}">`;
   switch (ask.type) {
     case 'record':
-      return `<span class="ask-search"><input type="search" name="${h(SEARCH + ask.id)}" value="${h(search)}" aria-label="${h(`Search ${called || ask.label}`)}"><button class="secondary-action" name="stepStage" value="edit" formnovalidate>Search</button></span><select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;
+      return `<span class="ask-search"><input type="search" name="${h(ASK_SEARCH + ask.id)}" value="${h(search)}" aria-label="${h(`Search ${called || ask.label}`)}"><button class="secondary-action" name="stepStage" value="edit" formnovalidate>Search</button></span><select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;
     case 'choice':
     case 'company':
       return picked(ask, search, name, aria, lists);
@@ -405,8 +405,11 @@ function control(
 
 /** BOOKS-START-1: the box of one question, and the parts of what is read, for
  * whoever asks and shows several acts at once. */
-export const stepAskControl = (ask: StepAskShown, called = ''): string =>
-  control(ask, '', called);
+export const stepAskControl = (
+  ask: StepAskShown,
+  called = '',
+  lists?: Set<string>,
+): string => control(ask, '', called, undefined, lists);
 export const stepParts = (
   parts: readonly StepPart[],
   words: ChangesInWords,
@@ -523,7 +526,7 @@ export function stepPage(
     answer.kind === 'review' || answer.kind === 'waits'
       ? ''
       : Object.entries(from.search)
-          .map(([id, value]) => hidden(SEARCH + id, value))
+          .map(([id, value]) => hidden(ASK_SEARCH + id, value))
           .join('')
   }${marks(from.linked)}`;
   const file = page.fileFormat ? hidden('fileFormat', page.fileFormat) : '';
@@ -595,7 +598,9 @@ export function stepPage(
           .flatMap((one) => (one.type === 'lines' ? one.lines.flat() : [one]))
           .flatMap((one) =>
             one.private
-              ? [ANSWER, SEARCH].map((at) => [at + one.id, one.label] as const)
+              ? [ANSWER, ASK_SEARCH].map(
+                  (at) => [at + one.id, one.label] as const,
+                )
               : [],
           ),
       );
@@ -633,7 +638,7 @@ export function stepPage(
             },
             lists,
           ),
-          under: `${ask.of ? besideButton(page.beside?.(ask.of.entityId, ask.of.linkId) ?? null, ANSWER + ask.id, { chosen: { [ANSWER + ask.id]: BESIDE_CHOSEN, stepStage: 'edit' }, cancelled: { stepStage: 'edit' }, search: SEARCH + ask.id, quiet: ask.private === true, leaves }) : ''}${ask.leads && (ask.choices?.length ?? 0) > 1 ? '<button class="secondary-action ask-leads" name="stepStage" value="edit" formnovalidate>Show what goes with it</button>' : ''}${says.length ? askHint(says.join(' '), `${id}-hint`) : ''}${filled ? fromLinkMark(`${id}-link`) : ''}${wrong ? askError(problem!, `${id}-error`) : ''}`,
+          under: `${ask.of ? besideButton(page.beside?.(ask.of.entityId, ask.of.linkId) ?? null, ANSWER + ask.id, { chosen: { [ANSWER + ask.id]: BESIDE_CHOSEN, stepStage: 'edit' }, cancelled: { stepStage: 'edit' }, search: ASK_SEARCH + ask.id, quiet: ask.private === true, leaves }) : ''}${ask.leads && (ask.choices?.length ?? 0) > 1 ? '<button class="secondary-action ask-leads" name="stepStage" value="edit" formnovalidate>Show what goes with it</button>' : ''}${says.length ? askHint(says.join(' '), `${id}-hint`) : ''}${filled ? fromLinkMark(`${id}-link`) : ''}${wrong ? askError(problem!, `${id}-error`) : ''}`,
         };
       };
       const drawnAsk = (ask: StepAskShown) => {

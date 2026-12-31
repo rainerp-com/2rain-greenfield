@@ -671,6 +671,7 @@ const GOOD: Readonly<Record<string, string>> = {
   minute: '2026-05-04T08:00',
   yesNo: 'yes',
   choice: 'gate',
+  several: 'gate',
   record: RECORD,
   company: COMPANY,
   file: `${randomUUID()} may.csv`,

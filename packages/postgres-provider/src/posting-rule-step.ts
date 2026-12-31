@@ -218,6 +218,9 @@ export async function postRuleStep(
   }
 }
 
+/** What the step fills in, by field; null once it stands in the record. */
+export type StepAnswered = Readonly<Record<string, unknown>> | null;
+
 /** CURRENCY-1: read before the yes to a step a rule posts on: the rate and what
  * it books at home, or the refusal the step would meet; null in home money.
  * `amount` is false for who may not see a figure the rule adds up. */
@@ -227,8 +230,15 @@ export async function ruleWorthWords(
   operationId: string,
   recordId: string,
   amount: boolean,
+  answers: StepAnswered = null,
 ): Promise<string | null> {
-  const told = await ruleWorthOf(client, releaseId, operationId, recordId);
+  const told = await ruleWorthOf(
+    client,
+    releaseId,
+    operationId,
+    recordId,
+    answers,
+  );
   return told && told[amount ? 0 : 1]!;
 }
 /** The same sentence with its amount, and as it is said to who may not see it. */
@@ -237,6 +247,7 @@ async function ruleWorthOf(
   releaseId: string,
   operationId: string,
   recordId: string,
+  answers: StepAnswered = null,
 ): Promise<readonly [string, string] | null> {
   const told = (
     await client.query<{
@@ -244,10 +255,11 @@ async function ruleWorthOf(
         | (CurrencyWorth & { readonly paper: string })
         | { readonly refused: string }
         | null;
-    }>('SELECT platform.posting_rule_worth_read($1,$2,$3) AS told', [
+    }>('SELECT platform.posting_rule_worth_read($1,$2,$3,$4) AS told', [
       releaseId,
       operationId,
       recordId,
+      answers && JSON.stringify(answers),
     ])
   ).rows[0]!.told;
   if (!told) return null;

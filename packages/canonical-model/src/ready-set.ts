@@ -8,6 +8,7 @@
  * works out what a set asks, whether it can be used, and what its answers come
  * to; who may, and the doing, are the runner's (`ready-set-run.ts`).
  */
+import { pickedOne } from './ask-list.js';
 import { compareCodeUnits } from './diagnostics.js';
 import { engineSourceIndex } from './engine-sources.js';
 import { active, rows } from './record-fact.js';
@@ -228,11 +229,22 @@ export const askedOf = (
 
 /** The mark of a step a person left out of the proposal: `-` and its key. */
 export const LEFT_OUT = '-';
+/** A list as a person picks from it. */
+export const pickablesOf = ({ options = [] }: ReadySetPlainQuestion) =>
+  options.map(({ optionId, label }) => ({ id: optionId, label }));
+/** One of a list may be written by its name: it is kept as the one that is
+ * meant. Words that mean none, or several, stay as they were written. */
+const pickedIn = (question: ReadySetPlainQuestion, value: string): string => {
+  const all = question.type === 'choice' ? pickablesOf(question) : [];
+  return all.some(({ id }) => id === value)
+    ? value
+    : (pickedOne(all, value).one?.id ?? value);
+};
 /** Only what the set asks, without spaces at the ends, and what is left out. */
 export const answersKept = (set: ReadySet, given: SetAnswers): SetAnswers => {
   const kept: Record<string, string> = {};
-  for (const { key } of askedOf(set, given)) {
-    const value = (given[key] ?? '').trim();
+  for (const { key, question } of askedOf(set, given)) {
+    const value = pickedIn(question, (given[key] ?? '').trim());
     if (value) kept[key] = value;
   }
   for (const { key } of plannedSteps(set, kept))
@@ -367,11 +379,24 @@ export function setOfActs(of: {
         })),
       },
       questions: asksInSet(act).map(
-        ({ id, label: asked, type, required }): ReadySetPlainQuestion => ({
+        ({
+          id,
+          label: asked,
+          type,
+          required,
+          options,
+        }): ReadySetPlainQuestion => ({
           questionId: `${stepId}${upper(id)}`,
           label: `${label}: ${asked}`,
           type: type as ReadySetPlainQuestion['type'],
           ...(required && { required }),
+          ...(type === 'choice' &&
+            options && {
+              options: options.map((one) => ({
+                optionId: one.id,
+                label: one.label,
+              })),
+            }),
         }),
       ),
     };

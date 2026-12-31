@@ -71,11 +71,7 @@ test(
         currency: string,
         more: Record<string, string> = {},
       ) => {
-        const columns = await w.jobs.upload(
-          list,
-          listOf(rows),
-          'old.xlsx',
-        );
+        const columns = await w.jobs.upload(list, listOf(rows), 'old.xlsx');
         return w.says(list, columns, {
           ...Object.fromEntries(
             [...columns.html.matchAll(/name="(currency-\d+)"/gu)].map(
@@ -129,7 +125,7 @@ test(
                  jsonb_build_object('currency','CAD','memo','Lights','lines',jsonb_build_array(
                    jsonb_build_object('account','6190','side','D','amount','10'),
                    jsonb_build_object('account','1010','side','C','amount','10'))),$2,
-                 (SELECT principal_id FROM platform.record_creation_batches LIMIT 1)
+                 gen_random_uuid()
                FROM platform.ledger_companies WHERE company_id=$1`,
             [COMPANY, randomUUID()],
           );

@@ -82,7 +82,7 @@ test(
           assert.match(review.text, /Bank.*Savings.*Till/su);
           assert.match(
             review.text,
-            /Taken back by “Set books start”, until something is booked/u,
+            /Taken back by “Set the first day of the books \(books start\)”, until something is booked/u,
           );
           assert.match(review.text, /and only when “First day” goes/u);
           // The rehearsal left nothing.
@@ -168,7 +168,7 @@ test(
           assert.equal(read.status, 200, read.text.slice(0, 700));
           assert.match(
             read.text,
-            /Taken back by “Put account”, unless it is in use by then/u,
+            /Taken back by “Add or change an account \(put account\)”, unless it is in use by then/u,
           );
           const changed = await more.press({
             ...read.form('edit'),
@@ -381,7 +381,7 @@ test(
             const start = await yard.open();
             assert.match(
               start.text,
-              /done once for a company, because of “Set books start”/u,
+              /done once for a company, because of “Set the first day of the books \(books start\)”/u,
             );
             assert.throws(() => start.form('again'), /no form for again/u);
             const forced = await yard.press({

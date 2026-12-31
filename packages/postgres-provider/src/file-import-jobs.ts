@@ -2231,6 +2231,15 @@ export function fileImportJobs(parts: FileJobParts): {
         const { moves } = reading;
         if (moves) heard.moves = [moves.amount, moves.currency];
         if (step.known === 'byEngine') heard.tells = tellsOf(reading.parts);
+        else {
+          const rates = tellsOf(
+            reading.parts.filter(
+              (part) => part.kind === 'follows' && part.rate,
+            ),
+          );
+          if (rates.sentences.length)
+            heard.tells = { ...rates, rates: true as const };
+        }
         heard.totals = reading.parts.flatMap((part) =>
           part.kind === 'totals'
             ? part.rows.map(
@@ -3504,7 +3513,7 @@ export function fileImportJobs(parts: FileJobParts): {
           for (const one of sentences) told.add(one);
           if (
             (sentences.length || record.tells.tables.length) &&
-            tells.length < TOLD
+            (tells.length < TOLD || record.tells.rates)
           )
             tells.push({ sentences, tables: record.tells.tables });
         }

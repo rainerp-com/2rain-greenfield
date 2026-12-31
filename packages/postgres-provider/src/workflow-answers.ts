@@ -21,6 +21,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 
 import { canonicalizeAndHash } from '@north-star/canonical-model';
+import { RULE_WORTH_SEEN } from '../../canonical-model/src/currency-words.js';
 import {
   flowSame,
   type FlowBranch,
@@ -68,7 +69,7 @@ import {
 
 type Operations = Pick<
   SemanticOperationGateway,
-  'invoke' | 'previewTaskEligibility' | 'mayTouchRecord'
+  'invoke' | 'previewRuleWorth' | 'previewTaskEligibility' | 'mayTouchRecord'
 >;
 type Queries = Pick<
   SemanticQueryGateway,
@@ -132,6 +133,8 @@ export interface FlowProposalShown {
 }
 /** What the act does, as the person may read it. */
 export interface FlowDoes {
+  /** CURRENCY-1: what a posting rule books at home on it, with the rate; bound by the yes. */
+  readonly worth?: string;
   /** The record itself: what it is now and what it becomes. */
   readonly changes: readonly FlowFieldChange[];
   /** What the act makes, with its values. */
@@ -784,7 +787,21 @@ export function createWorkflowAnswers(options: {
     const before = await recordFor(view, at, row.company_id);
     if (!definition || !before)
       throw new SemanticOperationPolicyDeniedError(row.act, own);
-    const input = inputOf(definition, row, before.revision);
+    // CURRENCY-1: read in the transaction that books, so the digest of the yes holds it.
+    const worth =
+      definition.effect.kind === 'transitionStateEffect'
+        ? await operations.previewRuleWorth(
+            own,
+            row.act,
+            row.record_id,
+            row.company_id,
+            row.plan.input.arguments as never,
+          )
+        : null;
+    const input = {
+      ...inputOf(definition, row, before.revision),
+      ...(worth !== null && { [RULE_WORTH_SEEN]: worth }),
+    };
     const result = await operations.invoke(
       own,
       {
@@ -857,6 +874,7 @@ export function createWorkflowAnswers(options: {
         (after?.values ?? {}) as Values,
       ),
       makes,
+      ...(worth !== null && { worth }),
     };
     return {
       does,
@@ -867,6 +885,7 @@ export function createWorkflowAnswers(options: {
         does.changes,
         drafted?.entityId ?? null,
         drafted?.digest ?? null,
+        ...(worth === null ? [] : [worth]),
       ],
     };
   };

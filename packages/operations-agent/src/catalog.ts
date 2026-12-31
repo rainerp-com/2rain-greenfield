@@ -313,11 +313,9 @@ export function effectKind(operation: RegisteredOperationDefinition): string {
 
 /** Does the owner want a person warned of something before this move? */
 export const warnsBeforeMove = (
-  { operations: catalog, postsByRule }: PinnedCatalog,
+  catalog: readonly RegisteredOperationDefinition[],
   operation: RegisteredOperationDefinition,
 ): boolean =>
-  // CURRENCY-1: what a posting rule books at home is read before the yes.
-  postsByRule(operation) ||
   letsGoOfOthers(catalog, operation) ||
   // SELL-HOME-1: which slip its stock still needs.
   stockBesideMove(catalog, operation.effect) !== null ||

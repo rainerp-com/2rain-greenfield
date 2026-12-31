@@ -89,13 +89,16 @@ test(
               await theirs.press({ setStage: 'goOn', setRevision: '1' }),
             ]) {
               assert.equal(page.status, 403, page.text.slice(0, 400));
-              assert.match(page.text, /also need the right to “Put account”/u);
+              assert.match(
+                page.text,
+                /also need the right to “Add or change an account \(put account\)”/u,
+              );
               assert.match(page.text, /Somebody began it/u);
               assert.doesNotMatch(page.html, /1010|Savings|2026-01-01/u);
             }
             assert.match(
               (await s.today(NEW_YARD, 'buyer')).text,
-              /also need the right to “Put account”/u,
+              /also need the right to “Add or change an account \(put account\)”/u,
             );
             // The database says no more than that by itself, whoever calls it.
             assert.deepEqual(await readBy(principal), {

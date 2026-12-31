@@ -897,6 +897,30 @@ export function bankMatching(options: {
         operationId,
       }),
     );
+  /** CURRENCY-1: whether a line is in another currency than the books: then its code stands
+   * beside every figure. One without a rate is one too. */
+  const isAbroad = async (
+    view: RequestRuntimeView,
+    { operationId }: Operation,
+    company: string,
+    { currency, day, left, minorUnit }: Line,
+  ): Promise<boolean> => {
+    const amount = plainAmount(size(BigInt(left)), minorUnit);
+    try {
+      return (
+        (await withTrustedRequestRead(
+          pool,
+          trustedContextForRequestRuntimeView(view),
+          (client) =>
+            worthOn(client, { company, currency, day, amount, operationId }),
+        )) !== null
+      );
+    } catch (error) {
+      const why = refusalOf(error);
+      if (!why) throw error;
+      return why.reason !== 'notAllowed';
+    }
+  };
   const DONE = {
     kind: 'done',
     says: ['The line is matched.'],
@@ -1238,6 +1262,12 @@ export function bankMatching(options: {
     }
     // What is said of the difference is the last of it, and stands beside it.
     const differs = abroad.length && apart !== 0n ? 1 : 0;
+    const foreign =
+      abroad.length > 0 || (await isAbroad(view, operation, company, line));
+    const coded = (cents: bigint) =>
+      foreign ? `${line.currency} ${money(cents)}` : money(cents);
+    const headed = (label: string) =>
+      foreign ? `${label}, ${line.currency}` : label;
     return {
       kind: 'review',
       parts: [
@@ -1248,8 +1278,8 @@ export function bankMatching(options: {
           columns: [
             { label: 'Entry' },
             { label: 'Day' },
-            { label: 'Matched', figures: true },
-            { label: 'Left after it', figures: true },
+            { label: headed('Matched'), figures: true },
+            { label: headed('Left after it'), figures: true },
           ],
           rows: [
             ...entries.map((one) => [
@@ -1271,7 +1301,7 @@ export function bankMatching(options: {
           sentences: [
             ...payments.map(
               ({ party, amount, own }) =>
-                `A payment of ${money(amount)} ${isOut ? 'to' : 'from'} ${party.party} is booked on ${line.account}, dated ${line.day}, and used on ${own.map(({ paper }) => paper.number || paperWords(paper)).join(', ')}.`,
+                `A payment of ${coded(amount)} ${isOut ? 'to' : 'from'} ${party.party} is booked on ${line.account}, dated ${line.day}, and used on ${own.map(({ paper }) => paper.number || paperWords(paper)).join(', ')}.`,
             ),
             ...abroad.filter((_, at) => at < abroad.length - differs),
             ...(payments.length
@@ -1285,11 +1315,11 @@ export function bankMatching(options: {
                   ...(chosen.payout
                     ? [
                         chosen.payout.kept > 0n
-                          ? `${money(size(apart))} is what the payment service kept of payout ${chosen.payout.reference}, as it says itself. It is booked whole, as a cost: ask your accountant whether tax is in it.`
-                          : `${money(size(apart))} is what the payment service gave back of its fees in payout ${chosen.payout.reference}, as it says itself. It is booked whole, as less cost: ask your accountant whether tax is in it.`,
+                          ? `${coded(size(apart))} is what the payment service kept of payout ${chosen.payout.reference}, as it says itself. It is booked whole, as a cost: ask your accountant whether tax is in it.`
+                          : `${coded(size(apart))} is what the payment service gave back of its fees in payout ${chosen.payout.reference}, as it says itself. It is booked whole, as less cost: ask your accountant whether tax is in it.`,
                       ]
                     : []),
-                  `The difference of ${money(size(apart))} is booked on ${line.differenceAccount ?? 'an account that is not there'}, dated ${line.day}.`,
+                  `The difference of ${coded(size(apart))} is booked on ${line.differenceAccount ?? 'an account that is not there'}, dated ${line.day}.`,
                   ...abroad.slice(abroad.length - differs),
                 ]),
             `The whole match can be undone, under the matches of the bank${payments.length ? ', and what it booked goes with it' : ''}.`,
