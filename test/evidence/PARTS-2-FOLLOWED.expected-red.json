@@ -26,10 +26,10 @@
     },
     {
       "name": "pf-history-of-another-company",
-      "claim": "The history of an item is that of the company whose goods move (companies apart): a batch in one stops nobody in the other. The mutant reads any company.",
+      "claim": "The history of an item is that of the company whose goods move (companies apart): a batch in one stops nobody in the other. The mutant reads the newest movement of any company.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "                AND movement.${quoted(binding.movement.legalEntityColumn!)} = $5\n                AND movement.${item} = ids.item_id\n                AND (ids",
-      "replacement": "                AND $5::uuid IS NOT NULL\n                AND movement.${item} = ids.item_id\n                AND (ids",
+      "original": "                AND movement.${quoted(binding.movement.legalEntityColumn!)} = $5\n                AND movement.${item} = ids.item_id\n                AND (ids.since IS NULL OR movement.${quoted(binding.moves.recordedAt)} > ids.since)\n              LIMIT 1) AS numbered",
+      "replacement": "                AND $5::uuid IS NOT NULL\n                AND movement.${item} = ids.item_id\n                AND (ids.since IS NULL OR movement.${quoted(binding.moves.recordedAt)} > ids.since)\n              ORDER BY movement.${quoted(binding.moves.recordedAt)} DESC LIMIT 1) AS numbered",
       "test": {
         "files": ["test/postgres/item-followed-day.test.ts"]
       },

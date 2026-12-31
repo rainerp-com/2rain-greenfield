@@ -328,6 +328,11 @@ export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       reason:
         'PARTS-2: whoever begins or ends how one company follows a thing locks the row of the thing and writes it as it stands (`SET revision=revision`), so that a posting with an older picture fails. It moves no state and no value.',
     },
+    'db/migrations/0499_item_followed.sql': {
+      updates: 1,
+      reason:
+        'PARTS-2: whoever begins or ends how a company follows an item writes the box "Tracking" of the item in the same transaction, the one field that tells it to lists and reports. It moves no state.',
+    },
   });
 
 function sources(directory: string): string[] {
@@ -786,6 +791,8 @@ export const POSTING_RULE_WRITER_CENSUS: Readonly<Record<string, string>> =
       'A draft in its first stage, new or changed by an app: it moves no state, and the guard of an edit runs after it as after a person’s.',
     'db/migrations/0498_part_rows.sql':
       'Locks the row of a thing and leaves every value as it was: it moves no state, so no posting rule is met.',
+    'db/migrations/0499_item_followed.sql':
+      'Writes the box "Tracking" of an item, a choice and no stage: it moves no state, so no posting rule is met.',
   });
 
 test('every state writer says how a posting rule cannot be skipped or doubled (POSTING-RULES-2)', () => {
