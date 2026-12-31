@@ -38,6 +38,7 @@ import {
 } from './record-fact.js';
 import type { MoveConditionDefinition } from './move-condition.js';
 import { mergedSteps, stepsOfMove } from './merged-steps.js';
+import { blockedStatesOf } from './record-hold.js';
 import { codeRingProblem, type CodeRing } from './code-ring.js';
 import type { LogicBlockDefinition } from './logic-block.js';
 import { guardRefusesState } from './document-posting.js';
@@ -1776,6 +1777,37 @@ registerConfigBlock({
   },
 });
 type Step = ReturnType<typeof stepsOfMove>[number];
+/** Of a step that takes a record which can be booked, or lets it go: the stages
+ * in which nobody books that one. Whoever has it can always finish, wherever it
+ * stands, and nobody else sets it free (`record-hold.ts`). */
+const heldBy = (
+  design: unknown,
+  { relationId, operationId, operationKind, rule }: Step,
+): {
+  readonly entityId: string;
+  readonly stopped: readonly string[];
+} | null => {
+  if (!relationId || operationKind !== 'move' || rule) return null;
+  const entityId = linkTo(design, relationId);
+  const machine = machineOf(design, entityId);
+  const op = rowOf(design, 'operations', 'operationId', operationId);
+  const move = rows(machine, 'transitions').find(
+    (t) => t.transitionId === target(effectOf(op ?? {}).transition),
+  );
+  if (!machine || !move) return null;
+  const stopped = [
+    ...blockedStatesOf(
+      rows(design, 'operations'),
+      entityId,
+      stateFieldIdOf(machine),
+    ),
+  ];
+  return [move.fromState, move.toState].some((one) =>
+    stopped.includes(target(one)),
+  )
+    ? { entityId, stopped }
+    : null;
+};
 /** What a step writes: a fixed value, a copy of the own record's, or the day. */
 const setsOf = ({ fieldId, value }: Step['setField'] & object) => ({
   sets: fieldId,
@@ -1810,6 +1842,7 @@ export function alsoOf(
                     ? { at: 'linked' as const, relationId: step.relationId }
                     : OWN,
                   ...(step.rule ? { ifSaid: step.rule.logicBlockId } : {}),
+                  ...(heldBy(design, step) ? { holds: true as const } : {}),
                   ...(step.setField ? setsOf(step.setField) : {}),
                   ...(step.madeBy
                     ? {
@@ -1851,6 +1884,7 @@ const writes = (
     ...(goesOn ? { otherwise: 'warn' as const } : {}),
   };
 };
+const SET_FREE = 'Let the one that holds it finish, or call that one off.';
 registerConfigBlock({
   block: 'step over a link',
   nature: { ...PLAIN, ...SAME('addLinkedStep') },
@@ -1860,6 +1894,24 @@ registerConfigBlock({
   },
   states: (design): Statement => ({
     needs: eachMove(mergedSteps(design), (_machine, t, actIds) => [
+      ...stepsOfMove(mergedSteps(design), t).flatMap((step) => {
+        const held = heldBy(design, step);
+        const free = rows(
+          machineOf(design, held?.entityId ?? ''),
+          'transitions',
+        )
+          .filter(
+            (one) =>
+              held!.stopped.includes(target(one.fromState)) &&
+              !held!.stopped.includes(target(one.toState)),
+          )
+          .flatMap((one) => actsOfMove(design, String(one.transitionId)));
+        const why = `“${fieldLabel(design, String(step.relationId))}” can hold it, and as long as it does nobody else sets it free. Which one holds it is not followed.`;
+        return free.map((actId) => ({
+          actId,
+          need: needOf('held', why, { kind: 'open', why }, SET_FREE),
+        }));
+      }),
       ...stepsOfMove(mergedSteps(design), t).flatMap(({ setField, ...step }) =>
         setField && setField.value.kind !== 'fixed'
           ? actIds.map((actId) => ({

@@ -353,6 +353,9 @@ export interface Act {
     /** A program answers whether it is done: a yes it can never carry out is
      * an answer without a way on. Its name. */
     readonly ifSaid?: string;
+    /** It takes a record that can be booked, or lets it go: it is not refused
+     * for where that one stands. */
+    readonly holds?: true;
     /** It only writes this value there, and which one where that is known. */
     readonly sets?: string;
     readonly to?: string | boolean;

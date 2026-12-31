@@ -1157,11 +1157,20 @@ export class World {
     if (moves && !own && stood === other.to) return undefined;
     if (moves && moved.has(to))
       return no(' on a record that an earlier step has moved already.');
+    // Whoever has it lets it go, or goes on with it, wherever it stands.
+    if (!begins && step.holds) {
+      this.#why ??= `${label}, and what comes of one that is held is not followed.`;
+      return undefined;
+    }
     if (!begins)
       return no(
         `, which begins at ${other.from!.map((one) => ground.name(one)).join(' or ')}, and ${ground.name(to.entityId)} is ${ground.name(stood)} then.`,
       );
-    const stopped = this.#blocked(to, other);
+    const stopped = this.#blocked(
+      to,
+      other,
+      ({ block }) => !step.holds || block !== 'held',
+    );
     if (stopped) return no('.', stopped);
     if (moves) {
       this.#now[to.at] = to.stages.indexOf(other.to!) + 1;
