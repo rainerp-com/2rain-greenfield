@@ -33,6 +33,16 @@
           "file": "test/unit/staff-customize.test.ts",
           "name": "a set of parts of engines is open once that kind is, and with nothing else in it",
           "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/staff-customize.test.ts",
+          "name": "the open kinds are today's, and a set is never open on this page",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/staff-customize.test.ts",
+          "name": "what the installer opened is added, and an automation stays closed",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     }
