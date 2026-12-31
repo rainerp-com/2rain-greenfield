@@ -1,4 +1,4 @@
-// postgres-suite: postgres-722 (estimate 60 s)
+// postgres-suite: postgres-880 (estimate 60 s)
 /**
  * COUNT-BUTTON-1: a button that can never work is not shown. A record that is
  * no line keeps one of a kind, so "Change how many" has no answer there; on
