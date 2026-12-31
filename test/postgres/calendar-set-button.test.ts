@@ -16,6 +16,7 @@ import {
   popupOptionId,
 } from '../../packages/customization/src/popup-revision.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import { NO_OTHER_CURRENCIES } from '../helpers/books-design.js';
 import { engineForm, engineHttp } from '../helpers/engine-press.js';
 import { ledgerFileWorld } from '../helpers/ledger-file-world.js';
 import {
@@ -46,7 +47,9 @@ test(
       inputs: option.fields.map(({ id }) => ({ binding: id, source: 'entry' })),
       label: LABEL,
     });
-    await withMonthlyBooks('calendar-set-button', [button], async (books) => {
+    // The ready page of a company has all the buttons that one place takes.
+    const chain = [NO_OTHER_CURRENCIES as unknown as typeof button, button];
+    await withMonthlyBooks('calendar-set-button', chain, async (books) => {
       const w = await ledgerFileWorld(books);
       const mill = await w.company('MILL', 'River Mill');
       const page = `/?${new URLSearchParams({ surface: COMPANY_PAGE, record: mill }).toString()}`;

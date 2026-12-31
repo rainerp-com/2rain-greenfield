@@ -512,9 +512,15 @@ async function requireAlignment(page: Page, screen: Screen): Promise<void> {
         rect('.composition-task-rows legend').left,
         rect('.composition-task-header h2').left,
       );
+      // Review hides itself once what it reviews stands below the lines.
+      const footers = [
+        ...document.querySelectorAll('.composition-task-footer'),
+      ].map((footer) =>
+        footer.querySelector('button:last-child')!.getBoundingClientRect(),
+      );
       near(
         'dialog footer',
-        rect('.composition-task-footer button:last-child').right,
+        footers.find(({ width }) => width > 0)?.right ?? 0,
         rect('.composition-inputs').right,
       );
     }

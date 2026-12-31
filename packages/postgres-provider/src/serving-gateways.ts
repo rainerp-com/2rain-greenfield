@@ -963,11 +963,12 @@ export function composeServingGateways(
         ),
       );
     },
-    takenBack: (view, record) =>
+    takenBack: async (view, record) =>
       approvals.takenBack(
         view,
         trustedContextForRequestRuntimeView(view),
         record,
+        (await servingFor(view.release.releaseId)).storageTarget,
       ),
     async history(view, record) {
       return asRead(

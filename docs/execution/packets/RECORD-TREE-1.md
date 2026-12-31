@@ -1,6 +1,6 @@
 # RECORD-TREE-1: a company turns links between its records into a tree
 
-Status: BUILT, slices 1 and 2; the design is its third text (reads: REVISE at 8dad659b78, five musts, and at eb6a9cc0f8, three; all are cured below)
+Status: slices 1 and 2 BUILT and read ACCEPT (`73e84c9821`, `ded98e257e`); the rest is DESIGN, third text
 CI tier: pull request
 Branch `packet/RECORD-TREE-1` from `packet/BATCH-296` c110f6b0bc. Critical: rights, company separation, locks. Slices 1 and 2 are built, closed, and read ACCEPT at 73e84c9821; what came after is under "Slice 2, second part"; the rest is design, slices 4 and 6 by RECORD-TREE-4 and RECORD-TREE-6.
 

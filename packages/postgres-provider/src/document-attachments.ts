@@ -1098,6 +1098,8 @@ export class PostgresDocumentGateway implements DocumentGateway {
     return made;
   }
 
+  /** Asked with the list, which also whoever only makes papers may read: they
+   * add no files, so they are told nothing and refused nothing. */
   async roomUsed(
     view: RequestRuntimeView,
     target: DocumentTarget,
@@ -1106,9 +1108,15 @@ export class PostgresDocumentGateway implements DocumentGateway {
     return this.withRecord(
       view,
       target,
-      [DOCUMENT_PERMISSIONS.view],
+      [],
       deadline,
       async (client, record) => {
+        if (
+          !(await this.holds(client, view, record.scope, [
+            DOCUMENT_PERMISSIONS.view,
+          ]))
+        )
+          return null;
         const { rows } = await client.query<{ used: number | null }>(
           'SELECT platform.file_room_told($1,$2) AS used',
           [record.scope, record.entity.entityId],
@@ -1133,7 +1141,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
   }
   readonly #moreFiles = new Map<string, { open: boolean; at: number }>();
   #moreFilesOpen(view: RequestRuntimeView): Promise<boolean> {
-    return withTrustedRequestTransaction(
+    return withTrustedRequestRead(
       this.pool,
       trustedContextForRequestRuntimeView(view),
       async (client) =>

@@ -148,7 +148,7 @@ export function fileRoomSaid({ most, kept, server }: FileRoom): string {
   return [
     `This company keeps ${inGib(kept)} of files and may keep ${inGib(most)}: ${full(kept, most)} full.`,
     server.most === null
-      ? 'How much all companies of this server may keep together is not said, so each has little room. Say it with --server-gib: less than the disk has free, and room beside it for copies.'
+      ? 'How much all companies of this server may keep together is not said, so each has little room. Say it with --server-gib: less than the disk has free, and room beside it for copies. A company for which more files are not opened yet keeps 100 MiB, also after that.'
       : `All companies of this server keep ${inGib(server.kept)} of the ${inGib(server.most)} they may keep together: ${full(server.kept, server.most)} full. ${inGib(server.promised)} are promised to them.`,
     ...(kept >= most * 0.8
       ? ['WARNING: this company needs more room soon. Raise it with --gib.']
