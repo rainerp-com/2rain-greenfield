@@ -265,35 +265,9 @@ registerConfigBlock({
       'a box that is there for some answers only',
     'surfaces.layouts.body.parts':
       'what a part that an engine fills offers to do',
-    'surfaces.popupActions':
-      'a button of a page: what it asks, what it presses',
-    'surfaces.composition.actions.conditions':
-      'when a button of a page is there',
     'surfaces.composition.actions.rows.conditions':
       'which rows a button of a page takes',
-    'surfaces.composition.actions.inputs.eligibility':
-      'which records can be chosen there',
-    'surfaces.composition.actions.stockImpacts':
-      'engine: which figures of stock it shows beside',
-    'surfaces.documentEditor.createValues': 'what it puts in by itself',
-    'surfaces.documentEditor.lineCreateValues': 'what it puts in by itself',
     'surfaces.documentEditor.saveThen': 'an act it does after the save',
-    ...Object.fromEntries(
-      ['headerFields', 'lineFields'].flatMap((side) =>
-        [
-          ...['defaultFrom', 'defaultDaysFromToday', 'defaultNow', 'reference'],
-          ...[
-            'referenceFieldId',
-            'sourceByHeader',
-            'sourceFieldId',
-            'tiers',
-          ].map((key) => `presentation.${key}`),
-        ].map((key) => [
-          `surfaces.documentEditor.${side}.${key}`,
-          'what the box starts with, and what if nothing is found',
-        ]),
-      ),
-    ),
     'surfaces.list.rowActions': 'when a button of a row is there',
     ...Object.fromEntries(
       ['madePlan', 'ordersInto', 'expected', 'expectedPlan'].map((key) => [

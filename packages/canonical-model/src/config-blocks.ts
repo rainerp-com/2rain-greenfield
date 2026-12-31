@@ -11,6 +11,7 @@
 import './config-blocks-shown.js';
 import './config-blocks-found.js';
 import './config-blocks-outside.js';
+import './config-blocks-buttons.js';
 import {
   CALENDAR,
   notKnownYet,
