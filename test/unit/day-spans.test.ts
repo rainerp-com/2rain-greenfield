@@ -8,6 +8,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
+  calendarAt,
   calendarOfDay,
   calendarOfMoment,
   type DaySpan,
@@ -59,6 +60,7 @@ test('the zone and the hour are chosen by the moment, or by the day', () => {
 
 /** They ask what day or hour it is NOW, or show the hour of one moment. */
 const OF_NOW: Readonly<Record<string, string>> = {
+  'calendar-action.ts': 'whether days follow each other over a change',
   'choice-memory.ts': 'when a choice was made last, as a person is told it',
   'opened-records.ts': 'the calendar is asked for that very moment',
   'pick-sheet-read.ts': 'the hour it is now',
@@ -68,6 +70,32 @@ const OF_NOW: Readonly<Record<string, string>> = {
   'time-read.ts': 'each entry keeps the zone it was clocked in',
   'zone-data-guard.ts': 'it compares two sets of time zone data',
 };
+test('a moment that the program makes a day of has the calendar it had', () => {
+  const now = { zone: 'Now/Here', boundary: '00:00:00' };
+  const at = (moment: string, spans: readonly DaySpan[] | null = SPANS) =>
+    calendarAt(new Date(moment), spans, now).zone;
+  assert.equal(at('2026-03-12T06:59:59.999Z'), 'America/Vancouver');
+  assert.equal(at('2026-03-12T07:00:00.000Z'), "Quote'd/Town");
+  assert.equal(at('2026-03-12T07:00:00.000Z', null), 'Now/Here');
+});
+
+/** In JavaScript too: a file that takes an hour the day begins off a moment. */
+test('no other place takes the start of the day off a moment in JavaScript', () => {
+  const folder = 'packages/postgres-provider/src/';
+  assert.deepEqual(
+    readdirSync(folder)
+      .filter((name) => name.endsWith('.ts'))
+      .filter((name) => {
+        const text = readFileSync(folder + name, 'utf8');
+        return (
+          /[bB]oundary(?:\?)?\.split\(|closedThroughWords\(/u.test(text) &&
+          !text.includes("from './day-spans.js'")
+        );
+      }),
+    [],
+  );
+});
+
 test('no other place works a day out of a moment by itself', () => {
   const folder = 'packages/postgres-provider/src/';
   const alone = readdirSync(folder)

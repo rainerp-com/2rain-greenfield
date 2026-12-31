@@ -13,7 +13,7 @@ import { dateTimeWriteAt } from '../../canonical-model/src/date-time-field.js';
 import type { CompiledLinkedStep } from '../../canonical-model/src/linked-step.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import type { PressStepAnswer } from '../../runtime/src/semantic-operation-gateway.js';
-import { calendarOfDay, daySpans } from './day-spans.js';
+import { calendarOfDay, calendarOfMoment, daySpans } from './day-spans.js';
 import { quotedIdentifier as identifier, recordTable } from './record-table.js';
 import { postedCountsOf } from './inventory-posting-service.js';
 import { countedAfter, type CountedStock } from './later-count.js';
@@ -359,11 +359,17 @@ const dayOf = async (
   { client }: PressStepRead,
   company: string,
   instant: string,
-): Promise<string> =>
-  (
-    await client.query<{ day: string }>(
-      `SELECT (($1::timestamptz AT TIME ZONE v.time_zone)-v.business_day_boundary)::date::text AS day
-         FROM platform.schedule_calendar($2) v WHERE v.effective_from<=$1::timestamptz ORDER BY v.effective_from DESC LIMIT 1`,
-      [instant, company],
-    )
-  ).rows[0]!.day;
+): Promise<string> => {
+  const { zone, boundary } = await companyAccountHorizon(client, company);
+  const its = calendarOfMoment(
+    '$1::timestamptz',
+    await daySpans(client, company),
+    '$2::text',
+    '$3::time',
+  );
+  const { rows } = await client.query<{ day: string }>(
+    `SELECT (($1::timestamptz AT TIME ZONE ${its.zone})-${its.boundary})::date::text AS day`,
+    [instant, zone, boundary],
+  );
+  return rows[0]!.day;
+};

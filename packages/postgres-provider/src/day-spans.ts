@@ -82,6 +82,15 @@ export const calendarOfMoment = (
     boundary: chosen(spans ?? null, before, 'boundary', boundary),
   };
 };
+/** The same choice for one moment that the program itself makes a day of. */
+export const calendarAt = <C extends Pick<DaySpan, 'zone' | 'boundary'>>(
+  moment: Date,
+  spans: DaySpans | undefined,
+  now: C,
+): Pick<DaySpan, 'zone' | 'boundary'> =>
+  spans?.find(
+    ({ until }) => until === null || moment.getTime() < Date.parse(until),
+  ) ?? now;
 /** The same for a day, to find the moment it begins. */
 export const calendarOfDay = (
   day: string,

@@ -24,8 +24,9 @@ No page and no list of ours. One act of the catalogue, `setCalendar`, which a co
 
 ## What it does
 - An owner chooses a zone, the hour the day begins (midnight to noon) and a day: from the next one that has not begun to 92 days ahead. It holds for all companies of the business.
+- **Days follow each other.** A zone and an hour that together move the clock by a whole day (Los Angeles 04:00 to Auckland 00:00) would leave a day out, or bring one back. It is refused before the yes and by the database, and the sentence says how: the zone first, the hour from a later day on.
 - **What is dated keeps its day.** A change begins at the start of a day that is still to come, never in the last ten minutes before it. A later change goes on top of the last one.
-- **A moment is told as the day it was then,** everywhere: `day-spans.ts` is the one place that chooses the zone by the moment, for conditions, reports, lists over records and stock, approvals, deadlines, "who owes us", missing bills and the day a step copies. Without it they would have put old moments on another day than the books. A unit test refuses a new place that does it by itself. Where a business never changed, each statement stays as it was, letter for letter.
+- **A moment is told as the day it was then,** everywhere: `day-spans.ts` is the one place that chooses the zone by the moment, for conditions, reports, lists over records and stock, approvals, deadlines, "who owes us", missing bills, the day a step copies, what a company's own program is given and the day a closed period names. Without it they would have put old moments on another day than the books. A unit test refuses a new place that does it by itself, in SQL or in JavaScript. Where a business never changed, each statement stays as it was, letter for letter.
 - A booking keeps the zone it was made in, also when it is moved later.
 - Refused, in words: somebody set it since; the same as now; a company with a calendar of its own; a business with a second place to work in (a trial beside the real one), for both share one calendar.
 - The review names each price rule that counts its days in another zone. A rule's zone is its own and is changed in Customize.
@@ -39,7 +40,10 @@ The test and the control "a tenant default keeps one version while its mirror ex
 - What is armed for a moment (the next run of something that repeats) comes at that moment; the one after goes by the new calendar.
 
 ## Not built
-The first month of the book year and the first weekday (stored, no way to set them); a calendar for one company; the zone of a price rule following the business. The local demo's assistant is told the fixed zone at its start, not the one set later.
+The calendar page and the booking window draw a whole range in the zone of now, days before a change too; they name the zone. The first month of the book year and the first weekday (stored, no way to set them); a calendar for one company; the zone of a price rule following the business. The local demo's assistant is told the fixed zone at its start, not the one set later.
+
+## The read
+`claude/review-CALENDAR-SET-1-1` at ae6985a101: REVISE, three musts, all cured after it: the whole day; `copy-day.ts` asked a stricter right than before (a person of the demo or an AI employee was stopped); `company-query-read.ts` made a day with the zone of now. Should 1 (`asOf`) and 3 (said above) are in; should 2 waits for the first calendar of one company.
 
 ## Checked in the lane (no run on GitHub)
 - Both type checks, eslint and prettier on what changed, document names, `regen-shared`, shards packed, `check-expected-red.sh` (9,399 entries). The picture of the database is made anew.

@@ -61,11 +61,16 @@ export async function companyDays(
     client.query<CompanyDay>(
       `SELECT c.company::text AS company, r.time_zone AS zone, r.business_day_boundary::text AS boundary,
               to_char(CASE WHEN $2::timestamptz IS NULL THEN r.business_day
-                           ELSE ($2::timestamptz AT TIME ZONE r.time_zone - r.business_day_boundary)::date END,
-                      'YYYY-MM-DD') AS day,
-              platform.business_calendar_spans(c.company) AS spans
+                           ELSE ($2::timestamptz AT TIME ZONE coalesce(o.zone, r.time_zone)
+                                 - coalesce(o.boundary, r.business_day_boundary))::date END,
+                      'YYYY-MM-DD') AS day, s.spans
          FROM unnest($1::uuid[]) c(company)
-        CROSS JOIN LATERAL platform.business_calendar_read(c.company) r`,
+        CROSS JOIN LATERAL platform.business_calendar_read(c.company) r
+        CROSS JOIN LATERAL (SELECT platform.business_calendar_spans(c.company) AS spans) s
+         LEFT JOIN LATERAL (SELECT x.span->>'zone' AS zone, (x.span->>'boundary')::time AS boundary
+           FROM jsonb_array_elements(coalesce(s.spans, '[]')) WITH ORDINALITY x(span, at)
+          WHERE x.span->>'until' IS NULL OR $2::timestamptz < (x.span->>'until')::timestamptz
+          ORDER BY x.at LIMIT 1) o ON true`,
       [companies, asOf],
     ),
   );

@@ -1619,6 +1619,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'This business has more than one place to work in, and they share one time zone. It cannot be set here.',
   'calendar.timeZoneUnknown':
     'This time zone is not known. Choose one from the list.',
+  'calendar.tooFarAtOnce':
+    'This moves the clock by a whole day at once, so a day would be left out or come back. Change the time zone first, and the hour of the day from a later day on.',
   'calendar.undeclared':
     'This company has no business calendar. An owner sets one up in Settings first.',
   'calendar.versionOutOfOrder':

@@ -125,6 +125,23 @@
           "expected": "a page puts a moment on another day than the books"
         }
       ]
+    },
+    {
+      "name": "calendar-set-days-follow",
+      "claim": "A change of the calendar leaves no day out and brings none back.",
+      "file": "db/migrations/0447_calendar_set.sql",
+      "original": "starts) NOT IN (first_day,first_day-1) THEN",
+      "replacement": "starts) NOT IN (first_day,first_day-1) AND false THEN",
+      "test": {
+        "files": ["test/postgres/calendar-set-days.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/calendar-set-days.test.ts",
+          "name": "a change that would leave a day out, or bring one back, is no change",
+          "expected": "a day was left out"
+        }
+      ]
     }
   ]
 }

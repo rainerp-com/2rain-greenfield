@@ -74,6 +74,24 @@ export class CalendarOfOwner {
     return (await this.standing()) !== null;
   }
 
+  /** Whether days follow each other over the change: the moment it begins is of
+   * its first day, or still of the one before it, by the new calendar too. The
+   * database asks it again. */
+  async daysFollow(before: Held, next: Held, from: string): Promise<boolean> {
+    return withTrustedRequestTransaction(
+      this.pool,
+      this.person,
+      async (client) =>
+        (
+          await client.query<{ follow: boolean }>(
+            `SELECT (((($1::date+$2::time) AT TIME ZONE $3) AT TIME ZONE $4)-$5::time)::date
+                    IN ($1::date,$1::date-1) AS follow`,
+            [from, before.dayBegins, before.zone, next.zone, next.dayBegins],
+          )
+        ).rows[0]!.follow,
+    );
+  }
+
   /** `form` is the key of the form: the same form twice sets it once. */
   async change(
     form: string,
@@ -91,6 +109,8 @@ export class CalendarOfOwner {
 }
 
 const codeOf = (error: unknown) => (error as { code?: unknown } | null)?.code;
+const TOO_FAR =
+  'This moves the clock by a whole day at once, so a day would be left out or come back. Change the time zone first, and the hour of the day from a later day on.';
 const refused = (reason: string, sentence?: string): StepRefused => ({
   kind: 'refused',
   reason,
@@ -103,6 +123,7 @@ const REFUSALS: Readonly<Record<string, StepRefused>> = {
   'calendar.companyOwn': refused('ownCalendar'),
   'calendar.sharedPlace': refused('sharedPlace'),
   'calendar.formOther': refused('changed'),
+  'calendar.tooFarAtOnce': refused('unavailable', TOO_FAR),
   'calendar.dayNotOffered': refused(
     'unavailable',
     'That day has begun, or is too near or too far. Nothing was changed. Choose the day again.',
@@ -227,7 +248,14 @@ export function calendarEngine(
         ],
       };
       const problem = filled
-        ? wrong(answers, zones, hours, standing, before)
+        ? (wrong(answers, zones, hours, standing, before) ??
+          ((await of(view, thing).daysFollow(
+            before,
+            { zone: answers.zone!, dayBegins: answers.dayBegins! },
+            answers.from!,
+          ))
+            ? null
+            : TOO_FAR))
         : null;
       if (!filled || problem !== null)
         return {

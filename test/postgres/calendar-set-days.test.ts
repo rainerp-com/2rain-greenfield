@@ -210,6 +210,106 @@ test('a second calendar moves no day that was, and each day begins once', async 
   });
 });
 
+test('a change that would leave a day out, or bring one back, is no change', async () => {
+  await withEphemeralPostgres('calendar-set-whole-day', async ({ pool }) => {
+    const client = await pool.connect();
+    try {
+      await runMigrations(client, await loadMigrations('db/migrations'));
+    } finally {
+      client.release();
+    }
+    const change = async (steps: readonly (readonly [string, string])[]) => {
+      const [owner, place, person, role, company] = Array.from(
+        { length: 5 },
+        () => randomUUID(),
+      );
+      await pool.query('INSERT INTO platform.tenants(id,slug) VALUES ($1,$2)', [
+        owner,
+        `whole-${owner!}`,
+      ]);
+      await pool.query(
+        "INSERT INTO platform.environments(tenant_id,id,slug) VALUES ($1,$2,'days')",
+        [owner, place],
+      );
+      const [[zone, boundary], ...later] = steps as [
+        readonly [string, string],
+        ...(readonly [string, string])[],
+      ];
+      await seedBusinessCalendar(pool, {
+        tenantId: owner!,
+        timeZone: zone,
+        boundary,
+      });
+      await pool.query(
+        "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,'owner')",
+        [owner, place, role],
+      );
+      await pool.query(
+        `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+         VALUES ($1,$2,$3,'northstar.runtime:permission.ai_employee_manage','northstar.runtime:gateway.ai-employee')`,
+        [owner, place, role],
+      );
+      await pool.query(
+        'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id) VALUES ($1,$2,gen_random_uuid(),$3,$4)',
+        [owner, place, person, role],
+      );
+      const said: string[] = [];
+      for (const [at, [next, begins]] of later.entries()) {
+        const pages = await pool.connect();
+        try {
+          await pages.query('BEGIN');
+          await pages.query(
+            "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+            [owner, place, person],
+          );
+          await pages.query(
+            'SET LOCAL SESSION AUTHORIZATION north_star_runtime',
+          );
+          await pages.query(
+            `SELECT platform.business_calendar_change($1,$2,$3,$4::time,((s->>'first')::date+5),(s->>'version')::integer)
+               FROM platform.business_calendar_standing($1) s`,
+            [company, randomUUID(), next, begins],
+          );
+          await pages.query('COMMIT');
+          said.push(`${String(at + 2)}`);
+        } catch (error) {
+          await pages.query('ROLLBACK');
+          said.push((error as Error).message);
+        } finally {
+          pages.release();
+        }
+      }
+      return said;
+    };
+    // East and west by a whole day, as zone and hour together.
+    assert.deepEqual(
+      await change([
+        ['America/Los_Angeles', '04:00'],
+        ['Pacific/Auckland', '00:00'],
+      ]),
+      ['calendar.tooFarAtOnce'],
+      'a day was left out',
+    );
+    assert.deepEqual(
+      await change([
+        ['Pacific/Auckland', '00:00'],
+        ['America/Los_Angeles', '04:00'],
+      ]),
+      ['calendar.tooFarAtOnce'],
+      'a day came back',
+    );
+    // In two steps, as the sentence says; and the farthest one that fits.
+    assert.deepEqual(
+      await change([
+        ['Pacific/Auckland', '00:00'],
+        ['America/Los_Angeles', '00:00'],
+        ['America/Los_Angeles', '04:00'],
+      ]),
+      ['2', '3'],
+    );
+  });
+});
+
 test('a booking keeps the calendar it was made in, and the next one has the new', async () => {
   await withEphemeralPostgres('calendar-set-bookings', async ({ pool }) => {
     const admin = await pool.connect();
