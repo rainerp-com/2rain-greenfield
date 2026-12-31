@@ -143,7 +143,10 @@ export type Part =
       at?: Stage[];
       marks?: readonly [box: string, answer: string];
       lines?: true;
+      /** An action of the record presses it by itself; and then a day of the
+       * record is written on the new one. */
       by?: Move;
+      day?: readonly [from: string, to: string];
     }
   | {
       part: 'later';
@@ -310,6 +313,9 @@ function names(part: Part): string[] {
           ? [`type ${linesOf(part.from)}`, `type ${linesOf(part.to)}`]
           : []),
         ...(part.by ? [m(part.from, part.by)] : []),
+        ...(part.day
+          ? [b(part.from, part.day[0]), b(part.to, part.day[1])]
+          : []),
       ];
     case 'later':
       return [
@@ -871,6 +877,24 @@ function changesOfPart(world: World, part: Part, at: number, n: Names): Row[] {
               },
             ]
           : []),
+        ...(part.by && part.day
+          ? [
+              {
+                kind: 'addLinkedStep',
+                entity: n.entity(part.from),
+                action: moveName(part.by),
+                operation: operation(`${L(part.to)}_update`),
+                madeBy: operation(n.makes(part.from, part.to)),
+                setField: {
+                  fieldId: n.box(part.to, part.day[1]),
+                  value: {
+                    kind: 'field',
+                    fieldId: n.box(part.from, part.day[0]),
+                  },
+                },
+              },
+            ]
+          : []),
       ];
     }
     case 'later':
@@ -1182,10 +1206,13 @@ export function worldOf(seed: number): World {
     ] as const);
     for (const one of to) linkTo('c', one);
   }
-  if (chance.is(0.3))
+  const withLines = chance.is(0.35) ? chance.some(types, 1) : [];
+  if (withLines.length && types.length > 1 && chance.is(0.35))
+    withLines.push(types.find((one) => one !== withLines[0])!);
+  for (const one of withLines)
     parts.push({
       part: 'lines',
-      type: chance.pick(types),
+      type: one,
       boxes: [{ name: 'Item', kind: 'text', must: true }, ...makeBoxes(0, 1)],
     });
   const wanted = 1 + Math.floor(chance.next() * 5);
@@ -1226,7 +1253,11 @@ function boxOf(
   const there = boxesIn(parts, one).filter(
     (box) => kinds.includes(box.kind) && !not.includes(box.name),
   );
-  if (there.length && chance.is(0.85)) return chance.pick(there);
+  // Rather one that something else asks about or writes: there they meet.
+  const spoken = new Set(parts.flatMap((part) => names(part)));
+  const met = there.filter((box) => spoken.has(b(one, box.name)));
+  if (met.length && chance.is(0.6)) return chance.pick(met);
+  if (there.length && chance.is(0.8)) return chance.pick(there);
   const free = BOXES.filter(
     ([, box]) =>
       kinds.includes(box.kind) &&
@@ -1509,13 +1540,20 @@ function behaviour(chance: Chance, parts: Part[]): readonly Part[] | null {
     }
     case 'button': {
       const { type: made, to: from } = link_!;
-      const copies = boxesIn(parts, made).flatMap((box) => {
-        const same = boxesIn(parts, from).filter(
-          (other) => other.kind === box.kind && box.kind !== 'choice',
-        );
-        return same.length && (box.must || chance.is(0.5))
-          ? [[chance.pick(same).name, box.name] as const]
+      const by =
+        movesIn(parts, from).length && chance.is(0.35)
+          ? chance.pick(movesIn(parts, from))
+          : undefined;
+      const days =
+        by && chance.is(0.5)
+          ? [from, made].map((of) => boxOf(chance, parts, of, ['date']).name)
           : [];
+      // What the new record has to have comes from somewhere, or Customize
+      // refuses the button.
+      const copies = boxesIn(parts, made).flatMap((box) => {
+        if (box.kind === 'choice' || !(box.must || chance.is(0.5))) return [];
+        const from_ = boxOf(chance, parts, from, [box.kind]);
+        return from_.name ? [[from_.name, box.name] as const] : [];
       });
       const pick = boxesIn(parts, made).find(({ kind: of }) => of === 'choice');
       const at = stagesIn(parts, from);
@@ -1530,10 +1568,15 @@ function behaviour(chance: Chance, parts: Part[]): readonly Part[] | null {
               from,
               to: made,
               copies,
-              ...(at.length && chance.is(0.6)
-                ? { at: chance.some(at, 2) }
-                : at.length && chance.is(0.4)
-                  ? { by: chance.pick(movesIn(parts, from)) }
+              ...(by
+                ? {
+                    by,
+                    ...(days[0] && days[1]
+                      ? { day: [days[0], days[1]] as const }
+                      : {}),
+                  }
+                : at.length && chance.is(0.6)
+                  ? { at: chance.some(at, 2) }
                   : {}),
               ...(pick ? { marks: [pick.name, chance.pick(ANSWERS)] } : {}),
               ...(hosts.includes(from) && hosts.includes(made)
@@ -1544,8 +1587,9 @@ function behaviour(chance: Chance, parts: Part[]): readonly Part[] | null {
     }
     case 'once': {
       // A choice that is fixed once passes Customize and cannot go live.
-      const box = boxOf(chance, parts, one, ['text']);
-      return box.name ? [{ part: 'once', type: one, box: box.name }] : null;
+      const of = to && chance.is(0.5) ? to : one;
+      const box = boxOf(chance, parts, of, ['text']);
+      return box.name ? [{ part: 'once', type: of, box: box.name }] : null;
     }
     case 'later': {
       const at = stagesIn(parts, one);
@@ -1582,19 +1626,24 @@ function behaviour(chance: Chance, parts: Part[]): readonly Part[] | null {
     }
     case 'worked': {
       const answer = chance.is(0.5);
-      const into = boxOf(chance, parts, one, [answer ? 'choice' : 'text']);
+      const of =
+        hosts.length && chance.is(0.4) ? linesOf(chance.pick(hosts)) : one;
+      const into = boxOf(chance, parts, of, [answer ? 'choice' : 'text']);
       const from = boxOf(
         chance,
         parts,
-        one,
+        of,
         [answer ? 'decimal' : 'text'],
         [into.name],
       );
-      return into.name && from.name && from.name !== into.name
+      return into.name &&
+        from.name &&
+        from.name !== into.name &&
+        into.name !== 'Item'
         ? [
             {
               part: 'worked',
-              type: one,
+              type: of,
               box: into.name,
               from: from.name,
               how: answer ? 'answer' : 'capitals',
@@ -1879,31 +1928,16 @@ export function smallerOnes(world: World): readonly World[] {
       for (const one of fewer('stages', part.stages))
         made.push(without(at, one as Part));
     if (part.part === 'button') {
-      const { at: gate, marks, lines: copied, ...rest } = part;
-      if (gate)
-        made.push(
-          without(at, {
-            ...rest,
-            ...(marks ? { marks } : {}),
-            ...(copied ? { lines: copied } : {}),
-          }),
-        );
-      if (marks)
-        made.push(
-          without(at, {
-            ...rest,
-            ...(gate ? { at: gate } : {}),
-            ...(copied ? { lines: copied } : {}),
-          }),
-        );
-      if (copied)
-        made.push(
-          without(at, {
-            ...rest,
-            ...(gate ? { at: gate } : {}),
-            ...(marks ? { marks } : {}),
-          }),
-        );
+      for (const key of ['at', 'marks', 'lines', 'day'] as const)
+        if (part[key])
+          made.push(
+            without(
+              at,
+              Object.fromEntries(
+                Object.entries(part).filter(([other]) => other !== key),
+              ) as unknown as Part,
+            ),
+          );
       for (const copy of part.copies)
         made.push(
           without(at, {
@@ -1957,6 +1991,111 @@ export function smallerOnes(world: World): readonly World[] {
     seen.add(key);
     return one.parts.some(({ part }) => part === 'type');
   });
+}
+const FRAME = new Set<Part['part']>([
+  'type',
+  'link',
+  'lines',
+  'stages',
+  'role',
+  'hidden',
+  'ownLines',
+]);
+/** Without boxes, lines and record types that nothing speaks of. */
+export function trimmed(world: World): World {
+  const spoken = new Set(
+    world.parts.flatMap((part) =>
+      // A role takes what is there, and a link names both its types.
+      part.part === 'link' || part.part === 'stages' || part.part === 'lines'
+        ? []
+        : names(part),
+    ),
+  );
+  const types = new Set(
+    [...spoken].map((one) => one.split(' ')[1]!.replace(/_lines$/u, '')),
+  );
+  const used = (one: string) => !types.size || types.has(one);
+  const linked = (one: string) =>
+    [...spoken].some((other) => other.startsWith(`type ${linesOf(one)}`)) ||
+    [...spoken].some((other) => other.split(' ')[1] === linesOf(one));
+  return standing({
+    ...world,
+    parts: world.parts.flatMap((part): Part[] => {
+      if (part.part === 'type')
+        return used(part.type)
+          ? [
+              {
+                ...part,
+                boxes: part.boxes.filter((box) =>
+                  spoken.has(b(part.type, box.name)),
+                ),
+              },
+            ]
+          : [];
+      if (part.part === 'lines')
+        return linked(part.type)
+          ? [
+              {
+                ...part,
+                boxes: part.boxes.filter(
+                  (box) =>
+                    box.name === 'Item' ||
+                    spoken.has(b(linesOf(part.type), box.name)),
+                ),
+              },
+            ]
+          : [];
+      return [part];
+    }),
+  });
+}
+/** Worlds with one or two or three of the things that something does or asks,
+ * and no more than those stand on; the least first. */
+export function coresOf(
+  world: World,
+  { type, of }: { readonly type: string; readonly of: string },
+): readonly World[] {
+  const frame = world.parts.filter(({ part }) => FRAME.has(part));
+  const does = world.parts.filter(({ part }) => !FRAME.has(part));
+  const sets: Part[][] = does.map((one) => [one]);
+  does.forEach((one, at) => {
+    does.slice(at + 1).forEach((two, next) => {
+      sets.push([one, two]);
+      for (const three of does.slice(at + next + 2))
+        sets.push([one, two, three]);
+    });
+  });
+  const withRoles = world.parts.some(({ part }) => part === 'role');
+  // One of them stands on the act, or on the stage, that the find is about.
+  const [, stage] = of.split(' at ');
+  const about = (part: Part) => {
+    if (part.part === 'button') return of === `${part.from} makes ${part.to}`;
+    if (!('type' in part) || part.type !== type) return false;
+    const move = 'move' in part ? part.move : 'at' in part ? part.at : null;
+    return (
+      !isMove(move) ||
+      (stage ? move[0] === stage : of === `${type} ${move.join('>')}`)
+    );
+  };
+  const near = sets.filter((some) => some.some(about));
+  const made = (near.length ? near : sets).flatMap((some) => {
+    const parts = world.parts.filter(
+      (part) => frame.includes(part) || some.includes(part),
+    );
+    return [
+      ...(withRoles
+        ? [{ parts: parts.filter(({ part }) => part !== 'role') }]
+        : []),
+      { ...world, parts },
+    ].map((one) => trimmed(standing(one)));
+  });
+  const seen = new Set<string>();
+  return made
+    .filter((one) => {
+      const key = JSON.stringify(one);
+      return sizeOf(one) < sizeOf(world) && !seen.has(key) && seen.add(key);
+    })
+    .sort((left, right) => sizeOf(left) - sizeOf(right));
 }
 /** Every stage is still reached from the first one. */
 function reached(moves: readonly Move[]): boolean {

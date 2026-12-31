@@ -77,6 +77,88 @@ export interface Map_ {
   readonly open: ReadonlySet<string>;
   readonly presses: number;
 }
+/** From which states one of these is reached, over presses that count. */
+export function leadsTo(
+  goals: Iterable<string>,
+  pressed: readonly Pressed[],
+  counts: (one: Pressed) => boolean,
+): ReadonlySet<string> {
+  const back = new Map<string, string[]>();
+  for (const one of pressed)
+    if (one.to !== undefined && counts(one))
+      back.set(one.to, [...(back.get(one.to) ?? []), one.from]);
+  const good = new Set(goals);
+  for (const at of good) for (const from of back.get(at) ?? []) good.add(from);
+  return good;
+}
+export interface Stuck {
+  readonly type: string;
+  readonly stage: string;
+  readonly name: string;
+  /** The states in which nothing that is known moves it on. */
+  readonly at: readonly string[];
+}
+/** Records that stand where their stage leads on, and nothing that was done
+ * ever moved them from there, but their own archive. */
+export function stuckIn(
+  world: World,
+  states: ReadonlyMap<string, readonly Stands[]>,
+  pressed: readonly Pressed[],
+): readonly Stuck[] {
+  const stuck: Stuck[] = [];
+  const stageIn = (at: string, name: string) =>
+    states.get(at)?.find((one) => one.name === name)?.stage;
+  const no = new Set(
+    pressed.flatMap(({ from, does, to }) =>
+      to === undefined && does.do === 'move'
+        ? [`${from} ${does.on} ${moveName(does.move)}`]
+        : [],
+    ),
+  );
+  for (const { type, moves } of partsOf(world, 'stages')) {
+    const names = new Set(
+      [...states.values()].flatMap((stands) =>
+        stands.filter((one) => one.type === type).map(({ name }) => name),
+      ),
+    );
+    for (const name of names) {
+      const good = leadsTo(
+        pressed
+          .filter(
+            (one) =>
+              one.to !== undefined &&
+              one.does.do !== 'archive' &&
+              stageIn(one.from, name) !== undefined &&
+              stageIn(one.from, name) !== stageIn(one.to, name),
+          )
+          .map(({ from }) => from),
+        pressed,
+        (one) => !(one.does.do === 'archive' && one.does.on === name),
+      );
+      for (const stage of new Set(moves.map(([from]) => from))) {
+        const at = [...states].flatMap(([key, stands]) => {
+          const one = stands.find((other) => other.name === name);
+          return one &&
+            !one.archived &&
+            one.stage === stage &&
+            // Where another one was archived nothing more was tried.
+            !stands.some(({ archived }) => archived) &&
+            !good.has(key) &&
+            // Each action there was pressed, and refused.
+            moves.every(
+              (move) =>
+                move[0] !== stage || no.has(`${key} ${name} ${moveName(move)}`),
+            )
+            ? [key]
+            : [];
+        });
+        if (at.length) stuck.push({ type, stage, name, at });
+      }
+    }
+  }
+  return stuck;
+}
+const size = (of: object) => Object.keys(of).length;
 export const NOTHING = '';
 export const typeOf = (name: string) => name.replace(/\d+$/u, '');
 /** The act as the design names it. */
@@ -134,7 +216,12 @@ export function valuesOf(world: World): ReadonlyMap<string, readonly string[]> {
     if (part.part === 'check') {
       const { test, type } = part;
       if (test.test === 'number')
-        add(type, test.box, ...around(test.by), String(test.by));
+        add(
+          type,
+          test.box,
+          ...around(test.by),
+          ...(test.than === 'equal' ? [String(test.by)] : []),
+        );
       else if (test.test === 'answer') add(type, test.box, ...ANSWERS);
       else if (test.test === 'answerOr') {
         add(type, test.box, ...ANSWERS);
@@ -150,8 +237,8 @@ export function valuesOf(world: World): ReadonlyMap<string, readonly string[]> {
     }
     if (part.part === 'waits') {
       const { asks, type } = part;
-      if (asks.ask === 'textGiven' || asks.ask === 'noOther')
-        add(type, asks.box, SOME.text);
+      if (asks.ask === 'textGiven') add(type, asks.box, SOME.text);
+      if (asks.ask === 'noOther') add(type, asks.box, SOME.text, 'Another');
       if (asks.ask === 'numberGiven') add(type, asks.box, SOME.number);
       if (asks.ask === 'linesIn') add(linesOf(type), asks.box, ...ANSWERS);
       if (asks.ask === 'linkedActive' && asks.box)
@@ -179,6 +266,10 @@ export function valuesOf(world: World): ReadonlyMap<string, readonly string[]> {
       add(part.type, part.aboveOnly[0], ...around(part.aboveOnly[1]));
     if (part.part === 'button') {
       if (part.marks) add(part.to, part.marks[0]);
+      if (part.day) {
+        add(part.from, part.day[0], SOME.date);
+        add(part.to, part.day[1]);
+      }
       for (const [from, into] of part.copies) {
         add(part.to, into);
         // What the new record is asked is tried where it is copied from.
@@ -203,6 +294,9 @@ export function valuesOf(world: World): ReadonlyMap<string, readonly string[]> {
 }
 
 interface Going {
+  /** Its own number stands behind each of its words: “no other one says the
+   * same” is about these records, and not about those of another try. */
+  readonly number: number;
   readonly ids: Map<string, string>;
   at: string;
 }
@@ -215,7 +309,12 @@ export interface Limits {
   readonly milliseconds: number;
   /** Records of one type at most: 1, or 2 where another one could matter. */
   readonly more: 1 | 2;
+  /** One find alone is looked for: it ends when that is there, or cannot be. */
+  readonly want?: { readonly kind: string; readonly of: string };
 }
+
+/** What a press that is known already costs, beside the worth of a new one. */
+const STEP = 0.7;
 
 export class Walk {
   readonly #n: Names;
@@ -231,6 +330,7 @@ export class Walk {
   readonly #going: Going[] = [];
   readonly #known = new Set<string>();
   readonly #did = new Set<string>();
+  readonly #refused = new Map<string, number>();
   readonly #byRole = new Set<string>();
   #line = 0;
   #presses = 0;
@@ -258,6 +358,39 @@ export class Walk {
     this.#most = new Map(
       this.#types.map((one) => [one, this.#second(one) ? limits.more : 1]),
     );
+    this.#gone = this.#watched();
+  }
+  /** Types of which somebody looks whether the record is still there: only
+   * their archive can matter to another one. */
+  readonly #gone: ReadonlySet<string>;
+  #watched(): ReadonlySet<string> {
+    const types = this.world.parts.flatMap((part): string[] => {
+      if (part.part === 'count') return [part.over];
+      if (part.part === 'kept') return [part.type, part.link];
+      if (part.part !== 'waits') return [];
+      const { asks, type } = part;
+      return asks.ask === 'linkedHereIn'
+        ? [asks.from]
+        : asks.ask === 'linesIn' || asks.ask === 'hasLine'
+          ? [linesOf(type)]
+          : asks.ask === 'noOther'
+            ? [type]
+            : asks.ask === 'linkedActive'
+              ? [asks.link]
+              : [];
+    });
+    // What links to such a record has to go before it.
+    for (const one of types)
+      for (const from of this.#types)
+        if (
+          !types.includes(from) &&
+          this.#targets(from).some(
+            ({ to }) =>
+              (to === 'parent' ? from.replace(/_lines$/u, '') : to) === one,
+          )
+        )
+          types.push(from);
+    return new Set(types);
   }
   /** Whether a second record of the type can matter to anybody. */
   #second(one: string): boolean {
@@ -333,6 +466,35 @@ export class Walk {
       return !seen.has(key) && seen.add(key);
     });
   }
+  /** A record that has nothing to do with those that are there brings nothing
+   * new: each of them was, or will be, tried by itself. */
+  #meets(one: string, does: Does, stands: readonly Stands[]): boolean {
+    if (!stands.length || (does.do === 'make' && size(does.links))) return true;
+    const targets = (of: string) => this.#targets(of).map(({ to }) => to);
+    return stands.some(
+      ({ type }) =>
+        // Some other one can be linked to both, or this one later.
+        (type !== one &&
+          !stands.some((other) => other.type === one) &&
+          this.#types.some(
+            (of) => targets(of).includes(one) && targets(of).includes(type),
+          )) ||
+        this.world.parts.some(
+          (part) =>
+            (part.part === 'later' &&
+              [part.type, part.link].includes(one) &&
+              [part.type, part.link].includes(type)) ||
+            (part.part === 'waits' &&
+              ((part.asks.ask === 'noOther' &&
+                part.type === one &&
+                type === one) ||
+                (part.asks.ask === 'linksAgree' && one !== 'c'))),
+        ),
+    );
+  }
+  /** An edit that changes nothing anybody asks about is tried once where the
+   * record, and what it links to, stand like this. */
+  readonly #idle = new Set<string>();
   /** Everything that can be tried where these records stand. */
   #acts(stands: readonly Stands[]): readonly { does: Does; weight: number }[] {
     const acts: { does: Does; weight: number }[] = [];
@@ -342,7 +504,8 @@ export class Walk {
       const count = many(one);
       if (count < this.#most.get(one)!)
         for (const does of this.#makes(one, stands))
-          acts.push({ does, weight: 2 + count * 20 });
+          if (this.#meets(one, does, stands))
+            acts.push({ does, weight: 2 + count * 20 });
     }
     for (const { name, type, archived, stage, boxes, links } of stands) {
       if (archived) continue;
@@ -395,7 +558,10 @@ export class Walk {
           });
         }
       }
-      if (!edits)
+      const where = `${type} ${String(stage)} ${Object.values(links)
+        .map((to) => stands.find((other) => other.name === to)?.stage)
+        .join(' ')}`;
+      if (!edits && !this.#idle.has(where) && this.#idle.add(where))
         acts.push({
           does: {
             do: 'edit',
@@ -404,7 +570,8 @@ export class Walk {
           },
           weight: 4,
         });
-      acts.push({ does: { do: 'archive', on: name }, weight: 6 });
+      if (this.#gone.has(type))
+        acts.push({ does: { do: 'archive', on: name }, weight: 6 });
     }
     return acts;
   }
@@ -438,12 +605,22 @@ export class Walk {
       ? this.driver.owner()
       : (second ? this.at.second : this.at.people).get(words)!;
   }
-  #value(one: string, box: Box | undefined, value: string): ImmutableJsonValue {
+  #value(
+    one: string,
+    box: Box | undefined,
+    value: string,
+    going: Going,
+  ): ImmutableJsonValue {
+    if (box?.kind === 'text') return `${value} ${String(going.number)}`;
     if (box?.kind === 'choice') return this.#n.answer(one, box.name, value);
     if (box?.kind === 'yesNo') return value === 'true';
     return value;
   }
-  #values_(one: string, boxes: Readonly<Record<string, string | null>>) {
+  #values_(
+    one: string,
+    boxes: Readonly<Record<string, string | null>>,
+    going: Going,
+  ) {
     return Object.fromEntries(
       Object.entries(boxes).map(([name, value]) => [
         this.#n.box(one, name),
@@ -453,6 +630,7 @@ export class Walk {
               one,
               this.#boxes.get(one)?.find((box) => box.name === name),
               value,
+              going,
             ),
       ]),
     );
@@ -480,7 +658,7 @@ export class Walk {
         {
           recordId: randomUUID(),
           legalEntityId: COMPANY,
-          values: { ...name, ...this.#values_(type, does.boxes) },
+          values: { ...name, ...this.#values_(type, does.boxes, going) },
           relations: Object.fromEntries(
             Object.entries(does.links).map(([to, other]) => [
               n.link(type, to),
@@ -509,7 +687,7 @@ export class Walk {
       return driver.invoke(
         run,
         actOf(n, does),
-        { ...(await input()), patch: this.#values_(type, does.boxes) },
+        { ...(await input()), patch: this.#values_(type, does.boxes, going) },
         false,
       );
     const act = actOf(n, does);
@@ -642,7 +820,9 @@ export class Walk {
                       ? this.#plain(String(value), n.answer(one, box.name, ''))
                       : box.kind === 'number' || box.kind === 'decimal'
                         ? String(Number(value))
-                        : String(value),
+                        : box.kind === 'text'
+                          ? String(value).replace(/ \d+$/u, '')
+                          : String(value),
                 ],
               ];
             }),
@@ -664,13 +844,18 @@ export class Walk {
   }
   #stateOf(stands: readonly Stands[]): string {
     const key = stands
-      .map(
-        ({ name, stage, archived, boxes, links }) =>
-          `${name}${stage ? ` ${stage}` : ''}${archived ? ' archived' : ''}${Object.entries(
-            { ...links, ...boxes },
-          )
-            .map(([box, value]) => ` ${box}=${String(value)}`)
-            .join('')}`,
+      .map(({ name, stage, archived, boxes, links }) =>
+        // Where an archived one stood says nothing any more.
+        archived
+          ? `${name} archived${Object.values(links)
+              .map((to) => ` ${String(to)}`)
+              .join('')}`
+          : `${name}${stage ? ` ${stage}` : ''}${Object.entries({
+              ...links,
+              ...boxes,
+            })
+              .map(([box, value]) => ` ${box}=${String(value)}`)
+              .join('')}`,
       )
       .join('; ');
     if (!this.#states.has(key)) {
@@ -698,6 +883,12 @@ export class Walk {
 
   // ---------------------------------------------------------- the walking
 
+  #begun = 0;
+  #begin(): Going {
+    this.#begun += 1;
+    return { number: this.#begun, ids: new Map(), at: NOTHING };
+  }
+
   async #do(going: Going, does: Does, who: string): Promise<boolean> {
     const from = going.at;
     this.#presses += 1;
@@ -708,6 +899,11 @@ export class Walk {
       said = `THROWN ${(error as Error).message}`;
     }
     const ok = said === 'succeeded';
+    if (!ok)
+      this.#refused.set(
+        plainAct(does),
+        (this.#refused.get(plainAct(does)) ?? 0) + 1,
+      );
     if (ok) {
       await this.#look(going);
       this.#did.add(plainAct(does));
@@ -725,24 +921,60 @@ export class Walk {
     const { left } = this.#states.get(key)!;
     let best: { at: number; worth: number } | null = null;
     left.forEach(({ does, weight }, at) => {
-      const worth = weight + (this.#did.has(plainAct(does)) ? 4 : 0);
+      const worth =
+        weight +
+        // Never done yet: it is tried in a few places before all the rest.
+        (this.#did.has(plainAct(does))
+          ? 4
+          : -Math.max(0, 6 - (this.#refused.get(plainAct(does)) ?? 0))) -
+        (this.#worry.has(key) ? 30 : 0);
       if (!best || worth < best.worth) best = { at, worth };
     });
     return best;
   }
+  /** Where a record seems to be stuck, everything is tried first that could
+   * lead on from there: then it is known, and not only not seen. */
+  readonly #worry = new Set<string>();
+  #worries(): void {
+    this.#worry.clear();
+    const states = new Map(
+      [...this.#states].map(([key, one]) => [key, one.stands]),
+    );
+    const seen = new Set<string>();
+    for (const { type, stage, at } of stuckIn(
+      this.world,
+      states,
+      this.#pressed,
+    )) {
+      if (seen.has(`${type} ${stage}`)) continue;
+      seen.add(`${type} ${stage}`);
+      // The one with the fewest records: it was come to in the shortest way.
+      const [first] = [...at].sort((left, right) => left.length - right.length);
+      const from = new Set([first!]);
+      for (const key of from) {
+        this.#worry.add(key);
+        for (const one of this.#ways.get(key) ?? []) from.add(one.to!);
+      }
+    }
+  }
   /** The shortest known way from a state to one where something is left. */
   #wayOn(from: string, most: number): Pressed[] | null {
     const came = new Map<string, Pressed | null>([[from, null]]);
+    const far = new Map([[from, 0]]);
     let found: string | null = null;
     let worth = most;
     for (const [at] of came) {
       const best = this.#best(at);
-      if (best && best.worth < worth) {
+      const costs = far.get(at)! * STEP;
+      if (best && best.worth + costs < worth) {
         found = at;
-        worth = best.worth;
+        worth = best.worth + costs;
       }
       for (const one of this.#ways.get(at) ?? [])
-        if (!came.has(one.to!)) came.set(one.to!, one);
+        if (!came.has(one.to!)) {
+          came.set(one.to!, one);
+          far.set(one.to!, far.get(at)! + 1);
+        }
     }
     if (found === null) return null;
     const way: Pressed[] = [];
@@ -753,20 +985,61 @@ export class Walk {
     }
     return way;
   }
+  /** Whether the one thing that is looked for is decided. */
+  #decided(): boolean {
+    const { want } = this.limits;
+    if (!want) return false;
+    if (want.kind === 'never') return this.#did.has(want.of);
+    if (want.kind === 'untold')
+      return (this.#refused.get(want.of) ?? 0) > 2 && this.#did.has(want.of);
+    if (want.kind !== 'stuck') return this.#presses > 150;
+    const { states, open } = this.#map();
+    const stuck = stuckIn(this.world, states, this.#pressed).filter(
+      ({ type, stage }) => `${type} at ${stage}` === want.of,
+    );
+    // Nobody is stuck there after so many tries: this world does not show it.
+    if (!stuck.length) return this.#presses > 90;
+    return stuck.some(({ name, at }) => {
+      const unsure = leadsTo(
+        open,
+        this.#pressed,
+        (one) => !(one.does.do === 'archive' && one.does.on === name),
+      );
+      return at.some((key) => !unsure.has(key));
+    });
+  }
+  #map(): Map_ {
+    return {
+      states: new Map([...this.#states].map(([key, one]) => [key, one.stands])),
+      pressed: this.#pressed,
+      open: new Set(
+        [...this.#states].flatMap(([key, { left }]) =>
+          left.some(({ weight }) => weight < 7 || weight >= 20) ? [key] : [],
+        ),
+      ),
+      presses: this.#presses,
+    };
+  }
   async run(): Promise<Map_> {
     const until = performance.now() + this.limits.milliseconds;
     // The release was tried out when it went live: those records are not ours.
-    await this.#look({ ids: new Map(), at: NOTHING });
+    await this.#look(this.#begin());
     this.#states.clear();
     this.#stateOf([]);
     const enough = () =>
       this.#presses >= this.limits.presses || performance.now() > until;
-    let going: Going = { ids: new Map(), at: NOTHING };
+    let going: Going = this.#begin();
+    let looked = 0;
     while (!enough()) {
+      if (this.#presses >= Math.max(this.limits.want ? 8 : 40, looked + 12)) {
+        looked = this.#presses;
+        if (this.#decided()) break;
+        this.#worries();
+      }
       const best = this.#best(going.at);
       const here = best?.worth ?? Infinity;
       // Something new is better than one more of what is known.
-      if (!best || here >= 7) {
+      if (!best || here >= 0) {
         const others = [...this.#going, going].flatMap((one) => {
           const way = this.#wayOn(one.at, Infinity);
           return way ? [{ one, way }] : [];
@@ -774,7 +1047,7 @@ export class Walk {
         const start = this.#wayOn(NOTHING, Infinity);
         if (!best && !others.length && !start) break;
         const worthOf = (at: string, way: Pressed[]) =>
-          this.#best(way.at(-1)?.to ?? at)!.worth + way.length;
+          this.#best(way.at(-1)?.to ?? at)!.worth + way.length * STEP;
         const choices = [
           ...others.map(({ one, way }) => ({
             going: one,
@@ -789,7 +1062,7 @@ export class Walk {
         if (next.going !== going) {
           if (going.ids.size && !this.#going.includes(going))
             this.#going.push(going);
-          going = next.going ?? { ids: new Map(), at: NOTHING };
+          going = next.going ?? this.#begin();
           const at = this.#going.indexOf(going);
           if (at >= 0) this.#going.splice(at, 1);
         }
@@ -827,16 +1100,7 @@ export class Walk {
       }
       await this.#do(going, does, who);
     }
-    return {
-      states: new Map([...this.#states].map(([key, one]) => [key, one.stands])),
-      pressed: this.#pressed,
-      open: new Set(
-        [...this.#states].flatMap(([key, { left }]) =>
-          left.some(({ weight }) => weight < 7 || weight >= 20) ? [key] : [],
-        ),
-      ),
-      presses: this.#presses,
-    };
+    return this.#map();
   }
   #strange = 0;
 }

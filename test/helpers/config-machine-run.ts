@@ -15,22 +15,27 @@ import {
 import { hireBase, hireRelease, type Row } from './company-rule-fixture.js';
 import {
   judged,
+  offered,
   shapeOf,
   type Checker,
   type Find,
 } from './config-machine-judge.js';
 import {
   changesOf,
+  coresOf,
+  namesOf,
   smallerOnes,
   sizeOf,
   standing,
   tagOf,
+  trimmed,
   whoOf,
   worldOf,
   type Part,
   type World,
 } from './config-machine-make.js';
 import {
+  actOf,
   partsOf,
   Walk,
   type Limits,
@@ -47,16 +52,20 @@ export function put(
   tag: string,
   base: Row = hireBase(),
 ): { readonly design: Row } | { readonly refused: Part; readonly why: string } {
-  let design = base;
-  for (const { part, changes } of changesOf(world, tag)) {
-    const applied = applyCustomizationPatches(
-      design,
-      changes as unknown as CustomizationPatch[],
-    );
-    if (applied.status !== 'applied')
-      return { refused: part, why: JSON.stringify(applied).slice(0, 300) };
-    design = applied.authored as Row;
+  const all = changesOf(world, tag);
+  const applied = applyCustomizationPatches(
+    base,
+    all.flatMap(({ changes }) => changes) as unknown as CustomizationPatch[],
+  );
+  if (applied.status !== 'applied') {
+    let at = (applied as { patchIndex?: number }).patchIndex ?? 0;
+    const refused = all.find(({ changes }) => (at -= changes.length) < 0)!;
+    return {
+      refused: refused.part,
+      why: JSON.stringify(applied).slice(0, 300),
+    };
   }
+  const design = applied.authored as Row;
   return { design };
 }
 const kindOf = (part: Part) =>
@@ -93,7 +102,14 @@ export async function checkerOf(folder?: string): Promise<Checker> {
       ? join(resolve(folder), 'packages/canonical-model/src/config-check.ts')
       : '../../packages/canonical-model/src/config-check.js'
   )) as { checkConfig: Checker };
-  return checkConfig;
+  // The first form of the check had hints without the act they are about.
+  return (design, more) => {
+    const report = checkConfig(design, more);
+    const hints = report.hints as readonly unknown[];
+    return !hints.some((one) => typeof one === 'object')
+      ? ({ ...report, hints: undefined } as unknown as ReturnType<Checker>)
+      : report;
+  };
 }
 
 // ----------------------------------------------------------- many worlds
@@ -101,6 +117,7 @@ export async function checkerOf(folder?: string): Promise<Checker> {
 export interface Job {
   readonly tag: string;
   readonly world: World;
+  readonly want?: Limits['want'];
 }
 /** A map as it is written to a file. */
 interface Kept {
@@ -395,6 +412,8 @@ function holdsIn(small: string, large: string): boolean {
   });
 }
 
+/** Smaller worlds of one find in one round. */
+const MOST = 14;
 /** Makes finds small: whatever can go while the find stays goes, a round for
  * all of them at a time. */
 async function shrunk(
@@ -416,13 +435,22 @@ async function shrunk(
     if (!map) {
       // Before anything is pressed: does the check still say the same here?
       const verdict = [...report.types].filter(([type]) => own(type));
-      return find.kind === 'alarm'
-        ? report.findings.some(({ answer }) => answer === 'doesNotHold')
-          ? find
-          : null
-        : verdict.some(([, one]) => one === 'holds')
-          ? find
-          : null;
+      const mine = verdict.find(
+        ([type]) => type === namesOf(tag).entity(find.type),
+      )?.[1];
+      const does = offered(world).get(find.of);
+      if (!mine || (find.kind !== 'stuck' && !does)) return null;
+      return (
+        find.kind === 'alarm'
+          ? report.findings.some(
+              ({ answer, subject }) =>
+                answer === 'doesNotHold' &&
+                subject === actOf(namesOf(tag), does!),
+            )
+          : mine === 'holds'
+      )
+        ? find
+        : null;
     }
     const all = judged(world, tag, map, report).filter((one) =>
       same(one, find),
@@ -430,25 +458,34 @@ async function shrunk(
     return all.find(({ sure }) => sure) ?? all[0] ?? null;
   };
   for (let round = 0; round < 12; round += 1) {
-    const jobs: (Job & { of: (typeof now)[number] })[] = [];
+    const jobs: (Omit<Job, 'want'> & { of: (typeof now)[number] })[] = [];
     for (const one of now) {
       if (one.done) continue;
       const { world, find } = one.found;
-      const some = [...one.next, ...smallerOnes(world)]
-        .filter((other) => {
-          const key = JSON.stringify(other);
-          return !one.tried.has(key) && one.tried.add(key);
-        })
-        .flatMap((other) => {
-          count.tags += 1;
-          const tag = tagOf(count.tags);
-          return stays(other, tag, find, null) ? [{ tag, world: other }] : [];
-        });
-      if (!some.length) one.done = true;
-      for (const job of some.slice(0, 16)) jobs.push({ ...job, of: one });
-      // What did not fit into this round comes in the next one.
-      for (const { world: other } of some.slice(16))
-        one.tried.delete(JSON.stringify(other));
+      // First the few parts that may be all it takes, then one by one.
+      const cores = round === 0 ? coresOf(world, find) : [];
+      const all = [
+        ...one.next,
+        ...(cores.length ? cores : [trimmed(world), ...smallerOnes(world)]),
+      ];
+      let took = 0;
+      let left = false;
+      for (const other of all) {
+        const key = JSON.stringify(other);
+        if (one.tried.has(key) || sizeOf(other) >= sizeOf(world)) continue;
+        // What does not fit into this round comes in the next one.
+        if (took === MOST) {
+          left = true;
+          break;
+        }
+        one.tried.add(key);
+        count.tags += 1;
+        const tag = tagOf(count.tags);
+        if (!stays(other, tag, find, null)) continue;
+        took += 1;
+        jobs.push({ tag, world: other, of: one });
+      }
+      if (!took && !left && !cores.length) one.done = true;
     }
     if (!jobs.length) break;
     console.log(
@@ -457,11 +494,18 @@ async function shrunk(
     const went = new Map<(typeof now)[number], Found[]>();
     const byTag = new Map(jobs.map((job) => [job.tag, job]));
     await sent(
-      inTens(jobs, setting.together).map((some) => ({
-        jobs: some.map(({ tag, world }) => ({ tag, world })),
+      // They are small, so more of them go into one application.
+      inTens(
+        jobs,
+        Math.min(45, Math.max(12, Math.ceil(jobs.length / setting.beside))),
+      ).map((some) => ({
+        jobs: some.map(({ tag, world, of }) => ({
+          ...{ tag, world },
+          want: { kind: of.found.find.kind, of: of.found.find.of },
+        })),
       })),
       setting,
-      { ...setting.limits, presses: 700 },
+      { ...setting.limits, presses: 300 },
       (kept) => {
         for (const { tag, world, ...rest } of kept) {
           const map = mapOf({ tag, world, ...rest });

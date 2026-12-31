@@ -18,9 +18,11 @@ import {
 } from './config-machine-make.js';
 import {
   actOf,
+  leadsTo,
   NOTHING,
   partsOf,
   plainAct,
+  stuckIn,
   typeOf,
   type Does,
   type Map_,
@@ -86,21 +88,6 @@ export function waysFrom(map: Map_): ReadonlyMap<string, readonly Pressed[]> {
     for (const one of on.get(at) ?? [])
       if (!ways.has(one.to!)) ways.set(one.to!, [...way, one]);
   return ways;
-}
-
-/** From which states one of these is reached, over presses that count. */
-function leadsTo(
-  goals: ReadonlySet<string>,
-  pressed: readonly Pressed[],
-  counts: (one: Pressed) => boolean,
-): ReadonlySet<string> {
-  const back = new Map<string, string[]>();
-  for (const one of pressed)
-    if (one.to !== undefined && counts(one))
-      back.set(one.to, [...(back.get(one.to) ?? []), one.from]);
-  const good = new Set(goals);
-  for (const at of good) for (const from of back.get(at) ?? []) good.add(from);
-  return good;
 }
 
 export function judged(
@@ -179,7 +166,14 @@ export function judged(
     if (!report.hints || hintsOn(does).length) continue;
     if (does.do === 'edit' && notWalked(type)) continue;
     // It never said that this one can do it at this stage: then it is told.
-    const last = shortest(no.filter((one) => says(one)));
+    const last = shortest(
+      no.filter(
+        (one) =>
+          says(one) &&
+          // A button that makes one record shows that record afterwards.
+          !/already raised one/u.test(one.said),
+      ),
+    );
     if (!last) continue;
     finds.push({
       kind: 'untold',
@@ -192,41 +186,22 @@ export function judged(
   }
 
   // A record that stands where its stage leads on, and nothing ever moves it.
+  const seen = stuckIn(world, map.states, map.pressed);
   for (const { type, moves } of partsOf(world, 'stages')) {
     if (verdict(type) !== 'holds') continue;
     for (const stage of new Set(moves.map(([from]) => from))) {
-      const names = new Set(
-        [...map.states.values()].flatMap((stands) =>
-          stands
-            .filter((one) => one.type === type && one.stage === stage)
-            .map(({ name }) => name),
-        ),
-      );
-      const stuck: { at: string; sure: boolean }[] = [];
-      for (const name of names) {
-        const byItself = (one: Pressed) =>
-          one.does.do === 'archive' && one.does.on === name;
-        const goes = new Set(
-          map.pressed
-            .filter(
-              (one) =>
-                one.to !== undefined &&
-                one.does.do !== 'archive' &&
-                stageOf(map, one.from, name) !== stageOf(map, one.to, name),
-            )
-            .map(({ from }) => from),
-        );
-        const good = leadsTo(goes, map.pressed, (one) => !byItself(one));
-        const unsure = leadsTo(map.open, map.pressed, (one) => !byItself(one));
-        for (const [at, stands] of map.states) {
-          const one = stands.find((other) => other.name === name);
-          if (!one || one.archived || one.stage !== stage) continue;
-          // Where another one was archived nothing more was tried.
-          if (stands.some(({ archived }) => archived)) continue;
-          if (!good.has(at) && ways.has(at))
-            stuck.push({ at, sure: !unsure.has(at) });
-        }
-      }
+      const stuck = seen
+        .filter((one) => one.type === type && one.stage === stage)
+        .flatMap(({ name, at }) => {
+          const unsure = leadsTo(
+            map.open,
+            map.pressed,
+            (one) => !(one.does.do === 'archive' && one.does.on === name),
+          );
+          return at.flatMap((key) =>
+            ways.has(key) ? [{ at: key, sure: !unsure.has(key) }] : [],
+          );
+        });
       if (!stuck.length) continue;
       const told = moves
         .filter(([from]) => from === stage)
@@ -310,7 +285,9 @@ export function judged(
       way: wayTo(example.from, example),
     });
   }
-  return finds;
+  // What nobody ever stood before follows from what stopped them earlier.
+  const own = finds.filter(({ way }) => way.length);
+  return own.length ? own : finds;
 }
 const stageOf = (map: Map_, at: string, name: string) =>
   map.states.get(at)?.find((one) => one.name === name)?.stage ?? null;
