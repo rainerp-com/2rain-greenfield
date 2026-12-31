@@ -406,26 +406,31 @@ function acting(w: OlderPapersWorld, surfaceId: string, actionId: string) {
         EVE,
       ],
     );
-  /** A reading function of the database, as the manager. */
-  const told = async <T>(
+  /** A reading function of the database, as the login of the program asks it for
+   * this person. */
+  const toldTo = async <T>(
+    principal: string,
+    sql: string,
+    values: readonly unknown[],
+  ): Promise<T> => {
+    const client = await w.runtimePool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+        [w.tenantId, w.environmentId, principal],
+      );
+      return (await client.query<{ told: T }>(sql, [...values])).rows[0]!.told;
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  };
+  const told = <T>(
     sql: string,
     values: (view: RequestRuntimeView) => readonly unknown[],
   ): Promise<T> =>
-    as('manager', async (view) => {
-      const client = await w.runtimePool.connect();
-      try {
-        await client.query('BEGIN');
-        await client.query(
-          "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
-          [w.tenantId, w.environmentId, w.manager],
-        );
-        return (await client.query<{ told: T }>(sql, [...values(view)]))
-          .rows[0]!.told;
-      } finally {
-        await client.query('ROLLBACK');
-        client.release();
-      }
-    });
+    as('manager', (view) => toldTo<T>(w.manager, sql, values(view)));
   /** What the tax report and Close say of a paper: `posted`, or why it is not. */
   const coverage = async (company: string, [, record]: Paper) => {
     const seen = await told<{
@@ -484,7 +489,7 @@ function acting(w: OlderPapersWorld, surfaceId: string, actionId: string) {
     listFor,
     thing: at,
     taxOn,
-    told,
+    toldTo,
     coverage,
     payStand,
     openingBills,

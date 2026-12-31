@@ -1,4 +1,4 @@
-// postgres-suite: postgres-978 (estimate 45 s)
+// postgres-suite: postgres-686 (estimate 80 s)
 /**
  * ADOPT-1, slice 2, on PostgreSQL: a thousand older papers under one yes, with one
  * among them that goes bad behind it. A press ends when its time is over, and the

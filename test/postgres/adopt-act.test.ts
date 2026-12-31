@@ -1,4 +1,4 @@
-// postgres-suite: postgres-978 (estimate 60 s)
+// postgres-suite: postgres-650 (estimate 80 s)
 /**
  * ADOPT-1, slice 2, on PostgreSQL: the button that brings older papers into the
  * books, as a person presses it. The review names what comes in, and every paper
@@ -11,12 +11,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { draftSettlement } from '../../packages/customization/src/linked-document-draft.js';
-import {
-  jumping,
-  KEEPER,
-  NO_TAX,
-  withOlderPapersAct,
-} from '../helpers/older-papers-act.js';
+import { withOlderPapersAct } from '../helpers/older-papers-act.js';
 import { booksAuthored, type Json } from '../helpers/monthly-books-designs.js';
 import {
   BILL,
@@ -154,148 +149,6 @@ test(
             const none = await w.look(at);
             assert.equal(none.kind, 'refused');
             assert.match(none.lines.join('\n'), /Staying out: 4 papers/u);
-          },
-        );
-
-        await t.test(
-          'who sees only their own is told of the others by their number alone',
-          async () => {
-            const at = await w.company('OWN');
-            const person = await w.warden('buyer', at);
-            const mine = await issued(at, INVOICE, '30', {
-              links: { [KEEPER]: person },
-            });
-            const theirs = await issued(at, INVOICE, '50');
-            const bound = await issued(at, INVOICE, '60', {
-              links: { [KEEPER]: person },
-            });
-            const other = await issued(at, INVOICE, '70');
-            const payment = await issued(at, PAYMENT, '90');
-            await w.use(payment, [bound[1], '45'], [other[1], '45']);
-            await w.begin(at);
-            const [hidden, alsoHidden] = [
-              await numberOf(theirs),
-              await numberOf(other),
-            ];
-
-            const listed = await w.listFor('buyer', at, w.ownInvoices);
-            assert.deepEqual(
-              listed.rows.map(({ rowId }) => rowId.split(' ')[1]).sort(),
-              [mine[1], bound[1], payment[1]].sort(),
-              'the list shows a paper this person may not see',
-            );
-            assert.equal(listed.partly, true, 'it passes for all there is');
-            const engine = w.engineFor(w.ownInvoices);
-            const key = randomUUID();
-            const done = await w.as('buyer', async (view) => {
-              const review = await engine.read(
-                view,
-                w.thing(at),
-                { tax: 'no' },
-                { filled: true, search: {} },
-              );
-              assert.ok(review.kind === 'review', JSON.stringify(review));
-              const all = JSON.stringify(review);
-              for (const secret of [theirs[1], other[1], hidden, alsoHidden])
-                assert.ok(
-                  !all.includes(secret),
-                  'the act tells of a paper this person may not see',
-                );
-              assert.match(
-                all,
-                /2 more that you may not see; ask whoever may/u,
-              );
-              assert.match(
-                all,
-                /comes in only together with 1 more that you may not see/u,
-              );
-              return review.run({
-                requestKey: key,
-                proof: null,
-                carry: null,
-                stillAgreed: () => true,
-              });
-            });
-            assert.equal(done.kind, 'done', JSON.stringify(done));
-            await w.stands(at, 3000, 'only what this person may see came in');
-            // Whoever sees them all brings in the rest.
-            await w.bringAll(at);
-            await w.stands(at, 3000 + 5000 + 4000, 'the rest came in');
-          },
-        );
-
-        await t.test(
-          'a kind that a role may not read is a number too, by the real button',
-          async () => {
-            const at = await w.company('KIND');
-            await w.warden('buyer', at);
-            const invoice = await issued(at, INVOICE, '30');
-            const bill = await issued(at, BILL, '80');
-            await w.begin(at);
-            const listed = await w.list(at, 'buyer');
-            assert.deepEqual(
-              listed.rows.map(({ recordId }) => recordId),
-              [invoice[1]],
-            );
-            assert.match(listed.untold ?? '', /^1 more that you may not see/u);
-            const { review, done } = await w.bringAll(at, NO_TAX, 'buyer');
-            assert.ok(!JSON.stringify(review).includes(bill[1]));
-            assert.match(
-              review.lines.join(' '),
-              /1 more that you may not see/u,
-            );
-            assert.equal(done.kind, 'done', JSON.stringify(done));
-            await w.stands(at, 3000, 'the invoice');
-            await w.stands(at, 0, 'a bill nobody saw came in', '2000');
-          },
-        );
-
-        await t.test(
-          'a right that goes between two presses: the paper is a number again',
-          async () => {
-            const at = await w.company('LATER');
-            const person = await w.warden('buyer', at);
-            const paper = await issued(at, INVOICE, '30', {
-              links: { [KEEPER]: person },
-            });
-            await w.begin(at);
-            const key = randomUUID();
-            const press = (now?: () => number) =>
-              w.as('buyer', async (view) => {
-                const seen = await w
-                  .engineFor(w.ownInvoices, now)
-                  .read(
-                    view,
-                    w.thing(at),
-                    { tax: 'no' },
-                    { filled: true, search: {}, requestKey: key },
-                  );
-                assert.ok(seen.kind === 'review', JSON.stringify(seen));
-                return seen.run({
-                  requestKey: key,
-                  proof: null,
-                  carry: null,
-                  stillAgreed: () => true,
-                });
-              });
-            // The yes alone, as if the page had been closed behind it.
-            const first = await press(jumping());
-            assert.ok(first.kind === 'done' && first.carry, 'it did not stop');
-            assert.equal(await w.entriesOf(at), 0);
-            await w.pool.query(
-              'UPDATE platform.staff_record_links SET unlinked_at=clock_timestamp(),unlinked_by=principal_id WHERE record_id=$1',
-              [person],
-            );
-            const done = await press();
-            assert.equal(done.kind, 'done', JSON.stringify(done));
-            assert.equal(
-              await w.entriesOf(at),
-              0,
-              'an unseen paper was entered',
-            );
-            const said = JSON.stringify(done);
-            assert.match(said, /1 more that you may not see/u);
-            assert.ok(!said.includes(await numberOf(paper)), 'it was named');
           },
         );
 

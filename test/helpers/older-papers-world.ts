@@ -153,7 +153,7 @@ async function worldOf(
       }),
   });
   /** The two columns by which a use names its money and its paper. */
-  const storage = (type: string): readonly [string, string] => {
+  const ends = (type: string): readonly [string, string] => {
     const links = books.storage.relations.filter(
       ({ sourceEntityId }) => sourceEntityId === `${NS}:entity.${type}`,
     );
@@ -357,7 +357,7 @@ async function worldOf(
       for (const type of new Set(group.map(([type]) => USES[type]!))) {
         if (!type) continue;
         const t = table(type);
-        const [from, to] = storage(type);
+        const [from, to] = ends(type);
         const pair = 'unnest($1::uuid[],$2::uuid[],$3::integer[])';
         await again(
           t.name,
@@ -710,6 +710,7 @@ async function worldOf(
     use,
     voidIt,
     copies,
+    ends,
     begin,
     tie,
     stands,
