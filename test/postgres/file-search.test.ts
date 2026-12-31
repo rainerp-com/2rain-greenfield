@@ -1,0 +1,550 @@
+// postgres-suite: postgres-900 (estimate 120 s)
+/**
+ * FILE-SEARCH-1 on PostgreSQL: a file on a record of a made-up type is read
+ * after it is saved, and the search over everything finds the record by a code
+ * in it, with the file, the page and the words. Who may not open the file, or
+ * not see the record, learns nothing, not even that there is more.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import pg from 'pg';
+
+import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import { FIND_SOURCE } from '../../packages/canonical-model/src/find-source.js';
+import {
+  FILE_READER_LOGIN,
+  fileTextWorker,
+} from '../../packages/postgres-provider/src/file-text-work.js';
+import {
+  documentDeadline,
+  type DocumentTarget,
+} from '../../packages/runtime/src/document-gateway.js';
+import { COMPANY, NS } from '../agent/agent-world.js';
+import {
+  JOB,
+  keyedRoleReadsRelease,
+  MACHINE,
+  ownJobs,
+  VISIT,
+} from '../helpers/role-reads-fixture.js';
+import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
+import { readyList } from '../helpers/source-lists.js';
+
+const LIST = `${NS}:surface.custom_find_anything_list`;
+const PIXEL = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+const plain = (html: string) =>
+  html
+    .replaceAll(/<[^>]+>/gu, ' ')
+    .replaceAll(/\s+/gu, ' ')
+    .trim();
+
+/** A PDF as the upload takes it today, written by hand: one page a text. */
+function manual(...pages: string[]) {
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Count ${String(pages.length)} /Kids [${pages.map((_, i) => `${String(4 + 2 * i)} 0 R`).join(' ')}] >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    ...pages.flatMap((words, i) => {
+      const content = `BT /F1 11 Tf 40 700 Td (${words}) Tj ET`;
+      return [
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents ${String(5 + 2 * i)} 0 R >>`,
+        `<< /Length ${String(content.length)} >>\nstream\n${content}\nendstream`,
+      ];
+    }),
+  ];
+  let out = '%PDF-1.4\n';
+  const places = objects.map((object, i) => {
+    const at = out.length;
+    out += `${String(i + 1)} 0 obj\n${object}\nendobj\n`;
+    return `${String(at).padStart(10, '0')} 00000 n \n`;
+  });
+  const size = String(objects.length + 1);
+  return Buffer.from(
+    `${out}xref\n0 ${size}\n0000000000 65535 f \n${places.join('')}trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${String(out.length)}\n%%EOF\n`,
+    'latin1',
+  );
+}
+
+test(
+  'a record is found by the words in its files',
+  { timeout: 900_000 },
+  async (t) => {
+    const release = keyedRoleReadsRelease(
+      ownJobs,
+      readyList(FIND_SOURCE) as never,
+    );
+    const w = await roleReadsWorldOf('file-search', release);
+    const { admin } = w;
+    await admin.query(
+      `ALTER DATABASE "${w.world.databaseName}" SET north_star.isolated_document_demo='on'`,
+    );
+    const app = await startComposedApplication({
+      databaseUrl: w.world.databaseUrl,
+      port: 0,
+      tenantSlug: w.world.tenantSlug,
+      compiledApplication: release as never,
+      documentDemoScanner: true,
+    });
+    const readerUrl = new URL(w.world.databaseUrl);
+    readerUrl.username = FILE_READER_LOGIN;
+    const readerPool = new pg.Pool({
+      connectionString: readerUrl.href,
+      max: 2,
+    });
+    const reader = fileTextWorker(readerPool);
+    try {
+      const find = async (
+        q: string,
+        actor: string = w.ana.actor,
+        company: string = COMPANY,
+      ) => {
+        const response = await fetch(
+          `${app.baseUrl}/?${new URLSearchParams({ surface: LIST, [scope]: company, q }).toString()}`,
+          {
+            headers: { cookie: `northstar-demo-actor=${actor}` },
+            redirect: 'manual',
+          },
+        );
+        const body = await response.text();
+        assert.equal(response.status, 200, `${q}: ${String(response.status)}`);
+        return {
+          body: plain(body).replaceAll(q, 'X'),
+          rows: [
+            ...body.matchAll(/<tr data-compact-card[^>]*>([\s\S]*?)<\/tr>/gu),
+          ]
+            .map(([, row]) =>
+              [
+                ...row!.matchAll(
+                  /<td data-column-label="[^"]+"[^>]*>([\s\S]*?)<\/td>/gu,
+                ),
+              ].map(([, cell]) => plain(cell!)),
+            )
+            // The type's own values, and what nearly fits, others prove.
+            .filter(([, , where]) => /\.(?:pdf|png)\b/u.test(where ?? '')),
+        };
+      };
+      const start = await fetch(
+        `${app.baseUrl}/?${new URLSearchParams({
+          surface: `${NS}:surface.${MACHINE}_list`,
+          [`${NS}:parameter.${MACHINE}_list_legal_entity_scope`]: COMPANY,
+        }).toString()}`,
+        { headers: { cookie: `northstar-demo-actor=${w.ana.actor}` } },
+      );
+      const scope = [
+        .../<form class="shell-search"[\s\S]*?<\/form>/u
+          .exec(await start.text())![0]
+          .matchAll(/name="([^"]+)" value/gu),
+      ]
+        .map(([, name]) => name!)
+        .find((name) => name.startsWith(`${NS}:parameter.`))!;
+      const documents = app.runtime.documents!;
+      const target = (
+        local: string,
+        recordId: string,
+        companyId: string = COMPANY,
+      ) =>
+        ({
+          surfaceId: `${NS}:surface.${local}_detail`,
+          recordId,
+          companyId,
+        }) as DocumentTarget;
+      const as = <T>(work: Parameters<typeof app.runtime.entry.run<T>>[1]) =>
+        app.runtime.entry.run(
+          { headers: { cookie: `northstar-demo-actor=${w.ana.actor}` } },
+          work,
+        );
+      const add = (
+        at: DocumentTarget,
+        fileName: string,
+        bytes: Buffer,
+        contentType = 'application/pdf',
+      ) => {
+        const limit = documentDeadline();
+        return as((view) =>
+          documents.upload(
+            view,
+            at,
+            {
+              retryKey: randomUUID(),
+              fieldId: null,
+              categoryId: null,
+              fileName,
+              contentType,
+            },
+            () => Promise.resolve(bytes),
+            limit.signal,
+            limit,
+          ),
+        );
+      };
+      const readAll = async () => {
+        while (await reader.next());
+      };
+
+      const kiln = await w.made(MACHINE, { name: 'Harrow kiln' });
+      const press = await w.made(MACHINE, { name: 'Tamber press' });
+      const far = await w.made(MACHINE, { name: 'Far' }, {}, w.ana, w.companyB);
+      const visit = await w.made(VISIT, { name: 'Morning round' });
+
+      await t.test(
+        'saved first, read after: then the code gives record, file, page and words',
+        async () => {
+          await add(
+            target(MACHINE, kiln),
+            'kiln manual.pdf',
+            manual(
+              'Before you begin',
+              'Error code E47: burner blocked, clean the QV-1204 nozzle',
+            ),
+          );
+          assert.deepEqual(
+            (await find('E47')).rows,
+            [],
+            'saving a file read it',
+          );
+          await readAll();
+          const hit = [
+            'Harrow kiln',
+            'Machines',
+            'kiln manual.pdf, page 2: Error code E47: burner blocked, clean the QV-1204 nozzle',
+            'Has it in it',
+          ];
+          for (const asked of [
+            'E47',
+            'e-47',
+            'qv1204',
+            'burner nozzle',
+            'fault E47',
+          ])
+            assert.deepEqual((await find(asked)).rows, [hit], asked);
+          for (const asked of ['E4', 'E470', 'QV-120', 'burner motor'])
+            assert.deepEqual((await find(asked)).rows, [], asked);
+        },
+      );
+
+      await t.test(
+        'one content on two records: both; the same content is read once',
+        async () => {
+          const same = manual('Winch W-88 rated load');
+          await add(target(MACHINE, press), 'winch.pdf', same);
+          await add(target(VISIT, visit), 'seen.pdf', same);
+          await readAll();
+          assert.deepEqual(
+            (await find('W-88')).rows
+              .map(([name, type]) => [name, type])
+              .sort(),
+            [
+              ['Morning round', 'Visits'],
+              ['Tamber press', 'Machines'],
+            ],
+          );
+        },
+      );
+
+      await t.test(
+        'another company finds nothing of it, and the first nothing of the other',
+        async () => {
+          await add(
+            target(MACHINE, far, w.companyB),
+            'far.pdf',
+            manual('Gauge ZK-31'),
+          );
+          await readAll();
+          assert.equal(
+            (await find('ZK-31', w.ana.actor, w.companyB)).rows.length,
+            1,
+          );
+          const [there, never] = [await find('ZK-31'), await find('ZK-32')];
+          assert.deepEqual(there.rows, []);
+          assert.equal(
+            there.body,
+            never.body,
+            'another company’s file leaves a hint',
+          );
+        },
+      );
+
+      await t.test(
+        'who may see the record and not open its files learns nothing',
+        async () => {
+          for (const right of ['permission.download', 'permission.view']) {
+            await w.holdsOnly(w.ben, {
+              key: 'clerk',
+              may: (id) => id !== `northstar.documents:${right}`,
+            });
+            const [there, never] = [
+              await find('E47', w.ben.actor),
+              await find('QZ-99', w.ben.actor),
+            ];
+            assert.deepEqual(there.rows, [], `without ${right} a file is told`);
+            assert.equal(there.body, never.body, 'a closed file leaves a hint');
+          }
+          await w.holdsOnly(w.ben, { key: 'clerk', may: () => true });
+          assert.equal((await find('E47', w.ben.actor)).rows.length, 1);
+        },
+      );
+
+      await t.test(
+        'a type a person may not open; and of their own records only theirs',
+        async () => {
+          await w.holdsOnly(w.ben, {
+            key: 'clerk',
+            may: (id) => !id.includes(`permission.${VISIT}`),
+          });
+          assert.deepEqual(
+            (await find('W-88', w.ben.actor)).rows.map(([name]) => name),
+            ['Tamber press'],
+          );
+          const job = await w.made(
+            JOB,
+            { name: 'Not for Ben', value: '10' },
+            { machine: kiln },
+          );
+          await add(target(JOB, job), 'job.pdf', manual('Seal LL-19'));
+          await readAll();
+          assert.equal((await find('LL-19')).rows.length, 1);
+          await w.holdsOnly(w.ben, { key: 'technician', may: () => true });
+          const [there, never] = [
+            await find('LL-19', w.ben.actor),
+            await find('LL-18', w.ben.actor),
+          ];
+          assert.deepEqual(
+            there.rows,
+            [],
+            'a file on somebody else’s record is told',
+          );
+          assert.equal(there.body, never.body);
+        },
+      );
+
+      await t.test(
+        'a paper made here is not read: it may show what the reader may not see',
+        async () => {
+          const waits = `SELECT count(*)::int AS n FROM platform.file_text_reads r JOIN platform.document_versions v
+         USING (tenant_id, environment_id, owner_scope, digest) WHERE v.generated_source IS NOT NULL`;
+          assert.equal((await admin.query<{ n: number }>(waits)).rows[0]!.n, 0);
+          // Also where a person added the very bytes of it: only their file is told.
+          const client = await admin.connect();
+          try {
+            await client.query('BEGIN');
+            await client.query('SET LOCAL session_replication_role = replica');
+            await client.query(
+              'ALTER TABLE platform.document_versions DROP CONSTRAINT generated_document_source_shape',
+            );
+            await client.query(
+              `UPDATE platform.document_versions SET generated_source = '{}' WHERE file_name = 'winch.pdf'`,
+            );
+            await client.query(
+              `SELECT set_config('north_star.tenant_id',$1,true), set_config('north_star.environment_id',$2,true),
+                  set_config('north_star.principal_id',$3,true)`,
+              [w.tenant, w.environment, w.ana.principal],
+            );
+            const { rows } = await client.query<{ file_name: string }>(
+              'SELECT file_name FROM platform.file_text_find($1,$2,$3,$4,10)',
+              [
+                COMPANY,
+                [`${NS}:entity.${MACHINE}`, `${NS}:entity.${VISIT}`],
+                'w88',
+                [],
+              ],
+            );
+            assert.deepEqual(
+              rows,
+              [{ file_name: 'seen.pdf' }],
+              'a paper made here is told by its words',
+            );
+          } finally {
+            await client.query('ROLLBACK');
+            client.release();
+          }
+        },
+      );
+
+      await t.test(
+        'a photo is kept as not read, and a file that is taken off is not found',
+        async () => {
+          await add(target(MACHINE, press), 'plate.png', PIXEL, 'image/png');
+          await readAll();
+          const { rows } = await admin.query<{ unseen_pages: number[] }>(
+            `SELECT r.unseen_pages FROM platform.file_text_reads r JOIN platform.document_blobs b
+           USING (tenant_id, environment_id, owner_scope, digest) WHERE b.content_type = 'image/png'`,
+          );
+          assert.deepEqual(rows, [{ unseen_pages: [1] }]);
+          const off = `INSERT INTO platform.document_link_events
+          (tenant_id, environment_id, link_id, event_no, taken_off, reason, actor_id, record_revision, release_id)
+        SELECT tenant_id, environment_id, link_id, 1, true, 'wrong machine', actor_id, record_revision, release_id
+          FROM platform.document_versions WHERE file_name = 'winch.pdf'`;
+          await admin.query(off);
+          assert.deepEqual(
+            (await find('W-88')).rows.map(([name]) => name),
+            ['Morning round'],
+            'a file that was taken off is still found',
+          );
+        },
+      );
+
+      await t.test(
+        'the reader can take, read and hand in, and nothing else',
+        async () => {
+          for (const statement of [
+            'SELECT * FROM platform.file_texts',
+            'SELECT * FROM platform.document_blobs',
+            `SELECT * FROM platform.file_text_find('${COMPANY}', '{}', 'e47', '{}', 1)`,
+          ])
+            await assert.rejects(
+              readerPool.query(statement),
+              /permission denied/u,
+              statement,
+            );
+          assert.deepEqual(
+            (
+              await readerPool.query<{ b: null }>(
+                'SELECT platform.file_text_bytes($1,0) AS b',
+                [randomUUID()],
+              )
+            ).rows,
+            [{ b: null }],
+          );
+          const { rows } = await admin.query<{
+            grantee: string;
+            routine_name: string;
+          }>(
+            `SELECT p.proname AS routine_name, r.rolname AS grantee FROM pg_proc p
+           JOIN pg_namespace n ON n.oid = p.pronamespace CROSS JOIN pg_roles r
+          WHERE p.proname LIKE 'file\\_%' AND n.nspname IN ('platform','north_star_internal') AND NOT r.rolsuper
+            AND p.proname IN ('file_text_take','file_text_bytes','file_text_keep','file_text_find','file_text_wanted')
+            AND r.rolname LIKE 'north%' AND has_function_privilege(r.oid, p.oid, 'EXECUTE') ORDER BY 2, 1`,
+          );
+          assert.deepEqual(
+            rows.map((row) => `${row.grantee} ${row.routine_name}`),
+            [
+              'north_star_file_reader file_text_bytes',
+              'north_star_file_reader file_text_keep',
+              'north_star_file_reader file_text_take',
+              'north_star_runtime file_text_find',
+            ],
+          );
+        },
+      );
+
+      await t.test(
+        'two readers never take one file; one that dies three times is left alone',
+        async () => {
+          await add(
+            target(MACHINE, press),
+            'bad.pdf',
+            manual('Never read BB-1'),
+          );
+          const take = () =>
+            readerPool.query<{ ticket: string }>(
+              'SELECT * FROM platform.file_text_take(1)',
+            );
+          const [one, two] = await Promise.all([take(), take()]);
+          assert.equal(one.rows.length + two.rows.length, 1);
+          const old = [...one.rows, ...two.rows][0]!.ticket;
+          const over = () =>
+            admin.query(
+              `UPDATE platform.file_text_reads SET taken_until = now() - interval '1 second' WHERE ticket IS NOT NULL`,
+            );
+          await over();
+          const { rows: late } = await readerPool.query<{ ok: boolean }>(
+            `SELECT platform.file_text_keep($1, 1, '{}') AS ok`,
+            [old],
+          );
+          assert.equal(
+            late[0]!.ok,
+            false,
+            'a reader whose time was over handed in',
+          );
+          assert.equal((await take()).rows.length, 1);
+          await over();
+          assert.equal((await take()).rows.length, 1);
+          await over();
+          assert.equal((await take()).rows.length, 0);
+          const { rows } = await admin.query<{ why: string }>(
+            'SELECT why FROM platform.file_text_reads WHERE why IS NOT NULL',
+          );
+          assert.deepEqual(rows, [{ why: 'failed' }]);
+        },
+      );
+
+      await t.test(
+        'a better reader reads all again, and what was found stays until then',
+        async () => {
+          const better = fileTextWorker(
+            readerPool,
+            () =>
+              Promise.resolve({
+                kind: 'read',
+                text: {
+                  format: 'pdf',
+                  pieces: [
+                    {
+                      place: {
+                        page: 1,
+                        sheet: null,
+                        heading: null,
+                        line: null,
+                      },
+                      text: 'Now NN-77',
+                      sure: false,
+                    },
+                  ],
+                  gaps: { unseenPages: [], hidden: false, cut: false },
+                },
+              }),
+            2,
+          );
+          assert.equal((await find('E47')).rows.length, 1);
+          while (await better.next());
+          assert.equal((await find('E47')).rows.length, 0);
+          const { rows } = await find('NN-77');
+          assert.ok(rows.length > 1);
+          assert.match(
+            rows[0]![2]!,
+            /, page 1 \(read from a picture, less sure\): Now NN-77$/u,
+          );
+        },
+      );
+
+      await t.test('when the bytes of a file go, its words go', async () => {
+        const count = async () =>
+          (
+            await admin.query<{ n: number }>(
+              'SELECT count(*)::int AS n FROM platform.file_texts',
+            )
+          ).rows[0]!.n;
+        assert.ok((await count()) > 0);
+        const client = await admin.connect();
+        try {
+          await client.query('BEGIN');
+          // As a later erasing does it: every link first, then the bytes.
+          await client.query('SET LOCAL session_replication_role = replica');
+          await client.query('DELETE FROM platform.document_versions');
+          await client.query('SET LOCAL session_replication_role = origin');
+          await client.query('DELETE FROM platform.document_blobs');
+          const { rows } = await client.query<{ n: number }>(
+            'SELECT count(*)::int AS n FROM platform.file_texts',
+          );
+          assert.equal(
+            rows[0]!.n,
+            0,
+            'the words of an erased file are still here',
+          );
+        } finally {
+          await client.query('ROLLBACK');
+          client.release();
+        }
+      });
+    } finally {
+      await readerPool.end();
+      await app.close();
+      await w.close();
+    }
+  },
+);

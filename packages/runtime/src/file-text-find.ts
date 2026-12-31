@@ -54,18 +54,79 @@ export function textParts(text: string): Part[] {
   return parts;
 }
 
+/** The longest word or code that is kept, and the most parts one is joined of. */
+const LONGEST_WORD = 60;
+const JOINED = 8;
+/** Parts with spaces between them that are kept as one code ("AB 12 34"). */
+const JOINED_APART = 3;
+
+/**
+ * What a search compares a piece by: every part, every code as written without
+ * its signs ("AB-1234/5" is also "ab1234", "12345" and "ab12345"), and codes
+ * written with spaces or cut at the end of a line.
+ */
+export function textWords(text: string): string[] {
+  const parts = textParts(text);
+  const words = new Set<string>();
+  for (let i = 0; i < parts.length; i++) {
+    let joined = '';
+    let apart = 1;
+    for (let j = i; j < parts.length && j < i + JOINED; j++) {
+      const part = parts[j]!;
+      if (j > i) {
+        const between = text.slice(parts[j - 1]!.to, part.from);
+        // "hydrau-" at the end of a line goes on in the next one.
+        if (/\s/u.test(between) && !/^\p{Pd}\s*\n\s*$/u.test(between)) {
+          apart += 1;
+          if (apart > JOINED_APART || !/\p{N}/u.test(joined + part.key)) break;
+        }
+      }
+      joined += part.key;
+      if (joined.length > LONGEST_WORD) break;
+      words.add(joined);
+    }
+  }
+  return [...words];
+}
+
+/** What was typed, as `platform.file_text_find` asks it; null: too short. */
+export function askedWords(
+  asked: string,
+): { readonly phrase: string; readonly every: readonly string[] } | null {
+  const { compact, tokens } = parseSearchText(asked);
+  if (compact.length < 2) return null;
+  return {
+    phrase: compact,
+    every:
+      tokens.length > 1 || tokens[0] === compact
+        ? tokens.map((word) => (mayGoOn(word) ? `${word}*` : word))
+        : [],
+  };
+}
+
+/** Of "error code E47" the code alone, where no page has all the words. */
+export function codesOnly(asked: string): string | null {
+  const words = asked.split(/\s+/u).filter(Boolean);
+  const codes = words.filter(
+    (word) => /\p{N}/u.test(word) && parseSearchText(word).compact.length >= 2,
+  );
+  return codes.length && codes.length < words.length ? codes.join(' ') : null;
+}
+
+/** A plain word may go on ("leak" finds "leaks"); one with a digit may not. */
+const mayGoOn = (word: string) => word.length >= 3 && !/\p{N}/u.test(word);
+
 /** The first place where `wanted` stands, from the start of a part to an end. */
 function placeOf(
   parts: readonly Part[],
   wanted: string,
 ): { from: number; to: number } | null {
-  // A plain word may go on ("leak" finds "leaks"); one with a digit may not.
-  const mayGoOn = wanted.length >= 3 && !/\p{N}/u.test(wanted);
+  const open = mayGoOn(wanted);
   for (let i = 0; i < parts.length; i++) {
     let rest = wanted;
     for (let j = i; j < parts.length; j++) {
       const { key, to } = parts[j]!;
-      if (key === rest || (mayGoOn && key.startsWith(rest)))
+      if (key === rest || (open && key.startsWith(rest)))
         return { from: parts[i]!.from, to };
       if (!rest.startsWith(key)) break;
       rest = rest.slice(key.length);

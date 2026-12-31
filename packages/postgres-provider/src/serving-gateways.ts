@@ -101,6 +101,7 @@ import { takeActBackEngine } from './agent-trail-action.js';
 import { sayRightEngine } from './odd-right-action.js';
 import './links-again-read.js';
 import './find-read.js';
+import './file-text-place.js';
 import './notice-read.js';
 import './files-source-read.js';
 import './approval-read.js';

@@ -57,7 +57,8 @@ export declare const FILE_TEXT_LIMITS: {
 
 export declare function detectFileText(
   bytes: Uint8Array,
-  fileName?: string | null,
+  /** Its name or its content type; asked only where the bytes are a text. */
+  kind?: string | null,
 ): FileTextFormat | null;
 
 export declare function readWordText(bytes: Uint8Array): FileText;
