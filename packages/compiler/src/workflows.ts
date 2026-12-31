@@ -20,6 +20,8 @@ import {
 import { conditionTriggerRefusal } from '../../canonical-model/src/workflow-condition.js';
 import { hashCanonical } from './hash.js';
 import { PROPOSABLE_EFFECTS } from '../../canonical-model/src/workflow-rests.js';
+import { buttonContract } from '../../canonical-model/src/popup-actions.js';
+import { preparedEntry } from '../../canonical-model/src/prepared-acts.js';
 
 type CatalogEntry = Record<string, unknown>;
 
@@ -66,6 +68,9 @@ function selectProposed(payload: unknown, ids: readonly string[]) {
     (values as CatalogEntry[]).map((entry) => [entry.operationId, entry]),
   );
   return ids.map((id) => {
+    // STANDING-YES-1: an act of an engine is what its button asks and does.
+    const engine = preparedEntry(id);
+    if (engine) return { operationId: id, contract: buttonContract(engine) };
     const entry = byId.get(id);
     if (
       entry?.lifecycle !== 'active' ||

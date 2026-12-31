@@ -38,6 +38,11 @@ export interface StepAsk {
   readonly label: string;
   readonly type: StepAskType;
   readonly required: boolean;
+  /** STANDING-YES-1: `states`: what the act is about (an account, an amount, a
+   * day). A program that prepares the act may state it, and whoever says yes may
+   * change it. `person`: a reason, an acknowledgement, a secret: never from a
+   * program. Absent counts as `person`. */
+  readonly said?: 'states' | 'person';
   /** `now`: it starts with what the thing has. */
   readonly starts: 'now' | 'empty';
   readonly maximumLength?: number;

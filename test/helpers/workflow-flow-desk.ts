@@ -51,6 +51,8 @@ export async function flowDesk(
   more: readonly unknown[] = [],
   /** The design of a company that has another trade as well. */
   release: typeof flowRelease = flowRelease,
+  /** What its server has besides. */
+  has: { readonly documentDemoScanner?: true } = {},
 ) {
   const { user, host, port, database } = connection;
   const databaseUrl = `postgresql://${String(user)}@${String(host)}:${String(port)}/${String(database)}`;
@@ -59,7 +61,10 @@ export async function flowDesk(
     databaseUrl,
     tenantSlug,
   };
-  const runtime = await openComposedApplicationRuntime(installed);
+  const runtime = await openComposedApplicationRuntime({
+    ...installed,
+    ...has,
+  });
   const customization = await openCustomizeService(installed);
   const worker = rolePool(databaseUrl, 'north_star_workflow_worker', 3);
   const runtimePool = rolePool(databaseUrl, 'north_star_runtime', 6);

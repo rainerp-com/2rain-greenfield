@@ -31,6 +31,12 @@ import {
   type WorkflowReads,
 } from './workflow-engine-reads.js';
 import type { WorkflowTrigger } from '../../canonical-model/src/schemas.js';
+import {
+  askedOfCode,
+  isEngineAct,
+  preparedEntry,
+} from '../../canonical-model/src/prepared-acts.js';
+import type { StepButtonEntry } from '../../canonical-model/src/step-catalog.js';
 import { workflowEventDeclaration } from '../../canonical-model/src/workflow-trigger-events.js';
 import {
   FLOW_CALL_ENVELOPES,
@@ -203,8 +209,15 @@ export function generateWorkflowSdk(
   const flows = grants.proposes !== undefined;
   if (flows && version === LEGACY_WORKFLOW_SDK_VERSION)
     throw new Error('A workflow that proposes needs the current SDK');
+  const engineActs = new Map(
+    (grants.proposes ?? []).flatMap((id) => {
+      const entry = preparedEntry(id);
+      return entry ? [[id, entry] as const] : [];
+    }),
+  );
   const proposed = new Map(
-    (grants.proposes ?? []).map((id) => {
+    (grants.proposes ?? []).flatMap((id) => {
+      if (engineActs.has(id)) return [];
       const operation = catalog.find((entry) => entry.operationId === id);
       if (
         operation?.lifecycle !== 'active' ||
@@ -212,7 +225,7 @@ export function generateWorkflowSdk(
         !Object.hasOwn(PROPOSED_INPUT, operation.effect.kind)
       )
         throw new Error(`Workflow act cannot be proposed: ${id}`);
-      return [id, operation] as const;
+      return [[id, operation] as const];
     }),
   );
   // A record is waited for only where one can be read, by a granted read.
@@ -236,7 +249,7 @@ export function generateWorkflowSdk(
       ${version === LEGACY_WORKFLOW_SDK_VERSION ? "sleep(milliseconds: number): void;\n      waitForEvent(type: ReceiptEvent['type'], timeoutMs: number): ReceiptEvent | null;" : '/** Maximum 90 days (7776000000 ms). */\n      sleep(milliseconds: number): void;'}
       ${legacyApproval ? 'requestApproval(summary: string): boolean;\n      ' : ''}${[...[...queries.values()].map((one) => queryDeclaration(one, flows)), ...(grants.reads ?? []).map((id) => readDeclaration(known, id))].join('\n')}
       ${[...operations.values()].map(operationDeclaration).join('\n')}
-    ${approvalMethods ? `${approvalMethods}\n    ` : ''}${flows ? `${[...proposed.values()].map(proposeDeclaration).join('\n')}${FLOW_METHODS}\n    ` : ''}}
+    ${approvalMethods ? `${approvalMethods}\n    ` : ''}${flows ? `${[...[...proposed.values()].map(proposeDeclaration), ...[...engineActs].map(([id, entry]) => engineDeclaration(id, entry))].join('\n')}${FLOW_METHODS}\n    ` : ''}}
   `;
   return Object.freeze({
     release: Object.freeze({
@@ -255,17 +268,22 @@ export function generateWorkflowSdk(
         if (value.kind === 'propose') {
           const operation =
             typeof value.act === 'string' ? proposed.get(value.act) : undefined;
-          if (!operation || !isRecord(value.input))
+          const engine =
+            typeof value.act === 'string'
+              ? engineActs.get(value.act)
+              : undefined;
+          if (!(operation ?? engine) || !isRecord(value.input))
             throw new Error(
               `Workflow act was never granted to be proposed: ${String(value.act)}`,
             );
           const problem = saysProblem(value.says);
           if (problem) throw new Error(`Workflow proposal: ${problem}`);
           const input = value.input as Record<string, ImmutableJsonValue>;
-          assertProposedInput(operation, input, view);
+          if (operation) assertProposedInput(operation, input, view);
+          else assertEngineInput(engine!, input);
           return {
             kind: 'propose',
-            act: operation.operationId,
+            act: value.act as string,
             input,
             says: value.says as string,
           };
@@ -390,7 +408,14 @@ export function generateWorkflowSdk(
 export function actedType(
   view: RequestRuntimeView,
   operationId: string,
+  /** What an act of an engine is on, as the body says it; the database looks
+   * for the record in that very type. */
+  input: ImmutableJsonValue = null,
 ): string | null {
+  if (isEngineAct(operationId))
+    return isRecord(input) && typeof input.recordTypeId === 'string'
+      ? input.recordTypeId
+      : null;
   const operation = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   ).find((entry) => entry.operationId === operationId);
@@ -619,6 +644,36 @@ function proposeDeclaration(operation: RegisteredOperationDefinition): string {
     (key) => declarations.get(key)!,
   );
   return `propose(act: ${JSON.stringify(operation.operationId)}, input: ${objectType(keys)}, says: string): number;`;
+}
+
+/** STANDING-YES-1: the same for an act of an engine: on which record, and what
+ * the code answers of what it asks. The rest a person fills in. */
+function engineDeclaration(actId: string, entry: StepButtonEntry): string {
+  const answers = askedOfCode(entry).map(
+    ({ id, label }) =>
+      `/** ${label.replaceAll('*/', '')} */ ${JSON.stringify(id)}?: string`,
+  );
+  return `/** ${entry.button.does.replaceAll('*/', '')} */ propose(act: ${JSON.stringify(actId)}, input: { recordTypeId: string; recordId: string; answers: ${objectType(answers)} }, says: string): number;`;
+}
+function assertEngineInput(
+  entry: StepButtonEntry,
+  input: Record<string, ImmutableJsonValue>,
+): void {
+  assertKeys(input, ['recordTypeId', 'recordId', 'answers']);
+  requiredUuid(input.recordId, 'recordId');
+  const { answers } = input;
+  const asked = new Set(askedOfCode(entry).map(({ id }) => id));
+  if (
+    typeof input.recordTypeId !== 'string' ||
+    !isRecord(answers) ||
+    Object.entries(answers).some(
+      ([id, said]) =>
+        !asked.has(id) || typeof said !== 'string' || said.length > 2_000,
+    )
+  )
+    throw new Error(
+      `Workflow proposal: “${entry.button.label}” is told by its record type, its record and answers in text to ${[...asked].join(', ') || 'nothing'}`,
+    );
 }
 
 function assertProposedInput(

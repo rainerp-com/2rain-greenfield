@@ -769,7 +769,10 @@ export class PostgresWorkflowExecution {
       changed.push(!!record && record.revision > branch.after);
     }
     return {
-      actedType: call.kind === 'propose' ? actedType(view, call.act) : null,
+      actedType:
+        call.kind === 'propose'
+          ? actedType(view, call.act, call.input as ImmutableJsonValue)
+          : null,
       seen:
         call.kind === 'propose'
           ? recordsRead(view, finishedCalls(journal))

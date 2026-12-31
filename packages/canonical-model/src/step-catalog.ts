@@ -71,6 +71,7 @@ import { writeOffOffers } from './write-off.js';
 import { CLOCK_SOURCE } from './clock-source.js';
 import { PROGRAM_SOURCES } from './program-source-ids.js';
 import {
+  engineActTypes,
   flowTypes,
   WORKFLOW_FAILED_SOURCE,
   WORKFLOW_OPEN_SOURCE,
@@ -244,6 +245,30 @@ export interface TickedRows {
   readonly opens?: 'paper';
 }
 
+/** `design`: harmless on one record type and not on another, so the design
+ * decides. Whoever has not looked at the design counts it as yes. */
+export type ByNature = boolean | 'design';
+/**
+ * STANDING-YES-1: what an act is, said once, here. An entry that says nothing
+ * counts as money, as stock and as a right, and nobody may prepare it.
+ * `money`, `stock` and `givesRight` mean what they mean of a kind of block in the
+ * contract of a design. How it is undone a button says itself (`undo`).
+ */
+export interface ActNature {
+  readonly money: ByNature;
+  readonly stock: ByNature;
+  /** It lets somebody do or see what they could not before. */
+  readonly givesRight: boolean;
+  /** All of it, and the mark that it was done, in one transaction; else why not. */
+  readonly whole: true | string;
+  /** Where the figure comes from that a person reads and a limit counts:
+   * `review`, its own review names it; `record`, an amount field of the record it
+   * makes or changes; `quantity`; `receivers`; or `none`, it has none. */
+  readonly amount: 'review' | 'record' | 'quantity' | 'receivers' | 'none';
+  /** How it is taken back, where no button of its own says so. */
+  readonly takenBack?: string;
+}
+
 export interface StepCatalogEntry {
   readonly kind: StepKind;
   /** `engine`: only behind a button of a company's own, never a step. */
@@ -324,6 +349,8 @@ export interface StepCatalogEntry {
    * the mark that it was done, has it.
    */
   readonly workflowMayPrepare?: true;
+  /** STANDING-YES-1: absent, it is not known, and then it cannot be prepared. */
+  readonly nature?: ActNature;
   /**
    * The company's assistant may do it for a person, by its name and by the same
    * engine as a button. The closed list is this mark: each act gets it after a
@@ -537,6 +564,7 @@ export const BUTTON_REFUSALS = {
 } as const;
 const REASON: StepAsk = {
   id: 'reason',
+  said: 'person',
   label: 'Reason',
   type: 'text',
   required: true,
@@ -716,6 +744,7 @@ const documentsWeEmail = ({ part }: DesignIndex): readonly StepOffer[] =>
 const EMAIL_ASKS: readonly StepAsk[] = [
   {
     id: 'address',
+    said: 'states',
     label: 'Email address',
     type: 'text',
     required: true,
@@ -724,6 +753,7 @@ const EMAIL_ASKS: readonly StepAsk[] = [
   },
   {
     id: 'subject',
+    said: 'states',
     label: 'Subject',
     type: 'text',
     required: true,
@@ -732,6 +762,7 @@ const EMAIL_ASKS: readonly StepAsk[] = [
   },
   {
     id: 'words',
+    said: 'states',
     label: 'Words',
     type: 'text',
     required: true,
@@ -1854,6 +1885,20 @@ const ROWS_ENTRIES = {
   }),
 } as const;
 
+/** What an act that a workflow may prepare is: harmless unless it says more. */
+const nature = (
+  amount: ActNature['amount'],
+  more: Partial<ActNature> = {},
+): ActNature => ({
+  money: false,
+  stock: false,
+  givesRight: false,
+  whole: true,
+  amount,
+  ...more,
+});
+const BY_DESIGN = { money: 'design', stock: 'design' } as const;
+
 export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   handOver: {
     kind: 'handOver',
@@ -1912,6 +1957,10 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       'needsApproval',
       'notAsApproved',
     ],
+    nature: nature('record', {
+      ...BY_DESIGN,
+      takenBack: 'The opposite move.',
+    }),
   },
   // Its button: Edit, for one field and the value the owner chose; never an
   // amount or a quantity (`settableField`).
@@ -1925,6 +1974,10 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       says: 'It writes what you type into each ticked row.',
     },
     workflowMayPrepare: true,
+    nature: nature('record', {
+      ...BY_DESIGN,
+      takenBack: 'The value of before.',
+    }),
   },
   // Its button: Take. The slip is Ready, never taken: a person confirms it.
   makeSlip: action('makeSlip', ['record', 'draft']),
@@ -1936,6 +1989,10 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     // for a workflow (`proposalProblem`).
     proposable: true,
     workflowMayPrepare: true,
+    nature: nature('record', {
+      ...BY_DESIGN,
+      takenBack: 'Archive what it made.',
+    }),
   },
   // Its button: Bill lines. The invoice stays a draft unless the list
   // also issues it (`issueBill`).
@@ -1994,9 +2051,27 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   },
   // Its button: the one of the document that brings goods in, sends them back
   // or moves them.
-  moveGoods: { ...posting('moveGoods'), also: ['movesStock'] },
+  moveGoods: {
+    ...posting('moveGoods'),
+    also: ['movesStock'],
+    workflowMayPrepare: true,
+    nature: nature('quantity', {
+      money: true,
+      stock: true,
+      takenBack: 'The document that moves them back.',
+    }),
+  },
   // Its button: Confirm on the slip.
-  takeStock: { ...posting('takeStock'), also: ['movesStock'] },
+  takeStock: {
+    ...posting('takeStock'),
+    also: ['movesStock'],
+    workflowMayPrepare: true,
+    nature: nature('quantity', {
+      money: true,
+      stock: true,
+      takenBack: 'Put back.',
+    }),
+  },
   // Its button: Issue on the invoice, with its own separate right.
   issueBill: {
     ...posting('issueBill'),
@@ -2007,6 +2082,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       together: ['each'],
       says: 'Each row is issued into the books and gets its number. Nothing is sent.',
     },
+    workflowMayPrepare: true,
+    nature: nature('review', { money: true, takenBack: 'Void.' }),
   },
   // Its button is a page of rows: a document that was open when the books
   // start comes in with its old number and what is left of it.
@@ -2505,6 +2582,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     },
   }),
   fillLines: engine('fillLines', ['record', 'value', 'figures'], {
+    workflowMayPrepare: true,
+    nature: nature('none'),
     notAStep: 'a person reads the lines before they are added',
     button: {
       version: 1,
@@ -2514,6 +2593,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       asks: [
         {
           id: 'from',
+          said: 'states',
           label: 'From',
           type: 'choice',
           required: true,
@@ -2681,6 +2761,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     },
   }),
   markSent: engine('markSent', ['record', 'value'], {
+    workflowMayPrepare: true,
+    nature: nature('none'),
     notAStep: 'a person says what they did themselves',
     button: {
       version: 1,
@@ -2690,6 +2772,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       asks: [
         {
           id: 'sentOn',
+          said: 'states',
           label: 'Sent on',
           type: 'day',
           required: true,
@@ -2697,6 +2780,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'way',
+          said: 'states',
           label: 'How it was sent',
           type: 'choice',
           required: true,
@@ -2704,6 +2788,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'sentTo',
+          said: 'states',
           label: 'Sent to',
           type: 'text',
           required: true,
@@ -2721,6 +2806,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     },
   }),
   takeBackSent: engine('takeBackSent', ['record', 'value'], {
+    workflowMayPrepare: true,
+    nature: nature('none'),
     notAStep: 'a person says what they know',
     button: {
       version: 1,
@@ -3818,6 +3905,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       },
     }),
     onlyByYes: 'sends',
+    workflowMayPrepare: true,
+    nature: nature('receivers'),
   },
   sendReminder: {
     ...engine('sendReminder', ['record', 'value'], {
@@ -3872,6 +3961,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       most: 20,
       says: 'The customer of each row gets an email with the PDF of the document. An email that went cannot be taken back.',
     },
+    workflowMayPrepare: true,
+    nature: nature('receivers'),
   },
   // SOURCES-MORE-1: an answer to a request, by the approval engine's own rule.
   // A change of a record is made by the very yes that approves it, so every
@@ -4316,6 +4407,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         asks: [
           {
             id: 'day',
+            said: 'states',
             label: 'On which day',
             type: 'day',
             required: true,
@@ -4365,6 +4457,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       most: 20,
       says: 'The exact opposite of each ticked journal is posted on the day that is named. Each happens once.',
     },
+    workflowMayPrepare: true,
+    nature: nature('review', { money: true }),
   },
   // SAY-ENTRY-1: a journal that stands ready again each month (BOOKS-MONTH-1),
   // where the company added that part to its journals.
@@ -4423,6 +4517,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   // BOOKS-GAPS-1: money that went from one own account to another. It is an
   // ordinary journal of two lines, so all that knows a journal knows it.
   moveMoney: engine('moveMoney', ['record', 'figures'], {
+    workflowMayPrepare: true,
+    nature: nature('review', { money: true }),
     notAStep: 'a person names both accounts, the amount and the day',
     onlyByYes: 'posts',
     button: {
@@ -4433,6 +4529,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       asks: [
         {
           id: 'company',
+          said: 'states',
           label: 'Company',
           type: 'company',
           required: true,
@@ -4440,6 +4537,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'from',
+          said: 'states',
           label: 'From account',
           type: 'choice',
           required: true,
@@ -4448,6 +4546,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'to',
+          said: 'states',
           label: 'To account',
           type: 'choice',
           required: true,
@@ -4456,6 +4555,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'amount',
+          said: 'states',
           label: 'Amount',
           type: 'amount',
           required: true,
@@ -4463,6 +4563,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'currency',
+          said: 'states',
           label: 'Currency',
           type: 'text',
           required: true,
@@ -4471,6 +4572,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'day',
+          said: 'states',
           label: 'Day',
           type: 'day',
           required: true,
@@ -4478,6 +4580,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'words',
+          said: 'states',
           label: 'Words',
           type: 'text',
           required: false,
@@ -4546,6 +4649,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           REASON,
           {
             id: 'day',
+            said: 'states',
             label: 'On which day',
             type: 'day',
             required: true,
@@ -4553,6 +4657,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           },
           {
             id: 'account',
+            said: 'states',
             label: 'Account it goes to',
             type: 'choice',
             required: true,
@@ -4595,6 +4700,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       most: 20,
       says: 'All that is left of each ticked invoice is written off, each with a credit note of its own. No customer is told.',
     },
+    workflowMayPrepare: true,
+    nature: nature('review', { money: true }),
   },
   // AI-BASE-1: what the AI of a company asks first, or never does.
   addAiLimit: engine('addAiLimit', ['record', 'value'], {
@@ -5043,6 +5150,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   },
   // MADE-COST-1: a piece you made or bought to sell stays with you.
   becomeEquipment: engine('becomeEquipment', ['record', 'figures'], {
+    workflowMayPrepare: true,
+    nature: nature('review', { money: true, stock: true }),
     notAStep: 'a person reads the amount and says how long it will be used',
     onlyByYes: 'posts',
     also: ['movesStock'],
@@ -5054,6 +5163,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       asks: [
         {
           id: 'ready',
+          said: 'states',
           label: 'Ready for use on',
           type: 'day',
           required: true,
@@ -5061,6 +5171,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'months',
+          said: 'states',
           label: 'How many months it will be used',
           type: 'quantity',
           required: true,
@@ -5068,6 +5179,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'residual',
+          said: 'states',
           label: 'What it is worth at the end (empty: nothing)',
           type: 'amount',
           required: false,
@@ -5075,6 +5187,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'account',
+          said: 'states',
           label: 'Account of this equipment',
           type: 'choice',
           required: true,
@@ -5094,6 +5207,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     },
   }),
   backToStock: engine('backToStock', ['record', 'figures'], {
+    workflowMayPrepare: true,
+    nature: nature('review', { money: true, stock: true }),
     notAStep: 'a person reads at which amount it comes back',
     onlyByYes: 'posts',
     also: ['movesStock'],
@@ -5331,7 +5446,10 @@ function statementsAnywhere({ part }: DesignIndex): readonly StepOffer[] {
 function engine(
   kind: StepEngineKind,
   shows: StepCatalogEntry['shows'],
-  more: Pick<StepCatalogEntry, 'onlyByYes' | 'also' | 'ticked' | 'onRow'> & {
+  more: Pick<
+    StepCatalogEntry,
+    'onlyByYes' | 'also' | 'ticked' | 'onRow' | 'workflowMayPrepare' | 'nature'
+  > & {
     readonly notAStep: string;
     readonly button: StepButton | string;
   },
@@ -5488,6 +5606,8 @@ export interface OfferedStep {
  */
 export function buttonOffers(
   definition: unknown,
+  /** Only these entries. */
+  only?: (entry: StepButtonEntry) => boolean,
 ): ReadonlyMap<string, readonly OfferedStep[]> {
   // Each part of the design is taken out of it once, however many entries ask.
   const parts = new Map<string, readonly Row[]>();
@@ -5499,9 +5619,10 @@ export function buttonOffers(
     parts.set(key, part);
     return part;
   };
-  const entries = Object.keys(STEP_CATALOG).flatMap(
-    (kind) => buttonEntry(kind) ?? [],
-  );
+  const entries = Object.keys(STEP_CATALOG).flatMap((kind) => {
+    const entry = buttonEntry(kind);
+    return entry && (!only || only(entry)) ? [entry] : [];
+  });
   const operations = new Map<string, Row[]>();
   const byId = new Map<string, Row>();
   const bindings = new Map<string, Row[]>();
@@ -5567,3 +5688,18 @@ export function buttonOffers(
     }
   return offers;
 }
+
+// STANDING-YES-1: which types the prepared acts of a design are about. Only
+// those entries are asked, or the answers to a workflow would ask for themselves.
+engineActTypes((revision, acts) => {
+  const named = ({ kind, workflowMayPrepare }: StepButtonEntry) =>
+    workflowMayPrepare === true && acts.has(catalogueActId(kind));
+  return Object.keys(STEP_CATALOG).some((kind) => {
+    const entry = buttonEntry(kind);
+    return entry !== null && named(entry);
+  })
+    ? [...buttonOffers(revision, named)].flatMap(([on, offers]) =>
+        offers.some(({ offer }) => offer.entityId) ? [on] : [],
+      )
+    : [];
+});

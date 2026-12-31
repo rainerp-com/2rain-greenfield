@@ -19,7 +19,8 @@ import {
 import { linkableAction } from './linked-step.js';
 import { mergedSteps, stepsOfMove } from './merged-steps.js';
 import { keptFromRole } from './role-reads.js';
-import { STEP_CATALOG } from './step-catalog.js';
+import { isEngineAct, preparedEntry, preparedOffers } from './prepared-acts.js';
+import { entryOfActId, STEP_CATALOG } from './step-catalog.js';
 
 type Row = Readonly<Record<string, unknown>>;
 
@@ -42,6 +43,17 @@ export function proposalProblem(
   design: unknown,
   operationId: string,
 ): string | null {
+  if (isEngineAct(operationId)) {
+    const entry = preparedEntry(operationId);
+    const named = entryOfActId(operationId);
+    if (!entry)
+      return named
+        ? `A workflow cannot propose “${named.button.label}”: a person does it on its own page.`
+        : 'It proposes an act that is not there any more.';
+    return preparedOffers(design).has(operationId)
+      ? null
+      : `No record type of this design has “${entry.button.label}”, so a workflow cannot propose it.`;
+  }
   const revision = design as Parameters<typeof linkableAction>[0];
   const operation = revision.operations.find(
     (one) => one.operationId === operationId && one.lifecycle !== 'retired',

@@ -19,7 +19,12 @@ import {
   type RegisteredOperationDefinition,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { begunForGone, runEnd } from '../../canonical-model/src/run-ends.js';
+import { canonicalize } from '@north-star/canonical-model';
+
+import { isEngineAct } from '../../canonical-model/src/prepared-acts.js';
+import { entryOfActId } from '../../canonical-model/src/step-catalog.js';
 import { askedValues } from './act-asks.js';
+import type { PreparedActGateway } from './prepared-act-gateway.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
@@ -32,6 +37,7 @@ import {
 } from './page-labels.js';
 import { UNOPENABLE_RECORD } from './record-labels.js';
 import type {
+  StepAnswers,
   StepDone,
   StepEngine,
   StepPart,
@@ -42,6 +48,8 @@ import type {
 } from './step-engines.js';
 import type {
   FlowAnswered,
+  FlowEngineAct,
+  FlowMoved,
   FlowNames,
   FlowProposalShown,
   FlowRecordNamed,
@@ -73,11 +81,13 @@ export const typeWords = (
 };
 /** What an act's own button says. */
 export const actLabel = (view: RequestRuntimeView, act: string): string =>
+  entryOfActId(act)?.button.label ??
   (
     parsePinnedOperationCatalog(view.projections.operation.payload).find(
       (one) => one.operationId === act,
     ) as (RegisteredOperationDefinition & { label?: string }) | undefined
-  )?.label ?? wordsOf(act);
+  )?.label ??
+  wordsOf(act);
 
 const definitionOfAct = (view: RequestRuntimeView, act: string) =>
   parsePinnedOperationCatalog(view.projections.operation.payload).find(
@@ -167,6 +177,7 @@ const answeredWords = (
 
 export function workflowEngines(
   answers: WorkflowAnswers,
+  prepared: Pick<PreparedActGateway, 'asks' | 'read'>,
 ): readonly StepEngine[] {
   const named = async (
     view: RequestRuntimeView,
@@ -254,6 +265,7 @@ export function workflowEngines(
         });
       case 'refused':
         throw found.error;
+      case 'engine':
       case 'review':
         return null;
     }
@@ -348,6 +360,118 @@ export function workflowEngines(
       };
     };
 
+  /** What stands before the act itself: who asks, what it says, and what was
+   * changed since: that comes before what would be done. */
+  const before = async (
+    view: RequestRuntimeView,
+    proposal: FlowProposalShown,
+    moved: readonly FlowMoved[],
+  ): Promise<StepPart[]> => {
+    const parts: StepPart[] = [
+      {
+        kind: 'facts',
+        rows: [
+          { label: 'What', value: actLabel(view, proposal.act) },
+          { label: 'On', value: await onWhat(view, proposal) },
+          ...askedBy(proposal),
+          {
+            label: 'Who does it',
+            value: proposal.asked
+              ? 'The workflow itself, after your yes'
+              : 'You, by your own press',
+          },
+        ],
+      },
+      ...(proposal.app ? [] : [saidOf(proposal.says)]),
+    ];
+    for (const { record, changes, names } of moved) {
+      const label = (await named(view, record, proposal.company)).label;
+      parts.push({
+        kind: 'follows',
+        sentences: [
+          `${label} was changed since this was ${proposal.app ? 'asked' : 'prepared'}.`,
+        ],
+      });
+      if (changes.length)
+        parts.push({
+          kind: 'changes',
+          rows: fields(view, record.recordTypeId, changes, names),
+        });
+    }
+    return parts;
+  };
+  /** STANDING-YES-1: the act behind a row, where an engine does it. */
+  const engineOf = async (view: RequestRuntimeView, thing: StepThing) => {
+    if (!UUID.test(thing.rowId ?? '')) return null;
+    const told = await answers.told(view, thing.rowId!);
+    if (!told || told.answered || !isEngineAct(told.shown.act)) return null;
+    const found = await answers.read(view, thing.rowId!);
+    return found?.status === 'engine' ? found : null;
+  };
+  const readEngine = async (
+    view: RequestRuntimeView,
+    { answers: given, digest, moved, proposal }: FlowEngineAct,
+    typed: StepAnswers,
+    at: Parameters<StepEngine['read']>[3],
+  ): ReturnType<StepEngine['read']> => {
+    const on: StepThing = {
+      entityId: proposal.record!.recordTypeId,
+      recordId: proposal.record!.recordId,
+      company: proposal.company,
+      rowId: null,
+    };
+    const seen = await prepared.read(view, proposal.act, on, given, typed, at);
+    if (seen.kind === 'refused' || seen.kind === 'nothing') return seen;
+    const parts = [...(await before(view, proposal, moved)), ...seen.parts];
+    if (seen.kind === 'ask') return { ...seen, parts };
+    const agreed = canonicalize({ agreed: seen.agreed } as never);
+    return {
+      kind: 'review',
+      parts,
+      agreed: { digest, act: seen.agreed, answers: seen.answers },
+      ...(seen.money && { money: seen.money }),
+      ...(seen.proof && { proof: seen.proof }),
+      locks: null,
+      run: async (yes) => {
+        const said = await answers.press(
+          view,
+          proposal.proposalId,
+          digest,
+          (requestKey) =>
+            seen.run({
+              ...yes,
+              requestKey,
+              // The engine compares what it reads again under its own locks.
+              stillAgreed: (again) =>
+                canonicalize({ agreed: again } as never) === agreed,
+            }),
+        );
+        if (said?.status === 'pressed')
+          return {
+            ...said.done,
+            says: [
+              `Done: ${actLabel(view, proposal.act)}. The workflow goes on.`,
+              ...said.done.says,
+            ],
+          };
+        if (said?.status === 'refusedByAct')
+          return refused('refused', {
+            sentence:
+              said.refused.sentence ??
+              entryOfActId(proposal.act)?.button.refusals[
+                said.refused.reason
+              ] ??
+              'The act cannot be done now. Nothing was done.',
+          });
+        if (said?.status === 'closed') return refused('closed');
+        const stands = await standing(view, said as never);
+        return stands?.kind === 'nothing'
+          ? refused('refused', { sentence: stands.says })
+          : (stands ?? refused('changed'));
+      },
+    };
+  };
+
   /** What the act behind a row asks; `null`: something without a box here. */
   const asksOf = async (view: RequestRuntimeView, thing: StepThing) =>
     UUID.test(thing.rowId ?? '') ? answers.asks(view, thing.rowId!) : [];
@@ -359,9 +483,16 @@ export function workflowEngines(
       thing.rowId === null || (await proposalOf(view, thing)) !== null,
     did: async (view, thing) =>
       (await didOf('done')(view, thing)) ?? didOf('agreed')(view, thing),
-    asks: async (view, thing) =>
-      ((await asksOf(view, thing)) ?? []).map(({ ask }) => ask),
-    async read(view, thing, typed, { filled }) {
+    asks: async (view, thing) => {
+      const engine = await engineOf(view, thing);
+      return engine
+        ? prepared.asks(engine.proposal.act, engine.answers)
+        : ((await asksOf(view, thing)) ?? []).map(({ ask }) => ask);
+    },
+    async read(view, thing, typed, at) {
+      const { filled } = at;
+      const engine = await engineOf(view, thing);
+      if (engine) return readEngine(view, engine, typed, at);
       const asks = await asksOf(view, thing);
       if (asks === null)
         return refused('refused', {
@@ -409,38 +540,14 @@ export function workflowEngines(
       const stop = await standing(view, found);
       if (stop || found?.status !== 'review') return stop!;
       const { proposal, does, moved, digest } = found;
-      const parts: StepPart[] = [
-        {
-          kind: 'facts',
-          rows: [
-            { label: 'What', value: actLabel(view, proposal.act) },
-            { label: 'On', value: await onWhat(view, proposal) },
-            ...askedBy(proposal),
-            {
-              label: 'Who does it',
-              value: proposal.asked
-                ? 'The workflow itself, after your yes'
-                : 'You, by your own press',
-            },
-          ],
-        },
-        ...(proposal.app ? [] : [saidOf(proposal.says)]),
-      ];
-      // What changed comes before what would be done.
-      for (const { record, changes, names } of moved) {
-        const label = (await named(view, record, proposal.company)).label;
+      const parts = await before(view, proposal, moved);
+      if (does.figures)
         parts.push({
-          kind: 'follows',
-          sentences: [
-            `${label} was changed since this was ${proposal.app ? 'asked' : 'prepared'}.`,
-          ],
+          kind: 'table',
+          title: does.figures.title,
+          columns: does.figures.columns.map((label) => ({ label })),
+          rows: does.figures.rows,
         });
-        if (changes.length)
-          parts.push({
-            kind: 'changes',
-            rows: fields(view, record.recordTypeId, changes, names),
-          });
-      }
       if (does.changes.length)
         parts.push({
           kind: 'changes',

@@ -741,7 +741,25 @@ test('CODE-FLOW-1: what a workflow may prepare is a closed list, and no answer t
   const all = Object.values(STEP_CATALOG) as StepCatalogEntry[];
   assert.deepEqual(
     all.filter((one) => one.workflowMayPrepare).map(({ kind }) => kind),
-    ['move', 'setField', 'makeRecord'],
+    [
+      'move',
+      'setField',
+      'makeRecord',
+      // STANDING-YES-1: what posts, moves stock and sends, for a person's yes.
+      'moveGoods',
+      'takeStock',
+      'issueBill',
+      'fillLines',
+      'markSent',
+      'takeBackSent',
+      'emailPaper',
+      'sendReminder',
+      'turnBack',
+      'moveMoney',
+      'writeOff',
+      'becomeEquipment',
+      'backToStock',
+    ],
   );
   for (const one of all) {
     const answers =
@@ -771,8 +789,48 @@ test('CODE-FLOW-1: what a workflow may prepare is a closed list, and no answer t
           !one.workflowMayPrepare,
         one.kind,
       );
-    // Paying, posting and sending wait for a person at the act itself.
-    if (one.onlyByYes) assert.ok(!one.workflowMayPrepare, one.kind);
+  }
+});
+
+test('STANDING-YES-1: what may be prepared says what it is, is whole, gives no right and compares again under its locks', () => {
+  for (const one of Object.values(STEP_CATALOG) as StepCatalogEntry[]) {
+    const { nature } = one;
+    if (!one.workflowMayPrepare) {
+      assert.equal(nature, undefined, `${one.kind}: nobody asks it yet`);
+      continue;
+    }
+    assert.ok(nature, `${one.kind} says nothing, so it counts as everything`);
+    assert.equal(nature.whole, true, one.kind);
+    assert.equal(nature.givesRight, false, one.kind);
+    // What the platform's own words say of it already is said here as well.
+    if (one.posts || ['pays', 'posts'].includes(one.onlyByYes ?? ''))
+      assert.ok(nature.money, one.kind);
+    if (one.also?.includes('movesStock')) assert.ok(nature.stock, one.kind);
+    assert.ok(!one.also?.includes('givesAccess'), one.kind);
+    if (nature.money === true || nature.stock === true)
+      assert.notEqual(nature.amount, 'none', one.kind);
+    if (typeof one.button === 'string') {
+      assert.ok(nature.takenBack, `${one.kind} says how it is taken back`);
+      continue;
+    }
+    const { asks, compared, inParts, on, onward, opens, ownerOnly, readsOnly } =
+      one.button;
+    assert.equal(compared, 'underLocks', one.kind);
+    assert.equal(on, 'record', one.kind);
+    assert.ok(
+      !inParts && !onward && !opens && !ownerOnly && !readsOnly,
+      one.kind,
+    );
+    for (const ask of asks) {
+      // A box that a plan cannot fill in words, or a person cannot fill here.
+      assert.ok(
+        !['lines', 'file', 'secret', 'several'].includes(ask.type),
+        `${one.kind}: ${ask.id}`,
+      );
+      // A reason is the person's own; what a program states is marked so.
+      assert.ok(ask.type !== 'lines' && ask.said, `${one.kind}: ${ask.id}`);
+      if (ask.id === 'reason') assert.equal(ask.said, 'person', one.kind);
+    }
   }
 });
 

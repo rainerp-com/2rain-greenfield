@@ -123,6 +123,15 @@ export const askedByApps = (revision: unknown): readonly string[] => {
       )
     : [];
 };
+/** STANDING-YES-1: an act of an engine is about the types that have it, and the
+ * catalogue knows them. It reads this file, so it says so when it loads. */
+let typesOfActs: (
+  revision: unknown,
+  acts: ReadonlySet<string>,
+) => readonly string[] = () => [];
+export const engineActTypes = (say: typeof typesOfActs): void => {
+  typesOfActs = say;
+};
 /** The record types a row of each source can stand for. `started`: those whose
  * records start a workflow. `acted`: those a proposed act is about, and, where a
  * workflow may do something itself after a yes, those that start it. */
@@ -164,6 +173,7 @@ export function flowTypes(revision: unknown): {
               : undefined,
           )
         : []),
+      ...typesOfActs(revision, acts),
       ...starts.map(({ type, does }) => (does ? type : undefined)),
     ]),
     started: each(starts.map(({ type }) => type)),
