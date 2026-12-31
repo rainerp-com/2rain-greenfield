@@ -2587,9 +2587,9 @@ export function buildStorageTransitionEnvelope(
         oldField.shapeFingerprint !== field.shapeFingerprint &&
         !isAdditiveSearchMappingTransition(oldField, field) &&
         !isAdditiveEnumDomainTransition(oldField, field, sourceField) &&
+        !asksOtherwiseOnly(oldField, field, sourceField) &&
         !enumRelabel(oldField, field, sourceField) &&
-        !isFieldRequirednessRelaxation(oldField, field, sourceField) &&
-        !asksOtherwiseOnly(oldField, field, sourceField)
+        !isFieldRequirednessRelaxation(oldField, field, sourceField)
       ) {
         return failureDiagnostic(
           'COMPILER_STORAGE_RETYPE_UNSUPPORTED',
