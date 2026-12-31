@@ -139,7 +139,8 @@ const ADMITTED: readonly {
       'docgen-invoiced-guard.ts': 1,
       'docgen-open-drafts.ts': 2,
       'docgen-time.ts': 1,
-      'document-stock-custody.ts': 2,
+      // PARTS-2: the third is the number a piece comes back under, as the second.
+      'document-stock-custody.ts': 3,
       'going-out.ts': 1,
       // LOT-TRACE-1: the lot or serial number of goods, never what a record is
       // called; those names go through `readManyRecordLabels`.

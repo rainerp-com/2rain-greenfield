@@ -1187,7 +1187,7 @@ async function editorResponse(
     const item = linkedTo(line, numbered!.item);
     if (!item) return { problem: 'Choose the item of this line first.' };
     const mode: StockNumberMode =
-      (await gateways.stockNumbers?.modes(view as never, [item]))?.get(
+      (await gateways.stockNumbers?.modes(view as never, scope, [item]))?.get(
         item.toLowerCase(),
       ) ?? 'none';
     const quantity = line.values[numbered!.quantity];
@@ -3513,9 +3513,9 @@ async function editorResponse(
     // Only a batch is more than one thing.
     const one =
       scannedNumber !== null &&
-      (await gateways.stockNumbers?.modes(view as never, [recordId]))?.get(
-        recordId,
-      ) !== 'batch';
+      (
+        await gateways.stockNumbers?.modes(view as never, scope, [recordId])
+      )?.get(recordId) !== 'batch';
     // A line that keeps back what it is of could be the very one.
     if (open.some((line) => unseenIn(line, field.fieldId))) {
       buffer.notice = scanNote(
@@ -5876,7 +5876,7 @@ async function editorResponse(
       : [];
     const shownModes =
       numbered && !frozen && gateways.stockNumbers && itemsShown.length
-        ? await gateways.stockNumbers.modes(view as never, itemsShown)
+        ? await gateways.stockNumbers.modes(view as never, scope, itemsShown)
         : null;
     const severalNumbers = (line: DraftRow, number: number): string => {
       if (!numbered || !gateways.stockNumbers || frozen) return '';

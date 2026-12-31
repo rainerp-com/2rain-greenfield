@@ -38,6 +38,7 @@ import {
 } from './document-stock.js';
 import { inputValue } from './docgen-capability-executor.js';
 import { followUpKeys, openFollowUpOfNew } from './due-follow-up.js';
+import { itemFollowed } from './item-followed.js';
 import type { LinkedStepState } from './linked-step-runner.js';
 import { dateTimeCheck } from './date-time-storage.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
@@ -955,8 +956,9 @@ export async function planOpenedRecord(
     // MADE-UNIT-1: the finished line, and the record it was made on.
     const line =
       piece && !done
-        ? ((await finishedLines(client, piece, request)).find(({ id }, at) =>
-            request.lineId === undefined ? at === 0 : id === request.lineId,
+        ? ((await finishedLines(client, storage, piece, request)).find(
+            ({ id }, at) =>
+              request.lineId === undefined ? at === 0 : id === request.lineId,
           ) ?? null)
         : null;
     if (piece && !done && !line) throw gone();
@@ -1140,6 +1142,7 @@ async function civilDay(
  * unit. The posting before this read and locked them. */
 async function finishedLines(
   client: PoolClient,
+  storage: StorageTargetPayloadV1,
   piece: DocumentStockBinding,
   request: Pick<PlanRequest, 'recordId'>,
 ): Promise<
@@ -1149,17 +1152,15 @@ async function finishedLines(
     byUnit: boolean;
   }[]
 > {
-  const tracking = piece.item.target.columns.find((c) =>
-    c.canonicalFieldId?.endsWith(':field.item_tracking'),
-  );
   const { rows } = await client.query<{
     id: string;
     madeOn: string;
-    tracking: string | null;
+    company: string;
+    item: string;
   }>(
     `SELECT l.record_id::text AS id,
             h.${q(piece.cost.rel.relationColumn.physicalName)}::text AS "madeOn",
-            ${tracking ? `i.${q(tracking.physicalName)}::text` : 'NULL'} AS tracking
+            h.legal_entity_id::text AS company, i.record_id::text AS item
        FROM north_star_module.${q(piece.header.physicalTableName)} h
        JOIN north_star_module.${q(piece.line.physicalTableName)} l
          ON (l.tenant_id,l.environment_id)=(h.tenant_id,h.environment_id)
@@ -1174,10 +1175,17 @@ async function finishedLines(
       ORDER BY l.record_id`,
     [request.recordId],
   );
+  if (!rows[0]) return [];
+  const followed = await itemFollowed(
+    client,
+    storage,
+    rows[0].company,
+    rows.map((line) => line.item),
+  );
   return rows.map((line) => ({
     id: line.id,
     madeOn: line.madeOn,
-    byUnit: line.tracking?.endsWith(':option.item_tracking_unit') === true,
+    byUnit: followed(line.item).mode === 'unit',
   }));
 }
 
@@ -1192,7 +1200,7 @@ export async function pieceAhead(
     request.definition as RegisteredCapabilityOperationDefinition,
   );
   const lines = await withModuleRuntimeRole(client, () =>
-    finishedLines(client, binding, request),
+    finishedLines(client, storage, binding, request),
   );
   return {
     label: labelOf(storage, request.opens.entityId),

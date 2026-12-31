@@ -1,4 +1,4 @@
-// postgres-suite: postgres-901 (estimate 130 s)
+// postgres-suite: postgres-206 (estimate 130 s)
 /**
  * PARTS-2, MOVES: goods between two own companies of which one follows the item
  * by number and the other only counts it. Each line has the number it leaves
@@ -18,6 +18,7 @@ import {
   shippedMoves,
   VAN,
 } from '../helpers/company-move-world.js';
+import { lotDatesOn } from '../helpers/lot-dates-on.js';
 import { openStockDifferences } from '../helpers/count-books-world.js';
 import { followedApart } from '../helpers/followed-apart.js';
 
@@ -33,13 +34,12 @@ test(
       await m.company(HUT, 'Hut', false);
       await m.pair(SHOP, RENTAL);
       await m.numbered('batch', [RENTAL, VAN, HUT]);
-      const apart = followedApart(storage);
-      t.after(() => apart.end());
+      const at = { tenantId: scope.t, environmentId: scope.e };
+      const apart = await followedApart(pool, at, [RENTAL, VAN, HUT]);
       const glaze = await w.item('GLAZE');
       await w.lot(glaze, '3', '2');
       await w.lot(glaze, '2', '5');
-      apart.follows(SHOP, glaze, 'none');
-      apart.follows(RENTAL, glaze, 'batch');
+      await apart.follows(RENTAL, glaze, 'batch');
 
       const movement = storage.entities.find((e) => e.factStorage)!;
       const cols = movement.factStorage!.fieldColumns;
@@ -378,11 +378,7 @@ test(
         on: Record<string, Record<string, string>>,
       ) => {
         for (const [company, lots] of Object.entries(on)) {
-          await pool.query(
-            `INSERT INTO platform.stock_part_switches(tenant_id,environment_id,company_id,part,item_id,turned_on,principal_id)
-               VALUES ($1,$2,$3,'lotExpiry',$4,true,$5)`,
-            [scope.t, scope.e, company, item, who],
-          );
+          await lotDatesOn(pool, at, company, item, who);
           for (const [lot, until] of Object.entries(lots))
             await pool.query(
               `INSERT INTO platform.stock_lot_dates(tenant_id,environment_id,company_id,item_id,principal_id,lot,expires_on)
@@ -401,9 +397,8 @@ test(
 
       await t.test('a batch past its day, to who only counts', async () => {
         await openStockDifferences(pool, true, 'lotExpiry');
-        const paste = await m.numbered('batch', []);
-        apart.follows(VAN, paste, 'batch');
-        apart.follows(HUT, paste, 'none');
+        const paste = await w.item('PASTE');
+        await apart.follows(VAN, paste, 'batch');
         await m.adjust(VAN, paste, '4', 'OLD');
         await m.adjust(VAN, paste, '4', 'NEW');
         await dates(paste, {
@@ -417,7 +412,7 @@ test(
         );
         assert.ok(
           shown.told.includes(
-            'Past the last good day in VAN: Pump batch OLD. In HUT nothing will say so.',
+            'Past the last good day in VAN: PASTE OLD. In HUT nothing will say so.',
           ),
           shown.told.join('\n'),
         );
@@ -428,9 +423,9 @@ test(
       await t.test(
         'pieces into a batch: the date goes by the number of each side',
         async () => {
-          const kit = await m.numbered('batch', []);
-          apart.follows(VAN, kit, 'number');
-          apart.follows(HUT, kit, 'batch');
+          const kit = await w.item('KIT');
+          await apart.follows(VAN, kit, 'number');
+          await apart.follows(HUT, kit, 'batch');
           for (const one of ['K-1', 'K-2', 'K-3'])
             await m.adjust(VAN, kit, '1', one);
           await dates(kit, {
@@ -474,34 +469,35 @@ test(
       await t.test(
         'the other company began since: send it back as a new move',
         async () => {
-          const wax = await m.numbered('batch', []);
-          apart.follows(VAN, wax, 'batch');
-          apart.follows(HUT, wax, 'none');
+          const wax = await w.item('WAX');
+          await apart.follows(VAN, wax, 'batch');
           await m.adjust(VAN, wax, '5', 'W-1');
           const { moved } = await m.move(
             m.goods(VAN, HUT, [{ item: wax, quantity: '3', number: 'W-1' }]),
           );
           // What lies there is restated on the day it begins.
           await m.adjust(HUT, wax, '-3');
-          const since = (
-            await pool.query<{ s: string }>(
-              'SELECT clock_timestamp()::text AS s',
-            )
-          ).rows[0]!.s;
-          apart.follows(HUT, wax, 'batch', since);
+          await apart.follows(HUT, wax, 'batch');
           await m.adjust(HUT, wax, '3', 'H-1');
           const words =
-            /HUT has begun to follow Pump batch.* by lot or serial number, or has stopped, since these goods were moved, so the move cannot be taken back\. Send it back as a new move\./u;
+            /HUT has begun to follow WAX.* by lot or serial number, or has stopped, since these goods were moved, so the move cannot be taken back\. Send it back as a new move\./u;
           await m.refused({ undoes: moved.moveId }, words);
           // The posting says the same, had nobody asked before it.
           await apart.unasked(() => m.refused({ undoes: moved.moveId }, words));
           assert.deepEqual(await under(HUT, wax), { 'H-1': 3 });
           // Alike now: it keeps its number.
-          await m.move(
+          const { moved: again } = await m.move(
             m.goods(HUT, VAN, [{ item: wax, quantity: '3', number: 'H-1' }]),
           );
           assert.deepEqual(await under(VAN, wax), { 'H-1': 3, 'W-1': 2 });
           assert.deepEqual(await under(HUT, wax), {});
+          // It ends there: nothing with a number goes back to it either.
+          await apart.ends(HUT, wax, 'batch');
+          await m.refused({ undoes: again.moveId }, words);
+          await m.move(
+            m.goods(VAN, HUT, [{ item: wax, quantity: '3', number: 'H-1' }]),
+          );
+          assert.deepEqual(await under(HUT, wax), { '-': 3 });
         },
       );
     }),

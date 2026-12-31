@@ -1,33 +1,57 @@
+import type { Pool } from 'pg';
+
+import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import { itemFollowed, type FollowedMode } from './item-followed.js';
+import { moduleRead } from './stock-numbers-read.js';
 
-/** How a company follows an item: not (it is only counted), by batch, by piece. */
-export type Followed = 'none' | 'batch' | 'number';
+/** How the company the goods leave follows an item, and the one they come to. */
 export interface FollowedHere {
-  readonly from: Followed;
-  readonly to: Followed;
+  readonly from: FollowedMode;
+  readonly to: FollowedMode;
 }
 export type FollowedInBoth = ReadonlyMap<string, FollowedHere>;
 
 /**
  * PARTS-2, MOVES: THE one place a move between two companies learns how each of
- * them follows an item. Until a company answers that for itself (PARTS-2,
- * FOLLOWED: `itemFollowed`), the field of the item answers it, and one field is
- * the same for every company: so nothing is ever followed apart, and nothing is
- * read to know it. FOLLOWED writes these two bodies and nothing else here.
+ * them follows an item (`item-followed.ts`). Until a company of the customer
+ * says that for itself, all follow an item alike, and nothing more is asked.
  */
-export const companyMoveFollowed: {
-  /** Whether any item at all is followed in two ways. */
-  anyApart(view: RequestRuntimeView): Promise<boolean>;
-  /** Each item as each of the two follows it today; null: all alike. */
-  of(
+export const companyMoveFollowed = {
+  /** Whether any company of the customer follows an item in its own way. */
+  anyApart: (pool: Pool, view: RequestRuntimeView): Promise<boolean> =>
+    moduleRead(
+      pool,
+      view,
+      async (client) =>
+        (
+          await client.query<{ own: boolean }>(
+            'SELECT north_star_internal.stock_followed_by_company() AS own',
+          )
+        ).rows[0]!.own,
+    ),
+  /** Each item as each of the two follows it now; null: all alike. */
+  async of(
+    pool: Pool,
     view: RequestRuntimeView,
+    storage: () => Promise<StorageTargetPayloadV1>,
     pair: { readonly from: string; readonly to: string },
     items: readonly string[],
-  ): Promise<FollowedInBoth | null>;
-} = {
-  anyApart: () => Promise.resolve(false),
-  of: () => Promise.resolve(null),
+  ): Promise<FollowedInBoth | null> {
+    if (!(await companyMoveFollowed.anyApart(pool, view))) return null;
+    const target = await storage();
+    return moduleRead(pool, view, async (client) => {
+      const from = await itemFollowed(client, target, pair.from, items);
+      const to = await itemFollowed(client, target, pair.to, items);
+      return new Map(
+        items.map((item) => [
+          item,
+          { from: from(item).mode, to: to(item).mode },
+        ]),
+      );
+    });
+  },
 };
 
 /**

@@ -15,6 +15,7 @@ import {
   type DocumentStockLine,
 } from './document-stock.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
+import { itemFollowed } from './item-followed.js';
 
 const refused = (sentence: string): never => {
   throw new InventoryPostingError(
@@ -32,25 +33,17 @@ export async function requireIncomingNumbers(
   lines: readonly DocumentStockLine[],
 ): Promise<void> {
   if (binding.block.effect !== 'receive') return;
-  const { target } = binding.item;
-  const mode = target.columns.find((c) =>
-    c.canonicalFieldId?.endsWith(':field.item_tracking'),
-  )?.physicalName;
   const { movementNumber: kept } = movementNumber(storage);
-  if (!mode || !kept) return;
-  const { rows: items } = await client.query<{ id: string; mode: string }>(
-    `SELECT record_id::text AS id, ${q(mode)}::text AS mode FROM north_star_module.${q(target.physicalTableName)}
-      WHERE tenant_id = north_star_internal.trusted_tenant_id()
-        AND environment_id = north_star_internal.trusted_environment_id()
-        AND record_id = ANY($1::uuid[]) AND ${q(mode)} IS NOT NULL`,
-    [[...new Set(lines.map((l) => l.itemId))]],
+  if (!kept) return;
+  const how = await itemFollowed(
+    client,
+    storage,
+    company,
+    lines.map((l) => l.itemId),
   );
-  const modes = new Map(items.map((row) => [row.id, row.mode]));
-  const byUnit = (line: DocumentStockLine) =>
-    modes.get(line.itemId)?.endsWith(':option.item_tracking_unit') === true;
+  const byUnit = (line: DocumentStockLine) => how(line.itemId).mode === 'unit';
   const followed = (line: DocumentStockLine) =>
-    byUnit(line) ||
-    modes.get(line.itemId)?.endsWith(':option.item_tracking_batch') === true;
+    how(line.itemId).mode !== 'none';
   const bare = lines.filter((l) => followed(l) && !l.trackingNumber);
   if (bare.length)
     return refused(

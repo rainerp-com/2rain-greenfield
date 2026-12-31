@@ -34,7 +34,7 @@ import {
   slipLineBackSql,
 } from './line-stock-guard.js';
 import { readLinesOf, recordStandsAt, slipLinesOf } from './line-stock-hold.js';
-import { itemTrackingMode } from './inventory-write-invariants.js';
+import { itemFollowed } from './item-followed.js';
 import { planJournalEntries } from './entry-plan.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { acquireStockIdentityLocks } from './stock-serializer.js';
@@ -188,14 +188,12 @@ export async function readDelivery(
     const item = target.entities.find(
       (e) => e.entityId === `${binding.host.entity.split(':')[0]!}:entity.item`,
     )!;
-    const tracking = itemTrackingMode(target);
     const { rows } = await client.query<{
       state: string;
       id: string;
       number: string;
       item: string;
       sku: string | null;
-      tracking: string | null;
       location: string;
       unit: string;
       quantity: string;
@@ -215,7 +213,6 @@ export async function readDelivery(
               al.${storage.relation(arrived, read.lineItemRelationId)}::text AS item,
               (SELECT i.${quoted(item, fieldOf(item.entityId, 'sku'))}::text FROM north_star_module."${item.physicalTableName}" i
                 WHERE i.tenant_id=al.tenant_id AND i.environment_id=al.environment_id AND i.record_id=al.${storage.relation(arrived, read.lineItemRelationId)}) AS sku,
-              ${tracking ? `(SELECT i.${tracking.column}::text FROM north_star_module."${item.physicalTableName}" i WHERE i.tenant_id=al.tenant_id AND i.environment_id=al.environment_id AND i.record_id=al.${storage.relation(arrived, read.lineItemRelationId)})` : 'NULL::text'} AS tracking,
               al.${storage.relation(arrived, posting.location!)}::text AS location,
               al.${storage.column(arrived, posting.unit!)}::text AS unit,
               trim_scale(al.${storage.column(arrived, read.lineQuantityFieldId)})::text AS quantity,
@@ -274,9 +271,13 @@ export async function readDelivery(
         return refuseDelivery(
           `${at(other2)} brings ${skuOf(other2, 'an item')}, and line ${other2.host_line_number ?? ''} of ${name} asks for another item. Nothing was received.`,
         );
-      const numbered = going.find(
-        (row) => tracking !== null && tracking.modeOf(row.tracking) !== 'none',
+      const followed = await itemFollowed(
+        client,
+        target,
+        company,
+        going.map((row) => row.item),
       );
+      const numbered = going.find((row) => followed(row.item).mode !== 'none');
       if (numbered)
         return refuseDelivery(
           `${at(numbered)}: ${skuOf(numbered, 'its item')} is followed by lot or serial number, and such goods cannot go straight to the customer yet. Take “Supplier delivers it” off line ${numbered.host_line_number ?? ''} of ${name} and receive them into stock. Nothing was received.`,

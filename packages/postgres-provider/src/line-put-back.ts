@@ -37,7 +37,7 @@ import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.
 import { standingOf } from './bill-rules-read.js';
 import { invoiceNamed, type InvoiceReader } from './docgen-invoiced-guard.js';
 import { planJournalEntries } from './entry-plan.js';
-import { itemTrackingMode } from './inventory-write-invariants.js';
+import { numbersKnown } from './item-followed.js';
 import { fulfillmentQuantity } from './fulfillment.js';
 import { itemLaterOf } from './line-item-later.js';
 import {
@@ -487,7 +487,7 @@ async function outOnSlips(
         `${place.entityId.replace(':entity.', ':field.')}_${suffix}`,
     )?.physicalName;
   const placeName = label('name') ?? label('code');
-  const numbers = itemTrackingMode(target) && issue.roles.trackingNumber;
+  const numbers = numbersKnown(target) && issue.roles.trackingNumber;
   const direct = binding.host.orderedOn?.direct?.arrivalLine;
   const { rows } = await client.query<{
     slip_line: string;

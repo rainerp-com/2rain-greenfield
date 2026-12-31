@@ -22,6 +22,7 @@ import {
 } from './document-stock-part-return.js';
 
 import type { BackPosition } from './document-stock-back-cost.js';
+import { itemFollowed, numberBack, recordedBefore } from './item-followed.js';
 
 /** LOT-SERIAL-2: a line that names no number carries none; its bytes, and so
  * the reviewed digest, stay what they were. */
@@ -141,6 +142,7 @@ export function documentStockBinding(
   )
     return unavailable();
   return {
+    storage,
     block,
     original:
       block.effect === 'return' ||
@@ -228,6 +230,7 @@ interface BoundLink {
   target: Entity;
 }
 export interface DocumentStockBinding {
+  storage: StorageTargetPayloadV1;
   dependencies: NonNullable<
     StorageTargetPayloadV1['documentStock']
   >['operations'][number];
@@ -378,6 +381,71 @@ function linkedTarget(link: BoundLink, alias: string, source: string) {
     source + '.' + q(link.rel.relationColumn.physicalName),
   );
 }
+/**
+ * PARTS-2: the number under which goods of an earlier document come back or go
+ * back. As they moved, but for what moved before the company began or ended to
+ * follow the item: then the number that was given with this document, or none.
+ * Once this document is posted, what it moved: a retry reads the same.
+ */
+async function underItsNumber<
+  T extends DocumentStockLine & {
+    readonly recorded: string | null;
+    readonly own: string | null;
+  },
+>(
+  client: PoolClient,
+  b: DocumentStockBinding,
+  company: string,
+  record: string,
+  rows: readonly T[],
+): Promise<readonly T[]> {
+  const kept = b.movementNumber;
+  if (!kept) return rows;
+  const followed = await itemFollowed(
+    client,
+    b.storage,
+    company,
+    rows.map((row) => row.itemId),
+  );
+  const crosses = (row: T) =>
+    row.recorded !== null &&
+    recordedBefore(row.recorded, followed(row.itemId).since);
+  if (!rows.some(crosses)) return rows;
+  const { rows: said } = await client.query<{
+    line: string;
+    number: string | null;
+    moved: string | null;
+  }>(
+    `SELECT s.line::text, s.number, m.${q(kept.number)} AS moved
+       FROM north_star_internal.stock_back_numbers($1::uuid, $2::uuid) s
+       LEFT JOIN ${table(kept.movement)} m
+         ON (m.tenant_id,m.environment_id,m.record_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),s.movement)`,
+    [company, record],
+  );
+  const given = new Map(said.map((one) => [one.line, one]));
+  return rows.map((row) => {
+    if (!crosses(row)) return row;
+    const one = given.get(row.id);
+    const back =
+      row.own !== null
+        ? { number: one?.moved ?? null }
+        : numberBack(
+            followed(row.itemId),
+            { recorded: row.recorded!, number: row.trackingNumber ?? null },
+            one?.number ?? null,
+          );
+    if (back === 'asks')
+      throw new InventoryPostingError(
+        'INVENTORY_TRACKING_NUMBER_REQUIRED',
+        'these goods moved before their item was followed by lot or serial number, and no number was given for them',
+        { itemId: row.itemId },
+      );
+    const read = { ...row };
+    if (back.number === null) delete read.trackingNumber;
+    else read.trackingNumber = back.number;
+    return read;
+  });
+}
 /** Read the entire live child set. A missing target must leave a row to refuse. */
 export async function readDocumentStock(
   client: PoolClient,
@@ -463,6 +531,7 @@ export async function readDocumentStock(
           own: string | null;
           returnPlace: string | null;
           position: BackPosition | null;
+          recorded: string | null;
         }
       >(
         `WITH basis AS (SELECT * FROM jsonb_to_recordset(north_star_internal.inventory_return_basis($5,$3,$4,$9)) f(
@@ -472,7 +541,7 @@ export async function readDocumentStock(
     SELECT f.source_line_id AS id, f.source_revision::text AS revision, f.movement_id AS "originalMovementId", f.transaction_id AS transaction,
       h.revision::text AS "originalRevision", i.record_id AS "itemId",p.record_id AS "locationId",c.record_id AS "costId",
       f.base_unit_id AS "unitId",trim_scale(-f.quantity_delta)::text AS quantity,
-      ${b.movementNumber ? 'm.' + q(b.movementNumber.number) + ' AS "trackingNumber",' : ''}
+      ${b.movementNumber ? `m.${q(b.movementNumber.number)} AS "trackingNumber",to_char(m.${q(b.movementNumber.movement.factStorage!.fieldColumns.recordedAt)} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS recorded,` : ''}
       trim_scale(f.returned_quantity)::text AS returned,trim_scale(f.own_quantity)::text AS own,f.position, ${named ? 'named.place' : 'NULL'} AS "returnPlace",
       jsonb_build_array(i.revision,p.revision,c.revision,l.revision)::text AS witnesses
     FROM basis f JOIN ${table(original.link.target)} h ON
@@ -539,7 +608,10 @@ export async function readDocumentStock(
               : undefined,
         )
       : undefined;
-  const rows = chosen?.rows ?? result?.rows ?? (await issueLines()).rows;
+  const comesBack = chosen?.rows ?? result?.rows;
+  const rows = comesBack
+    ? await underItsNumber(client, b, company, record, comesBack)
+    : (await issueLines()).rows;
   if (
     rows.some(
       (r) =>

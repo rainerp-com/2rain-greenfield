@@ -503,23 +503,9 @@ test(
                 await seatStaffAccount(w.pool, at, 'staff-owner'),
                 RENTAL,
               );
-              const apart = followedApart(
-                (
-                  await scoped((db) =>
-                    db.query<{ s: never }>(
-                      "SELECT north_star_internal.ledger_release_projection(release_id,'northstar.compiler:projection-family.storage-target') AS s FROM platform.active_release_pointers",
-                    ),
-                  )
-                ).rows[0]!.s,
-              );
-              try {
-                const since = (
-                  await w.pool.query<{ s: string }>(
-                    'SELECT clock_timestamp()::text AS s',
-                  )
-                ).rows[0]!.s;
-                apart.follows(SHOP, clay, 'none');
-                apart.follows(RENTAL, clay, 'batch', since);
+              const apart = await followedApart(w.pool, at, [RENTAL]);
+              await apart.follows(RENTAL, clay, 'batch');
+              {
                 // Nothing is chosen yet: one box.
                 const fresh = await http.open(loans, send);
                 assert.doesNotMatch(
@@ -572,9 +558,8 @@ test(
                 );
                 await http.post(half, engineForm(seen.html, 'review'));
                 assert.deepEqual(await m.book(SHOP, clay), [9, 4410]);
-              } finally {
-                apart.end();
               }
+              await apart.ends(RENTAL, clay, 'batch');
             },
           );
 

@@ -3,12 +3,22 @@
 --
 -- A stored line (0384) says `arrives` only where that is another number than `number`, or none. A line without the word
 -- arrives under the number it left under: so every line that stands, its digest and its way back stay what they were.
--- No table, column, right or grant. Which company follows an item how is not asked here: the posting of each half does.
+-- No table, column or right. Which company follows an item how is not asked here: the posting of each half does.
 CREATE FUNCTION north_star_internal.stock_company_move_arrives(l jsonb) RETURNS text
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT CASE WHEN l ? 'arrives' THEN l->>'arrives' ELSE l->>'number' END
 $$;
 REVOKE ALL ON FUNCTION north_star_internal.stock_company_move_arrives(jsonb) FROM PUBLIC;
+
+-- Whether a company of this customer ever said for itself how it follows an item. Until one does they are all alike, and a
+-- move asks nothing more. It tells yes or no, and never which company or item.
+CREATE FUNCTION north_star_internal.stock_followed_by_company() RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT EXISTS (SELECT FROM platform.part_rows r WHERE (r.tenant_id,r.environment_id,r.question)=
+    (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),'stock.followed'))
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.stock_followed_by_company() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.stock_followed_by_company() TO north_star_runtime,north_star_module_runtime;
 
 -- 0384 whole; a line back leaves under the number it arrived under, dates go by the number of each side, and goods past
 -- their day that arrive without a number are named.

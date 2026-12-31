@@ -447,6 +447,8 @@ export function createCompanyMoveGateway(options: {
     });
   };
 
+  const storageOf = (view: RequestRuntimeView) => async () =>
+    (await options.storage(view.release.releaseId)).target;
   /** How each of the two follows these items; null: every company alike. */
   const followedIn = (
     view: RequestRuntimeView,
@@ -456,7 +458,7 @@ export function createCompanyMoveGateway(options: {
       readonly lines: readonly { readonly item: string }[];
     },
   ): Promise<FollowedInBoth | null> =>
-    companyMoveFollowed.of(view, move, [
+    companyMoveFollowed.of(pool, view, storageOf(view), move, [
       ...new Set(move.lines.map(({ item }) => item)),
     ]);
 
@@ -1045,7 +1047,7 @@ export function createCompanyMoveGateway(options: {
         .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     },
     followsApart: async (view) =>
-      (await companyMoveFollowed.anyApart(view)) &&
+      (await companyMoveFollowed.anyApart(pool, view)) &&
       (await companyIds(view)).length > 1,
     async apart(view, from, to, items) {
       const known = items.filter((item) => WHOLE_ID.test(item));
@@ -1057,7 +1059,13 @@ export function createCompanyMoveGateway(options: {
         return false;
       const own = await companyIds(view);
       if (!own.includes(from) || !own.includes(to)) return false;
-      const followed = await companyMoveFollowed.of(view, { from, to }, known);
+      const followed = await companyMoveFollowed.of(
+        pool,
+        view,
+        storageOf(view),
+        { from, to },
+        known,
+      );
       return [...(followed?.values() ?? [])].some((how) => how.from !== how.to);
     },
     documentType: (view) => documents(view)?.entity ?? null,

@@ -1,0 +1,319 @@
+{
+  "version": 1,
+  "packet": "PARTS-2-ROWS",
+  "entries": [
+    {
+      "name": "p2r-row-of-another-company",
+      "claim": "What one own company has is never told of another (companies apart). The mutant takes the newest row of any company.",
+      "file": "db/migrations/0498_part_rows.sql",
+      "original": "WHERE (r.tenant_id,r.environment_id,r.company_id,r.part)=\n        (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c.id,p.id)",
+      "replacement": "WHERE (r.tenant_id,r.environment_id,r.part)=\n        (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),p.id)",
+      "test": {
+        "files": ["test/postgres/part-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "each state to each, and what is unknown",
+          "expected": "the other company"
+        },
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "another customer of the same database is another world",
+          "expected": "'ending' !== 'there'"
+        },
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "one shared thing: followed in one company from today on, and not in the other",
+          "expected": "part.companyHasNot"
+        },
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "the making of a thing: in that very write, and where the part is",
+          "expected": "part.companyHasNot"
+        },
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "two in one moment: the ending waits for a press, and a press for the ending",
+          "expected": "nothing was written"
+        },
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "a thing begins beside a posting of it: one waits, nobody in a circle, and nobody else at all",
+          "expected": "part.companyHasNot"
+        }
+      ]
+    },
+    {
+      "name": "p2r-thing-of-another-company",
+      "claim": "How one company follows a shared thing is never told of another (companies apart, stock). The mutant reads the rows of all.",
+      "file": "db/migrations/0498_part_rows.sql",
+      "original": "(SELECT r.state,r.answer FROM platform.part_rows r WHERE (r.tenant_id,r.environment_id,r.company_id,r.question,r.thing_id)=\n        (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,asked,i.id) AND r.from_day<=on_day",
+      "replacement": "(SELECT r.state,r.answer FROM platform.part_rows r WHERE (r.tenant_id,r.environment_id,r.question,r.thing_id)=\n        (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),asked,i.id) AND r.from_day<=on_day",
+      "test": {
+        "files": ["test/postgres/part-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "one shared thing: followed in one company from today on, and not in the other",
+          "expected": "'batch'"
+        }
+      ]
+    },
+    {
+      "name": "p2r-another-customer",
+      "claim": "A row of another customer answers nobody here (companies apart). The mutant asks only for the company and the part.",
+      "file": "db/migrations/0498_part_rows.sql",
+      "original": "WHERE (r.tenant_id,r.environment_id,r.company_id,r.part)=\n        (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c.id,p.id)",
+      "replacement": "WHERE (r.company_id,r.part)=(c.id,p.id)",
+      "test": {
+        "files": ["test/postgres/part-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "another customer of the same database is another world",
+          "expected": "'ending' !== 'there'"
+        },
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "two in one moment: the ending waits for a press, and a press for the ending",
+          "expected": "nothing was written"
+        }
+      ]
+    },
+    {
+      "name": "p2r-row-by-a-colleague",
+      "claim": "Only a person in the owner seat begins or ends a part (permission). The mutant lets whoever is signed in.",
+      "file": "db/migrations/0498_part_rows.sql",
+      "original": "SELECT platform.stock_tracking_owner() AND NOT",
+      "replacement": "SELECT NOT",
+      "test": {
+        "files": ["test/postgres/part-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "nobody but the owner in person writes a row",
+          "expected": "part.denied"
+        },
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "each state to each, and what is unknown",
+          "expected": "the other company"
+        },
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "another customer of the same database is another world",
+          "expected": "'ending' !== 'there'"
+        },
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "two in one moment: the ending waits for a press, and a press for the ending",
+          "expected": "nothing was written"
+        }
+      ]
+    },
+    {
+      "name": "p2r-made-elsewhere",
+      "claim": "The making of a thing writes its row only in the very write (permission, stock). The mutant takes any thing at any time.",
+      "file": "db/migrations/0498_part_rows.sql",
+      "original": "IF NOT north_star_internal.part_written_here(written) THEN RAISE EXCEPTION 'part.notInTheWrite'",
+      "replacement": "IF false THEN RAISE EXCEPTION 'part.notInTheWrite'",
+      "test": {
+        "files": ["test/postgres/part-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "the making of a thing: in that very write, and where the part is",
+          "expected": "part.notInTheWrite"
+        }
+      ]
+    },
+    {
+      "name": "p2r-edit-over-a-day",
+      "claim": "An edit never takes back a beginning on a day: that thing has moved (stock). The mutant writes over it.",
+      "file": "db/migrations/0498_part_rows.sql",
+      "original": "IF one.from_day>'-infinity' THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/part-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "the making of a thing: in that very write, and where the part is",
+          "expected": "part.thingHasMoved"
+        }
+      ]
+    },
+    {
+      "name": "p2r-older-picture",
+      "claim": "Whoever looked at the part before it ended does not save afterwards, at REPEATABLE READ (stock, money). The mutant locks the row and leaves it as it was.",
+      "file": "db/migrations/0498_part_rows.sql",
+      "original": "UPDATE platform.active_release_pointers p SET parts_change=p.parts_change+1\n      WHERE (p.tenant_id,p.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) AND p.release_id IS NOT NULL;",
+      "replacement": "PERFORM FROM platform.active_release_pointers p\n      WHERE (p.tenant_id,p.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) AND p.release_id IS NOT NULL FOR UPDATE;",
+      "test": {
+        "files": ["test/postgres/part-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "an older picture does not save",
+          "expected": "did not match the regular expression .{2}40001"
+        }
+      ]
+    },
+    {
+      "name": "p2r-ending-without-the-lock",
+      "claim": "The ending waits for a press that is under way (stock, money). The mutant does not take the live version for a company.",
+      "file": "db/migrations/0498_part_rows.sql",
+      "original": "IF thing IS NULL THEN PERFORM platform.part_alone();",
+      "replacement": "IF thing IS NULL THEN NULL;",
+      "test": {
+        "files": ["test/postgres/part-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "two in one moment: the ending waits for a press, and a press for the ending",
+          "expected": "part.busy"
+        },
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "an older picture does not save",
+          "expected": "did not match the regular expression .{2}40001"
+        }
+      ]
+    },
+    {
+      "name": "p2r-older-picture-of-a-thing",
+      "claim": "A posting with an older picture of how a thing is followed does not save (stock). The mutant locks its row and leaves it.",
+      "file": "db/migrations/0498_part_rows.sql",
+      "original": "UPDATE north_star_module.%I SET revision=revision WHERE (tenant_id,environment_id,record_id)=($1,$2,$3)",
+      "replacement": "SELECT FROM north_star_module.%I WHERE (tenant_id,environment_id,record_id)=($1,$2,$3) FOR UPDATE",
+      "test": {
+        "files": ["test/postgres/part-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "an older picture does not save",
+          "expected": "did not match the regular expression .{2}40001"
+        }
+      ]
+    },
+    {
+      "name": "p2r-unnamed-company-has-nothing",
+      "claim": "A company that had the part and is not named gets an ending, so what is out can be taken back (stock, bookings). The mutant writes it nothing.",
+      "file": "db/migrations/0498_part_rows.sql",
+      "original": "AND NOT one.was_away THEN 'ending' END AS becomes",
+      "replacement": "AND NOT one.was_away THEN NULL END AS becomes",
+      "test": {
+        "files": ["test/postgres/part-go-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-go-live.test.ts",
+          "name": "only for Tidewater: Harbour had it until now, so there it is ending",
+          "expected": "Harbour made.up:part.lending ending goLive"
+        },
+        {
+          "file": "test/postgres/part-go-live.test.ts",
+          "name": "asked after the switch, it writes for nobody",
+          "expected": "1 !== 2"
+        },
+        {
+          "file": "test/postgres/part-go-live.test.ts",
+          "name": "an upgrade writes what a part consists of, and no company",
+          "expected": "1 !== 2"
+        },
+        {
+          "file": "test/postgres/part-go-live.test.ts",
+          "name": "a step back over the entry itself writes nothing",
+          "expected": "'ending'"
+        },
+        {
+          "file": "test/postgres/part-go-live.test.ts",
+          "name": "forward without the entry it is of the whole customer again",
+          "expected": "1 !== 2"
+        },
+        {
+          "file": "test/postgres/part-go-live.test.ts",
+          "name": "and by company once more: chosen waits for its first act, a last word counts",
+          "expected": "'ending'"
+        }
+      ]
+    },
+    {
+      "name": "p2r-altered-change",
+      "claim": "A go-live takes the companies only from the change that was approved (permission). The mutant does not compare it.",
+      "file": "db/migrations/0498_part_rows.sql",
+      "original": "IF payload IS NULL OR encode(sha256(payload),'hex')<>one.digest THEN",
+      "replacement": "IF payload IS NULL THEN",
+      "test": {
+        "files": ["test/postgres/part-go-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-go-live.test.ts",
+          "name": "what is refused goes live nowhere, and the switch goes back with it",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "p2r-after-the-switch",
+      "claim": "Companies are named in the switch alone, never by a call afterwards (permission). The mutant answers at any time.",
+      "file": "db/migrations/0498_part_rows.sql",
+      "original": "IF written IS NULL OR NOT north_star_internal.part_written_here(written) THEN RAISE EXCEPTION 'part.notInTheSwitch'",
+      "replacement": "IF written IS NULL THEN RAISE EXCEPTION 'part.notInTheSwitch'",
+      "test": {
+        "files": ["test/postgres/part-go-live.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-go-live.test.ts",
+          "name": "asked after the switch, it writes for nobody",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "p2r-carried-switch-is-on",
+      "claim": "A date of a lot or a pick list that was off stays off (migration, stock). The mutant carries every row over as on.",
+      "file": "db/migrations/0498_part_rows.sql",
+      "original": "CASE WHEN s.turned_on THEN 'begun' ELSE 'ending' END",
+      "replacement": "'begun'",
+      "test": {
+        "files": ["test/postgres/part-rows-carry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-rows-carry.test.ts",
+          "name": "the date of a lot and the pick list are carried over",
+          "expected": "what is on is on"
+        }
+      ]
+    },
+    {
+      "name": "p2r-gap-is-there",
+      "claim": "An answer with a gap in it is refused, never \"there\" (permission). The mutant takes silence for yes.",
+      "file": "packages/postgres-provider/src/part-rows.ts",
+      "original": "    if (!found) throw new PartStateUnknownError(company, part);\n    return found;",
+      "replacement": "    return found ?? { state: 'there' as const, seen: '0', chosen: false };",
+      "test": {
+        "files": ["test/postgres/part-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-rows.test.ts",
+          "name": "a gap in the answer is never \"there\"",
+          "expected": "Missing expected exception"
+        }
+      ]
+    }
+  ]
+}

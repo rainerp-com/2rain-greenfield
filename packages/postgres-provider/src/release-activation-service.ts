@@ -42,6 +42,7 @@ import {
 import type { Pool, PoolClient } from 'pg';
 
 import { beginCreditLimits } from './credit-limit-zero.js';
+import { partsGoLive } from './part-rows.js';
 import { assertNoLiveRowsUnderSwap } from './derived-value-admission.js';
 import { assertStoredTreesFit } from './record-tree-swap.js';
 import {
@@ -1029,6 +1030,10 @@ export class PostgresReleaseActivationService {
           record.expected_release_id,
           record.target_release_id,
         );
+        // PARTS-2: what each part consists of now, and which companies have it.
+        await partsGoLive(client);
+        // And how each company follows its items, once.
+        await client.query('SELECT north_star_internal.stock_followed_carry()');
         return {
           result: Object.freeze({
             activationAttemptId: record.activation_attempt_id,
