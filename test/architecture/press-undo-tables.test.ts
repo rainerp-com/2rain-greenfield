@@ -59,6 +59,9 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
     'which draft was made for something missing; the draft itself is a journal, and is asked',
   file_import_changes:
     'what stood on a record before a row replaced it; the change itself is asked',
+  file_room: 'how much a company keeps in files; the file itself is asked',
+  file_small_pictures:
+    'a small copy of a file, made by itself; the file is asked',
   file_import_records:
     'which file a record came from; what happened with it since is asked',
   file_import_returns: 'an archive, which leaves its own change',
