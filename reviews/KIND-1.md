@@ -4,8 +4,7 @@ Commit: 3a890a2e195ae19d7714551c60a3367b1a9a1bf2 (`packet/KIND-1`)
 **For the owner.** The check before go-live now understands the ordinary blocks, and nearly all it says is true. One thing it leaves out without a word.
 
 - **An example.** A bakery fills the lines of a bake from a recipe. Each line must have a price, which starts as the price of the flour. One flour has no price yet. "Fill lines" is then refused, and nobody can type the price there.
-- The check says "nothing found" for that set-up. It should say it before anybody works with it.
-- It is one cause in one place, and a small cure. It goes for every value or link of a filled line that must be there and is looked up.
+- The check says "nothing found" for that set-up. It is one cause with a small cure, and it goes for every value or link of a filled line that must be there and is looked up.
 - Eight other set-ups behaved on the database as the check said. No answer of the check changed for the worse.
 
 ## BLOCKING: a looked-up must on a filled line is left out in silence
@@ -23,7 +22,6 @@ RAN `KIND-1-designs/draw.mts`: 35 places that state a need and 362 quiet keys (w
 
 - **Needs, 10 right:** the link of a fill (3555), once only (9472 to 9487), held or with a yes, mark-up table of one company (12886), cap and unit left empty, a move that writes a code, agreed figures of a held record; `markSent` (`document-mark-action.ts` 112, 176; it does use the right of the Issue), a value from a chosen record, a record to choose.
 - **Quiet, 10 right:** `catalogPricing.item.detailFieldIds` (read by the compiler alone), `resolvedValues.names.source` and `selectionPolicy.rowRange` (the last under `tiers`, which every such rule has and which is open), `outsidePages.address` and `parts.pageId`, `stockImpacts.item` (a failed read gives a sentence, `surface-composition.ts` 5404 on), and four of the document form (`listSurfaceId`, `recordId`, `headerFieldId`, `lineFields`).
-- The reason "none of it has to be there" beside `resolvedValues` is true on a form and not in a fill: the fault above.
 
 ## 2. What went out of `open`
 
