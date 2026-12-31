@@ -35,6 +35,7 @@ const NOT_A_PRESS: Readonly<Record<string, string>> = {
   'release-repository.ts': 'release worker',
   'release-reverse-transition-policy.ts': 'release worker',
   'release-verification-service.ts': 'release worker',
+  'reviewed-additions.ts': 'release worker',
   'request-runtime-view-service.ts': 'opening a page, app-server.ts',
   'published-stock-access-read.ts': 'Customize',
   'line-stock.ts': 'compiler of a design, Customize words it',

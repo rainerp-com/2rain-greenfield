@@ -98,6 +98,11 @@ test('a second approver signs what was answered; other words or other answers ar
         }
       };
       const refused = async (what: string) => {
+        // They press more often here than one address may in a quarter of an hour:
+        // that time has passed, as the sign-in itself reckons it.
+        await pool.query(
+          "UPDATE platform.staff_attempts SET window_start=window_start-interval '16 minutes'",
+        );
         const { proof } = await readAndConfirm(page, origin, preparation);
         assert.deepEqual((await store.pass(next)).live, [], what);
         assert.deepEqual(
