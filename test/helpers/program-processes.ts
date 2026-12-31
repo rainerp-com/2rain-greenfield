@@ -69,7 +69,8 @@ export function staffMode(
   for (const stream of [child.stdout, child.stderr])
     stream.on('data', (part) => (said += String(part)));
   const ended = new Promise<number | null>((resolve) =>
-    child.once('exit', (code) => resolve(code)),
+    // Not `exit`: its last words may still be on their way then.
+    child.once('close', (code) => resolve(code)),
   );
   return {
     said: () => said,
