@@ -271,7 +271,9 @@ test('HAND-SCREENS-2 dates of an item: what it is now is known with the company,
   const chosen = await read('batch', { company: 'b' }, false, ['b']);
   assert.ok(chosen.kind === 'ask');
   assert.deepEqual([chosen.later, chosen.starts.on], [[], 'yes']);
-  const empty = await read('batch', { company: 'b', on: '' }, true, ['b']);
+  const empty = await read('batch', { company: 'b', on: '' }, true, [
+    'b',
+  ]).catch(() => ({ kind: 'went on' as const }));
   assert.ok(empty.kind === 'ask');
   assert.equal(empty.problem, 'Say whether its lots have an expiry date.');
   // Before any question, and not after a yes.
