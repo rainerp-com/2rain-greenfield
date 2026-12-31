@@ -4,6 +4,7 @@
  * they are offered, brings the accounts of the old books in and says what a word
  * of them means, brings the balances, takes them back, and takes the page off.
  */
+import '../helpers/use-books-design.js';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import test from 'node:test';
