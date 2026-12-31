@@ -170,10 +170,14 @@ test(
           try {
             await openAll(f.pool, scope);
             const saved = await walk.written(made);
-            const signed = await walk.live(saved);
-            await t.test('the yes to the workflow says what for', () => {
+            await walk.live(saved);
+            await t.test('the yes to the workflow says what for', async () => {
               assert.match(
-                String(signed.whatItsProgramsDo),
+                String(
+                  await one(
+                    `SELECT terms#>>'{targets,0,whatItsProgramsDo}' AS v FROM platform.staff_decision_proofs WHERE terms#>'{targets,0}' ? 'whatItsProgramsDo'`,
+                  ),
+                ),
                 /needs a role of its own: one made for programs that lets it read Outing/u,
               );
             });
@@ -423,10 +427,17 @@ test(
                   [less],
                 );
                 const more = await versionOf('outing', 'levy');
-                await assert.rejects(
-                  give(robot, more, f.company),
-                  /roleNotSigned/u,
-                );
+                try {
+                  await assert.rejects(
+                    give(robot, more, f.company),
+                    /roleNotSigned/u,
+                  );
+                } finally {
+                  await f.pool.query(
+                    'UPDATE platform.current_policy_memberships SET revoked_at=now() WHERE role_id=$1',
+                    [more],
+                  );
+                }
                 assert.equal(await holds(), '1');
               },
             );
