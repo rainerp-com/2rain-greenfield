@@ -301,7 +301,9 @@ test('sums from below, for each company its own', async (t) => {
       assert.equal(one![0], '12501');
       await many(100_000, UNDER_LIMIT - count);
       const full = await timed('200,000 records', weight);
-      assert.ok(full.took < 5_000, `it took ${String(full.took)} ms`);
+      // 2.6 s here. A read that goes from record to record takes minutes; a
+      // busy machine twice as long as a free one.
+      assert.ok(full.took < 20_000, `it took ${String(full.took)} ms`);
       await many(UNDER_LIMIT - count + 1, UNDER_LIMIT - count + 1);
       assert.match(await w.said(weight()), /SOURCE_LIST_TOO_MANY/u);
     });
