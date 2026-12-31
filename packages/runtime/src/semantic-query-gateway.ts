@@ -1,4 +1,9 @@
-import { boxesAway, companiesWith, isAway } from './part-reads.js';
+import {
+  boxesAway,
+  companiesWith,
+  engineRowsAway,
+  isAway,
+} from './part-reads.js';
 import {
   pinnedOtherNames,
   type BoundOtherNames,
@@ -2488,7 +2493,7 @@ export class SemanticQueryGateway {
       !query ||
       !asksAnEngine(query) ||
       companies?.length !== 1 ||
-      isAway(view, 'reads', query.source!, companies)
+      engineRowsAway(view, query, companies)
     )
       throw new NoSuchRegisteredQueryError(definition.queryId, view);
     const result = await this.#sources.read(view, {

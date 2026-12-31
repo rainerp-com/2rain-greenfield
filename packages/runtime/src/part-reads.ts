@@ -184,6 +184,13 @@ export const isAway = (
   companies: readonly string[] = [],
 ): boolean => companiesWith(view, kind, thing, companies)?.length === 0;
 
+/** Whether the rows of an engine that a list asks for are away. */
+export const engineRowsAway = (
+  view: object,
+  { source }: { readonly source?: string | undefined },
+  companies: readonly string[],
+): boolean => source !== undefined && isAway(view, 'reads', source, companies);
+
 /** Every box of such a part, wherever it stands, and every total of one. */
 export const boxesOfParts = (view: object): readonly string[] => {
   const stands = known.get(view);
