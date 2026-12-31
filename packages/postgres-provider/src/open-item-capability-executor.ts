@@ -2909,14 +2909,17 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   }
 
   /** BILL-TWICE-1: one delivery is billed once, asked under the bill's lock and
-   * in the turn of each arrival line it names. */
+   * in the turn of each arrival line it names. The turn of its number series
+   * comes first, as in a list that issues several (STEPS-2). */
   async #onceBilled(
     client: PoolClient,
-    view: IssueReviewRequest['view'],
+    { view, context }: Pick<Execution, 'view' | 'context'>,
     item: OpenItemTypeBinding,
     company: string,
     recordId: string,
   ): Promise<void> {
+    if (!item.posting?.counterRole.stockLines) return;
+    await lockIssueNumbers(client, context, company, [item.number.sequenceId]);
     const beyond = await billedBeyond(
       client,
       this.#storage.target,
@@ -4831,7 +4834,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       );
     await this.#onceBilled(
       client,
-      request.view,
+      request,
       binding.item,
       prepared.company,
       prepared.recordId,
@@ -5881,7 +5884,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     });
     await this.#onceBilled(
       client,
-      request.view,
+      request,
       binding.item,
       prepared.company,
       prepared.recordId,

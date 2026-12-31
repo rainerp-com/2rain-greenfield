@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "packet": "BILL-TWICE-1",
+  "entries": [
+    {
+      "name": "bt-other-bills-count",
+      "claim": "What other issued bills have of an arrival line counts (a second bill of one delivery is issued).",
+      "file": "packages/postgres-provider/src/billed-arrivals.ts",
+      "original": "sum(own) + sum(others) - decimalUnits(line.credited) > kept);",
+      "replacement": "sum(own) - decimalUnits(line.credited) > kept);",
+      "test": {
+        "files": ["test/postgres/bill-twice-made-up.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-twice-made-up.test.ts",
+          "name": "the whole paper in one press, and the button of its arrival once more",
+          "expected": "BILL-TWICE-1 once: the button of the arrival billed it again"
+        },
+        {
+          "file": "test/postgres/bill-twice-made-up.test.ts",
+          "name": "goods without an order, and a yes given before the other bill, by every door",
+          "expected": "BILL-TWICE-1 once: billed again by the door UI"
+        },
+        {
+          "file": "test/postgres/bill-twice-made-up.test.ts",
+          "name": "two types of bill at one moment: the second one counts the first",
+          "expected": "BILL-TWICE-1 at one moment: one delivery was billed by two people"
+        }
+      ]
+    },
+    {
+      "name": "bt-one-turn-each",
+      "claim": "Two bills of one arrival line take turns (two people issue two types of bill of one delivery at one moment).",
+      "file": "packages/postgres-provider/src/billed-arrivals.ts",
+      "original": "if (hold) await read.takeTurns(named);",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bill-twice-made-up.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-twice-made-up.test.ts",
+          "name": "two types of bill at one moment: the second one counts the first",
+          "expected": "BILL-TWICE-1 at one moment: one delivery was billed by two people"
+        }
+      ]
+    }
+  ]
+}
