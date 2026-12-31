@@ -1756,6 +1756,13 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The app did not finish its change in time. Nothing was saved.',
   'program.roleForApps':
     'This role is for an app. Give the person another role.',
+  // PROGRAMS-ROLE-1: the role of a workflow that a record starts.
+  'program.roleNotSigned':
+    'A workflow holds only the role that an owner signed for it in this company. Choose its role on the list of clocks, and sign it.',
+  'workflowRole.fixed':
+    'This choice was signed or replaced already, so it does not change any more. Choose again. Nothing was changed.',
+  'workflowRole.notLive':
+    'This workflow is not live any more, or something else starts it now. Nothing was chosen.',
   'program.otherCompany':
     'A program works for the one company it is connected to. Choose that company.',
   'connection.notActive':
