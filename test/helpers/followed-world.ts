@@ -11,10 +11,8 @@ import type pg from 'pg';
 
 import type { AgentWorld } from '../agent/agent-world.js';
 
-import {
-  addPartRow,
-  aloneWithParts,
-} from '../../packages/postgres-provider/src/part-rows.js';
+import { addPartRow } from '../../packages/postgres-provider/src/part-rows.js';
+import { acquireStockIdentityLocks } from '../../packages/postgres-provider/src/stock-serializer.js';
 import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
 import {
   itemFollowed,
@@ -105,10 +103,32 @@ export const followedWorld = (
       row(company, part, 'begun', item),
     end: (company: string, part: string, item: string) =>
       row(company, part, 'ending', item),
-    alone: (run: () => Promise<void>) =>
+    /** As who restates will begin: the stock of the item at a place first, then
+     * the row; `meanwhile` runs before it is kept. */
+    beginHeld: (
+      company: string,
+      part: string,
+      item: string,
+      place: string,
+      meanwhile: () => Promise<void>,
+    ) =>
       as('north_star_runtime', async (client) => {
-        await aloneWithParts(client);
-        await run();
+        await acquireStockIdentityLocks(client, [
+          {
+            tenantId,
+            environmentId,
+            legalEntityId: company,
+            itemId: item,
+            locationId: place,
+          },
+        ]);
+        await addPartRow(client, {
+          company,
+          part,
+          becomes: 'begun',
+          thing: { entityId: itemType, recordId: item },
+        });
+        await meanwhile();
       }),
     /** The one answer, as every engine asks it. */
     of: async (company: string, item: string): Promise<ItemFollowed> => {

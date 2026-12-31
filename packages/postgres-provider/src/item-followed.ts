@@ -79,8 +79,8 @@ export const followedWord = (mode: FollowedMode): string =>
 export const FOLLOWED_QUESTION = 'stock.followed';
 
 /**
- * How each of these companies follows each of these items on a day (null:
- * today), in one statement. Where nothing was carried over yet (0499) and no
+ * How each of these companies follows each of these items on a day, in one
+ * statement. Null is now: nobody begins or ends for a day to come. Where nothing was carried over yet (0499) and no
  * row was written, the box of the item says it, as it always did.
  */
 async function answersOf(
@@ -104,8 +104,7 @@ async function answersOf(
             CASE WHEN isfinite(f.first_day) THEN f.first_day::text END AS first,
             CASE WHEN isfinite(f.since) THEN to_char(f.since AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END AS since
        FROM unnest($1::uuid[]) c(id)
-       CROSS JOIN LATERAL north_star_internal.item_followed(c.id, $2::uuid[], coalesce($3::date,
-         north_star_internal.inventory_business_period(north_star_internal.trusted_tenant_id(), clock_timestamp()))) f
+       CROSS JOIN LATERAL north_star_internal.item_followed(c.id, $2::uuid[], coalesce($3::date, 'infinity')) f
        LEFT JOIN north_star_module.${q(box.item.physicalTableName)} i
          ON i.tenant_id = north_star_internal.trusted_tenant_id()
         AND i.environment_id = north_star_internal.trusted_environment_id()

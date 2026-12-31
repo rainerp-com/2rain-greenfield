@@ -260,6 +260,61 @@ test(
         );
 
         await t.test(
+          'PARTS-2-FOLLOWED at once: a posting beside a start waits, and is judged by what stands then',
+          async () => {
+            const yard = await (async () => {
+              const recordId = randomUUID();
+              const { values } = await world.read('location', place);
+              const done = await world.invoke('location_create', {
+                recordId,
+                relations: {},
+                values: {
+                  ...Object.fromEntries(
+                    Object.entries(values).filter(
+                      ([, value]) => value !== null,
+                    ),
+                  ),
+                  [`${ns}field.location_code`]: 'YARD-2',
+                  [`${ns}field.location_name`]: 'Second yard',
+                },
+              });
+              assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+              return recordId;
+            })();
+            const nail = await item();
+            const late: Promise<string>[] = [];
+            await follow.beginHeld(VAN, BATCHES, nail, place, async () => {
+              // One at the very place, one at another, which waits later.
+              late.push(put(VAN, nail, null, '1'));
+              late.push(said(adjusted(world, VAN, nail, yard, [['N-1', '1']])));
+              await new Promise((resolve) => setTimeout(resolve, 1_500));
+            });
+            const [here, there] = await Promise.all(late);
+            assert.match(here!, /INVENTORY_TRACKING_NUMBER_REQUIRED/u);
+            // It took its moment before the start: it is asked to try again.
+            assert.match(there!, /INVENTORY_RECORDED_AT_REGRESSION/u);
+            assert.equal(await m.onHand(VAN, nail), 0);
+            assert.equal(await put(VAN, nail, 'N-1', '1'), 'posted');
+            assert.equal(
+              (await world.read('item', nail)).values[
+                `${ns}field.item_tracking`
+              ],
+              `${ns}option.item_tracking_batch`,
+              'the box tells what began',
+            );
+            assert.match(
+              await said(
+                follow.beginHeld(HUT, BATCHES, rope, place, async () => {
+                  throw new Error('changed my mind');
+                }),
+              ),
+              /changed my mind/u,
+            );
+            assert.equal((await follow.of(HUT, rope)).mode, 'none');
+          },
+        );
+
+        await t.test(
           'PARTS-2-FOLLOWED apart: another customer is told nothing',
           async () => {
             const { rows } = await followedWorld(

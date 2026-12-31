@@ -175,7 +175,7 @@ DO $$ DECLARE said text; was text; becomes text; BEGIN
   was:='followed:=coalesce(tracked LIKE ''%:option.item\_tracking\_batch'' OR tracked LIKE ''%:option.item\_tracking\_unit'',false);';
   becomes:='SELECT CASE WHEN f.answer IS NULL AND NOT f.carried THEN coalesce(tracked LIKE ''%:option.item\_tracking\_batch'' OR tracked LIKE ''%:option.item\_tracking\_unit'',false)
       ELSE coalesce(f.answer,''none'')<>''none'' END INTO followed
-    FROM north_star_internal.item_followed(c,ARRAY[item],north_star_internal.inventory_business_period(t,clock_timestamp())) f;
+    FROM north_star_internal.item_followed(c,ARRAY[item],''infinity'') f;
   followed:=coalesce(followed,false);';
   IF length(said)-length(replace(said,was,''))<>length(was) THEN RAISE EXCEPTION 'PARTS-2: unit_place_now is not the text this change was written for'; END IF;
   EXECUTE replace(said,was,becomes); END $$;
