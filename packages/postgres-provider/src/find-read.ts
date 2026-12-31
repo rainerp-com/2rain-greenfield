@@ -41,6 +41,7 @@ import {
 } from './engine-source-reads.js';
 import { recordCodesOn } from './record-codes.js';
 import { searchKeyServesText } from './search-key-predicate.js';
+import { findPlaces, type FoundAt } from './search-places.js';
 
 /** What stays of a read's time for its page, after the search: what was found is
  * shown also when a type takes all the search may take. */
@@ -243,6 +244,8 @@ async function ask(
   asked: Asked,
   search: string,
   matchMode: SharedListMatchMode,
+  /** These records alone, whatever they are called. */
+  recordIds?: readonly string[],
 ) {
   try {
     return requireSharedListResult(
@@ -266,6 +269,7 @@ async function ask(
               : [{ fieldId: asked.type.title, direction: 'ascending' }],
             relationLabels: asked.links,
             ...(asked.others.length && { searchChildren: asked.others }),
+            ...(recordIds && { recordIds }),
           },
         },
       }),
@@ -453,6 +457,134 @@ function together(
   };
 }
 
+/**
+ * OTHER-NAMES-1: what the places of a search found (`search-places.ts`), each
+ * record read through the list of its type as this person: one that the list
+ * does not give is not told, not counted and not hinted at.
+ */
+async function placed(
+  at: EnginePrepareAsk,
+  lists: readonly Asked[],
+  text: string,
+): Promise<{
+  readonly rows: Rows;
+  readonly unread: readonly string[];
+  readonly more: boolean;
+}> {
+  const rows: Rows[number][] = [];
+  const unread = new Set<string>();
+  let more = false;
+  const entityIds = lists.map(({ entityId }) => entityId);
+  const every = findPlaces();
+  if (!every.length || !lists.length) return { rows, unread: [], more };
+  const shown = async (asked: Asked, found: readonly FoundAt[]) => {
+    // The best of what a place says of one record, once.
+    const best = new Map<string, FoundAt>();
+    for (const one of found) {
+      const known = best.get(one.recordId);
+      if (!known || one.fit < known.fit) best.set(one.recordId, one);
+    }
+    const ids = [...best.keys()];
+    for (let from = 0; from < ids.length; from += asked.most) {
+      const read = await ask(
+        at,
+        asked,
+        '',
+        'substring',
+        ids.slice(from, from + asked.most),
+      );
+      for (const { recordId, values, displayValues } of read?.records ?? []) {
+        const one = best.get(recordId);
+        if (!one) continue;
+        const { title } = asked.type;
+        const name = displayValues?.[title] ?? values[title];
+        const record = `${asked.entityId} ${recordId}`;
+        rows.push({
+          rowId: record,
+          values: {
+            [FIND.record]: record,
+            [FIND.title]: asked.unnamed
+              ? NAME_KEPT
+              : typeof name === 'string' && name
+                ? name
+                : null,
+            [FIND.type]: asked.entityId,
+            [FIND.where]: one.where.slice(0, 300),
+            [FIND.fit]: one.fit,
+          },
+        });
+      }
+    }
+  };
+  await requestDeadline.run(
+    () => Math.max(1, at.remaining() - SHOWN_MS),
+    async () => {
+      for (const place of every)
+        try {
+          const answer = await place.find(at, entityIds, text);
+          if (answer.more?.some((type) => entityIds.includes(type)))
+            more = true;
+          for (const asked of lists) {
+            const found = answer.found.filter(
+              ({ entityId }) => entityId === asked.entityId,
+            );
+            if (!found.length) continue;
+            try {
+              await shown(asked, found);
+            } catch {
+              unread.add(asked.partId);
+            }
+          }
+        } catch {
+          for (const { partId } of lists) unread.add(partId);
+        }
+    },
+  );
+  return { rows, unread: [...unread], more };
+}
+
+/** What the places found beside what the lists did: a record stands once, by
+ * what of it fits best. */
+function beside(
+  places: Awaited<ReturnType<typeof placed>>,
+  found: EngineRelation,
+): EngineRelation {
+  if (
+    found.kind !== 'rows' ||
+    !(places.rows.length || places.unread.length || places.more)
+  )
+    return found;
+  const { sure: _sure, more: _more, ...rest } = found;
+  void _sure;
+  void _more;
+  const best = new Map<string, Rows[number]>();
+  for (const row of [...found.rows, ...places.rows]) {
+    const known = best.get(row.rowId);
+    if (!known || row.values[FIND.fit]! < known.values[FIND.fit]!)
+      best.set(row.rowId, row);
+  }
+  const all = [...best.values()].sort((a, b) =>
+    a.values[FIND.fit]! < b.values[FIND.fit]!
+      ? -1
+      : a.values[FIND.fit]! > b.values[FIND.fit]!
+        ? 1
+        : 0,
+  );
+  const more = found.more || places.more || all.length > FIND_LIMIT;
+  const rows = all.slice(0, FIND_LIMIT);
+  const unread = [...new Set([...(found.unread ?? []), ...places.unread])];
+  return {
+    ...rest,
+    rows,
+    ...(more && { more: true as const }),
+    ...(unread.length && { unread }),
+    ...(!more &&
+      !unread.length &&
+      rows.length === 1 &&
+      rows[0]!.values[FIND.fit] === FITS.exact && { sure: true as const }),
+  };
+}
+
 registerEngineSourceReader({
   provider: FIND_PROVIDER,
   prepare: async (at) => {
@@ -462,7 +594,10 @@ registerEngineSourceReader({
     const codes = await coded(at, lists, text);
     // One or two letters are in nearly every text: only what begins with them.
     const short = !searchKeyServesText(text);
-    const found = await find(at, lists, text, short ? 'begins' : 'substring');
+    const found = beside(
+      await placed(at, lists, text),
+      await find(at, lists, text, short ? 'begins' : 'substring'),
+    );
     // Not where a type could not be read: the right word may stand there.
     return together(
       codes,
