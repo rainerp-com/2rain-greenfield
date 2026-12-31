@@ -903,8 +903,8 @@ void main().catch((error: unknown) => {
     error instanceof ZoneDataOutOfDate ||
       // CODE-ROOM-1: which wall is missing, or what is in its reach.
       (error instanceof Error && error.name === 'RoomWallsMissing') ||
-      error instanceof CompiledReleaseRefusal ||
       error instanceof ProgramProcessRefusal ||
+      error instanceof CompiledReleaseRefusal ||
       error instanceof StaffServicesRefusal
       ? `${error.message}\n`
       : 'Staff service setup refused. Check the configured realm, database role and protected files.\n',
