@@ -1,5 +1,5 @@
 {
-  "$comment": "Seconds of each test:unit:core file as GitHub measured it, node test runner per-file duration, three files at a time, and 6 s for each file to start (the parts took 4 to 11 s a file more than the files say): runs 52237424642 (parts 1 to 6 and 8, on 462244ce2) and 52252353165 (part 7, on b3fdd18bc), 2026-12-28. scripts/unit-parts.mjs places a new file by these; a file without an entry counts default seconds. BATCH-284's twelve new files: measured on its lane's machine under load. BATCH-289's own new files and those of batch 288 without a time: measured on its lane's machine, divided by what the files with a time took longer there. BATCH-290: 21 files had none; theirs are read in a sandbox and taken 1.48 times, as the median of the other files is. BATCH-291: twelve files, measured in a busy sandbox, with 6 s to start. BATCH-296: 28 new files, 15 from run 52883130704, 13 as one laptop took them.",
+  "$comment": "Seconds of each test:unit:core file as GitHub measured it, node test runner per-file duration, three files at a time, and 6 s for each file to start (the parts took 4 to 11 s a file more than the files say): runs 52237424642 (parts 1 to 6 and 8, on 462244ce2) and 52252353165 (part 7, on b3fdd18bc), 2026-12-28. scripts/unit-parts.mjs places a new file by these; a file without an entry counts default seconds. BATCH-284's twelve new files: measured on its lane's machine under load. BATCH-289's own new files and those of batch 288 without a time: measured on its lane's machine, divided by what the files with a time took longer there. BATCH-290: 21 files had none; theirs are read in a sandbox and taken 1.48 times, as the median of the other files is. BATCH-291: twelve files, measured in a busy sandbox, with 6 s to start. BATCH-296: 28 new files, 15 from run 52883130704, 13 as one laptop took them. SHOP-PLAN-3: three files, measured in a sandbox and taken 1.48 times, with 6 s to start.",
   "default": 10,
   "files": {
     "test/unit/acct-doc-baseline.test.ts": 7,
@@ -159,6 +159,7 @@
     "test/unit/customization-sandbox-step-cache.test.ts": 28,
     "test/unit/customization-timeline-view.test.ts": 25,
     "test/unit/customization-two-stage-draft.test.ts": 14,
+    "test/unit/customization-work-plan-waits.test.ts": 18,
     "test/unit/customization-work-plan.test.ts": 51,
     "test/unit/customization.test.ts": 493,
     "test/unit/customize-forms.test.ts": 255,
@@ -693,8 +694,10 @@
     "test/unit/withheld-list-names.test.ts": 7,
     "test/unit/work-log-customize.test.ts": 17,
     "test/unit/work-log-web.test.ts": 7,
+    "test/unit/work-plan-made-up-shops.test.ts": 13,
     "test/unit/work-plan-read.test.ts": 7,
     "test/unit/work-plan-times.test.ts": 9,
+    "test/unit/work-plan-waits.test.ts": 7,
     "test/unit/work-plan.test.ts": 8,
     "test/unit/workflow-clock.test.ts": 13,
     "test/unit/workflow-condition-replay.test.ts": 7,

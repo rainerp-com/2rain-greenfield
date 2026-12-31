@@ -193,7 +193,7 @@ import {
   LINE_TIME_TOTAL_NOTE,
   WORK_PLAN_PLACES_READER,
   WORK_PLAN_READER,
-  WORK_PLAN_WAITS_READER,
+  WORK_PLAN_WAITS_SURFACE_READER,
   LINE_TIME_TOTAL_QUERY_READER,
   BOOKED_TIME_QUERY_READER,
   MADE_TOTAL_QUERY_READER,
@@ -593,7 +593,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // EXPLAIN-1, in the family of pages.
     EXPLAIN_SURFACE_READER,
     // SHOP-PLAN-3, in the family of pages.
-    WORK_PLAN_WAITS_READER,
+    WORK_PLAN_WAITS_SURFACE_READER,
     // NEW-BESIDE-1, in the family of pages.
     NEW_BESIDE_SURFACE_READER,
     // ROLE-SHARED-1, in the family of operations.

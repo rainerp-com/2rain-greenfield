@@ -16,7 +16,7 @@ import { workPlanBody } from '../../apps/web/src/work-plan.js';
 import {
   normalizeApplicationPackage,
   timelineReader,
-  WORK_PLAN_WAITS_READER,
+  WORK_PLAN_WAITS_SURFACE_READER,
   type WorkPlanLine,
   type WorkPlanPage,
 } from '../../packages/canonical-model/src/index.js';
@@ -95,7 +95,7 @@ test('two trades name several ways to wait; the plan adds no right and no action
       'operations',
     ])
       assert.deepEqual(rows(authored, key), rows(before, key), key);
-    assert.equal(timelineReader(revision.body), WORK_PLAN_WAITS_READER);
+    assert.equal(timelineReader(revision.body), WORK_PLAN_WAITS_SURFACE_READER);
     const manifest = {
       surfaces: rows(authored, 'surfaces')
         .filter((s) => s.surfaceId === revision.surfaceId)
@@ -106,11 +106,11 @@ test('two trades name several ways to wait; the plan adds no right and no action
         })),
     };
     assert.equal(
-      timelineBindingsProblem(manifest, WORK_PLAN_WAITS_READER, {}),
+      timelineBindingsProblem(manifest, WORK_PLAN_WAITS_SURFACE_READER, {}),
       null,
     );
     assert.match(
-      String(timelineBindingsProblem(manifest, WORK_PLAN_WAITS_READER - 1, {})),
+      String(timelineBindingsProblem(manifest, WORK_PLAN_WAITS_SURFACE_READER - 1, {})),
       /reader floor/u,
     );
     assert.equal(parseCustomizationPatch(revision).status, 'parsed');
@@ -213,7 +213,7 @@ test('a place for afterwards only is chosen in the form, for both trades', () =>
         }),
       ),
     );
-    assert.equal(timelineReader(pressed.body), WORK_PLAN_WAITS_READER);
+    assert.equal(timelineReader(pressed.body), WORK_PLAN_WAITS_SURFACE_READER);
     const after = applied(base, [
       ...chain,
       plain.revision as unknown as CustomizationPatch,

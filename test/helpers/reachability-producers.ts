@@ -177,6 +177,7 @@ export const reachabilityProducers = [
     'test/unit/batch-296-joined.test.ts',
     'test/unit/workflow-papers.test.ts',
     'test/unit/payment-service.test.ts',
+    'test/unit/customization-work-plan-waits.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
@@ -597,6 +598,7 @@ export const reachabilityProducers = [
     'test/unit/row-paper-layout.test.ts',
     'test/unit/ready-role.test.ts',
     'test/unit/books-in-design.test.ts',
+    'test/unit/work-plan-waits.test.ts',
   ]),
   nodeProducer('unit-9', 'unit', 'test:unit:core:9', [
     'test/unit/part-pairs-5.test.ts',
@@ -674,6 +676,7 @@ export const reachabilityProducers = [
     'test/unit/record-id.test.ts',
     'test/unit/mail-server-reading.test.ts',
     'test/unit/closed-words-301.test.ts',
+    'test/unit/work-plan-made-up-shops.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',

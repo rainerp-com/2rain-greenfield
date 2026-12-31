@@ -19,35 +19,74 @@ export function functionTexts(
     `CREATE (?:OR REPLACE )?FUNCTION ${name.replaceAll('.', '\\.')}\\s*\\([\\s\\S]*?\\bAS\\s+(\\$\\w*\\$)[\\s\\S]*?\\1`,
     'gu',
   );
-  // SHOP-PLAN-3: or changes in place, in the text that stands in the database.
-  const inPlace = new RegExp(
-    `pg_get_functiondef\\('${name.replaceAll('.', '\\.')}\\(`,
-    'u',
+  return migrations().flatMap(({ file, sql }) =>
+    [...sql.matchAll(stated)].map(([text]) => ({ file, text })),
   );
-  const texts: { file: string; text: string }[] = [];
-  for (const { file, sql } of migrations()) {
-    for (const [text] of sql.matchAll(stated)) texts.push({ file, text });
-    for (const [block] of sql.matchAll(/^DO \$\$[\s\S]*?END \$\$;/gmu)) {
-      if (!inPlace.test(block)) continue;
-      const was = /was constant text:='((?:[^']|'')*)';/u.exec(block)?.[1];
-      const now =
-        /replace\(said,\s*was,\s*\$b\$([\s\S]*?)\$b\$(\|\|was)?\)/u.exec(block);
-      const last = texts.at(-1);
-      assert.ok(was && now && last, `${file} changes ${name} in another way`);
-      const from = was.replaceAll("''", "'");
-      assert.equal(last.text.split(from).length, 2, `${file}: ${from}`);
-      const to = now[1]! + (now[2] ? from : '');
-      texts.push({ file, text: last.text.split(from).join(to) });
-    }
-  }
-  return texts;
+}
+
+/** What stood in a function and what stands there now. */
+type Swap = readonly [was: string, becomes: string];
+const LITERAL = String.raw`(?:(\$\w+\$)([\s\S]*?)\1|'((?:[^']|'')*)')`;
+const literal = (found: RegExpMatchArray): string =>
+  found[2] ?? found[3]!.replaceAll("''", "'");
+
+/**
+ * What a migration changes in place of `name`, in either written form:
+ * - a row of the schema, the function, what stood there and what stands there
+ *   (0419, 0469, 0473), each in dollars or in quotes;
+ * - a block for this one function (0444, 0470): `was` and what it is replaced
+ *   by, before, after or without `was` itself.
+ * A block that opens the function in a form nobody taught this is refused, for
+ * its change would be passed over without a word.
+ */
+export function changesInPlace(name: string, sql: string): readonly Swap[] {
+  const [space, routine] = name.split('.');
+  const rows = [
+    ...sql.matchAll(
+      new RegExp(
+        `\\('${space!}', '${routine!}',\\s*${LITERAL},\\s*${LITERAL.replace('\\1', '\\4')}\\)`,
+        'gu',
+      ),
+    ),
+  ].map(([, , wasBare, wasQuoted, , bare, quoted]): Swap => [
+    wasBare ?? wasQuoted!.replaceAll("''", "'"),
+    bare ?? quoted!.replaceAll("''", "'"),
+  ]);
+  const opened = `pg_get_functiondef('${name}(`;
+  const blocks = [...sql.matchAll(/^DO (\$\w*\$)[\s\S]*?\1;/gmu)]
+    .map(([block]) => block)
+    .filter((block) => block.includes(opened))
+    .map((block): Swap => {
+      const was = new RegExp(
+        `\\bwas constant text\\s*:=\\s*${LITERAL}\\s*;`,
+        'iu',
+      ).exec(block);
+      const now = new RegExp(
+        `EXECUTE replace\\(said,\\s*was,\\s*${LITERAL}\\s*(\\|\\|\\s*was)?\\)`,
+        'iu',
+      ).exec(block);
+      const after = new RegExp(
+        `EXECUTE replace\\(said,\\s*was,\\s*was\\s*\\|\\|\\s*${LITERAL}\\)`,
+        'iu',
+      ).exec(block);
+      if (was && after) return [literal(was), literal(was) + literal(after)];
+      assert.ok(was && now, `${name} is changed in a form nobody can read`);
+      return [literal(was), literal(now) + (now[4] ? literal(was) : '')];
+    });
+  return [...rows, ...blocks];
 }
 
 /** `name` with its schema: "north_star_internal.staff_member_closed_part". */
 export function lastFunctionText(name: string): string {
   const last = functionTexts(name).at(-1);
   assert.ok(last, `no migration states ${name}`);
-  return last.text;
+  return migrations()
+    .filter(({ file }) => file > last.file)
+    .flatMap(({ sql }) => changesInPlace(name, sql))
+    .reduce((text, [was, becomes]) => {
+      assert.equal(text.split(was).length, 2, `${name} is not that text`);
+      return text.replace(was, () => becomes);
+    }, last.text);
 }
 
 /** Every migration's text, for what any of them may raise. */
