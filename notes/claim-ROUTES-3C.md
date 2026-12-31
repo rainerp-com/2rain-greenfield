@@ -1,4 +1,4 @@
-by ROUTES-3C, 2026-12-31T03:49Z
+by ROUTES-3C, 2026-12-31T04:31Z
 
-Plan a day: one yes places the day's work in the trips that are there (slice 3 of ROUTES-3). Branch packet/ROUTES-3C, from 0a74f34d82 (BATCH-303). Built closed.
-Files: packages/canonical-model/src (place-plan.ts, step-catalog.ts and the declaration of declarePlacePlan), packages/customization (the same change kind), packages/postgres-provider/src/place-plan-engines.ts, step-engines.ts, the routing engine's worker, tests place-plan*. Reached exactly when the first code is pushed; this note is then put right.
+Plan a day: one yes puts the work of one day into the trips that go out on it (slice 3 of ROUTES-3, the last). Built on packet/ROUTES-3C from 0a74f34d82 (BATCH-303); last tests and controls running, then its read. Built closed.
+Files: packages/canonical-model/src place-plan-day.ts (new), place-plan-route.ts, place-plan-schema.ts, place-plan.ts, route-search.ts (goods that stand on one given carrier or stay on board, a base that loads once), step-catalog.ts (`planDay`), reader 416; packages/customization: the kind declarePlacePlan and its words; packages/postgres-provider/src place-plan-engines.ts, place-plan-read.ts, plan-holds-fact.ts (`holdPlanLinks` takes `tripIds`), place-plan-day-thread.ts and -worker.ts (new); tests place-plan-day*, place-plan-fit, helpers place-plan-bookings.ts. No migration, right or table.
