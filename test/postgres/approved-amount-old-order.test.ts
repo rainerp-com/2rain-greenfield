@@ -1,4 +1,4 @@
-// postgres-suite: postgres-805 (estimate 150 s)
+// postgres-suite: postgres-805 (estimate 103 s)
 /**
  * APPROVED-AMOUNT-1 on the purchase order the application once had, whose
  * total the server works out: closed short it stays inside what was approved,

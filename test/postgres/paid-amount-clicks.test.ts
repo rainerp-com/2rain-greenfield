@@ -1,4 +1,4 @@
-// postgres-suite: postgres-879 (estimate 150 s)
+// postgres-suite: postgres-782 (estimate 100 s)
 /**
  * OUTSIDE-1-A7 clicked in a real browser: the owner opens Customize, says that a
  * plonk, which nothing bills, is made sure only when 100.00 is held for it,

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-704 (estimate 230 s)
+// postgres-suite: postgres-704 (estimate 108 s)
 /**
  * LINK-START-1 clicked in a real browser, for two trades. A hire contract gets
  * the salesperson of its customer: the owner says so in Customize, reads what

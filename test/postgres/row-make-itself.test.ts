@@ -1,4 +1,4 @@
-// postgres-suite: postgres-899 (estimate 90 s)
+// postgres-suite: postgres-258 (estimate 84 s)
 /**
  * BANK-RULES-1, slice 3: a rule that goes with nobody asked. Nothing in the program
  * starts it, so this test makes the run of the AI and calls the act. It goes only where

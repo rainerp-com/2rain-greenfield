@@ -1,4 +1,4 @@
-// postgres-suite: postgres-860 (estimate 260 s)
+// postgres-suite: postgres-867 (estimate 115 s)
 /**
  * EXCEL-IN-1 with the assistant: it drafts "Records from a file" for a type
  * that a company made, and it brings a file in for a person who gives it one in

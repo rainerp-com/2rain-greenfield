@@ -1,4 +1,4 @@
-// postgres-suite: postgres-878 (estimate 10 s)
+// postgres-suite: postgres-164 (estimate 7 s)
 /**
  * OUTSIDE-1-A5, the database alone: a part of a change that is closed when it
  * comes by itself is closed inside a set as well, also where everything that can

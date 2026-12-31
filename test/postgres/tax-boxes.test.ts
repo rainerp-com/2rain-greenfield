@@ -1,4 +1,4 @@
-// postgres-suite: postgres-909 (estimate 100 s)
+// postgres-suite: postgres-247 (estimate 81 s)
 /**
  * TAX-BOXES-1 on PostgreSQL: a form a company put together itself, filed by a
  * button on a record type of its own. Tax A 10 % (claimed in full), tax B 4 %

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-892 (estimate 560 s)
+// postgres-suite: postgres-155 (estimate 321 s)
 /**
  * PAGES-1, done when: a company makes a page over a record type of its own by
  * talking, changes it three times, and a person of a role acts on five rows

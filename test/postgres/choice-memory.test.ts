@@ -1,4 +1,4 @@
-// postgres-suite: postgres-858 (estimate 90 s)
+// postgres-suite: postgres-527 (estimate 73 s)
 /**
  * CHOICE-MEMORY-1 on PostgreSQL: a field starts from what was chosen before
  * when other fields were the same. The third record proposes the choice of the

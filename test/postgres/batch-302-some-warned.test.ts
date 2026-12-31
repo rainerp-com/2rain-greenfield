@@ -1,4 +1,4 @@
-// postgres-suite: postgres-918 (estimate 45 s)
+// postgres-suite: postgres-427 (estimate 45 s)
 /**
  * BATCH-302: a rule makes a record and does its next move (BANK-RULES-1), and the
  * company wants a person warned before that move only of some records (OUTSIDE-1-A1).

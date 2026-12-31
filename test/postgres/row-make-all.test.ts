@@ -1,4 +1,4 @@
-// postgres-suite: postgres-897 (estimate 120 s)
+// postgres-suite: postgres-386 (estimate 87 s)
 /**
  * BANK-RULES-1, slice 3, on real pages: "Book what the rules know". It books only what is
  * exact, says before the yes what it books and what it leaves and why, books each row by

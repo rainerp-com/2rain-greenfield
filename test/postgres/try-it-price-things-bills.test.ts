@@ -1,4 +1,4 @@
-// postgres-suite: postgres-880 (estimate 180 s)
+// postgres-suite: postgres-485 (estimate 212 s)
 /**
  * OUTSIDE-1-B3, the money: what “Try it” says the time of a chosen thing comes to
  * is what the bills of that very thing add up to, whichever price is the closest.

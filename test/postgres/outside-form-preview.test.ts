@@ -1,4 +1,4 @@
-// postgres-suite: postgres-923 (estimate 60 s)
+// postgres-suite: postgres-220 (estimate 69 s)
 /**
  * OUTSIDE-1-C6 on an installed application: staff look at a form for people
  * outside before anybody does, and what somebody outside would read of a record

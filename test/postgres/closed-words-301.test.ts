@@ -1,4 +1,4 @@
-// postgres-suite: postgres-926 (estimate 10 s)
+// postgres-suite: postgres-860 (estimate 18 s)
 /**
  * BATCH-301: one test that asks every word that batches 293 to 301 closed, in the
  * database alone: by itself and inside a set, for a person and for the AI, with

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-910 (estimate 300 s)
+// postgres-suite: postgres-158 (estimate 369 s)
 /**
  * UPGRADE-REPAIR-1, slice 1: while a new version of ours is refused, or waits
  * for a yes, a company goes on changing its design on the version it has. What

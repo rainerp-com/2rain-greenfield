@@ -1,4 +1,4 @@
-// postgres-suite: postgres-862 (estimate 120 s)
+// postgres-suite: postgres-281 (estimate 79 s)
 /**
  * AI-SEND-1: the AI of one person tells a colleague something by itself, on the
  * real database. The program is killed at every moment, and there is never more
