@@ -364,6 +364,11 @@
           "file": "test/postgres/bank-match-list.test.ts",
           "name": "of the ticked what is exact is matched with one yes, and the rest is named with its reason",
           "expected": "2 answers fit this amount"
+        },
+        {
+          "file": "test/postgres/bank-match-list.test.ts",
+          "name": "two lines of two accounts that fit one bill: it is paid once, and the second stays open",
+          "expected": "Tick what this line stands for"
         }
       ]
     },
@@ -422,6 +427,11 @@
         {
           "file": "test/postgres/bank-match-known.test.ts",
           "name": "on a finished statement and made void afterwards: one half was shown, so it waits",
+          "expected": "is not matched with the bank yet"
+        },
+        {
+          "file": "test/postgres/bank-match-known.test.ts",
+          "name": "taken back and given up for good: it counts no more, alone or beside another",
           "expected": "is not matched with the bank yet"
         }
       ]
