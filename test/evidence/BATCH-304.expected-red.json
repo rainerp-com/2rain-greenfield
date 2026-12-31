@@ -79,6 +79,23 @@
           "expected": "BATCH-304 no price where the rule says what ends it"
         }
       ]
+    },
+    {
+      "name": "b304-the-assistant-searches",
+      "claim": "Behind the real sign-in the assistant may ask the search over everything, as its person: the owner's yes of 31 December 2026.",
+      "file": "apps/api/src/staff-chat.ts",
+      "original": "  findAnything: true,",
+      "replacement": "  findAnything: false,",
+      "test": {
+        "files": ["test/postgres/staff-chat.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-chat.test.ts",
+          "name": "open in the signed-in chat: figures of what may be read, a payment on bills and off again, one of a customer on an invoice, and the bank account",
+          "expected": "BATCH-304 the search is not open to the assistant"
+        }
+      ]
     }
   ]
 }
