@@ -14,17 +14,23 @@ import {
   MAX_STUCK_SETS,
   MAX_WAYS_INSIDE,
   type Finding,
+  type Said,
+  type Stand,
+  type Told,
 } from '../../packages/canonical-model/src/config-check.js';
 import {
   conditionsCan,
   MAX_CONDITION_CASES,
+  type ValueDomain,
 } from '../../packages/canonical-model/src/config-condition.js';
 import {
   dropConfigBlock,
   met,
+  REASONS,
   registerConfigBlock,
   type Act,
   type Person,
+  type Statement,
 } from '../../packages/canonical-model/src/config-contract.js';
 import type { Row } from '../helpers/company-rule-fixture.js';
 import {
@@ -39,6 +45,7 @@ import {
   id,
   lines,
   link,
+  madeUpDesign,
   operation,
   own,
   relation,
@@ -50,6 +57,13 @@ import {
   whole,
 } from '../helpers/config-made-up.js';
 import { PAIRS } from '../helpers/config-reader.js';
+import {
+  SECOND,
+  visits,
+  type Design,
+  type Made,
+} from '../helpers/config-reader-two.js';
+import { WORKED } from '../helpers/config-worked.js';
 
 const said = ({ answer, question, block }: Finding) =>
   `${answer} ${question} ${block}`;
@@ -145,6 +159,235 @@ test('the designs of the reader: each wrong one is told by its right name, and i
         if (told === 'refused' || told[2] !== one)
           assert.equal(twin.types.get(entity(one)), 'holds', one);
     });
+});
+
+/** Second reader (W, S) and the twelve of SETUP-CHECK-3 (X): what is told of the
+ * wrong one at which act, or that it is not known, and what hangs on; `right`
+ * is what stands against its twin, where that is not plainly fine. The company
+ * has a calendar. */
+const OPEN = 'notKnown open';
+const worked = (value: string) =>
+  new RegExp(`“${value}” is (?:worked out|counted|added up)`, 'u');
+const NEXT: Readonly<
+  Record<
+    string,
+    {
+      readonly wrong?: readonly [told: string, act: string, story?: RegExp];
+      /** The program refuses nothing: the reader was wrong, and said so. */
+      readonly works?: true;
+      readonly right?: readonly [told: string, story: RegExp];
+      readonly hint?: RegExp;
+    }
+  >
+> = {
+  W01: { wrong: ['doesNotHold marked rule', 'round_action_walk'] },
+  W02: {
+    wrong: ['doesNotHold marked step over a link', 'casting_action_prove'],
+  },
+  W03: { works: true },
+  W04: {
+    wrong: [`${OPEN} condition linesIn`, 'batch_action_release'],
+    right: [OPEN, worked('Verdict')],
+  },
+  W05: {
+    wrong: [`${OPEN} rule`, 'fair_action_end'],
+    right: [OPEN, worked('Tents down')],
+  },
+  W06: {
+    wrong: ['doesNotHold when condition linesIn', 'tray_action_send'],
+    right: ['doesNotHold marked', /“State”.* may stay empty/u],
+  },
+  W07: { wrong: ['doesNotHold who approval', 'order_action_send'] },
+  W08: { works: true },
+  W09: { wrong: ['doesNotHold what rule', 'hoist_action_lift'] },
+  W10: {
+    wrong: ['doesNotHold marked condition textGiven', 'bell_action_hang'],
+    right: ['doesNotHold marked', /“New Bell”.* may stay empty/u],
+  },
+  W11: { wrong: [`${OPEN} stage`, 'repair_action_do', /that very one/u] },
+  W12: {
+    wrong: [`${OPEN} button`, 'flag_label_generate'],
+    right: [OPEN, worked('Code')],
+  },
+  W13: { wrong: ['doesNotHold order rule', 'task_action_finish'] },
+  W14: {
+    wrong: [`${OPEN} rule`, 'load_action_ship'],
+    right: [OPEN, worked('Sacks in')],
+  },
+  W15: { wrong: ['doesNotHold what rule', 'swarm_box_generate'] },
+  W16: { wrong: ['doesNotHold when condition linesIn', 'tray_action_send'] },
+  W17: { wrong: [`${OPEN} stage`, 'repair_action_do', /that very one/u] },
+  W18: {
+    wrong: [`${OPEN} rule`, 'load_action_close'],
+    right: [OPEN, worked('Sacks in')],
+    hint: /“New Sacks”: “Sacks in” takes at most [23] of them on one Load/u,
+  },
+  W19: { wrong: ['doesNotHold where filler', 'visit_create'] },
+  S1: {},
+  S2: {},
+  S3: { right: ['doesNotHold marked', /“New Dig”.* may stay empty/u] },
+  S4: { hint: /When Permit is Refused, .*only Archive is left/u },
+  S5: {},
+  S6: {},
+  X01: {
+    wrong: [`${OPEN} condition textGiven`, 'rake_action_take'],
+    right: [OPEN, worked('Reach')],
+  },
+  X02: {
+    wrong: [`${OPEN} rule`, 'heap_action_cart'],
+    right: [OPEN, worked('Kilos in')],
+  },
+  X03: {
+    wrong: [`${OPEN} rule`, 'pan_action_drain'],
+    right: [OPEN, worked('Cracks seen')],
+  },
+  X04: {
+    wrong: [`${OPEN} button`, 'sieve_tag_generate'],
+    right: [OPEN, worked('Mark')],
+  },
+  X05: {
+    wrong: [`${OPEN} rule`, 'tour_action_go_round'],
+    right: [OPEN, /“Greased on” becomes the day it is/u],
+  },
+  X06: { wrong: ['doesNotHold what rule', 'boiling_action_cool'] },
+  X07: {
+    wrong: [`${OPEN} rule`, 'sack_action_sell'],
+    right: [OPEN, /“Number” is put in by the system/u],
+  },
+  X08: { wrong: ['doesNotHold what condition linesIn', 'wagon_action_load'] },
+  X09: {
+    wrong: [`${OPEN} condition textGiven`, 'barge_action_cast_off'],
+    right: [OPEN, worked('Seal')],
+  },
+  X10: {
+    wrong: [`${OPEN} rule`, 'market_action_shut_it'],
+    right: [OPEN, worked('Tents up')],
+  },
+  X11: { wrong: [`${OPEN} stage`, 'voyage_action_sail', /that very one/u] },
+  X12: {
+    wrong: [`${OPEN} condition linesIn`, 'basket_action_sell'],
+    right: [OPEN, worked('Verdict')],
+  },
+};
+const CALENDAR = {
+  companies: [{ name: 'north', setUp: ['businessCalendar'] }],
+};
+test('the second reader’s designs and twelve new ones: no wrong one reads “nothing found”, and each is told by its name', async (t) => {
+  const all: readonly Design[] = [
+    ...SECOND,
+    ...WORKED.map(({ wrong, right, ...more }) => ({
+      ...{ ...more, meets: '' },
+      wrong: () => [wrong()] as const,
+      right: () => [right()] as const,
+    })),
+  ];
+  const nameOf = ({ key }: { key: string }) => key.split(' ')[0]!;
+  assert.deepEqual(all.map(nameOf).sort(), Object.keys(NEXT).sort());
+  for (const design of all)
+    await t.test(design.key, () => {
+      const expect = NEXT[nameOf(design)]!;
+      const ask = ([made, input]: Made) => {
+        const report = checkConfig(made, { ...CALENDAR, ...input });
+        const verdicts = design.types.map((one) =>
+          report.types.get(entity(one)),
+        );
+        return { ...report, holds: verdicts.every((one) => one === 'holds') };
+      };
+      if (design.wrong) {
+        const report = ask(design.wrong());
+        assert.equal(report.holds, expect.works === true);
+        if (expect.wrong) {
+          const [told, act, story = /./u] = expect.wrong;
+          assert.ok(
+            report.findings.some(
+              (one) =>
+                said(one) === told &&
+                one.subject === operation(act) &&
+                story.test(one.story),
+            ),
+            JSON.stringify(
+              report.findings
+                .filter((one) => one.subject.includes('custom_'))
+                .map((one) => [said(one), one.subject, one.story]),
+            ),
+          );
+        } else assert.ok(expect.works);
+      }
+      const twin = ask(design.right());
+      assert.equal(twin.holds, expect.right === undefined);
+      // Nothing else stands against it than what is named.
+      for (const one of twin.findings.filter((one) =>
+        design.types.some((type) => one.entityId === entity(type)),
+      )) {
+        assert.ok(expect.right, one.story);
+        assert.ok(said(one).startsWith(expect.right[0]), said(one));
+        assert.match(one.story, expect.right[1]);
+      }
+      if (expect.hint)
+        assert.ok(twin.hints.some(({ story }) => expect.hint!.test(story)));
+    });
+});
+
+test('nobody can say “yes” without a reason: the compiler refuses it', () => {
+  // `test-types` checks this file: a line that would compile is an error.
+  const refused: readonly unknown[] = [
+    // @ts-expect-error a yes without a reason
+    { can: 'yes' } satisfies Said,
+    // @ts-expect-error a reason that stands in no list
+    { can: 'yes', because: 'it looks fine' } satisfies Said,
+    // @ts-expect-error a plain yes
+    true satisfies Said,
+    // @ts-expect-error nothing found wrong
+    null satisfies Said | Told<string> | Stand,
+    // @ts-expect-error an empty list of faults
+    { can: 'no', told: [] } satisfies Told<string>,
+    // @ts-expect-error an empty list of what stops it
+    { can: 'no', stops: [] } satisfies Stand,
+    // @ts-expect-error a value that is given, and nobody says why
+    { empty: false, filled: true } satisfies ValueDomain,
+    // @ts-expect-error a filler that does not say what it gives
+    { value: 'a' } satisfies NonNullable<Statement['keeps']>[number],
+  ];
+  assert.equal(refused.length, 8);
+});
+
+test('why something counts as met is counted, out of the closed list', () => {
+  const { because } = checkConfig(madeUpDesign());
+  for (const [reason, many] of because) {
+    assert.ok(reason in REASONS, reason);
+    assert.ok(many > 0);
+  }
+  for (const one of ['box', 'must', 'act', 'yes', 'values', 'wayOut'] as const)
+    assert.ok(because.has(one), one);
+});
+
+test('the calendar of the company: filled in, not filled in, and nobody has said', () => {
+  const visit = (setUp: string[] | undefined, required?: boolean) => {
+    const { types, findings } = checkConfig(...visits(setUp, required));
+    const [story] = findings
+      .filter(({ entityId }) => entityId === entity('visit'))
+      .map((one) => `${one.story} ${one.cure}`);
+    // No page sets it today, so none is named.
+    if (story) assert.doesNotMatch(story, / page /u);
+    return types.get(entity('visit'));
+  };
+  assert.deepEqual(
+    [['businessCalendar'], [], undefined].map((one) => visit(one)),
+    ['holds', 'doesNotHold', 'notKnown'],
+  );
+  // The box may stay empty, and whoever fills it in is refused all the same.
+  assert.deepEqual(
+    [['businessCalendar'], [], undefined].map((one) => visit(one, false)),
+    ['holds', 'doesNotHold', 'notKnown'],
+  );
+});
+
+test('a button that can be pressed once says so', () => {
+  const [design] = SECOND.find(({ key }) => key.startsWith('W15'))!.right();
+  const once = checkConfig(design).hints.some(({ story }) =>
+    /“Box it” can be pressed once on one Swarm/u.test(story),
+  );
+  assert.ok(once);
 });
 
 /** What is told of the acts of these types. */

@@ -216,9 +216,19 @@ function everyKey(): Row {
     design[section] = [...rows(design, section), ...more];
   };
   const [first, name] = [field('boat_name'), field('trip_name')];
-  put('derivedDecimals', { fieldId: first });
+  put('derivedDecimals', {
+    ...{ fieldId: first, entityId: entity('boat') },
+    pricing: { amountOffFieldId: first, percentOffFieldId: first },
+  });
+  put('dateTimeFields', {
+    ...{ entityId: entity('trip'), fieldId: name },
+    zoneSource: { kind: 'companyBusinessCalendar' },
+  });
   put('derivedTotals', { fieldId: first });
-  put('rollups', { fieldId: first });
+  put('rollups', {
+    ...{ fieldId: first, relationId: relation('trip_boat') },
+    ...{ operator: 'count', maximumLines: 5 },
+  });
   put('calculatedDisplayFields', { fieldId: first });
   put('logicalFields', { fieldId: first, allowedValues: ['one'] });
   const trip = rows(design, 'stateMachines').find((one) =>
@@ -227,6 +237,14 @@ function everyKey(): Row {
   const [leave, back] = rows(trip, 'transitions');
   trip.stateField = { kind: 'derivedStateField', fieldId: id('derived.trip') };
   const boat = relation('trip_boat');
+  leave!.linkedSteps = [
+    ...rows(leave, 'linkedSteps'),
+    {
+      ...{ stepId: 'one', operationId: operation('boat_update') },
+      ...{ operationKind: 'action', relationId: boat, whenLinkEmpty: 'stop' },
+      setField: { fieldId: first, value: { kind: 'field', fieldId: name } },
+    },
+  ];
   const at = [id('state.custom_boat_moored')];
   const kinds: Row[] = [
     { kind: 'linkedIn', relationId: boat, stateIds: at },

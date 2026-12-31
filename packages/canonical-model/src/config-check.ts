@@ -3283,7 +3283,10 @@ class Walk {
   /** If the values could be filled in, would it hold? Then it is a box. */
   #blames(act: Act, stage: string | null, needs: readonly Need[]): Question {
     const free = conditionsCan(
-      needs.map(({ want }) => want as unknown as AskedCondition),
+      needs.flatMap((need) => [
+        need.want as unknown as AskedCondition,
+        ...this.#behind(need).asked,
+      ]),
       (operand) => {
         const own = this.domain(act, stage, operand);
         const known = this.#fields.has(String(operand.fieldId));
@@ -3802,105 +3805,102 @@ function walked(
     ]);
   };
   const because = new Map<Reason, number>();
-  const open = (act: Act, need: Need | null, why: string, cure?: string) =>
-    add({
-      ...{ answer: 'notKnown', question: 'open' },
-      block: need?.block ?? act.block,
-      subject: act.actId,
-      of: need?.says ?? 'what it does as well',
-      story: `“${act.label}”: ${need ? `${need.says}. ` : ''}${why}`,
-      cure: cure ?? need?.cure ?? 'Do it as an action of its own.',
-    });
-  /** What was found; where nothing was, why, and what is not known is told. */
-  const each = <T>(
-    act: Act,
-    need: Need | null,
-    said: Told<T>,
-    cure?: string,
-  ): readonly T[] => {
-    if (said.can === 'no') return said.told;
-    if (said.can === 'open') open(act, need, said.why, cure);
-    else because.set(said.because, (because.get(said.because) ?? 0) + 1);
-    return [];
-  };
-  /** Stuck for ever, because of what another record became. */
-  const stuck = new Set<string>();
-  const ever = (act: Act, stage: string | null, need: Need): boolean => {
-    if (stuck.has(act.actId)) return true;
-    const [found] = each(act, need, real.waitsForEver(act, stage, need));
-    if (!found) return false;
-    stuck.add(act.actId);
-    if (found.archive)
-      hint(
-        act.actId,
-        `“${act.label}”: ${need.says}. When ${found.words}, that never comes any more, and only Archive is left.`,
-        `Let that be changed while it is “${real.name(stage!)}”, or add a way to call it off.`,
-      );
-    else
-      add({
-        answer: 'doesNotHold',
-        question: 'when',
-        block: need.block,
-        subject: act.actId,
-        of: found.where,
-        story: `${real.story(act.entityId, stage)} “${act.label}”: ${need.says}. When ${found.words}, that never comes any more. Nothing there can be changed or tied to another one, and nothing else leads on: it is stuck for ever.`,
-        cure: `Let that be changed while it is “${real.name(stage!)}”, or add a way to call it off.`,
-      });
-    return true;
-  };
-  const waits = (act: Act, stage: string | null, need: Need) => {
-    if (
-      WAITS.has(need.want.kind) &&
-      need.otherwise === 'refuse' &&
-      askedAt(need, stage)
-    )
-      hint(
-        act.actId,
-        `“${act.label}”: ${need.says}. ${need.want.kind === 'limit' ? 'Otherwise' : 'Until then'} it is refused.`,
-      );
-  };
   /** What nobody does in this company, and somebody does in another one. */
   const absent = new Set<string>();
-  const later: {
-    act: Act;
-    stage: string | null;
-    said: No;
-    need: Need | null;
-  }[] = [];
+  const later: (Stop & { act: Act; stage: string | null })[] = [];
+  /** Stuck for ever, because of what another record became. */
+  const stuck = new Set<string>();
+  const names = (acts: readonly Act[]) =>
+    acts.map(({ label }) => `“${label}”`).join(' and ');
 
-  for (const act of whole.acts.values()) {
-    const stages = act.makes
-      ? [null]
-      : (act.from ?? [...free.at(act.entityId)]).filter((s) =>
-          free.at(act.entityId).has(s),
+  const look = (act: Act, stage: string | null) => {
+    const stands = stage === null || real.at(act.entityId).has(stage);
+    const waits = (need: Need) => {
+      if (
+        WAITS.has(need.want.kind) &&
+        need.otherwise === 'refuse' &&
+        askedAt(need, stage)
+      )
+        hint(
+          act.actId,
+          `“${act.label}”: ${need.says}. ${need.want.kind === 'limit' ? 'Otherwise' : 'Until then'} it is refused.`,
         );
-    for (const stage of stages) {
-      const stands = stage === null || real.at(act.entityId).has(stage);
-      const primary =
-        act.by.kind === 'step' || act.unasked
-          ? []
-          : stopsOf(free.stoppedAt(act, stage));
-      if (act.by.kind === 'step') continue;
-      if (act.unasked) {
-        // Nobody asked for it, so it is no fault; what it waits for is said.
-        if (stands) for (const need of act.needs) waits(act, stage, need);
-        continue;
-      }
-      asked += act.needs.length + 1;
-      for (const { need, said } of primary) {
-        const nobody = need === null && real.nobodyPresses(act);
-        // Another company of the owner does it: said once, for this one.
-        if (nobody && elsewhere.has(act.actId)) {
-          absent.add(act.label);
-          continue;
-        }
+    };
+    if (act.by.kind === 'step') return;
+    if (act.unasked) {
+      // Nobody asked for it, so it is no fault; what it waits for is said.
+      if (stands) act.needs.forEach(waits);
+      return;
+    }
+    const here = () => `${real.story(act.entityId, stage)} “${act.label}”`;
+    const fault = (
+      question: Question,
+      block: string,
+      of: string,
+      story: string,
+      cure: string,
+    ) =>
+      add({
+        ...{ answer: 'doesNotHold', question, block, subject: act.actId },
+        ...(of ? { of } : {}),
+        ...{ story, cure },
+      });
+    const open = (need: Need | null, why: string, cure?: string) =>
+      add({
+        ...{ answer: 'notKnown', question: 'open' },
+        ...{ block: need?.block ?? act.block, subject: act.actId },
+        of: need?.says ?? 'what it does as well',
+        story: `“${act.label}”: ${need ? `${need.says}. ` : ''}${why}`,
+        cure: cure ?? need?.cure ?? 'Do it as an action of its own.',
+      });
+    const count = (one: Reason) =>
+      because.set(one, (because.get(one) ?? 0) + 1);
+    /** What was found; where nothing was, why, and what is not known is told. */
+    const each = <T>(
+      said: Told<T>,
+      need: Need | null = null,
+      cure?: string,
+    ): readonly T[] => {
+      if (said.can === 'no') return said.told;
+      if (said.can === 'open') open(need, said.why, cure);
+      else count(said.because);
+      return [];
+    };
+    const ever = (need: Need): boolean => {
+      if (stuck.has(act.actId)) return true;
+      const [found] = each(real.waitsForEver(act, stage, need), need);
+      if (!found) return false;
+      stuck.add(act.actId);
+      const cure = `Let that be changed while it is “${real.name(stage!)}”, or add a way to call it off.`;
+      const never = `${need.says}. When ${found.words}, that never comes any more`;
+      if (found.archive)
+        hint(
+          act.actId,
+          `“${act.label}”: ${never}, and only Archive is left.`,
+          cure,
+        );
+      else
+        fault(
+          'when',
+          need.block,
+          found.where,
+          `${here()}: ${never}. Nothing there can be changed or tied to another one, and nothing else leads on: it is stuck for ever.`,
+          cure,
+        );
+      return true;
+    };
+    const primary = stopsOf(free.stoppedAt(act, stage));
+    asked += act.needs.length + 1;
+    for (const { need, said } of primary) {
+      const nobody = need === null && real.nobodyPresses(act);
+      // Another company of the owner does it: said once, for this one.
+      if (nobody && elsewhere.has(act.actId)) absent.add(act.label);
+      else
         add({
           ...(nobody ? { nobody: true as const } : {}),
-          answer: 'doesNotHold',
-          question: said.question,
-          block: need?.block ?? act.block,
-          subject: act.actId,
-          ...(need && 'value' in need.want ? { of: need.want.value } : {}),
+          ...{ answer: 'doesNotHold', question: said.question },
+          ...{ block: need?.block ?? act.block, subject: act.actId },
+          ...(need && valueOf(need.want) ? { of: valueOf(need.want) } : {}),
           story: `${free.story(act.entityId, stage)} “${act.label}”: ${need ? `${need.says}. ` : ''}${said.why}`,
           cure:
             need?.cure ??
@@ -3908,280 +3908,209 @@ function walked(
               ? 'Give one role every right the action takes.'
               : 'Take the step off the action.'),
         });
-      }
-      // On every way there, not only on a good one.
-      for (const need of act.needs) {
-        if (
-          need.otherwise === 'warn' ||
-          !askedAt(need, stage) ||
-          primary.some((p) => p.need === need)
+    }
+    const now = real.stoppedAt(act, stage);
+    // On every way there, not only on a good one.
+    for (const need of act.needs) {
+      if (
+        need.otherwise === 'warn' ||
+        !askedAt(need, stage) ||
+        primary.some((p) => p.need === need)
+      )
+        continue;
+      const { want, block, says, cure } = need;
+      const value = valueOf(want);
+      const boxes = stands ? each(real.unmarked(act, need), need) : [];
+      // An engine's refusal of a box that stands there and may be used.
+      if (
+        stands &&
+        want.kind === 'refused' &&
+        [act, ...(whole.of.get(act.entityId) ?? [])].some((one) =>
+          showsIn(one, value),
         )
-          continue;
-        const boxes = stands ? each(act, need, real.unmarked(act, need)) : [];
-        // An engine's refusal of a box that stands there and may be used.
-        if (
-          stands &&
-          need.want.kind === 'refused' &&
-          (act.shows.some((box) => box.value === valueOf(need.want)) ||
-            (whole.of.get(act.entityId) ?? []).some((one) =>
-              one.shows.some((box) => box.value === valueOf(need.want)),
-            ))
-        )
-          add({
-            answer: 'doesNotHold',
-            question: 'refused',
-            block: need.block,
-            subject: act.actId,
-            of: need.want.value,
-            story: `${real.story(act.entityId, stage)} “${act.label}”: ${need.says}. There is a box for “${real.name(need.want.value)}”, and whoever fills it in is refused.`,
-            cure: need.cure,
-          });
-        if (boxes.length)
-          add({
-            answer: 'doesNotHold',
-            question: 'marked',
-            block: need.block,
-            subject: act.actId,
-            ...('value' in need.want ? { of: need.want.value } : {}),
-            story: `${real.story(act.entityId, stage)} “${act.label}”: ${need.says}. The box in ${boxes.map(({ label }) => `“${label}”`).join(' and ')} may stay empty, and does not say that it is needed ${boxes.includes(act) ? 'there' : `for “${act.label}”`}.`,
-            cure: boxes.includes(act)
-              ? need.cure
-              : `Let “${act.label}” ask for it itself, or make it a must.`,
-          });
-        if (stands && need.want.kind === 'line')
-          add({
-            answer: 'doesNotHold',
-            question: 'marked',
-            block: need.block,
-            subject: act.actId,
-            of: need.want.answers[0]!.fieldId,
-            story: `${real.story(act.entityId, stage)} “${act.label}”: ${need.says}. That record can be made without one, and nothing there says that it is needed for “${act.label}”.`,
-            cure: `Let the rule only warn, or let the other record not go on without that line.`,
-          });
-        const said = real.meets(act, stage, need, true);
-        if (said.can === 'yes')
-          because.set(said.because, (because.get(said.because) ?? 0) + 1);
+      )
+        fault(
+          'refused',
+          block,
+          value,
+          `${here()}: ${says}. There is a box for “${real.name(value)}”, and whoever fills it in is refused.`,
+          cure,
+        );
+      if (boxes.length)
+        fault(
+          'marked',
+          block,
+          value,
+          `${here()}: ${says}. The box in ${names(boxes)} may stay empty, and does not say that it is needed ${boxes.includes(act) ? 'there' : `for “${act.label}”`}.`,
+          boxes.includes(act)
+            ? cure
+            : `Let “${act.label}” ask for it itself, or make it a must.`,
+        );
+      if (stands && want.kind === 'line')
+        fault(
+          'marked',
+          block,
+          want.answers[0]!.fieldId,
+          `${here()}: ${says}. That record can be made without one, and nothing there says that it is needed for “${act.label}”.`,
+          'Let the rule only warn, or let the other record not go on without that line.',
+        );
+      const said = real.meets(act, stage, need, true);
+      if (said.can === 'open') open(need, said.why);
+      else if (said.can === 'yes') {
+        count(said.because);
+        if (stands && !(want.kind === 'answer' && ever(need))) waits(need);
         // Both rounds say of a condition what stops it.
-        if (said.can === 'no' && need.want.kind === 'holds') continue;
-        if (said.can === 'yes' && stands) {
-          if (need.want.kind === 'answer' && ever(act, stage, need)) continue;
-          waits(act, stage, need);
-        }
-        // What another record waits for is that record's own fault, or a ring.
-        if (said.can === 'no' && said.waitsFor?.length) {
-          follow(act);
-          continue;
-        }
-        if (
-          stands &&
-          said.can === 'no' &&
-          (said.question === 'when' ||
-            need.want.kind === 'yes' ||
-            need.sometimes)
-        ) {
-          add({
-            answer: 'doesNotHold',
-            question: said.question,
-            block: need.block,
-            subject: act.actId,
-            ...('value' in need.want ? { of: need.want.value } : {}),
-            story: `${real.story(act.entityId, stage)} “${act.label}”: ${need.says}. ${said.why}`,
-            cure: need.cure,
-          });
-        } else if (said.can === 'open') open(act, need, said.why);
-      }
-      const now = real.stoppedAt(act, stage);
-      if (now.can === 'open' && stands)
-        for (const { need, why } of now.opens) open(act, need, why);
+      } else if (want.kind === 'holds') continue;
+      // What another record waits for is that record's own fault, or a ring.
+      else if (said.waitsFor?.length) follow(act);
+      // Or it stops the act in both rounds, and is told as a ring (`later`).
+      else if (stands && !stopsOf(now).some((one) => one.need === need))
+        fault(
+          said.question,
+          block,
+          value,
+          `${here()}: ${says}. ${said.why}`,
+          cure,
+        );
+    }
+    if (stands && now.can === 'open')
+      for (const { need, why } of now.opens) open(need, why);
+    if (!primary.length && !real.possible.get(act.actId)?.has(stage))
+      if (stands)
+        later.push(...stopsOf(now).map((one) => ({ ...one, act, stage })));
+      else follow(act);
+    if (!stands || primary.length) return;
+
+    for (const need of real.stageNeeds(act)) ever(need);
+    for (const step of act.also ?? []) {
+      const other = step.mayStay ? undefined : whole.acts.get(step.actId);
+      if (!other) continue;
       // What it does as well asks what that asks.
-      if (stands && !primary.length)
-        for (const step of act.also ?? []) {
-          const other = step.mayStay ? undefined : whole.acts.get(step.actId);
-          for (const need of other?.needs ?? [])
-            if (need.otherwise === 'refuse' && need.want.kind !== 'met')
-              hint(
-                act.actId,
-                `“${act.label}” also does “${other!.label}”: ${need.says}. Until then it is refused.`,
-              );
-          if (other?.from && other.to && !step.madeBy)
-            hint(
-              act.actId,
-              `“${act.label}” also does “${other.label}”, which begins at ${other.from.map((one) => real.name(one)).join(' or ')}. Elsewhere it is refused.`,
-            );
-        }
-      if (stands && !primary.length)
-        for (const need of real.stageNeeds(act)) ever(act, stage, need);
-      if (stands && !primary.length) {
-        for (const need of real.conditionsOf(act)) {
-          if (real.ask(act, stage, [need]).can === 'never') continue;
-          // An edit asks what the form that made the record asked already.
-          const twice =
-            !act.makes &&
-            !act.to &&
-            act.shows.length > 0 &&
-            (whole.of.get(act.entityId) ?? []).some(
-              (one) =>
-                one.makes &&
-                one.needs.some(
-                  ({ want }) =>
-                    want.kind === 'holds' && sameRule(want, need.want),
-                ),
-            );
-          const musts = twice
-            ? []
-            : each(
-                act,
-                need,
-                real.impliedMusts(act, stage, need),
-                'Make two checks of it.',
-              );
-          const told = new Set<string>();
-          for (const { need: must, when, always, oneOf } of musts) {
-            if (told.has(oneOf)) continue;
-            const boxes = each(act, must, real.unmarked(asItStood(act), must));
-            if (boxes.length) told.add(oneOf);
-            const id = valueOf(must.want);
-            // Needed in some case alone: no box can say that today, and whoever
-            // is refused puts it right on the spot.
-            if (
-              boxes.length &&
-              !always &&
-              real.stillOpen(act, stage, must).can === 'yes'
-            )
-              hint(
-                act.actId,
-                `“${act.label}”: ${need.says}, and it does not pass while “${real.name(id)}” is empty${when}. No box can say so by itself.`,
-                `Write beside “${real.name(id)}” when it is needed; the check may stay as it is.`,
-              );
-            else if (boxes.length)
-              add({
-                answer: 'doesNotHold',
-                question: 'marked',
-                block: need.block,
-                subject: act.actId,
-                of: id,
-                story: `${real.story(act.entityId, stage)} “${act.label}”: ${need.says}, and it never passes while “${real.name(id)}” is empty${when}. The box in ${boxes.map(({ label }) => `“${label}”`).join(' and ')} may stay empty, and does not say so.`,
-                cure: `Make “${real.name(id)}” a must, or let the check pass while it is empty.`,
-              });
-          }
-          const all = real.ask(act, stage, [need]);
-          if (all.can !== 'tooMany' && all.canFail === 'never')
-            hint(
-              act.actId,
-              `“${act.label}”: ${need.says}. It always does, so it checks nothing.`,
-            );
-          else
-            hint(
-              act.actId,
-              `“${act.label}”: ${need.says}. Until then it is refused.`,
-            );
-        }
-        for (const { id, by, with: said } of each(
-          act,
-          null,
-          real.answersWithoutWay(act, stage),
-          'Let the programs state fewer answers.',
-        ))
-          add({
-            answer: 'doesNotHold',
-            question: 'what',
-            block: 'own code',
-            subject: act.actId,
-            of: id,
-            story: `“${by}” may answer ${[...said].map(([key, one]) => `“${real.name(sayCase(one))}” for “${real.name(key)}”`).join(' and ')}. Then “${act.label}” can never pass its checks.`,
-            cure: 'Let the program not answer that, or change the check.',
-          });
-        for (const held of each(
-          act,
-          null,
-          real.stuck(act, stage),
-          'Ask for fewer values in one check.',
-        ))
-          add({
-            answer: 'doesNotHold',
-            question: 'when',
-            block: held.need.block,
-            subject: act.actId,
-            of: [...held.given.keys()][0]!,
-            story: `${real.story(act.entityId, stage)} ${[...held.given].map(([key, one]) => `“${real.name(key)}” is ${real.name(sayCase(one))}`).join(' and ')}, and nobody can change that any more. “${act.label}”: ${held.need.says}. It never does, and no other action leads on.`,
-            cure: `Ask for it before the record gets to “${real.name(stage!)}”, let it be changed there, or give the record a way back.`,
-          });
-        for (const step of act.also ?? []) {
-          const other = step.mayStay ? undefined : whole.acts.get(step.actId);
-          if (other && yesOf(other))
-            add({
-              answer: 'doesNotHold',
-              question: 'marked',
-              block: 'approval',
-              subject: act.actId,
-              of: other.actId,
-              story: `${real.story(act.entityId, stage)} “${act.label}” also does “${other.label}” on ${real.name(other.entityId)}, and that needs a yes. “${act.label}” has no place to ask for it, and nothing says that it has to be given there first.`,
-              cure: `Take the approval off “${other.label}”, or let “${act.label}” need the yes itself.`,
-            });
-        }
-        for (const { need, step, other, value } of each(
-          act,
-          null,
-          real.writtenNeeds(act),
-        )) {
-          const boxes = each(
-            act,
+      const also = `“${act.label}” also does “${other.label}”`;
+      for (const { otherwise, want, says } of other.needs)
+        if (otherwise === 'refuse' && want.kind !== 'met')
+          hint(act.actId, `${also}: ${says}. Until then it is refused.`);
+      if (other.from && other.to && !step.madeBy)
+        hint(
+          act.actId,
+          `${also}, which begins at ${other.from.map((one) => real.name(one)).join(' or ')}. Elsewhere it is refused.`,
+        );
+      if (yesOf(other))
+        fault(
+          'marked',
+          'approval',
+          other.actId,
+          `${here()} also does “${other.label}” on ${real.name(other.entityId)}, and that needs a yes. “${act.label}” has no place to ask for it, and nothing says that it has to be given there first.`,
+          `Take the approval off “${other.label}”, or let “${act.label}” need the yes itself.`,
+        );
+    }
+    for (const need of real.conditionsOf(act)) {
+      const { block, says } = need;
+      const all = real.ask(act, stage, [need]);
+      if (all.can === 'never') continue;
+      hint(
+        act.actId,
+        `“${act.label}”: ${says}. ${all.can !== 'tooMany' && all.canFail === 'never' ? 'It always does, so it checks nothing.' : 'Until then it is refused.'}`,
+      );
+      // An edit asks what the form that made the record asked already.
+      const twice =
+        !act.makes &&
+        !act.to &&
+        act.shows.length > 0 &&
+        (whole.of.get(act.entityId) ?? []).some(
+          (one) =>
+            one.makes &&
+            one.needs.some(({ want }) => sameRule(want, need.want)),
+        );
+      const told = new Set<string>();
+      for (const { need: must, when, always, oneOf } of twice
+        ? []
+        : each(
+            real.impliedMusts(act, stage, need),
             need,
-            real.unmarked(asItStood(other), {
-              ...need,
-              want: { kind: 'filled', value },
-            }),
+            'Make two checks of it.',
+          )) {
+        if (told.has(oneOf)) continue;
+        const boxes = each(real.unmarked(asItStood(act), must), must);
+        if (!boxes.length) continue;
+        told.add(oneOf);
+        const name = `“${real.name(valueOf(must.want))}”`;
+        // Needed in some case alone: no box can say that today, and whoever
+        // is refused puts it right on the spot.
+        if (!always && real.stillOpen(act, stage, must).can === 'yes')
+          hint(
+            act.actId,
+            `“${act.label}”: ${says}, and it does not pass while ${name} is empty${when}. No box can say so by itself.`,
+            `Write beside ${name} when it is needed; the check may stay as it is.`,
           );
-          if (boxes.length)
-            add({
-              answer: 'doesNotHold',
-              question: 'marked',
-              block: need.block,
-              subject: act.actId,
-              of: value,
-              story: `${real.story(act.entityId, stage)} “${act.label}” writes “${step.today ? 'the day it is' : real.name(String(step.to ?? step.copies))}” for “${real.name(step.sets!)}” on ${real.name(other.entityId)}. Then ${need.says}, and it does not while “${real.name(value)}” is empty there. “${act.label}” does not ask for it.`,
-              cure: `Let “${act.label}” write another value, or fill in “${real.name(value)}” as well.`,
-            });
-        }
-        for (const { by, value, why } of each(
-          act,
-          null,
-          real.withoutPrograms(act),
-        ))
-          add({
-            answer: 'doesNotHold',
-            question: 'where',
-            block: 'own code',
-            subject: act.actId,
-            of: value,
-            story: `Only “${by}” fills in “${real.name(value)}”. When it breaks and the owner takes it off, “${act.label}” needs that value, ${why}: nothing can be saved, with the program or without it.`,
-            cure: `Show “${real.name(value)}” on the form, or make it no must.`,
-          });
-        for (const { by, label, why } of each(
-          act,
-          null,
-          real.yesWithoutWay(act),
-        ))
-          add({
-            answer: 'doesNotHold',
-            question: 'what',
-            block: 'own code',
-            subject: act.actId,
-            of: by,
-            story: `“${by}” may ask for “${label}” when somebody presses “${act.label}”. ${why} The whole press is refused then.`,
-            cure: 'Take that step off the rule, or let the other record get there.',
-          });
-      }
-      if (!primary.length && !real.possible.get(act.actId)?.has(stage)) {
-        if (!stands) {
-          follow(act);
-          continue;
-        }
-        for (const { need, said } of stopsOf(now))
-          later.push({ act, stage, said, need });
+        else
+          fault(
+            'marked',
+            block,
+            valueOf(must.want),
+            `${here()}: ${says}, and it never passes while ${name} is empty${when}. The box in ${names(boxes)} may stay empty, and does not say so.`,
+            `Make ${name} a must, or let the check pass while it is empty.`,
+          );
       }
     }
-  }
+    for (const { id, by, with: said } of each(
+      real.answersWithoutWay(act, stage),
+      null,
+      'Let the programs state fewer answers.',
+    ))
+      fault(
+        'what',
+        'own code',
+        id,
+        `“${by}” may answer ${[...said].map(([key, one]) => `“${real.name(sayCase(one))}” for “${real.name(key)}”`).join(' and ')}. Then “${act.label}” can never pass its checks.`,
+        'Let the program not answer that, or change the check.',
+      );
+    for (const { need, given } of each(
+      real.stuck(act, stage),
+      null,
+      'Ask for fewer values in one check.',
+    ))
+      fault(
+        'when',
+        need.block,
+        [...given.keys()][0]!,
+        `${real.story(act.entityId, stage)} ${[...given].map(([key, one]) => `“${real.name(key)}” is ${real.name(sayCase(one))}`).join(' and ')}, and nobody can change that any more. “${act.label}”: ${need.says}. It never does, and no other action leads on.`,
+        `Ask for it before the record gets to “${real.name(stage!)}”, let it be changed there, or give the record a way back.`,
+      );
+    for (const { need, step, other, value } of each(real.writtenNeeds(act))) {
+      const must = { ...need, want: { kind: 'filled', value } } as const;
+      const name = `“${real.name(value)}”`;
+      if (each(real.unmarked(asItStood(other), must), need).length)
+        fault(
+          'marked',
+          need.block,
+          value,
+          `${here()} writes “${step.today ? 'the day it is' : real.name(String(step.to ?? step.copies))}” for “${real.name(step.sets!)}” on ${real.name(other.entityId)}. Then ${need.says}, and it does not while ${name} is empty there. “${act.label}” does not ask for it.`,
+          `Let “${act.label}” write another value, or fill in ${name} as well.`,
+        );
+    }
+    for (const { by, value, why } of each(real.withoutPrograms(act)))
+      fault(
+        'where',
+        'own code',
+        value,
+        `Only “${by}” fills in “${real.name(value)}”. When it breaks and the owner takes it off, “${act.label}” needs that value, ${why}: nothing can be saved, with the program or without it.`,
+        `Show “${real.name(value)}” on the form, or make it no must.`,
+      );
+    for (const { by, label, why } of each(real.yesWithoutWay(act)))
+      fault(
+        'what',
+        'own code',
+        by,
+        `“${by}” may ask for “${label}” when somebody presses “${act.label}”. ${why} The whole press is refused then.`,
+        'Take that step off the rule, or let the other record get there.',
+      );
+  };
+  for (const act of whole.acts.values())
+    for (const stage of act.makes
+      ? [null]
+      : (act.from ?? free.at(act.entityId)))
+      if (stage === null || free.at(act.entityId).has(stage)) look(act, stage);
   // What only the second round stops: a ring, or the consequence of a fault.
   const faulty = new Set(findings.map(({ subject }) => subject));
   /** The acts that would bring a record to where another waits for it. */
@@ -4197,6 +4126,7 @@ function walked(
     };
   };
   for (const one of later) {
+    const { act, stage, need, said } = one;
     const reach = new Set([one]);
     let fault = false;
     let ring: (typeof later)[number] | undefined;
@@ -4208,22 +4138,19 @@ function walked(
         reach.add(other);
       }
     }
-    if (!ring && fault) {
-      follow(one.act);
+    if (!ring && (fault || reach.size > 1)) {
+      follow(act);
       continue;
     }
-    if (!ring && [...reach].slice(1).some((r) => r !== one)) {
-      follow(one.act);
-      continue;
-    }
-    const partner = ring && ring !== one ? ring : undefined;
+    const turn =
+      ring && ring !== one
+        ? `That waits in its turn: “${ring.act.label}” on ${real.name(ring.act.entityId)}: ${ring.need?.says ?? ring.said.why}.`
+        : 'It waits for itself.';
     add({
-      answer: 'doesNotHold',
-      question: 'order',
-      block: one.need?.block ?? one.act.block,
-      subject: one.act.actId,
-      story: `${real.story(one.act.entityId, one.stage)} “${one.act.label}”: ${one.need ? `${one.need.says}. ` : ''}${one.said.why}${partner ? ` That waits in its turn: “${partner.act.label}” on ${real.name(partner.act.entityId)}: ${partner.need?.says ?? partner.said.why}.` : ' It waits for itself.'}`,
-      cure: one.need?.cure ?? 'Change one of the two.',
+      ...{ answer: 'doesNotHold', question: 'order' },
+      ...{ block: need?.block ?? act.block, subject: act.actId },
+      story: `${real.story(act.entityId, stage)} “${act.label}”: ${need ? `${need.says}. ` : ''}${said.why} ${turn}`,
+      cure: need?.cure ?? 'Change one of the two.',
     });
   }
 
@@ -4365,10 +4292,8 @@ const WAITS: ReadonlySet<Want['kind']> = new Set([
   'changed',
 ]);
 /** The same rule, whatever its message says. */
-const sameRule = (
-  one: Extract<Want, { kind: 'holds' }>,
-  other: Want,
-): boolean =>
+const sameRule = (one: Want, other: Want): boolean =>
+  one.kind === 'holds' &&
   other.kind === 'holds' &&
   JSON.stringify(one.predicate) === JSON.stringify(other.predicate);
 const valueOf = (want: Want): string => ('value' in want ? want.value : '');
