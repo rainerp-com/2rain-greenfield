@@ -28,5 +28,26 @@ Which blocks make this, and can a company build it itself? None: this is Customi
 - **CHANGE-ACT:** nothing of `lifecycle.ts` or `under_way_kept` was touched. A form of an action with your new word is a form like any other.
 - **Slice 5:** the list of checks is in section 0 of the design. The worker does not work the difference out again yet; a stored one is trusted, and only the server writes it.
 
-## Proof
-GATES
+## Proof (all run on 2026-12-31, on this branch, in the sandbox)
+- **300 designs made by chance**, 5 to 12 steps each (`live-chance-1..6`): after each step the design is what a second, simple way says, and our next version is the live design to the byte. All pass. **20 of them on PostgreSQL with records**: all pass; two were red first for a fault of the test. They ran before two small last edits of the service (words when it takes too long, the company rule); two were run again after them.
+- **The table:** 130 kinds, each form judged. Of 84 whose worked case holds nothing 78 end through the compiler, 4 wait for slice 5 (rights), 2 have nothing to end. 45 hold money, stock or a signature and are refused; one ends by its own `ends`. It is run in the form it now has.
+- **PostgreSQL:** the six `live-change*` files (records before and after, a must, posting, an upgrade, what is kept) and 17 neighbours: upgrades and their answers, numbering, musts, closed parts, the company rule, kinds open to staff. All pass.
+- **Unit:** 69 files that name what was touched, `customization-upgrade`, `stored-start-kinds`, `reworded-kinds`, and `live-change` (27 tests). Red at first and cured: the lists that did not know the new kind.
+- **Controls** (`CHANGE-1.expected-red.json`), all six seen red and restored: money ends unsaid, another rule ends, a role gets wider, an approval goes, a difference put on another design, a difference that was sent along.
+- **Gates:** both type checks, eslint, prettier, boundaries, document names, `regen-shared --check`, the shard check (one new shard, 963: those with room were full), `check-expected-red.sh`.
+- **Architecture:** all 64 files ran. Three reds were mine and are cured. Thirteen tests are red for the sandbox: nine want Docker (`dependency-boundaries` 7, `tenant-completeness` 1, `repository-hygiene` 1), two a user who is not root (`test-lock-observability`), two a full clone (`ci-checkout`).
+- **How long it takes:** ending the first of 20 changes 3.2 s, about 0.16 s for each change behind it, on a busy machine.
+
+## Not checked
+- The whole unit and PostgreSQL suites, the browser suites, `check-records.sh` and `check:language-coverage` as a whole (this clone is shallow; preflight's part of the latter passes). No live model wrote such a change.
+- `part-pairs` has one red that the base has too, line for line: `record.tree` was never tried with the other parts. It is not of this packet.
+- What is under way when its action ends was read, not run: CHANGE-ACT.
+
+## Decisions
+- A live change inside a set is refused until slice 4, and the assistant is no longer told that it could.
+- The assistant and staff take no company rule off by an ending: refused as its own way is.
+- The table runs inside `reworded-kinds-1..4`: it needs their worked cases, which stand on the frozen design, and that list may only lose lines.
+
+## Test it yourself
+1. `node --import tsx --test test/unit/live-change.test.ts`: 27 pass, each named in plain words.
+2. `node --import tsx --test test/unit/live-chance-1.test.ts`: fifty designs by chance, under two minutes.
