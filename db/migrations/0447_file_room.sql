@@ -91,7 +91,7 @@ CREATE TRIGGER document_blobs_counted AFTER INSERT ON platform.document_blobs
 -- one. Nothing takes bytes away today; this stands ready for who does.
 CREATE FUNCTION north_star_internal.file_bytes_gone() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
-  DELETE FROM platform.file_small_pictures p WHERE (p.tenant_id, p.environment_id, p.owner_scope, p.digest)
+  UPDATE platform.file_small_pictures p SET copy = NULL, why = 'gone' WHERE (p.tenant_id, p.environment_id, p.owner_scope, p.digest)
     = (OLD.tenant_id, OLD.environment_id, OLD.owner_scope, OLD.digest);
   UPDATE platform.file_room r SET kept_bytes = greatest(0, r.kept_bytes - OLD.byte_length
       * ((SELECT count(*) FROM platform.document_versions v WHERE (v.tenant_id, v.environment_id, v.owner_scope, v.digest)
@@ -195,7 +195,8 @@ $b$  tenant_cap CONSTANT bigint := 419430400;   -- 400 MiB: every stage of every
     RAISE EXCEPTION 'FILE-ROOM-1: ask north_star_internal.file_room_left instead of the old number in %', said; END IF; END $$;
 
 -- 6. What is made of a file hangs on its bytes: when they go, it goes. Of a picture that cannot be made
--- small it says why, so that it is not tried at every look.
+-- small it says why, so that it is not tried at every look. 'gone': the file's bytes went, and its copy with
+-- them; were the same bytes added again, a copy is made again.
 CREATE TABLE platform.file_small_pictures (
   tenant_id uuid NOT NULL,
   environment_id uuid NOT NULL,
@@ -204,7 +205,7 @@ CREATE TABLE platform.file_small_pictures (
   -- How our own maker begins a picture (small-picture-worker.mjs), as in 0411.
   copy bytea CHECK (octet_length(copy) <= 65536
     AND substring(copy FROM 1 FOR 24) = '\xffd8ffe000104a46494600010100000100010000ffdb0084'),
-  why text CHECK (why IN ('kind', 'broken', 'large')),
+  why text CHECK (why IN ('kind', 'broken', 'large', 'gone')),
   made_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (tenant_id, environment_id, owner_scope, digest),
   FOREIGN KEY (tenant_id, environment_id, owner_scope, digest)
@@ -229,7 +230,8 @@ $$;
 CREATE FUNCTION platform.file_small_picture(scope text, entity text, record_key uuid, link uuid, version uuid)
 RETURNS TABLE (copy bytea, why text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT p.copy, p.why FROM north_star_internal.file_open(scope, entity, record_key, link, version) o
-    LEFT JOIN platform.file_small_pictures p USING (tenant_id, environment_id, owner_scope, digest)
+    LEFT JOIN platform.file_small_pictures p ON (p.tenant_id, p.environment_id, p.owner_scope, p.digest)
+      = (o.tenant_id, o.environment_id, o.owner_scope, o.digest) AND p.why IS DISTINCT FROM 'gone'
    WHERE o.mime IN ('image/jpeg', 'image/png')
 $$;
 
@@ -237,13 +239,14 @@ $$;
 CREATE FUNCTION platform.file_small_picture_keep(scope text, entity text, record_key uuid, link uuid, version uuid,
   made bytea, reason text) RETURNS void
 LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  INSERT INTO platform.file_small_pictures (tenant_id, environment_id, owner_scope, digest, copy, why)
+  INSERT INTO platform.file_small_pictures AS kept (tenant_id, environment_id, owner_scope, digest, copy, why)
   SELECT o.tenant_id, o.environment_id, o.owner_scope, o.digest, made, reason
     FROM north_star_internal.file_open(scope, entity, record_key, link, version) o
     JOIN platform.document_blobs b USING (tenant_id, environment_id, owner_scope, digest)
    WHERE o.mime IN ('image/jpeg', 'image/png') AND b.bytes IS NOT NULL
      FOR SHARE OF b
-  ON CONFLICT DO NOTHING
+  ON CONFLICT (tenant_id, environment_id, owner_scope, digest) DO UPDATE
+    SET copy = excluded.copy, why = excluded.why, made_at = excluded.made_at WHERE kept.why = 'gone'
 $$;
 
 -- 7. `at` counts from 0. Nothing for a file that is not there or a place past its end.

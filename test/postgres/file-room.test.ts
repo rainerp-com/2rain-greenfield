@@ -293,7 +293,7 @@ test(
               await query<{ kept: string; small: string }>(
                 `SELECT (SELECT kept_bytes FROM platform.file_room WHERE (tenant_id,environment_id)=($1,$2)) AS kept,
                    (SELECT count(*) FROM platform.file_small_pictures p JOIN platform.document_versions v
-                      USING (tenant_id,environment_id,owner_scope,digest) WHERE v.link_id=$3) AS small`,
+                      USING (tenant_id,environment_id,owner_scope,digest) WHERE v.link_id=$3 AND p.copy IS NOT NULL) AS small`,
                 [...scope, file.linkId],
               )
             ).rows[0]!;

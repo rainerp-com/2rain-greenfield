@@ -837,6 +837,8 @@ const PINNED_UNCLASSIFIED = [
   'daily-step-worker-only', // GRANT (0255 item functions to the worker login only)
   'fa-cost-line-company', // unnamed FOREIGN KEY (0191 fixed_assets source entry)
   'fa-wiring-explicit-only', // INSERT seed (0206 capability_engine_grants; no later migration rewrites the row)
+  'file-room-customers-beside-staff', // text a DO puts into contact_upload_stage (0447, nothing later restates it); read by hand, and run red
+  'file-room-ends', // text a DO puts into document_publish_stage (0447, nothing later restates it); read by hand, and run red
   'g12-company', // unnamed FOREIGN KEY (0083 open_item_post_dispositions)
   'g12-s2-company-account', // unnamed FOREIGN KEY (0090 ledger_account_bindings)
   'history-order-given-by-the-database', // ADD COLUMN identity (0298 stored_order; nothing later alters it)
