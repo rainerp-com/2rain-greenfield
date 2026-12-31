@@ -21,24 +21,6 @@
       ]
     },
     {
-      "name": "file-search-needs-the-right-to-see-files",
-      "file": "db/migrations/0447_file_texts.sql",
-      "claim": "Whoever may not see the files of a record is told of none by its words.",
-      "original": "     WHERE m.fields IS NOT NULL AND v.generated_source IS NULL",
-      "replacement": "     WHERE v.generated_source IS NULL",
-      "test": {
-        "files": ["test/postgres/file-search.test.ts"],
-        "namePattern": "^a record is found by the words in its files$"
-      },
-      "kills": [
-        {
-          "file": "test/postgres/file-search.test.ts",
-          "name": "who may see the record and not open its files learns nothing",
-          "expected": "without permission.view a file is told"
-        }
-      ]
-    },
-    {
       "name": "file-search-no-paper-made-here",
       "file": "db/migrations/0447_file_texts.sql",
       "claim": "A paper made from records may show what this person may not see, so it is never told by its words.",

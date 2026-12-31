@@ -53,10 +53,12 @@ The words of the 100,000 pages were made by a program; the page around the searc
 
 ## Meets others
 - FILE-ROOM-1: both have a 0447 and a trigger on `document_versions`. Its `file_piece` may take the place of the read in `file_text_bytes`. When E1 is joined, the two tables need their answer in its list of what goes.
+- `architecture-boundaries.ts` lets exactly two statements delete, both of derived words of one stored content (as the small copies of pictures have it), with a test. **For the reader to judge.**
 - `sources-answer.ts`, `semantic-query-gateway.ts`: a source that answers typed words can be asked by the assistant, for every such source.
 
 ## Controls (`test/evidence/FILE-SEARCH-1.expected-red.json`)
-`file-search-needs-the-right-to-open`, `-needs-the-right-to-see-files`, `-no-paper-made-here`, `-not-when-taken-off`, `-words-go-with-the-bytes`. CONTROLS_RESULT
+`file-search-needs-the-right-to-open`, `-no-paper-made-here`, `-not-when-taken-off`, `-words-go-with-the-bytes`. CONTROLS_RESULT
+The right to SEE the files has a test and no control: a control on it stayed green, because `document_fields(…,'download')` (0048) asks for both rights itself. The line in 0447 is a second lock.
 Companies apart has no control: the tables' key, the function and the list of the type each hold it alone, so no single change turns it red. It has its test, page against page.
 
 ## Gates (Node 22.24.0 here, not the pinned 22.22.2; PostgreSQL 16 through fake-docker)
