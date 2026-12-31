@@ -1,3 +1,4 @@
+import { partAwaySentence } from '../../runtime/src/part-press.js';
 import { inOneChoicePress } from './choice-memory.js';
 import { RecordImportRefusal } from '../../runtime/src/record-import.js';
 import { createHash } from 'node:crypto';
@@ -439,7 +440,7 @@ function childRefusal(row: number, code: string, cause?: unknown) {
       code,
       column: null,
       fieldAnchors: [],
-      message: 'The row could not be created.',
+      message: partAwaySentence(cause) ?? 'The row could not be created.',
     },
   ]);
 }

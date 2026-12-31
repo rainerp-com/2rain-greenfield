@@ -10,6 +10,7 @@ import { inspect } from 'node:util';
 
 import pg from 'pg';
 
+import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import { duringAct } from '../../packages/runtime/src/part-press.js';
 import {
   atIsolation,
@@ -90,6 +91,8 @@ const chain = [
   },
   type('Kite note', [date('Day')]),
 ];
+
+const release = followsRelease(chain as never);
 
 test('one company lends, the other does not, and then it ends', () =>
   followsWorld(
@@ -333,6 +336,42 @@ test('one company lends, the other does not, and then it ends', () =>
             assert.equal(await lend(A), 'saved');
           },
         );
+        await t(
+          'a new version goes live while the part is ending in one company',
+          async () => {
+            await parts.row(B, 'ending');
+            assert.match(await lend(B), ENDING);
+            const { service, close } = await openCustomizeService({
+              databaseUrl: w.world.databaseUrl,
+              tenantSlug: 'part-press',
+              compiledApplication: release,
+            });
+            try {
+              const drafted = await service.draft(
+                {
+                  kind: 'addField',
+                  entity: entity('kite_loan'),
+                  field: { label: 'Later', type: 'text' },
+                } as never,
+                'visualBuilder',
+              );
+              assert.equal(drafted.status, 'drafted', JSON.stringify(drafted));
+              const { patchId } = drafted as { patchId: string };
+              await service.approve(patchId);
+              assert.equal(
+                (await service.activate(patchId)).status,
+                'activated',
+              );
+              // It was tried on records of its own, though B may begin nothing.
+              // This design says nothing of the part, so it is everybody's again.
+              assert.equal(await lend(B), 'saved');
+              assert.equal((await service.rollback()).status, 'rolledBack');
+            } finally {
+              await close();
+            }
+          },
+        );
+
         assert.equal(wrong.length, 0);
       } catch (error) {
         throw new Error([...wrong, (error as Error).stack].join('\n\n'));
@@ -341,7 +380,7 @@ test('one company lends, the other does not, and then it ends', () =>
       }
     },
     'part-press',
-    followsRelease(chain as never),
+    release,
   ));
 
 /** Each step says its own; one that fails does not hide the others. */

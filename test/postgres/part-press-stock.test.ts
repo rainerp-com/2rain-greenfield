@@ -87,8 +87,9 @@ test('an act with a lock of its own is asked, and shares the row, before it coun
         assert.deepEqual(await held(), ['ONE'], 'nothing new is held');
 
         // What is held is let go by its own button.
-        const { rows } = await w.list(HOLDS_LIST, HELD);
+        const { rows } = await w.list(HOLDS_LIST, 'Held now');
         const go = await w.pressing(w.onRow('releaseStock', rows[0]!.rowId), {
+          which: 'this',
           reason: 'Seals are fine',
         });
         assert.match(await said(go.yes), /"kind":"done"/u);

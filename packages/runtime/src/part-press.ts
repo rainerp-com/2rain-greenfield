@@ -45,6 +45,10 @@ export interface PartFurther {
 
 const underWay = new AsyncLocalStorage<PartPress>();
 const transaction = new AsyncLocalStorage<PartLedger>();
+/** A version that is not live is tried on records of its own: no company does it. */
+const tryOut = new AsyncLocalStorage<true>();
+export const tryingOut = <T>(work: () => Promise<T>): Promise<T> =>
+  tryOut.run(true, work);
 
 export const partPressNow = (): PartPress | undefined => underWay.getStore();
 export const partLedgerNow = (): PartLedger | undefined =>
@@ -64,7 +68,7 @@ export async function duringAct<T>(
   },
   work: () => Promise<T>,
 ): Promise<T> {
-  if (!partsHaveWidth()) return work();
+  if (!partsHaveWidth() || tryOut.getStore()) return work();
   const now: PartPress = {
     acts: [...new Set(press.acts)],
     view: press.view,
@@ -99,7 +103,7 @@ export const outsideAnyAct = <T>(work: () => Promise<T>): Promise<T> =>
 export function withPartLedger<T>(
   run: (ledger: PartLedger | null) => Promise<T>,
 ): Promise<T> {
-  if (!partsHaveWidth()) return run(null);
+  if (!partsHaveWidth() || tryOut.getStore()) return run(null);
   const ledger: PartLedger = { presses: new Set(), further: new Map() };
   return transaction.run(ledger, () => run(ledger));
 }
@@ -122,16 +126,23 @@ export class PartBusyError extends Error {
   }
 }
 
-/** Whether this is one of the two, also where a writer carries it as its own. */
-const carries = (code: string) => (error: unknown) => {
+/** The refusal itself, also where a writer carries it as its own. */
+const carried = (error: unknown, code: string): Error | null => {
   for (let at = error, depth = 0; at && depth < 4; depth += 1) {
-    if ((at as { readonly code?: unknown }).code === code) return true;
+    if (
+      at instanceof Error &&
+      (at as { readonly code?: unknown }).code === code
+    )
+      return at;
     at = (at as { readonly cause?: unknown }).cause;
   }
-  return false;
+  return null;
 };
-export const isPartAway = carries('MODULE_PART_AWAY');
-export const isPartBusy = carries('MODULE_PART_BUSY');
+/** What a person is told where a part did not let it through, else null. */
+export const partAwaySentence = (error: unknown): string | null =>
+  carried(error, 'MODULE_PART_AWAY')?.message ?? null;
+export const isPartBusy = (error: unknown): boolean =>
+  carried(error, 'MODULE_PART_BUSY') !== null;
 
 /** One part that one of the acts is of, in one company. */
 export interface PartOfAct {

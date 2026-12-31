@@ -2619,6 +2619,12 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     return (await this.#gateway(args[0])).previewTaskEligibility(...args);
   }
 
+  override async mayByRight(
+    ...args: Parameters<SemanticOperationGateway['mayByRight']>
+  ): ReturnType<SemanticOperationGateway['mayByRight']> {
+    return (await this.#gateway(args[0])).mayByRight(...args);
+  }
+
   override async actStands(
     ...args: Parameters<SemanticOperationGateway['actStands']>
   ): ReturnType<SemanticOperationGateway['actStands']> {

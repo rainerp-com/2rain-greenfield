@@ -3343,7 +3343,7 @@ export class SemanticOperationGateway {
     )
       throw new SemanticOperationPolicyDeniedError(operationId, view);
     const denied =
-      (await this.#mayTask(view, [operationId], company)) !== 'eligible';
+      (await this.mayByRight(view, [operationId], company)) !== 'eligible';
     if (denied && !named)
       throw new SemanticOperationPolicyDeniedError(operationId, view);
     const linkedMoveTargets = [];
@@ -3357,7 +3357,7 @@ export class SemanticOperationGateway {
           ...other,
           usable:
             other.usable &&
-            (await this.#mayTask(
+            (await this.mayByRight(
               view,
               [other.definition.operationId],
               company,
@@ -3578,7 +3578,7 @@ export class SemanticOperationGateway {
             // SELL-HOME-1: which slip its stock still needs.
             stockBesideMove(catalog, d.effect) !== null,
         )) ||
-      ((await this.#mayTask(view, [operationId], company)) !== 'eligible' &&
+      ((await this.mayByRight(view, [operationId], company)) !== 'eligible' &&
         !(await this.#mayDecideMove(view, definition, company)))
     )
       return [];
@@ -3638,7 +3638,7 @@ export class SemanticOperationGateway {
             (one.kind === 'notBooked' && one.nobodyHas === true)),
       ) ||
       !this.executor?.previewMoveRefusal ||
-      ((await this.#mayTask(view, [operationId], company)) !== 'eligible' &&
+      ((await this.mayByRight(view, [operationId], company)) !== 'eligible' &&
         !(only && (await this.#mayDecideMove(view, definition, company))))
     )
       return null;
@@ -3675,7 +3675,7 @@ export class SemanticOperationGateway {
       definition.effect.kind !== 'transitionStateEffect' ||
       !letsThroughCredit(definition.effect) ||
       !this.executor?.previewCreditFigures ||
-      ((await this.#mayTask(view, [operationId], company)) !== 'eligible' &&
+      ((await this.mayByRight(view, [operationId], company)) !== 'eligible' &&
         !(await this.#mayDecideMove(view, definition, company)))
     )
       return null;
@@ -3712,7 +3712,7 @@ export class SemanticOperationGateway {
     )
       return [];
     await this.#requireOwn(view, operationId, recordId);
-    if ((await this.#mayTask(view, [operationId], company)) !== 'eligible')
+    if ((await this.mayByRight(view, [operationId], company)) !== 'eligible')
       return [];
     return this.executor.previewWords({
       view,
@@ -3754,7 +3754,7 @@ export class SemanticOperationGateway {
     if (
       !reads ||
       !this.executor?.previewRuleWorth ||
-      (await this.#mayTask(view, [operationId], company)) !== 'eligible'
+      (await this.mayByRight(view, [operationId], company)) !== 'eligible'
     )
       return null;
     return this.executor.previewRuleWorth({
@@ -3843,7 +3843,8 @@ export class SemanticOperationGateway {
       if (
         !stage &&
         !staysWhereItIs(line.outcome) &&
-        (await this.#mayTask(view, [line.operationId], company)) !== 'eligible'
+        (await this.mayByRight(view, [line.operationId], company)) !==
+          'eligible'
       ) {
         blocked = true;
         // Who has it is not looked up here, so it is not told either.
@@ -3930,13 +3931,13 @@ export class SemanticOperationGateway {
         : read;
       const may =
         !line.stock ||
-        (await this.#mayTask(view, [line.stock.operationId], company)) ===
+        (await this.mayByRight(view, [line.stock.operationId], company)) ===
           'eligible';
       // The record the Return opens is added by this person too.
       const { opening } = line;
       const mayOpen =
         !opening ||
-        ((await this.#mayTask(view, opening.operationIds, company)) ===
+        ((await this.mayByRight(view, opening.operationIds, company)) ===
           'eligible' &&
           (!opening.moves.length ||
             (await this.#mayPressUnitMove(view, opening.moves, company)) !==
@@ -4245,7 +4246,7 @@ export class SemanticOperationGateway {
       if (!isOpenItemIssue(issue) || !wanted(issue.item)) continue;
       const role = issue.item.posting?.counterRole;
       if (!role?.lineAccountFieldId) continue;
-      const eligible = await this.#mayTask(
+      const eligible = await this.mayByRight(
         view,
         [definition.operationId],
         company,
@@ -4303,7 +4304,7 @@ export class SemanticOperationGateway {
     if (
       !definition ||
       !isRegisteredCapabilityOperation(definition) ||
-      (await this.#mayTask(view, [operationId], company)) !== 'eligible'
+      (await this.mayByRight(view, [operationId], company)) !== 'eligible'
     )
       return '';
     return (
@@ -4340,7 +4341,7 @@ export class SemanticOperationGateway {
       !isRegisteredCapabilityOperation(definition) ||
       !review?.reviewWorth ||
       requiresIssueReview(view, operationId) ||
-      (await this.#mayTask(view, [operationId], company)) !== 'eligible'
+      (await this.mayByRight(view, [operationId], company)) !== 'eligible'
     )
       return null;
     return review.reviewWorth({
@@ -4382,7 +4383,7 @@ export class SemanticOperationGateway {
     const access = this.#targetIssueAccess(view, definition);
     if (
       !!access !== (application !== undefined) ||
-      (await this.#mayTask(
+      (await this.mayByRight(
         view,
         access ? [operationId, access.apply.operationId] : [operationId],
         company,
@@ -4482,7 +4483,10 @@ export class SemanticOperationGateway {
         opens: definition.opens,
         recordId,
       });
-      if (made && (await this.#mayTask(view, [create], company)) !== 'eligible')
+      if (
+        made &&
+        (await this.mayByRight(view, [create], company)) !== 'eligible'
+      )
         throw partRefusal(
           step,
           label,
@@ -4501,7 +4505,9 @@ export class SemanticOperationGateway {
       company,
     });
     for (const piece of pieces)
-      if ((await this.#mayTask(view, [piece.archive], company)) !== 'eligible')
+      if (
+        (await this.mayByRight(view, [piece.archive], company)) !== 'eligible'
+      )
         throw pieceNotAllowed(step, piece);
     return pieces.map(pieceGoes);
   }
@@ -4544,15 +4550,16 @@ export class SemanticOperationGateway {
     operationIds: readonly string[],
     legalEntityId: string | null,
   ): Promise<'eligible' | 'ineligible'> {
-    const may = await this.#mayTask(view, operationIds, legalEntityId);
+    const may = await this.mayByRight(view, operationIds, legalEntityId);
     return may === 'eligible'
       ? this.#withTheirParts(view, operationIds, legalEntityId)
       : may;
   }
 
-  /** The rights alone, for what this gateway itself refuses for want of one: a
-   * part that is not there or is ending refuses by its own sentence, in the write. */
-  async #mayTask(
+  /** PARTS-2: the rights alone, for what is refused or hidden for want of one: a
+   * page on which something is also taken back, and a yes that is owed. A part that
+   * is not there or is ending refuses by its own sentence, in the write. */
+  async mayByRight(
     view: IssuedRequestRuntimeView,
     operationIds: readonly string[],
     legalEntityId: string | null,
@@ -4690,7 +4697,7 @@ export class SemanticOperationGateway {
       definition?.effect.kind !== 'createRecordEffect' ||
       !proposedStarts(definition.inputContract).length ||
       !this.executor?.suggestStarts ||
-      (await this.#mayTask(view, [operationId], company)) !== 'eligible'
+      (await this.mayByRight(view, [operationId], company)) !== 'eligible'
     )
       return [];
     return this.executor.suggestStarts({
@@ -4752,7 +4759,7 @@ export class SemanticOperationGateway {
           may.set(
             one.operationId,
             definition?.effect.kind === 'createRecordEffect' &&
-              (await this.#mayTask(view, [one.operationId], company)) ===
+              (await this.mayByRight(view, [one.operationId], company)) ===
                 'eligible'
               ? definition.effect.entity.targetId
               : null,
@@ -4864,7 +4871,7 @@ export class SemanticOperationGateway {
       definition.readBackQueryId,
     );
     if (!executor?.previewTaskStep || !readBackDefinition) return null;
-    if ((await this.#mayTask(view, [operationId], at.company)) !== 'eligible')
+    if ((await this.mayByRight(view, [operationId], at.company)) !== 'eligible')
       throw new SemanticOperationPolicyDeniedError(operationId, view);
     const preview = await executor.previewTaskStep({
       view,
@@ -4881,7 +4888,7 @@ export class SemanticOperationGateway {
           (
             await Promise.all(
               [way.operationId, ...needs].map((id) =>
-                this.#mayTask(view, [id], at.company),
+                this.mayByRight(view, [id], at.company),
               ),
             )
           ).every((answer) => answer === 'eligible')
@@ -4911,7 +4918,7 @@ export class SemanticOperationGateway {
   ): Promise<string | null> {
     const catalog = readPinnedOperationCatalog(view);
     for (const id of operationIds)
-      if ((await this.#mayTask(view, [id], company)) !== 'eligible')
+      if ((await this.mayByRight(view, [id], company)) !== 'eligible')
         return `You may not press “${catalog.find((op) => op.operationId === id)?.label ?? 'one of the actions this needs'}”, and ${why} Ask somebody who may.`;
     return null;
   }
@@ -5143,7 +5150,7 @@ export class SemanticOperationGateway {
     if (
       entityId === undefined ||
       !this.executor?.previewUnpaid ||
-      (await this.#mayTask(view, [operationId], company)) !== 'eligible'
+      (await this.mayByRight(view, [operationId], company)) !== 'eligible'
     )
       return [];
     return this.executor.previewUnpaid({
@@ -5171,7 +5178,7 @@ export class SemanticOperationGateway {
     if (
       !definition ||
       !isRegisteredCapabilityOperation(definition) ||
-      (await this.#mayTask(view, [operationId], company)) !== 'eligible'
+      (await this.mayByRight(view, [operationId], company)) !== 'eligible'
     )
       return null;
     const executor = this.#capabilityExecutors.get(
@@ -5216,7 +5223,7 @@ export class SemanticOperationGateway {
         : undefined;
     if (!stock) return null;
     for (const needed of [operationId, stock])
-      if ((await this.#mayTask(view, [needed], company)) !== 'eligible')
+      if ((await this.mayByRight(view, [needed], company)) !== 'eligible')
         throw needed === stock
           ? new Error('booking.stockNotPermitted')
           : new SemanticOperationPolicyDeniedError(operationId, view);
@@ -5264,7 +5271,7 @@ export class SemanticOperationGateway {
       definition.booking?.operation !== 'swap'
     )
       return null;
-    if ((await this.#mayTask(view, [operationId], company)) !== 'eligible')
+    if ((await this.mayByRight(view, [operationId], company)) !== 'eligible')
       throw new SemanticOperationPolicyDeniedError(operationId, view);
     const stage = await this.#capabilityExecutors
       .get(definition.effect.capability.targetId)
@@ -5323,7 +5330,7 @@ export class SemanticOperationGateway {
     company: string,
   ): Promise<string | null> {
     for (const operationId of operationIds)
-      if ((await this.#mayTask(view, [operationId], company)) === 'eligible')
+      if ((await this.mayByRight(view, [operationId], company)) === 'eligible')
         return operationId;
     return null;
   }
@@ -5352,7 +5359,7 @@ export class SemanticOperationGateway {
     const asks = exchangeAsksOf(definition);
     const host = this.executor?.openedRecords;
     if (!definition || !asks || !host) return null;
-    if ((await this.#mayTask(view, [operationId], company)) !== 'eligible')
+    if ((await this.mayByRight(view, [operationId], company)) !== 'eligible')
       throw new SemanticOperationPolicyDeniedError(operationId, view);
     const context = trustedContextForRequestRuntimeView(view);
     const { sameRelationId, record } = asks;
@@ -6202,7 +6209,7 @@ export class SemanticOperationGateway {
         );
       },
       may: async (own, operationId, company) =>
-        (await this.#mayTask(own, [operationId], company)) === 'eligible',
+        (await this.mayByRight(own, [operationId], company)) === 'eligible',
       mayRead: async (own, operationId, record, company) =>
         (await this.#mayReadLinkedMoveTarget(own, operationId, company)) &&
         (await this.#mayTouch(own, [record])),
@@ -6355,7 +6362,8 @@ export class SemanticOperationGateway {
             const { company } = before;
             // Before a word of it is said: the undo's own right, there.
             if (
-              (await this.#mayTask(view, [operationId], company)) !== 'eligible'
+              (await this.mayByRight(view, [operationId], company)) !==
+              'eligible'
             )
               throw new SemanticOperationPolicyDeniedError(operationId, view);
             const opened = await host.open(view, {
@@ -6542,7 +6550,8 @@ export class SemanticOperationGateway {
             const { company } = before;
             // Before a word of it is said: the button's own right, there.
             if (
-              (await this.#mayTask(view, [operationId], company)) !== 'eligible'
+              (await this.mayByRight(view, [operationId], company)) !==
+              'eligible'
             )
               throw new SemanticOperationPolicyDeniedError(operationId, view);
             // Of somebody else's record, who sees only own ones hears nothing.
@@ -6903,7 +6912,7 @@ export class SemanticOperationGateway {
       typeof input.recordId !== 'string' ||
       typeof args.company !== 'string' ||
       // Who may not take them out is refused as anywhere, and told no more.
-      (await this.#mayTask(view, [definition.operationId], args.company)) !==
+      (await this.mayByRight(view, [definition.operationId], args.company)) !==
         'eligible'
     )
       return this.#invokeOne(view, requestInput, invocation);
@@ -7380,7 +7389,7 @@ export class SemanticOperationGateway {
         return make(operationId, reviewed.input, reviewed.grant);
       }
       if (
-        (await this.#mayTask(view, [operationId], opened.company)) !==
+        (await this.mayByRight(view, [operationId], opened.company)) !==
         'eligible'
       ) {
         tried.push({ operationId, outcome: 'move', denied: true });
@@ -7579,7 +7588,7 @@ export class SemanticOperationGateway {
     if (read && !read.legalEntityScope && !isCompanyEntity(entityId))
       return false;
     const may = async (company: string | null) =>
-      (await this.#mayTask(view, [definition.operationId], company)) ===
+      (await this.mayByRight(view, [definition.operationId], company)) ===
       'eligible';
     if (await may(null)) return false;
     const companies = isCompanyEntity(entityId)
@@ -8612,7 +8621,7 @@ export class SemanticOperationGateway {
   ): Promise<PairedPress | null> {
     const others = otherHalves(view.projections.operation.payload, operationId);
     if (!others.length) return null;
-    const named = (await this.#mayTask(view, others, company)) === 'eligible';
+    const named = (await this.mayByRight(view, others, company)) === 'eligible';
     if (!this.executor?.readPairedPress)
       throw new NoSuchRegisteredOperationError(operationId, view);
     const found = await this.executor.readPairedPress({
@@ -8906,7 +8915,7 @@ export class SemanticOperationGateway {
     const others = this.#putsBack(view, definition);
     return async (company: string) =>
       others !== null &&
-      (await this.#mayTask(
+      (await this.mayByRight(
         view,
         [others.prepare, others.post, definition.operationId],
         company,
@@ -9770,7 +9779,7 @@ export class SemanticOperationGateway {
               ? { targetIssueSourceRead: targetAccess.read }
               : {}),
             mayPrepareInCompany: async (company: string) =>
-              (await this.#mayTask(
+              (await this.mayByRight(
                 view,
                 targetAccess
                   ? [definition.operationId, targetAccess.apply.operationId]

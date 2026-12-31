@@ -559,7 +559,7 @@ export function recordFileImport(
       part.companion && createOf(view, part.companion.entityId)?.operationId;
     if (
       (part.companion && !role) ||
-      (await operations.previewTaskEligibility(
+      (await operations.mayByRight(
         view,
         [
           create.operationId,
