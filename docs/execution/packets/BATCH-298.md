@@ -45,14 +45,14 @@ Readers: operations 324, pages 322.
 ## Found and cured here
 - **The real sign-in's chat kept no proof at all** (`agentTrail` was not handed over), and its card did not say what a press waits for (`readyBefore`).
 - **Eight closed parts of 296 would have opened:** 297 states the list of closed parts from an older text. 0451 has them all; test and control.
-- **A company without the books could not publish a page with the list of what the assistant did** (or one over lines of the bank): the release tried out a journal that nothing there can make. In 296 as well; `untriedOf`, test and control.
+- **A company without the books could be refused a page with the list of what the assistant did** (or one over lines of the bank): the release tried out a journal that nothing there can make. `untriedOf`, test and control.
 - Red at the heads of others, green here: 297 `design-writes`, `role-shared-tables`, `record-names`, `part-pairs`; 296 `standing-authority`, `books-ask`, `record-parts-budget`.
 - The recorded pages have the script of CARD-1 and 13 more unit files their time. The site's process now loads one more plain text helper (`linear-text.ts`, by 296's `money-text.ts`), named in its list.
-- **For 296:** its own cure of `record-parts-budget` places the two lists of the proof too; at `a9c5e3fc58` that same test was refused at publishing, and once published it costs 211 transactions. `untriedOf` and the separate budget stand here.
+- **For 296, alone it stays red:** `record-parts-budget` at `2a3b66cb2a` says 213 transactions with every part placed, 2 before. Of five runs without `untriedOf` two were refused at publishing (a journal tried out) and three were not; why not always is not explained. The release of 296 does plan to try the journal, the one here does not.
 - The warnings of 296 are read before a plan of the assistant in every way a paper is made; a price an app gives is marked "Typed over".
 
 ## Checked in the lane (no GitHub run was started)
-- Both type projects, declarations, eslint, prettier, boundaries, names of documents, `regen-shared --check`, the quoted lines of all controls, shipped release, lineage, demo, the picture of the database made anew and compared with 296 and 297: nothing lost.
+- Both type projects, declarations, eslint, prettier, boundaries, names of documents, `regen-shared --check`, the quoted lines of all controls, shipped release, lineage, demo, the picture of the database made anew, the same after the last commit of 296, and compared with 296 and 297: nothing lost.
 - **PostgreSQL, green:** 43 files, what the merge of 296 touches again after it, among them `staff-chat` (both ways of a payment), `books-hands-walk`, `books-ask`, `person-tell`, `books-proof`, `standing-authority`, `program-door`, `outside-door`, `batch-296-joined`, `batch-297-closed`, `row-make`, `together-reports`, `own-pages-speed`.
 - **Controls run red and restored:** all `b298-…` (ten of them in the first part of this lane, not again), and those of others whose lines moved.
 - **Not run here, for GitHub:** the whole PostgreSQL, unit, agent, browser and architecture suites, and the other controls. Red here only for want of a real Docker or of history: `repository-hygiene`, `dependency-boundaries`, `g16-linked-reads-s2`, `check-records.sh`.
