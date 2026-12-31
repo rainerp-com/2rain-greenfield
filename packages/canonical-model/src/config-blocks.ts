@@ -423,6 +423,9 @@ registerConfigBlock({
       const editing = kind === 'updateRecordEffect';
       const machine = machineOf(design, entityId);
       const hidden = omitted(design, entityId);
+      const fixed = (byEntity.get(entityId) ?? [])
+        .map((f) => String(f.fieldId))
+        .filter((one) => createOnly.has(one));
       const boxes =
         making || editing
           ? [
@@ -571,6 +574,15 @@ registerConfigBlock({
           : {}),
         ...(from ? { from } : {}),
         shows: boxes,
+        // Fixed once: whatever writes there later is refused.
+        ...(editing && fixed.length
+          ? {
+              refuses: fixed.map((value) => ({
+                value,
+                refusal: 'MODULE_CREATE_ONLY_FIELD',
+              })),
+            }
+          : {}),
         fills: making
           ? (byEntity.get(entityId) ?? [])
               .filter((f) => f.defaultValue !== undefined)
@@ -1110,8 +1122,8 @@ const eachMove = <T>(
 type Kind = MoveConditionDefinition['kind'];
 type Of<K extends Kind> = Extract<MoveConditionDefinition, { kind: K }>;
 interface Asks {
-  /** A link it cannot be asked without. */
-  readonly over?: string;
+  /** Values it cannot be asked without. */
+  readonly over?: readonly string[];
   readonly where: Where;
   readonly want: Want;
   readonly says: string;
@@ -1320,13 +1332,15 @@ export const CONDITION_ASKS: {
     cure: 'Let one of the links be changed in that stage, or let the rule only warn.',
   }),
   noOther: (_design, _entityId, c) => ({
+    // One that says nothing is refused as well.
+    over: [...c.fieldIds, ...c.relationIds],
     where: OWN,
     want: { kind: 'changed', values: [...c.fieldIds, ...c.relationIds] },
     says: 'no other record may say the same',
     cure: 'Let what has to differ be corrected in that stage, or give the record a way back.',
   }),
   creditLimit: (_design, _entityId, c) => ({
-    over: c.relationId,
+    over: [c.relationId],
     where: OWN,
     want: {
       kind: 'changed',
@@ -1416,16 +1430,12 @@ for (const kind of Object.keys(CONDITION_ASKS) as Kind[])
               target(machine.entity),
               c as never,
             );
-            const link: Asks[] = over
-              ? [
-                  {
-                    where: OWN,
-                    want: { kind: 'filled', value: over },
-                    says: `“${fieldLabel(design, over)}” has to be filled in, because the rule looks there`,
-                    cure: `Make “${fieldLabel(design, over)}” a must, or let the rule only warn.`,
-                  },
-                ]
-              : [];
+            const link = (over ?? []).map((id): Asks => ({
+              where: OWN,
+              want: { kind: 'filled', value: id },
+              says: `“${fieldLabel(design, id)}” has to be filled in, because the rule looks there`,
+              cure: `Make “${fieldLabel(design, id)}” a must, or let the rule only warn.`,
+            }));
             return actIds.flatMap((actId) =>
               [asks, ...link].map((one) => ({
                 actId,

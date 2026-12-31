@@ -643,20 +643,9 @@ export class ConfigDriver {
       recordId,
       expectedRevision: (await read()).revision,
     });
-    const yes = act.needs.find((need) => need.want.kind === 'yes');
-    if (!this.bare && yes?.want.kind === 'yes') {
-      const { recordApprovals } = this.at.runtime;
-      const given = await input();
-      const asked = await who((view) =>
-        recordApprovals.submit(view, act.actId, given, COMPANY),
-      );
-      const { permissionId } = yes.want;
-      const decides = this.#mayDecide(permissionId, words);
-      const said = await decides((view) =>
-        recordApprovals.decide(view, asked, 'APPROVED', 'I looked at it'),
-      );
-      if (said !== 'decided') return `decide: ${said}`;
-      return this.invoke(who, act.actId, await input(), false);
+    if (!this.bare && act.needs.some(({ want }) => want.kind === 'yes')) {
+      const said = await this.approve(act, await input(), words);
+      return said ?? this.invoke(who, act.actId, await input(), false);
     }
     const later = (this.design.operations as Row[]).find(
       ({ operationId, effect }) =>
@@ -690,6 +679,32 @@ export class ConfigDriver {
       await input(),
       act.to !== undefined && act.also !== undefined,
     );
+  }
+  /** Somebody asks, and whoever may gives the yes; what was said, if not that. */
+  async approve(
+    act: Act,
+    given: Values,
+    words: string,
+  ): Promise<string | null> {
+    const { recordApprovals } = this.at.runtime;
+    const yes = act.needs.find((need) => need.want.kind === 'yes')!;
+    const { permissionId } = yes.want as Extract<Need['want'], { kind: 'yes' }>;
+    const asked = await this.at.people.get(words)!((view) =>
+      recordApprovals.submit(view, act.actId, given, COMPANY),
+    );
+    const said = await this.#mayDecide(
+      permissionId,
+      words,
+    )((view) =>
+      recordApprovals.decide(view, asked, 'APPROVED', 'I looked at it'),
+    );
+    return said === 'decided' ? null : `decide: ${String(said)}`;
+  }
+  isField(id: string): boolean {
+    return this.#fields.has(id);
+  }
+  shared(entityId: string): boolean {
+    return this.#shared.has(entityId);
   }
   /** What a person does on the page “Change …”: looks, and says yes. */
   async setLink(

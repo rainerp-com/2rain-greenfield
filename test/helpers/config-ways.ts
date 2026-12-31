@@ -1,0 +1,166 @@
+/**
+ * SETUP-CHECK-4: presses a way of the check in the application, step by step, as
+ * the people it names, with what it says is filled in and nothing else. It helps
+ * with nothing: where the way forgot something, the application refuses here.
+ */
+import { randomUUID } from 'node:crypto';
+
+import type { WayStep } from '../../packages/canonical-model/src/config-walk.js';
+import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { hireBase, type Row } from './company-rule-fixture.js';
+import type { ConfigDriver, ConfigWorld } from './config-world.js';
+
+type Values = Record<string, ImmutableJsonValue>;
+
+/** What was refused first, and at which step; null: every step went. */
+export async function pressWay(
+  at: ConfigWorld,
+  driver: ConfigDriver,
+  way: readonly WayStep[],
+): Promise<string | null> {
+  const records = new Map<string, string>();
+  const known = async (entityId: string) =>
+    (
+      await at.pool.query<{ id: string }>(
+        'SELECT record_id::text AS id FROM platform.records WHERE entity_id = $1',
+        [entityId],
+      )
+    ).rows.map(({ id }) => id);
+  for (const [n, step] of way.entries()) {
+    const { act, record, entityId, by, links } = step;
+    const who = at.people.get(by)!;
+    const values: Values = {};
+    for (const [id, value] of Object.entries(step.values)) {
+      const given = driver.value(id, value === true ? undefined : value);
+      if (given !== undefined) values[id] = given;
+    }
+    const press = async (): Promise<string> => {
+      if (act.makes) {
+        const recordId = randomUUID();
+        records.set(record, recordId);
+        for (const { value: id, must } of act.shows)
+          if (must && !(id in links) && !(id in values))
+            values[id] = driver.value(id)!;
+        return driver.invoke(
+          who,
+          act.actId,
+          {
+            recordId,
+            ...(driver.shared(entityId) ? {} : { legalEntityId: COMPANY }),
+            values,
+            relations: Object.fromEntries(
+              Object.entries(links).map(([id, to]) => [id, records.get(to)!]),
+            ),
+          },
+          false,
+        );
+      }
+      const recordId = records.get(record)!;
+      const [link] = Object.entries(links);
+      if (link)
+        return driver.setLink(
+          who,
+          entityId,
+          link[0],
+          recordId,
+          records.get(link[1])!,
+        );
+      const input = async (): Promise<Values> => ({
+        recordId,
+        expectedRevision: (
+          await at.world.read(driver.local(entityId), recordId)
+        ).revision,
+      });
+      if (step.yes) {
+        const said = await driver.approve(act, await input(), by);
+        return said ?? driver.invoke(who, act.actId, await input(), false);
+      }
+      if (act.to === undefined && act.shows.length) {
+        // An edit that has nothing in mind changes the first box there is.
+        const [first] = act.shows.filter(({ value }) => driver.isField(value));
+        if (!Object.keys(values).length && first)
+          values[first.value] = driver.value(first.value)!;
+        return driver.invoke(
+          who,
+          act.actId,
+          { ...(await input()), patch: values },
+          false,
+        );
+      }
+      const before = new Map<string, readonly string[]>();
+      for (const made of Object.keys(step.makes ?? {}))
+        before.set(made, await known(made));
+      const said = await driver.invoke(
+        who,
+        act.actId,
+        {
+          ...(await input()),
+          ...(Object.keys(values).length ? { arguments: values } : {}),
+        },
+        act.to !== undefined && act.also !== undefined,
+      );
+      for (const [made, name] of Object.entries(step.makes ?? {}))
+        for (const id of await known(made))
+          if (!before.get(made)!.includes(id)) records.set(name, id);
+      return said;
+    };
+    const said = await press().catch(
+      (error: unknown) => `could not be tried: ${(error as Error).message}`,
+    );
+    if (said !== 'succeeded')
+      return `step ${String(n + 1)} of ${String(way.length)}, “${act.label}” on ${record} by ${by}: ${said.slice(0, 600)}`;
+  }
+  return null;
+}
+/** What names a row of a section. */
+const idOf = (row: Row): string =>
+  String(
+    row.roleKey ??
+      Object.entries(row).find(
+        ([key, value]) => /Id$/u.test(key) && typeof value === 'string',
+      )?.[1] ??
+      JSON.stringify(row),
+  );
+/**
+ * Many designs in one application, each under names of its own, so that one
+ * installation serves them all. What each brings beside the base is taken over.
+ */
+export function sideBySide(designs: readonly Row[]): Row {
+  const whole = structuredClone(hireBase()) as Record<string, unknown>;
+  const list = (section: string) => (whole[section] ??= []) as Row[];
+  for (const [at, design] of designs.entries()) {
+    const known = new Set(list('staffRoles').map(idOf));
+    const roles = ((design.staffRoles as Row[] | undefined) ?? [])
+      .map(idOf)
+      .filter((one) => !known.has(one));
+    for (const [section, rows] of Object.entries(design)) {
+      if (!Array.isArray(rows)) continue;
+      const there = new Set(list(section).map(idOf));
+      for (const row of rows as Row[]) {
+        let text = JSON.stringify(row).replaceAll('custom_', prefixOf(at));
+        for (const role of roles)
+          text = text.replaceAll(
+            `"roleKey":"${role}"`,
+            `"roleKey":"${role}-${String(at)}"`,
+          );
+        text = text.replaceAll(
+          /"logicBlockId":"([^"]+)"/gu,
+          `"logicBlockId":"$1-${String(at)}"`,
+        );
+        const made = JSON.parse(text) as Record<string, unknown>;
+        if (there.has(idOf(made))) continue;
+        if (section === 'modules')
+          made.orderKey =
+            Math.max(...list(section).map((one) => Number(one.orderKey))) + 10;
+        if (section === 'staffRoles')
+          made.label = `${String(made.label)} ${String(at)}`;
+        list(section).push(made);
+      }
+    }
+  }
+  return whole as Row;
+}
+export const prefixOf = (at: number) => `custom_q${String(at)}_`;
+export const sayWay = (way: readonly WayStep[]): string =>
+  way.map(({ act, record }) => `${act.label} (${record})`).join(', ');

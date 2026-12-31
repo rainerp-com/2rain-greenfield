@@ -77,7 +77,25 @@ export interface NotKnown {
   readonly can: 'open';
   readonly why: string;
 }
-export const met = (because: Reason): Met => ({ can: 'yes', because });
+/** Every reason but the last can be given anywhere. */
+export type Because = Exclude<Reason, 'notAsked'>;
+export const met = (because: Because): Met => ({ can: 'yes', because });
+export type Some<T> = readonly [T, ...T[]];
+/**
+ * The ONE place that says “nothing asks for it there”. It is handed everything
+ * that was looked at, and sees for itself whether one of them asks. Those that do
+ * are answered by the caller, who never gets an empty list.
+ */
+export const whereAsked = <T, A>(
+  looked: readonly T[],
+  asks: (one: T) => boolean,
+  answer: (some: Some<T>) => A,
+): A | Met => {
+  const [first, ...rest] = looked.filter(asks);
+  return first === undefined
+    ? { can: 'yes', because: 'notAsked' }
+    : answer([first, ...rest]);
+};
 export const notKnown = (why: string): NotKnown => ({ can: 'open', why });
 
 /** What whoever fills in a value by itself says of it. Only the first two are
@@ -215,7 +233,7 @@ export type Want =
    * number of lines. These are the values it is about. */
   | { readonly kind: 'limit'; readonly values: readonly string[] }
   /** Met already where the act itself is stated, and why. */
-  | { readonly kind: 'met'; readonly because: Reason }
+  | { readonly kind: 'met'; readonly because: Because }
   /** It is wrong in itself, whatever anybody does. */
   | { readonly kind: 'never'; readonly why: string }
   /** There is no such record that still counts. */
