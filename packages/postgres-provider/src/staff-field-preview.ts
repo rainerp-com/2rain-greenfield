@@ -262,8 +262,7 @@ type StaffBannerNotice =
       readonly failures: number;
       readonly request: {
         readonly label: string;
-        readonly status:
-          StaffReviewRequestStatus['status'] | 'LIVE' | 'NOT_LIVE';
+        readonly status: StaffReviewRequestLine['status'];
         readonly patchId: string;
       };
     }

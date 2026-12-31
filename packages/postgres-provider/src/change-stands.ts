@@ -26,3 +26,7 @@ export const changeStandsSql = (
           AND back.fence > gone.fence
           AND back.previous_release_id = gone.activated_release_id
           AND back.activated_release_id = gone.previous_release_id))`;
+
+/** What its author reads of a change that was live and is not any more. */
+export const CHANGE_TAKEN_BACK =
+  'It was live, and one step back took it away. What was typed under it is kept, and is there again when it is sent and approved once more.';

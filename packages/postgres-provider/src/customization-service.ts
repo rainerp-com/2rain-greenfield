@@ -23,7 +23,7 @@ import {
   underWayRows,
 } from './under-way.js';
 import { stepBackHides } from './step-back-text.js';
-import { changeStandsSql } from './change-stands.js';
+import { CHANGE_TAKEN_BACK, changeStandsSql } from './change-stands.js';
 import { recordUpgradeRefusal } from './upgrade-refusal.js';
 import { actsThatGoSentence } from '../../customization/src/acts-that-go.js';
 import { holdReviewClaim, type HeldReviewClaim } from './review-claim.js';
@@ -841,7 +841,7 @@ export interface StaffReviewRequestLine {
 }
 
 const STEP_BACK_RIGHT_RETURNS =
-  'it would let people have something again that is given by name only now, or give a role more than it has; only a person who holds all of that may ask for it, such as the owner';
+  'it would let people have something again that is given by name only now, or give a role more than it has; only a person who holds all of that, everywhere or in one company, may ask for it, such as the owner';
 const STEP_BACK_OWNER_ONLY =
   'it would take an approval away, or make it another one, so only a person in the owner seat may ask for it';
 
@@ -7040,7 +7040,7 @@ export class PostgresCustomizationService {
                 ? 'Live: made live by the staff worker. Approved by you, its author: you were the owner and the only person who could approve changes, so nobody else checked it.'
                 : 'Live: approved and made live by the staff worker.'
               : takenBack
-                ? 'It was live, and one step back took it away. What was typed under it is kept, and is there again when it is sent and approved once more.'
+                ? CHANGE_TAKEN_BACK
                 : notLive !== undefined
                   ? `Approved, but it did not go live: ${notLive}`
                   : closed
