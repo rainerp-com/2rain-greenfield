@@ -1613,19 +1613,20 @@ export class Walk {
         need.want.kind === 'holds' && need.otherwise === 'refuse',
     );
   }
-  /** The checks at every save: a record that stands there passed them. */
-  readonly #atSave = new Map<string, readonly Rule[]>();
-  saved(entityId: string): readonly Rule[] {
-    let saved = this.#atSave.get(entityId);
-    if (!saved) {
-      const edit = (this.whole.of.get(entityId) ?? []).find(
-        (one) => !one.makes && !one.to && one.shows.length,
-      );
-      saved = edit ? this.conditionsOf(edit) : [];
-      this.#atSave.set(entityId, saved);
-    }
-    return saved;
-  }
+  /** The checks at every save. */
+  readonly atSave = remembered((entityId: string): readonly Rule[] => {
+    const edit = (this.whole.of.get(entityId) ?? []).find(
+      (one) => !one.makes && !one.to && one.shows.length,
+    );
+    return edit ? this.conditionsOf(edit) : [];
+  });
+  /** Those that a record which stands there still passes: what is on another
+   * record may have changed since. */
+  readonly saved = remembered((entityId: string): readonly Rule[] =>
+    this.atSave(entityId).filter((rule) =>
+      reads(rule).every(({ kind }) => kind !== 'path'),
+    ),
+  );
   /** An action's own conditions with those: it can ask only what they leave
    * open. */
   together(act: Act): readonly Rule[] {
@@ -2431,7 +2432,7 @@ export class Walk {
           );
         return all;
       }),
-      saved: (entityId: string) => this.saved(entityId),
+      saved: this.atSave,
       operands: remembered(reads),
       ask: (...asked: Parameters<Walk['ask']>) => this.ask(...asked),
       /** Whether anybody holds the rights for it. */
@@ -3547,7 +3548,7 @@ function inTime({
           ...{ answer: 'doesNotHold', question: 'when' },
           ...{ block: block.need?.block ?? act.block, subject: act.actId },
           of: valueOf(block.need?.want ?? { kind: 'some' }) || stage,
-          story: `${story(entityId, stage, at)} “${act.label}”: ${never}. Nothing there can be changed or tied to another one, and nothing else leads on: it is stuck for ever.`,
+          story: `${story(entityId, stage, at)} “${act.label}”: ${never}. Nothing there can be changed or tied to another one, and nothing else leads on: it is stuck for ever.${own.kept(at)}`,
           cure,
           way: own.way(at),
         });

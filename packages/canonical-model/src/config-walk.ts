@@ -651,7 +651,7 @@ export class World {
       ? oneOf(all)
       : allOf(all, yesIf(there.length > 0 || where.none === 'meets'));
     // More of them could be there than are followed.
-    return said.is === (one ? 'no' : 'yes') &&
+    return (said.is === (one ? 'no' : 'yes') || !there.length) &&
       (this.#few.has(`${String(slot.n)} ${id}`) ||
         !this.slots.some(({ links }) => links.has(id)))
       ? this.#beyond('Not every record that links to it is followed.')
@@ -898,10 +898,7 @@ export class World {
     // Something not followed may keep it there: then that is no way out.
     if (
       this.ground.shut(act, stage) ||
-      (act.unasked &&
-        this.ground
-          .kept(slot.entityId, stage!)
-          .some((id) => !this.slots.some(({ links }) => links.has(id))))
+      (act.unasked && this.#keeping(slot, stage!).length > 0)
     )
       return stop(act);
     let blocked: Block | undefined;
@@ -1109,6 +1106,28 @@ export class World {
             : [];
     return at.filter(isSlot).map(({ n }) => n);
   }
+  /** Links over which a record that is not followed may keep this one there. */
+  #keeping(slot: Slot, stage: string): readonly string[] {
+    return this.ground
+      .kept(slot.entityId, stage)
+      .filter((id) => !this.slots.some(({ links }) => links.has(id)));
+  }
+  /** Which records, once they are there, keep another one from its Archive. */
+  kept(at: number): string {
+    const { state } = this.reached[at]!;
+    const { ground } = this;
+    const all = this.slots.flatMap((slot) =>
+      state[slot.at]
+        ? this.#keeping(slot, this.#stage(slot, state)).map(
+            (id) =>
+              `a ${ground.name(ground.link(id)!.from)} links to ${ground.name(slot.entityId)}`,
+          )
+        : [],
+    );
+    return all.length
+      ? ` Archive does not help once ${[...new Set(all)].join(' or ')}.`
+      : '';
+  }
   #clear(slot: Slot) {
     // The button that made it can be pressed again.
     for (const { at, pressed } of slot.vals.values())
@@ -1204,8 +1223,10 @@ export class World {
       !other.from ||
       other.from.includes(stood) ||
       (own && other.from.includes(this.#stage(slot, start)));
-    if (begins && this.#needsYes(other, stood))
+    if (begins && this.#needsYes(other, stood)) {
       this.yesOf.set(act, (this.yesOf.get(act) ?? new Set()).add(other));
+      this.#why ??= `${label}, and that needs a yes which has to be there first.`;
+    }
     if (step.sets !== undefined) {
       if (!begins)
         return no(
@@ -1580,7 +1601,9 @@ export class World {
       const one: Draft = {
         ...{ act, record, entityId: act.entityId, links },
         values: Object.fromEntries(
-          values.filter(([id, value]) => value !== 'empty' && shows(act, id)),
+          values
+            .filter(([id, value]) => value !== 'empty' && shows(act, id))
+            .map(([id, value]) => [id, value === 'filled in' || value]),
         ),
         ...ground.who(act, this.#needsYes(act, stage)),
       };
@@ -1687,10 +1710,16 @@ export class World {
         const link = [...slot.links.values()].find(
           ({ id }) => act.to === undefined && !act.unasked && shows(act, id),
         );
-        if (link) plain.delete(ground.link(link.id)!.to);
+        // A link that nothing looks at is changed all the same.
+        const [only] = act.to === undefined && !link ? act.shows : [];
+        const loose = only && act.shows.length === 1 && ground.link(only.value);
+        const to = loose || (link && ground.link(link.id));
+        if (to) plain.delete(to.to);
         const links = link
           ? { [link.id]: target(link, this.#now[link.at]!) }
-          : {};
+          : loose
+            ? { [only.value]: make(loose.to) }
+            : {};
         const stage = this.#stage(slot, before);
         const one = push(act, own, [...values, ...given], links, stage);
         for (const [id, value] of Object.entries(one.values))

@@ -16,8 +16,11 @@ import { stateFieldIdOf } from '../../packages/canonical-model/src/record-fact.j
 import {
   button,
   check,
+  compare,
   designOf,
   entity,
+  fixed,
+  id,
   link,
   MADE_UP,
   operation,
@@ -68,7 +71,7 @@ const THIRD: Readonly<Record<string, Told>> = {
   T10: { wrong: ['doesNotHold marked rule', 'party_action_confirm'] },
   T11: { wrong: [`${OPEN} rule`, 'feast_lines_create'], right: OPEN },
   T12: { hint: ['parcel_action_send', /“Kind” is Returned.*only Archive/u] },
-  T13: { wrong: ['doesNotHold what rule', 'bouquet_action_post'] },
+  T13: { wrong: ['doesNotHold when rule', 'bouquet_action_post'] },
   // A button on the page of a type with lines and stages is not stated yet.
   T14: {
     wrong: ['doesNotHold order rule', 'ticket_lines_action_cook'],
@@ -399,4 +402,76 @@ test('what a yes went by stays as it was agreed', () => {
   // The second step is asked for large ones alone; in 01 nothing decides it.
   assert.ok(agreed('03'));
   assert.ok(!agreed('01'));
+});
+
+test('a check at the save over a link says nothing about later: the other record moves on', () => {
+  const state = { ...V, kind: 'path', relationIds: [relation('tram_depot')] };
+  const report = checkConfig(
+    designOf([
+      type('Depot'),
+      stages('depot', ['Shut', 'Open', 'Open it'], ['Open', 'Shut', 'Shut it']),
+      type('Tram'),
+      link('tram', 'Depot', 'depot', true),
+      stages('tram', ['Parked', 'Out', 'Leave']),
+      {
+        ...check('tram', 'open', {
+          ...V,
+          kind: 'all',
+          terms: [
+            { ...V, kind: 'required', operand: own('tram_name') },
+            compare(
+              {
+                ...state,
+                fieldId:
+                  'northstar.app:derived_state_field.machine.custom_depot',
+              },
+              'equal',
+              fixed({ kind: 'text', value: id('state.custom_depot_open') }),
+            ),
+          ],
+        }),
+        whenThen: true,
+      },
+      waits('tram', 'Leave', {
+        kind: 'linkedIn',
+        link: relation('tram_depot'),
+        states: ['Shut'],
+      }),
+    ]),
+  );
+  waysCover(report, 'tram');
+});
+
+test('who may link there and is not followed is no “no”', () => {
+  // The crate stands two links away from the lorry that waits for the depot.
+  const report = checkConfig(
+    designOf([
+      type('Depot'),
+      stages('depot', ['Empty', 'Full', 'Fill'], ['Full', 'Sealed', 'Seal']),
+      type('Crate'),
+      link('crate', 'Depot', 'depot', true),
+      stages('crate', ['Here', 'Gone', 'Send']),
+      waits('depot', 'Fill', {
+        kind: 'linkedHereIn',
+        link: relation('crate_depot'),
+        states: ['Here'],
+      }),
+      type('Lorry'),
+      link('lorry', 'Depot', 'depot', true),
+      stages('lorry', ['Waiting', 'Loaded', 'Load']),
+      waits('lorry', 'Load', {
+        kind: 'linkedIn',
+        link: relation('lorry_depot'),
+        states: ['Empty', 'Full'],
+      }),
+    ]),
+  );
+  waysCover(report, 'lorry');
+  assert.ok(
+    report.hints.some(
+      ({ subject, story }) =>
+        subject === operation('lorry_action_load') &&
+        /When Depot is Sealed, .*only Archive/u.test(story),
+    ),
+  );
 });

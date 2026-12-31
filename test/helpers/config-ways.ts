@@ -103,7 +103,12 @@ export async function pressWay(
           said ??
           (change
             ? 'succeeded'
-            : driver.invoke(who, act.actId, await input(), false))
+            : driver.invoke(
+                who,
+                act.actId,
+                await input(),
+                act.to !== undefined && act.also !== undefined,
+              ))
         );
       }
       if (act.to === undefined && act.shows.length) {
