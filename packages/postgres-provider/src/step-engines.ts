@@ -426,6 +426,8 @@ export interface StepOrdinary {
   readonly entityId: string;
   readonly recordId: string;
   readonly company: string;
+  /** The version of the record that was read. */
+  readonly revision: number;
 }
 /** Nothing is to be done here now. */
 export interface StepNothing {

@@ -896,6 +896,15 @@ test('CODE-FLOW-1: what a workflow may prepare is a closed list, and no answer t
   }
 });
 
+test('STANDING-YES-1: what no program ever does by itself is a closed list, and each says why', () => {
+  assert.deepEqual(
+    (Object.values(STEP_CATALOG) as StepCatalogEntry[]).flatMap(
+      ({ kind, neverAlone }) => (neverAlone ? [kind] : []),
+    ),
+    ['markSent', 'takeBackSent', 'allowExpiredLot', 'disposeOfAsset'],
+  );
+});
+
 test('STANDING-YES-1: what may be prepared says what it is, is whole, gives no right and compares again under its locks', () => {
   for (const one of Object.values(STEP_CATALOG) as StepCatalogEntry[]) {
     const { nature } = one;
