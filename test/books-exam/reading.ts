@@ -13,7 +13,7 @@ import {
   MONEY_USE,
   NS,
 } from './company.js';
-import { BANK, type Legs } from './month.js';
+import { BANK } from './month.js';
 import type { Seat } from './seat.js';
 import type { Entry, Paper, Reading } from './shape.js';
 
