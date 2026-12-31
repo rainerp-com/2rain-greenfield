@@ -355,8 +355,8 @@
       "name": "sy1-a-draft-is-told-to-who-reads-bills",
       "claim": "History tells what a draft came to only to who reads the lines of bills. Without it whoever reads the job reads the amount.",
       "file": "packages/postgres-provider/src/record-changes-read.ts",
-      "original": ": await readsCounted(queryGateway, view, company, one),",
-      "replacement": ": true,",
+      "original": "const all = await readsCounted(queryGateway, view, company, one);",
+      "replacement": "const all = true;",
       "test": {
         "files": ["test/postgres/standing-yes-bills.test.ts"]
       },
