@@ -267,8 +267,8 @@ export const PART_SQL_DOORS: readonly {
 }[] = [
   {
     door: 'inSql',
-    why: 'The writer of a company’s own program. It asks by itself, before the program’s own process does, for that process is not trusted.',
-    functions: ['program_act_open', 'program_act_write'],
+    why: 'The door of a company’s own program. It asks by itself, for the process of a program is not believed.',
+    functions: ['program_act_open'],
   },
   {
     door: 'inTransaction',
@@ -400,6 +400,21 @@ export const PART_SQL_DOORS: readonly {
       'tax_return_apply',
       'time_apply',
       'worklog_apply',
+    ],
+  },
+  {
+    door: 'inTransaction',
+    why: 'It writes only inside an act that the door above opened, in the same transaction, which holds the row.',
+    functions: ['program_act_write'],
+  },
+  {
+    door: 'noPart',
+    why: 'Who has which part: a go-live, the seat of the owner, and the making of a thing.',
+    functions: [
+      'part_alone',
+      'part_go_live',
+      'part_row_add',
+      'part_thing_made',
     ],
   },
   {

@@ -133,6 +133,29 @@ export interface PartOfAct {
   readonly state: string;
 }
 
+const AWAY = (label: string) =>
+  new PartAwayError(
+    `This belongs to “${label}”, which this company does not have.`,
+  );
+const ENDING = (label: string) =>
+  new PartAwayError(
+    `“${label}” is ending: nothing new begins. What is open can still be finished.`,
+  );
+/** The same refusal where the database gave it (`part_required`), or null. */
+export function partRefusedInSql(error: unknown): PartAwayError | null {
+  const { message, detail } = (error ?? {}) as {
+    readonly message?: unknown;
+    readonly detail?: unknown;
+  };
+  return typeof detail !== 'string'
+    ? null
+    : message === 'part.away'
+      ? AWAY(detail)
+      : message === 'part.ending'
+        ? ENDING(detail)
+        : null;
+}
+
 /**
  * The one judgement. What is not `there` or `ending` is refused: an answer that
  * nobody knows is never "there". `by`: the acts of the press that made it, for a
@@ -149,14 +172,8 @@ export function partRefusal(
     );
   for (const { act, part, label, finishes, state } of found) {
     if (!acts.includes(act) || state === 'there') continue;
-    if (state !== 'ending')
-      return new PartAwayError(
-        `This belongs to “${label}”, which this company does not have.`,
-      );
-    if (!finishes && !ends(part))
-      return new PartAwayError(
-        `“${label}” is ending: nothing new begins. What is open can still be finished.`,
-      );
+    if (state !== 'ending') return AWAY(label);
+    if (!finishes && !ends(part)) return ENDING(label);
   }
   return null;
 }

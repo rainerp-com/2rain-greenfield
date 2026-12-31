@@ -1,4 +1,7 @@
-import { pressWasAnswered } from '../../../runtime/src/part-press.js';
+import {
+  partRefusedInSql,
+  pressWasAnswered,
+} from '../../../runtime/src/part-press.js';
 import { asksOfPress } from '../ready-before.js';
 import {
   assertTrustedRequestContext,
@@ -472,7 +475,12 @@ async function openActOfApp(
       ],
     )
     .catch((error: unknown) => {
-      throw appActAsks(error) ?? appActTooMany(error) ?? error;
+      throw (
+        appActAsks(error) ??
+        appActTooMany(error) ??
+        partRefusedInSql(error) ??
+        error
+      );
     });
   return rows[0]?.opened === true;
 }

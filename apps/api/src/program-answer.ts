@@ -798,6 +798,9 @@ const ACT_REFUSED: Readonly<
   MODULE_OPERATION_PRECONDITION_REFUSED: ['needsAPerson', 'notAllowed'],
   MODULE_RECORD_NOT_FOUND: ['notHere', 'notAllowed'],
   SEMANTIC_OPERATION_POLICY_DENIED: ['notHere', 'notAllowed'],
+  // PARTS-2: its company does not have that part, or it is ending there.
+  MODULE_PART_AWAY: ['notHere', 'notAllowed'],
+  MODULE_PART_BUSY: ['notNow', 'failed'],
   MODULE_REVISION_CONFLICT: ['changed', 'malformed'],
   MODULE_MUTATION_PRECONDITION_FAILED: ['changed', 'malformed'],
   SEMANTIC_OPERATION_IDEMPOTENCY_CONFLICT: ['sameKey', 'malformed'],

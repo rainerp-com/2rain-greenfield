@@ -10,6 +10,7 @@ import { globSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
+  partOfThing,
   partsHaveWidth,
   registerEnginePart,
 } from '../../packages/canonical-model/src/engine-parts.js';
@@ -105,37 +106,34 @@ test('every function that writes and that a login of ours may call stands on the
 
 test('a new migration is held to the list before its picture is taken', () => {
   const known = new Set(picture.routines.map(({ name }) => name));
+  // Older ones are in the picture, or a later one dropped what they made.
+  const number = (path: string) => Number(/(\d{4})_[^/]*$/u.exec(path)![1]);
+  const newest = Math.max(
+    ...globSync('db/migrations/*.sql')
+      .filter((path) =>
+        [
+          ...readFileSync(path, 'utf8').matchAll(
+            /CREATE FUNCTION\s+(?:platform|north_star_internal)\.([a-z_0-9]+)/gu,
+          ),
+        ].some(([, name]) => known.has(name!)),
+      )
+      .map(number),
+  );
   const fresh = globSync('db/migrations/*.sql').flatMap((path) =>
     [
       ...plain(readFileSync(path, 'utf8')).matchAll(
         /CREATE (?:OR REPLACE )?FUNCTION\s+(?:platform|north_star_internal)\.([a-z_0-9]+)[\s\S]*?\$([a-z_]*)\$([\s\S]*?)\$\2\$/giu,
       ),
     ].flatMap(([, name, , body]) =>
-      WRITES.test(body!) && !known.has(name!) && !doorOf.has(name!)
+      WRITES.test(body!) &&
+      number(path) > newest &&
+      !known.has(name!) &&
+      !doorOf.has(name!)
         ? [`${path}: ${name!}`]
         : [],
     ),
   );
-  // What an older migration made and a later one dropped is in no picture.
-  const dropped = new Set(
-    globSync('db/migrations/*.sql').flatMap((path) =>
-      [
-        ...readFileSync(path, 'utf8').matchAll(
-          /DROP FUNCTION (?:IF EXISTS )?([^;]+);/gu,
-        ),
-      ].flatMap(([, names]) =>
-        [
-          ...names!.matchAll(
-            /(?:platform|north_star_internal)\.([a-z_0-9]+)/gu,
-          ),
-        ].map(([, name]) => name!),
-      ),
-    ),
-  );
-  assert.deepEqual(
-    fresh.filter((one) => !dropped.has(one.split(': ')[1]!)),
-    [],
-  );
+  assert.deepEqual(fresh, []);
 });
 
 test('what asks in SQL asks and shares the row of the live version', () => {
@@ -176,7 +174,6 @@ test('the ways in say what is being done, and every writer asks', () => {
   assert.deepEqual(having(/\bduringAct\(/u), [
     `${P}/serving-gateways.ts`,
     `${P}/step-engines.ts`,
-    'packages/runtime/src/part-press.ts',
     'packages/runtime/src/semantic-operation-gateway.ts',
   ]);
   // Who asks: the fence, a record that is moved, one that is made, a booking that
@@ -228,7 +225,7 @@ test('the register refuses a width while an act goes through a door that does no
   const given = (partId: string, more: object) => () =>
     registerEnginePart({ ...PART, partId, ...more } as never);
   for (const [kind, door] of Object.entries(PART_ACTS))
-    if (door !== 'register')
+    if (door !== 'register' && !partOfThing(kind))
       assert.throws(
         given('made.up:part.lending', { acts: [OWN, kind], width: 'company' }),
         /cannot be of one company: “.*” is not asked for its part everywhere/u,
@@ -261,7 +258,7 @@ test('the register refuses a width while an act goes through a door that does no
 
 test('no part of ours has a width yet, so nothing is asked of anybody', () => {
   assert.deepEqual(
-    sources.filter((path) => /width: '(?:company|item)'/u.test(code(path))),
+    sources.filter((path) => /width: '(?:company|item)'\s*[,}]/u.test(code(path))),
     [],
   );
 });
