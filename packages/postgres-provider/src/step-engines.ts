@@ -467,6 +467,10 @@ export interface StepEngine {
       readonly ticked?: true;
       /** The asks answered by the button itself, and not by who presses it. */
       readonly byButton?: readonly string[];
+      /** An act of a ready-made set: what it says is final, also where it says
+       * nothing (an account that is new has no name yet), so what the act knows
+       * is not filled in over it. */
+      readonly settled?: true;
       /** The form's own key, the same at its review and at its yes, for an
        * act that says beforehand what it will be made under. */
       readonly requestKey?: string;

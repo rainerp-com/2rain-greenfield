@@ -551,7 +551,7 @@ export function companyActEngines(options: {
           return used ? IN_USE[what].says(name, used) : null;
         },
       }),
-      async read(view, thing, answers, { filled, named = {} }) {
+      async read(view, thing, answers, { filled, named = {}, settled }) {
         const operation = operationOf(view, act);
         if (!operation) return refused('unavailable');
         const known = (company: string) =>
@@ -684,7 +684,8 @@ export function companyActEngines(options: {
         // is sent on, and they judge it.
         const all: Record<string, string> = { ...answers };
         for (const [id, { value }] of Object.entries(now?.known ?? {}))
-          all[id] = answers[id] || value;
+          if (!settled || answers[id] === undefined)
+            all[id] = answers[id] || value;
         if (act.alone && answers[act.alone])
           for (const [id, start] of Object.entries(now?.starts ?? {}))
             if (id !== act.alone && all[id] === start) all[id] = '';

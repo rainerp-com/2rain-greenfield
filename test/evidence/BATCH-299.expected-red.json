@@ -120,6 +120,23 @@
           "expected": "What is in JPY is booked in CAD"
         }
       ]
+    },
+    {
+      "name": "b299-a-set-says-new",
+      "claim": "A ready-made set that adds an account never renames one that has the number already: what the set says is final. The mutant fills in the name the books know.",
+      "file": "packages/postgres-provider/src/company-act-step.ts",
+      "original": "          if (!settled || answers[id] === undefined)\n            all[id] = answers[id] || value;\n",
+      "replacement": "          all[id] = answers[id] || value;\n",
+      "test": {
+        "files": ["test/postgres/ready-set-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-clicks.test.ts",
+          "name": "a refusal is known before the yes",
+          "expected": "200 !== 422"
+        }
+      ]
     }
   ]
 }
