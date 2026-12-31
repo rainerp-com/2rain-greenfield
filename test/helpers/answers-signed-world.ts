@@ -14,13 +14,7 @@ import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provi
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
-import {
-  answersOf,
-  changedToFit,
-  leftOut,
-  publish,
-  type bakeryVersions,
-} from './bakery.js';
+import { publish, type bakeryVersions } from './bakery.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { pending } from './staff-passkey-review.js';
 
@@ -246,25 +240,6 @@ export const anAnswer = () => ({
   ],
   read: [],
 });
-
-/** One is left out and the other gets another name; everything asked is answered. */
-export async function answerBoth(
-  service: Awaited<ReturnType<ReturnType<typeof answeringStore>['answering']>>,
-  by: Parameters<typeof service.answerUpgrade>[1],
-  other: Record<string, unknown>,
-) {
-  await service.prepareUpgrade();
-  const questions = await service.upgradeQuestions();
-  assert.equal(questions?.asks.length, 2, JSON.stringify(questions));
-  const [changed, left] = questions!.asks;
-  return service.answerUpgrade(
-    answersOf(questions!, [
-      changedToFit(questions!, changed!, other),
-      leftOut(questions!, left!),
-    ]),
-    by,
-  );
-}
 
 /** Reads one decision on the page and says yes with the passkey. */
 export async function readAndConfirm(

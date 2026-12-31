@@ -296,6 +296,7 @@ test('answers are sent, prepared and approved by nobody who may not, and never o
       assert.deepEqual(
         [asked.status, asked.refusal, asked.detail],
         ['PREPARED', null, null],
+        'the answers were not put up as those of the person who sent them',
       );
       const preparation = asked.preparation!;
       assert.equal(await decidable(preparation), true);
@@ -497,6 +498,51 @@ test('answers are sent, prepared and approved by nobody who may not, and never o
         ],
         ['OWNER_SEAT_REQUIRED', null, null],
         'somebody without the owner seat took an approval away with an answer',
+      );
+
+      // A role that an answer hands out is held in one company, or everywhere: not one
+      // part of it here and the other part there.
+      const writable = (companies: readonly [string, string], shared = false) =>
+        tried(async (client) => {
+          await client.query('SET LOCAL session_replication_role = replica');
+          for (const [index, company] of companies.entries()) {
+            const role = randomUUID();
+            await client.query(
+              'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,$4)',
+              [tenantId, environmentId, role, 'part-' + role],
+            );
+            await client.query(
+              "INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES($1,$2,$3,$4,'northstar.app:resource.none')",
+              [tenantId, environmentId, role, `made.up:part_${String(index)}`],
+            );
+            await client.query(
+              'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,role_id,membership_id,principal_id,legal_entity_id) VALUES($1,$2,$3,gen_random_uuid(),$4,$5)',
+              [tenantId, environmentId, role, second.principal, company],
+            );
+          }
+          const { rows } = await client.query<{ may: boolean }>(
+            'SELECT north_star_internal.staff_role_writable($1,$2,$3,NULL,$4) AS may',
+            [
+              tenantId,
+              environmentId,
+              second.principal,
+              {
+                applicationPermissions: ['made.up:part_0', 'made.up:part_1'],
+                ...(shared && { sharedNames: true }),
+              },
+            ],
+          );
+          return rows[0]!.may;
+        });
+      const [here, there] = [randomUUID(), randomUUID()];
+      assert.deepEqual(
+        [
+          await writable([here, here]),
+          await writable([here, there]),
+          await writable([here, here], true),
+        ],
+        [true, false, false],
+        'a role was put together from two companies',
       );
 
       // A change of the company goes live in between: the answers end, whoever sent

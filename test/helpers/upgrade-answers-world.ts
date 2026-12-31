@@ -1,9 +1,17 @@
+import assert from 'node:assert/strict';
+
 import type { Page } from '@playwright/test';
 import type pg from 'pg';
 
 import type { MintedUuid } from '../../packages/platform-runtime/src/index.js';
 import type { answeringStore } from './answers-signed-world.js';
-import type { bakeryVersions } from './bakery.js';
+import {
+  answersOf,
+  changedToFit,
+  leftOut,
+  type bakeryVersions,
+} from './bakery.js';
+import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 
 type Store = ReturnType<typeof answeringStore>;
 type Version = ReturnType<typeof bakeryVersions>['next'];
@@ -57,4 +65,44 @@ export async function pressAnswers(page: Page) {
     })
     .click();
   await page.getByRole('heading', { name: 'Answers sent' }).waitFor();
+}
+
+/** One is left out and the other gets another name, as this person, and put up for
+ * a decision by the staff worker. */
+export async function answerBoth(
+  f: BrowserStaffFixture,
+  store: Store,
+  version: Version,
+  by: Awaited<ReturnType<Store['person']>>,
+  other: Record<string, unknown>,
+) {
+  const { drafting } = f.review!;
+  const pass = worker(store, version);
+  await pass();
+  await untilAsked(f.pool);
+  const questions = await drafting.upgradeQuestions(by);
+  assert.equal(questions?.asks.length, 2, JSON.stringify(questions));
+  const [changed, left] = questions!.asks;
+  const live = await f.pool.query<{
+    pointerId: string;
+    releaseId: string;
+    fence: string;
+  }>(
+    'SELECT pointer_id AS "pointerId", release_id AS "releaseId", fence FROM platform.active_release_pointers WHERE tenant_id=$1',
+    [f.realm.tenantId],
+  );
+  const sent = await drafting.sendUpgradeAnswers(
+    answersOf(questions!, [
+      changedToFit(questions!, changed!, other),
+      leftOut(questions!, left!),
+    ]),
+    by,
+    { ...live.rows[0]!, fence: Number(live.rows[0]!.fence) },
+  );
+  assert.equal(sent.status, 'sent', JSON.stringify(sent));
+  await pass();
+  const { status, refusal, detail, preparation, upgrade } =
+    await answersRequest(f.pool);
+  assert.deepEqual([status, refusal, detail], ['PREPARED', null, null]);
+  return { preparation: preparation!, upgradeId: upgrade! };
 }
