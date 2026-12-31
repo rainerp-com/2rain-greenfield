@@ -63,7 +63,7 @@ test(
               const clock = await desk.set(ada, 'three-tallies');
               await inSignedStore(pool, async () => {
                 await assert.rejects(
-                  desk.set(ada, 'three-tallies'),
+                  desk.set(ada, 'three-tallies', { instead: clock }),
                   /notAllowed/u,
                 );
                 await desk.due(clock, '2026-10-01');
