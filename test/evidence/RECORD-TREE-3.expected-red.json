@@ -116,7 +116,7 @@
       "kills": [
         {
           "file": "test/unit/record-tree-page.test.ts",
-          "name": "each built-in type stands in its own kind, within its own company",
+          "name": "a built-in type stands in its own kind, within its own company",
           "expected": "strictly deep-equal"
         }
       ]

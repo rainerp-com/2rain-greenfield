@@ -102,6 +102,8 @@ import {
   type FiguresOfRecord,
   type PriceOfTimeGateway,
   type SourceRowsOfRecord,
+  type LinkChangeGateway,
+  type RecordTreeLevels,
 } from './engine-answers/index.js';
 import {
   LEFT_EMPTY_INPUT,
@@ -133,8 +135,6 @@ import { linkTurn, OPENED_BY } from './ask-fields.js';
 import { readLinkedStart } from './linked-start.js';
 import { pinnedRecordTrees } from '../../../packages/canonical-model/src/record-tree.js';
 import { isLiveForm } from '../../../packages/canonical-model/src/source-forms.js';
-import type { RecordTreeLevels } from '../../../packages/postgres-provider/src/record-tree-level.js';
-import type { LinkChangeGateway } from '../../../packages/postgres-provider/src/link-change-gateway.js';
 import { tellSide, type LiveSources, type SidePart } from './side-place.js';
 import type { TaxReasons } from '../../../packages/canonical-model/src/tax-answer-words.js';
 import { MOVE_TIMELINE, proposedDates } from './timeline-chart.js';

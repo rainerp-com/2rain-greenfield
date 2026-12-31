@@ -1,0 +1,56 @@
+# RECORD-TREE-3: the tree on a page, slice 3 of trees of records
+
+Status: BUILT (gates below; the full run rides the batch)
+CI tier: pending
+Branch `packet/RECORD-TREE-3` from `packet/RECORD-TREE-1`, with its 73e84c982 merged in. Contract: `RECORD-TREE-1.md`. Critical: rights, company separation. No migration.
+
+**RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** A new form that the rows of ANY source can have, `tree`, beside talk, standing and ticks; each tree a company declares is a source with that form, and the company places it as a part of a page. Yes: on every type its trees name. No type, page or trade is named in the code, and no page shows a tree by itself. Proven on a made-up shore, and on sites, machines and jobs.
+
+## For the owner: what is new
+- **In the database: nothing.** No table, function, right, role, login, tick or clock. A reader number, 325, provisional: an older program refuses a page that holds a tree.
+- **Closed:** a tree is there only for a design that declares one, and `declareRecordTree` waits for the owner's yes.
+
+## What people get
+- **The tree on the page of a record:** what stands in it, opened and closed row by row, 50 at a time, with "Show the next 50". What is open stands in the address, so Back, a copied link and a second tab work, and a level nobody opened is never read.
+- **"Add below":** the ordinary form of a type that can stand there, with the link filled in. Any other way on can use the same address.
+- **"Move":** the company's own button "Change a link", opened on that row; no button there, no "Move". From one kind of place to another is ONE yes now: the old link is emptied and the new one filled in one transaction, or neither. The page shows both before the yes and says that whatever stands under it goes along.
+- **"Everything under this":** a link to the list of each type that can stand there, and to lists whose records name one of them (the charts of every nook in this cabin). Tabs, file and totals of the list keep to it; a note says what it is kept to, with "Show all".
+- **Built-in types:** an item, a sales order and a purchase order can stand in another of their kind, and a location by the link it has; such links, and links a company added to them, may be "changed later". Links our own modules go by may not.
+
+## Rights
+1. Each row is told by the list of its own type, asked as the person who looks, in the company of the page: own records only, hidden records and removed rights hold as there.
+2. Under a record that is kept from them, what they may open stands under "Something you may not open", without a name, a type, an ID or a number. "There may be others that you may not open" is said each time, whether it is so or not.
+3. The address opens only a row that is shown: the ID of a hidden record in it changes nothing.
+4. **A type seen only by name or by a tick counts as hidden here:** a row and a list by a link take the full right to the type's list. That a visible record stands somewhere under this one is then still told, as the contract has it (rights 1).
+5. Nobody moves a record out of, or into, one they may not open. The check goes by what is stored, for a hidden place reads as empty. Before this a person could empty such a link without knowing it.
+6. A filled-in link of a record they may not open leaves the box empty, in the same words as one that is not there.
+7. Under a record all companies share, only those the page is open for are read.
+
+## Limits
+- 40 rows open on one page. Of records that are kept from a person, a page looks past at most 1,000 that have something under them; more is covered by the sentence of rights 2.
+- Under "Something you may not open" the first 50 stand; the others are in the lists.
+- Opening a row loads the page again, at that row. A script that changes only the part would be nicer.
+- **A party cannot stand in a party yet:** its page has not the ordinary form and list that a link needs. No shipped built-in type is of one company today; that rule is proven on the compiler alone.
+- Archived ones are counted and shown on request; "Add below" and "Move" are not offered on them.
+
+## Measured
+19,960 records in one job, in a table filled a moment before: the page with its first 50 takes 0.8 s, also where 19,900 of them are kept from the reader.
+
+## Decisions taken, for the owner to see
+What is open stands in the address and is kept for nobody. A row says its type and the link it stands by. Archived records are left out until asked for, with their number. None of it needs new software or a cost.
+
+## Gates (Node 22.22.2, PostgreSQL 16)
+@@GATES@@
+
+## For the join
+- Suites 913 and 914 and reader 325 are provisional.
+- RECORD-TREE-4 has the same line for arranged pages in `link-set-dependents.ts`; RECORD-TREE-5 and -6 change `record-tree-walk.ts` too: one step down stands once here, `stepBelow`, and `walkBelow` goes by it.
+- RECORD-TREE-6 changes `link-change-gateway.ts`: the words on who sees a moved branch go beside `trees`.
+- Early check: `record-tree-page`, `record-tree-clicks`, `record-tree-moves`, `record-parts-budget`, `link-later`.
+
+## Test it yourself
+1. Customize: the types Cabin and Nook, the links "In nook" (Nook to Nook) and "In cabin" (Nook to Cabin), both "May be changed later", and the tree "Where it is" over both. Publish.
+2. Arrange the page of Cabin: add a part, "Where it is", shown as "A tree to open and close". The same for Nook. Publish.
+3. Make a cabin Hut and a cabin Barn. On Hut press "Add below: Nook", name it Cellar, save. In the "…" beside Cellar choose "Add below: Nook" and name it Shelf.
+4. On Hut open Cellar with "+". Beside Shelf choose "Move", then "In cabin", Barn: the page shows "In nook" becoming empty and "In cabin" becoming Barn. Say yes. Shelf stands in Barn, with all that was in it.
+5. On Barn, under "Everything under this", press Nook: the list has Shelf alone; "Show all" brings the others back.

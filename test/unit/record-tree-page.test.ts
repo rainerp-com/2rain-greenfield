@@ -3,7 +3,6 @@
  * their own kind, as Customize and the compiler see them. The types are a
  * made-up shore's; no line of the program names one.
  */
-import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -25,6 +24,7 @@ import {
   linkLaterHosts,
 } from '../../packages/customization/src/apply/declare-link-later.js';
 import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
+import { resolveLegalEntityRelationSemantics } from '../../packages/compiler/src/conformance.js';
 import { offeredForms } from '../../packages/customization/src/offered-forms.js';
 import { customizationTargets } from '../../packages/customization/src/index.js';
 import {
@@ -118,34 +118,18 @@ test('a built-in type links to its own kind, optionally, and moves', () => {
     },
   ]);
   assert.equal((tree.recordTrees as unknown[]).length, 1);
-  for (const [local, target] of [
-    ['item', 'party'],
-    ['sales_order', 'purchase_order'],
-  ])
-    assert.match(
-      refusal({
-        kind: 'addLink',
-        entity: `${N}entity.${local!}`,
-        target: `${N}entity.${target!}`,
-        label: 'Other',
-      }),
-      /points to a record type you built, or to another/u,
-    );
+  assert.match(
+    refusal({ ...itemInItem, target: `${N}entity.location` }),
+    /points to a record type you built, or to another/u,
+  );
   assert.match(
     refusal({ ...itemInItem, required: true }),
     /optional|required/u,
   );
 });
 
-test('each built-in type stands in its own kind, within its own company', () => {
-  const locals = ['item', 'sales_order', 'purchase_order'];
-  const links = locals.map((local) => ({
-    kind: 'addLink',
-    entity: `${N}entity.${local}`,
-    target: `${N}entity.${local}`,
-    label: 'Inside',
-  }));
-  const { artifacts } = historyRelease(links as never)
+test('a built-in type stands in its own kind, within its own company', () => {
+  const { artifacts } = historyRelease([itemInItem] as never)
     .application as unknown as {
     artifacts: { canonicalBytesBase64: string }[];
   };
@@ -157,18 +141,26 @@ test('each built-in type stands in its own kind, within its own company', () => 
         ) as StorageTargetPayloadV1 & { kind?: string },
     )
     .find(({ kind }) => kind === 'storageTargetPayload')!;
+  // An item is of all companies.
   assert.deepEqual(
-    locals.map((local) =>
-      relations
-        .find(
-          ({ relationId }) =>
-            relationId === `${N}relation.custom_${local}_inside`,
-        )!
-        .foreignKey.sourceColumns.includes('legal_entity_id'),
-    ),
-    // An item is of all companies, an order of one.
-    [false, true, true],
+    relations.find(({ relationId }) => relationId === INSIDE)!.foreignKey
+      .sourceColumns.length,
+    3,
   );
+  // An order is of one, and stands in another of that one only.
+  const own = (local: string, companyOwnership?: 'entityOwned') => {
+    const one = {
+      entityId: `${N}entity.${local}`,
+      ...(companyOwnership && { companyOwnership }),
+    };
+    return resolveLegalEntityRelationSemantics(`${N}package.app`, one, one);
+  };
+  assert.deepEqual(
+    ['item', 'party', 'sales_order', 'purchase_order'].map((one) => own(one)),
+    ['crossEntityAllowed', 'crossEntityAllowed', 'sameEntity', 'sameEntity'],
+  );
+  // Only what a company may extend: no line, and nothing that is posted.
+  assert.equal(own('sales_order_lines'), null);
 });
 
 test('the links our modules go by do not change later', () => {
@@ -180,13 +172,12 @@ test('the links our modules go by do not change later', () => {
           value,
           `${N}relation.${entityId.split('.').at(-1)!}_parent`,
         );
-  // An order that is for somebody, by a link our own module would go by.
-  const order = `${N}entity.sales_order`;
+  // An item that is of somebody, by a link our own module would go by.
   const relations = design.relations as Json[];
   const like = relations.find(
     ({ relationId }) => relationId === `${N}relation.location_parent`,
   )!;
-  const ours = `${N}relation.sales_order_for`;
+  const ours = `${N}relation.item_of`;
   const to = (targetId: string) => ({
     ...(like.sourceEntity as Json),
     targetId,
@@ -194,10 +185,10 @@ test('the links our modules go by do not change later', () => {
   relations.push({
     ...like,
     relationId: ours,
-    sourceEntity: to(order),
+    sourceEntity: to(ITEM),
     targetEntity: to(`${N}entity.party`),
   });
-  const refused = applyLinkLater(design, later(order, ours) as never);
+  const refused = applyLinkLater(design, later(ITEM, ours) as never);
   assert.match(
     JSON.stringify(refused),
     /is a link of ours and cannot change later/u,

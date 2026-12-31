@@ -49,10 +49,9 @@ test('a tree by clicking', { timeout: 600_000 }, async (t) => {
         throw error;
       });
       try {
-        for (const local of ['custom_cabin', 'custom_nook'])
-          await w.ship(
-            treePart(await w.layouts(), local, TREE, 'What is in it'),
-          );
+        await w.ship(
+          treePart(await w.layouts(), 'custom_cabin', TREE, 'What is in it'),
+        );
         const hut = await w.add('cabin', 'Hut');
         const barn = await w.add('cabin', 'Barn');
         const cellar = await w.add('nook', 'Cellar', { in_cabin: hut });
@@ -85,6 +84,36 @@ test('a tree by clicking', { timeout: 600_000 }, async (t) => {
           await line.locator('summary').first().click();
           await line.getByRole('link', { name: way }).click();
         };
+
+        await t.test('placed on a page by clicking', async () => {
+          await page.goto(`${w.app.baseUrl}/?customize`);
+          const choose = page.locator('#customize-layout-page');
+          await choose.evaluate((element) => {
+            for (let up: Element | null = element; up; up = up.parentElement)
+              if (up instanceof HTMLDetailsElement) up.open = true;
+          });
+          await choose.selectOption(`${N}surface.custom_nook_detail/detail`);
+          await page.getByRole('button', { name: 'Choose page' }).click();
+          const add = page.locator('[data-part-add] details', {
+            has: page.locator('summary', { hasText: 'Where it is' }),
+          });
+          await add.locator('summary').first().click();
+          // It is offered as a tree at once, and with what it can say.
+          assert.equal(
+            await add.locator('select[name="entry:0:show"]').inputValue(),
+            'tree',
+          );
+          for (const press of ['Add to this page', 'Approve', 'Activate now']) {
+            await (press === 'Add to this page' ? add : page)
+              .getByRole('button', { name: press, exact: true })
+              .first()
+              .click({ timeout: 120_000 });
+            await page.waitForLoadState('load', { timeout: 120_000 });
+          }
+          await page.goto(at('nook', cellar.recordId));
+          await tree.waitFor();
+          assert.deepEqual(await names(), ['Shelf']);
+        });
 
         await t.test('opened and closed, a level at a time', async () => {
           await page.goto(at('cabin', hut.recordId));
