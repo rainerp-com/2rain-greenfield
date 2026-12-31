@@ -656,5 +656,11 @@ export async function shownParts(
     today,
     dayOf: (moment) => days.get(moment) ?? null,
   };
-  return new Map(parts.map((part) => [part.id, partShows(part, at)]));
+  return new Map(
+    parts.map((part) => [
+      part.id,
+      // PARTS-2: nothing of it is here (`pageHere`), so it is not here either.
+      part.entries.length ? partShows(part, at) : 'no',
+    ]),
+  );
 }

@@ -25,12 +25,13 @@ import {
 } from '../helpers/money-out-engine.js';
 import '../helpers/money-out-reader.js';
 import { allOf, statementsOf } from '../helpers/part-reads-world.js';
-import { roleReadsRelease } from '../helpers/role-reads-fixture.js';
+import { JOB, roleReadsRelease, TASK } from '../helpers/role-reads-fixture.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
 import { assistantReads } from '../helpers/source-lists.js';
 import { BILL, HIRE, RATE, types } from '../helpers/view-condition-fixture.js';
 
 const PART = 'made.up:part.mending';
+const STEPS = 'made.up:part.steps';
 const DEPOT = 'custom_depot';
 const OWED = `${NS}:field.${DEPOT}_bills_here`;
 const LIST = `${NS}:surface.custom_money_out_list`;
@@ -117,11 +118,15 @@ test('a part of one own company', { timeout: 600_000 }, async (t) => {
   const scope = `${NS}:parameter.${BILL}_list_legal_entity_scope`;
   /** As the doors of 0498 write it, whose tests are their own. `chosen`: it waits
    * for its first act, and is away. */
-  const stands = (company: string, state: 'begun' | 'chosen' | 'ending') =>
+  const stands = (
+    company: string,
+    state: 'begun' | 'chosen' | 'ending',
+    part = PART,
+  ) =>
     w.admin.query(
       `INSERT INTO platform.part_rows(tenant_id,environment_id,company_id,part,state,from_day,door,principal_id,changed_at)
        VALUES($1,$2,$3,$4,$5,current_date,'owner',$6,clock_timestamp())`,
-      [w.tenant, w.environment, company, PART, state, w.ana.principal],
+      [w.tenant, w.environment, company, part, state, w.ana.principal],
     );
   const gone = (work: Promise<unknown>) =>
     assert.rejects(work, { code: 'NO_SUCH_REGISTERED_QUERY' });
@@ -160,25 +165,38 @@ test('a part of one own company', { timeout: 600_000 }, async (t) => {
     const { reads, pages } = await w.run(w.ana.actor, async (view) =>
       allOf(view, OUT_TYPES.bills, [MONEY_OUT, BILL_LATE]),
     );
-    await w.admin.query(
-      `INSERT INTO platform.part_things(tenant_id,environment_id,part,width,label,acts,finishes,reads,pages,stops,boxes,release_id)
-       SELECT tenant_id,environment_id,$3,'company','Mending','{}','{}',$4,$5,'{}',$6,release_id
-         FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=($1,$2)`,
-      [
-        w.tenant,
-        w.environment,
-        PART,
-        reads,
-        pages,
-        JSON.stringify([{ fieldId: RATE }]),
-      ],
+    const steps = await w.run(w.ana.actor, async (view) =>
+      allOf(view, `${NS}:entity.${TASK}`),
     );
+    const consists = (
+      part: string,
+      label: string,
+      of: Pick<PartThings, 'reads' | 'pages'>,
+      boxes: readonly string[],
+    ) =>
+      w.admin.query(
+        `INSERT INTO platform.part_things(tenant_id,environment_id,part,width,label,acts,finishes,reads,pages,stops,boxes,release_id)
+         SELECT tenant_id,environment_id,$3,'company',$4,'{}','{}',$5,$6,'{}',$7,release_id
+           FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=($1,$2)`,
+        [
+          w.tenant,
+          w.environment,
+          part,
+          label,
+          of.reads,
+          of.pages,
+          JSON.stringify(boxes.map((fieldId) => ({ fieldId }))),
+        ],
+      );
+    await consists(PART, 'Mending', { reads, pages }, [RATE]);
+    await consists(STEPS, 'Steps', steps, []);
     // What a part consists of is read with the release, so it is opened again.
     await app.close();
     app = await open();
     Object.assign(w.world, { runtime: app.runtime });
     ({ queryGateway } = app.runtime);
     await stands(A, 'begun');
+    await stands(A, 'begun', STEPS);
 
     await t.test('a list and a record', async () => {
       assert.equal((await w.list(w.ana, BILL)).records.length, 1);
@@ -389,6 +407,31 @@ test('a part of one own company', { timeout: 600_000 }, async (t) => {
         assert.doesNotMatch(words(away.body), /\bRate\b/u, kind);
         assert.doesNotMatch(words(away.body), /not shown to you/u);
       }
+    });
+
+    await t.test('a section of a page over what is not there', async () => {
+      const page = async (company: string) => {
+        const job = await w.made(
+          JOB,
+          { name: 'Paint', value: '5' },
+          {},
+          w.ana,
+          company,
+        );
+        const { status, body } = await get({
+          surface: `${NS}:surface.${JOB}_detail`,
+          record: job,
+          [`${NS}:parameter.${JOB}_get_legal_entity_scope`]: company,
+        });
+        assert.equal(status, 200, words(body).slice(0, 300));
+        // The panel of the assistant has a tab of that name on every page.
+        const page = words(body).split('Assistant (as you)')[0]!;
+        assert.match(page, /Paint/u);
+        return page;
+      };
+      assert.match(await page(A), /\bTasks\b/u);
+      const away = await page(B);
+      assert.doesNotMatch(away, /\bTasks\b|\bHours\b|Hours done|Steps/u);
     });
 
     await t.test('what was changed on a record', async () => {

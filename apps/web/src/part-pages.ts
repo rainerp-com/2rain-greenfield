@@ -6,6 +6,8 @@
  */
 import { reportQueryId } from '../../../packages/canonical-model/src/declared-report.js';
 import { hasParts, isAway } from '../../../packages/runtime/src/part-reads.js';
+import { pageRowsOf } from '../../../packages/canonical-model/src/page-entries.js';
+import type { RecordPartEntry } from '../../../packages/canonical-model/src/record-parts.js';
 import type {
   CompiledNavigationEntry,
   CompiledSurfaceDefinition,
@@ -62,6 +64,77 @@ export function pagesThere(
   });
   theirs.set(view, shown);
   return shown;
+}
+
+/**
+ * A page that is there, without what of it is not: a section, a column or a part
+ * over what the company does not have. Its rows would be refused, and its heading
+ * would tell that there is such a thing.
+ */
+export function pageHere(
+  view: object,
+  surface: CompiledSurfaceDefinition,
+  companies: readonly string[],
+): CompiledSurfaceDefinition {
+  if (!hasParts(view)) return surface;
+  const there = (id: string | undefined) =>
+    id === undefined || !isAway(view, 'reads', id, companies);
+  const named = <
+    T extends {
+      readonly reference?:
+        { readonly query: { readonly targetId: string } } | undefined;
+    },
+  >(
+    columns: readonly T[],
+  ) => columns.filter(({ reference }) => there(reference?.query.targetId));
+  const { composition, layouts, list } = surface;
+  const children = composition?.children.filter(({ query }) =>
+    there(query.targetId),
+  );
+  const gone = new Set(
+    composition?.children.flatMap((child) =>
+      children!.includes(child) ? [] : [child.datasetId],
+    ),
+  );
+  const entries = (
+    all: readonly RecordPartEntry[],
+  ): readonly RecordPartEntry[] =>
+    all.flatMap((entry) => {
+      if (!there(entry.source) || !there(pageRowsOf(entry.source)?.queryId))
+        return [];
+      const columns = entry.columns.filter(({ columnId }) => there(columnId));
+      return columns.length ? [{ ...entry, columns }] : [];
+    });
+  return {
+    ...surface,
+    ...(list && { list: { ...list, columns: named(list.columns) } }),
+    ...(composition && {
+      composition: {
+        ...composition,
+        children: children!.map((child) => ({
+          ...child,
+          columns: named(child.columns),
+        })),
+        actions: composition.actions.filter(
+          ({ datasetId }) => datasetId === undefined || !gone.has(datasetId),
+        ),
+      },
+    }),
+    ...(layouts && {
+      layouts: layouts.map((layout) => ({
+        ...layout,
+        body: {
+          ...layout.body,
+          ...(layout.body.parts && {
+            parts: layout.body.parts.map((part) => ({
+              ...part,
+              entries: entries(part.entries),
+            })),
+          }),
+        },
+      })),
+    }),
+  } as CompiledSurfaceDefinition;
 }
 
 /** The companies an address names, whatever the page calls them. */

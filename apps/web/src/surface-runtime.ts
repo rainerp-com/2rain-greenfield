@@ -1,5 +1,8 @@
-import { boxesAway } from '../../../packages/runtime/src/part-reads.js';
-import { companiesInAddress, pageAway } from './part-pages.js';
+import {
+  boxesAway,
+  hasParts,
+} from '../../../packages/runtime/src/part-reads.js';
+import { companiesInAddress, pageAway, pageHere } from './part-pages.js';
 import { WORKFLOW_PICTURE_STYLES } from './workflow-picture.js';
 import { buttonEntry } from '../../../packages/canonical-model/src/step-catalog.js';
 import type { AskedShortGateway } from '../../../packages/runtime/src/asked-short.js';
@@ -15662,15 +15665,13 @@ async function withoutWithheldFields(
 ): Promise<SelectedSurface> {
   // PARTS-2: no page has a box of a part that its company does not have, a form
   // for a new record neither, and none says that something is left out.
-  const notThere = boxesAway(
-    view,
-    companiesOfPage(view, selection.selected, requestUrl),
-  );
-  if (notThere.size) {
+  if (hasParts(view)) {
+    const here = companiesOfPage(view, selection.selected, requestUrl);
+    const notThere = boxesAway(view, here);
     const there = (surface: CompiledSurfaceDefinition) =>
       shownInsteadOf(
         surface,
-        surfaceWithoutFields(surface, notThere, notThere),
+        surfaceWithoutFields(pageHere(view, surface, here), notThere, notThere),
       );
     selection = {
       ...selection,
