@@ -242,6 +242,12 @@ import {
   recordTreeRefused,
 } from './record-tree-guard.js';
 import {
+  RECORD_TREE_TOO_LARGE,
+  recordsUnder,
+  treeTypes,
+} from './record-tree-walk.js';
+import { pinnedRecordTrees } from '../../canonical-model/src/record-tree.js';
+import {
   areSetParts,
   lockSetHeader,
   lockSetLines,
@@ -22403,6 +22409,14 @@ async function executeQueryOnClient(
             ? undefined
             : await mergedRecords(client, entity),
           await engineFigurePlan(client, request.view, storage, list),
+          await treeScopePlan(
+            client,
+            storage,
+            request.view.projections.surface.payload,
+            entity,
+            list,
+            readScope,
+          ),
         );
         // Workspace entry reads the company list before the editor asks for
         // its scoped records and calendar. Each returned master row already
@@ -27378,6 +27392,119 @@ function relatedFilterPlan(
   });
 }
 
+interface ListTreeScopePlan {
+  readonly predicate: (alias: string, values: unknown[]) => string;
+}
+/**
+ * RECORD-TREE-1: what stands under one record, read by the shared walk before
+ * the list's statement and in its snapshot. The record at the top is read under
+ * this person's own conditions: one kept from them leaves no row, as one that is
+ * not there. Two companies can hold a record under the same ID, so a record of a
+ * company is met by its ID and its company.
+ */
+async function treeScopePlan(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  surfacePayload: unknown,
+  entity: StorageEntity,
+  list: AuthorizedSharedListRequest,
+  readScope: VerifiedLegalEntityReadScope | null,
+): Promise<ListTreeScopePlan | null> {
+  const asked = list.query.treeScope;
+  if (!asked) return null;
+  const tree = pinnedRecordTrees(surfacePayload).find(
+    (one) => one.treeId === asked.treeId,
+  );
+  const link =
+    asked.relationId === undefined
+      ? null
+      : storage.relations.find(
+          (one) =>
+            one.relationId === asked.relationId &&
+            one.sourceEntityId === entity.entityId,
+        );
+  if (!tree || !list.treeTop || link === undefined)
+    throw new SharedListContractError(
+      'LIST_FIELD_NOT_AUTHORIZED',
+      'a list kept to a tree was not authorized for it',
+      asked.treeId,
+    );
+  const types = treeTypes(storage, tree);
+  const top = requiredEntity(storage, list.treeTop.targetEntityId);
+  const values: unknown[] = [asked.recordId];
+  const where = [
+    `c.${quoted(top.recordIdentity.column)} = $1::uuid`,
+    ...(list.treeTop.own ?? []).map((plan) =>
+      ownRecordsPredicate(top, resolveOwnRecords(storage, plan), values, 'c'),
+    ),
+  ].join(' AND ');
+  const under = await recordsUnder(
+    client,
+    types,
+    types.findIndex(({ entityId }) => entityId === top.entityId),
+    asked.recordId,
+    {
+      where:
+        where +
+        legalEntityReadScopeJoinConjunction(top, readScope, values, 'c'),
+      values,
+    },
+  );
+  if (under === 'tooMany')
+    throw failure(
+      'MODULE_RECORD_TREE_TOO_LARGE',
+      RECORD_TREE_TOO_LARGE(tree.label),
+      asked.treeId,
+    );
+  const target = link ? requiredEntity(storage, link.targetEntityId) : entity;
+  // By a link the record at the top counts as well: its own jobs are under it.
+  let met = [
+    ...(under?.byType.get(target.entityId) ?? []),
+    ...(under && link && target.entityId === top.entityId
+      ? [{ id: asked.recordId, company: under.company }]
+      : []),
+  ];
+  if (link && met.length && list.treeTop.linkedOwn) {
+    const read: unknown[] = [met.map(({ id }) => id)];
+    const own = list.treeTop.linkedOwn.map((plan) =>
+      ownRecordsPredicate(target, resolveOwnRecords(storage, plan), read, 'c'),
+    );
+    const id = `c.${quoted(target.recordIdentity.column)}`;
+    const { rows } = await client.query<{ id: string }>(
+      `SELECT ${id}::text AS id FROM north_star_module.${quoted(target.physicalTableName)} c
+        WHERE c.tenant_id = north_star_internal.trusted_tenant_id()
+          AND c.environment_id = north_star_internal.trusted_environment_id()
+          AND ${id} = ANY($1::uuid[])
+          AND ${own.join(' AND ')}${legalEntityReadScopeJoinConjunction(target, readScope, read, 'c')}`,
+      read,
+    );
+    const theirs = new Set(rows.map((one) => one.id));
+    met = met.filter((one) => theirs.has(one.id));
+  }
+  return {
+    predicate: (alias, operands) => {
+      if (!under) return 'false';
+      const column = qualified(
+        alias,
+        link ? link.relationColumn.physicalName : entity.recordIdentity.column,
+      );
+      const ids = parameter(
+        operands,
+        met.map(({ id }) => id),
+      );
+      // A link between two records of a company stays within it. A pair, and
+      // nothing beside it: only that is looked up and not gone through.
+      return target.legalEntity && entity.legalEntity
+        ? `(${column}, ${qualified(alias, entity.legalEntity.column)}) IN (
+             SELECT id, company FROM unnest(${ids}::uuid[], ${parameter(
+               operands,
+               met.map(({ company }) => company),
+             )}::uuid[]) AS stands(id, company))`
+        : `${column} = ANY(${ids}::uuid[])`;
+    },
+  };
+}
+
 /**
  * Resolves an exact parent restriction against the PINNED COMPILED relation,
  * never against caller input. The request names a relation identity; the
@@ -27686,6 +27813,8 @@ async function listSharedRecords(
   merged: ReadonlyMap<string, string> = new Map(),
   /** SMART-LIST-1: figures of the catalogue beside each record. */
   engine: EngineFigurePlan | null = null,
+  /** RECORD-TREE-1: only what stands under one record of a tree. */
+  treeScope: ListTreeScopePlan | null = null,
 ): Promise<SemanticQueryResultEnvelope> {
   const sourceAlias = 'table_source';
   const selectedColumns = definition.selections.map((selection) => {
@@ -27828,6 +27957,7 @@ async function listSharedRecords(
       )}::uuid`,
     );
   }
+  if (treeScope) predicates.push(treeScope.predicate(sourceAlias, values));
   if (list.query.recordIds)
     predicates.push(
       `${qualified(sourceAlias, entity.recordIdentity.column)} = ANY(${parameter(
@@ -28224,6 +28354,9 @@ async function listSharedRecords(
     parentScope: list.query.parentScope,
     ...(list.query.referenceScope
       ? { referenceScope: list.query.referenceScope }
+      : {}),
+    ...(treeScope && list.query.treeScope
+      ? { treeScope: list.query.treeScope }
       : {}),
     ...(list.query.fieldFilters
       ? { fieldFilters: list.query.fieldFilters }

@@ -6,6 +6,8 @@
  * so a walk up goes from the one kind to the other at most once. A walk ends at the
  * limit of levels by itself, also if a loop were ever stored.
  */
+import type { PoolClient } from 'pg';
+
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import {
   RECORD_TREE_LEVELS,
@@ -114,30 +116,70 @@ export const aboveSql = (
     WHERE w.d < ${String(RECORD_TREE_LEVELS)}
       AND (w.d = 0 OR w.t <> ${String(at)} OR w.id <> ${record}))`;
 
-/** The same for what stands below one record, with the company of each: (t, id,
- * company, d). `company` is that of the record, NULL where all share it; what
- * several companies put under a shared record is then all of it. */
-export const belowSql = (
-  name: string,
+/** One record a walk down met, and how far below. */
+export interface RecordBelow {
+  /** The place of its type in `types`. */
+  readonly t: number;
+  readonly id: string;
+  /** Null where all companies share it. */
+  readonly company: string | null;
+  readonly d: number;
+}
+/**
+ * What stands below one record, without the record itself, level by level: one
+ * statement for each type of link asks for all records of a level together. A
+ * statement that goes from record to record is as fast where PostgreSQL knows
+ * the table; where it was filled a moment ago it took 35 s for 20,000 records.
+ * `atMost`: it stops once it met more, and gives those. `company`: that of the
+ * record, null where all share it; what several companies put under a shared
+ * record is then all of it. It ends at the limit of levels by itself.
+ */
+export async function walkBelow(
+  client: PoolClient,
   types: readonly TreeType[],
   at: number,
-  record: string,
-  company: string,
-) => `${name}(t, id, company, d) AS (
-   SELECT ${String(at)}, ${record}, ${company}, 0
-   UNION ALL
-   SELECT n.t, n.id, n.company, w.d + 1 FROM ${name} w CROSS JOIN LATERAL (${every(
-     types.flatMap((type, k) =>
-       type.links.map(
-         ({ column, to, within }) =>
-           `SELECT ${String(k)} AS t, c.${q(type.id)} AS id, ${companyOf(type)} AS company FROM ${table(type)}
-             WHERE w.t = ${String(to)} AND c.${q(column)} = w.id AND ${HERE}${
-               within ? ` AND ${companyOf(type)} = w.company` : ''
-             }`,
-       ),
-     ),
-   )}) n
-    WHERE w.d < ${String(RECORD_TREE_LEVELS)})`;
+  recordId: string,
+  company: string | null,
+  atMost = Infinity,
+): Promise<readonly RecordBelow[]> {
+  const met: RecordBelow[] = [];
+  let level: readonly RecordBelow[] = [{ t: at, id: recordId, company, d: 0 }];
+  for (let d = 1; d <= RECORD_TREE_LEVELS && level.length; d += 1) {
+    const next: RecordBelow[] = [];
+    for (const [t, type] of types.entries())
+      for (const { column, to, within } of type.links) {
+        const above = level.filter((one) => one.t === to);
+        // Two records of a company: each company by itself, so that its links
+        // are found by their index and never lead into another one.
+        const parts = within
+          ? [...new Set(above.map((one) => one.company))]
+          : [null];
+        for (const part of above.length ? parts : []) {
+          const { rows } = await client.query<{
+            id: string;
+            company: string | null;
+          }>(
+            `SELECT c.${q(type.id)}::text AS id, ${companyOf(type)}::text AS company
+               FROM ${table(type)}
+              WHERE ${HERE} AND c.${q(column)} = ANY($1::uuid[])${
+                within ? ` AND ${companyOf(type)} = $2::uuid` : ''
+              }${Number.isFinite(atMost) ? ` LIMIT ${String(atMost + 1)}` : ''}`,
+            [
+              above
+                .filter((one) => !within || one.company === part)
+                .map(({ id }) => id),
+              ...(within ? [part] : []),
+            ],
+          );
+          for (const row of rows) next.push({ t, d, ...row });
+        }
+      }
+    for (const one of next) met.push(one);
+    if (met.length > atMost) break;
+    level = next;
+  }
+  return met;
+}
 
 /** The links of one record that are filled in, by their place in its type.
  * `company`: a parameter with its cast, NULL where the writer does not say it. */
@@ -151,3 +193,62 @@ export const filledSql = (type: TreeType, record: string, company: string) =>
         ? ` AND ${company} IS NULL`
         : ` AND (${company} IS NULL OR ${companyOf(type)} = ${company})`
     }`;
+
+/** One read goes through at most this many records under one. */
+export const RECORD_TREE_READ_LIMIT = 20_000;
+export const RECORD_TREE_TOO_LARGE = (tree: string) =>
+  `More than ${RECORD_TREE_READ_LIMIT.toLocaleString('en')} records stand under this one in “${tree}”, too many to go through at once. Open one further down.`;
+
+/** What stands under one record, by its type: IDs, each with its company (null
+ * where all companies share it). */
+export interface RecordsUnder {
+  /** Of the record at the top; null where all companies share it. */
+  readonly company: string | null;
+  readonly byType: ReadonlyMap<
+    string,
+    readonly { readonly id: string; readonly company: string | null }[]
+  >;
+}
+/**
+ * Everything under one record, at any depth, without the record itself.
+ * `top`: the condition under which this person may read that record, on `c`;
+ * one they may not read, or that is not there, is null. `tooMany`: more than one
+ * read goes through, or deeper than a tree may be; never a part as the whole.
+ */
+export async function recordsUnder(
+  client: PoolClient,
+  types: readonly TreeType[],
+  at: number,
+  recordId: string,
+  top: { readonly where: string; readonly values: readonly unknown[] },
+): Promise<RecordsUnder | null | 'tooMany'> {
+  const type = types[at]!;
+  const seen = await client.query<{ company: string | null }>(
+    `SELECT ${companyOf(type)}::text AS company FROM ${table(type)}
+      WHERE ${HERE} AND ${top.where}`,
+    [...top.values],
+  );
+  if (seen.rows.length !== 1) return null;
+  const { company } = seen.rows[0]!;
+  const found = await walkBelow(
+    client,
+    types,
+    at,
+    recordId,
+    company,
+    RECORD_TREE_READ_LIMIT,
+  );
+  if (
+    found.length > RECORD_TREE_READ_LIMIT ||
+    found.some(({ d }) => d >= RECORD_TREE_LEVELS)
+  )
+    return 'tooMany';
+  const under = new Map<string, { id: string; company: string | null }[]>();
+  for (const row of found) {
+    const { entityId } = types[row.t]!;
+    const list = under.get(entityId) ?? [];
+    under.set(entityId, list);
+    list.push({ id: row.id, company: row.company });
+  }
+  return { company, byType: under };
+}

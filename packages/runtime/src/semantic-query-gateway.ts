@@ -10,6 +10,7 @@ import {
 } from './declared-report.js';
 import { restsAsker, type RestsAsker } from './engine-rests.js';
 import { linkedReadsOf } from '../../canonical-model/src/list-conditions.js';
+import { pinnedRecordTrees } from '../../canonical-model/src/record-tree.js';
 import { OPEN_ITEM_AGING_PROFILE } from '../../canonical-model/src/open-item-detail.js';
 import type {
   RegisteredOpenItemDetail,
@@ -5103,9 +5104,74 @@ async function authorizeSharedListProjection(
       ...ownOf(target.sourceEntityId),
     });
   }
+  // RECORD-TREE-1: what stands under a record tells of that record, so it takes
+  // the full right to the list of its type. A record kept from this person is
+  // answered in the statement as one that is not there.
+  let treeTop: AuthorizedSharedListRequest['treeTop'];
+  if (query.treeScope) {
+    const { treeId, queryId, relationId } = query.treeScope;
+    const tree = pinnedRecordTrees(view.projections.surface.payload).find(
+      (one) => one.treeId === treeId,
+    );
+    const top = listed(view, queryId);
+    const stands = (entityId: string) =>
+      tree?.links.some(({ from, to }) => from === entityId || to === entityId);
+    if (
+      !top ||
+      top.lifecycle !== 'active' ||
+      top.tier !== 'q0' ||
+      top.queryType !== 'list' ||
+      !stands(top.sourceEntityId) ||
+      // The rows stand in the tree themselves, or by a link whose name this
+      // list shows, which was authorized above.
+      !(relationId === undefined
+        ? stands(sourceDefinition.sourceEntityId)
+        : relationLabels.some(
+            (one) =>
+              one.relationId === relationId && stands(one.targetEntityId),
+          ))
+    )
+      throw new SharedListContractError(
+        'LIST_FIELD_NOT_AUTHORIZED',
+        'a list is kept to a tree its records stand in, or link into',
+        treeId,
+      );
+    const decision = await authorizeCurrentPolicy(
+      currentPolicy,
+      view,
+      top.permissionId,
+      Object.freeze({
+        arguments: Object.freeze({
+          treeId,
+          ...(scope && top.legalEntityScope !== undefined
+            ? { [scope.parameterId]: Object.freeze([...scope.members]) }
+            : {}),
+        }),
+        kind: 'registeredSemanticListRelationPolicyInput',
+        queryId: top.queryId,
+        requestId: view.requestId,
+        schemaVersion: QUERY_POLICY_INPUT_VERSION,
+      }),
+    );
+    if (decision.decision === 'DENY') {
+      await recordDenied(top.queryId, decision.policyVersion);
+      throw new SemanticQueryPolicyDeniedError(top.queryId, view);
+    }
+    const predicateReceipt = inspectPredicateForExecution(top.filter);
+    observePredicateReceiptSafely(observePredicateReceipt, predicateReceipt);
+    if (predicateReceipt.outcome !== 'accepted') return null;
+    const linked = relationLabels.find((one) => one.relationId === relationId);
+    const linkedOwn = linked && own.get(linked.targetEntityId);
+    treeTop = Object.freeze({
+      targetEntityId: top.sourceEntityId,
+      ...ownOf(top.sourceEntityId),
+      ...(linkedOwn ? { linkedOwn } : {}),
+    });
+  }
   return Object.freeze({
     query,
     ...(engine ? { engine } : {}),
+    ...(treeTop ? { treeTop } : {}),
     ...(Object.keys(linkedTargets).length
       ? { linkedTargets: Object.freeze(linkedTargets) }
       : {}),

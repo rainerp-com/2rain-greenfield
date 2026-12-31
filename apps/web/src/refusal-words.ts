@@ -1802,6 +1802,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'A record that is named here was merged into another one. Choose the one that stayed.',
   MODULE_PARTNER_CODE_TAKEN:
     'This code is in use at this partner already, for something else. Use another code, or change the one that is there.',
+  MODULE_RECORD_TREE_TOO_LARGE:
+    'Too many records stand under this one to go through at once. Open one further down.',
   MODULE_RECORD_TREE_REFUSED:
     'A record cannot stand inside itself, in two places of one tree, or too deep in it. Choose another place.',
   MODULE_PIECE_STAYS:

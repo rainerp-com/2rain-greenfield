@@ -45,8 +45,8 @@
       "name": "record-tree-depth-unchecked",
       "claim": "Contract 5: no record stands deeper than the limit, counting what hangs under it.",
       "file": "packages/postgres-provider/src/record-tree-guard.ts",
-      "original": "if (walk.up + 1 + walk.down > RECORD_TREE_LEVELS)",
-      "replacement": "if (walk.up + 1 + walk.down > 10 * RECORD_TREE_LEVELS)",
+      "original": "if (walk.up + 1 + down > RECORD_TREE_LEVELS)",
+      "replacement": "if (walk.up + 1 + down > 10 * RECORD_TREE_LEVELS)",
       "test": {
         "files": ["test/postgres/record-tree.test.ts"]
       },
@@ -123,6 +123,40 @@
           "file": "test/postgres/record-tree-moves.test.ts",
           "name": "a link that starts by itself is asked too",
           "expected": "no loop is stored"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-hidden-top-told",
+      "claim": "Rights 1: a list under a record that is kept from this person answers as if there were none.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    ...(list.treeTop.own ?? []).map((plan) =>",
+      "replacement": "    ...[].map((plan) =>",
+      "test": {
+        "files": ["test/postgres/record-tree-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-lists.test.ts",
+          "name": "who sees only their own is told of nothing else",
+          "expected": "what stands under a hidden record was told"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-hidden-place-told",
+      "claim": "Rights 1: a record that names a hidden one does not tell where that one stands.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  if (link && met.length && list.treeTop.linkedOwn) {",
+      "replacement": "  if (link && met.length < 0 && list.treeTop.linkedOwn) {",
+      "test": {
+        "files": ["test/postgres/record-tree-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-lists.test.ts",
+          "name": "who sees only their own is told of nothing else",
+          "expected": "the place of a hidden record was told"
         }
       ]
     }
