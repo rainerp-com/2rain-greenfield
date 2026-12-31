@@ -16,6 +16,7 @@ import { oldBills, TAKES_OLD_BILLS } from '../helpers/old-bills.js';
 import {
   BOOKS_RIGHT,
   CREDIT,
+  EVE,
   firstOf,
   INVOICE,
   issueRight,
@@ -26,6 +27,7 @@ import {
   withOlderPapers,
   type Paper,
 } from '../helpers/older-papers-world.js';
+import { useOtherCurrencies } from '../helpers/other-currency.js';
 
 const DAY = 86_400_000;
 const dayOf = (at: number) => new Date(at).toISOString().slice(0, 10);
@@ -148,6 +150,35 @@ test(
               await w.stands(at, -4000, 'after every later act');
             },
           );
+
+        await t.test(
+          'another currency before the first day asks for no rate, and enters at the rate of the last day before',
+          async () => {
+            const at = await w.company('ABROAD');
+            await w.begin(at, firstOf(2));
+            await useOtherCurrencies(w.pool, at, {
+              USD: [[EVE, '1.3527']],
+            });
+            const usd = { currency: 'USD' };
+            const invoice: Paper = [
+              INVOICE,
+              await w.paper(at, INVOICE, party, '100', usd),
+            ];
+            const payment: Paper = [
+              PAYMENT,
+              await w.paper(at, PAYMENT, party, '40', usd),
+            ];
+            const off = await w.use(payment, [invoice[1], '40']);
+            await off();
+            assert.equal(await w.entriesOf(at), 0, 'booked before its day');
+            await firstDay(at, START);
+            await w.enter(at, await w.agree(at, [[payment], [invoice]], usd));
+            assert.deepEqual(await w.tie(at, '1100', 'USD'), {
+              papers: -4000,
+              account: -4000,
+            });
+          },
+        );
 
         await t.test(
           'the day comes at midnight: before it a note, from it on an entry',
