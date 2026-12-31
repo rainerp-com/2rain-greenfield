@@ -82,9 +82,11 @@ test(
           const before = await loaded();
           assert.ok(sourcesOn(before.html).length >= 2);
 
-          const page = customizationTargets(design as never).layouts!.find(
-            ({ body }) => body.surfaceId === PAGE && body.mode === 'detail',
-          )! as LayoutTarget;
+          const pageOf = (authored: typeof design) =>
+            customizationTargets(authored as never).layouts!.find(
+              ({ body }) => body.surfaceId === PAGE && body.mode === 'detail',
+            )! as LayoutTarget;
+          const page = pageOf(design);
           const placed = (sources: LayoutTarget['known']) =>
             sources!.sources.map(({ sourceId, columns, form, formOnly }) => ({
               source: sourceId,
@@ -101,14 +103,26 @@ test(
             ),
           };
           assert.ok(engines.sources.length >= 5, 'too few to be a proof');
-          await w.publish(
-            layoutCommand(page, {
-              action: 'addPart',
-              part: { label: 'Everything', entries: placed(engines) },
-            }),
-          );
+          // One part shows twenty-four things at most: the rest is a second one.
+          const everything = placed(engines);
+          const first = layoutCommand(page, {
+            action: 'addPart',
+            part: { label: 'Everything', entries: everything.slice(0, 24) },
+          });
+          await w.publish(first);
+          if (everything.length > 24)
+            await w.publish(
+              layoutCommand(pageOf(changed(design, first)), {
+                action: 'addPart',
+                part: { label: 'And the rest', entries: everything.slice(24) },
+              }),
+            );
           const after = await loaded();
           assert.match(after.html, /<h2>Everything<\/h2>/u);
+          assert.equal(
+            /<h2>And the rest<\/h2>/u.test(after.html),
+            everything.length > 24,
+          );
           assert.ok(
             sourcesOn(after.html).includes('page:facts') &&
               sourcesOn(after.html).some((id) => id.startsWith('page:lines/')),
