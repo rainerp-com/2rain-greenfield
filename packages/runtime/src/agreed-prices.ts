@@ -521,15 +521,15 @@ export async function fieldsWithheldFrom(
     )
       evidence.forEach((id) => hidden.add(id));
   }
-  // READ-SCOPE-1: what the company hides from a role of this person.
-  for (const id of await fieldsHiddenFromRoles(policy, view, named, companies))
-    hidden.add(id);
   // PARTS-2: boxes of a part that none of these companies has.
   const away = boxesAway(view, companies);
   if (away.size) {
     const text = JSON.stringify(named) ?? '';
     for (const id of away) if (text.includes(`"${id}"`)) hidden.add(id);
   }
+  // READ-SCOPE-1: what the company hides from a role of this person.
+  for (const id of await fieldsHiddenFromRoles(policy, view, named, companies))
+    hidden.add(id);
   return hidden;
 }
 

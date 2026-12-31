@@ -948,6 +948,10 @@ function recordChangesReads(options: ChangesReadOptions) {
     (await queryGateway.previewSharedRecord(view, type.readQueryId))
       ? sharedRecordRelationIds(type.entityId)
       : null;
+  const without = (
+    fields: readonly HistoryField[],
+    notThere: ReadonlySet<string>,
+  ) => fields.filter(({ id }) => !notThere.has(id));
   const readableOf = (
     type: HistoryType,
     row: SemanticRecordDto,
@@ -958,8 +962,8 @@ function recordChangesReads(options: ChangesReadOptions) {
     return new Set([
       ...Object.keys(row.values).filter((field) => !withheld.has(field)),
       // A link's name is read, or withheld, as the record it names is.
-      ...type.fields.flatMap(({ id, target }) =>
-        target && (links?.has(id) ?? true) && !notThere.has(id) ? [id] : [],
+      ...without(type.fields, notThere).flatMap(({ id, target }) =>
+        target && (links?.has(id) ?? true) ? [id] : [],
       ),
     ]);
   };
@@ -988,8 +992,8 @@ function recordChangesReads(options: ChangesReadOptions) {
           : null,
       )) === 'eligible';
     for (const type of [bound, ...bound.lines]) {
-      const fields = type.fields.filter(
-        ({ id }) => follows.has(id) && !notThere.has(id),
+      const fields = without(type.fields, notThere).filter(({ id }) =>
+        follows.has(id),
       );
       if (!fields.length) continue;
       const kind = kinds.find((one) => one.type === type);

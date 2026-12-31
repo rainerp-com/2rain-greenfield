@@ -122,11 +122,17 @@ export interface SourceRun {
 
 /** What this person may see of a source: the parts, and the columns kept. */
 export async function seen(
-  { ask, view, company }: Pick<SourceRun, 'ask' | 'view' | 'company'>,
+  {
+    ask,
+    view,
+    company,
+  }: Pick<SourceRun, 'ask'> & Partial<Pick<SourceRun, 'view' | 'company'>>,
   source: ProvidedSource,
 ) {
-  // PARTS-2: what this company does not have is not told, and not said either.
-  const away = isAway(view, 'reads', source.sourceId, [company]);
+  // PARTS-2: what this company does not have is not told, and not said either. Of
+  // several companies those that have it are asked alone (`runSourceReport`).
+  const away =
+    view && company && isAway(view, 'reads', source.sourceId, [company]);
   const partIds: string[] = [];
   const own = new Map<string, readonly OwnRecordsPlan[]>();
   const names = new Set<string>();
@@ -165,7 +171,7 @@ export type Seen = Awaited<ReturnType<typeof seen>>;
  * would be added to those of that one.
  */
 async function seenInEach(
-  { askIn, view }: SourceRun,
+  { askIn }: SourceRun,
   source: ProvidedSource,
   companies: readonly string[],
 ): Promise<{
@@ -180,7 +186,7 @@ async function seenInEach(
   const kept = new Set<string>();
   const limited = new Set<string>();
   for (const company of companies) {
-    const may = await seen({ ask: askIn(company), view, company }, source);
+    const may = await seen({ ask: askIn(company) }, source);
     if (may.partly || [...may.own.values()].some((plans) => plans.length))
       continue;
     ids.push(company);
