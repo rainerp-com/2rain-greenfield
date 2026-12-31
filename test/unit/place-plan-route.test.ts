@@ -16,6 +16,7 @@ import {
   placeIn,
   workGaps,
 } from '../../packages/canonical-model/src/place-plan-fit.js';
+import { whichOne } from '../../packages/postgres-provider/src/place-plan-engines.js';
 import { momentWords } from '../../packages/postgres-provider/src/place-plan-read.js';
 import {
   minutesWords,
@@ -693,6 +694,15 @@ test('the numbers that change are as few as can be', () => {
     { id: 'new', order: 3 },
   ]);
   assert.deepEqual(ordersAt([], 0, 'new'), [{ id: 'new', order: 1 }]);
+});
+
+test('of several, the one that may not be changed is always named', () => {
+  assert.equal(whichOne('Mill', 'It is archived.'), '“Mill”: It is archived.');
+  assert.match(
+    whichOne('Mill'),
+    /^“Mill”: it may not be changed as it stands/u,
+  );
+  assert.match(whichOne(''), /^“One without a name”: /u);
 });
 
 test('one more: every place is tried, and only what holds is one', () => {

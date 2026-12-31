@@ -35,6 +35,13 @@ before(async () => {
     datesFollow(QUAX),
     datesFollow(NORP),
     ...plannedDays,
+    // A stage in which nothing of it is changed any more.
+    {
+      kind: 'extendLifecycle',
+      entity: n.stopType,
+      states: [{ label: 'Sealed' }],
+      transitions: [{ label: 'Seal', from: 'Raw', to: 'Sealed' }],
+    },
     {
       kind: 'declareRoleReads',
       roleKey: KEPT.minutes,
@@ -213,14 +220,15 @@ test('a day is planned: read beside what stands, and written by one yes', async 
   );
   assert.deepEqual([...at.keys()].sort(), ['A', 'B', 'C', 'D']);
   assert.deepEqual(at.get('B')![0], '“Far”');
-  assert.match(String(at.get('B')![1]), /^“Near”, number 2, /u);
-  assert.deepEqual(at.get('C'), ['“Near”', 'in none']);
-  assert.deepEqual(at.get('D'), ['“Far”', 'in none']);
+  assert.match(String(at.get('B')![1]), /^“Near”, “Turn” 2, /u);
+  assert.match(String(at.get('C')![1]), /^in none, “Turn” \d+$/u);
+  assert.equal(at.get('C')![0], '“Near”');
+  assert.equal(at.get('D')![0], '“Far”');
   assert.match(told, /“Lost”: “Where” has no pin set by a person\./u);
   assert.doesNotMatch(told, /Other day|Moot one/u);
   assert.match(told, /Nothing that is booked changes/u);
   assert.match(told, /“Far” names something that is not booked yet/u);
-  assert.match(told, /Put each one back by its link and its number/u);
+  assert.match(told, /Put each one back by its link and its “Turn”/u);
   // Reading it changed nothing.
   assert.deepEqual(await stands(...ids), before);
 
@@ -262,7 +270,7 @@ test('the more urgent goes first, what stays stays, and what goes out is named',
     [['“One”', '1', 'Fast']],
   );
   assert.match(told, /“Slow” comes out: no room was found/u);
-  assert.match(told, /It is now in “One”, number 1, 08:12\./u);
+  assert.match(told, /It is now in “One”, “Turn” 1, 08:12\./u);
   assert.match(told, /“Faster”: no room was found/u);
   const done = await yes();
   assert.ok(done?.kind === 'done', JSON.stringify(done));
@@ -271,6 +279,92 @@ test('the more urgent goes first, what stays stays, and what goes out is named',
   assert.ok(fast && fixed);
   // It says no day: left there, it would go along on every other one.
   await w.act(w.ana, 'custom_zorbs', 'action_mark_moot', slow);
+});
+
+test('put back as the page says, the old order stands again', async () => {
+  const day = await w.day(15);
+  // Three of ten minutes at one place, 24 minutes of driving: no room for more.
+  const id = await flim('Gaps', day, ['08:00', '08:55']);
+  const was = [];
+  for (const [name, turn] of [
+    ['G1', 10],
+    ['G2', 20],
+    ['G3', 30],
+  ] as const)
+    was.push(
+      await zorb(name, 20, {
+        trip: id,
+        turn,
+        takes: 10,
+        rush: name === 'G2' ? 0 : 5,
+      }),
+    );
+  const rush = await zorb('Rushed', 20, { day, turn: 7, takes: 10, rush: 9 });
+  const { seen, told, yes } = await review(day);
+  assert.match(told, /“G2” comes out/u);
+  /** What the page says of each: its number, and whether it is in one. */
+  const says = new Map(
+    [
+      ...partOf(seen, 'table').rows.map((row) => [row[2], row[4]]),
+      ['G2', /“G2” comes out[^"]*/u.exec(told)![0]],
+    ].map(([name, where]) => [
+      String(name),
+      {
+        turn: Number(/“Turn” (\d+)/u.exec(String(where))![1]),
+        inOne: String(where).includes('“Gaps”'),
+      },
+    ]),
+  );
+  assert.deepEqual(says.get('G2'), { turn: 20, inOne: true });
+  assert.deepEqual(says.get('Rushed'), { turn: 7, inOne: false });
+  const link = Object.entries((await w.stored(was[0]!)).row).find(
+    ([, value]) => value === id,
+  )![0];
+  const done = await yes();
+  assert.ok(done?.kind === 'done', JSON.stringify(done));
+  assert.equal((await stopsOf(id)).includes('Rushed'), true);
+  for (const [name, stop] of [
+    ['G1', was[0]!],
+    ['G2', was[1]!],
+    ['G3', was[2]!],
+    ['Rushed', rush],
+  ] as const) {
+    const { turn, inOne } = says.get(name)!;
+    await w.edit('Zorbs', stop, { turn });
+    const { name: table, id: key } = await w.stored(stop);
+    await w.admin.query(
+      `UPDATE north_star_module."${table}" SET "${link}" = $2 WHERE "${key}" = $1`,
+      [stop, inOne ? id : null],
+    );
+  }
+  assert.deepEqual(await stopsOf(id), ['G1', 'G2', 'G3']);
+  await w.act(w.ana, 'custom_zorbs', 'action_mark_moot', was[1]!);
+});
+
+test('one that may not be changed by its stage stops nobody else, and is named', async () => {
+  const day = await w.day(16);
+  const [open, shut] = [
+    await flim('Open', day, ['08:00', '12:00']),
+    await flim('Has one', day, ['08:00', '12:00']),
+  ];
+  const inside = await zorb('Sealed in', 20, { trip: shut, turn: 1 });
+  const free = await zorb('Sealed out', 20, { day });
+  await zorb('Goes', 25, { day });
+  const bare = await zorb('No day, no pin', null);
+  for (const id of [inside, free])
+    await w.act(w.ana, 'custom_zorbs', 'action_seal', id);
+  const { told, yes } = await review(day);
+  assert.match(
+    told,
+    /“Sealed out” stands in a stage in which it may not be changed\./u,
+  );
+  assert.match(told, /“Has one”: “Sealed in” in it stands in a stage/u);
+  assert.match(told, /1 of it cannot be planned yet: something is not filled/u);
+  const done = await yes();
+  assert.ok(done?.kind === 'done', JSON.stringify(done));
+  assert.deepEqual(await stopsOf(open), ['Goes']);
+  assert.deepEqual(await stopsOf(shut), ['Sealed in']);
+  await w.act(w.ana, 'custom_zorbs', 'action_mark_moot', bare);
 });
 
 test('what cannot be planned is left as it is, and said with why', async () => {

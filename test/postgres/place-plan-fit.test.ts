@@ -348,7 +348,10 @@ test('one more stop: the best place, one yes for its order and all that is booke
     told,
     /It does not set back “Norp”: change that by itself to 07:00 to 09:30\./u,
   );
-  assert.doesNotMatch(told, /does not set back “Quax”/u);
+  assert.doesNotMatch(
+    told,
+    /does not set back “Quax”|longer than it needs now/u,
+  );
   assert.deepEqual(await orderOf(north.id), ['A', 'C']);
   const done = await yes();
   assert.ok(done?.kind === 'done', JSON.stringify(done));

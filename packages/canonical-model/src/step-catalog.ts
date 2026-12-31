@@ -4526,7 +4526,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         refused: 'It cannot be changed now. Nothing was changed.',
       },
       again: 'A second press finds it in its place and changes nothing.',
-      undo: 'Take it out by changing its link, and book the new times of what went out.',
+      undo: 'Take it out by changing its link, and book the new times of what went out: for what it needs then.',
       compared: 'underLocks',
       keys: 'derived',
     },
