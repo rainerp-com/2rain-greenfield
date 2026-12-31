@@ -1,3 +1,0 @@
-by RECORD-TREE-1, 2026-12-31T03:53Z
-
-Read in the code at c110f6b0bc, NOT run: the guard "a parts list never contains itself" (BOM-3a, packages/postgres-provider/src/structure-guard.ts) is given only the links a caller sends and a link that is set. It is not given a link that follows a starting value (`startedLinks`) or a line that is moved to another list (`moveLine`, module-runtime-interpreter.ts near 20070). So either could perhaps close a loop in a parts list unseen; the read of such a list would then refuse by name, not run for ever. Whoever takes it: first a red test for each of the two. RECORD-TREE-1 has a guard of its own that looks after the write, and does not change this one.
