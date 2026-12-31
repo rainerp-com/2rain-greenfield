@@ -258,8 +258,11 @@ test('the past of a tree', { timeout: 600_000 }, async (t) => {
       'a page tells a page full, and says there is more',
       async () => {
         const chest = await add(NOOK, 'Chest');
+        const coins: string[] = [];
         for (let at = 0; at <= STAYS_ON_PAGE; at += 1)
-          await add(TRINKET, `Coin ${String(at)}`, { in_nook: chest });
+          coins.push(
+            await add(TRINKET, `Coin ${String(at)}`, { in_nook: chest }),
+          );
         const some = await read('here', NOOK, chest);
         assert.equal(some.stays.length, STAYS_ON_PAGE);
         assert.equal(some.older, true);
@@ -267,6 +270,11 @@ test('the past of a tree', { timeout: 600_000 }, async (t) => {
         const all = await read('here', NOOK, chest, w.ana, { all: true });
         assert.equal(all.stays.length, STAYS_ON_PAGE + 1);
         assert.equal(all.older, false);
+        // The first that came is the only one left: it is told before the rest.
+        for (const coin of coins.slice(1))
+          await behind(TRINKET, coin, 'in_nook', null);
+        const [first] = (await read('here', NOOK, chest)).stays;
+        assert.deepEqual([first!.name, first!.until], ['Coin 0', 'now']);
         // Who may open none of them is not told that there are so many.
         await w.holdsOnly(w.ben, {
           key: 'technician',

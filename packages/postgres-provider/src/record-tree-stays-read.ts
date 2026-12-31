@@ -307,7 +307,7 @@ export function recordStaysRead(options: {
     const allowed = ask.company === null ? ask.companies : [ask.company];
 
     // Whose stays are told, and as what: this record's own, or those of the
-    // records that stood in it, last moved first.
+    // records that stood in it: those there now, then the last moved.
     let records: readonly StoredPlace[] = [];
     let more = false;
     let stopped = false;
@@ -333,10 +333,9 @@ export function recordStaysRead(options: {
         return rows;
       });
       const candidates = await module(async (client) => {
-        const found = new Map(
-          once.map((one) => [`${one.type} ${one.id}`, one] as const),
-        );
-        // One that stands there without a document stands there all the same.
+        // What stands there now comes first, however long ago it came, also
+        // where no document says so; then what moved last.
+        const standing = new Map<string, { type: string; id: string }>();
         for (const type of kinds) {
           const of = types.get(type)!;
           for (const id of await standingNow(
@@ -350,10 +349,19 @@ export function recordStaysRead(options: {
             ask.recordId,
             allowed,
           ))
-            if (!found.has(`${type} ${id}`))
-              found.set(`${type} ${id}`, { type, id });
+            standing.set(`${type} ${id}`, { type, id });
         }
-        const asked = [...found.values()];
+        const key = (one: { type: string; id: string }) =>
+          `${one.type} ${one.id}`;
+        const asked = [
+          ...new Map(
+            [
+              ...once.filter((one) => standing.has(key(one))),
+              ...standing.values(),
+              ...once,
+            ].map((one) => [key(one), one]),
+          ).values(),
+        ];
         stopped = asked.length > STAYS_LOOKED_AT;
         const looked = asked.slice(0, STAYS_LOOKED_AT);
         const stored = new Map<string, StoredPlace[]>();
@@ -361,10 +369,10 @@ export function recordStaysRead(options: {
           for (const one of await storedPlaces(
             client,
             types.get(type)!,
-            looked.filter((at) => at.type === type).map(({ id }) => id),
+            looked.filter((asks) => asks.type === type).map(({ id }) => id),
           )) {
-            const key = `${type} ${one.recordId}`;
-            stored.set(key, [...(stored.get(key) ?? []), one]);
+            const at = `${type} ${one.recordId}`;
+            stored.set(at, [...(stored.get(at) ?? []), one]);
           }
         return looked
           .flatMap(({ type, id }) => stored.get(`${type} ${id}`) ?? [])
