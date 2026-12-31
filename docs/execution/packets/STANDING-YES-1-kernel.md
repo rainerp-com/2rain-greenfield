@@ -72,7 +72,7 @@ Who did it is told by one function, from the invocation: “Late fees” by itse
 2. The third arm takes any delegation → the same, for a schedule's robot.
 3. The insert asks no lease → `standing.notAPerson`, on a grant after the yes ended.
 4. `standing_ask` is not compared → a grant of proposal B passes while A was taken; both of one yes, both leased.
-5. `standing_may` without the operation → a right signed for one posting answers for another (`ledger.notAllowed`).
+5. `standing_may` without the operation → a right signed for one posting answers for another (`ledger.unavailable`).
 6. `standing_may` without the holder of today, and `stock_cost_right` with the robot's companies → an act passes in a company, or at a cost, that the holder may not see.
 7. The count left out, once for an open item and once for a journal → `standingYes.otherFigure`: 5,000.00 posted and 5.00 counted.
 8. A booking whose `approving_human_id` is filled from such a grant → `standing.needsAPerson`.
