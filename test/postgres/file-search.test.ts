@@ -21,6 +21,11 @@ import {
   fileTextWorker,
 } from '../../packages/postgres-provider/src/file-text-work.js';
 import {
+  filePictures,
+  noPictureProgram,
+} from '../../packages/postgres-provider/src/file-picture-work.js';
+import type { PicturesRead } from '../../packages/postgres-provider/src/file-picture-read.js';
+import {
   documentDeadline,
   type DocumentTarget,
 } from '../../packages/runtime/src/document-gateway.js';
@@ -540,6 +545,193 @@ test(
         },
       );
 
+      // The program itself is tried in test/integration/file-pictures.test.ts.
+      await t.test(
+        'the words on a photo and a scan: found, marked less sure, and only by who may open the file',
+        async () => {
+          const line = async () =>
+            (
+              await admin.query<{
+                name: string;
+                left: number[];
+                unseen: number[];
+                why: string | null;
+              }>(
+                `SELECT DISTINCT v.file_name AS name, r.pictures_left AS left, r.unseen_pages AS unseen, r.pictures_why AS why
+                   FROM platform.file_text_reads r JOIN platform.document_versions v USING (tenant_id, environment_id, owner_scope, digest)
+                  WHERE r.pictures_why IS NOT NULL ORDER BY 1`,
+              )
+            ).rows;
+          const scan = manual(...Array.from({ length: 4 }, () => 'x')).toString(
+            'latin1',
+          );
+          // Four pages that show a picture and say nothing.
+          await add(
+            target(MACHINE, kiln),
+            'scan.pdf',
+            Buffer.from(
+              scan
+                .replaceAll('(x) Tj', '() Tj  ')
+                .replaceAll(/BT (.*?) ET/gu, (all) =>
+                  'BI /W 1 /H 1 ID x EI'.padEnd(all.length),
+                ),
+              'latin1',
+            ),
+          );
+          await readAll();
+          const waits = (name: string, pages: number[], why: string) => ({
+            ...{ name, left: pages, unseen: pages, why },
+          });
+          assert.deepEqual(await line(), [
+            waits('plate.png', [1], 'waiting'),
+            waits('scan.pdf', [1, 2, 3, 4], 'waiting'),
+          ]);
+          await noPictureProgram(readerPool);
+          assert.deepEqual(
+            await line(),
+            [
+              waits('plate.png', [1], 'noProgram'),
+              waits('scan.pdf', [1, 2, 3, 4], 'noProgram'),
+            ],
+            'a server without the program does not say so',
+          );
+          const seen: number[][] = [];
+          const said = (
+            page: number,
+            text: string,
+            answer: Partial<PicturesRead> = {},
+          ) => ({
+            ...{ looked: [page], read: [page], why: null },
+            pieces: [
+              {
+                place: { page, sheet: null, heading: null, line: null },
+                // Whatever a reader claims, a picture is never sure.
+                ...{ text, sure: true },
+              },
+            ],
+            ...answer,
+          });
+          const turn = filePictures(readerPool, (bytes, pages) => {
+            seen.push([...pages]);
+            if (bytes.subarray(0, 4).toString() !== '%PDF')
+              return Promise.resolve(said(1, 'Type HK-2200 Serial 48-10736'));
+            return Promise.resolve(
+              pages[0] === 1
+                ? said(1, 'Fault F-118 fan motor', {
+                    looked: [1, 2],
+                    why: 'noWords',
+                  })
+                : { looked: [3, 4], read: [], pieces: [], why: 'unsupported' },
+            );
+          });
+          assert.equal(await turn(), true);
+          assert.deepEqual((await find('F-118')).rows, [
+            [
+              'Harrow kiln',
+              'Machines',
+              'scan.pdf, page 1 (read from a picture, less sure): Fault F-118 fan motor',
+              'Has it in it',
+            ],
+          ]);
+          // The first turn of the scan came before the photo, which was older.
+          while (await turn());
+          assert.deepEqual(seen, [[1, 2, 3, 4], [3, 4], [1]]);
+          assert.deepEqual(await line(), [
+            {
+              ...{ name: 'scan.pdf', left: [], unseen: [2, 3, 4] },
+              why: 'unsupported',
+            },
+          ]);
+          assert.deepEqual((await find('48-10736')).rows, [
+            [
+              'Tamber press',
+              'Machines',
+              'plate.png, page 1 (read from a picture, less sure): Type HK-2200 Serial 48-10736',
+              'Has it in it',
+            ],
+          ]);
+          assert.match(
+            JSON.stringify(
+              (
+                await assistantReads(
+                  app.runtime,
+                  w.ana.actor,
+                  COMPANY,
+                  FIND_SOURCE,
+                  { text: 'HK-2200' },
+                )
+              ).content,
+            ),
+            /plate\.png, page 1 \(read from a picture, less sure\)/u,
+            'the assistant does not say that it is less sure',
+          );
+          await w.holdsOnly(w.ben, {
+            key: 'clerk',
+            may: (id) => id !== 'northstar.documents:permission.download',
+          });
+          const [there, never] = [
+            await find('HK-2200', w.ben.actor),
+            await find('QZ-98', w.ben.actor),
+          ];
+          assert.deepEqual(there.rows, [], 'a closed photo is told');
+          assert.equal(there.body, never.body);
+          await w.holdsOnly(w.ben, { key: 'clerk', may: () => true });
+          assert.deepEqual(
+            (await find('HK-2200', w.ana.actor, w.companyB)).rows,
+            [],
+            'a photo of another company is told',
+          );
+        },
+      );
+
+      await t.test(
+        'pictures: a fault of the server is not held against the file, a reader that dies three times is, and nobody hands in what was not asked',
+        async () => {
+          const over = () =>
+            admin.query(
+              `UPDATE platform.file_text_reads SET taken_until = now() - interval '1 second' WHERE ticket IS NOT NULL`,
+            );
+          await add(
+            target(MACHINE, press),
+            'second.png',
+            Buffer.concat([PIXEL, Buffer.from('second')]),
+            'image/png',
+          );
+          await readAll();
+          const ill = filePictures(readerPool, () =>
+            Promise.reject(new Error('no room')),
+          );
+          for (let i = 0; i < 4; i += 1) {
+            await assert.rejects(ill(), /no room/u);
+            await over();
+          }
+          const take = () =>
+            readerPool.query<{ ticket: string }>(
+              'SELECT * FROM platform.file_pictures_take()',
+            );
+          const [one, two] = await Promise.all([take(), take()]);
+          assert.equal(one.rows.length + two.rows.length, 1);
+          const { ticket } = [...one.rows, ...two.rows][0]!;
+          const keep = (looked: number[]) =>
+            readerPool.query<{ ok: boolean }>(
+              'SELECT platform.file_pictures_keep($1,$2) AS ok',
+              [ticket, JSON.stringify({ looked, read: looked, pieces: [] })],
+            );
+          for (const odd of [[2], [1, 2], []])
+            await assert.rejects(keep(odd), /not asked for/u);
+          await over();
+          assert.equal((await keep([1])).rows[0]!.ok, false);
+          for (const left of [1, 1, 0]) {
+            assert.equal((await take()).rows.length, left);
+            await over();
+          }
+          const { rows } = await admin.query(
+            `SELECT pictures_left AS left, unseen_pages AS unseen FROM platform.file_text_reads WHERE pictures_why = 'failed'`,
+          );
+          assert.deepEqual(rows, [{ left: [], unseen: [1] }]);
+        },
+      );
+
       await t.test(
         'the reader can take, read and hand in, and nothing else',
         async () => {
@@ -569,12 +761,16 @@ test(
             `SELECT p.proname AS routine_name, r.rolname AS grantee FROM pg_proc p
            JOIN pg_namespace n ON n.oid = p.pronamespace CROSS JOIN pg_roles r
           WHERE p.proname LIKE 'file\\_%' AND n.nspname IN ('platform','north_star_internal') AND NOT r.rolsuper
-            AND p.proname IN ('file_text_take','file_text_back','file_text_fields','file_text_opens','file_text_bytes','file_text_keep','file_text_find','file_text_wanted')
+            AND (p.proname LIKE 'file\\_pictures\\_%' OR p.proname IN ('file_text_take','file_text_back','file_text_fields','file_text_opens','file_text_bytes','file_text_keep','file_text_find','file_text_wanted'))
             AND r.rolname LIKE 'north%' AND has_function_privilege(r.oid, p.oid, 'EXECUTE') ORDER BY 2, 1`,
           );
           assert.deepEqual(
             rows.map((row) => `${row.grantee} ${row.routine_name}`),
             [
+              'north_star_file_reader file_pictures_back',
+              'north_star_file_reader file_pictures_keep',
+              'north_star_file_reader file_pictures_no_program',
+              'north_star_file_reader file_pictures_take',
               'north_star_file_reader file_text_back',
               'north_star_file_reader file_text_bytes',
               'north_star_file_reader file_text_keep',

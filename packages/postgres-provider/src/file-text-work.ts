@@ -11,6 +11,14 @@ import pg, { type Pool } from 'pg';
 
 import { textWords } from '../../runtime/src/file-text-find.js';
 import {
+  filePictures,
+  noPictureProgram,
+  picturesIn,
+  takenBytes,
+} from './file-picture-work.js';
+import { RoomWallsMissing } from './code-room-walls.js';
+import { openPictureRoom, type PictureRoom } from './file-picture-room.js';
+import {
   FILE_TEXT_READER,
   readFileText,
   type FileTextAnswer,
@@ -51,6 +59,8 @@ export function fileTextWorker(
   reader = FILE_TEXT_READER,
   /** Ends the reading at once; the file goes back to the line. */
   signal?: AbortSignal,
+  /** One turn of the second line, asked only when no file waits for its words. */
+  pictures: () => Promise<boolean> = () => Promise.resolve(false),
 ): ScheduledWorker & {
   /** Whether there was a file to read. */
   next(): Promise<boolean>;
@@ -66,7 +76,7 @@ export function fileTextWorker(
     // No connection is held while a file is read.
     let answer: FileTextAnswer;
     if (file.content_type.startsWith('image/'))
-      // A photo has no words until a reader of pictures is allowed.
+      // Its words, if any, come from the second line (file-picture-work.ts).
       answer = {
         kind: 'read',
         text: {
@@ -76,19 +86,11 @@ export function fileTextWorker(
         },
       };
     else {
-      const parts: Buffer[] = [];
-      for (let at = 0; at < file.byte_length; at += parts.at(-1)!.length) {
-        const { rows } = await pool.query<{ bytes: Buffer | null }>(
-          'SELECT platform.file_text_bytes($1,$2) AS bytes',
-          [file.ticket, at],
-        );
-        const bytes = rows[0]?.bytes;
-        // The file went, or the time is over: whoever takes it next reads it.
-        if (!bytes?.length) return true;
-        parts.push(bytes);
-      }
+      const bytes = await takenBytes(pool, file);
+      // The file went, or the time is over: whoever takes it next reads it.
+      if (!bytes) return true;
       try {
-        answer = await read(Buffer.concat(parts), file.content_type, signal);
+        answer = await read(bytes, file.content_type, signal);
       } catch (error) {
         // The reader did not start, or the server stops: nothing is said of the
         // file, and the try is not counted against it.
@@ -108,7 +110,9 @@ export function fileTextWorker(
     poll: async () => {
       for (
         let done = 0;
-        done < AT_A_TIME && !signal?.aborted && (await next());
+        done < AT_A_TIME &&
+        !signal?.aborted &&
+        ((await next()) || (await pictures()));
         done += 1
       );
     },
@@ -137,6 +141,9 @@ export function fileTextConfig(
 export function startFileText(
   { databaseUrl }: { readonly databaseUrl: string },
   reportFailure: () => void,
+  /** Said once: with what the words on scans and photos are read, or why not. */
+  reportPictures: (what: string) => void = (what) =>
+    process.stderr.write(`FILE_PICTURES ${what}\n`),
 ): { close(): Promise<void> } {
   const pool = new pg.Pool({
     connectionString: databaseUrl,
@@ -145,8 +152,36 @@ export function startFileText(
   });
   pool.on('error', reportFailure);
   const ends = new AbortController();
+  // Opened at the first look, not before: the server does not wait for it.
+  let room: Promise<PictureRoom | null> | undefined;
+  const pictures = async () => {
+    room ??= openPictureRoom().then(
+      (one) => {
+        reportPictures(`read by ${one.program}`);
+        return one;
+      },
+      (error: unknown) => {
+        reportPictures(
+          `not read: ${error instanceof RoomWallsMissing ? error.message : 'the closed room failed'}`,
+        );
+        return null;
+      },
+    );
+    const open = await room;
+    if (open) return filePictures(pool, picturesIn(open), ends.signal)();
+    await noPictureProgram(pool);
+    return false;
+  };
   const stop = superviseWorkerPolls(
-    [fileTextWorker(pool, readFileText, FILE_TEXT_READER, ends.signal)],
+    [
+      fileTextWorker(
+        pool,
+        readFileText,
+        FILE_TEXT_READER,
+        ends.signal,
+        pictures,
+      ),
+    ],
     () => {
       if (!ends.signal.aborted) reportFailure();
     },
@@ -156,6 +191,7 @@ export function startFileText(
     async close() {
       ends.abort();
       await stop();
+      (await room)?.close();
       await pool.end();
     },
   };

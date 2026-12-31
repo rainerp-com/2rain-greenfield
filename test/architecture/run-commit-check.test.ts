@@ -123,8 +123,12 @@ const ALONE: Listed = {
   [`${PROVIDER}/ledger-capability-executor.ts`]: [1, NEEDS_A_PERSON],
   [`${PROVIDER}/document-send.ts`]: [1, NEEDS_A_PERSON],
   [`${PROVIDER}/file-text-work.ts`]: [
-    4,
+    3,
     'The file reader’s own login. It sets no person, robot or authority; its functions decide.',
+  ],
+  [`${PROVIDER}/file-picture-work.ts`]: [
+    5,
+    'The same login of the file reader, for the pages that gave no words.',
   ],
   [`${PROVIDER}/payment-listener.ts`]: [
     3,
