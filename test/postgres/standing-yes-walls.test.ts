@@ -631,7 +631,6 @@ test(
                   whenEmpty: 'allow',
                 },
                 otherwise: 'warn',
-                message: 'Its twin is not agreed.',
               });
               await w.signed(AGREE, LATE_FEES);
               assert.equal(

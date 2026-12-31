@@ -1166,6 +1166,8 @@ REVOKE ALL ON FUNCTION platform.standing_yes_askers(uuid),platform.standing_yes_
 GRANT EXECUTE ON FUNCTION platform.standing_yes_askers(uuid),platform.standing_yes_offer(uuid,jsonb) TO north_star_runtime;
 
 -- DOOR-2's two lists take in what an app did under a standing yes.
+-- The documents are looked up one by one: how many changes there are the planner does not know, and there may be
+-- sixty thousand since the last hour.
 CREATE OR REPLACE FUNCTION north_star_internal.program_did_read(company uuid, only_these uuid[], since timestamptz, most integer)
 RETURNS TABLE (act_id uuid, connection_id uuid, name text, done_at timestamptz, operation text, makes boolean, record_type text, record_id text, revision bigint, changes jsonb)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -1177,7 +1179,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
           AND (only_these IS NULL OR y.act_id = ANY (only_these)) AND y.opened_at >= greatest(since, clock_timestamp() - interval '90 days')
         ORDER BY y.opened_at DESC, y.act_id LIMIT most) a
     JOIN platform.connection_programs x USING (connection_id)
-    JOIN platform.trust_business_change_documents d ON (d.tenant_id, d.environment_id, d.invocation_id) = (a.tenant_id, a.environment_id, a.invocation_id)
+    CROSS JOIN LATERAL (SELECT * FROM platform.trust_business_change_documents d WHERE (d.tenant_id, d.environment_id, d.invocation_id) = (a.tenant_id, a.environment_id, a.invocation_id) OFFSET 0) d
    WHERE may.owner
    UNION ALL
    SELECT p.proposal_id, p.connection_id, x.name || ', under a standing yes', p.answered_at, p.act, (p.made_type, p.made_id) IS DISTINCT FROM (p.record_type, p.record_id), d.record_type, d.record_id, d.revision, d.changes
@@ -1187,7 +1189,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
           AND (only_these IS NULL OR q.proposal_id = ANY (only_these)) AND q.answered_at >= greatest(since, clock_timestamp() - interval '90 days')
         ORDER BY q.answered_at DESC, q.proposal_id LIMIT most) p
     JOIN platform.connection_programs x USING (connection_id)
-    JOIN platform.trust_business_change_documents d ON (d.tenant_id, d.environment_id, d.change_document_id) = (p.tenant_id, p.environment_id, p.change_document_id)
+    CROSS JOIN LATERAL (SELECT * FROM platform.trust_business_change_documents d WHERE (d.tenant_id, d.environment_id, d.change_document_id) = (p.tenant_id, p.environment_id, p.change_document_id) OFFSET 0) d
    WHERE may.owner) every(act_id, connection_id, name, done_at, operation, makes, record_type, record_id, revision, changes)
   ORDER BY done_at DESC, act_id LIMIT most
 $$;
