@@ -4027,6 +4027,13 @@ export const SIGNED_IN_FORMS: Readonly<
   addReportRevision: reportPicker,
   arrangeLayout: arrangePicker,
   saveListView: savedViewPicker,
+  // CALENDAR-SET-1: the one act of an engine that opens by its own name.
+  setCalendar: ({ popupActions = [] }) =>
+    missingButtons(
+      actsWithoutButton(popupActions).filter(
+        ({ engine }) => engine?.kind === 'setCalendar',
+      ),
+    ),
 });
 
 /** What may follow a saved change: send it, or why it cannot be sent. */
@@ -7533,12 +7540,17 @@ function popupPicker(
   ];
   // BUTTON-ACTS-1: an engine a company turned on before its buttons were there
   // brings none by itself; here they are added in one press.
-  const without = actsWithoutButton(options);
-  const missing = without.length
-    ? `<form method="post" data-acts-without-button><fieldset class="panel"><legend>Actions without a button</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addPopupActionRevision"><input type="hidden" name="addButtons" value="yes">${without.map((o) => `<label><input type="checkbox" name="add:${escapeHtml(popupOptionId(o))}" value="yes"> ${escapeHtml(o.page)} — ${escapeHtml(o.label)} (${escapeHtml(popupPlace(o) ?? '')})</label>`).join('')}<small class="form-hint">Tick what your people should have. One press adds what fits in one change; the rest stays on this list.</small><button class="primary-action">Add these buttons</button></fieldset></form>`
-    : '';
+  const missing = missingButtons(actsWithoutButton(options));
   return `${missing}${choices.length ? `<form method="get"><fieldset class="panel"><legend>Add a button</legend><input type="hidden" name="customize" value=""><label>Page and action <select name="popup">${choices.map((o) => `<option value="${escapeHtml(o.id)}">${escapeHtml(o.words)}</option>`).join('')}</select></label><button class="primary-action">Choose fields</button></fieldset></form>` : ''}${edit.length || ticked.length ? `<ul>${[...edit, ...ticked].join('')}</ul>` : ''}`;
 }
+
+/** The acts of engines that have no button yet, to be ticked. */
+const missingButtons = (
+  without: ReturnType<typeof actsWithoutButton>,
+): string =>
+  without.length
+    ? `<form method="post" data-acts-without-button><fieldset class="panel"><legend>Actions without a button</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addPopupActionRevision"><input type="hidden" name="addButtons" value="yes">${without.map((o) => `<label><input type="checkbox" name="add:${escapeHtml(popupOptionId(o))}" value="yes"> ${escapeHtml(o.page)} — ${escapeHtml(o.label)} (${escapeHtml(popupPlace(o) ?? '')})</label>`).join('')}<small class="form-hint">Tick what your people should have. One press adds what fits in one change; the rest stays on this list.</small><button class="primary-action">Add these buttons</button></fieldset></form>`
+    : '';
 
 function popupEditor(
   options: readonly PopupOption[],

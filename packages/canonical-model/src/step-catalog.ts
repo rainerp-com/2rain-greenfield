@@ -174,6 +174,7 @@ export type StepEngineKind =
   | 'answerAsk'
   | 'addAiLimit'
   | 'liftAiLimit'
+  | 'setCalendar'
   | 'stopBulkJob'
   | 'takeActBack'
   | 'sayRight'
@@ -4851,6 +4852,60 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         before:
           'The limit is compared. A limit is never changed, only lifted, and it is lifted once.',
       },
+      keys: 'form',
+    },
+  }),
+  // CALENDAR-SET-1: in which time zone a business lives, and when its day begins.
+  setCalendar: engine('setCalendar', ['record', 'value'], {
+    notAStep: BY_AN_OWNER,
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Set the time zone and the start of the day',
+      does: 'It sets the time zone of the business and the hour its day begins, for all its companies, from a day on that is still to come. What is dated already keeps its day.',
+      asks: [
+        {
+          id: 'zone',
+          label: 'Time zone',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'dayBegins',
+          label: 'The day begins at',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'from',
+          label: 'From this day on',
+          type: 'day',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      ownerOnly: true,
+      offered: { byDesign: onCompany },
+      reads: [
+        'the time zone and the start of the day now and from then on',
+        'what goes on by the old ones',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'Only an owner of the business sets its time zone and the start of its day. Nothing was changed.',
+        changed:
+          'The time zone or the start of the day was changed since you looked. Nothing was changed by you. Look at it again.',
+        ownCalendar:
+          'This company has a time zone and a day of its own, so it cannot be set here. Nothing was changed.',
+        sharedPlace:
+          'This business has more than one place to work in, such as one to try things out, and they share one time zone. It cannot be set here. Nothing was changed.',
+      },
+      again: 'The same form sent twice sets it once.',
+      undo: 'Set it back, from a later day on. The days between keep what held then.',
+      compared: 'underLocks',
       keys: 'form',
     },
   }),

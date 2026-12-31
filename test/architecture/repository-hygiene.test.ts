@@ -229,6 +229,7 @@ const suiteDefinitions = [
       'test/unit/date-time-field.test.ts',
       'test/unit/dated-factor-oracle.test.ts',
       'test/unit/day-clock.test.ts',
+      'test/unit/day-spans.test.ts',
       'test/unit/decisions-title-reads.test.ts',
       'test/unit/declare-budget-customize.test.ts',
       'test/unit/declare-buying-orders-customize.test.ts',

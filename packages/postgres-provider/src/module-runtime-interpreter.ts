@@ -19859,7 +19859,7 @@ export async function readBusinessCalendar(
     `SELECT tenant_id::text AS calendar_id,
             time_zone,
             to_char(business_day_boundary, 'HH24:MI:SS.MS') AS day_boundary
-       FROM platform.inventory_tenant_calendars
+       FROM platform.business_calendar_of(transaction_timestamp())
       WHERE tenant_id = nullif(current_setting('north_star.tenant_id', true), '')::uuid`,
   );
   const row = result.rows[0];

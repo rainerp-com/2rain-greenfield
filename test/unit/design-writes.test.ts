@@ -140,6 +140,8 @@ const STEP_EXEMPT: Exempt = {
     'markSent takeBackSent dateLot allowExpiredLot addCode makeCode takeOffCode moveCode',
   'what an owner lets the AI do, and what a colleague answers it: kept by the engine, never on a record':
     'addAiLimit liftAiLimit answerAsk',
+  'the time zone and the start of the day are kept by the calendar, never on a record':
+    'setCalendar',
   'a journal draft, whose day and amounts are the books’ own; no field of a design is chosen for them':
     'draftNoBillYet',
   'what a person says of something expected is kept by the engine, never on a record':

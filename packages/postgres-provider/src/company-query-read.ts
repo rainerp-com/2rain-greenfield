@@ -37,6 +37,7 @@ import type {
 } from '../../canonical-model/src/engine-sources.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import type { AllowedRests } from '../../runtime/src/engine-rests.js';
+import { calendarAt, daySpans, type DaySpans } from './day-spans.js';
 import {
   everyRight,
   readEngineFigure,
@@ -200,8 +201,10 @@ function companyMoment(instant: Date, zone: string): string {
   const away = Math.abs(minutes);
   return `${local}${minutes < 0 ? '-' : '+'}${two(Math.floor(away / 60))}:${two(away % 60)}`;
 }
-/** The company's own day of a moment: it begins at `boundary`, not midnight. */
-function companyDay(instant: Date, zone: string, boundary: string): string {
+/** The company's own day of a moment, by the calendar of that moment: it begins
+ * at `boundary`, not midnight. */
+function companyDay(instant: Date, calendar: Calendar): string {
+  const { zone, boundary } = calendarAt(instant, calendar.spans, calendar);
   const [hours = 0, minutes = 0] = boundary.split(':').map(Number);
   const local = Date.parse(`${companyMoment(instant, zone).slice(0, 19)}Z`);
   return new Date(local - (hours * 60 + minutes) * 60_000)
@@ -213,7 +216,11 @@ class NotShown extends Error {}
 class TooMany extends Error {}
 class TimedOut extends Error {}
 
-type Calendar = { readonly zone: string; readonly boundary: string };
+type Calendar = {
+  readonly zone: string;
+  readonly boundary: string;
+  readonly spans: DaySpans;
+};
 
 /** A value an engine declares, as the column says it. */
 function engineSaid(
@@ -242,7 +249,11 @@ function engineSaid(
     return value.kind === 'choice'
       ? (value.options.find(({ optionId }) => optionId === text)?.label ?? null)
       : null;
-  if (said === 'moment') return companyMoment(new Date(text), calendar.zone);
+  if (said === 'moment')
+    return companyMoment(
+      new Date(text),
+      calendarAt(new Date(text), calendar.spans, calendar).zone,
+    );
   return value.kind === 'yesNo' ? text === 'true' : text;
 }
 /** One row of an engine's source, as the program is handed it. */
@@ -357,13 +368,16 @@ function rowOf(
         break;
       }
       case 'moment':
-        values[key] = companyMoment(new Date(text), calendar.zone);
+        values[key] = companyMoment(
+          new Date(text),
+          calendarAt(new Date(text), calendar.spans, calendar).zone,
+        );
         break;
       default:
         values[key] =
           field?.kind === 'dateTimeFieldType'
             ? field.instant
-              ? companyDay(new Date(text), calendar.zone, calendar.boundary)
+              ? companyDay(new Date(text), calendar)
               : text.slice(0, 10)
             : text;
     }
@@ -646,7 +660,10 @@ export function companyReadingDoor({
           const calendar = await withTrustedRequestRead(
             pool,
             context,
-            (client) => companyAccountHorizon(client, company),
+            async (client) => ({
+              ...(await companyAccountHorizon(client, company)),
+              spans: await daySpans(client, company),
+            }),
           );
           const reads: (readonly ReadRow[])[] = [];
           for (const one of asked)

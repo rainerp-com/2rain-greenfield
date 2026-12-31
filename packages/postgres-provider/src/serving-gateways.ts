@@ -206,6 +206,7 @@ import {
   ORDER_TOTAL_LABEL,
 } from '../../customization/src/move-approval-draft.js';
 import { aiLimitEngines } from './ai-limits-action.js';
+import { calendarEngine, CalendarOfOwner } from './calendar-action.js';
 import { bulkJobEngines } from './bulk-jobs-action.js';
 import { type BulkJobs, BulkJobsOfCompany } from './bulk-jobs.js';
 import { gatheredCostEngines } from './gathered-cost-step.js';
@@ -1519,6 +1520,14 @@ export function composeServingGateways(
     }),
     issueEngine({ ...acting, pool: runtimePool }),
     ledgerFileEngine({ files: ledgerFiles, queryGateway }),
+    calendarEngine(
+      (view, companyId) =>
+        new CalendarOfOwner(
+          runtimePool,
+          trustedContextForRequestRuntimeView(view),
+          companyId,
+        ),
+    ),
     // AI-BASE-1: the local demo only, as the runs they are about.
     ...(options.localDemoIdentity
       ? aiLimitEngines(

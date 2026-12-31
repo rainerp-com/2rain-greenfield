@@ -329,6 +329,8 @@ test('each form offered to a signed-in person drafts the kind it stands for', ()
         html,
         new RegExp(`<select[^>]* name="${editors[kind]}"`, 'u'),
       );
-    } else assert.deepEqual(kinds, [kind]);
+      // CALENDAR-SET-1: named by its act; what it drafts is a button.
+    } else if (kind === 'setCalendar') assert.equal(html, '');
+    else assert.deepEqual(kinds, [kind]);
   }
 });
