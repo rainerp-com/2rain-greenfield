@@ -1652,6 +1652,8 @@ interface VerificationOperationContract {
   readonly inputContract: {
     /** A create's server-assigned document numbers: never a caller's input. */
     readonly assignedFields?: readonly { readonly fieldId: string }[];
+    /** What an edit does not write, for it is fixed once. */
+    readonly createOnlyFieldIds?: readonly string[];
     readonly fields: readonly VerificationFieldContract[];
     /** ADR-0094: derived targets the server computes; never an input. */
     readonly derivedFields?: readonly CompiledDerivedField[];
@@ -1946,14 +1948,20 @@ function assertFormulaScenarioCoverage(
   const kindOf = (operationId: string) =>
     operations.find((entry) => entry.operationId === operationId)?.effect
       .kind as string | undefined;
+  const fixedOnce = new Set(
+    operations.flatMap(
+      ({ inputContract }) => inputContract?.createOnlyFieldIds ?? [],
+    ),
+  );
   // FACTS-OF-DATES-1: an edit changes no link, so it never runs a rule about
-  // links alone and owes no example of one.
+  // links alone and owes no example of one. Nor what is fixed once.
   const expected = new Set(
     bindings.flatMap((binding) =>
       binding.rule.boundOperationIds.filter(
         (operationId) =>
           kindOf(operationId) !== 'transitionStateEffect' &&
-          (kindOf(operationId) !== 'updateRecordEffect' || runsOnEdit(binding)),
+          (kindOf(operationId) !== 'updateRecordEffect' ||
+            runsOnEdit(binding, fixedOnce)),
       ),
     ),
   );
@@ -2001,7 +2009,7 @@ function assertFormulaScenarioCoverage(
           binding.rule.targetId === scenario.entityId &&
           // A rule about a linked record's stage may have no example that can
           // be made (`owesViolation`); one that is there is run all the same.
-          ((!owesViolation(binding, invocation.kind) &&
+          ((!owesViolation(binding, invocation.kind, fixedOnce) &&
             !proof.violating.some(
               ({ ruleId }) => ruleId === binding.rule.ruleId,
             )) ||
@@ -2853,6 +2861,22 @@ class SemanticVerificationExecutor {
   async #enumReject(scenario: VerificationScenario, token: string) {
     const record = await this.#create(scenario.entityId, token);
     const field = this.#requiredField(scenario.entityId, scenario.subjectId);
+    // REAL-FAULTS-1: a choice that is fixed once is written only when the
+    // record is made, and the record above was made with one of its options.
+    if (
+      this.#operations.some(({ inputContract }) =>
+        inputContract?.createOnlyFieldIds?.includes(scenario.subjectId),
+      )
+    )
+      return {
+        negativeProbe: await this.#captureRejection(
+          this.#create(scenario.entityId, `${token}-undeclared`, {
+            [scenario.subjectId]: `${scenario.subjectId}.not-declared`,
+          }),
+          ['MODULE_ENUM_VALUE_INVALID'],
+        ),
+        positiveProbe: { created: record.values[scenario.subjectId] },
+      };
     const rejected = await this.#captureRejection(
       this.#invokeEffect(scenario.entityId, 'updateRecordEffect', {
         expectedRevision: 1,
@@ -2949,10 +2973,16 @@ class SemanticVerificationExecutor {
         recordId: prior.recordId,
         expectedRevision: 1,
         patch: Object.fromEntries(
-          Object.entries(fixture.values).map(([fieldId, value]) => [
-            fieldId,
-            dateTimeFixtureValue(storageEntity, fieldId, value),
-          ]),
+          Object.entries(fixture.values)
+            // What is fixed once stands as it was made: no edit names it.
+            .filter(
+              ([fieldId]) =>
+                !operation.inputContract.createOnlyFieldIds?.includes(fieldId),
+            )
+            .map(([fieldId, value]) => [
+              fieldId,
+              dateTimeFixtureValue(storageEntity, fieldId, value),
+            ]),
         ),
       };
     };
