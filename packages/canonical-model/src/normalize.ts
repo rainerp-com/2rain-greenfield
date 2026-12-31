@@ -900,6 +900,13 @@ function normalizeParsed(
           compareCodeUnits(left.entityId, right.entityId),
         ),
       }),
+    // OTHER-NAMES-1: emitted only when declared.
+    ...(authored.languageVersion === 'v6' &&
+      authored.otherNames && {
+        otherNames: [...authored.otherNames].sort((left, right) =>
+          compareCodeUnits(left.entityId, right.entityId),
+        ),
+      }),
     // NEW-BESIDE-1: emitted only when declared.
     ...(authored.languageVersion === 'v6' &&
       authored.newBeside && {

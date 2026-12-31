@@ -10,6 +10,7 @@ import {
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { ownLookup } from '../../runtime/src/named-records.js';
+import { recordsCalled } from '../../runtime/src/other-names.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
@@ -87,6 +88,15 @@ export async function recordNamed(
           (one) => !records.some(({ recordId }) => recordId === one.recordId),
         ),
       ];
+    // OTHER-NAMES-1: one that is called so besides counts as much: two that
+    // share a name are two.
+    for (const { record } of await recordsCalled(
+      { view, company, queries, inOrder: true },
+      name,
+      entityId,
+    ))
+      if (!records.some(({ recordId }) => recordId === record.recordId))
+        records = [...records, record];
   } catch {
     // A read that is refused tells nothing about what is there.
     return none;

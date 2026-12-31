@@ -159,6 +159,7 @@ import { PAPER_CODE_SURFACE_READER } from '../../packages/canonical-model/src/la
 import { SOURCE_CHOICE_SURFACE_READER } from '../../packages/canonical-model/src/source-report-body.js';
 import { TAKEN_LIMIT_OPERATION_READER } from '../../packages/canonical-model/src/formula-validation-bindings.js';
 import { PAPER_GAPS_SURFACE_READER } from '../../packages/canonical-model/src/document-template-schema.js';
+import { OTHER_NAMES_OPERATION_READER } from '../../packages/canonical-model/src/other-names.js';
 import { PARTNER_CODE_OPERATION_READER } from '../../packages/canonical-model/src/partner-codes.js';
 import { RECORD_CODE_OPERATION_READER } from '../../packages/canonical-model/src/record-codes.js';
 import { ODD_RULE_OPERATION_READER } from '../../packages/canonical-model/src/odd-rules.js';
@@ -570,6 +571,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     LINE_STOCK_SETS_OPERATION_READER,
     // PARTNER-CODES-1.
     PARTNER_CODE_OPERATION_READER,
+    // OTHER-NAMES-1.
+    OTHER_NAMES_OPERATION_READER,
     // CLOSE-LIST-1.
     READY_BEFORE_OPERATION_READER,
     // SCAN-1, a code on a paper and labels, in the family of pages.

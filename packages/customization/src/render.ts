@@ -298,6 +298,7 @@ import { matchingSentences } from './change-kinds/declare-matching.js';
 import { rowRuleSentences } from './row-rule-words.js';
 import { changeHistorySentences } from './change-kinds/declare-change-history.js';
 import { fileImportSentences } from './change-kinds/declare-file-import.js';
+import { otherNamesSentences } from './change-kinds/declare-other-names.js';
 import { partnerCodesSentences } from './change-kinds/declare-partner-codes.js';
 import { recordCodesSentences } from './change-kinds/declare-record-codes.js';
 import { oddRuleSentences } from './odd-rule-words.js';
@@ -1322,6 +1323,7 @@ export function renderReleaseDiff(input: {
     // COPY-RECORD-1: what a copy takes along.
     ...recordCopySentences(from as unknown as Json, to as unknown as Json),
     ...partnerCodesSentences(from as unknown as Json, to as unknown as Json),
+    ...otherNamesSentences(from as unknown as Json, to as unknown as Json),
   );
   // EXPLAIN-1: what is worth a look.
   lines.push(

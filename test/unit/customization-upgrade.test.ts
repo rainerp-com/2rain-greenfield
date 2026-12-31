@@ -1,4 +1,5 @@
 import '../helpers/use-orders-design.js';
+import { HARNESS, kennelTypes, named } from '../helpers/other-names-types.js';
 import { gardenTypes, TAGS_ARE_CODES } from '../helpers/partner-codes-types.js';
 import {
   BEFORE_OWN_BILLS,
@@ -867,6 +868,11 @@ declaration(
   'entityId',
   TAGS_ARE_CODES.entity,
 ).lifecycle = 'retired';
+// OTHER-NAMES-1: the types, before the records of one have other names.
+const harnessTypes = applied(base, kennelTypes()) as Base;
+const retiredHarnessTypes = structuredClone(harnessTypes);
+declaration(retiredHarnessTypes, 'entities', 'entityId', HARNESS).lifecycle =
+  'retired';
 // BUDGET-CHARTS-1: the owner's own budget rows, before they are named.
 const budgetRows = applied(base, [budgetType()]) as Base;
 const retiredBudgetRows = structuredClone(budgetRows);
@@ -2109,6 +2115,14 @@ const cases = {
     change: { ...TAGS_ARE_CODES },
     code: 'RETIRED_TARGET',
     subject: TAGS_ARE_CODES.entity,
+  },
+  // OTHER-NAMES-1: a retired type identifies the names of its records.
+  declareOtherNames: {
+    source: harnessTypes,
+    conflict: retiredHarnessTypes,
+    change: named(HARNESS),
+    code: 'RETIRED_TARGET',
+    subject: HARNESS,
   },
   // BUY-FROM-LIST-1: a retired kind of order identifies it.
   declareBuyingOrders: {

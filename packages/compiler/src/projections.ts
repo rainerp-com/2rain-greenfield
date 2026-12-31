@@ -53,6 +53,10 @@ import {
   declaresFileImport,
 } from '../../canonical-model/src/file-import.js';
 import {
+  bindOtherNames,
+  declaresOtherNames,
+} from '../../canonical-model/src/other-names.js';
+import {
   bindPartnerCodes,
   declaresPartnerCodes,
 } from '../../canonical-model/src/partner-codes.js';
@@ -1705,6 +1709,16 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       partnerCodes: bindPartnerCodes(verificationPackageRevision),
+    };
+  }
+  // OTHER-NAMES-1: the types whose rows are other names, or words.
+  if (declaresOtherNames(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      otherNames: bindOtherNames(verificationPackageRevision),
     };
   }
   // CLOSE-LIST-1: the presses that wait until lists are empty.

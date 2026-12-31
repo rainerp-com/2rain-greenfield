@@ -2,6 +2,11 @@ import {
   requireSharedListResult,
   SHARED_LIST_QUERY_VERSION,
 } from '../../runtime/src/list-behavior/index.js';
+import { normalizeSearchText } from '../../canonical-model/src/search-key.js';
+import {
+  otherNamesIn,
+  typesOfOtherNames,
+} from '../../runtime/src/other-names.js';
 import {
   partnerCodesNamed,
   thingsOf,
@@ -33,6 +38,13 @@ interface ListQuery {
     readonly operand: { readonly parameterId: string };
   };
 }
+
+/** Whether a label has one of the typed texts in it, so nothing is explained. */
+const saysIt = (label: string, searches: readonly string[]): boolean =>
+  searches.some((search) => {
+    const typed = normalizeSearchText(search);
+    return typed !== '' && normalizeSearchText(label).includes(typed);
+  });
 
 /**
  * INTERCO-STOCK-1: the records of any type a person may choose from, by the
@@ -85,6 +97,21 @@ export async function recordChoices(
       ).codes,
     ))
       coded.set(thing.recordId, said);
+  /** OTHER-NAMES-1: found by another name: it is said which one. */
+  const called = new Map<string, string>();
+  for (const search of new Set(searches))
+    if (search.trim())
+      for (const type of typesOfOtherNames(view, entityId))
+        for (const { recordId, name: other } of (
+          await otherNamesIn(
+            { view, company, queries: queryGateway },
+            type,
+            search.trim().slice(0, 64),
+            'substring',
+            most,
+          )
+        ).found)
+          called.set(recordId, other);
   const scope = list?.legalEntityScope;
   // A list that needs a company offers nothing until there is one.
   if (list && name && (!scope || company))
@@ -118,9 +145,9 @@ export async function recordChoices(
       } catch (error) {
         if (!(error instanceof SemanticQueryPolicyDeniedError)) throw error;
       }
-  const lost = [...new Set([...chosen, ...coded.keys()])].filter(
-    (id) => id && !found.has(id),
-  );
+  const lost = [
+    ...new Set([...chosen, ...coded.keys(), ...called.keys()]),
+  ].filter((id) => id && !found.has(id));
   if (lost.length)
     for (const [id, label] of await readRecordLabels(
       queryGateway,
@@ -135,7 +162,11 @@ export async function recordChoices(
   return [...found]
     .map(([id, label]) => ({
       id,
-      label: coded.has(id) ? `${label}, ${coded.get(id)!}` : label,
+      label: coded.has(id)
+        ? `${label}, ${coded.get(id)!}`
+        : called.has(id) && !saysIt(label, searches)
+          ? `${label}, also called ${called.get(id)!}`
+          : label,
     }))
     .sort(
       (a, b) =>
