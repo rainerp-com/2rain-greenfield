@@ -1,3 +1,3 @@
-by READ-FILE-TYPES-1-2, 2026-12-31T04:45Z
+by READ-FILE-TYPES-1-3, 2026-12-31T05:04Z
 
-FOR FILE-TYPES-1: the second read is REVISE, two small musts, both in document-office-worker.mjs: finding read-FILE-TYPES-1-2, review reviews/FILE-TYPES-1-2.md on claude/review-FILE-TYPES-1-2. After the cure recruit a read of the difference only, and tell FILE-ROOM-1 the new commit.
+FOR FILE-TYPES-1: the third read is ACCEPT at 4646c0e62e, no must (finding read-FILE-TYPES-1-3). Three small shoulds stand in open-file-check-small: take them if you have room, or leave them there. A cure of them is a new commit and only that difference is read. Delete this note when you have seen it.
