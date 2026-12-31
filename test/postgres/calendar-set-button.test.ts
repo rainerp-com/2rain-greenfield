@@ -16,6 +16,7 @@ import {
   popupOptionId,
 } from '../../packages/customization/src/popup-revision.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import { NO_OTHER_CURRENCIES } from '../helpers/books-design.js';
 import { engineForm, engineHttp } from '../helpers/engine-press.js';
 import { ledgerFileWorld } from '../helpers/ledger-file-world.js';
 import {
@@ -47,15 +48,7 @@ test(
       label: LABEL,
     });
     // The ready page of a company has all the buttons that one place takes.
-    const [first] = option.existing;
-    const room = {
-      ...first!,
-      kind: 'addPopupActionRevision',
-      revisionId: randomUUID(),
-      predecessor: first!.revisionId,
-      status: 'retired',
-    };
-    const chain = [room, button];
+    const chain = [NO_OTHER_CURRENCIES as unknown as typeof button, button];
     await withMonthlyBooks('calendar-set-button', chain, async (books) => {
       const w = await ledgerFileWorld(books);
       const mill = await w.company('MILL', 'River Mill');
