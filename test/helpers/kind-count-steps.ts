@@ -5,6 +5,13 @@
  * things that are no stock and are only kept (a workshop's jigs). Machines and
  * jigs are test cases only (rule 17).
  */
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import type { LayoutDefinition } from '../../packages/canonical-model/src/layout.js';
+import { popupOptions } from '../../packages/canonical-model/src/popup-actions.js';
+import {
+  popupCommand,
+  popupOptionId,
+} from '../../packages/customization/src/popup-revision.js';
 import {
   bookableResourceTargets,
   bookingOwnerTargets,
@@ -322,4 +329,62 @@ export const LINED_JOB_STEPS: readonly Step[] = [
         short: 'stop',
       }),
   },
+];
+
+/** COUNT-BUTTON-2: a button of the company's own that starts a Task of the job's
+ * page. Read with what binds a stored button, as a company made it before
+ * Customize left the Task out. */
+const ownButton = (label: string, task: string, scan = false): Step => ({
+  name: `The company’s own button “${label}”`,
+  draft: (authored) => {
+    const def = normalizeApplicationPackage(
+      authored,
+    ) as unknown as LayoutDefinition;
+    const options = popupOptions(
+      def,
+      def.surfaces.find((s) => s.surfaceId === `${N}surface.${JOB}_detail`)!,
+    );
+    const option = options.find((o) => o.task && o.label === task);
+    if (!option) throw new Error(`the page of the job has no Task “${task}”`);
+    return popupCommand(options, {
+      option: popupOptionId(option),
+      label,
+      inputs: option.fields.map(({ id }) => ({ binding: id, source: 'entry' })),
+      ...(scan && { scan: { on: 'record', at: ['link'] } }),
+    });
+  },
+});
+export const COUNT_TASK = 'Change how many Jig by kind';
+export const OWN = {
+  cancel: 'We do not need it',
+  later: 'Keep a spare',
+  count: 'How many jigs now',
+} as const;
+/** One on a Task that works, one on a Task that came to the page later, and one
+ * on the Task that refuses every answer. */
+export const OWN_BUTTON_STEPS: readonly Step[] = [
+  ...LINED_JOB_STEPS,
+  {
+    name: 'A job books a spare jig too',
+    draft: (authored) =>
+      draftBookingSlot(
+        bookableResourceTargets(authored as never),
+        bookingOwnerTargets(authored as never),
+        {
+          kind: 'declareBookingSlot',
+          bookingSlot: {
+            action: 'declare',
+            ownerEntityId: entity(JOB),
+            resourceEntityId: entity(JIG),
+            role: 'spare',
+            roleLabel: 'Spare',
+            fulfilment: 'tracked',
+            maxBackdateDays: 1,
+          },
+        },
+      ),
+  },
+  ownButton(OWN.cancel, 'Cancel Jig by kind'),
+  ownButton(OWN.later, 'Hold Spare'),
+  ownButton(OWN.count, COUNT_TASK, true),
 ];

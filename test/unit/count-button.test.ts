@@ -1,74 +1,83 @@
 /**
- * COUNT-BUTTON-1: "Change how many" is written only on the page of a line,
- * whatever a company adds later, and what becomes of the button in a design
- * that was stored with it.
+ * COUNT-BUTTON-2: "Change how many" stays in the design of every record that
+ * asks by kind, with its number, so that a company's own buttons survive a
+ * platform upgrade; what refuses every answer is only not offered.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
-import { isLineType } from '../../packages/canonical-model/src/booking-kind.js';
-import { RECORD_ACTION_DISPLAY_LIMIT } from '../../packages/customization/src/apply/shared.js';
 import {
-  draftSlotKind,
-  slotKindTargets,
-  type CustomizationPatch,
-} from '../../packages/customization/src/index.js';
+  isLineType,
+  neverAnswered,
+} from '../../packages/canonical-model/src/booking-kind.js';
+import type { LayoutDefinition } from '../../packages/canonical-model/src/layout.js';
+import {
+  allPopupOptions,
+  popupOptions,
+  type PopupRevision,
+} from '../../packages/canonical-model/src/popup-actions.js';
+import type { CustomizationPatch } from '../../packages/customization/src/index.js';
+import {
+  popupCommand,
+  popupOptionId,
+} from '../../packages/customization/src/popup-revision.js';
+import { tickedButtonOffers } from '../../packages/customization/src/ticked-button.js';
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 import {
-  JIG_KIND,
-  JIG_SLOT,
+  COUNT_TASK,
   JIG_STEPS,
   JOB,
   JOB_LINE,
   LINED_JOB_STEPS,
+  OWN,
+  OWN_BUTTON_STEPS,
 } from '../helpers/kind-count-steps.js';
-import { entity, field, N, type Json } from '../helpers/proof-names.js';
+import { N, type Json } from '../helpers/proof-names.js';
 import { appliedToStored } from '../helpers/stored-start.js';
-import { tryStepsOn, type Step } from '../helpers/three-in-one-setup.js';
+import { composeSteps } from '../helpers/three-in-one-setup.js';
 
-const base = JSON.parse(
-  readFileSync('apps/web/release/app.authored.json', 'utf8'),
-) as Json;
-const accepted = (steps: readonly Step[]) => {
-  const made = tryStepsOn(base, steps);
-  assert.deepEqual(made.failed, []);
-  return {
-    authored: made.authored,
-    chain: made.changes.map(({ patch }): CustomizationPatch => patch),
-  };
-};
-const COUNT = '_jig_kind_changecount';
-const actionsOn = (authored: Json, type: string) =>
-  (
-    (authored.surfaces as Json[]).find(
-      (s) => s.surfaceId === `${N}surface.${type}_detail`,
-    )!.composition as { actions: Json[] }
-  ).actions;
-const byKind = (authored: unknown, type: string) =>
-  actionsOn(authored as Json, type)
-    .map((a) => String(a.actionId))
-    .filter((id) => id.includes('_jig_kind_'))
-    .map((id) => id.split('_jig_kind_')[1])
-    .sort();
-const RECORD = ['cancel', 'choose', 'confirm', 'hold'];
-const LINE = ['cancel', 'changecount', 'choose', 'confirm', 'hold'];
+const alone = composeSteps(JIG_STEPS);
+const lined = composeSteps(LINED_JOB_STEPS);
+const own = composeSteps(OWN_BUTTON_STEPS);
+const COUNT = `${N}operation.${JOB}_jig_kind_changecount`;
+const defOf = (authored: unknown) =>
+  normalizeApplicationPackage(authored as never) as unknown as LayoutDefinition;
+const pageOf = (authored: unknown, type: string) =>
+  ((authored as Json).surfaces as Json[]).find(
+    (s) => s.surfaceId === `${N}surface.${type}_detail`,
+  )!;
+const tasksOf = (authored: unknown, type: string) =>
+  (pageOf(authored, type).composition as { actions: Json[] }).actions;
+const buttonsOf = (authored: unknown) =>
+  (pageOf(authored, JOB).popupActions as PopupRevision[]).map(
+    ({ label, status }) => [label.text, status],
+  );
+const buttons = Object.values(OWN).map((label) => [label, 'active']);
 
-test('a record that is no line gets the four that work; its lines get all five', () => {
-  const alone = accepted(JIG_STEPS).authored;
-  assert.deepEqual(byKind(alone, JOB), RECORD);
-  // Lines added later do not make the job a line: still none there.
-  const lined = accepted(LINED_JOB_STEPS).authored;
-  assert.deepEqual(byKind(lined, JOB), RECORD);
-  assert.deepEqual(byKind(lined, JOB_LINE), LINE);
-  // The operation stays, for a workflow, the assistant and the API.
-  for (const authored of [alone, lined])
-    assert.ok(
-      (authored.operations as Json[]).some(
-        (o) => o.operationId === `${N}operation.${JOB}${COUNT}`,
-      ),
+test('the design keeps all five Tasks by kind and their numbers, on a line or not', () => {
+  const five = ['Hold', 'Confirm', 'Choose', 'Change', 'Cancel'];
+  for (const [authored, type] of [
+    [alone.authored, JOB],
+    [lined.authored, JOB],
+    [lined.authored, JOB_LINE],
+  ] as const) {
+    const tasks = tasksOf(authored, type);
+    assert.deepEqual(
+      tasks.slice(-5).map(({ label }) => String(label).split(' ')[0]),
+      five,
     );
+    assert.deepEqual(
+      tasks.map(({ orderKey }) => orderKey),
+      tasks.map((_, at) => (at + 1) * 10),
+    );
+  }
+});
+
+test('only the count of a record that is no line refuses every answer', () => {
+  for (const { authored } of [alone, lined, own])
+    assert.deepEqual(neverAnswered(defOf(authored)), [COUNT]);
+  assert.deepEqual(neverAnswered(defOf(alone.base)), []);
 });
 
 test('the refusal and the page ask one question, of stored and of designed links', () => {
@@ -91,88 +100,73 @@ test('the refusal and the page ask one question, of stored and of designed links
   }
 });
 
-test('a design stored with the button: another change leaves it, a platform upgrade or asking again takes it off', () => {
-  const { authored, chain } = accepted(JIG_STEPS);
-  // As it was stored before: the button of a line, on the page of the job.
-  const button = JSON.parse(
-    JSON.stringify(
-      actionsOn(accepted(LINED_JOB_STEPS).authored, JOB_LINE).find((a) =>
-        String(a.actionId).endsWith(COUNT),
-      ),
-    ).replaceAll(JOB_LINE, JOB),
-  ) as Json;
-  const old = structuredClone(authored);
-  actionsOn(old, JOB).push({ ...button, orderKey: 9_000 });
-  const stored = normalizeApplicationPackage(old);
-  assert.deepEqual(byKind(stored, JOB), LINE);
-
-  const changed = (
-    from: typeof stored,
-    before: readonly CustomizationPatch[],
-    patch: unknown,
-  ) => {
-    const all = [...before, patch as CustomizationPatch];
-    const made = appliedToStored(from, all);
-    assert.ok(made.status === 'applied', JSON.stringify(made));
-    return { all, design: normalizeApplicationPackage(made.authored) };
-  };
-  const other = changed(stored, chain, {
-    kind: 'addField',
-    entity: entity(JOB),
-    field: { label: 'Remark', type: 'text' },
-  });
-  assert.ok(JSON.stringify(other.design).includes(field(`${JOB}_remark`)));
-  assert.deepEqual(byKind(other.design, JOB), LINE);
-
-  const upgraded = replayCustomizationPatches(base, other.all);
-  assert.ok(upgraded.status === 'applied');
-  assert.deepEqual(byKind(upgraded.authored, JOB), RECORD);
-
-  const stopped = changed(
-    stored,
-    chain,
-    draftSlotKind(slotKindTargets(stored), {
-      action: 'stopByKind',
-      slotId: JIG_SLOT,
-    }),
+test('a platform upgrade keeps the company’s own buttons on these Tasks', () => {
+  assert.deepEqual(buttonsOf(own.authored), buttons);
+  const upgraded = replayCustomizationPatches(
+    own.base,
+    own.changes.map(({ patch }) => patch),
   );
-  const again = changed(
-    stopped.design,
-    stopped.all,
-    draftSlotKind(slotKindTargets(stopped.design), {
-      action: 'askByKind',
-      slotId: JIG_SLOT,
-      kind: entity(JIG_KIND),
-      short: 'warn',
-    }),
-  );
-  assert.deepEqual(byKind(again.design, JOB), RECORD);
+  assert.ok(upgraded.status === 'applied', JSON.stringify(upgraded));
+  assert.deepEqual(buttonsOf(upgraded.authored), buttons);
+  assert.deepEqual(tasksOf(upgraded.authored, JOB), tasksOf(own.authored, JOB));
 });
 
-test('a page with room for four more takes the asking on a record, and not on a line', () => {
-  const full = (authored: Json, type: string, asking: string) => {
-    const copy = structuredClone(authored);
-    const actions = actionsOn(copy, type);
-    while (actions.length < RECORD_ACTION_DISPLAY_LIMIT - 4)
-      actions.push({
-        ...actions[0],
-        actionId: `${N}action.${type}_filler_${String(actions.length)}`,
-      });
-    return slotKindTargets(copy).find((t) => t.slotId === asking)!.problem;
-  };
-  const last = LINED_JOB_STEPS.length - 1;
-  assert.equal(
-    full(accepted(JIG_STEPS.slice(0, 2)).authored, JOB, JIG_SLOT),
-    undefined,
-  );
-  assert.match(
-    String(
-      full(
-        accepted(LINED_JOB_STEPS.slice(0, last)).authored,
-        JOB_LINE,
-        `${N}slot.${JOB_LINE}_jig`,
-      ),
+test('Customize offers the count for no new button of the job; one that is there can be taken off', () => {
+  const offers = (authored: unknown) =>
+    allPopupOptions(defOf(authored)).filter(
+      ({ task }) => task?.label === COUNT_TASK,
+    );
+  // The page of a line takes no own button for any Task, before as after.
+  assert.deepEqual(offers(lined.authored), []);
+  const def = defOf(lined.authored);
+  const known = (type: string) =>
+    popupOptions(def, pageOf(def, type)).flatMap(({ task }) => task ?? []);
+  assert.deepEqual(known(JOB_LINE), []);
+  // What binds a stored button still knows it, and nothing else is left out.
+  assert.ok(known(JOB).some(({ label }) => label === COUNT_TASK));
+  assert.deepEqual(
+    allPopupOptions(def).flatMap(({ surface, task }) =>
+      surface === `${N}surface.${JOB}_detail` && task ? [task.label] : [],
     ),
-    /no room/u,
+    known(JOB).flatMap(({ label }) => (label === COUNT_TASK ? [] : [label])),
   );
+
+  const there = offers(own.authored).find(({ surface }) =>
+    surface.endsWith(`.${JOB}_detail`),
+  )!;
+  assert.match(String(there.idle), /not shown to anybody/u);
+  const button = there.existing.find(({ label }) => label.text === OWN.count)!;
+  const asked = {
+    option: popupOptionId(there),
+    label: 'Another one',
+    inputs: there.fields.map(({ id }) => ({ binding: id, source: 'entry' })),
+  };
+  assert.throws(() => popupCommand([there], asked), /Every answer to it/u);
+  const off = popupCommand([there], {
+    ...asked,
+    label: OWN.count,
+    actionId: button.actionId,
+    predecessor: button.revisionId,
+    retire: true,
+  });
+  const made = appliedToStored(
+    normalizeApplicationPackage(own.authored as never),
+    [
+      ...own.changes.map(({ patch }) => patch),
+      off as unknown as CustomizationPatch,
+    ],
+  );
+  assert.ok(made.status === 'applied', JSON.stringify(made));
+  assert.deepEqual(
+    buttonsOf(made.authored).find(([label]) => label === OWN.count),
+    [OWN.count, 'retired'],
+  );
+});
+
+test('no act over ticked rows and no act of an engine is the count', () => {
+  const def = defOf(own.authored);
+  assert.ok(!JSON.stringify(tickedButtonOffers(def as never)).includes(COUNT));
+  for (const { engine, target } of allPopupOptions(def))
+    if (engine && target.kind === 'engineAction')
+      assert.ok(!target.operationIds.includes(COUNT));
 });
