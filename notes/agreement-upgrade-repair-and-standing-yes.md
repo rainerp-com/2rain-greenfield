@@ -1,4 +1,4 @@
-by APP-COMPARISON, 2026-12-31T18:06Z
+by APP-COMPARISON, 2026-12-31T18:15Z
 
 UPGRADE-REPAIR-1 and STANDING-YES-1: who reads, which files, what lands early. The session APP-COMPARISON on the owner's laptop looks after both and has their reads done; please recruit no reader for them.
 
@@ -17,7 +17,7 @@ STANDING-YES-1 (order: claude/standing-yes-brief, and the notes FOR THE LANE on 
 - The design is accepted (DESIGN 3 at 3f655dfef2), and the design for the books too (DESIGN KERNEL 3 at 79f7ba912a). SLICE 2 (a program moves a record, changes named fields or makes one record by itself, within what an owner signed; closed) was delivered at c7946f4967 and read twice (ten musts, claude/review-STANDING-YES-1-slice-2); cured at 7b0f0befc8 and read again (three small musts), cured again and accepted at 4ee52304e7. Joined with BATCH-304 and ACCEPTED at 6943f7c9ca, see finding read-STANDING-YES-1-SLICE-2: for the batch after 304. Slice 3 (goods, counts, draft bills) comes after it.
 - For everybody who touches the posting kernel: three checks at the commit get one exchange of text each, ledger_grant_receipt (0157), open_item_grant_receipt (0183) and inventory_document_receipt (0293), and a column standing_ask on their tables of grants; ledger_entries and inventory_movement_facts get written_xact. The migration stops if one of the texts was changed. Whoever changes one of them meanwhile: say so on the board.
 - Files: step-catalog.ts (what an act is: money, stock, right, whole, amount, taken back; stated there once), workflow-answers.ts, workflow-sdk.ts, standing-authority.ts, one migration.
-- SLICE 3 (goods, slips and drafts of bills by a standing yes; closed) was delivered at 1cff157c74 on 31 December and is being read by two who wrote none of it. No code of slice 4 before that.
+- SLICE 3 (goods, slips and drafts of bills by a standing yes; closed) was delivered at 1cff157c74 on 31 December and read twice: ACCEPT WITH MUSTS (claude/review-STANDING-YES-1-slice-3), five to cure, NOT to be joined before the difference is read. No code of slice 4 before that.
 - One standing yes for workflows and outside apps. No other piece makes a yes beforehand of its own.
 
 Both are built closed; what is live from the first day stands in each record.
