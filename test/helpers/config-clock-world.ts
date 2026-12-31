@@ -45,7 +45,7 @@ export function clockedOf(at: ConfigWorld, driver: ConfigDriver) {
     edit: (type: string, recordId: string) =>
       edit(type, recordId, { name: 'Another name' }),
     /** A clock takes no revision of its record: it changes nothing there. */
-    press: (
+    press: async (
       type: string,
       does: string,
       recordId: string,
@@ -55,7 +55,17 @@ export function clockedOf(at: ConfigWorld, driver: ConfigDriver) {
       driver.invoke(
         who,
         operation(`${type}_${does}`),
-        { recordId, ...(given ? { arguments: given } : {}) },
+        {
+          recordId,
+          ...(does.startsWith('action_')
+            ? {
+                expectedRevision: (
+                  await at.world.read(`custom_${type}`, recordId)
+                ).revision,
+              }
+            : {}),
+          ...(given ? { arguments: given } : {}),
+        },
         false,
       ),
     /** Archived, as it stands now. */
@@ -119,6 +129,15 @@ export function clockedOf(at: ConfigWorld, driver: ConfigDriver) {
            AS $$ SELECT '${moment}'::timestamptz $$`,
       ),
     noCalendar: () => books.noCalendar(),
+    /** The company keeps the clock of this place from now on. */
+    zone: (name: string) =>
+      books.trusted(
+        ['SET LOCAL session_replication_role = replica', []],
+        [
+          'UPDATE platform.business_calendar_versions SET time_zone = $1',
+          [name],
+        ],
+      ),
     async closeBooks(day: string) {
       await books.start('2026-01-01');
       await books.close(day);

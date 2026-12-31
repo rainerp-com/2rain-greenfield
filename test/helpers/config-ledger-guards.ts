@@ -3,12 +3,7 @@
  * it from the database), and the accounts it books on. `LEDGER` and `LOOKS` say
  * of each what no statement tells, and why.
  */
-import {
-  all,
-  but,
-  type List,
-  type Look,
-} from './config-guards.js';
+import { all, but, type List, type Look } from './config-guards.js';
 
 /** Every function that stands as a trigger on a table these acts write, and what
  * it is for. One that is not here is new: open it, state what it refuses, and
@@ -257,9 +252,12 @@ export const LOOKS: Readonly<Record<string, Look>> = {
         'bank.depositUnavailable bank.reconciliationAmbiguous bank.reconciliationUnavailable',
       ),
     },
-    unknown: { payouts: `pay.unavailable pay.payoutBefore pay.payoutDiffers pay.payoutNotSent
+    unknown: {
+      payouts: `pay.unavailable pay.payoutBefore pay.payoutDiffers pay.payoutNotSent
         pay.trial pay.broughtAlready pay.partNotTakenBack pay.partNotBooked
-        pay.payoutOnlyCosts`, [open('bank_deposit')]: DOLLARS },
+        pay.payoutOnlyCosts`,
+      [open('bank_deposit')]: DOLLARS,
+    },
     accounts: {
       'the bank account': 'bank.accountNotBank',
       'the account where the money waits': 'ledger.accountInactive',

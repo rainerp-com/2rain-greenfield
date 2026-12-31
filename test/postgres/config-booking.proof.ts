@@ -12,6 +12,7 @@ import {
 } from '../../packages/canonical-model/src/config-check.js';
 import { BUSINESS_ZONE } from '../../packages/canonical-model/src/config-blocks-booking.js';
 import { sayWay } from '../helpers/config-ways.js';
+import { readerDesign } from '../helpers/config-booking-reader.js';
 import { hireRelease, type Row } from '../helpers/company-rule-fixture.js';
 import {
   beaconVoyage,
@@ -20,6 +21,7 @@ import {
   fullWatch,
   lampWatch,
   linedRound,
+  wholeWatch,
 } from '../helpers/config-booking.js';
 import {
   hour,
@@ -1091,5 +1093,586 @@ at(
     );
     assert.equal(await press('horn', 'action_pass', horn), 'succeeded');
     await tries('all there', LINE, 'horn_start', id, await pinned(), null);
+  },
+);
+
+// ------------------------------- the cure: what the reader and the list found
+
+/** Held and confirmed, and handed over where that is asked; all of it goes. */
+const lends = async (
+  { tries, pin }: Desk,
+  type: string,
+  role: string,
+  owner: string,
+  thing: string,
+  interval: Values,
+  acts: readonly string[] = ['confirm', 'start'],
+  who?: Run,
+) => {
+  const given = { resourceId: thing, quantity: '1', interval };
+  await tries('all there', type, `${role}_hold`, owner, given, null, who);
+  for (const act of acts)
+    await tries(
+      'all there',
+      type,
+      `${role}_${act}`,
+      owner,
+      await pin(owner, type, role),
+      null,
+      who,
+    );
+};
+/** The moment of this hour of a day, as a page gives a time that is typed. */
+const typed = (days: number, at: string) =>
+  new Date(`${hour(days, at)}:00-06:00`).toISOString();
+
+at(
+  'a bike that is late',
+  () => readerDesign('bikes'),
+  async (desk) => {
+    const { make, tries, pin, later, world } = desk;
+    const [bike, other] = [await make('bike'), await make('bike')];
+    const [first, second, third] = [
+      ...[await make('hire'), await make('hire'), await make('hire')],
+    ] as [string, string, string];
+    const counter = world.people.get('somebody with the role “Counter”')!;
+    const change = async (
+      what: string,
+      of: string,
+      interval: Values,
+      code: string | null,
+    ) =>
+      tries(
+        what,
+        'hire',
+        'bike_change_interval',
+        of,
+        { ...(await pin(of, 'hire', 'bike')), interval },
+        code,
+      );
+    await lends(desk, 'hire', 'bike', third, bike, hours(6), ['confirm']);
+    const began = hours(1);
+    await lends(desk, 'hire', 'bike', first, bike, began, ['confirm'], counter);
+    await later(hoursUntil(1));
+    await tries(
+      'all there',
+      'hire',
+      'bike_start',
+      first,
+      await pin(first, 'hire', 'bike'),
+      null,
+      counter,
+    );
+    // Its hours are over, and it is still out: nobody gets it, for no day.
+    await later(hoursUntil(2));
+    const late = 'booking.capacityTaken';
+    await tries(
+      'late, and wanted for a later day',
+      'hire',
+      'bike_hold',
+      second,
+      { resourceId: bike, quantity: '1', interval: hours(5) },
+      late,
+    );
+    await change('late, and booked for another day', third, hours(7), late);
+    // Whoever has it may keep it longer, though its own hours are over.
+    await change('it stays longer', first, { ...began, end: hour(4) }, null);
+    await later(hoursUntil(7));
+    await change(
+      'only confirmed, and its hours are over',
+      third,
+      hours(9),
+      'booking.closed',
+    );
+    await tries(
+      'another one',
+      'hire',
+      'bike_hold',
+      second,
+      { resourceId: other, quantity: '1', interval: hours(9) },
+      null,
+    );
+    await tries(
+      'all there',
+      'hire',
+      'bike_return',
+      first,
+      await pin(first, 'hire', 'bike'),
+      null,
+      counter,
+    );
+    await tries(
+      'all there, now that it is back',
+      'hire',
+      'bike_hold',
+      third,
+      { resourceId: bike, quantity: '1', interval: hours(12) },
+      null,
+    );
+  },
+);
+
+at(
+  'a rental ends, and a party whose lines have tents',
+  () => readerDesign('rental'),
+  async (desk) => {
+    const { make, tries, pin } = desk;
+    const [tool, rental] = [await make('tool'), await make('rental')];
+    await lends(desk, 'rental', 'tool', rental, tool, fromNow(1), ['confirm']);
+    const does = async (what: string, act: string, code: string | null) =>
+      tries(
+        what,
+        'rental',
+        act,
+        rental,
+        act.startsWith('action')
+          ? undefined
+          : await pin(rental, 'rental', 'tool'),
+        code,
+      );
+    await does('all there', 'tool_start', null);
+    await does('out, and it goes on from there', 'action_agree', null);
+    await does('it is out', 'action_finish', 'MODULE_MOVE_BOOKINGS_OPEN');
+    await does('all there', 'tool_return', null);
+    await does('all there', 'action_finish', null);
+    // One that is only confirmed does not keep it from its end.
+    const [next, held] = [await make('rental'), await make('tool')];
+    await lends(desk, 'rental', 'tool', next, held, hours(5), ['confirm']);
+    for (const act of ['action_agree', 'action_finish'])
+      await tries('only confirmed', 'rental', act, next, undefined, null);
+  },
+);
+
+at(
+  'a party whose lines have tents',
+  () => readerDesign('ending'),
+  async (desk) => {
+    const { make, tries, pin } = desk;
+    const party = await make('party');
+    const line = await make(
+      'party_lines',
+      { line_number: '1', place: 'The lawn' },
+      { parent: party },
+    );
+    await lends(
+      ...[desk, 'party_lines', 'tent', line, await make('tent'), fromNow(1)],
+    );
+    const end = (what: string, code: string | null) =>
+      tries(what, 'party', 'action_end', party, undefined, code);
+    await end('a line has a tent', 'MODULE_MOVE_BOOKINGS_OPEN');
+    await tries(
+      'all there',
+      'party_lines',
+      'tent_return',
+      line,
+      await pin(line, 'party_lines', 'tent'),
+      null,
+    );
+    await end('all there', null);
+  },
+);
+
+at(
+  'a trip that brings its van back itself',
+  () => readerDesign('moved'),
+  async (desk) => {
+    const { make, note } = desk;
+    const van = await make('van');
+    const trip = await make('trip', {}, { van });
+    await lends(desk, 'trip', 'van', trip, van, fromNow(1));
+    const moves = async (does: string, id: string) =>
+      desk.driver.invoke(
+        desk.driver.owner(),
+        operation(`trip_action_${does}`),
+        { recordId: id },
+        true,
+      );
+    // “Not known” in the check, for it hangs on what the steps took: this one
+    // went by, though the van was still booked out to it.
+    assert.equal(await moves('go', trip), 'succeeded');
+    note(`End: ${await moves('end', trip)}`);
+  },
+);
+
+const SIZES = ['small', 'large'] as const;
+at(
+  'two lists of sizes that have to match',
+  () => readerDesign('twoLists'),
+  async ({ make, tries }) => {
+    const option = (type: string, one: string) =>
+      id(`option.custom_${type}_size_${one}`);
+    for (const mine of SIZES)
+      for (const theirs of SIZES)
+        await tries(
+          `hire ${mine}, bike ${theirs}`,
+          'hire',
+          'bike_hold',
+          await make('hire', { size: option('hire', mine) }),
+          {
+            resourceId: await make('bike', { size: option('bike', theirs) }),
+            ...{ quantity: '1', interval: hours(5) },
+          },
+          'booking.resourceIneligible',
+        );
+  },
+);
+at(
+  'two sizes that are typed, and a return that is taken back',
+  () => readerDesign('putRight'),
+  async (desk) => {
+    const { make, tries, pin, entry, edit, later } = desk;
+    const [bike, hire] = [
+      await make('bike', { size: 'Large' }),
+      await make('hire', { size: 'Small' }),
+    ];
+    await tries(
+      'another size',
+      'hire',
+      'bike_hold',
+      hire,
+      { resourceId: bike, quantity: '1', interval: fromNow(4) },
+      'booking.resourceIneligible',
+    );
+    await edit('hire', hire, { size: 'Large' });
+    await lends(desk, 'hire', 'bike', hire, bike, fromNow(4));
+    await later(30);
+    await tries(
+      'all there',
+      'hire',
+      'bike_return',
+      hire,
+      await pin(hire, 'hire', 'bike'),
+      null,
+    );
+    await later(60);
+    const back = async (what: string, code: string | null) =>
+      tries(
+        what,
+        'hire',
+        'bike_correct',
+        hire,
+        {
+          ...(await entry(hire, 'hire', 'bike')),
+          ...{ reason: 'It is still there', takeBack: true },
+        },
+        code,
+      );
+    // Somebody booked it since, for hours that it had.
+    const next = await make('hire', { size: 'Large' });
+    await lends(desk, 'hire', 'bike', next, bike, hours(2), []);
+    await back('booked by another since', 'booking.noLongerAvailable');
+    await tries(
+      'all there',
+      'hire',
+      'bike_cancel',
+      next,
+      await pin(next, 'hire', 'bike'),
+      null,
+    );
+    await edit('hire', hire, { size: 'Small' });
+    await back('another size since', 'booking.resourceIneligible');
+    await edit('hire', hire, { size: 'Large' });
+    await back('all there', null);
+  },
+);
+
+at(
+  'a lamp that somebody else has',
+  () => bookingDesign(fullWatch()),
+  async (desk) => {
+    const { make, tries, pin, later } = desk;
+    const sort = await make('make');
+    const lampOf = () => make('lamp', {}, { make: sort });
+    const watch = 'watch';
+    const [one, two, three] = [
+      ...[await make(watch), await make(watch), await make(watch)],
+    ] as [string, string, string];
+    const [lamp, other] = [await lampOf(), await lampOf()];
+    const act = async (
+      what: string,
+      does: string,
+      of: string,
+      more: Values,
+      code: string | null,
+    ) =>
+      tries(
+        what,
+        watch,
+        `lamp_${does}`,
+        of,
+        { ...(await pin(of, watch, 'lamp')), ...more },
+        code,
+      );
+    const why = { reason: 'So it was' };
+    // One is out past its hours when another one's begin.
+    await lends(desk, watch, 'lamp', one, lamp, hours(1), ['confirm']);
+    await lends(
+      ...[desk, watch, 'lamp', two, lamp, hours(1, '12:00', '15:00')],
+      ['confirm'],
+    );
+    await lends(
+      ...[desk, watch, 'lamp', three, other, hours(1, '10:00', '20:00')],
+      ['confirm'],
+    );
+    await later(hoursUntil(1, '10:10'));
+    await act('all there', 'start', one, {}, null);
+    await act('all there', 'start', three, {}, null);
+    await later(hoursUntil(1, '12:30'));
+    await act(
+      'the other one is late with somebody else',
+      'exchange',
+      three,
+      { ...why, replacementResourceId: lamp },
+      'booking.capacityTaken',
+    );
+    await act('all there', 'return', one, {}, null);
+    await later(hoursUntil(1, '12:40'));
+    await act(
+      'it was with somebody else at that time',
+      'start',
+      two,
+      { ...why, effectiveAt: typed(1, '12:15') },
+      'booking.historicalOverlap',
+    );
+    await act(
+      'all there, at a time when it was back',
+      'start',
+      two,
+      { ...why, effectiveAt: typed(1, '12:35') },
+      null,
+    );
+    await later(hoursUntil(1, '13:00'));
+    await act('all there', 'return', two, {}, null);
+    await later(hoursUntil(1, '13:10'));
+    const swap = { ...why, replacementResourceId: lamp };
+    await act(
+      'the other one was with somebody else at that time',
+      'exchange',
+      three,
+      { ...swap, effectiveAt: typed(1, '12:50') },
+      'booking.historicalOverlap',
+    );
+    await act(
+      'before it was handed over',
+      'exchange',
+      three,
+      { ...swap, effectiveAt: typed(1, '09:00') },
+      'booking.inconsistentTimeline',
+    );
+    await act('all there', 'exchange', three, swap, null);
+  },
+);
+
+at(
+  'a lamp that goes out after its hours',
+  () => bookingDesign(fullWatch()),
+  async (desk) => {
+    const { make, tries, pin, later, zone } = desk;
+    const sort = await make('make');
+    const lamp = await make('lamp', {}, { make: sort });
+    const watch = 'watch';
+    const [late, next, old] = [
+      ...[await make(watch), await make(watch), await make(watch)],
+    ] as [string, string, string];
+    const start = async (
+      what: string,
+      of: string,
+      end: string,
+      code: string | null,
+    ) =>
+      tries(
+        what,
+        watch,
+        'lamp_start',
+        of,
+        {
+          ...(await pin(of, watch, 'lamp')),
+          interval: { ...hours(2), end },
+        },
+        code,
+      );
+    await lends(desk, watch, 'lamp', late, lamp, hours(2), ['confirm']);
+    await lends(desk, watch, 'lamp', next, lamp, hours(5), ['confirm']);
+    await lends(
+      ...[desk, watch, 'lamp', old, await make('lamp', {}, { make: sort })],
+      ...([hours(2), ['confirm']] as const),
+    );
+    await later(hoursUntil(3));
+    await start(
+      'until somebody else has it',
+      late,
+      hour(6),
+      'booking.newEndTaken',
+    );
+    await zone('America/New_York');
+    await start(
+      'no such hour',
+      late,
+      '2027-03-14T02:30',
+      'booking.unresolvedBoundary',
+    );
+    await zone('America/Regina');
+    await start('all there', late, hour(4), null);
+    await later(hoursUntil(40));
+    await start('far too late', old, hour(42), 'booking.closed');
+  },
+);
+
+at(
+  'a new end, by who may not change the hours',
+  () =>
+    bookingDesign([
+      ...fullWatch(),
+      role('lender', 'Lender', [
+        ...['watch_read', 'watch_create', 'watch_update', 'lamp_read'],
+        'watch_bookings',
+      ]),
+      {
+        // Customize names a role here by the key under which it is stored.
+        kind: 'narrowPermission',
+        roleKey: 'staff-business:lender:1f9d66ab-4511-41df-ad09-23de7b954032',
+        target: {
+          kind: 'operation',
+          id: operation('watch_lamp_change_interval'),
+        },
+      },
+    ]),
+  async (desk) => {
+    const { make, tries, pin, later, world } = desk;
+    const lamp = await make('lamp', {}, { make: await make('make') });
+    const watch = await make('watch');
+    await lends(desk, 'watch', 'lamp', watch, lamp, hours(2), ['confirm']);
+    await later(hoursUntil(3));
+    const start = async (what: string, code: string | null, who?: Run) =>
+      tries(
+        what,
+        'watch',
+        'lamp_start',
+        watch,
+        {
+          ...(await pin(watch, 'watch', 'lamp')),
+          interval: { ...hours(2), end: hour(4) },
+        },
+        code,
+        who,
+      );
+    await start(
+      'may hand it over, and change no hours',
+      'booking.newEndNotPermitted',
+      world.people.get('somebody with the role “Lender”')!,
+    );
+    await start('all there', null);
+  },
+);
+
+at(
+  'what is recorded in the wrong order',
+  () => bookingDesign(fullWatch()),
+  async (desk) => {
+    const { make, tries, pin, entry, later } = desk;
+    const lamp = await make('lamp', {}, { make: await make('make') });
+    const watch = await make('watch');
+    const why = { reason: 'So it was' };
+    const act = async (
+      what: string,
+      does: string,
+      more: Values,
+      code: string | null,
+      of: () => Promise<Values> = () => pin(watch, 'watch', 'lamp'),
+    ) =>
+      tries(
+        what,
+        'watch',
+        `lamp_${does}`,
+        watch,
+        { ...(await of()), ...more },
+        code,
+      );
+    const last = () => entry(watch, 'watch', 'lamp', 'pause');
+    const down = { ...why, pauseReason: 'serviceInterrupted' };
+    const stop = { ...why, pauseReason: 'operatorRequested' };
+    await lends(
+      desk,
+      'watch',
+      'lamp',
+      watch,
+      lamp,
+      hours(1, '08:00', '20:00'),
+      ['confirm'],
+    );
+    await later(hoursUntil(1, '08:10'));
+    await act('all there', 'start', {}, null);
+    await later(hoursUntil(1, '09:00'));
+    await act('all there', 'down', down, null);
+    await later(hoursUntil(1, '10:00'));
+    const at = (time: string) => ({ ...why, effectiveAt: typed(1, time) });
+    await act(
+      'before it was down',
+      'works_again',
+      at('08:30'),
+      'booking.invalidPause',
+    );
+    await act('all there', 'works_again', at('09:30'), null);
+    await act('all there', 'charge_stop', stop, null);
+    const first = await last();
+    await later(hoursUntil(1, '11:00'));
+    await act(
+      'before it stopped',
+      'charge_go_on',
+      at('09:45'),
+      'booking.invalidPause',
+    );
+    await act('all there', 'charge_go_on', {}, null);
+    await act(
+      'the charge went on since',
+      'correct_moment',
+      {
+        ...{ ...first, ...(await pin(watch, 'watch', 'lamp')) },
+        ...{ evidenceRevision: 2, ...why, void: true },
+      },
+      'booking.correctionNotLast',
+    );
+    await later(hoursUntil(1, '12:00'));
+    await act('all there', 'charge_stop', stop, null);
+    await act(
+      'within an earlier stop',
+      'correct_moment',
+      { ...why, start: typed(1, '10:30') },
+      'booking.inconsistentTimeline',
+      last,
+    );
+    await later(hoursUntil(1, '13:00'));
+    await act(
+      'before the charge stopped',
+      'collected',
+      { ...at('11:30'), pauseReason: 'collected' },
+      'booking.momentOrder',
+    );
+    await act('all there', 'collected', { pauseReason: 'collected' }, null);
+  },
+);
+at(
+  'a lamp with every setting there is',
+  () => bookingDesign(wholeWatch()),
+  async (desk) => {
+    const { make, tries } = desk;
+    const sort = await make('make');
+    const lamp = await make('lamp', { harbour: 'North' }, { make: sort });
+    const watch = await make('watch', { harbour: 'North' });
+    const hold = (what: string, interval: Values, code: string | null) =>
+      tries(
+        what,
+        'watch',
+        'lamp_hold',
+        watch,
+        { resourceId: lamp, quantity: '1', interval },
+        code,
+      );
+    await hold(
+      'at night',
+      hours(3, '20:00', '22:00'),
+      'booking.outsideWorkingCalendar',
+    );
+    await lends(desk, 'watch', 'lamp', watch, lamp, hours(3), ['confirm']);
   },
 );

@@ -253,18 +253,18 @@ export function watchesOf(at: ConfigWorld, driver: ConfigDriver) {
       }
       return null;
     },
-    /** Nobody ever said where the business is. */
+    /** Nobody ever said where the business is (0479: its own calendar is read). */
     noZone: () =>
       booksOf(at).trusted(
         ['SET LOCAL session_replication_role = replica', []],
-        ['DELETE FROM platform.inventory_tenant_calendars', []],
+        ['DELETE FROM platform.business_calendar_versions', []],
       ),
     /** The business keeps the clock of this place from now on. */
     zone: (name: string) =>
       booksOf(at).trusted(
         ['SET LOCAL session_replication_role = replica', []],
         [
-          'UPDATE platform.inventory_tenant_calendars SET time_zone = $1',
+          'UPDATE platform.business_calendar_versions SET time_zone = $1',
           [name],
         ],
       ),

@@ -20,8 +20,9 @@ import {
   ratedShifts,
   shifts,
 } from '../helpers/config-booking.js';
+import { readerDesign } from '../helpers/config-booking-reader.js';
 import { clockedOf, type Values } from '../helpers/config-clock-world.js';
-import { entity, operation, role } from '../helpers/config-made-up.js';
+import { entity, id, operation, role } from '../helpers/config-made-up.js';
 import { sayWay } from '../helpers/config-ways.js';
 import {
   ConfigDriver,
@@ -458,5 +459,106 @@ at(
     await tries('one put away still runs', 'shift', IN, next, undefined, taken);
     await tries('put away', 'shift', OUT, shift, running, null);
     await tries('all there', 'shift', IN, next, undefined, null);
+  },
+);
+
+// ------------------------------- the cure: what the reader and the list found
+
+at(
+  'a repair ends, and is called off',
+  () => readerDesign('ending'),
+  async ({ make, tries, link, mine, move }) => {
+    await link();
+    const STILL = 'MODULE_RECORD_STILL_HAS';
+    const clock = async (does: string, type: string, id: string) =>
+      tries(
+        'all there',
+        type,
+        does,
+        id,
+        does === OUT ? await mine(id) : undefined,
+        null,
+      );
+    for (const does of ['finish', 'call_off']) {
+      const repair = await make('repair');
+      const job = await make(
+        'repair_lines',
+        { line_number: '1', part: 'The wheel' },
+        { parent: repair },
+      );
+      for (const [type, id] of [
+        ['repair', repair],
+        ['repair_lines', job],
+      ] as const) {
+        await clock(IN, type, id);
+        await tries(
+          `somebody is clocked in on the ${type}`,
+          ...(['repair', `action_${does}`, repair, undefined, STILL] as const),
+        );
+        await clock(OUT, type, id);
+      }
+      await move('repair', does, repair);
+    }
+    // One that always leads on does not end, and is not stopped.
+    const wash = await make('wash');
+    await clock(IN, 'wash', wash);
+    await move('wash', 'hang_up', wash);
+    await clock(OUT, 'wash', wash);
+  },
+);
+
+at(
+  'a repair that is worked on only on the stand',
+  () => readerDesign('onTheStand'),
+  async ({ make, tries, link, mine, move }) => {
+    await link();
+    const repair = await make('repair');
+    const IT = ['repair', IN, repair, undefined] as const;
+    await tries(
+      'as it is brought',
+      ...IT,
+      'timeClock.stageNotAllowed',
+      undefined,
+      id('state.custom_repair_brought'),
+    );
+    await move('repair', 'take_up', repair);
+    await tries('all there', ...IT, null);
+    await tries('all there', 'repair', OUT, repair, await mine(repair), null);
+    await move('repair', 'take_down', repair);
+  },
+);
+at(
+  'a clock only at a stage that nothing leads to',
+  () => readerDesign('nowhere'),
+  async ({ make, tries, link }) => {
+    await link();
+    await tries(
+      'as it is brought',
+      ...(['repair', IN, await make('repair'), undefined] as const),
+      ...(['timeClock.stageNotAllowed', undefined] as const),
+      id('state.custom_repair_brought'),
+    );
+  },
+);
+
+at(
+  'an hour that comes twice',
+  () => bookingDesign(shifts()),
+  async ({ make, tries, link, now, zone, somebody }) => {
+    const [shift, worker] = [await make('shift'), await link()];
+    await zone('America/New_York');
+    await now('2027-12-01T15:00:00Z');
+    await tries(
+      'on the day the clocks go back',
+      'shift',
+      RIGHT,
+      shift,
+      {
+        ...{ act: 'add', workerRecordId: worker, reason: 'Forgotten' },
+        ...{ startedAt: '2027-11-07T01:30', endedAt: '2027-11-07T04:00' },
+      },
+      'timeClock.statedTimeTwice',
+      somebody('Putter'),
+    );
   },
 );

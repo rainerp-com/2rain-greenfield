@@ -39,8 +39,9 @@ import {
 } from './record-fact.js';
 
 /** Bookings read the zone and the first hour of the day of the whole business
- * (`inventory_tenant_calendars`), and not the calendar of a company: one may be
- * there without the other. No page sets it. */
+ * (`tenant_calendar_at`, 0479), and not the calendar of a company: one may be
+ * there without the other. No page of ours sets it; an owner can by a button that
+ * a company adds (`setCalendar`), once that is opened for the business. */
 export const BUSINESS_ZONE = Object.freeze({
   id: 'businessZone',
   label: 'the time zone of the whole business',
@@ -750,7 +751,7 @@ const BY: Readonly<Record<Stated, (at: At) => void>> = {
       'booking.endpointUnavailable',
       'the hours are read in the time zone of the whole business',
       { kind: 'filled', value: BUSINESS_ZONE.id },
-      'Have the time zone of the business set up before anybody works there.',
+      'Have the time zone of the business set up before anybody works there; an owner can do it by a button, where that is open for this business.',
     );
     const which = act(operationId, 'resourceId');
     ask(
