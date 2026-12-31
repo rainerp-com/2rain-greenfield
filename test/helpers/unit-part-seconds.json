@@ -3,6 +3,7 @@
   "default": 10,
   "files": {
     "test/unit/acct-doc-baseline.test.ts": 7,
+    "test/unit/act-asks.test.ts": 8,
     "test/unit/address-connector.test.ts": 9,
     "test/unit/agent-run-rights.test.ts": 8,
     "test/unit/agent-run-state.test.ts": 7,
