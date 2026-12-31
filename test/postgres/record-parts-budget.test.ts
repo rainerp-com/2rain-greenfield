@@ -17,7 +17,7 @@ import {
   layoutCommand,
   type LayoutTarget,
 } from '../../packages/customization/src/index.js';
-import { parseServerTiming } from '../../packages/postgres-provider/src/request-work-meter.js';
+import { RequestWorkMeter, parseServerTiming } from '../../packages/postgres-provider/src/request-work-meter.js';
 import {
   changed,
   JOB,
@@ -30,6 +30,12 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 
+const said: string[] = [];
+const observe = RequestWorkMeter.prototype.observe;
+RequestWorkMeter.prototype.observe = function (client, text, values) {
+  said.push(text.replace(/\s+/gu, ' ').slice(0, 170));
+  observe.call(this, client, text, values);
+};
 const PAGE = `${ns}surface.${JOB}_detail`;
 
 test(
@@ -66,12 +72,19 @@ test(
           const loaded = async () => {
             let response: Response | undefined;
             let html = '';
-            for (let load = 0; load < 3; load += 1) {
+            for (let load = 0; load < 6; load += 1) {
+              said.length = 0;
+              const t0 = Date.now();
               response = await fetch(target, {
                 headers: { cookie: 'northstar-demo-actor=manager' },
               });
               html = await response.text();
               assert.equal(response.status, 200);
+              const by = new Map<string, number>();
+              for (const one of said) by.set(one, (by.get(one) ?? 0) + 1);
+              console.log('LOAD', load, Date.now() - t0, 'ms', response.headers.get('server-timing'));
+              if (said.length > 60 && load >= 2)
+                for (const [one, n] of [...by].sort(([, a], [, b]) => b - a).slice(0, 25)) console.log('  Q', n, one);
             }
             const counts = parseServerTiming(
               response!.headers.get('server-timing'),
@@ -113,6 +126,9 @@ test(
             part: { label: 'Everything', entries: everything.slice(0, 24) },
           });
           await w.publish(first);
+          console.log('ONE PART');
+          await loaded();
+          console.log('TWO PARTS');
           if (everything.length > 24)
             await w.publish(
               layoutCommand(pageOf(changed(design, first)), {
