@@ -11,6 +11,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
     WHERE EXISTS (SELECT FROM platform.current_policy_memberships m WHERE (m.tenant_id,m.environment_id,m.principal_id)=
         (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),nullif(current_setting('north_star.principal_id',true),'')::uuid)
       AND m.revoked_at IS NULL AND (m.legal_entity_id IS NULL OR m.legal_entity_id=$1))
+    -- A company the ledger never saw is one all the same; what is no company is told nothing.
+    AND CASE WHEN EXISTS (SELECT FROM platform.ledger_companies c WHERE (c.tenant_id,c.environment_id,c.company_id)=
+        (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),$1)) THEN true
+      ELSE north_star_internal.ledger_company_live($1,false) IS NOT NULL END
 $$;
 
 -- The same of the company a stored record belongs to. Where every company has its first day there is nothing to
