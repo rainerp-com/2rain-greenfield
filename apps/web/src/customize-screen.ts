@@ -4136,6 +4136,9 @@ export const SIGNED_IN_FORMS: Readonly<
       ? `<section class="panel"><h3>Keep the buttons you have</h3>${keepsButtons(targets)}</section>`
       : '') +
     listedChangeKindForm(changeKindDescriptor('declareEnginePart')!, targets),
+  // ARRANGE-MENU-1: one form for the whole menu.
+  declareMenu: (targets) =>
+    listedChangeKindForm(changeKindDescriptor('declareMenu')!, targets),
   saveListView: savedViewPicker,
   // CALENDAR-SET-1: the acts of engines that open by a name of their own. Which
   // of them are open is asked where the forms are chosen, as for every row here.

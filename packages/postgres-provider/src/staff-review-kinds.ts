@@ -118,6 +118,9 @@ const REVIEWED_KINDS = [
   // PART-OPEN-1: the acts, lists and pages of an engine, put on a page or taken
   // off. It gives nobody a right and posts nothing: each act asks its own.
   'declareEnginePart',
+  // ARRANGE-MENU-1: where the links of the menu stand. It gives and takes nobody
+  // a right; the way back to Customize keeps its link.
+  'declareMenu',
 ] as const;
 
 /**
@@ -210,7 +213,6 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareTakenLimit',
   'declareFirstPage',
   'declareMenuCount',
-  'declareMenu',
   'declareCompanyLook',
   'declareStepDeadline',
   'limitBookingStates',
