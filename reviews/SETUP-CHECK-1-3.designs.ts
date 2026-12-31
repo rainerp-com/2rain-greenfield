@@ -2,7 +2,7 @@
  * READ-SETUP-CHECK-3. T01 to T20 were written down and pushed BEFORE the check
  * was run on any of them. Each wrong one stands beside a right twin that differs
  * in one thing. Invented small companies; `press` is what people do there.
- * How to run it: the foot of `SETUP-CHECK-1-3.run.ts`.
+ * How to run it: the head of `SETUP-CHECK-1-3.run.ts`.
  */
 import type { CheckInput } from '../packages/canonical-model/src/config-check.js';
 import type { Person } from '../packages/canonical-model/src/config-contract.js';
