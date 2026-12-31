@@ -30,6 +30,16 @@ const MONDAY = (() => {
   return workDayAfter(today, 14 - weekday);
 })();
 const day = (n: number) => workDayAfter(MONDAY, n);
+/** What is left of today grows less while the test clicks: that one figure,
+ * on the first day of each station, is not compared. */
+const sameHour = (all: string) => {
+  const today = /Day Work Planned \w{3} (\d{4}-\d\d-\d\d)/u.exec(all)?.[1];
+  assert.ok(today, all);
+  return all.replaceAll(
+    new RegExp(`(${today} Free [\\dhmin ]+ of )[\\dhmin ]+`, 'gu'),
+    '$1what is left ',
+  );
+};
 
 test(
   'a workshop and a bakery choose what their work waits for by clicking, see the date, and take it off',
@@ -278,7 +288,9 @@ test(
             .locator('main form select[name="also0:relationId"]')
             .selectOption({ label: 'None' });
           await publish();
-          assert.deepEqual(await planned(), before, 'as it was');
+          const then = await planned();
+          assert.equal(then.start, before.start);
+          assert.equal(sameHour(then.all), sameHour(before.all), 'as it was');
         };
         try {
           for (const trade of [PAINTED, BAKED])

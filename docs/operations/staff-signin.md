@@ -188,9 +188,10 @@ It prints what it opened, the database login that did it, and everything that is
 | `fitIn` | The button "Fit in": one piece of work into something that goes out already. See below | the owner, 31 December 2026 |
 | `bookNewTimes` | The button "Book the new times": what goes along is booked for the time that its plan needs. See below | the owner, 31 December 2026 |
 | `planDay` | The button "Plan a day": up to 40 pieces of work into what goes out on one day. See below | the owner, 31 December 2026 |
+| `openPapersHome` | Whoever may bring old open papers into a company also sees which currency that company keeps its books in. The page that gives one yes to several lists stays shut | the owner, 31 December 2026 |
 
 ```bash
-corepack pnpm --filter @north-star/api staff open-kinds --ruling "owner, 31 December 2026" setCalendar moreFiles
+corepack pnpm --filter @north-star/api staff open-kinds --ruling "owner, 31 December 2026" setCalendar moreFiles openPapersHome
 ```
 
 **The three buttons for trips** appear on Customize only in a company whose application already has a work plan at a place and, for the first two, a set of bookings whose times can be changed together. Making those two is not open in the real sign-in yet, so opening the words for any other company shows nothing. Each button shows the old and the new plan first and writes after a person's yes; nobody is told by itself. The right "Change times of (the set)" is in the owner's seat and in no role until the company ticks it in one.
