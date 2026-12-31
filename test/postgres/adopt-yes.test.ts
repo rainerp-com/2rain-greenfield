@@ -130,6 +130,24 @@ test(
             );
           await w.enter(at, yes);
           await w.stands(at, 1000, 'its own person');
+          const [read] = await w.read([one]);
+          const many = (n: number) =>
+            Array.from({ length: n }, () => ({
+              ...read!,
+              record: randomUUID(),
+            }));
+          assert.match(
+            await saidBy(w.agree(at, [[one]], { listed: [many(251)] })),
+            /openItemAdopt\.groupSize/u,
+          );
+          assert.match(
+            await saidBy(
+              w.agree(at, [[one]], {
+                listed: Array.from({ length: 41 }, () => many(250)),
+              }),
+            ),
+            /openItemAdopt\.listSize/u,
+          );
         },
       );
 
