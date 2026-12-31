@@ -1,6 +1,6 @@
 When you make a second company, it can take goods in at once. Whichever way it is made, nobody has to set up anything else.
 Example: you make "Harbour Kites" and take 10 kites in the same minute. Before, you were told that whoever looks after the application must set it up.
-If its stock cannot be prepared, no company is made, and you read why in one plain sentence. A company you have already gets this at the next start.
+If its stock cannot be prepared, no company is made, and you read why in one plain sentence. A company you have already gets this at the next start. If one of them cannot be prepared, only that one waits; everybody else works on.
 It takes over the stock rules of your first company, with one exception: it never begins with stock below zero allowed.
 It keeps the same business day as your others. A clock of its own stays closed until stock asks that clock too (part 2, not built).
 Nobody gains or loses a right, and no day of money or stock moves. Not built yet: the sentence that says who sees a new company at once.
@@ -28,11 +28,11 @@ Branch `packet/COMPANY-2`, base `origin/main` 3f4df9ca5 (BATCH-298). The migrati
 
 | Function, all in `north_star_internal` | Login | What it may |
 |---|---|---|
-| `company_set_up(company)` | `north_star_module_runtime` alone, a login of our own server that no person has, and the two projection roles that are members of it | adds what is lacking for a live company that this very transaction wrote; refuses every other one, an archived one and another tenant's |
+| `company_set_up(company)` | `north_star_module_runtime`, a login of our own server that no person has, and the two projection roles that are members of it. `north_star_runtime`, the login of our own server, may take that role on (`0008`), and that is how the writer calls it; it has no right of its own to it | adds what is lacking for a live company that this very transaction wrote; refuses every other one, an archived one and another tenant's |
 | `company_stock_begin(t, e, company)` | none | adds one missing stock row; never changes one |
 | `companies_set_up_missing(t, e)` | none | names the live companies without that row; writes nothing |
 
-No table, role, login, policy or clock. In the program: `setUpCompany` (last in `insertRecord` and in a restore), `setUpCompaniesThatStand` (at every start and after every switch of a version) and `leftByUnfinishedCheck`.
+No table, role, login, policy or clock. In the program: `setUpCompany` (last in `insertRecord` and in a restore), `setUpCompaniesThatStand` (at every start, before every step of Customize and after every switch of a version; one company that cannot be set up is logged with its ID and the reason as `COMPANY_NOT_SET_UP`, the others go on, and the next time tries it again; a lost connection or a stop still goes out) and `leftByUnfinishedCheck`.
 
 ## What people who work today notice
 
@@ -54,9 +54,9 @@ No table, role, login, policy or clock. In the program: `setUpCompany` (last in 
 ## Tests and gates
 
 RUN in the cloud machine (Node 22.24, not the pinned 22.22.2; PostgreSQL 16 through `scripts/dev/fake-docker.sh`), nothing on GitHub:
-- **New, on PostgreSQL:** `company-set-up` (every way but the app; settings; the repair order; who may call; a person of company 2 alone), `company-set-up-together` (the same press twice, two people with one code, a stop in the middle, a set-up that fails, a version that goes live before and after, older companies), `company-set-up-check` (a check cut by SIGKILL, then a start; the buyer of the demo), `company-set-up-app`. All green.
-- **Controls:** 11 in `test/evidence/COMPANY-2.expected-red.json`, each run, red for the reason it names, and restored.
-- **Neighbours:** 88 PostgreSQL files that name what is touched. 83 green at once. `migrations` and `module-storage-transition` were red for an old schema picture, `workflow-wait-day` for its order (below); all three green after the cure. `inventory-backup-restore` and `proof2-repair-stock` are red with the same error on 49b6ac83d without this work: not cured.
+- **New, on PostgreSQL:** `company-set-up` (every way but the app; settings; the repair order; who may call; a person of company 2 alone), `company-set-up-together` (the same press twice, two people with one code, a stop in the middle, a set-up that fails, a version that goes live before and after, older companies, one of them that cannot be set up), `company-set-up-check` (a check cut by SIGKILL, then a start; the buyer of the demo), `company-set-up-app`. All green.
+- **Controls:** 12 in `test/evidence/COMPANY-2.expected-red.json`, each run, red for the reason it names, and restored.
+- **Neighbours:** 88 PostgreSQL files that name what is touched. 83 green at once. `migrations` and `module-storage-transition` were red for an old schema picture, `workflow-wait-day` for its order (below); all three green after the cure. `inventory-backup-restore` and `proof2-repair-stock` are red without this work too, with the same errors: not cured. Why, from the read: the first is this machine (`fake-docker.sh` answers `pg_restore` with `pg_isready`, so nothing is restored; with the real program it is green); the second is the program and its test (it presses `bookkeeping_books_start_set`, which its design places on no page, and since BOOKS-PARTS-1 such an act is retired; its cure is that the design places the button).
 - **Tests that change:** `company-move-world`, `open-item-accounts` and `workflow-wait-day` gave a company a clock from the beginning *after* it was made; that is refused now, so they give it before. `batch-277-kind-company` no longer writes the stock row by hand.
 - Unit, integration and web tests that name the touched files: 48 files, 904 tests, green (one needed an older commit fetched). Both type checks, eslint and prettier on the changed files, `regen-shared --check`, `check-expected-red.sh` (9,872 entries): green.
 - **`test/architecture`:** green but for what this machine cannot do, to be run elsewhere: `dependency-boundaries` (the four "ephemeral PostgreSQL is removed ..." and the three "matrix ..." with a planted container), `tenant-completeness` ("ADR-0011 enumeration ...") and `repository-hygiene` ("matrix lock ...") need a real Docker; `test-lock-observability` (two "cannot record ... lease") a user that is not root; `ci-checkout` (two on older commits) the whole history, red on 49b6ac83d too.
@@ -65,6 +65,7 @@ RUN in the cloud machine (Node 22.24, not the pinned 22.22.2; PostgreSQL 16 thro
 
 ## Filed
 
+- After a switch every company's stock row is moved, about 15 ms each in the read's run, and stock cannot be posted until it ends: `provision_inventory_scope` looks through all time zones for each row, though only the root has to move.
 - Copying the *main* company is refused and makes nothing (RUN): "Default entity" must go along and there can be one only. The person reads "module uniqueness contract rejected the value", which is no plain sentence. Older than this work. And `business_calendar_put` lets a change through that brings a day back; nobody can call it today, part 3 cures it.
 
 **Test it yourself:** start the application, make a second company under Contacts, Companies, choose it at the left, and take goods in under Inventory.
@@ -72,7 +73,7 @@ RUN in the cloud machine (Node 22.24, not the pinned 22.22.2; PostgreSQL 16 thro
 ```record-claim
 {
   "schemaVersion": "northstar.record-claim/v1", "packet": "COMPANY-2",
-  "base": "3f4df9ca5b6d7947b47d53861657b741b1d0d64d", "head": "ca6e2f7e910108da52a0c1854dbf1be3be5ef401",
+  "base": "3f4df9ca5b6d7947b47d53861657b741b1d0d64d", "head": "34b01dd47eb68c3f27bbdfc0e74e334e2026b8bb",
   "changedPaths": [
     ".github/workflows/ci.yml", "apps/web/src/plain-refusals.ts", "apps/web/src/refusal-words.ts", "apps/web/src/surface-runtime.ts", "apps/web/src/workspace-entry.ts", "apps/web/test/surface-runtime-contract.test.ts",
     "db/migrations/0472_company_set_up.sql", "db/schema.snapshot.json", "package.json", "packages/postgres-provider/src/composed-application-runtime.ts", "packages/postgres-provider/src/module-runtime-interpreter.ts", "packages/postgres-provider/src/verification-leftovers.ts",
