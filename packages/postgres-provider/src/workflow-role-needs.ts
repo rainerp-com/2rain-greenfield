@@ -44,8 +44,10 @@ export function workflowRoleNeeds(
 ): WorkflowRoleNeeds {
   const needs = new Map<string, RoleNeed>();
   const shared = new Set<string>();
-  const list = (queryId: string) =>
-    registeredSemanticQueryFromPinnedView(view, queryId);
+  const list = (queryId: string | undefined) =>
+    queryId === undefined
+      ? undefined
+      : registeredSemanticQueryFromPinnedView(view, queryId);
   const read = (query: RegisteredSemanticQueryDefinition | undefined) => {
     if (!query) return;
     if (!query.legalEntityScope) shared.add(query.sourceEntityId);
@@ -72,7 +74,8 @@ export function workflowRoleNeeds(
   const follow = (operation: (typeof operations)[number]) => {
     for (const { relationId, targetEntityId } of operation.inputContract
       ?.relationInputs ?? [])
-      if (body.includes(relationId)) read(byType.get(targetEntityId));
+      if (targetEntityId !== undefined && body.includes(relationId))
+        read(byType.get(targetEntityId));
   };
   const makes = (operation: (typeof operations)[number], type: string) =>
     operation.effect.kind === 'createRecordEffect' &&
