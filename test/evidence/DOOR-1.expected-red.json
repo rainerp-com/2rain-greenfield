@@ -1401,7 +1401,7 @@
       "name": "door-2-a-draft-that-says-nothing",
       "claim": "A draft of an app says so before a person takes it further.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "          if (unchecked) warnings.push(uncheckedWords(unchecked));\n",
+      "original": "        if (unchecked) warnings.push(uncheckedWords(unchecked));\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/program-app-told.test.ts"]
