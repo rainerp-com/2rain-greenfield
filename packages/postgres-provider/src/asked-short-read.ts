@@ -1,6 +1,6 @@
 /**
  * The reading half of `asked-short-source.ts` (ASKED-SHORT-1): the asks come from
- * the one function that tells them (0466), each on a record this person may see;
+ * the one function that tells them, each on a record this person may see;
  * names are read beside them, and the list has asked for each kind of name.
  */
 import {
