@@ -27,6 +27,9 @@ const engineButtons = (design: unknown) =>
 /** CARD-1: they stand on a type with a link to a person. The design ships without
  * one now, so there they come with the first a company makes; a set has some. */
 const NEED_A_LINK_TO_A_PERSON = ['sayHolder', 'unsayHolder'];
+/** HAND-SCREENS-1: told on what stock is kept for. The design ships without any
+ * such record; an order of the set is one. */
+const NEEDS_WHAT_STOCK_IS_KEPT_FOR = ['northstar.numbers:source.kept_on_hold'];
 
 test('no engine source and no engine button went with the built-in orders', () => {
   const was = [...engineCatalogue(before).sources.keys()];
@@ -41,7 +44,7 @@ test('no engine source and no engine button went with the built-in orders', () =
     assert.deepEqual(now.problems, [], name);
     assert.deepEqual(
       was.filter((id) => !now.sources.has(id)),
-      [],
+      design === shipped ? NEEDS_WHAT_STOCK_IS_KEPT_FOR : [],
       `${name}: an engine tells less than before`,
     );
     const buttons = engineButtons(design);
