@@ -166,16 +166,16 @@ test('the word shuts every door of an app, and the two processes start by it alo
         await assert.rejects(app.sign());
       });
 
-      await t.test('neither process starts, and says why', () =>
-        Promise.all([
+      await t.test('neither process starts, and says why', async () => {
+        await Promise.all([
           refuses('door', door, SHUT),
           refuses('answer', answer, SHUT),
-        ]),
-      );
+        ]);
+      });
 
       await openPrograms(pool);
-      await t.test('with the word on, only its own login serves', () =>
-        Promise.all([
+      await t.test('with the word on, only its own login serves', async () => {
+        await Promise.all([
           refuses(
             'door',
             {
@@ -196,8 +196,8 @@ test('the word shuts every door of an app, and the two processes start by it alo
             },
             /as north_star_program alone/u,
           ),
-        ]),
-      );
+        ]);
+      });
 
       await t.test(
         'a file at the place of the socket is left alone',
