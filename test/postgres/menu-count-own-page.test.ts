@@ -171,7 +171,7 @@ test('a press answered in place on such a page brings the new number', async () 
   await page.evaluate(() => {
     document.documentElement.dataset.same = 'page';
   });
-  await page.locator('a[data-own-open]', { hasText: /^New rounds$/u }).click();
+  await page.locator('a[data-own-open]', { hasText: /^New: Rounds$/u }).click();
   await on.beside().getByLabel('Name', { exact: false }).first().fill('East');
   await on.beside().getByRole('button', { name: 'Save' }).click();
   await on.row('East').waitFor();

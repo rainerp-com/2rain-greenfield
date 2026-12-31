@@ -15,7 +15,7 @@ Branch `packet/LIST-LOOK-1`, on `packet/BATCH-305` 1d898aa5ff. No migration, tab
 **RULE ZERO. Which blocks make this, and can a company build the same?** The general list, the general page and the form "A new record type". No list, type or page is named in the program; the proof is a made-up type.
 
 ## What was wrong, and the cure
-1. **Views.** The style of the tiles (`.launcher-tiles ul`) reached every list inside a part of a page, so the views were laid out as tiles. It takes only the tiles now. The answers of "Try it" had a way round it, which is gone. On a phone the strip has the shadow of the tables, and the open view is brought into sight.
+1. **Views.** The style of the tiles (`.launcher-tiles ul`) reached every list inside a part of a page, so the views were laid out as tiles. It takes only the tiles now. The answers of "Try it" had a way round it, which is gone. On a phone the strip slides, and the open view is brought into sight.
 2. **Long names.** "Unpaid: Customer invoices" is written by our starters into the company's design, so the block shows it as it stands, and the starters write "Unpaid". The number on Today keeps the whole name. A standing view, under the long name or showing the same records, is used as it is. A company's own "Unpaid" that shows something else is never counted as ours: ours then gets the long name. Read aloud, the part of the page is named "Customer invoices, Unpaid".
 3. **Wide lists.** They could be scrolled already and had a faint shadow; no word, and no key. Words kept for a screen reader stood outside the scrolling and widened the whole page (344 px at 1440). Leaving out columns that are empty or the same was not built: columns would come and go from page to page.
 4. **The word for one** is the name of the type's form, as we ship it ("Item form" beside "Items"). Form and list called the same: no word for one. `addRecordType` has an optional `one`, which names the form and nothing else; the approver reads it. Older changes keep their bytes.
@@ -26,7 +26,9 @@ Branch `packet/LIST-LOOK-1`, on `packet/BATCH-305` 1d898aa5ff. No migration, tab
 - PostgreSQL and a browser, `list-look-clicks` 3: a made-up type with twelve columns, a page with three lists, at 1440, 1024 and 390 px.
 - Unit, `list-look` 2: the word for one; the names of the starters beside a view of the company's own.
 - Looked at before and after at 1440, 1024 and 390 px, light and dark at 1440 and 390.
-- PROOF_LINES
+- Also green, for they name what changed: PostgreSQL `own-pages-clicks` 20 (one cured to the new words and run again alone), `first-page-clicks` 5, `menu-count-own-page` 4, `totals-shown` 1; `surface-data-binding` 181 (the recorded pages of SECTION-BLOCKS-s1 made again: they carry the shared script); `customization`, `first-page-customize`, `own-page`, all five `starter-*`, `ux-empty-wording`, the two `web-surface-*`, `surface-runtime-contract` 94, `general-blocks`, `one-copy`, `surface-grammar-conformance`.
+- Types (both projects), eslint, prettier, `regen-shared --check`: clean.
+- NOT run: the whole suites; the page budget (`page-budget`, asked of the desk). `starter-complete-trading` was not run: its words on Today are the same. One test of `repository-hygiene` needs a real Docker and is red in this sandbox for that alone. No control: nothing here can do a silent harm.
 
 ## Left
 - A type that stands cannot be given its word for one: Customize renames no type today. The record types of our starters have none either, so they say "New: Sales orders".
