@@ -9,7 +9,7 @@ Branch `packet/STOP-CALL-2` from `packet/STOP-CALL-1` 322fb33361. No migration, 
 1. **Two Undos at the same moment** (two tabs). Both were taken; one word stayed unread that nobody finds, and the worker went round until somebody pressed Stop. Now the second reads "Nothing to undo now."
 2. **A question that never went out** because a Stop came first cost the company nothing, but counted against the limit of the chat. Now it counts nowhere. One that did go out still does.
 3. **An answer that was paid for** was forgotten in the chat's own sum when a Stop refused it and the database failed in the next moment. Now it is kept until it is written.
-4. The test of what a broken-off call costs also says that it is counted once, and a loose comment stands where it belongs.
+4. The test of what a broken-off call costs also holds it to the most that call can have cost, and a loose comment stands where it belongs.
 
 ## How
 - `assistant-runs.ts`: whether the chat rests is asked again on the locked run, where the word is written.

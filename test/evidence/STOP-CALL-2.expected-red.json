@@ -57,8 +57,8 @@
       "name": "sc2-counted-twice",
       "claim": "What a broken-off call cost is counted once.",
       "file": "packages/operations-agent/src/run-worker.ts",
-      "original": "      this.#spentBeside = 0;\n      await this.#reread();",
-      "replacement": "      await this.#reread();",
+      "original": "      this.#spentBeside += spentIn(entries);\n",
+      "replacement": "      this.#spentBeside += 2 * spentIn(entries);\n",
       "test": {
         "files": ["test/postgres/agent-run-worker.test.ts"]
       },
@@ -66,7 +66,7 @@
         {
           "file": "test/postgres/agent-run-worker.test.ts",
           "name": "Stop, then \"do this instead\"",
-          "expected": "it is counted once|the call that a Stop broke off"
+          "expected": "it is counted more than once"
         }
       ]
     }

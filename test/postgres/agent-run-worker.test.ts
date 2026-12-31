@@ -15,11 +15,13 @@ import {
   createAssistantRuns,
   type AssistantRunsOptions,
 } from '../../apps/api/src/assistant-runs.js';
+import { ASSISTANT_DEFAULT_PRICES } from '../../apps/api/src/assistant-endpoint.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
-import type {
-  ConversationEntry,
-  ModelAdapter,
-  RunStore,
+import {
+  estimateInputTokens,
+  type ConversationEntry,
+  type ModelAdapter,
+  type RunStore,
 } from '../../packages/operations-agent/src/index.js';
 import { SomebodyThere } from '../../packages/operations-agent/src/run-there.js';
 import {
@@ -905,14 +907,25 @@ test('the worker of the AI on the real gateway', async (t) => {
         let thinking = false;
         const given: string[] = [];
         let id = '';
+        const model = adapter((what) =>
+          what.said.startsWith('hang')
+            ? new Promise<string>(() => {
+                thinking = true;
+              })
+            : (given.push(what.all.at(-1)!), answers(what)),
+        );
+        /** The most the last call can have cost, as the meter reckons it. */
+        let most = 0;
         const app = await process(
-          adapter((what) =>
-            what.said.startsWith('hang')
-              ? new Promise<string>(() => {
-                  thinking = true;
-                })
-              : (given.push(what.all.at(-1)!), answers(what)),
-          ),
+          {
+            ...model,
+            next: (request) => {
+              most =
+                estimateInputTokens(request) *
+                ASSISTANT_DEFAULT_PRICES.cacheWrite;
+              return model.next(request);
+            },
+          },
           {
             // The person presses while the first of three deeds is done.
             runtime: around(runtime, async (_operation, work) => {
@@ -976,15 +989,6 @@ test('the worker of the AI on the real gateway', async (t) => {
           const begun = await spent();
           await page.whole('what', id);
           const answer = (await spent()) - begun;
-          const costs = async () =>
-            (
-              await admin.query<{ amount: number }>(
-                `SELECT (data->>'amount')::float AS amount FROM platform.agent_run_events
-                  WHERE run_id=$1 AND kind='spent' AND (data->>'amount')::float>0`,
-                [id],
-              )
-            ).rows.length;
-          const told = await costs();
           assert.ok(answer > 0);
           thinking = false;
           const broken = page.whole('hang on', id);
@@ -992,11 +996,15 @@ test('the worker of the AI on the real gateway', async (t) => {
           await page.post('stop', { conversation: id });
           await broken;
           await page.rested(id);
+          const cost = (await spent()) - begun - answer;
           assert.ok(
-            (await spent()) - begun - answer > answer,
+            cost > answer,
             'the call that a Stop broke off cost nothing',
           );
-          assert.equal((await costs()) - told, 1, 'it is counted once');
+          assert.ok(
+            cost <= most + 1,
+            `it is counted more than once: ${String(cost)} of ${String(most)}`,
+          );
           assert.deepEqual(troubles, []);
         } finally {
           await app.close();
