@@ -108,6 +108,8 @@ export function withOlderPapers(
   slug: string,
   run: (w: OlderPapersWorld) => Promise<void>,
   more: readonly Json[] = [],
+  /** The same design with something Customize does not write. */
+  authored?: Json,
 ) {
   return withMonthlyBooks(
     slug,
@@ -123,6 +125,7 @@ export function withOlderPapers(
         await Promise.all(pools.map((pool) => pool.end()));
       }
     },
+    authored ? { authored } : {},
   );
 }
 export type OlderPapersWorld = Awaited<ReturnType<typeof worldOf>>;
@@ -149,6 +152,21 @@ async function worldOf(
         subject: null,
       }),
   });
+  /** The two columns by which a use names its money and its paper. */
+  const storage = (type: string): readonly [string, string] => {
+    const links = books.storage.relations.filter(
+      ({ sourceEntityId }) => sourceEntityId === `${NS}:entity.${type}`,
+    );
+    const to = (paying: boolean) =>
+      `"${
+        links.find(
+          ({ targetEntityId }) =>
+            Object.keys(USES).includes(targetEntityId.split(':entity.')[1]!) ===
+            paying,
+        )!.relationColumn.physicalName
+      }"`;
+    return [to(true), to(false)];
+  };
   const one = async <T extends object>(
     sql: string,
     values: readonly unknown[] = [],
@@ -203,7 +221,14 @@ async function worldOf(
       day = OLD,
       currency = 'CAD',
       credits,
-    }: { day?: string; currency?: string; credits?: string } = {},
+      links = {},
+    }: {
+      day?: string;
+      currency?: string;
+      credits?: string;
+      /** What a company added to the type: a record it names, by the link. */
+      links?: Readonly<Record<string, string>>;
+    } = {},
   ): Promise<string> => {
     const recordId = randomUUID();
     const lined = ![PAYMENT, BILL_PAYMENT].includes(type);
@@ -220,6 +245,7 @@ async function worldOf(
         [`${NS}:relation.${type}_${type.includes('office') ? 'supplier' : 'customer'}`]:
           party,
         ...(credits && { [`${NS}:relation.${type}_invoice`]: credits }),
+        ...links,
       },
     });
     if (lined) {
@@ -276,6 +302,78 @@ async function worldOf(
         expectedRevision: await revision(...source),
         arguments: { applicationIds: lines.map((l) => l.applicationId) },
       });
+  };
+  /** Many more of a group that is stored already, for what only their number shows:
+   * its papers and the uses between them, by the rows and not by an issue. Each
+   * answers with its own papers, in the order of `group`. */
+  const copies = async (
+    group: readonly Paper[],
+    count: number,
+  ): Promise<readonly (readonly Paper[])[]> => {
+    const all = Array.from({ length: count }, () =>
+      group.map(([type]) => [type, randomUUID()] as const),
+    );
+    const client = await pool.connect();
+    /** The rows of one table again: what `from` finds as `o`, with what is said anew. */
+    const again = async (
+      place: string,
+      from: string,
+      said: string,
+      values: readonly unknown[],
+    ) => {
+      const { rows } = await client.query<{ column: string }>(
+        "SELECT attname AS column FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped AND attgenerated=''",
+        [place],
+      );
+      const columns = rows.map(({ column }) => `"${column}"`).join(',');
+      await client.query(
+        `INSERT INTO ${place} (${columns}) SELECT ${columns} FROM (SELECT (jsonb_populate_record(o,${said})).* FROM ${place} o ${from}) x`,
+        [...values],
+      );
+    };
+    try {
+      await client.query('BEGIN');
+      // No trigger and no foreign key: these rows are what an issue left behind.
+      await client.query('SET LOCAL session_replication_role = replica');
+      const was = all.flatMap(() => group.map(([, id]) => id));
+      const now = all.flatMap((one) => one.map(([, id]) => id));
+      const n = all.flatMap((_, at) => group.map(() => at + 1));
+      for (const type of new Set(group.map(([type]) => type))) {
+        const t = table(type);
+        const number = t.column(f(type, 'number')).replaceAll('"', '');
+        await again(
+          t.name,
+          'JOIN unnest($1::uuid[],$2::uuid[],$3::integer[]) m(was,now,n) ON o.record_id=m.was',
+          `jsonb_build_object('record_id',m.now,'${number}',o."${number}"||'-'||m.n)`,
+          [was, now, n],
+        );
+      }
+      await client.query(
+        `INSERT INTO platform.open_item_post_dispositions (tenant_id,environment_id,company_id,entity_id,record_id,reason_code,grant_id,entry_id,currency_code,not_posted)
+           SELECT d.tenant_id,d.environment_id,d.company_id,d.entity_id,m.now,d.reason_code,gen_random_uuid(),d.entry_id,d.currency_code,d.not_posted
+             FROM platform.open_item_post_dispositions d JOIN unnest($1::uuid[],$2::uuid[]) m(was,now) ON d.record_id=m.was`,
+        [was, now],
+      );
+      for (const type of new Set(group.map(([type]) => USES[type]!))) {
+        if (!type) continue;
+        const t = table(type);
+        const [from, to] = storage(type);
+        const pair = 'unnest($1::uuid[],$2::uuid[],$3::integer[])';
+        await again(
+          t.name,
+          `JOIN ${pair} a(was,now,n) ON a.was=o.${from} JOIN ${pair} b(was,now,n) ON b.was=o.${to} AND b.n=a.n WHERE o.archived_at IS NULL`,
+          `jsonb_build_object('record_id',gen_random_uuid(),'${from.replaceAll('"', '')}',a.now,'${to.replaceAll('"', '')}',b.now)`,
+          [was, now, n],
+        );
+      }
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+    return all;
   };
   const voidIt = async ([type, id]: Paper) =>
     invoke(`${type}_action_void`, {
@@ -558,7 +656,7 @@ async function worldOf(
   const enter = async (
     at: string,
     yes: string,
-    group = 1,
+    group: number | readonly number[] = 1,
     {
       by = manager,
       then,
@@ -567,8 +665,8 @@ async function worldOf(
     const [key, fence] = [randomUUID(), await fenceNow()];
     return press(by, key, at, async (client, policy) => {
       const { rows } = await client.query<{ done: Answer }>(
-        `SELECT platform.open_item_adopt_group($1,$2,$3,$4,$5,$6,'UI',$7) AS done`,
-        [yes, group, releaseId, fence, ACT, key, policy],
+        `SELECT platform.open_item_adopt_groups($1,$2::integer[],$3,$4,$5,$6,'UI',$7) AS done`,
+        [yes, [group].flat(), releaseId, fence, ACT, key, policy],
       );
       await then?.(client);
       return rows[0]!.done;
@@ -605,10 +703,13 @@ async function worldOf(
     ...books,
     manager,
     runtimePool: runtime,
+    issuerPool: issuer,
+    actors,
     company,
     paper,
     use,
     voidIt,
+    copies,
     begin,
     tie,
     stands,

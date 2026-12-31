@@ -403,7 +403,7 @@ const CREDIT_REFUSALS: Readonly<Record<string, string>> = {
   creditInvoiceTaxed:
     'The invoice was issued with sales tax, and this kind of credit has none now, so it would not give the tax back. Turn sales tax on for the invoice and its credits again in Customize, or correct the invoice with a journal entry.',
   creditInvoiceNotPosted:
-    'The invoice has no entry in the books to take back. It may have been issued before the books started, so correct it with a journal entry instead.',
+    'The invoice was issued before the books began, so they do not say which account each of its lines stands on, and a credit cannot take lines of it back. Make a credit that names no invoice, a credit that stands by itself, and use it on this invoice.',
 };
 /** SHOP-RESULT-1A: the lines of a reviewed entry, and what waits for months. */
 interface MarkedReview {

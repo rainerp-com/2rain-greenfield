@@ -63,11 +63,12 @@ REVOKE ALL ON FUNCTION north_star_internal.open_item_adopt_whys(uuid, uuid, date
 
 -- ---- The papers that are in no books ----------------------------------------------------------------------------------------
 -- Each paper of a company that was issued while it kept no books and is in none since. `waits`: something is open on it, or on a
--- paper its money leads to. A paper of 0.00 and a group in which all is paid come to nothing, so they do not wait.
+-- paper its money leads to. A paper of 0.00 and a group in which all is paid come to nothing, so they do not wait. It reads
+-- all of a company at once, so no row is looked up by itself (enable_nestloop): 5,000 papers took 5.3 s, and take 0.7 s.
 CREATE FUNCTION north_star_internal.open_item_older(released uuid, of_company uuid)
 RETURNS TABLE(entity text, record uuid, item jsonb, revision bigint, currency text, total numeric, balance numeric, day date, number text,
   party uuid, waits boolean)
-LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp SET enable_nestloop = off AS $$
 #variable_conflict use_column
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); listed jsonb; BEGIN
   SELECT jsonb_agg(jsonb_build_object('entity', d.entity_id, 'record', d.record_id)) INTO listed FROM platform.open_item_post_dispositions d
@@ -103,7 +104,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 -- What stands open on the papers that are in the books, against what the account holds, for each side and currency.
 CREATE FUNCTION north_star_internal.open_item_ties(released uuid, of_company uuid)
 RETURNS TABLE(direction text, currency text, papers numeric, account numeric)
-LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp SET enable_nestloop = off AS $$
 #variable_conflict use_column
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   storage jsonb; kind record; header jsonb; at jsonb; sums jsonb := '[]'; own jsonb; BEGIN
@@ -147,15 +148,14 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 #variable_conflict use_column
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   stored bigint; books platform.ledger_companies; papers jsonb; whys jsonb := '[]'; accounts jsonb := '[]'; uses jsonb; problem text; k record;
-  control uuid; against uuid; no text; BEGIN
+  control uuid; against uuid; no text; rate platform.dated_factors; BEGIN
   SELECT a.revision INTO stored FROM north_star_internal.ledger_operation_access(of_company, released, expected_fence, false) a;
   SELECT * INTO books FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, of_company);
-  SELECT coalesce(jsonb_agg(jsonb_build_object('group', 1, 'entity', o.entity, 'record', o.record, 'revision', o.revision, 'total', o.total,
-      'left', o.balance, 'currency', o.currency, 'day', o.day, 'number', o.number, 'party', o.party, 'waits', o.waits,
+  SELECT coalesce(jsonb_agg(jsonb_build_object('group', 1, 'entity', o.entity, 'record', o.record, 'revision', o.revision, 'total', trim_scale(o.total)::text,
+      'left', trim_scale(o.balance)::text, 'currency', o.currency, 'day', o.day, 'number', o.number, 'party', o.party, 'waits', o.waits,
       'direction', o.item->>'direction', 'side', o.item->>'side', 'known', o.item IS NOT NULL) ORDER BY o.day, o.number, o.record), '[]')
-    INTO papers FROM north_star_internal.open_item_older(released, of_company) o;
-  -- What concerns the whole of it: no first day yet, that day still to come, a closed month, a start that was sealed.
-  BEGIN
+    INTO papers FROM north_star_internal.open_item_older(released, of_company) o; BEGIN
+    -- What concerns the whole of it: no first day yet, that day still to come, a closed month, a start that was sealed.
     SELECT coalesce(jsonb_agg(jsonb_build_object('record', w.record, 'why', w.why)), '[]') INTO whys
       FROM north_star_internal.open_item_adopt_whys(released, of_company, books.books_start,
         (SELECT coalesce(jsonb_agg(p), '[]') FROM jsonb_array_elements(papers) p WHERE (p->>'waits')::boolean AND (p->>'known')::boolean)) w;
@@ -168,11 +168,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     no := NULL; BEGIN
       control := north_star_internal.open_item_adopt_account(of_company, 'northstar.ledger:role.' || k.direction, k.currency);
       against := north_star_internal.open_item_adopt_account(of_company, north_star_internal.open_item_adopt_against(), k.currency);
-      PERFORM FROM north_star_internal.currency_rate_for(of_company, k.currency, books.books_start - 1);
+      rate := north_star_internal.currency_rate_for(of_company, k.currency, books.books_start - 1);
     EXCEPTION WHEN raise_exception THEN no := SQLERRM; END;
     accounts := accounts || jsonb_build_array(CASE WHEN no IS NOT NULL THEN jsonb_build_object('direction', k.direction, 'currency', k.currency, 'why', no)
-      ELSE jsonb_build_object('direction', k.direction, 'currency', k.currency, 'control', control, 'against', against, 'names',
-        (SELECT jsonb_object_agg(a.account_id, a.account_code || ' ' || a.label) FROM platform.ledger_accounts a
+      ELSE jsonb_build_object('direction', k.direction, 'currency', k.currency, 'control', control, 'against', against,
+        'rate', trim_scale(rate.factor)::text, 'home', books.home_currency, 'names', (SELECT jsonb_object_agg(a.account_id, a.account_code || ' ' || a.label) FROM platform.ledger_accounts a
           WHERE (a.tenant_id, a.environment_id, a.company_id) = (t, e, of_company) AND a.account_id IN (control, against))) END); END LOOP;
   RETURN jsonb_build_object('revision', stored, 'start', to_char(books.books_start, 'YYYY-MM-DD'), 'eve', to_char(books.books_start - 1, 'YYYY-MM-DD'),
     'problem', problem, 'papers', papers, 'whys', whys, 'uses', uses, 'accounts', accounts,
