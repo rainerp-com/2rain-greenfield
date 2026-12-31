@@ -23,6 +23,7 @@ import {
   type Where,
 } from './config-contract.js';
 import { guardRefusesState } from './document-posting.js';
+import { mergedSteps, stepsOfMove } from './merged-steps.js';
 import {
   active,
   rows,
@@ -147,6 +148,11 @@ const rulesOf = (design: unknown): readonly Rule[] =>
       },
     ];
   });
+/** `currency_line_allowed`: kinds that take no other currency, of those a rule
+ * may name. */
+const KEPT_AT_HOME = ['prepaid_expense', 'fixed_asset', 'deferred_revenue'].map(
+  (name) => KIND + name,
+);
 const MONEY = [`${KIND}cash`, `${KIND}undeposited_funds`];
 /** Whatever works a value out: then all it is worked out from is held too. */
 const workedOut = (design: unknown, id: string): boolean =>
@@ -171,12 +177,19 @@ const gapOf = (design: unknown, one: Rule): string | null => {
   const worked = [...one.own, ...one.lines].find((id) => workedOut(design, id));
   if (worked)
     return `${nameOf(design, worked)}, which it books, is worked out; what that is worked out from is held with it, and is not followed.`;
+  // With the steps that a rule of the company adds to the action.
+  const merged = mergedSteps(design);
   if (
-    [one.post, one.reverse].some((t) =>
-      rows(t, 'linkedSteps').some(
-        ({ operationKind }) => operationKind === 'action',
-      ),
-    )
+    rows(merged, 'stateMachines')
+      .flatMap((machine) => rows(machine, 'transitions'))
+      .filter(({ transitionId }) =>
+        [one.post, one.reverse].some((t) => t?.transitionId === transitionId),
+      )
+      .some((t) =>
+        stepsOfMove(merged, t).some(
+          ({ operationKind }) => operationKind === 'action',
+        ),
+      )
   )
     return 'Its action does something with an engine as well, and only one of them may book in one press.';
   return null;
@@ -407,6 +420,27 @@ function needsOfPost(design: unknown, one: Rule, ask: Ask): void {
     'Type the rate of that day first.',
     currency,
   );
+  // `currency_rate_for`, `currency_home_total`.
+  keeps(
+    'ledger.rateStale',
+    `that rate may not be older than the company allows on ${nameOf(design, day)}`,
+    'Type the rate of that day first.',
+    currency,
+  );
+  keeps(
+    'ledger.homeAmountZero',
+    'in another currency it has to be worth a cent at least in the books',
+    'Type a larger amount.',
+    currency,
+  );
+  const kept = roles.filter((id) => KEPT_AT_HOME.includes(id));
+  if (kept.length)
+    keeps(
+      'ledger.currencyKept',
+      `what is booked on ${kept.map(kindName).join(' or ')} is booked in the money of the books alone`,
+      'Choose the currency of the books.',
+      currency,
+    );
   // P, `requireRuleWorthRead`: the page shows it, and holds the yes to it.
   keeps(
     'postingRule.worthUnread',

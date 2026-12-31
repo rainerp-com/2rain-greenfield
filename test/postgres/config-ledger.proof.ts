@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import { COMPANY } from '../agent/agent-world.js';
 import { entity, operation, relation } from '../helpers/config-made-up.js';
 import {
   costs,
@@ -447,6 +448,37 @@ atTheLedger(
       undefined,
       true,
     );
+    const usd = (day: string, amount = '7') => ({
+      ...HEAD,
+      ...{ currency: 'USD', day, amount },
+    });
+    await does(
+      'a rate that is old',
+      'lamp_owed',
+      'book',
+      await make('lamp_owed', usd('2026-06-20')),
+      'ledger.rateStale|rate',
+    );
+    await done('currency_rate', {
+      currency: 'USD',
+      date: '2026-06-20',
+      rate: '0.3',
+      sure: 'yes',
+    });
+    await does(
+      'worth less than a cent',
+      'lamp_owed',
+      'book',
+      await make('lamp_owed', usd('2026-06-20', '0.01')),
+      'ledger.homeAmountZero',
+    );
+    await does(
+      'a thing that is kept, in dollars',
+      'lamp_press',
+      'book',
+      await make('lamp_press', usd(HEAD.day)),
+      'ledger.currencyKept',
+    );
     await does(
       'dollars to an account of the bank',
       'lamp_card',
@@ -475,8 +507,19 @@ atTheLedger(
   () => ledgerDesign(wages()),
   async (desk) => {
     const { books, does, make, note } = desk;
-    await books.start('2026-01-01');
+    await books.trusted([
+      'SELECT north_star_internal.ledger_provision_company($1)',
+      [COMPANY],
+    ]);
     for (const kind of ['expense', 'prepaid_expense']) await books.named(kind);
+    await does(
+      'no first day of the books',
+      'lamp_wages',
+      'book',
+      await make('lamp_wages', { ...HEAD, whole: '10' }),
+      SAID.notBegun,
+    );
+    await books.start('2026-01-01');
     const job = (name: string) => make('lamp_job', { name });
     const [one, other, gone] = [await job('A'), await job('B'), await job('C')];
     const wage = async (links: Record<string, string>, line?: string) => {

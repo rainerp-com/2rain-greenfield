@@ -299,7 +299,7 @@ const ACTS: Readonly<Record<string, Stated>> = {
   bank_deposit: {
     accounts: [['bank.accountUnknown', 'cash']],
     unpressed:
-      'money in several currencies at once, and money that comes with a payout (bank.mixedCurrencies, bank.comesWithPayout)',
+      'money in several currencies at once or in another one than the books, and money that comes with a payout (bank.mixedCurrencies, ledger.accountCurrency, bank.comesWithPayout)',
     lines: [
       [
         'bank.accountNotBank',
@@ -469,6 +469,8 @@ const ACTS: Readonly<Record<string, Stated>> = {
     ],
   },
   bank_line_post: {
+    unpressed:
+      'a statement in another currency than the books (ledger.rateMissing, ledger.accountCurrency)',
     accounts: [
       [
         'bank.accountUnknown',
@@ -1324,28 +1326,35 @@ registerConfigBlock({
       }),
       // The same operations have other doors: what those ask is not said.
       open: [
-        ...OTHER_DOORS,
-        ...Object.entries(ACTS).flatMap(([act, { unpressed }]) =>
-          unpressed
+        ...journalsOf(design).map(({ documentPosting }) => ({
+          ...{ block: 'journal', subject: 'journal in another currency' },
+          entityId: String(((documentPosting as Json).header as Json).entity),
+          why: 'A journal in another currency than the books can be refused for more than was pressed: its rate, how old it is, whether somebody read it, and the accounts that take that currency (ledger.rateMissing, ledger.rateStale, ledger.currencyNeedsReview, ledger.currencyKept, ledger.currencyTax, ledger.accountCurrency, ledger.homeAmountZero).',
+        })),
+        ...[
+          ...OTHER_DOORS,
+          ...Object.entries(ACTS).flatMap(([act, { unpressed }]) =>
+            unpressed
+              ? [
+                  [
+                    act,
+                    `${act}: not pressed`,
+                    `“${String(operationOf(design, act)?.label)}” can be refused for more than was pressed: ${unpressed}.`,
+                  ] as const,
+                ]
+              : [],
+          ),
+        ].flatMap(([act, subject, why]) =>
+          known.has(act)
             ? [
-                [
-                  act,
-                  `${act}: not pressed`,
-                  `“${String(operationOf(design, act)?.label)}” can be refused for more than was pressed: ${unpressed}.`,
-                ] as const,
+                {
+                  ...{ block: 'act of the books', subject, why },
+                  entityId: known.get(act)!,
+                },
               ]
             : [],
         ),
-      ].flatMap(([act, subject, why]) =>
-        known.has(act)
-          ? [
-              {
-                ...{ block: 'act of the books', subject, why },
-                entityId: known.get(act)!,
-              },
-            ]
-          : [],
-      ),
+      ],
     };
   },
 });

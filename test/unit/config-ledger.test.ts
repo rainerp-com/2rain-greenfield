@@ -17,7 +17,11 @@ import {
   CALENDAR,
   type Company,
 } from '../../packages/canonical-model/src/config-contract.js';
-import { hireBase, type Row } from '../helpers/company-rule-fixture.js';
+import {
+  cleaningRuleBlock,
+  hireBase,
+  type Row,
+} from '../helpers/company-rule-fixture.js';
 import { entity, field, operation } from '../helpers/config-made-up.js';
 import {
   costs,
@@ -206,6 +210,23 @@ test('What was never pressed stays “not known”, by its own name', () => {
       subject,
     );
   }
+});
+
+test('A step that a rule of the company adds to the action counts as a step of it', () => {
+  const design = changed((one) => {
+    const [rule] = one.postingRules as Row[];
+    const [use] = cleaningRuleBlock().uses as Row[];
+    const { steps } = use!.proposes as Row;
+    const transitionId = rule!.postStepId;
+    one.logicBlocks = [
+      cleaningRuleBlock({
+        use: { proposes: { transitionId, position: 1, steps } },
+      }),
+    ];
+  });
+  const [gap] = told(design, at(FULL), `rule ${entity('lamp_pledge')}`);
+  assert.equal(gap?.answer, 'notKnown');
+  assert.match(gap.story, /does something with an engine as well/u);
 });
 
 /** The acts of the ledger, as the application has them: with a button on a page of
