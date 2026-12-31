@@ -2,6 +2,7 @@ export {
   OperationsAgentSession,
   type AgentRuntime,
   type AgentScreen,
+  type AssistantPart,
   type ApprovalRecord,
   type OperationsAgentSessionOptions,
   type PlanApprover,

@@ -136,6 +136,13 @@ interface Found {
   readonly offer: Pick<StepOffer, 'operationIds' | 'needs'>;
   readonly engine: StepEngine;
 }
+/** What is asked whether an act was done. No operations: the design does not
+ * offer the act any more, so its receipt is found by the key alone. */
+interface Asked {
+  readonly entry: StepButtonEntry;
+  readonly offer: { readonly operationIds: readonly string[] | null };
+  readonly engine: StepEngine;
+}
 /** Asks that are answered by the name of one of what the engine offers. */
 const NAMED: ReadonlySet<StepAskType> = new Set([
   'choice',
@@ -366,7 +373,7 @@ export function assistantActs(options: {
         return no('This act goes on at its own page. Open the record there.');
     }
   };
-  const keyOf = ({ entry }: Found, key: ActKey) =>
+  const keyOf = ({ entry }: Asked, key: ActKey) =>
     // What is done alone is done under the key that was written down for it: by
     // that the database knows it for a deed of the assistant.
     entry.button.keys === 'derived' && entry.byAssistant !== 'alone'
@@ -374,14 +381,32 @@ export function assistantActs(options: {
       : key.receipt;
   const did = async (
     view: RequestRuntimeView,
-    found: Found,
+    found: Asked,
     thing: StepThing,
     key: ActKey,
   ): Promise<ActDone | null> => {
     const own = await found.engine.did?.(view, thing, keyOf(found, key));
     if (own) return { kind: 'done', says: own.says };
-    return (await options.receipts(view, found.offer.operationIds, key.receipt))
+    const { operationIds } = found.offer;
+    return (await options.receipts(
+      view,
+      operationIds,
+      operationIds ? key.receipt : keyOf(found, key),
+    ))
       ? { kind: 'done', says: [] }
+      : null;
+  };
+  /** An act that was taken out of the design since may have been done before. */
+  const didOnce = async (
+    view: RequestRuntimeView,
+    act: string,
+    thing: StepThing,
+    key: ActKey,
+  ): Promise<ActDone | null> => {
+    const entry = buttonEntry(act);
+    const engine = options.engines.of(act);
+    return entry?.byAssistant && engine
+      ? did(view, { entry, offer: { operationIds: null }, engine }, thing, key)
       : null;
   };
 
@@ -436,7 +461,7 @@ export function assistantActs(options: {
     },
     async run(view, act, thing, answers, digest, key, chat = null) {
       const found = await find(view, act, thing);
-      if (!found) return NOT_HERE;
+      if (!found) return (await didOnce(view, act, thing, key)) ?? NOT_HERE;
       const before = await did(view, found, thing, key);
       if (before) return before;
       const read = await reading(view, found, thing, answers, { chat });
@@ -459,7 +484,9 @@ export function assistantActs(options: {
     },
     async did(view, act, thing, key) {
       const found = await find(view, act, thing);
-      return found ? did(view, found, thing, key) : null;
+      return found
+        ? did(view, found, thing, key)
+        : didOnce(view, act, thing, key);
     },
   } satisfies AssistantActs);
 }

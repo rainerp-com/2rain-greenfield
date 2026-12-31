@@ -373,6 +373,13 @@ export interface PlanForApproval {
   }[];
 }
 
+/**
+ * BATCH-298: what a host opens or closes of the books as a whole. `answers`:
+ * figures of reports and lists; `moneyOnPapers`: a payment put on bills, and
+ * taken off again; `moneyAccount`: the bank account a payment goes through.
+ */
+export type AssistantPart = 'answers' | 'moneyOnPapers' | 'moneyAccount';
+
 /** AI-BASE-1: what the limits of a company are asked about one step. */
 export interface DeedFacts {
   readonly kind: LimitedKind;
@@ -596,6 +603,8 @@ export interface OperationsAgentSessionOptions {
   readonly runId?: string;
   /** AI-BASE-1: a host that keeps plans and deeds; `approve` is not used then. */
   readonly keeper?: DeedKeeper;
+  /** What this host closes (`false`); what it does not name is open. */
+  readonly parts?: Readonly<Partial<Record<AssistantPart, boolean>>>;
   /**
    * AI-BASE-1: the limits of the company, for a session without a keeper; one
    * that has a keeper asks it. Read live, for each plan and before each deed. A
@@ -3262,7 +3271,8 @@ export class OperationsAgentSession {
               const accounts =
                 'openItem' in operation &&
                 operation.openItem &&
-                requiresIssueReview(view, operation.operationId)
+                requiresIssueReview(view, operation.operationId) &&
+                this.#open('moneyAccount')
                   ? ((await this.#options.runtime
                       .moneyAccounts?.(
                         view,
@@ -3475,7 +3485,11 @@ export class OperationsAgentSession {
   get #sources(): Partial<
     Pick<AgentRuntime['queryGateway'], 'askableSources' | 'describeSource'>
   > {
-    return this.#options.runtime.queryGateway;
+    return this.#open('answers') ? this.#options.runtime.queryGateway : {};
+  }
+  /** Said by the host, for each part in its one place. */
+  #open(part: AssistantPart): boolean {
+    return this.#options.parts?.[part] !== false;
   }
   async #askable(view: RequestRuntimeView): Promise<AskableSources> {
     const company = this.#options.companyId;
@@ -3502,6 +3516,10 @@ export class OperationsAgentSession {
     cursor: ImmutableJsonValue | undefined,
     notUsed: readonly string[],
   ): Promise<ImmutableJsonValue> {
+    if (!this.#open('answers'))
+      throw new ToolInputError(
+        'Figures of reports and lists are not open to the assistant here. Tell the person to open the report or the list itself.',
+      );
     const answer = await this.#options.runtime.queryGateway.invokeSource(
       view as never,
       {
@@ -4901,6 +4919,15 @@ export class OperationsAgentSession {
           ('billAgain' in operation && operation.billAgain)
         )
           throw new ToolInputError(VOID_ON_ITS_PAGE);
+        if (
+          !this.#open('moneyOnPapers') &&
+          openItemListOf(
+            'openItem' in operation ? operation.openItem : undefined,
+          )
+        )
+          throw new ToolInputError(
+            'Putting money on documents, or taking it off, is not open to the assistant here. Tell the person to do it on the page of the payment.',
+          );
         if (intent.lines !== undefined && intent.lines !== null) {
           if (intents.length > 1)
             throw new ToolInputError(
@@ -5005,7 +5032,7 @@ export class OperationsAgentSession {
       for (const [index, step] of ofTheDesign())
         if (returnedUnitBooking(step.operation))
           steps[index] = await this.#returnStep(view, catalog, words, step);
-      for (const [index, step] of steps.entries())
+      for (const [index, step] of ofTheDesign())
         if (
           openItemListOf(
             'openItem' in step.operation ? step.operation.openItem : undefined,
@@ -7252,6 +7279,14 @@ export class OperationsAgentSession {
     given: ImmutableJsonValue | undefined,
   ): Partial<Record<ReviewAsk, string>> {
     if (given === undefined || given === null) return {};
+    if (
+      !this.#open('moneyAccount') &&
+      isRecord(given) &&
+      given.account !== undefined
+    )
+      throw new ToolInputError(
+        'Choosing the bank account is not open to the assistant here. Tell the person to post it on its own page and choose there.',
+      );
     const asks: readonly string[] = REVIEW_ASKS;
     if (
       !isRecord(given) ||

@@ -48,6 +48,7 @@ import {
   TRAIL_LISTS,
   trailReaders,
 } from '../helpers/books-proof-world.js';
+import { assistantOf } from '../helpers/books-hands-world.js';
 import {
   booksAuthored,
   type Json,
@@ -835,6 +836,76 @@ test(
               await app.close();
             }
           });
+
+          await t.test(
+            'BATCH-298: what Ben may not see any more is looked for once more, right before it goes',
+            async () => {
+              // What `tellWorld` took from him, and gives him for a while.
+              const barrels = async (open: boolean) => {
+                const { rowCount } = await w.pool.query(
+                  `UPDATE platform.current_policy_permission_grants g SET revoked_at=CASE WHEN $3 THEN NULL ELSE now() END
+                     FROM platform.current_policy_memberships m
+                    WHERE m.principal_id=$1 AND m.role_id=g.role_id AND (g.revoked_at IS NOT NULL)=$3 AND g.permission_id LIKE $2
+                      AND NOT EXISTS (SELECT FROM platform.current_policy_memberships o WHERE o.principal_id=$4 AND o.role_id=g.role_id)`,
+                  [people[BEN], `%${BARRELS}%`, open, people[ANA]],
+                );
+                assert.ok(rowCount, 'nothing changed for Ben');
+              };
+              const app = process();
+              try {
+                await limited({}, async () => {
+                  const twice = async (words: string, stays: boolean) => {
+                    await barrels(true);
+                    try {
+                      const runId = await begin(
+                        ['look', plan(tell(BEN, `${words}: <price>`))].join(
+                          '\n',
+                        ),
+                      );
+                      await until(runId, asksYes);
+                      if (!stays) await barrels(false);
+                      await yes(runId);
+                      await until(runId, rests);
+                      return (await answersOf(runId)).at(-1)!;
+                    } finally {
+                      if (stays) await barrels(false);
+                    }
+                  };
+                  // He may still see it: it goes, with the price in it.
+                  await twice('Seen by him', true);
+                  assert.equal((await told('Seen by him')).length, 1);
+                  assert.match(
+                    await twice('Not any more', false),
+                    /Ben Cole may not see “118\.75 CAD” \(Prix\)/u,
+                  );
+                  assert.deepEqual(
+                    await told('Not any more'),
+                    [],
+                    'he was told what he may not see any more',
+                  );
+                });
+              } finally {
+                await app.close();
+              }
+            },
+          );
+
+          await t.test(
+            'BATCH-298: an AI employee, or a chat that is not kept, plans no act that is done alone',
+            async () => {
+              const message = tell(BEN, 'From nobody') as unknown as Json;
+              for (const more of [
+                { kept: false },
+                { kept: true, employee: true },
+              ])
+                assert.match(
+                  await assistantOf(w, more).refused(message),
+                  /an act of the program cannot be planned here/u,
+                );
+              await assistantOf(w, { kept: true }).planned(message);
+              assert.deepEqual(await told('From nobody'), []);
+            },
+          );
 
           await t.test('four people, one of whom left', async () => {
             const app = process();

@@ -193,6 +193,91 @@
           "expected": "The input was expected to not match the regular expression"
         }
       ]
+    },
+    {
+      "name": "b298-tell-looked-for-first",
+      "claim": "What a colleague may not see is looked for before a message is planned. The mutant plans it without the look.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "          if (why !== null) held.push(why);",
+      "replacement": "          if (why !== null) void why;",
+      "test": {
+        "files": ["test/postgres/person-tell.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/person-tell.test.ts",
+          "name": "what Ben may not see is looked for first",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "b298-tell-looked-again",
+      "claim": "A right that the colleague lost between the plan and the yes counts: it is looked for once more, right before the message goes. The mutant leaves that look out.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "          heldBack ??= await kept(() => keeper!.hears(told, true));",
+      "replacement": "          void told;",
+      "test": {
+        "files": ["test/postgres/person-tell.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/person-tell.test.ts",
+          "name": "BATCH-298: what Ben may not see any more is looked for once more, right before it goes",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "b298-alone-needs-its-person",
+      "claim": "An act that is done alone is planned only in a kept chat of a person. The mutant lets an AI employee plan it.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "    if (!runtime.assistantActs || !keeper || this.#options.aiEmployee)",
+      "replacement": "    if (!runtime.assistantActs || !keeper)",
+      "test": {
+        "files": ["test/postgres/person-tell.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/person-tell.test.ts",
+          "name": "BATCH-298: an AI employee, or a chat that is not kept, plans no act that is done alone",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "b298-taken-out-is-done",
+      "claim": "An act that was done before the design lost it is known as done, by its key alone. The mutant asks only where the design still offers it.",
+      "file": "packages/postgres-provider/src/assistant-acts.ts",
+      "original": "    return entry?.byAssistant && engine\n",
+      "replacement": "    return entry?.byAssistant && engine && !act\n",
+      "test": {
+        "files": ["test/unit/assistant-acts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/assistant-acts.test.ts",
+          "name": "an act that is taken out of the design after it was done is still known as done",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "b298-signed-in-proof",
+      "claim": "What the assistant answered and did behind the real sign-in leaves its proof. The mutant hands the chat no place to write it.",
+      "file": "apps/api/src/pilot-composition-root.ts",
+      "original": "          agentTrail: new AgentTrail(pool),\n",
+      "replacement": "          agentTrail: undefined as never,\n",
+      "test": {
+        "files": ["test/postgres/staff-chat.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-chat.test.ts",
+          "name": "open in the signed-in chat: figures of what may be read, a payment on bills and off again, and its bank account",
+          "expected": "an answer from the books left no proof"
+        }
+      ]
     }
   ]
 }

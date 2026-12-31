@@ -318,6 +318,36 @@ test('the assistant books on made-up papers what a person books, to the cent', a
         /nothing to choose/u,
       );
       assert.deepEqual(await legs(w, paid!), []);
+      // BATCH-298: a host closes a part in one place; nothing of it is done.
+      const shut = assistantOf(w, {
+        parts: { answers: false, moneyOnPapers: false, moneyAccount: false },
+      });
+      await shut.look(PAID, paid!);
+      for (const id of ours) await shut.look(DOCKET, id);
+      assert.match(
+        await shut.refused(issue('bank')),
+        /Choosing the bank account is not open/u,
+      );
+      assert.match(
+        await shut.refused({
+          operationId: op(`${PUT}_create`),
+          target: paid,
+          arguments: { lines: [{ target: ours[0], amount: '1' }] },
+        }),
+        /Putting money on documents, or taking it off, is not open/u,
+      );
+      const figures = {
+        queryId: `${NS}:query.${DOCKET}_list`,
+        arguments: {
+          by: [`${NS}:field.${DOCKET}_currency`],
+          figures: [`${NS}:field.${DOCKET}_total`],
+        },
+      };
+      assert.match(
+        JSON.stringify(await shut.call('erp_query', figures)),
+        /Figures of reports and lists are not open/u,
+      );
+      assert.match(JSON.stringify(await b.call('erp_query', figures)), /CAD/u);
       await b.does(issue('bank'));
       const card = b.cards.at(-1)!.steps[0]!;
       assert.match(JSON.stringify(card.review), /1010 Bank/u);

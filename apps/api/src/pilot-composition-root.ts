@@ -1,4 +1,5 @@
 import { staffMakesLists } from '../../../packages/postgres-provider/src/staff-review-kinds.js';
+import { AgentTrail } from '../../../packages/postgres-provider/src/agent-trail.js';
 import { recordOrderedRead } from '../../../packages/postgres-provider/src/record-ordered-read.js';
 import type { StaffDrafting } from './staff-drafting.js';
 import {
@@ -313,7 +314,13 @@ export async function createPilotApplication(options: {
       staffChat(
         r,
         pool,
-        { entry, operationGateway, operationMediation, queryGateway },
+        {
+          agentTrail: new AgentTrail(pool),
+          entry,
+          operationGateway,
+          operationMediation,
+          queryGateway,
+        },
         options.chat,
       );
     if (chat) beforeClose = () => chat.close();

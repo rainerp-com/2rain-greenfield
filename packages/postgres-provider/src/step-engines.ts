@@ -947,10 +947,10 @@ interface Worded {
 }
 
 /** Whether a person's form with this key did its work before: the receipt one of
- * these operations left. */
+ * these operations left. `null`: whichever it was, by the key alone. */
 export type FormReceipts = (
   view: RequestRuntimeView,
-  operationIds: readonly string[],
+  operationIds: readonly string[] | null,
   requestKey: string,
 ) => Promise<boolean>;
 export const formReceipts =
@@ -964,7 +964,8 @@ export const formReceipts =
           await client.query(
             `SELECT 1 FROM platform.semantic_operation_receipts
               WHERE (tenant_id, environment_id, principal_id) = ($1, $2, $3)
-                AND action_id = ANY($4::text[]) AND idempotency_key = $5::uuid`,
+                AND ($4::text[] IS NULL OR action_id = ANY($4::text[]))
+                AND idempotency_key = $5::uuid`,
             [
               view.tenantId,
               view.environmentId,

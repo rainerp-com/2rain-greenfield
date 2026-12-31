@@ -92,7 +92,11 @@ export interface AssistantEndpointOptions {
     ComposedApplicationRuntime,
     'entry' | 'operationGateway' | 'operationMediation' | 'queryGateway'
   > &
-    Partial<Pick<ComposedApplicationRuntime, 'fileImport' | 'bulkJobs'>>;
+    Partial<
+      Pick<ComposedApplicationRuntime, 'fileImport' | 'bulkJobs' | 'agentTrail'>
+    >;
+  /** What of the books this host opens to the assistant. */
+  readonly parts?: OperationsAgentSessionOptions['parts'];
   /**
    * The company the person's page works in, proved through their workspace
    * entry (end review X9); null when the page settles on none.
@@ -443,6 +447,7 @@ export function createAssistantEndpoint(
         // The panel offers Undo, so a reversible change runs at once in the
         // demo. SIGNIN-KEY-1: a signed-in person is asked before every one.
         autoApproveReversible: !options.signedIn,
+        ...(options.parts ? { parts: options.parts } : {}),
         refusalWords,
         immediateEdits,
       }),

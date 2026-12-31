@@ -11,6 +11,7 @@ import { openDocument } from '../../packages/customization/src/linked-document-d
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import {
   OperationsAgentSession,
+  type OperationsAgentSessionOptions,
   type PlanForApproval,
   type PlannedDeed,
 } from '../../packages/operations-agent/src/session.js';
@@ -114,6 +115,7 @@ export function assistantOf(
     limits = [],
     employee = false,
     letters,
+    parts,
   }: {
     readonly actor?: string;
     readonly company?: string;
@@ -126,6 +128,8 @@ export function assistantOf(
     readonly employee?: boolean;
     /** How long one answer of a tool may be. */
     readonly letters?: number;
+    /** What its host closes. */
+    readonly parts?: OperationsAgentSessionOptions['parts'];
   } = {},
 ) {
   const cards: PlanForApproval[] = [];
@@ -136,6 +140,7 @@ export function assistantOf(
     businessCalendar: BUSINESS_CALENDAR,
     immediateEdits: firstPartyImmediateEdits(),
     refusalWords,
+    ...(parts && { parts }),
     ...(letters && { maximumResultCharacters: letters }),
     ...(kept && {
       keeper: {

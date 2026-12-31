@@ -58,6 +58,7 @@ test("only the acts that are opened are the assistant's", () => {
 function bench({ may = true, eligible = true } = {}) {
   const entry = STEP_CATALOG.turnBack as StepButtonEntry;
   let figure = '10.00';
+  let offered = true;
   const done: string[] = [];
   const engine: StepEngine = {
     kind: 'turnBack',
@@ -93,16 +94,20 @@ function bench({ may = true, eligible = true } = {}) {
   };
   const acts = assistantActs({
     stands: () =>
-      Promise.resolve([
-        {
-          entry,
-          offer: {
-            entityId: 'a:entity.slip',
-            operationIds: ['a:operation.post'],
-          },
-          writes: ['a:entity.slip'],
-        },
-      ]),
+      Promise.resolve(
+        offered
+          ? [
+              {
+                entry,
+                offer: {
+                  entityId: 'a:entity.slip',
+                  operationIds: ['a:operation.post'],
+                },
+                writes: ['a:entity.slip'],
+              },
+            ]
+          : [],
+      ),
     engines: stepEngines([engine]),
     receipts: (_view, _operations, key) =>
       Promise.resolve(done.some((one) => one.startsWith(key))),
@@ -121,6 +126,9 @@ function bench({ may = true, eligible = true } = {}) {
   return {
     done,
     changes: (now: string) => (figure = now),
+    takenOut: () => (offered = false),
+    did: (key: string) =>
+      acts.did(view, 'turnBack', thing, { receipt: key, own: 'n' }),
     read: (answers = {}, act = 'turnBack') =>
       acts.read(view, act, thing, answers),
     run: (answers: Record<string, string>, digest: string, key = 'k') =>
@@ -162,6 +170,23 @@ test('a reading that differs from the card is refused before anything is done', 
   assert.equal((await b.run(read.answers, read.digest)).kind, 'done');
   assert.equal((await b.run(read.answers, read.digest)).kind, 'done');
   assert.deepEqual(b.done, ['k AGENT 10.00 2026-01-15']);
+});
+
+test('an act that is taken out of the design after it was done is still known as done', async () => {
+  const b = bench();
+  const read = await b.read();
+  assert.ok(read.kind === 'review');
+  assert.equal((await b.run(read.answers, read.digest)).kind, 'done');
+  b.takenOut();
+  // By its key alone, asked for or pressed again; nothing is done twice.
+  assert.equal((await b.did('k'))?.kind, 'done');
+  assert.equal((await b.run(read.answers, read.digest)).kind, 'done');
+  assert.equal(b.done.length, 1);
+  // Another key was never done, and the act is not here any more.
+  assert.equal(await b.did('other'), null);
+  const late = await b.run(read.answers, read.digest, 'other');
+  assert.match(late.kind === 'refused' ? late.sentence : '', /does not have/u);
+  assert.equal(b.done.length, 1);
 });
 
 test('nobody without the right reads anything of it', async () => {
