@@ -4665,9 +4665,9 @@ export class PostgresModuleRuntimeInterpreter
     >[0],
   ): Promise<readonly string[]> {
     // BATCH-302: where a list of steps is under way, on its own transaction: a
-    // record that an earlier step made is seen nowhere else, and what is not seen
-    // could go by without its warning, and what this press has put right would be
-    // warned of (BATCH-301).
+    // record that an earlier step made is seen nowhere else. What this press has
+    // put right would be warned of (BATCH-301), and what is not seen
+    // could go by without its warning.
     return withRecordWrite(this.pool, request.context, async (client) => {
       const storage = await this.#loadPinnedStorageTarget(client, request);
       const own = request.definition.effect;

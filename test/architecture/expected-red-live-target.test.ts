@@ -834,13 +834,13 @@ const PINNED_UNCLASSIFIED = [
   // TOGETHER-1 (0444): it changes staff_part_waits by its text, in a DO; what 0469 and
   // 0470 put in after it stands elsewhere in that text. Read by hand.
   'b296-closed-part-inside-a-set',
+  'b299-old-months-net-at-once', // DO-block phrase of bank_undone_pairs (0453; read by hand: nothing later says that function anew)
   'b302-files-row-read-in-place', // DO block (0473, the row of a6-files-closed, read by the tests' own reader)
   'b303-booked-hours-told-in-one-zone', // DO block (0479 changes booking_move_open in place; nothing later restates it)
   'b303-moved-into-the-night', // DO block (0479, the same for booking_guard_plan)
   'b303-moved-to-the-hours-that-were-typed', // DO block (0479, the same for booking_resolve_window)
   'b303-plan-closed-in-sets', // DO block (0477, the row it puts into staff_part_waits; nothing later restates it)
   'b303-set-parts-closed-in-sets', // DO block (0478, the row it puts into staff_part_waits; nothing later restates it)
-  'b299-old-months-net-at-once', // DO-block phrase of bank_undone_pairs (0453; read by hand: nothing later says that function anew)
   'bank-explicit-only', // DO-block UPDATE (0201 bank engine grant rows explicit-only; nothing later rewrites them)
   'batch-257-send-recorded-by-a-robot', // DO-block trigger list (0245: the sends' rows)
   'batch-257-tracking-yes-by-a-robot', // DO-block trigger list (0245: the tracking switch's row)
@@ -861,9 +861,9 @@ const PINNED_UNCLASSIFIED = [
   'erasing-no-login-more', // DO-block REVOKE (0486: every function of the rules is taken from everybody, then given by name)
   'fa-cost-line-company', // unnamed FOREIGN KEY (0191 fixed_assets source entry)
   'fa-wiring-explicit-only', // INSERT seed (0206 capability_engine_grants; no later migration rewrites the row)
+  'file-list-to-its-readers', // DO-block text put into file_readings_read (0464; nothing later replaces that function)
   'file-room-customers-beside-staff', // text a DO puts into contact_upload_stage (0484, nothing later restates it); read by hand, and run red
   'file-room-ends', // text a DO puts into document_publish_stage (0484, nothing later restates it); read by hand, and run red
-  'file-list-to-its-readers', // DO-block text put into file_readings_read (0464; nothing later replaces that function)
   'g12-company', // unnamed FOREIGN KEY (0083 open_item_post_dispositions)
   'g12-s2-company-account', // unnamed FOREIGN KEY (0090 ledger_account_bindings)
   'history-order-given-by-the-database', // ADD COLUMN identity (0298 stored_order; nothing later alters it)
