@@ -234,12 +234,12 @@ const countedRound = (stage: string) =>
     }),
   ]);
 /** W06: a role may correct only lines it wrote itself, and it writes none. */
-const ownLinesOnly = (narrowed: boolean): Made => [
+const ownLinesOnly = (narrowed: boolean, must = false): Made => [
   designOf([
     type('Tray'),
     lines('tray', 'Cups', [
       f('text', 'Cup', true),
-      choice('State', ['Whole', 'Chipped']),
+      choice('State', ['Whole', 'Chipped'], must),
     ]),
     stages('tray', ['Open', 'Gone', 'Send']),
     waits('tray', 'Send', {
@@ -351,7 +351,7 @@ const fixedEmpty = (fixedOnce: boolean) =>
     waits('bell', 'Hang', { kind: 'textGiven', field: field('bell_tone') }),
   ]);
 /** W11: a step takes off what an agreement holds. */
-const heldPart = (stays: boolean) =>
+const heldPart = (stays: boolean, off = false) =>
   designOf([
     type('Mill'),
     stages('mill', ['Drawn', 'Agreed', 'Agree'], ['Agreed', 'Built', 'Build']),
@@ -361,7 +361,11 @@ const heldPart = (stays: boolean) =>
     type('Repair'),
     link('repair', 'Wheel', 'wheel', true),
     link('repair', 'Mill', 'mill', true),
-    stages('repair', ['Planned', 'Done', 'Do']),
+    stages(
+      'repair',
+      ['Planned', 'Done', 'Do'],
+      ...(off ? [['Planned', 'Off', 'Call off'] as const] : []),
+    ),
     waits('repair', 'Do', {
       kind: 'linkedIn',
       link: relation('repair_mill'),
@@ -429,7 +433,7 @@ const chain = (allow: boolean) =>
     }),
   ]);
 /** W14: the total is asked for when its lines are held already. */
-const lockedTotal = (at: string) =>
+const lockedTotal = (at: string, most?: number) =>
   designOf([
     type('Load'),
     lines('load', 'Sacks', [
@@ -441,6 +445,7 @@ const lockedTotal = (at: string) =>
       label: 'Sacks in',
       relationId: relation('load_lines_parent'),
       operator: 'count',
+      ...(most ? { maximumLines: most } : {}),
     }),
     stages('load', ['Open', 'Closed', 'Close'], ['Closed', 'Gone', 'Ship']),
     check('load', 'heavy', compare(own('load_sacks_in'), 'greaterThan', whole(2)), [
@@ -606,6 +611,51 @@ export const DESIGNS: readonly Design[] = [
     types: ['swarm', 'box'],
     wrong: () => [wrongAnswerCopied('lessThan')],
     right: () => [wrongAnswerCopied('greaterThan')],
+  },
+  // 16 to 19 came AFTER the first run: 06 and 11 were told for something else,
+  // and 18 asks for one more quiet key.
+  {
+    key: 'W16 as 06, and the box is a must',
+    meets: 'own lines only + linesIn + rights',
+    types: ['tray', 'tray_lines'],
+    wrong: () => ownLinesOnly(true, true),
+    right: () => ownLinesOnly(false, true),
+  },
+  {
+    key: 'W17 as 11, and the repair can be called off',
+    meets: 'linked step + kept while',
+    types: ['repair', 'wheel', 'mill'],
+    wrong: () => [heldPart(true, true)],
+    right: () => [heldPart(false, true)],
+  },
+  {
+    key: 'W18 more lines are asked for than the total takes',
+    meets: 'total with a most + check',
+    types: ['load', 'load_lines'],
+    wrong: () => [lockedTotal('close', 2)],
+    right: () => [lockedTotal('close', 3)],
+  },
+  {
+    key: 'W19 a moment in a company without a calendar',
+    meets: 'date and time by the company calendar + what is set up',
+    types: ['visit'],
+    right: () => [
+      designOf([
+        type('Visit'),
+        {
+          kind: 'addDateTimeField',
+          target: {
+            kind: 'tenantRecordType',
+            recordTypeId: entity('visit'),
+          },
+          fieldId: field('visit_begins'),
+          label: 'Begins',
+          required: true,
+          zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
+        },
+      ]),
+      { companies: [{ name: 'north', setUp: [] }] },
+    ],
   },
   {
     key: 'S1 another link: the shift goes to another season',
