@@ -21,7 +21,7 @@ import { AssistantSpendingStop } from './assistant-spending.js';
 import { createHash } from 'node:crypto';
 import type {
   PostgresCustomizationService,
-  StaffReviewRequestStatus,
+  StaffReviewRequestLine,
   StaffReviewSubmit,
   StaffReviewWithheld,
 } from './customization-service.js';
