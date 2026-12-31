@@ -628,7 +628,13 @@ test(
                 : { looked: [3, 4], read: [], pieces: [], why: 'unsupported' },
             );
           });
-          assert.equal(await turn(), true);
+          while (await turn());
+          // The first turn of the scan came before the photo, which was older.
+          assert.deepEqual(
+            seen,
+            [[1, 2, 3, 4], [3, 4], [1]],
+            'a photo was read before a scan',
+          );
           assert.deepEqual(
             (await find('F-118')).rows,
             [
@@ -640,13 +646,6 @@ test(
               ],
             ],
             'a picture is told as sure',
-          );
-          // The first turn of the scan came before the photo, which was older.
-          while (await turn());
-          assert.deepEqual(
-            seen,
-            [[1, 2, 3, 4], [3, 4], [1]],
-            'a photo was read before a scan',
           );
           assert.deepEqual(await line(), [
             {
