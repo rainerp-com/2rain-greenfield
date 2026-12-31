@@ -1,0 +1,3 @@
+by BATCH-306, 2026-12-31T19:30Z
+
+BATCH-306 on packet/BATCH-306, from packet/BATCH-305-next (OWNER-WHEN-STUCK-1 0503 and BOOKS-WORDS-1 0504 inside), on top of 305. Joining now: ANSWERS-SIGNED-1 63154e2bc6, ADOPT-1-SLICE-1 bdef2f2612, the record of FILE-SEARCH-3 fe9f782c2f. After them, when accepted: CHECK-JOIN-1, BILL-TWICE-1, RULE-ACCOUNT-1, PROGRAMS-SIGNED-1, ROAD-SIGNED-1. State: joining, not JOINED.
