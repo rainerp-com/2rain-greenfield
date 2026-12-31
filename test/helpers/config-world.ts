@@ -329,6 +329,45 @@ export class ConfigDriver {
     );
     return key ? String(values[key]) : null;
   }
+  /** SAY-1: money used on a paper is one record to people, with two links and
+   * an amount; its engine is asked on the money, for what it is used on. */
+  async asEngine(definition: object, input: Values): Promise<Values> {
+    const { openItem: of } = definition as {
+      openItem?: {
+        bindingVersion: string;
+        application: Record<string, string>;
+        source: { entityId: string };
+      };
+    };
+    const version = of?.bindingVersion;
+    if (version !== 'openItem.apply/v1' && version !== 'openItem.unapply/v1')
+      return version === undefined ? input : { arguments: {}, ...input };
+    const { sourceRelationId, targetRelationId, amountFieldId } = of!
+      .application as Record<string, string>;
+    const read = (type: string, id: string) =>
+      this.at.world.read(this.local(type), id);
+    const used = input.relations as Values | undefined;
+    const source = String(
+      used?.[sourceRelationId!] ??
+        this.#links.get(`${sourceRelationId!} of ${String(input.recordId)}`),
+    );
+    return {
+      recordId: source,
+      expectedRevision: (await read(of!.source.entityId, source)).revision,
+      arguments:
+        version === 'openItem.apply/v1'
+          ? {
+              lines: [
+                {
+                  applicationId: input.recordId!,
+                  target: used![targetRelationId!]!,
+                  amount: (input.values as Values)[amountFieldId!] ?? '',
+                },
+              ],
+            }
+          : { applicationIds: [input.recordId!] },
+    };
+  }
   /** One press, reviewed and confirmed where the page would ask for it. */
   async invoke(
     who: Run,
@@ -344,7 +383,7 @@ export class ConfigDriver {
         view.projections.operation.payload,
       ).find((one) => one.operationId === operationId);
       assert.ok(definition, `the application has no ${operationId}`);
-      let given: ImmutableJsonValue = input;
+      let given: ImmutableJsonValue = await this.asEngine(definition, input);
       let grant: string | null = null;
       if (reviewed) {
         const made = await runtime.operationGateway.prepareMoveReview(
@@ -374,7 +413,7 @@ export class ConfigDriver {
         grant = runtime.operationMediation.issueConfirmationGrant(
           view,
           operationId,
-          input,
+          given as Values,
         );
       const { outcome, readBack } = await runtime.operationGateway.invoke(
         view,

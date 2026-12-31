@@ -9,7 +9,7 @@
  * without a ring (`code-ring.ts`).
  */
 import './config-blocks-shown.js';
-import { insideOfPaper } from './config-blocks-papers.js';
+import { statedPaperAct } from './config-blocks-papers.js';
 import {
   CALENDAR,
   notKnownYet,
@@ -854,13 +854,13 @@ function movers(design: unknown): ReadonlyMap<string, readonly Json[]> {
   return by;
 }
 
-/** What an engine states of the inside of its own act; none: it does not yet. */
-const statedInside = (design: unknown, op: Json) =>
-  insideOfPaper(design, String(op.operationId));
+/** What an engine states of its own act; nothing: it does not yet. */
+const statedOf = (design: unknown, op: Json) =>
+  statedPaperAct(design, String(op.operationId));
 /** The act that makes this move. One operation of an engine may make several, so
  * each has a name of its own; one that is stated makes the one move it names. */
 const actOfMove = (design: unknown, op: Json, transitionId: string): string =>
-  effectOf(op).kind === 'transitionStateEffect' || statedInside(design, op)
+  effectOf(op).kind === 'transitionStateEffect' || statedOf(design, op)
     ? String(op.operationId)
     : `${String(op.operationId)} ${transitionId}`;
 
@@ -939,7 +939,9 @@ registerConfigBlock({
           ...rows(t.approval, 'argumentFields'),
         ].map(target);
         for (const op of ops) {
-          const inside = statedInside(design, op);
+          const stated = statedOf(design, op);
+          const inside =
+            stated && 'inside' in stated ? stated.inside : undefined;
           const own = effectOf(op).kind === 'transitionStateEffect';
           if (
             !own &&
@@ -1063,8 +1065,20 @@ registerConfigBlock({
     >();
     for (const op of live(design, 'operations')) {
       if (effectOf(op).kind !== 'registeredCapabilityEffect') continue;
-      // Stated: it stands once, where the move it makes does (`stage`).
-      if (statedInside(design, op)) continue;
+      const stated = statedOf(design, op);
+      if (stated) {
+        // One that makes a move stands once, where that does (`stage`).
+        if (!('act' in stated)) continue;
+        acts.push({
+          ...{ actId: String(op.operationId), block: 'used money' },
+          ...{ shows: [], fills: [], needs: [], ...stated.act },
+          by: withRights(
+            person(design, op, narrowed),
+            stated.sees.map((one) => target(readOf(design, one)?.permission)),
+          ),
+        });
+        continue;
+      }
       const entityId = entityOfOp(design, op);
       const booking = op.booking as Json | undefined;
       const posting = op.documentPosting as Json | undefined;
@@ -2627,7 +2641,6 @@ for (const [place, because] of [
   ['lineFills', 'a button that fills in lines from another record'],
   ['meterReadings', 'engine: a reading needs its record, day and number'],
   ['monthlyBooks', 'which totals are booked each month'],
-  ['openItemApplications', 'engine: what using a payment needs'],
   ['operations.opens', 'a step that opens a record: its required values'],
   ['operations.workLog', 'engine: what a log entry needs'],
   ['orderedCosts', 'shows a figure of two documents'],

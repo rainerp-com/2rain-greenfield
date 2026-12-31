@@ -31,7 +31,6 @@ import {
   relation,
   V,
 } from '../helpers/config-made-up.js';
-import { oilPapers, papersDesign } from '../helpers/config-papers.js';
 import { PAIRS } from '../helpers/config-reader.js';
 import { namedBy, watched } from '../helpers/config-reading.js';
 import { silentIn, sweep } from '../helpers/config-sweep.js';
@@ -342,7 +341,58 @@ function everyKey(): Row {
     ...{ entityId: entity('boat'), templateId: 'a', customerRelationId: boat },
     final: { operationId: operation('boat_action_moor'), stateIds: at },
   });
+  put('documentEmails', {
+    ...{ entityId: entity('season'), templateId: 'b' },
+    customerRelationId: boat,
+  });
   put('createOnlyFields', { fieldId: first });
+  // A bill with lines, money with an amount, and the use of one on the other.
+  const season = field('season_name');
+  const states = Object.fromEntries(
+    ['open', 'partiallySettled', 'settled'].map((one) => [one, at[0]]),
+  );
+  const figures = Object.fromEntries(
+    ['number', 'subtotal', 'total', 'applied', 'balance'].map((one) => [
+      `${one}FieldId`,
+      season,
+    ]),
+  );
+  const paper = (type: string, side: string, more: Row) => {
+    put('openItems', {
+      ...{ ...figures, states, side, direction: 'payable' },
+      ...{ entityId: entity(type), currencyFieldId: season },
+      ...{ documentDateFieldId: season, ...more },
+    });
+    const kind = `northstar.ledger:role.${side === 'debit' ? 'expense' : 'cash'}`;
+    put('openItemPostings', {
+      openItemEntityId: entity(type),
+      counterRole: { defaultRoleId: kind, allowedRoleIds: [kind] },
+    });
+  };
+  const does = (name: string) => ({
+    ...{ operationId: operation(name), transitionId: 'one' },
+  });
+  paper('season', 'debit', {
+    lines: { relationId: relation('watch_season'), amountFieldId: season },
+    ...{ issue: does('season_update'), void: does('season_archive') },
+  });
+  paper('sighting', 'credit', {
+    ...{ amountFieldId: season, issue: does('sighting_update') },
+  });
+  put('operations', {
+    ...{ operationId: operation('report_use'), label: 'Use it' },
+    effect: {
+      kind: 'registeredCapabilityEffect',
+      capability: { targetId: 'northstar.openitem:capability.open_item_apply' },
+    },
+  });
+  put('openItemApplications', {
+    ...{ entityId: entity('report'), amountFieldId: field('report_name') },
+    sourceRelationId: relation('report_sighting'),
+    targetRelationId: relation('watch_season'),
+    applyOperationId: operation('report_use'),
+    unapplyOperationId: operation('report_archive'),
+  });
   put('progressLinks', { measureId: id('measure.trip') });
   const [wick] = rows(design, 'logicBlocks');
   const other = structuredClone(wick!);
@@ -382,16 +432,6 @@ function everyKey(): Row {
   });
   return design;
 }
-/** Papers that are issued, and one of them goes out by email. */
-const papers = (): Row => ({
-  ...papersDesign(oilPapers()),
-  documentEmails: [
-    {
-      ...{ entityId: entity('oil_bills'), templateId: 'a' },
-      customerRelationId: relation('oil_bills_supplier'),
-    },
-  ],
-});
 /** Named by two blocks in one shape: a rule's steps are copied whole into the
  * action's own (`mergedSteps`), and read there. */
 const COPIED = /^\.logicBlocks\.uses\.proposes\.steps\.step\./u;
@@ -401,7 +441,7 @@ test('what is read is named, and what is named as read is read', () => {
   const read = new Set<unknown>();
   const unnamed = new Set<string>();
   for (const design of [
-    ...[everyKey(), madeUpDesign(), papers()],
+    ...[everyKey(), madeUpDesign()],
     ...PAIRS.filter(({ key }) =>
       /^(?:01|04|11|12|13|14|18|25|33) /u.test(key),
     ).map(({ wrong }) => wrong()[0]),

@@ -26,6 +26,7 @@ import {
   papersOf,
   wickPapers,
 } from '../helpers/config-papers.js';
+import { pressWay, sayWay } from '../helpers/config-ways.js';
 import {
   ConfigDriver,
   withConfigWorld,
@@ -95,6 +96,18 @@ interface Desk {
     id: string,
     code: string | null,
   ) => Promise<void>;
+  /** The same of money that is used on a paper; the use, where it went. */
+  readonly use: (
+    what: string,
+    type: string,
+    money: string,
+    paper: string,
+    amount: string,
+    code: string | null,
+  ) => Promise<string>;
+  /** The driver itself, and every way that the check gives. */
+  readonly driver: ConfigDriver;
+  readonly ways: (begun: string, ...kinds: readonly string[]) => Promise<void>;
   /** The same of Issue, on a new paper. */
   readonly issue: (
     what: string,
@@ -111,42 +124,72 @@ const at = (
   test(name, { timeout: 500_000 }, async (t) => {
     const made = design();
     const { acts } = together(made);
+    const company = (begun: string, kinds: readonly string[]) => ({
+      companies: [
+        {
+          name: 'north',
+          settings: { [BOOKS_SETTING]: begun },
+          setUp: [
+            CALENDAR.id,
+            ...kinds.map((one) => accountFor(kindOfAccount(one))),
+          ],
+        },
+      ],
+    });
+    /** All that came out otherwise, told together. */
+    const no: string[] = [];
+    /** It goes, or is refused by a code that this act is stated to give. */
+    const met = (
+      what: string,
+      actId: string,
+      said: string,
+      code: string | null,
+    ) => {
+      t.diagnostic(`${actId.split('custom_')[1]!}, ${what}: ${said}`);
+      if (code === null ? said !== 'succeeded' : !said.includes(`: ${code}`))
+        no.push(`${actId}, ${what}: ${said}`);
+      else if (
+        code !== null &&
+        !acts.get(actId)!.needs.some(({ refusal }) => refusal === code)
+      )
+        no.push(`${actId}, ${what}: ${code} is stated by nobody`);
+    };
     const live = async (world: ConfigWorld) => {
-      const papers = papersOf(
-        world,
-        new ConfigDriver(world, made, checkConfig(made), true),
-      );
-      const press: Desk['press'] = async (what, type, does, id, code) => {
-        const said = await papers.press(type, does, id);
-        t.diagnostic(`${type}, ${does}, ${what}: ${said}`);
-        if (code === null) return assert.equal(said, 'succeeded', what);
-        assert.ok(said.includes(`: ${code}`), `${what}: ${said}`);
-        assert.ok(
-          acts
-            .get(operation(`${type}_action_${does}`))!
-            .needs.some(({ refusal }) => refusal === code),
-          `${what}: ${code} is stated by nobody`,
+      const driver = new ConfigDriver(world, made, checkConfig(made), true);
+      const papers = papersOf(world, driver);
+      const press: Desk['press'] = async (what, type, does, id, code) =>
+        met(
+          what,
+          operation(`${type}_action_${does}`),
+          await papers.press(type, does, id),
+          code,
         );
-      };
       await work({
-        ...{ papers, press, books: booksOf(world) },
+        ...{ papers, press, driver, books: booksOf(world) },
         goes: (type, does, begun, ...kinds) =>
-          !checkConfig(made, {
-            companies: [
-              {
-                name: 'north',
-                settings: { [BOOKS_SETTING]: begun },
-                setUp: [
-                  CALENDAR.id,
-                  ...kinds.map((one) => accountFor(kindOfAccount(one))),
-                ],
-              },
-            ],
-          }).findings.some(
+          !checkConfig(made, company(begun, kinds)).findings.some(
             ({ subject, answer }) =>
               subject === operation(`${type}_action_${does}`) &&
               answer === 'doesNotHold',
           ),
+        use: async (what, type, money, paper, amount, code) => {
+          const { recordId, said } = await papers.use(
+            ...([type, money, paper, amount] as const),
+          );
+          met(what, operation(`${type}_create`), said, code);
+          return recordId;
+        },
+        ways: async (begun, ...kinds) => {
+          const own = [
+            ...checkConfig(made, company(begun, kinds)).ways,
+          ].flatMap(([id, all]) => (id.includes('custom_') ? all : []));
+          assert.ok(own.length >= 7, String(own.length));
+          for (const way of own) {
+            const said = await pressWay(world, driver, way);
+            if (said) no.push(`${sayWay(way)}: ${said}`);
+          }
+          t.diagnostic(`${String(own.length)} ways, books ${begun}`);
+        },
         issue: async (what, type, given, code) => {
           const id = await papers.paper(type, given);
           await press(what, type, 'issue', id, code);
@@ -160,6 +203,7 @@ const at = (
       hireRelease(made),
       live,
     );
+    assert.deepEqual(no, []);
   });
 
 /** One side: its bill, its money, and the kinds of account each books on. */
@@ -220,6 +264,108 @@ const issues =
     await issue('no calendar', bill, BILL, 'calendar.undeclared');
     await issue('no calendar', money, PAID, 'calendar.undeclared');
   };
+/** What becomes of issued papers: money used on them, taken off, and Void. */
+const uses =
+  (bill: string, money: string, use: string, kinds: readonly string[]) =>
+  async ({ papers, books, driver, ways, ...desk }: Desk) => {
+    const { issue, press } = desk;
+    const stage = async (type: string, id: string) =>
+      (await papers.stage(type, id))!.split(`${type}_`)[1];
+    await ways('notBegun');
+    const early = await issue('before the books', bill, BILL, null);
+    const old = await issue('before the books', bill, BILL, null);
+    const other = await issue('before the books', bill, BILL, null);
+    await press('before the books', bill, 'void', other, null);
+    // The first entry fixes the money of the books; until then any will do.
+    const dollars = { ...BILL, values: { ...BILL.values, currency: 'USD' } };
+    const foreign = await issue('in dollars', bill, dollars, null);
+    const sooner = await issue('before the books', money, PAID, null);
+    await desk.use(
+      ...(['another currency', use, sooner, foreign] as const),
+      ...(['1', 'openItem.currencyMismatch'] as const),
+    );
+    await desk.use(
+      ...(['before the books', use, sooner, early] as const),
+      ...(['1', null] as const),
+    );
+    await books.start('2026-01-01');
+    for (const one of kinds) await books.account(one);
+    await ways(BOOKS_BEGUN, ...kinds);
+
+    const paid = await issue('all there', money, PAID, null);
+    const first = await issue('all there', bill, BILL, null);
+    const on = (
+      what: string,
+      paper: string,
+      amount: string,
+      code: string | null,
+    ) => desk.use(what, use, paid, paper, amount, code);
+    const draft = await papers.paper(bill, BILL);
+    await on(
+      'a bill that is no more than a draft',
+      draft,
+      '1',
+      'openItem.targetNotOpen',
+    );
+    await desk.use(
+      ...(['money that is no more than a draft', use] as const),
+      await papers.paper(money, PAID),
+      ...([first, '1', 'openItem.sourceNotOpen'] as const),
+    );
+    await on('nothing', first, '0', 'openItem.amountInvalid');
+    await on('more than was paid', first, '4', 'openItem.exceedsBalance');
+    await on(
+      'one from before the books',
+      old,
+      '1',
+      'openItemPost.carryInRequired',
+    );
+    papers.another();
+    const theirs = await issue('of somebody else', bill, BILL, null);
+    await on(
+      'one of somebody else',
+      theirs,
+      '1',
+      'openItem.counterpartyMismatch',
+    );
+
+    const used = await on('all there', first, '2', null);
+    assert.equal(await stage(bill, first), 'partially_settled');
+    assert.notEqual(await papers.press(bill, 'void', first), 'succeeded');
+    assert.equal(await papers.takeOff(use, paid, used), 'succeeded');
+    assert.equal(await stage(bill, first), 'open');
+    await press('all there', bill, 'void', first, null);
+    await on('one that is void', first, '1', 'openItem.targetNotOpen');
+
+    await press(
+      'one from before the books',
+      bill,
+      'void',
+      old,
+      'openItemPost.voidBeforeBooks',
+    );
+    if (money !== 'oil_paid') {
+      await books.account('cash');
+      assert.equal(await books.deposit(driver, paid, '3.00'), 'succeeded');
+      await press(
+        'money that is in the bank',
+        money,
+        'void',
+        paid,
+        'bank.receiptDeposited',
+      );
+    } else await press('all there', money, 'void', paid, null);
+    await books.close(new Date().toISOString().slice(0, 10));
+    await press(
+      'closed through today',
+      bill,
+      'void',
+      theirs,
+      'ledger.closedBooks',
+    );
+    await books.noCalendar();
+    await press('no calendar', bill, 'void', theirs, 'calendar.undeclared');
+  };
 void describe('papers', { concurrency: 3 }, () => {
   at(
     'Issue, what the office buys',
@@ -241,5 +387,22 @@ void describe('papers', { concurrency: 3 }, () => {
     'Issue, money straight to the bank',
     () => papersDesign(wickPapers()),
     issues('wick_bills', 'revenue', 'receivable', 'wick_bank', 'cash'),
+  );
+  at(
+    'Use and Void, what the office buys',
+    () => papersDesign(oilPapers()),
+    uses('oil_bills', 'oil_paid', 'oil_uses', ['expense', 'payable', 'cash']),
+  );
+  at(
+    'Use and Void, what it sells',
+    () =>
+      papersDesign(
+        wickPapers().filter(
+          (one) => !JSON.stringify(one).includes('wick_bank'),
+        ),
+      ),
+    uses('wick_bills', 'wick_money', 'wick_uses', [
+      ...['revenue', 'receivable', 'undeposited_funds'],
+    ]),
   );
 });

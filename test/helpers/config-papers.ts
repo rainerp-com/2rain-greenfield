@@ -94,7 +94,7 @@ export const papersDesign = (
 
 type Values = Record<string, ImmutableJsonValue>;
 /** The books of the one company, at storage level: which of them are there. */
-export function booksOf({ pool }: ConfigWorld) {
+export function booksOf({ pool, world }: ConfigWorld) {
   const trusted = async (
     ...statements: readonly (readonly [string, readonly unknown[]])[]
   ) => {
@@ -149,13 +149,33 @@ export function booksOf({ pool }: ConfigWorld) {
           `An account, ${kind}`,
         ],
       ]),
-    /** All accounts of a kind, in use or not. */
-    use: (kind: string, active: boolean) =>
-      trusted([
-        `UPDATE platform.ledger_accounts SET active=$3
-          WHERE (tenant_id,environment_id)=(:scope) AND company_id=$1 AND kind_role_id=$2`,
-        [COMPANY, kindOfAccount(kind), active],
-      ]),
+    /** One entry of a paper goes to the bank with a deposit, on its page. */
+    async deposit(driver: ConfigDriver, paper: string, total: string) {
+      const [entry] = await trusted([
+        `SELECT x.entry_number || ':' || l.line_number AS n, x.accounting_date::text AS day,
+                (SELECT account_code FROM platform.ledger_accounts a
+                  WHERE a.company_id = x.company_id AND a.kind_role_id = $2 AND a.active LIMIT 1) AS bank
+           FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id, environment_id, entry_id)
+          WHERE x.record_id = $1 AND l.side = 'D'`,
+        [paper, kindOfAccount('cash')],
+      ]);
+      const { revision } = await world.read('legal_entity', COMPANY);
+      return driver.invoke(
+        driver.owner(),
+        'northstar.app:operation.bookkeeping_bank_deposit',
+        {
+          recordId: COMPANY,
+          expectedRevision: revision,
+          arguments: {
+            date: String(entry!.day),
+            bankAccountId: String(entry!.bank),
+            receipts: String(entry!.n),
+            expectedTotal: total,
+          },
+        },
+        false,
+      );
+    },
     /** The money the books are kept in. */
     home: (currency: string) =>
       trusted([
@@ -198,6 +218,8 @@ export function papersOf(at: ConfigWorld, driver: ConfigDriver) {
     return { recordId, said };
   };
   const sides = new Map<string, Promise<string>>();
+  /** From now on papers are of somebody else. */
+  const another = () => sides.clear();
   /** Whoever the papers of this kind are from, or for. */
   const party = (side: string) => {
     const known =
@@ -212,7 +234,7 @@ export function papersOf(at: ConfigWorld, driver: ConfigDriver) {
     return known;
   };
   return {
-    create,
+    ...{ create, another },
     /** A paper with these values, and a line for each amount: '' for none. */
     async paper(
       type: string,
@@ -246,6 +268,34 @@ export function papersOf(at: ConfigWorld, driver: ConfigDriver) {
       }
       return recordId;
     },
+    /** Money used on a paper, by the type of the use; and taken off again. */
+    async use(type: string, money: string, paper: string, amount: string) {
+      const [from, to] = type.startsWith('oil')
+        ? ['payment', 'bill']
+        : ['receipt', 'invoice'];
+      return create(
+        operation(`${type}_create`),
+        { [field(`${type}_amount`)]: amount },
+        {
+          [relation(`${type}_${from}`)]: money,
+          [relation(`${type}_${to}`)]: paper,
+        },
+      );
+    },
+    takeOff: (type: string, money: string, use: string) =>
+      driver.invoke(
+        driver.owner(),
+        operation(`${type}_archive`),
+        {
+          recordId: use,
+          relations: {
+            [relation(
+              `${type}_${type.startsWith('oil') ? 'payment' : 'receipt'}`,
+            )]: money,
+          },
+        },
+        false,
+      ),
     async press(type: string, does: string, recordId: string): Promise<string> {
       const { revision } = await at.world.read(`custom_${type}`, recordId);
       return driver.invoke(

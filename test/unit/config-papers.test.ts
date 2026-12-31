@@ -124,6 +124,65 @@ test('Issue, a planted fault: nobody holds the right to press it', () => {
   assert.deepEqual([only?.answer, only?.question], ['doesNotHold', 'who']);
 });
 
+/** Nobody holds this right any more. */
+const without = (right: string) =>
+  changed((one) => {
+    one.permissions = (one.permissions as Row[]).filter(
+      ({ permissionId }) => !String(permissionId).endsWith(right),
+    );
+  });
+test('Use and Void: with all there, nothing is found of any of these types', () => {
+  const { types, ways } = checkConfig(plain, ALL);
+  for (const one of [
+    ...['oil_bills', 'oil_bills_lines', 'oil_paid', 'oil_uses'],
+  ]) {
+    assert.equal(types.get(entity(one)), 'holds', one);
+    assert.ok(ways.get(entity(one))!.length > 0, one);
+  }
+});
+
+test('Use, a planted fault: the money it takes is never issued', () => {
+  const design = without('custom_oil_paid_action_issue');
+  const { types, findings } = checkConfig(design, ALL);
+  assert.notEqual(types.get(entity('oil_uses')), 'holds');
+  assert.ok(
+    findings.some(
+      ({ answer, question, subject }) =>
+        answer === 'doesNotHold' &&
+        ['who', 'what'].includes(question) &&
+        subject === operation('oil_paid_action_issue'),
+    ),
+  );
+});
+
+test('Use and Void, a planted fault: nobody holds the right', () => {
+  const nobody = { ...ALL, people: [{ name: 'A clerk', roles: [] }] };
+  for (const act of ['oil_uses_create', 'oil_bills_action_void']) {
+    const [only] = told(plain, nobody, operation(act));
+    assert.deepEqual([only?.answer, only?.question], ['doesNotHold', 'who']);
+  }
+});
+
+test('Void, a planted fault: the calendar it needs is not set up', () => {
+  const [company] = ALL.companies!;
+  const [only] = told(
+    plain,
+    {
+      companies: [
+        {
+          ...company!,
+          setUp: company!.setUp!.filter((one) => one !== CALENDAR.id),
+        },
+      ],
+    },
+    operation('oil_bills_action_void'),
+  );
+  assert.deepEqual(
+    [only?.answer, only?.question, only?.of],
+    ['doesNotHold', 'where', CALENDAR.id],
+  );
+});
+
 test('a paper with a part that was never pressed stays “not known”, and says which', () => {
   for (const [key, value] of [
     ['dueTerms', { days: 30 }],

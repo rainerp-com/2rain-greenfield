@@ -1,6 +1,7 @@
 /**
  * SAY-1: what the engines of papers state, as they work today: a bill, an
- * invoice, a payment (`openItems`), what issuing one books (`openItemPostings`).
+ * invoice, a payment (`openItems`), what issuing one books (`openItemPostings`),
+ * and money that is used on a paper (`openItemApplications`).
  * Every need stands in the code of the engine; the place is beside it. `X` is
  * `packages/postgres-provider/src/open-item-capability-executor.ts`, `plan` the
  * function `north_star_internal.open_item_post_account_plan` (0455).
@@ -14,6 +15,7 @@ import {
   CALENDAR,
   OWN,
   registerConfigBlock,
+  type Act,
   type Inside,
   type Nature,
   type Need,
@@ -27,6 +29,11 @@ const live = (design: unknown, section: string) =>
   rows(design, section).filter(active);
 const fieldOf = (design: unknown, id: unknown) =>
   live(design, 'fields').find(({ fieldId }) => fieldId === id);
+const labelOf = (design: unknown, entityId: string) =>
+  String(
+    live(design, 'entities').find((one) => one.entityId === entityId)?.label ??
+      entityId,
+  );
 const nameOf = (design: unknown, id: unknown) =>
   String(fieldOf(design, id)?.label ?? id);
 const LEDGER = 'northstar.ledger:capability.ledger_';
@@ -91,6 +98,12 @@ const gapOf = (design: unknown, item: Json): string | null => {
     )
   )
     return 'issued with a payment used on it';
+  if (
+    live(design, 'documentGenerations').some(
+      ({ target: goal }) => (goal as Json).documentEntityId === item.entityId,
+    )
+  )
+    return 'a button of an engine writes its lines';
   const rule = postingOf(design, item);
   if (!rule) return null;
   const { defaultRoleId, allowedRoleIds, ...more } =
@@ -198,18 +211,216 @@ function insideOfIssue(design: unknown, item: Json): Inside {
   };
 }
 
-/** The inside of an act of these engines, where it is stated. The blocks that
- * say whose act it is and in which stage (`stage`, `engine act`) ask here. */
-export function insideOfPaper(
+/** Void asks for nothing that is typed: whether it can be done hangs on what
+ * became of the paper since, and that is said by its needs. */
+const INSIDE_OF_VOID: Inside = {
+  contract: {
+    ...{ act: 'openItem.void', label: 'Void' },
+    ...{ values: {}, always: [], choices: [] },
+  },
+  answers: [{ chosen: {} }],
+};
+const itemOf = (design: unknown, relationId: unknown) => {
+  const to = target(
+    live(design, 'relations').find((one) => one.relationId === relationId)
+      ?.targetEntity,
+  );
+  return live(design, 'openItems').find(({ entityId }) => entityId === to);
+};
+/** The credits that take back lines of this paper. */
+const creditorsOf = (design: unknown, item: Json) =>
+  live(design, 'openItems').filter(
+    ({ credits }) =>
+      credits !== undefined &&
+      itemOf(design, (credits as Json).invoiceRelationId) === item,
+  );
+const usesOf = (design: unknown) =>
+  live(design, 'openItemApplications').map((use) => {
+    const [from, to] = [use.sourceRelationId, use.targetRelationId].map((one) =>
+      itemOf(design, one),
+    );
+    const stated =
+      from !== undefined &&
+      to !== undefined &&
+      [from, to].every((one) => gapOf(design, one) === null) &&
+      !creditorsOf(design, to).length;
+    return { use, from, to, stated };
+  });
+
+/** What one of these engines states of an act of its own. The blocks that say
+ * whose act it is, and in which stage, ask here (`stage`, `engine act`). */
+export type StatedAct =
+  /** It makes the move that a lifecycle names it for. */
+  | { readonly inside: Inside }
+  /** The whole act but for whose it is; `sees`: types it lets choose from. */
+  | {
+      readonly act: Pick<Act, 'entityId' | 'label'> & Partial<Act>;
+      readonly sees: readonly string[];
+    };
+export function statedPaperAct(
   design: unknown,
   operationId: string,
-): Inside | undefined {
-  const item = live(design, 'openItems').find(
-    ({ issue }) => (issue as Json).operationId === operationId,
-  );
-  return item && gapOf(design, item) === null
-    ? insideOfIssue(design, item)
-    : undefined;
+): StatedAct | undefined {
+  for (const item of live(design, 'openItems')) {
+    const issues = (item.issue as Json).operationId === operationId;
+    const voids = (item.void as Json | undefined)?.operationId === operationId;
+    if (issues || voids)
+      return gapOf(design, item) !== null
+        ? undefined
+        : { inside: issues ? insideOfIssue(design, item) : INSIDE_OF_VOID };
+  }
+  for (const { use, from, to, stated } of usesOf(design)) {
+    const takesOff = use.unapplyOperationId === operationId;
+    if (!takesOff && use.applyOperationId !== operationId) continue;
+    if (!stated) return undefined;
+    const entityId = String(use.entityId);
+    const [money, paper] = [from, to].map((one) =>
+      labelOf(design, String(one!.entityId)),
+    ) as [string, string];
+    // X, #unapply: whatever it was used on is open again for that amount.
+    if (takesOff)
+      return {
+        act: {
+          ...{ entityId, label: `Take ${money} off ${paper} again` },
+          unasked: true,
+        },
+        sees: [],
+      };
+    const [source, goal, amount] = [
+      use.sourceRelationId,
+      use.targetRelationId,
+      use.amountFieldId,
+    ].map(String) as [string, string, string];
+    const needs: Need[] = [];
+    const ask = (
+      refusal: string,
+      says: string,
+      want: Want,
+      cure: string,
+      where: Where = OWN,
+    ) =>
+      needs.push({
+        ...{ block: 'used money', says, where, want, cure, refusal },
+        otherwise: 'refuse',
+      });
+    // X, #apply, in its order.
+    for (const [item, relationId, refusal, name] of [
+      [from!, source, 'openItem.sourceNotOpen', money],
+      [to!, goal, 'openItem.targetNotOpen', paper],
+    ] as const) {
+      const states = item.states as Json;
+      ask(
+        'openItem.recordMissing',
+        `there has to be a ${name} to choose`,
+        { kind: 'some' },
+        `Let somebody make a ${name}.`,
+        { at: 'linked', relationId },
+      );
+      ask(
+        refusal,
+        `the ${name} has to be issued, and something of it still open`,
+        {
+          kind: 'stage',
+          stateIds: [states.open, states.partiallySettled].map(String),
+        },
+        `Issue the ${name} first.`,
+        { at: 'linked', relationId },
+      );
+    }
+    const keeps = (refusal: string, says: string, cure: string) =>
+      ask(refusal, says, { kind: 'limit', values: [] }, cure);
+    keeps(
+      'openItem.counterpartyMismatch',
+      `the ${money} and the ${paper} have to name the same one`,
+      'Choose two that belong together.',
+    );
+    keeps(
+      'openItem.currencyMismatch',
+      `the ${money} and the ${paper} have to be in one currency`,
+      'Choose two in one currency.',
+    );
+    keeps(
+      'openItem.amountInvalid',
+      'the amount has to be above nothing',
+      'Type an amount above nothing.',
+    );
+    keeps(
+      'openItem.exceedsBalance',
+      'it may not take more than is still open of either',
+      'Type an amount that both still have.',
+    );
+    // `open_item_verify_post`, at the end of the press.
+    if (postingOf(design, from!) || postingOf(design, to!))
+      keeps(
+        'openItemPost.carryInRequired',
+        'both have to be in the books, or neither',
+        'Use it on one that was issued on the same side of the first day of the books.',
+      );
+    return {
+      act: {
+        ...{ entityId, label: `Use ${money} on ${paper}`, makes: true },
+        shows: [source, goal, amount].map((value) => ({ value, must: true })),
+        fills: [],
+        needs,
+      },
+      sees: [from!, to!].map(({ entityId }) => String(entityId)),
+    };
+  }
+  return undefined;
+}
+
+/** What Void is refused for: #void, and `open_item_post_v1` behind it. */
+function needsOfVoid(
+  design: unknown,
+  item: Json,
+): readonly { readonly actId: string; readonly need: Need }[] {
+  const actId = (item.void as Json | undefined)?.operationId;
+  const rule = postingOf(design, item);
+  if (typeof actId !== 'string') return [];
+  const found: Need[] = [];
+  const ask = (
+    refusal: string,
+    says: string,
+    want: Want,
+    cure: string,
+    where: Where = OWN,
+  ) =>
+    found.push({
+      ...{ block: 'issued paper', says, where, want, cure, refusal },
+      otherwise: 'refuse',
+    });
+  if (rule) {
+    ask(
+      'calendar.undeclared',
+      'it is taken back on the day it is, by the business calendar of the company',
+      { kind: 'filled', value: CALENDAR.id },
+      'Have the business calendar of the company set up before anybody works there.',
+    );
+    const keeps = (refusal: string, says: string, cure: string) =>
+      ask(refusal, says, { kind: 'limit', values: [] }, cure);
+    keeps(
+      'ledger.closedBooks',
+      'the books may not be closed through today',
+      'Reopen the books, or wait for the day after.',
+    );
+    keeps(
+      'openItemPost.voidBeforeBooks',
+      'one that was issued before the books began can be made void only before they begin',
+      'Bring it into the books first.',
+    );
+    // `bank_receipt_void_guard`.
+    if (
+      ['cash', 'undeposited_funds'].some(
+        (one) => (rule.counterRole as Json).defaultRoleId === `${KIND}${one}`,
+      )
+    )
+      keeps(
+        'bank.receiptDeposited',
+        'money that was put into the bank with others has to come out of that deposit first',
+        'Make the deposit void first.',
+      );
+  }
+  return found.map((need) => ({ actId, need }));
 }
 
 const MONEY: Nature = {
@@ -223,7 +434,7 @@ registerConfigBlock({
   reads: {
     openItems: `entityId direction=payable|receivable side=credit|debit
       currencyFieldId documentDateFieldId amountFieldId lifecycle
-      lines(relationId amountFieldId) issue(operationId)`,
+      lines(relationId amountFieldId) issue(operationId) void(operationId)`,
     openItemPostings: `openItemEntityId lifecycle
       counterRole(defaultRoleId allowedRoleIds)`,
     operations:
@@ -240,7 +451,6 @@ registerConfigBlock({
     'only read by a person who prints it': { openItems: 'dueDateFieldId' },
   },
   open: {
-    'openItems.void': 'engine: what Void asks for',
     'openItems.credits': 'engine: what a credit of billed lines needs',
     'openItems.returned': 'engine: what a credit for goods sent back needs',
     'openItems.dueTerms':
@@ -385,7 +595,49 @@ registerConfigBlock({
             'Choose the account, or let the account map name one.',
           );
       }
-      return needs.map((need) => ({ actId: String(operationId), need }));
+      return [
+        ...needs.map((need) => ({ actId: String(operationId), need })),
+        ...needsOfVoid(design, item),
+      ];
     }),
+  }),
+});
+
+const MONEY_USED: Nature = {
+  ...{ money: true, stock: false, givesRight: true },
+  changed: { none: 'No change alters which paper takes money of which.' },
+  takenOff: { none: 'No change takes it off a live design.' },
+};
+/** The acts stand with those of all engines (`engine act`), as `statedPaperAct`
+ * gives them. */
+registerConfigBlock({
+  block: 'used money',
+  nature: MONEY_USED,
+  reads: {
+    openItemApplications: `entityId sourceRelationId targetRelationId
+      amountFieldId applyOperationId unapplyOperationId lifecycle`,
+    openItems: 'entityId states(open partiallySettled) lifecycle',
+    relations: 'relationId targetEntity@ref lifecycle=active|retired',
+    entities: 'entityId label lifecycle=active|retired',
+  },
+  open: {
+    'openItemApplications.issueWithApplication':
+      'engine: a paper that is issued and used in one press',
+    'openItemApplications.targetIssue':
+      'engine: a paper that is issued only with money used on it',
+  },
+  states: (design): Statement => ({
+    open: usesOf(design).flatMap(({ use, from, to, stated }) =>
+      stated
+        ? []
+        : [
+            {
+              block: 'used money',
+              entityId: String(use.entityId),
+              subject: `uses ${String(use.entityId)}`,
+              why: `It is used on a paper whose own Issue is not known yet, or which is credited line by line (${[from, to].map((one) => (one ? labelOf(design, String(one.entityId)) : '')).join(', ')}).`,
+            },
+          ],
+    ),
   }),
 });
