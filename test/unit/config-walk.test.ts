@@ -533,3 +533,36 @@ test('a record is told stuck where it stops, and not at a stage before that', ()
   // The oven can still be heated: it is not there that the loaf stops.
   assert.ok(!stuck('bake'));
 });
+
+test('what a check reads behind the followed records is no “yes” either: the world grows', () => {
+  const report = checkConfig(
+    designOf([
+      type('Quay'),
+      stages('quay', ['Open', 'Closed', 'Close']),
+      type('Ship'),
+      link('ship', 'Quay', 'quay', true),
+      stages('ship', ['Home', 'Out', 'Leave'], ['Out', 'Home', 'Come back']),
+      waits('ship', 'Come back', {
+        kind: 'linkedIn',
+        link: relation('ship_quay'),
+        states: ['Open'],
+      }),
+      type('Load'),
+      link('load', 'Ship', 'ship', true),
+      stages('load', ['Packed', 'Handed in', 'Hand in']),
+      waits('load', 'Hand in', {
+        kind: 'linkedIn',
+        link: relation('load_ship'),
+        states: ['Home'],
+      }),
+    ]),
+  );
+  waysCover(report, 'load');
+  assert.ok(
+    report.hints.some(
+      ({ subject, story }) =>
+        subject === operation('load_action_hand_in') &&
+        /When Ship is Out, .*only Archive/u.test(story),
+    ),
+  );
+});

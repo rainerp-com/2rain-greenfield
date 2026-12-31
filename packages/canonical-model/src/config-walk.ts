@@ -731,6 +731,23 @@ export class World {
     if (!rules.length) return YES;
     const given = this.#values(slot, rules);
     if (this.#missing >= 0) return YES;
+    const said = this.#allows(slot, act, rules, given);
+    // What it reads farther away was taken as if it were as it should be.
+    return said.is === 'yes' &&
+      rules.some((rule) =>
+        this.ground
+          .operands(rule)
+          .some((one) => this.#along(slot, one) === 'beyond'),
+      )
+      ? this.#beyond('It looks at a record that stands farther away.')
+      : said;
+  }
+  #allows(
+    slot: Slot,
+    act: Act,
+    rules: readonly Rule[],
+    given: ReadonlyMap<string, ResolvedOperand>,
+  ): Answer {
     const stage = act.makes ? null : this.#stage(slot);
     // Those of one act: all of them, or one alone.
     const key = `${act.actId} ${String(rules.length)} ${rules.at(-1)!.says} ${stage ?? ''} ${[...given].map(([id, one]) => `${id}=${one.status === 'present' ? String(one.scalar.value) : ''}`).join(' ')}`;
