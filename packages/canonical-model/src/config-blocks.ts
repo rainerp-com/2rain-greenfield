@@ -2211,7 +2211,12 @@ registerConfigBlock({
         block: 'button',
         label: String(one.label),
         entityId,
-        by: person(design, op, narrowed),
+        by: withRights(
+          person(design, op, narrowed),
+          (bill?.sees ?? []).map((id) =>
+            target(readOf(design, id)?.permission),
+          ),
+        ),
         ...unattended(op),
         ...(one.gateStateIds
           ? { from: [...(one.gateStateIds as string[])] }

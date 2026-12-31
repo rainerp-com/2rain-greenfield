@@ -11,7 +11,7 @@
  */
 import { ACCOUNT_KINDS } from './account-kinds.js';
 import type { ActContract, ActValue, Behavior } from './act-behavior.js';
-import { billGap, isShown } from './config-blocks-bills.js';
+import { billGap, isShown, keptTo } from './config-blocks-bills.js';
 import { STOCK_CHOICE } from './config-blocks-goods.js';
 import {
   CALENDAR,
@@ -187,6 +187,32 @@ const gapOf = (design: unknown, item: Json): string | null => {
     : 'counterRole';
 };
 
+/** Whether the company does business in another currency than its books are kept
+ * in (`currency_setups`). Then an act that books asks for a rate of the day, an
+ * account for what it gains or loses, an open day to book that on, and money
+ * straight to a bank account for one in between (0451): none of it was pressed
+ * whole, so there every such act is “not known”, by this name. */
+export const CURRENCY_SETTING = 'otherCurrencies';
+export const CURRENCY_NONE = 'no';
+const CURRENCY_CHOICE: ActContract['choices'][number] = {
+  id: 'currency',
+  label:
+    'Does the company use other currencies than its books (“Set up other currencies”)?',
+  width: 'company',
+  setting: CURRENCY_SETTING,
+  answers: [
+    { id: CURRENCY_NONE, label: 'No: all its papers are in one' },
+    {
+      id: 'yes',
+      label: 'Yes: what a rate gains or loses is booked too',
+      runs: ['the books of other currencies'],
+    },
+  ],
+};
+/** The boxes of a paper that two of them are compared by. */
+const sidesOf = (item: Json): readonly string[] =>
+  [item.counterpartyRelationId, item.currencyFieldId].map(String);
+
 /** What Issue asks inside, tied to the record in front of it. */
 function insideOfIssue(design: unknown, item: Json): Inside {
   const rule = postingOf(design, item);
@@ -278,6 +304,7 @@ function insideOfIssue(design: unknown, item: Json): Inside {
               },
             ],
           },
+          CURRENCY_CHOICE,
         ]
       : [],
   };
@@ -296,7 +323,19 @@ function insideOfIssue(design: unknown, item: Json): Inside {
 const insideOfVoid = (design: unknown, item: Json): Inside => ({
   contract: {
     ...{ act: 'openItem.void', label: 'Void' },
-    ...{ values: {}, always: [], choices: stockOf(design, item) },
+    ...{ values: {}, always: [] },
+    choices: [
+      ...stockOf(design, item),
+      ...(postingOf(design, item) ? [CURRENCY_CHOICE] : []),
+    ],
+  },
+  answers: [{ chosen: {} }],
+});
+/** Money that is used, or taken off again, books nothing in the money of the
+ * books (`open_item_settle`): no day has to be open for it. */
+const insideOfUse = (act: string, label: string): Inside => ({
+  contract: {
+    ...{ act, label, values: {}, always: [], choices: [CURRENCY_CHOICE] },
   },
   answers: [{ chosen: {} }],
 });
@@ -362,16 +401,34 @@ export function statedPaperAct(
     const [money, paper] = [from, to].map((one) =>
       labelOf(design, String(one!.entityId)),
     ) as [string, string];
+    const booked = [from!, to!].some((one) => postingOf(design, one));
+    const inside = (act: string, label: string) =>
+      booked ? { inside: insideOfUse(`openItem.${act}`, label) } : {};
     // X, #unapply: whatever it was used on is open again for that amount.
-    if (takesOff)
+    if (takesOff) {
+      const label = `Take ${money} off ${paper} again`;
       return {
         block: 'used money',
         act: {
-          ...{ entityId, label: `Take ${money} off ${paper} again` },
+          ...{ entityId, label, ...inside('unapply', label) },
           unasked: true,
+          // `open_item_settle`. In the money of the books it books nothing.
+          needs: booked
+            ? [
+                {
+                  ...{ block: 'used money', where: OWN, otherwise: 'refuse' },
+                  refusal: 'ledger.closedBooks',
+                  says: 'in another currency than the books it takes back a gain or loss, and the books may not be closed through today',
+                  want: { kind: 'limit', values: [] },
+                  cure: 'Reopen the books, or wait for the day after.',
+                },
+              ]
+            : [],
         },
+        // Pressed by somebody who may read neither of the two: it goes.
         sees: [],
       };
+    }
     const [source, goal, amount] = [
       use.sourceRelationId,
       use.targetRelationId,
@@ -413,27 +470,43 @@ export function statedPaperAct(
         { at: 'linked', relationId },
       );
     }
-    const keeps = (refusal: string, says: string, cure: string) =>
-      ask(refusal, says, { kind: 'limit', values: [] }, cure);
+    const keeps = (
+      refusal: string,
+      says: string,
+      cure: string,
+      ...boxes: readonly string[]
+    ) =>
+      ask(
+        ...([refusal, says] as const),
+        keptTo(design, boxes, { kind: 'limit', values: [] }),
+        cure,
+      );
+    const [parties, currencies] = [0, 1].map((n) =>
+      [from!, to!].map((one) => sidesOf(one)[n]!),
+    ) as [string[], string[]];
     keeps(
       'openItem.counterpartyMismatch',
       `the ${money} and the ${paper} have to name the same one`,
       'Choose two that belong together.',
+      ...parties,
     );
     keeps(
       'openItem.currencyMismatch',
       `the ${money} and the ${paper} have to be in one currency`,
       'Choose two in one currency.',
+      ...currencies,
     );
     keeps(
       'openItem.amountInvalid',
       'the amount has to be above nothing',
       'Type an amount above nothing.',
+      amount,
     );
     keeps(
       'openItem.exceedsBalance',
       'it may not take more than is still open of either',
       'Type an amount that both still have.',
+      amount,
     );
     // `open_item_verify_credits`.
     if (creditorsOf(design, to!).length)
@@ -443,7 +516,7 @@ export function statedPaperAct(
         'Use less, or use it on another one.',
       );
     // `open_item_verify_post`, at the end of the press.
-    if (postingOf(design, from!) || postingOf(design, to!))
+    if (booked)
       keeps(
         'openItemPost.carryInRequired',
         'both have to be in the books, or neither',
@@ -453,6 +526,7 @@ export function statedPaperAct(
       block: 'used money',
       act: {
         ...{ entityId, label: `Use ${money} on ${paper}`, makes: true },
+        ...inside('apply', `Use ${money} on ${paper}`),
         shows: [source, goal, amount].map((value) => ({ value, must: true })),
         fills: [],
         needs,
@@ -540,6 +614,20 @@ function needsOfVoid(
         'money that was put into the bank with others has to come out of that deposit first',
         'Make the deposit void first.',
       );
+    if ((rule.counterRole as Json).defaultRoleId === `${KIND}cash`)
+      for (const [refusal, says, cure] of [
+        [
+          'bank.entryMatched',
+          'money that is matched to a line of a bank statement has to be taken off it first',
+          'Take the match off, on the page of the bank account.',
+        ],
+        [
+          'bank.entryFinished',
+          'money may not stand on a bank statement that is finished',
+          'Reopen that statement, or wait for the day after it.',
+        ],
+      ] as const)
+        keeps(refusal, says, cure);
   }
   return found.map((need) => ({ actId, need }));
 }
@@ -576,50 +664,63 @@ function needsOfCredit(
       relationId: String((item.credits as Json).invoiceRelationId),
     },
   );
-  for (const [refusal, says, cure, ...values] of [
+  const [[party, currency], [itsParty, itsCurrency]] = [item, back].map(
+    sidesOf,
+  ) as unknown as [[string, string], [string, string]];
+  const each = String((item.lines as Json).amountFieldId);
+  for (const [refusal, boxes, says, cure, ...values] of [
     [
       'creditPartyDiffers',
+      [party, itsParty],
       `it and the ${name} have to name the same one`,
       'Choose the one who was billed.',
     ],
     [
       'creditCurrencyDiffers',
+      [currency, itsCurrency],
       `it and the ${name} have to be in one currency`,
       'Choose the currency that was billed.',
     ],
     [
       'creditBeforeInvoice',
+      [day, String(back.documentDateFieldId)],
       `“${nameOf(design, day)}” may not be before that of the ${name}`,
       'Type that day or a later one.',
       day,
     ],
     [
       'creditLineOfAnotherInvoice',
+      [String((item.credits as Json).lineRelationId)],
       `every line has to take back a line of that ${name}`,
       'Choose a line of the one it names.',
     ],
     [
       'creditAmountMissing',
+      [each],
       'every line has to take back more than nothing',
       'Type an amount above nothing, or take the line off.',
     ],
     [
       'creditOverLine',
+      [each],
       'no line may take back more than is left of the line it names',
       'Type a lower amount, or make an earlier credit void.',
     ],
     [
       'creditOverInvoice',
+      [each],
       `all credits of a ${name} may not take back more than it billed`,
       'Type a lower amount, or take an earlier credit off it.',
     ],
     [
       'creditInvoiceNotPosted',
+      [],
       `once the books have begun, the ${name} has to be in them`,
       'Credit one that was issued since.',
     ],
     [
       'creditAccountRetired',
+      [],
       `the accounts that the ${name} was booked on have to be in use`,
       'Put the account back in use.',
     ],
@@ -627,7 +728,7 @@ function needsOfCredit(
     ask(
       `openItemPost.${refusal}`,
       says,
-      { kind: 'limit', values: [...values] },
+      keptTo(design, boxes, { kind: 'limit', values: [...values] }),
       cure,
     );
 }
@@ -644,7 +745,7 @@ registerConfigBlock({
     openItems: `entityId direction=payable|receivable side=credit|debit
       currencyFieldId documentDateFieldId amountFieldId lifecycle
       lines(relationId amountFieldId) issue(operationId) void(operationId)
-      credits(invoiceRelationId) states(open partiallySettled settled)`,
+      counterpartyRelationId credits(invoiceRelationId lineRelationId) states(open partiallySettled settled)`,
     openItemPostings: `openItemEntityId lifecycle
       counterRole(defaultRoleId allowedRoleIds lineRoleFieldId
         lineAccountFieldId stockLines)`,
@@ -654,9 +755,6 @@ registerConfigBlock({
     queries: 'queryId sourceEntity@ref lifecycle=active|retired',
   },
   quiet: {
-    'whose paper it is: a must of its form': {
-      openItems: 'counterpartyRelationId credits(lineRelationId)',
-    },
     'how much of a line comes back; only of what was billed from stock': {
       openItems: 'credits(quantityFieldId)',
     },
@@ -737,6 +835,14 @@ registerConfigBlock({
           'Let lines be added while it is a draft.',
           at,
         );
+        const inLines = (refusal: string, says: string, cure: string) =>
+          ask(
+            ...([refusal, says] as const),
+            keptTo(design, [String(lines.amountFieldId)], {
+              ...{ kind: 'limit', values: [] },
+            }),
+            cure,
+          );
         // It may stay empty until then: a line is open as long as its paper is,
         // and whoever is refused fills it in there.
         ask(
@@ -749,16 +855,14 @@ registerConfigBlock({
           `Show “${name}” on the lines.`,
           { ...at, none: 'meets' },
         );
-        ask(
+        inLines(
           'openItem.lineAmountMissing',
           `“${name}” has to be filled in on every line`,
-          { kind: 'limit', values: [] },
           `Make “${name}” a must on the lines.`,
         );
-        ask(
+        inLines(
           'openItem.lineNegative',
           `“${name}” of a line may not be below nothing`,
-          { kind: 'limit', values: [] },
           'Type an amount of nothing or more.',
         );
       }
@@ -767,7 +871,9 @@ registerConfigBlock({
         ask(
           'openItem.amountNegative',
           `“${nameOf(design, item.amountFieldId)}” may not be below nothing`,
-          { kind: 'limit', values: [String(item.amountFieldId)] },
+          keptTo(design, [String(item.amountFieldId)], {
+            ...{ kind: 'limit', values: [String(item.amountFieldId)] },
+          }),
           'Type an amount of nothing or more.',
         );
       const back = creditedBy(design, item);
@@ -782,7 +888,11 @@ registerConfigBlock({
         );
         const name = `“${nameOf(design, day)}”`;
         const keeps = (refusal: string, says: string, cure: string) =>
-          ask(refusal, says, { kind: 'limit', values: [day] }, cure);
+          ask(
+            ...([refusal, says] as const),
+            keptTo(design, [day], { kind: 'limit', values: [day] }),
+            cure,
+          );
         // plan, one after another; the last two once the books have begun.
         keeps(
           'openItemPost.forwardDate',
@@ -803,7 +913,9 @@ registerConfigBlock({
         ask(
           'ledger.currencyNotSetUp',
           'a paper in another currency than the books needs that currency set up, and its rate',
-          { kind: 'limit', values: [String(item.currencyFieldId)] },
+          keptTo(design, [String(item.currencyFieldId)], {
+            ...{ kind: 'limit', values: [String(item.currencyFieldId)] },
+          }),
           'Choose the currency of the books, or set the other one up first.',
         );
         const { first, kind, account } = countersOf(rule);
@@ -813,7 +925,11 @@ registerConfigBlock({
           const box = both.find((one) => isShown(design, one)) ?? both[0]!;
           const says = both.map((one) => `“${nameOf(design, one)}”`);
           const keeps = (refusal: string, says: string, cure: string) =>
-            ask(refusal, says, { kind: 'limit', values: [] }, cure);
+            ask(
+              ...([refusal, says] as const),
+              keptTo(design, both, { kind: 'limit', values: [] }),
+              cure,
+            );
           if (kind !== undefined) {
             ask(
               'openItemPost.lineRoleInvalid',
@@ -837,6 +953,11 @@ registerConfigBlock({
               ['openItemPost.lineAccountRetired', 'one that is in use'],
               ['openItemPost.lineAccountKind', 'one of the kind of its line'],
               ['openItemPost.lineAccountRole', 'one this paper may use'],
+              // 0395: `ledger_intercompany_accounts`.
+              [
+                'openItemPost.lineAccountReserved',
+                'one that is not kept for what another company of the owner owes',
+              ],
             ] as const)
               keeps(
                 refusal,

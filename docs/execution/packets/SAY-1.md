@@ -9,7 +9,7 @@ CI tier: pull request
 - **What would move it:** those three types stated gives 45 of 108; the buttons in a page's menu as well (`surfaces.popupActions`) gives 52.
 - **Two faults of today, found while pressing.** A bill issued before the books begin can afterwards neither be made void nor be paid with later money. "Take goods in again" can never be done in a company whose stock is outside its books, and our drafter offers it there.
 
-Branch `packet/SAY-1`, cut from f1171c9661; `packet/SETUP-CHECK-1` as it stands (66d1d6bc9, SETUP-CHECK-5 still at work, main with batch 298) is merged in, and every number below is of that tree. Grants, migration, table: none; `package.json` only by `regen-shared`. No file of an engine or a page is changed.
+Branch `packet/SAY-1`, cut from f1171c9661; `packet/SETUP-CHECK-1` as it stands (589aa34a5, SETUP-CHECK-5 still at work, main with batch 298) is merged in, and every number below is of that tree. Grants, migration, table: none; `package.json` only by `regen-shared`. No file of an engine or a page is changed.
 **RULE ZERO. Which blocks make this?** None is made: it states what the engines ask, reads only what a design declares, and names no trade, record type or field. Its tests stand on made-up types (oil, wicks) that ordinary changes of Customize make.
 
 ## What is stated, and the minutes it took (reading, stating, pressing)

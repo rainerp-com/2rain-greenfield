@@ -16,8 +16,11 @@ import {
   accountFor,
   BOOKS_BEGUN,
   BOOKS_SETTING,
+  CURRENCY_NONE,
+  CURRENCY_SETTING,
 } from '../../packages/canonical-model/src/config-blocks-papers.js';
 import {
+  NUMBERS_SETTING,
   STOCK_OUTSIDE,
   STOCK_SETTING,
 } from '../../packages/canonical-model/src/config-blocks-goods.js';
@@ -26,12 +29,19 @@ import type { Row } from '../helpers/company-rule-fixture.js';
 import { entity, field, operation } from '../helpers/config-made-up.js';
 import { goodsBillsDesign } from '../helpers/config-goods-bills.js';
 import {
+  eachLineSays,
+  jobsWith,
   kindOfAccount,
+  namedJobs,
   oilCredits,
   oilPapers,
   papersDesign,
+  signOf,
   wickGoods,
   wickJobs,
+  wickPapers,
+  withRightsOnly,
+  withRole,
 } from '../helpers/config-papers.js';
 
 const plain = papersDesign(oilPapers());
@@ -39,7 +49,10 @@ const begun = (...kinds: readonly string[]): CheckInput => ({
   companies: [
     {
       name: 'north',
-      settings: { [BOOKS_SETTING]: BOOKS_BEGUN },
+      settings: {
+        [BOOKS_SETTING]: BOOKS_BEGUN,
+        [CURRENCY_SETTING]: CURRENCY_NONE,
+      },
       setUp: [
         CALENDAR.id,
         ...kinds.map((one) => accountFor(kindOfAccount(one))),
@@ -65,7 +78,10 @@ test('Issue: nothing is found where the company has said what it set up', () => 
       companies: [
         {
           name: 'north',
-          settings: { [BOOKS_SETTING]: 'notBegun' },
+          settings: {
+            [BOOKS_SETTING]: 'notBegun',
+            [CURRENCY_SETTING]: CURRENCY_NONE,
+          },
           setUp: [CALENDAR.id],
         },
       ],
@@ -344,7 +360,10 @@ const stock = (inBooks?: string): CheckInput => ({
   companies: [
     {
       name: 'north',
-      settings: inBooks === undefined ? {} : { [STOCK_SETTING]: inBooks },
+      settings: {
+        [NUMBERS_SETTING]: 'yes',
+        ...(inBooks !== undefined && { [STOCK_SETTING]: inBooks }),
+      },
       setUp: [CALENDAR.id],
     },
   ],
@@ -417,4 +436,228 @@ test('a bill of goods is known where the stock is outside the books, and nowhere
       for (const one of stories)
         assert.match(found.map(({ story }) => story).join('\n'), one);
     }
+});
+
+const issued = operation('job_bills_action_issue');
+const says = (design: Row, input: CheckInput, subject: string) =>
+  told(design, input, subject)
+    .map(({ story }) => story)
+    .join('\n');
+test('a billed line, held in every stage the job can reach, is known; in fewer it is “not known”, and to press once more is no cure', () => {
+  const held = papersDesign(
+    jobsWith(['open', 'done'], ['open', 'done', 'closed']),
+  );
+  assert.equal(checkConfig(held, SOLD).types.get(entity('job_bills')), 'holds');
+  for (const [gate, hold] of [
+    [['closed'], ['open']],
+    [['done'], undefined],
+    [
+      ['open', 'done'],
+      ['open', 'done'],
+    ],
+  ] as const) {
+    const design = papersDesign(jobsWith(gate, hold));
+    const { types } = checkConfig(design, SOLD);
+    assert.equal(types.get(entity('job_bills')), 'notKnown');
+    const found = told(design, SOLD, issued);
+    assert.ok(found.length > 0);
+    assert.ok(found.every(({ answer }) => answer === 'notKnown'));
+    assert.match(says(design, SOLD, issued), /does not hold its lines while/u);
+    const { cure } = together(design)
+      .acts.get(issued)!
+      .needs.find(({ want }) => want.kind === 'open')!;
+    assert.doesNotMatch(cure, /once more/u);
+  }
+});
+
+test('a billed line, a planted fault: an action writes what is frozen, where its button is gone', () => {
+  const design = changed(
+    (one) => {
+      const close = (one.stateMachines as Row[])
+        .flatMap(({ transitions }) => transitions as Row[])
+        .find(({ transitionId }) =>
+          String(transitionId).endsWith('custom_wick_jobs_close'),
+        )!;
+      close.argumentFields = [
+        {
+          ...{ kind: 'fieldReference', schemaVersion: 'v6' },
+          targetId: field('wick_jobs_their_number'),
+        },
+      ];
+    },
+    papersDesign(jobsWith(['open', 'done'], ['open', 'done', 'closed'])),
+  );
+  assert.match(says(design, SOLD, issued), /writes a value that/u);
+});
+
+test('goods at a cost: whoever takes them in reads the movements of stock, and all that says a cost', () => {
+  const keeps = (more: readonly string[]) => {
+    const { by } = together(goods).acts.get(RECEIVE)!;
+    assert.ok(by.kind === 'person');
+    const all = by.rights.map(({ permissionId }) => permissionId);
+    const design = papersDesign([
+      ...wickGoods(true),
+      withRightsOnly(
+        'keeper',
+        'Keeper',
+        all.filter((right) => !more.some((one) => right.endsWith(one))),
+      ),
+    ]);
+    return checkConfig(design, stock(STOCK_OUTSIDE)).can.find(
+      ({ act }) => act.actId === RECEIVE,
+    )!.by;
+  };
+  const keeper = withRole('Keeper');
+  assert.ok(keeps([]).includes(keeper));
+  assert.ok(!keeps(['inventory_movement_read']).includes(keeper));
+  // Goods without a cost ask for none of that, and back the same as in.
+  const rightsOf = (design: Row, act: string) =>
+    JSON.stringify(together(design).acts.get(act)!.by);
+  assert.doesNotMatch(
+    rightsOf(papersDesign(wickGoods(false)), RECEIVE),
+    /inventory_movement_read/u,
+  );
+  assert.match(
+    rightsOf(
+      goodsBillsDesign(true),
+      operation('oil_returned_action_move_goods'),
+    ),
+    /inventory_movement_read/u,
+  );
+});
+
+test('lot and serial numbers: asked of the company where a line has a box for one', () => {
+  const [company] = stock(STOCK_OUTSIDE).companies!;
+  const { [NUMBERS_SETTING]: _, ...settings } = company!.settings!;
+  const unsaid = { companies: [{ ...company!, settings }] };
+  assert.match(says(goods, unsaid, RECEIVE), /Track lots and serial numbers/u);
+  assert.doesNotMatch(
+    says(papersDesign(wickGoods(false)), unsaid, RECEIVE),
+    /Track lots/u,
+  );
+});
+
+test('a limit beside a check or a program of the company is “not known”; beside another box it is met', () => {
+  const ISSUED = operation('oil_paid_action_issue');
+  const below = (owner: string, box: string, of: readonly unknown[]) =>
+    papersDesign([...of, signOf(owner, box, 'lessThan')]);
+  const open = (design: Row, act: string, input: CheckInput) => {
+    const found = told(design, input, act);
+    assert.ok(found.length > 0, act);
+    assert.ok(found.every(({ answer }) => answer === 'notKnown'));
+    assert.match(says(design, input, act), /has a say in “Amount”/u);
+  };
+  // W3E and W4 of the reader.
+  open(below('wick_jobs_lines', 'amount', wickJobs(true)), BILL, SOLD);
+  const paid = below('oil_paid', 'amount', oilPapers());
+  open(paid, ISSUED, ALL);
+  assert.deepEqual(told(paid, ALL), []);
+  open(
+    below('oil_uses', 'amount', oilPapers()),
+    operation('oil_uses_create'),
+    ALL,
+  );
+  // One that is worked out from it, and a program that reads it.
+  const total = field('wick_jobs_lines_twice');
+  const amount = field('wick_jobs_lines_amount');
+  const worked = changed((one) => {
+    const lifecycle = 'active';
+    one.derivedDecimals = [
+      ...((one.derivedDecimals as Row[] | undefined) ?? []),
+      {
+        ...{ fieldId: total, lifecycle },
+        expression: {
+          ...{ kind: 'arithmetic', operator: 'add' },
+          left: { kind: 'field', fieldId: amount },
+          right: { kind: 'field', fieldId: amount },
+        },
+      },
+    ];
+    const rule = structuredClone(
+      (
+        below('wick_jobs_lines', 'amount', wickJobs(true)).formulaRules as Row[]
+      ).at(-1)!,
+    );
+    one.formulaRules = [
+      JSON.parse(JSON.stringify(rule).replaceAll(amount, total)) as Row,
+    ];
+  }, billed);
+  open(worked, BILL, SOLD);
+  open(
+    changed((one) => {
+      one.logicBlocks = [
+        {
+          ...{ logicBlockId: 'twice', label: 'Twice', inputs: [], outputs: [] },
+          uses: [
+            {
+              entityId: entity('wick_jobs_lines'),
+              ...{ inputs: [{ port: 'one', fieldId: amount }], sets: [] },
+              guards: [],
+            },
+          ],
+        },
+      ];
+    }, billed),
+    BILL,
+    SOLD,
+  );
+});
+
+test('another currency: every act that books, or uses what was booked, is “not known” by that name', () => {
+  const [company] = ALL.companies!;
+  for (const said of ['yes', undefined]) {
+    const { [CURRENCY_SETTING]: _, ...rest } = company!.settings!;
+    const input = {
+      companies: [
+        {
+          ...company!,
+          settings: said ? { ...rest, [CURRENCY_SETTING]: said } : rest,
+        },
+      ],
+    };
+    for (const act of [
+      ...['oil_bills_action_issue', 'oil_bills_action_void'],
+      ...['oil_paid_action_issue', 'oil_uses_create'],
+    ]) {
+      const found = told(plain, input, operation(act));
+      assert.ok(found.length > 0, act);
+      assert.ok(found.every(({ answer }) => answer === 'notKnown'));
+      assert.match(says(plain, input, operation(act)), /other currencies/u);
+    }
+  }
+});
+
+test('money that is taken off again: closed books refuse it in another currency, and that is said', () => {
+  const { hints } = checkConfig(plain, ALL);
+  assert.match(
+    JSON.stringify(hints),
+    /Take Oil paid off Oil bills again.{0,200}closed through today/u,
+  );
+});
+
+test('what stands on a bank statement, an account kept for another company, a name that may be empty: each is said', () => {
+  const codes = (design: Row, act: string) =>
+    new Set(
+      together(design)
+        .acts.get(operation(act))!
+        .needs.map(({ refusal }) => refusal),
+    );
+  const sells = papersDesign(wickPapers());
+  for (const one of ['bank.entryMatched', 'bank.entryFinished']) {
+    assert.ok(codes(sells, 'wick_bank_action_void').has(one));
+    assert.ok(!codes(sells, 'wick_bills_action_void').has(one));
+  }
+  const reserved = 'openItemPost.lineAccountReserved';
+  assert.ok(!codes(sells, 'wick_bills_action_issue').has(reserved));
+  assert.ok(
+    codes(
+      papersDesign(eachLineSays(wickPapers())),
+      'wick_bills_action_issue',
+    ).has(reserved),
+  );
+  const named = (sure: boolean) =>
+    together(papersDesign(namedJobs(sure)))
+      .acts.get(BILL)!
+      .needs.some(({ says }) => /what a line chose has to have/u.test(says));
+  assert.deepEqual([named(true), named(false)], [false, true]);
 });
