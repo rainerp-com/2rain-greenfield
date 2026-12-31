@@ -336,6 +336,7 @@ test(
         );
 
         await t.test('two places: it is asked, and never guessed', async () => {
+          const before = await w.onHand(peas);
           for (const way of ['addStock', 'takeOffStock'] as const)
             assert.deepEqual(boxes(await c.read(way, peas)), [
               'quantity',
@@ -357,7 +358,7 @@ test(
             /fewer there than you take off/u,
           );
           await c.done('takeOffStock', peas, { quantity: '3', place: annex });
-          assert.equal(await w.onHand(peas), 8);
+          assert.equal(await w.onHand(peas), before);
         });
 
         await t.test(
@@ -391,6 +392,7 @@ test(
         await t.test(
           'two companies: it is asked, starting with the page’s',
           async () => {
+            const before = await w.onHand(peas);
             const second = await fixture.create(
               'legal_entity',
               {
@@ -423,7 +425,7 @@ test(
               quantity: '1',
               place: room,
             });
-            assert.equal(await w.onHand(peas), 9);
+            assert.equal(await w.onHand(peas), before + 1);
             // One company follows a product by lot and this one does not: today
             // that is a dead end there, and it is said before anything is typed.
             await w.setUp(second.recordId);
