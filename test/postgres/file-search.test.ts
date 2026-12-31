@@ -7,6 +7,7 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import test from 'node:test';
@@ -628,17 +629,25 @@ test(
             );
           });
           assert.equal(await turn(), true);
-          assert.deepEqual((await find('F-118')).rows, [
+          assert.deepEqual(
+            (await find('F-118')).rows,
             [
-              'Harrow kiln',
-              'Machines',
-              'scan.pdf, page 1 (read from a picture, less sure): Fault F-118 fan motor',
-              'Has it in it',
+              [
+                'Harrow kiln',
+                'Machines',
+                'scan.pdf, page 1 (read from a picture, less sure): Fault F-118 fan motor',
+                'Has it in it',
+              ],
             ],
-          ]);
+            'a picture is told as sure',
+          );
           // The first turn of the scan came before the photo, which was older.
           while (await turn());
-          assert.deepEqual(seen, [[1, 2, 3, 4], [3, 4], [1]]);
+          assert.deepEqual(
+            seen,
+            [[1, 2, 3, 4], [3, 4], [1]],
+            'a photo was read before a scan',
+          );
           assert.deepEqual(await line(), [
             {
               ...{ name: 'scan.pdf', left: [], unseen: [2, 3, 4] },
@@ -696,9 +705,9 @@ test(
             );
           await add(
             target(MACHINE, press),
-            'second.png',
-            Buffer.concat([PIXEL, Buffer.from('second')]),
-            'image/png',
+            'second.jpg',
+            readFileSync('test/fixtures/file-pictures/type-plate.jpg'),
+            'image/jpeg',
           );
           await readAll();
           const ill = filePictures(readerPool, () =>
@@ -713,7 +722,11 @@ test(
               'SELECT * FROM platform.file_pictures_take()',
             );
           const [one, two] = await Promise.all([take(), take()]);
-          assert.equal(one.rows.length + two.rows.length, 1);
+          assert.equal(
+            one.rows.length + two.rows.length,
+            1,
+            'a good picture was given up',
+          );
           const { ticket } = [...one.rows, ...two.rows][0]!;
           const keep = (looked: number[]) =>
             readerPool.query<{ ok: boolean }>(

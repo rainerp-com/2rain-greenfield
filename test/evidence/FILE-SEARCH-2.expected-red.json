@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "FILE-SEARCH-2",
+  "entries": [
+    {
+      "name": "file-pictures-never-sure",
+      "file": "db/migrations/0498_file_pictures.sql",
+      "claim": "Words from a picture are always told as less sure.",
+      "original": "(p->>'page')::integer, false, p->>'said',",
+      "replacement": "(p->>'page')::integer, true, p->>'said',",
+      "test": {
+        "files": ["test/postgres/file-search.test.ts"],
+        "namePattern": "^a record is found by the words in its files$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-search.test.ts",
+          "name": "the words on a photo and a scan: found, marked less sure, and only by who may open the file",
+          "expected": "a picture is told as sure"
+        }
+      ]
+    },
+    {
+      "name": "file-pictures-scans-before-photos",
+      "file": "db/migrations/0498_file_pictures.sql",
+      "claim": "A long line of photos does not keep a scanned manual waiting.",
+      "original": "ORDER BY x.pictures_photo, x.pictures_at LIMIT 1",
+      "replacement": "ORDER BY x.pictures_at LIMIT 1",
+      "test": {
+        "files": ["test/postgres/file-search.test.ts"],
+        "namePattern": "^a record is found by the words in its files$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-search.test.ts",
+          "name": "the words on a photo and a scan: found, marked less sure, and only by who may open the file",
+          "expected": "a photo was read before a scan"
+        }
+      ]
+    },
+    {
+      "name": "file-pictures-server-fault-not-counted",
+      "file": "db/migrations/0498_file_pictures.sql",
+      "claim": "A file is not given up because the server could not read it.",
+      "original": "SET pictures_tries = greatest(x.pictures_tries - 1, 0), pictures_at",
+      "replacement": "SET pictures_tries = x.pictures_tries, pictures_at",
+      "test": {
+        "files": ["test/postgres/file-search.test.ts"],
+        "namePattern": "^a record is found by the words in its files$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-search.test.ts",
+          "name": "pictures: a fault of the server is not held against the file, a reader that dies three times is, and nobody hands in what was not asked",
+          "expected": "a good picture was given up"
+        }
+      ]
+    }
+  ]
+}
