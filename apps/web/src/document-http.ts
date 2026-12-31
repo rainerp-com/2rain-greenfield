@@ -367,6 +367,8 @@ export function mountDocumentHttp(
           }
           if (papersMake) {
             const all = (name: string) => url.searchParams.getAll(name);
+            const back = url.searchParams.get('back') ?? '';
+            const returns = back.startsWith('/?') && !/[\r\n]/u.test(back);
             const outcome = await papersMake
               .make(
                 view,
@@ -391,7 +393,9 @@ export function mountDocumentHttp(
               )
               .then(({ kind }) => kind)
               .catch((error: unknown) => {
-                if (!(error instanceof DocumentRequestError)) throw error;
+                // Without a page to go back to it is told as it is.
+                if (!(error instanceof DocumentRequestError) || !returns)
+                  throw error;
                 // The look it goes back to says why, as it reads it now.
                 return error.status === 409
                   ? 'changed'
@@ -399,9 +403,7 @@ export function mountDocumentHttp(
                     ? 'busy'
                     : 'failed';
               });
-            const back = url.searchParams.get('back') ?? '';
-            if (!back.startsWith('/?') || /[\r\n]/u.test(back))
-              return json(response, 200, { outcome });
+            if (!returns) return json(response, 200, { outcome });
             response.writeHead(303, { location: papersBack(back, outcome) });
             return response.end();
           }

@@ -15,6 +15,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 
+import { booksPage, calledAct } from '../helpers/books-act-press.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { CAPABILITY_ENGINE_GRANTS } from '../../packages/canonical-model/src/capability-engine-grants.js';
 import { COMPANY } from '../agent/agent-world.js';
@@ -524,38 +525,14 @@ test('a role that looks at the books', { timeout: 900_000 }, async (t) => {
           [company],
         )
       ).rows[0]!.day;
-    /** Closing, as the page of a company asks it, with its form and its yes. */
+    /** Closing, as the page of a company asks it: its button, form and yes. */
     const close = async (company: string) => {
-      const at = w.recordUrl('legal_entity', company);
-      const task = {
-        compositionAction: `${NS}:action.bookkeeping_books_close`,
-      };
-      const post = async (body: Readonly<Record<string, string>>) =>
-        (
-          await fetch(at, {
-            method: 'POST',
-            headers: {
-              cookie: `northstar-demo-actor=${READER}`,
-              origin: w.app.baseUrl,
-            },
-            body: new URLSearchParams({ ...task, ...body }),
-          })
-        ).text();
-      const value = (html: string, name: string) =>
-        new RegExp(`name="${name}" value="([^"]+)"`, 'u').exec(html)?.[1] ?? '';
-      const taskToken = value(await post({}), 'taskToken');
-      const review = await post({
-        taskToken,
-        taskStage: 'prepare',
-        [`${NS}:input.bookkeeping_books_close_date`]: inBooks.ends,
+      const at = booksPage(w.app.baseUrl, company, {
+        cookie: `northstar-demo-actor=${READER}`,
+        origin: w.app.baseUrl,
       });
-      return visibleText(
-        await post({
-          taskToken,
-          taskStage: 'confirm',
-          preparedId: value(review, 'preparedId'),
-        }),
-      );
+      const review = await at.prepare('books_close', { date: inBooks.ends });
+      return visibleText((await at.confirm(review)).html);
     };
     /** A press on the page of a company as a box of a role opens it, straight at
      * the gateway: for the company it is on, and for the one it names. */
@@ -662,7 +639,7 @@ test('a role that looks at the books', { timeout: 900_000 }, async (t) => {
         COMPANY,
         COMPANY,
       );
-      assert.ok(!visibleText(page.html).includes('Close books through'));
+      assert.ok(!visibleText(page.html).includes(calledAct('closeBooks')));
       await w.giveRole(COMPANY, keeps.role);
       assert.deepEqual(await grantsOf(morning), held);
       assert.equal(await closedThrough(COMPANY), null);
@@ -811,14 +788,14 @@ test('a role that looks at the books', { timeout: 900_000 }, async (t) => {
         const text = visibleText(
           (await walk.page(READER, detail, COMPANY, COMPANY)).html,
         );
-        assert.match(text, /Close books through/u);
+        assert.ok(text.includes(calledAct('closeBooks')), text);
         for (const label of [
-          'Reopen books',
-          'Put account',
-          'Set books start',
-          'Recognize revenue',
-          'Match statement lines',
-          'Depreciate fixed assets',
+          calledAct('reopenBooks'),
+          calledAct('putAccount'),
+          calledAct('setBooksStart'),
+          calledAct('recognizeOverTime'),
+          calledAct('matchBankLines'),
+          calledAct('depreciateAssets'),
         ])
           assert.ok(!text.includes(label), label);
         assert.equal(await closeOf(w.other), DENIED);
