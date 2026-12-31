@@ -221,10 +221,13 @@ export function ruleByActor<T>(
   }
 }
 
-/** STANDING-YES-1: the one use of a standing yes this request is, or null. */
+/** STANDING-YES-1: the one use of a standing yes this request is, or null. The step of
+ * an action works under a copy of its request with an ID of its own: that is no such
+ * use, and what a use alone may do is refused there. */
 export function leasedAsk(
   context: TrustedRequestContext,
 ): StandingAuthorityClaim | null {
+  if (!issuedContexts.has(context)) return null;
   const who = whoActs(context);
   return who.kind === 'scheduledRun' && who.claim.work.startsWith('ask:')
     ? who.claim

@@ -15,6 +15,10 @@ import { customPermissionBindings } from '../../packages/customization/src/index
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { aPersonReadsFirst } from '../../packages/postgres-provider/src/standing-yes.js';
 import { standingYesWords } from '../../packages/postgres-provider/src/standing-yes-words.js';
+import {
+  AuthenticatedRequestEntryAdapter,
+  leasedAsk,
+} from '../../packages/runtime/src/request-context.js';
 import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { projectionPayload } from '../compiler/helpers.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
@@ -135,4 +139,27 @@ test('the sum of a day tells of other records too: only who reads them all is to
   const own = standingYesWords(told, 'UTC', true, false);
   assert.match(own, /This one: CAD 15\.00\. This was number 2 of that day\./u);
   assert.doesNotMatch(own, /so far/u);
+});
+
+test('the step of an action, which has a copy of its request, is no use of a standing yes and no fault', async () => {
+  const id = (n: number) =>
+    `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const leased = await new AuthenticatedRequestEntryAdapter(() =>
+    Promise.resolve({
+      tenantId: id(1),
+      environmentId: id(2),
+      principalId: id(3),
+      standing: {
+        authorityId: id(4),
+        holderId: id(5),
+        companyId: id(6),
+        work: `ask:${id(7)}`,
+        leaseToken: id(8),
+        executor: 'robot',
+        operations: ['northstar.app:operation.custom_zarf_action_agree'],
+      },
+    }),
+  ).enter({});
+  assert.equal(leasedAsk(leased)?.leaseToken, id(8));
+  assert.equal(leasedAsk({ ...leased, requestId: id(9) }), null);
 });
