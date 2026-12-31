@@ -11,6 +11,7 @@
 import './config-blocks-shown.js';
 import { billGap, statedBill } from './config-blocks-bills.js';
 import { statedGoodsAct } from './config-blocks-goods.js';
+import { statedLedgerAct } from './config-blocks-ledger.js';
 import { statedPaperAct } from './config-blocks-papers.js';
 import {
   CALENDAR,
@@ -858,7 +859,9 @@ function movers(design: unknown): ReadonlyMap<string, readonly Json[]> {
 
 /** What an engine states of its own act; nothing: it does not yet. */
 const statedOf = (design: unknown, op: Json) =>
-  statedPaperAct(design, String(op.operationId)) ?? statedGoodsAct(design, op);
+  statedPaperAct(design, String(op.operationId)) ??
+  statedGoodsAct(design, op) ??
+  statedLedgerAct(design, op);
 /** The act that makes this move. One operation of an engine may make several, so
  * each has a name of its own; one that is stated makes the one move it names. */
 const actOfMove = (design: unknown, op: Json, transitionId: string): string =>
@@ -2674,7 +2677,6 @@ for (const [place, because] of [
   ['outsideViews', 'what a customer sees, and in which stages'],
   ['ownCompanyBills', 'engine: a bill between two companies of one owner'],
   ['partnerCodes', 'a code that has to be known of a partner'],
-  ['postingRules', 'engine: which values a posting needs'],
   ['progressLinks', 'a count: a line may not take more than is left'],
   ['progressMeasures', 'a count: what is left, and of what'],
   ['recordCopies', 'a button that copies a record: its required values'],

@@ -1,0 +1,580 @@
+/**
+ * SAY-LEDGER: what the books ask of whatever a design lets reach them, as they
+ * work today. First a posting rule: an action of any record type that books.
+ * Every need stands in the code of the engine; the place is beside it. `step` is
+ * `platform.posting_rule_step` (0210), `writer` the one writer of the journal,
+ * `north_star_internal.ledger_write_entry`, `P` is
+ * `packages/postgres-provider/src/posting-rule-step.ts`.
+ *
+ * What is stated was pressed on PostgreSQL (`config-ledger.proof.ts`). A rule
+ * with a part that was not is “not known”, and `gapOf` says which part.
+ */
+import { ACCOUNT_KINDS } from './account-kinds.js';
+import {
+  BOOKS_BEGUN,
+  BOOKS_SETTING,
+  type StatedAct,
+} from './config-blocks-papers.js';
+import {
+  CALENDAR,
+  OWN,
+  registerConfigBlock,
+  type Need,
+  type Statement,
+  type Value,
+  type Want,
+  type Where,
+} from './config-contract.js';
+import { guardRefusesState } from './document-posting.js';
+import {
+  active,
+  rows,
+  stateFieldIdOf,
+  target,
+  type Json,
+} from './record-fact.js';
+
+const live = (design: unknown, section: string) =>
+  rows(design, section).filter(active);
+const LEDGER = 'northstar.ledger:capability.ledger_';
+const KIND = 'northstar.ledger:role.';
+const effectOf = (op: Json) => op.effect as Json;
+const nameOf = (design: unknown, id: string) =>
+  `“${String(live(design, 'fields').find(({ fieldId }) => fieldId === id)?.label ?? id)}”`;
+/** The operation that runs this act of the ledger; none: no page has it. */
+const operationOf = (design: unknown, act: string) =>
+  live(design, 'operations').find(
+    (op) => target(effectOf(op).capability) === `${LEDGER}${act}`,
+  );
+const kindName = (roleId: string): string => {
+  const names: Readonly<Record<string, string>> = ACCOUNT_KINDS;
+  return `“${names[roleId.slice(KIND.length)] ?? roleId}”`;
+};
+
+/** The set-up value “the first day of the books”. */
+export const BOOKS_START = 'firstDayOfTheBooks';
+/** The set-up value “the account that is named for this kind”: a rule takes that
+ * one alone, and never the only account of its kind, as a paper does. */
+export const namedAccount = (roleId: string) => `account named for ${roleId}`;
+const namedValue = (design: unknown, roleId: string): Value => {
+  // P 119, step: postingRule.roleUnmapped. Only this act writes what it reads.
+  const page = operationOf(design, 'map_put');
+  return {
+    id: namedAccount(roleId),
+    label: `the account that the account map names for ${kindName(roleId)}${page ? '' : ' (no page of this application names one)'}`,
+    is: 'setUp',
+    ...(page
+      ? { page: String(page.label), permissionId: target(page.permission) }
+      : {}),
+  };
+};
+
+interface Rule {
+  readonly rule: Json;
+  readonly entityId: string;
+  /** Where a record stands that has been booked. */
+  readonly posted: string;
+  readonly machine: Json;
+  readonly post: Json;
+  readonly reverse: Json | undefined;
+  /** The link of its lines to it, where the rule reads them. */
+  readonly parent: string | undefined;
+  /** The amounts it reads, on the record and on each line of it. */
+  readonly own: readonly string[];
+  readonly lines: readonly string[];
+  readonly roles: readonly string[];
+}
+const rulesOf = (design: unknown): readonly Rule[] =>
+  rows(design, 'postingRules').flatMap((rule): Rule[] => {
+    const entityId = String(rule.sourceTypeId);
+    const machine = live(design, 'stateMachines').find(
+      (one) => target(one.entity) === entityId,
+    );
+    const move = (id: unknown) =>
+      rows(machine, 'transitions').find((one) => one.transitionId === id);
+    const post = move(rule.postStepId);
+    if (rule.retired === true || !machine || !post) return [];
+    const legs = rows(rule, 'legs');
+    const fields = (line: boolean) => [
+      ...new Set(
+        legs.flatMap(({ scope, amount }) => {
+          const { kind, fieldId } = amount as Json;
+          return kind !== 'balance' &&
+            (kind === 'lineSum' || scope === 'line') === line
+            ? [String(fieldId)]
+            : [];
+        }),
+      ),
+    ];
+    return [
+      {
+        ...{ rule, entityId, machine, post },
+        posted: target(post.toState),
+        reverse: move(rule.reverseStepId),
+        ...{ own: fields(false), lines: fields(true) },
+        parent:
+          rule.lineRelationId === undefined
+            ? undefined
+            : String(rule.lineRelationId),
+        roles: [...new Set(legs.map(({ roleId }) => String(roleId)))],
+      },
+    ];
+  });
+const MONEY = [`${KIND}cash`, `${KIND}undeposited_funds`];
+/** Whatever works a value out: then all it is worked out from is held too. */
+const workedOut = (design: unknown, id: string): boolean =>
+  ['rollups', 'derivedTotals', 'derivedDecimals'].some((section) =>
+    live(design, section).some((one) => one.fieldId === id),
+  ) ||
+  rows(design, 'logicBlocks').some((block) =>
+    rows(block, 'uses').some((use) =>
+      rows(use, 'sets').some((set) => set.fieldId === id),
+    ),
+  );
+/** Why this rule is not stated; null: it is. What stands in a key of its own is
+ * `open` below. */
+const gapOf = (design: unknown, one: Rule): string | null => {
+  const worked = [...one.own, ...one.lines].find((id) => workedOut(design, id));
+  if (worked)
+    return `${nameOf(design, worked)}, which it books, is worked out; what that is worked out from is held with it, and is not followed.`;
+  if (
+    [one.post, one.reverse].some((t) =>
+      rows(t, 'linkedSteps').some(
+        ({ operationKind }) => operationKind === 'action',
+      ),
+    )
+  )
+    return 'Its action does something with an engine as well, and only one of them may book in one press.';
+  return null;
+};
+/** The lines of a rule can be changed while it is booked: only where a company
+ * opened that stage for editing, for the lines go with it. Then what is booked of
+ * a line stays, and the rest does not. */
+const openLines = (design: unknown, one: Rule): string | undefined =>
+  one.parent !== undefined &&
+  live(design, 'operations').some(
+    ({ effect, precondition }) =>
+      (effect as Json).kind === 'updateRecordEffect' &&
+      target((effect as Json).entity) === one.entityId &&
+      !(
+        precondition &&
+        guardRefusesState(precondition, stateFieldIdOf(one.machine), one.posted)
+      ),
+  )
+    ? target(
+        live(design, 'relations').find(
+          ({ relationId }) => relationId === one.parent,
+        )?.sourceEntity,
+      )
+    : undefined;
+/** The operations that make this move, or do this to a record of the type. */
+const movesOf = (design: unknown, transitionId: unknown) =>
+  live(design, 'operations')
+    .filter(
+      (op) =>
+        effectOf(op).kind === 'transitionStateEffect' &&
+        target(effectOf(op).transition) === transitionId,
+    )
+    .map(({ operationId }) => String(operationId));
+const writesOf = (design: unknown, entityId: string, ...kinds: string[]) =>
+  live(design, 'operations')
+    .filter(
+      (op) =>
+        kinds.includes(String(effectOf(op).kind)) &&
+        target(effectOf(op).entity) === entityId,
+    )
+    .map(({ operationId }) => String(operationId));
+
+/** Whether the books have begun is a setting; a rule books only once they have,
+ * where a paper is issued all the same. Writer: ledger.booksNotStarted. */
+export function statedLedgerAct(
+  design: unknown,
+  op: Json,
+): StatedAct | undefined {
+  const id = target(effectOf(op).transition);
+  const found =
+    id !== '' &&
+    rulesOf(design).find(({ post }) => String(post.transitionId) === id);
+  if (!found || gapOf(design, found) !== null) return undefined;
+  const page = operationOf(design, 'books_start');
+  return {
+    inside: {
+      contract: {
+        ...{ act: 'postingRule.post', label: String(op.label ?? 'Book it') },
+        values: {
+          [BOOKS_START]: {
+            is: 'setUp',
+            label: 'the first day of the books',
+            page: 'Set the first day of the books (books start)',
+            permissionId: target(page?.permission) || `${LEDGER}books_start`,
+          },
+        },
+        always: [],
+        choices: [
+          {
+            id: 'books',
+            label:
+              'Have the books of the company begun (“Set the first day of the books”)?',
+            width: 'company',
+            setting: BOOKS_SETTING,
+            answers: [
+              {
+                id: 'notBegun',
+                label: 'Not yet: nothing can be booked',
+                needs: [
+                  { value: BOOKS_START, refusal: 'ledger.booksNotStarted' },
+                ],
+              },
+              { id: BOOKS_BEGUN, label: 'Yes' },
+            ],
+          },
+        ],
+      },
+      answers: [{ chosen: {} }],
+    },
+  };
+}
+
+type Asked = { readonly actId: string; readonly need: Need };
+type Ask = (
+  refusal: string,
+  says: string,
+  want: Want,
+  cure: string,
+  more?: { readonly where?: Where; readonly whileIn?: readonly string[] },
+) => void;
+const asking =
+  (into: Asked[], actIds: readonly string[]): Ask =>
+  (refusal, says, want, cure, { where = OWN, whileIn } = {}) =>
+    into.push(
+      ...actIds.map((actId) => ({
+        actId,
+        need: {
+          ...{ block: 'posting rule', says, where, want, cure, refusal },
+          ...{ otherwise: 'refuse' as const, ...(whileIn && { whileIn }) },
+        },
+      })),
+    );
+
+/** What the action that books asks for: step, in its order, then the writer. An
+ * amount of nothing books nothing, and then no account is asked for. */
+function needsOfPost(design: unknown, one: Rule, ask: Ask): void {
+  const { rule, own, lines, parent, roles } = one;
+  const [day, currency] = [rule.dateFieldId, rule.currencyFieldId].map(
+    String,
+  ) as [string, string];
+  const keeps = (
+    refusal: string,
+    says: string,
+    cure: string,
+    ...values: readonly string[]
+  ) => ask(refusal, says, { kind: 'limit', values }, cure);
+  // `ledger_business_day`, before anything is planned.
+  ask(
+    'calendar.undeclared',
+    'it is compared with the day it is, by the business calendar of the company',
+    { kind: 'filled', value: CALENDAR.id },
+    'Have the business calendar of the company set up before anybody works there.',
+  );
+  for (const id of own) {
+    const name = nameOf(design, id);
+    ask(
+      'postingRule.amountMissing',
+      `${name} has to be filled in, because it is booked`,
+      { kind: 'filled', value: id },
+      `Make ${name} a must on the form.`,
+    );
+    keeps(
+      'postingRule.negativeAmount',
+      `${name} may not be below nothing`,
+      'Type an amount of nothing or more.',
+      id,
+    );
+    keeps(
+      'postingRule.fractionalMinorUnit',
+      `${name} may not have more decimals than its currency`,
+      'Type it in whole cents.',
+      id,
+    );
+  }
+  for (const id of parent === undefined ? [] : lines) {
+    const name = nameOf(design, id);
+    ask(
+      'postingRule.amountMissing',
+      `every line needs a box for ${name}, because it is booked`,
+      { kind: 'filled', value: id, asked: false },
+      `Show ${name} on the lines.`,
+      { where: { at: 'here', relationId: parent!, none: 'meets' } },
+    );
+    for (const [refusal, says, cure] of [
+      ['amountMissing', 'has to be filled in on every line', 'Fill it in.'],
+      ['negativeAmount', 'of a line may not be below nothing', 'Type more.'],
+      [
+        'fractionalMinorUnit',
+        'of a line may not have more decimals than its currency',
+        'Type it in whole cents.',
+      ],
+    ] as const)
+      keeps(`postingRule.${refusal}`, `${name} ${says}`, cure);
+  }
+  if (
+    rows(rule, 'legs').some(({ amount }) => (amount as Json).kind === 'balance')
+  )
+    keeps(
+      'postingRule.negativeAmount',
+      'what the other amounts leave may not be below nothing',
+      'Let them not be more than the whole.',
+      ...own,
+    );
+  for (const id of roles) {
+    ask(
+      'postingRule.roleUnmapped',
+      `an account has to be named for ${kindName(id)}`,
+      { kind: 'filled', value: namedAccount(id) },
+      'Have an account named for that kind before anybody works there.',
+    );
+    keeps(
+      'ledger.accountInactive',
+      `the account that is named for ${kindName(id)} has to be in use`,
+      'Put the account back in use.',
+    );
+  }
+  // Writer: the account that stock in the books posts to takes nothing else.
+  if (roles.includes(`${KIND}accrued_liability`))
+    keeps(
+      'ledger.originClaimRequired',
+      `the account for ${kindName(`${KIND}accrued_liability`)} may not be the one that stock posts to`,
+      'Have another account named for that kind.',
+    );
+  // `bank_post_beside_line`: of whatever record is put on a line of the bank.
+  keeps(
+    'bank.paperLineBooked',
+    'it may not stand on a line of the bank that something else booked already',
+    'Take it off that line, or undo the match of the line.',
+  );
+  for (const [refusal, says, cure] of [
+    ['postingRule.forwardDate', 'may not be a day to come', 'Type today.'],
+    [
+      'ledger.closedBooks',
+      'may not be in a month that is closed',
+      'Type a day after it, or reopen the books.',
+    ],
+    [
+      'ledger.beforeBooksStart',
+      'may not be before the first day of the books',
+      'Type that day or a later one.',
+    ],
+  ] as const)
+    keeps(refusal, `${nameOf(design, day)} ${says}`, cure, day);
+  keeps(
+    'ledger.currencyNotSetUp',
+    `${nameOf(design, currency)} has to be the money of the books, or one that is set up, with its rate`,
+    'Choose the currency of the books, or set the other one up first.',
+    currency,
+  );
+  keeps(
+    'ledger.rateMissing',
+    `another currency than that of the books needs its rate of ${nameOf(design, day)}`,
+    'Type the rate of that day first.',
+    currency,
+  );
+  // P, `requireRuleWorthRead`: the page shows it, and holds the yes to it.
+  keeps(
+    'postingRule.worthUnread',
+    'in another currency whoever presses it reads first what it is worth in the books',
+    'Open the record and press it there.',
+    currency,
+  );
+  // `currency_account_takes`: only money and loans may say a currency.
+  if (roles.some((id) => MONEY.includes(id) || id === `${KIND}loan`))
+    keeps(
+      'ledger.accountCurrency',
+      'an account of the bank, a till or a loan takes its own currency alone',
+      'Choose the currency of that account, or have another one named.',
+      currency,
+    );
+}
+/** What an entry on these can meet when it is taken back: \`bank_receipt_void_guard\`
+ * and \`fixed_asset_source_guard\`, before the opposite is written. */
+function needsOfReverse({ roles }: Rule, ask: Ask): void {
+  ask(
+    'calendar.undeclared',
+    'the business calendar of the company says which day it is',
+    { kind: 'filled', value: CALENDAR.id },
+    'Have the business calendar of the company set up before anybody works there.',
+  );
+  const keeps = (refusal: string, says: string, cure: string) =>
+    ask(refusal, says, { kind: 'limit', values: [] }, cure);
+  // It has the day of what it takes back, and is never moved (writer).
+  keeps(
+    'ledger.closedBooks',
+    'the month in which it was booked may not be closed',
+    'Reopen the books first.',
+  );
+  if (roles.includes(`${KIND}undeposited_funds`))
+    keeps(
+      'bank.receiptDeposited',
+      'money that was put into the bank with others has to come out of that deposit first',
+      'Make the deposit void first.',
+    );
+  if (MONEY.some((id) => roles.includes(id))) {
+    keeps(
+      'bank.entryMatched',
+      'it may not be matched with a line of the bank',
+      'Take that match back first.',
+    );
+    keeps(
+      'bank.entryFinishedReopen',
+      'the bank month that shows it may not be finished',
+      'Open that bank month again first, and take the match back.',
+    );
+  }
+  if (roles.includes(`${KIND}fixed_asset`))
+    keeps(
+      'fixedAsset.sourceCapitalized',
+      'what it brought may not stand in the register of fixed assets, in use or sold',
+      'Take it out of the register first, where it was put there by mistake.',
+    );
+}
+
+/** What it books stays as it is until the action that takes it back: P,
+ * `requirePostingRuleUnlocked`, and `refuseFrozenValueWrite` before it. */
+function needsWhileBooked(design: unknown, one: Rule, needs: Asked[]): void {
+  const { rule, entityId, posted, machine, post, reverse, parent } = one;
+  const whileIn = [posted];
+  const back = reverse
+    ? `Do “${String(reverse.label)}” first.`
+    : 'Give the rule an action that takes it back.';
+  const held = [
+    ...new Set([
+      ...[rule.dateFieldId, rule.currencyFieldId].map(String),
+      ...one.own,
+    ]),
+  ];
+  asking(needs, writesOf(design, entityId, 'updateRecordEffect'))(
+    'postingRule.recordPosted',
+    `what is booked (${held.map((id) => nameOf(design, id)).join(', ')}) stays as it is`,
+    { kind: 'limit', values: held, stays: true },
+    back,
+    { whileIn },
+  );
+  const never = (actIds: readonly string[], refusal: string, why: string) =>
+    asking(needs, actIds)(refusal, why, { kind: 'never', why }, back, {
+      whileIn,
+    });
+  never(
+    writesOf(design, entityId, 'archiveRecordEffect'),
+    'postingRule.recordPosted',
+    'It is booked, and is not put away before that is taken back.',
+  );
+  for (const t of rows(machine, 'transitions'))
+    if (target(t.fromState) === posted && t !== reverse)
+      never(
+        movesOf(design, t.transitionId),
+        'postingRule.leftPosted',
+        reverse
+          ? `It is booked by “${String(post.label)}”, and only “${String(reverse.label)}” leads on from there.`
+          : `It is booked by “${String(post.label)}”, and the rule names no action that takes it back.`,
+      );
+  if (parent === undefined) return;
+  const line = target(
+    live(design, 'relations').find(({ relationId }) => relationId === parent)
+      ?.sourceEntity,
+  );
+  asking(
+    needs,
+    writesOf(
+      design,
+      line,
+      ...['createRecordEffect', 'archiveRecordEffect'],
+      ...(openLines(design, one) ? [] : ['updateRecordEffect']),
+    ),
+  )(
+    'postingRule.recordPosted',
+    'its lines are written only while the record is not booked',
+    {
+      kind: 'stage',
+      stateIds: rows(machine, 'states')
+        .map(({ stateId }) => String(stateId))
+        .filter((id) => id !== posted),
+    },
+    back,
+    { where: { at: 'linked', relationId: parent } },
+  );
+}
+
+registerConfigBlock({
+  block: 'posting rule',
+  nature: {
+    ...{ money: true, stock: false, givesRight: false },
+    changed: { by: ['addPostingRule'], but: 'its two actions' },
+    takenOff: { by: ['endPostingRule'], but: 'what it has booked already' },
+  },
+  reads: {
+    postingRules: `sourceTypeId lineRelationId postStepId reverseStepId
+      dateFieldId currencyFieldId
+      legs(scope=header|line roleId amount(kind=balance|field|lineSum fieldId))`,
+    stateMachines: `entity@ref lifecycle=active|retired states(stateId)
+      transitions(transitionId label fromState@ref toState@ref
+        linkedSteps(operationKind=action|move))`,
+    operations: `operationId label permission@ref precondition@guard
+      effect:transitionStateEffect(transition@ref)
+      effect:updateRecordEffect(entity@ref)
+      effect:createRecordEffect(entity@ref)
+      effect:archiveRecordEffect(entity@ref)
+      effect:registeredCapabilityEffect(capability@ref)`,
+    logicBlocks: 'uses(sets(fieldId))',
+    relations: 'relationId sourceEntity@ref lifecycle=active|retired',
+  },
+  quiet: {
+    'where it stands, and its version': {
+      postingRules: 'ruleId version legs(legId)',
+    },
+    'the compiler proves that both sides are equal': {
+      postingRules: 'legs(side=credit|debit)',
+    },
+  },
+  open: {
+    'postingRules.retired':
+      'engine: a rule that ended still holds what it booked',
+    'postingRules.legs.dimensionRelationId':
+      'engine: the record or shop that an amount is booked for',
+  },
+  states: (design): Statement => {
+    const needs: Asked[] = [];
+    const values = new Map<string, Value>();
+    const open: NonNullable<Statement['open']>[number][] = [];
+    for (const one of rulesOf(design)) {
+      const { entityId, post, reverse, roles } = one;
+      needsWhileBooked(design, one, needs);
+      const line = openLines(design, one);
+      if (line)
+        open.push({
+          ...{ block: 'posting rule', entityId: line },
+          subject: `lines ${entityId}`,
+          why: 'Its lines can be changed while it is booked; which of their figures stay then is not followed.',
+        });
+      const why = gapOf(design, one);
+      if (why !== null) {
+        open.push({
+          ...{ block: 'posting rule', entityId, why },
+          subject: `rule ${entityId}`,
+        });
+        continue;
+      }
+      for (const id of roles)
+        values.set(namedAccount(id), namedValue(design, id));
+      needsOfPost(
+        design,
+        one,
+        asking(needs, movesOf(design, post.transitionId)),
+      );
+      if (reverse)
+        needsOfReverse(
+          one,
+          asking(needs, movesOf(design, reverse.transitionId)),
+        );
+    }
+    return { needs, open, values: [...values.values()] };
+  },
+});
