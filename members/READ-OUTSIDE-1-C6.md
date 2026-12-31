@@ -1,3 +1,3 @@
-by READ-OUTSIDE-1-C6, 2026-12-31T04:58Z
+by READ-OUTSIDE-1-C6, 2026-12-31T05:23Z
 
-Done: OUTSIDE-1-C6 read at ca7cff7ee27e2abc8efd26dcbfb85e94dd8210d9, ACCEPT, no musts, seven shoulds, two of them conditions for C8. Review 844b5d2011 on claude/review-OUTSIDE-1-C6-code-1; finding read-OUTSIDE-1-C6-1. OUTSIDE-1-C6 is woken. Nothing else begun.
+Done: the second read of OUTSIDE-1-C6, the difference ca7cff7ee2..4fe875d593efebfe589f7aeb99662d1017794235: ACCEPT, no musts, three small shoulds, two notes for C8 (put in open-webstore-C8-to-C13). Review d153d48324 on claude/review-OUTSIDE-1-C6-code-2; finding read-OUTSIDE-1-C6-2. OUTSIDE-1-C6 is woken. Nothing else begun.
