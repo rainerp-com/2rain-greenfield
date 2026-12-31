@@ -88,7 +88,7 @@
         {
           "file": "test/postgres/goods-beyond.test.ts",
           "name": "nothing of it is put away while they stand open",
-          "expected": "Missing expected rejection"
+          "expected": "was put away"
         }
       ]
     },
@@ -156,7 +156,12 @@
         {
           "file": "test/postgres/goods-work-cost.test.ts",
           "name": "what comes back takes its part along",
-          "expected": "x"
+          "expected": "2 stock 20.00 10.01"
+        },
+        {
+          "file": "test/postgres/goods-work-cost.test.ts",
+          "name": "the list says it in its own view",
+          "expected": "10.01"
         }
       ]
     },
