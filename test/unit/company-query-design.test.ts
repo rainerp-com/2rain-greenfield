@@ -231,7 +231,7 @@ test('a query reads an engine’s rows and figures as declared, and never anothe
     [...(before?.figures ?? []).map(({ figureId }) => figureId), HEAT],
     'the figure a query reads is not in use',
   );
-  const rowsOf = (one: typeof used) =>
+  const rowsOf = (one: typeof before) =>
     (one?.sources ?? []).map(({ sourceId }) => sourceId).sort();
   assert.deepEqual(
     rowsOf(used),
