@@ -586,6 +586,7 @@ import {
   bindHistoryWriteInvariants,
   bindWriteInvariants,
   historyWriteInvariantRefusal,
+  recordWritten,
   MODULE_WRITE_INVARIANT_REFUSAL_CODE,
   stateWriteInvariantRefusal,
   validatedWriteInvariantProviders,
@@ -20719,6 +20720,7 @@ async function insertRecord(
      VALUES (${parameters.join(', ')})`,
     values,
   );
+  await recordWritten(client, input.recordId);
   await withinTaken();
   await amountKept();
   if (linksJudged(mode))
@@ -21228,6 +21230,7 @@ async function updateRecord(
   );
   await withinTaken();
   requireMutation(result.rowCount);
+  await recordWritten(client, input.recordId);
   await amountKept();
   await requireOwnCode(client, scope, entity, input.recordId);
   // RECORD-TREE-1: a link that starts by itself moves a record as a chosen one.

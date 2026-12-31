@@ -1,7 +1,13 @@
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import { STOCK_TRACKING_SETTING } from '../../canonical-model/src/stock-tracking.js';
-import { trackingBox, type FollowedMode } from './item-followed.js';
+import {
+  followedWord,
+  FOLLOWED_QUESTION,
+  trackingBox,
+  type FollowedMode,
+} from './item-followed.js';
+import { thingMade } from './part-rows.js';
 import type {
   HistoryDependentWriteInvariant,
   ModuleWriteInvariantProvider,
@@ -230,6 +236,19 @@ export const ITEM_TRACKING_FIXED_INVARIANT = Object.freeze({
               return used.rows[0]?.used === true
                 ? ITEM_TRACKING_FIXED_REFUSAL
                 : null;
+            },
+            // PARTS-2: the answer in the box becomes the row of the item in each
+            // company that follows this way. An item that is only counted when
+            // it is made has none.
+            async written(client, write) {
+              const mode = means(write.value);
+              if (write.prior === null && mode === 'none') return;
+              await thingMade(
+                client,
+                { entityId: item.entityId, recordId: write.recordId },
+                FOLLOWED_QUESTION,
+                followedWord(mode),
+              );
             },
           } satisfies HistoryDependentWriteInvariant),
       ),

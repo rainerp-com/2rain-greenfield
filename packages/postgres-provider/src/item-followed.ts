@@ -66,11 +66,69 @@ export function trackingBox(storage: StorageTargetPayloadV1) {
 export const numbersKnown = (storage: StorageTargetPayloadV1): boolean =>
   trackingBox(storage) !== null;
 
+/** The words of the database (0498): what a part that is asked "how is it
+ * followed?" answers. Another word is a mistake, never "only counted". */
+const SAID: Readonly<Record<string, FollowedMode>> = {
+  none: 'none',
+  batch: 'batch',
+  number: 'unit',
+};
+export const followedWord = (mode: FollowedMode): string =>
+  mode === 'unit' ? 'number' : mode;
+/** The question all of this answers, in the catalogue of the parts. */
+export const FOLLOWED_QUESTION = 'stock.followed';
+
 /**
- * How the company follows each of these items on a day (null: today), in one
- * statement. An item nobody asked for is a mistake of the caller, and never
- * reads as "only counted".
+ * How each of these companies follows each of these items on a day (null:
+ * today), in one statement. Where nothing was carried over yet (0499) and no
+ * row was written, the box of the item says it, as it always did.
  */
+async function answersOf(
+  client: Pick<PoolClient, 'query'>,
+  storage: StorageTargetPayloadV1,
+  companies: readonly string[],
+  items: readonly string[],
+  day: string | null,
+): Promise<readonly (ItemFollowed & { readonly item: string })[]> {
+  const box = trackingBox(storage);
+  if (!box || !items.length || !companies.length) return [];
+  const { rows } = await client.query<{
+    item: string;
+    answer: string | null;
+    carried: boolean;
+    stood: string | null;
+    first: string | null;
+    since: string | null;
+  }>(
+    `SELECT f.item::text AS item, f.answer, f.carried, i.${q(box.column)}::text AS stood,
+            CASE WHEN isfinite(f.first_day) THEN f.first_day::text END AS first,
+            CASE WHEN isfinite(f.since) THEN to_char(f.since AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END AS since
+       FROM unnest($1::uuid[]) c(id)
+       CROSS JOIN LATERAL north_star_internal.item_followed(c.id, $2::uuid[], coalesce($3::date,
+         north_star_internal.inventory_business_period(north_star_internal.trusted_tenant_id(), clock_timestamp()))) f
+       LEFT JOIN north_star_module.${q(box.item.physicalTableName)} i
+         ON i.tenant_id = north_star_internal.trusted_tenant_id()
+        AND i.environment_id = north_star_internal.trusted_environment_id()
+        AND i.${q(box.item.recordIdentity.column)} = f.item`,
+    [companies, items, day],
+  );
+  return rows.map((row) => {
+    const mode =
+      row.answer === null
+        ? row.carried
+          ? 'none'
+          : box.means(row.stood)
+        : SAID[row.answer];
+    if (!mode)
+      throw new Error(
+        `an item is followed by “${row.answer!}”, which is unknown`,
+      );
+    return { item: row.item, mode, firstDay: row.first, since: row.since };
+  });
+}
+
+/** One company. An item that nobody asked for is a mistake of the caller, and
+ * never reads as "only counted". */
 export async function itemFollowed(
   client: Pick<PoolClient, 'query'>,
   storage: StorageTargetPayloadV1,
@@ -78,31 +136,21 @@ export async function itemFollowed(
   items: readonly (string | null)[],
   day: string | null = null,
 ): Promise<FollowedOf> {
-  const box = trackingBox(storage);
   const asked = [
     ...new Set(items.flatMap((item) => (item ? [item.toLowerCase()] : []))),
   ].toSorted();
+  const known = numbersKnown(storage);
   const answers = new Map<string, ItemFollowed>(
-    asked.map((item) => [item, COUNTED]),
+    known
+      ? (await answersOf(client, storage, [company], asked, day)).map(
+          ({ item, ...answer }) => [item, answer],
+        )
+      : asked.map((item) => [item, COUNTED]),
   );
-  if (box && asked.length) {
-    void company;
-    void day;
-    const { rows } = await client.query<{ item: string; answer: string }>(
-      `SELECT ${q(box.item.recordIdentity.column)}::text AS item, ${q(box.column)}::text AS answer
-         FROM north_star_module.${q(box.item.physicalTableName)}
-        WHERE tenant_id = north_star_internal.trusted_tenant_id()
-          AND environment_id = north_star_internal.trusted_environment_id()
-          AND ${q(box.item.recordIdentity.column)} = ANY($1::uuid[])`,
-      [asked],
-    );
-    for (const row of rows)
-      answers.set(row.item, { ...COUNTED, mode: box.means(row.answer) });
-  }
   return (item) => {
     if (item === null) return COUNTED;
     const answer = answers.get(item.toLowerCase());
-    if (!answer) throw new Error('nobody asked how this item is followed');
+    if (!answer) throw new Error('nobody said how this item is followed');
     return answer;
   };
 }
@@ -113,8 +161,22 @@ export async function followedAnywhere(
   storage: StorageTargetPayloadV1,
   items: readonly string[],
 ): Promise<boolean> {
-  const followed = await itemFollowed(client, storage, '', items);
-  return items.some((item) => followed(item).mode !== 'none');
+  if (!numbersKnown(storage)) return false;
+  const company = storage.entities.find((entity) => entity.legalEntityMaster);
+  if (!company) return false;
+  const { rows } = await client.query<{ id: string }>(
+    `SELECT ${q(company.recordIdentity.column)}::text AS id FROM north_star_module.${q(company.physicalTableName)}
+      WHERE tenant_id = north_star_internal.trusted_tenant_id()
+        AND environment_id = north_star_internal.trusted_environment_id()`,
+  );
+  const answers = await answersOf(
+    client,
+    storage,
+    rows.map(({ id }) => id),
+    items,
+    null,
+  );
+  return answers.some(({ mode }) => mode !== 'none');
 }
 
 /** What a person answers who does not know from which batch goods come back:

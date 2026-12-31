@@ -81,6 +81,8 @@ export async function executeFulfillmentLifecycle(
   action: 'reserve' | 'release' | 'close' | 'cancel',
 ): Promise<SemanticOperationResultEnvelope> {
   const shipping = shippingOf(binding);
+  const storage = context.projection(PROJECTION_FAMILY_IDS.storageTarget)
+    .payload as StorageTargetPayloadV1;
   const entity =
     action === 'reserve' || action === 'release'
       ? binding.reservation
@@ -124,7 +126,7 @@ export async function executeFulfillmentLifecycle(
           action === 'release'
             ? await release(client, binding, request, prepared, context)
             : action === 'reserve'
-              ? await reserve(client, shipping!, request, prepared)
+              ? await reserve(client, shipping!, request, prepared, storage)
               : await changeOrder(client, shipping!, request, prepared, action);
         const metadata = {
           legalEntityId: {
@@ -254,6 +256,7 @@ async function reserve(
   binding: FulfillmentBinding,
   request: RegisteredCapabilityOperationExecutionRequest,
   prepared: PreparedFulfillmentTarget,
+  storage: StorageTargetPayloadV1,
 ): Promise<TransitionResult> {
   // Relation identities are read without locks only to discover the lock set.
   // After the canonical stock identity lock held by the trust service, every
@@ -386,8 +389,7 @@ async function reserve(
     client,
     binding,
     request,
-    context.projection(PROJECTION_FAMILY_IDS.storageTarget)
-      .payload as StorageTargetPayloadV1,
+    storage,
     prepared.legalEntityId,
     itemId,
     locationId,
