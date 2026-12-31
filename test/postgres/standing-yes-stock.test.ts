@@ -272,9 +272,9 @@ test(
                   );
                 return [read.summary, read.columns, read.rows];
               };
-              const context = await y.robotOf(lease);
+              const { context, run } = await y.robotOf(lease);
               const own = await desk.as('manager', (_, view) => review(view));
-              const robot = await review(await desk.gateway.loadView(context));
+              const robot = await run((view) => review(view as never));
               assert.deepEqual(robot, own);
               const { rows } = await withTrustedRequestTransaction(
                 desk.runtimePool,

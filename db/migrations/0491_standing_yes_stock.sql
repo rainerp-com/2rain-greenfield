@@ -94,7 +94,7 @@ CREATE FUNCTION platform.inventory_attest_document(g uuid,t uuid,e uuid,p uuid,h
 DO $$ DECLARE x record; said text; BEGIN
   FOR x IN SELECT * FROM (VALUES
     -- `take` keeps under which lease it took the proposal.
-    ('platform.standing_yes_take(uuid,text,text)', 'UPDATE platform.standing_yes_asks q SET pairs=', 'UPDATE platform.standing_yes_asks q SET used_lease=q.lease_token,pairs='),
+    ('platform.standing_yes_take(uuid,text,text)', 'UPDATE platform.standing_yes_asks q SET stood=before,pairs=', 'UPDATE platform.standing_yes_asks q SET used_lease=q.lease_token,stood=before,pairs='),
     -- The one place at the commit of a stock document.
     ('north_star_internal.inventory_document_receipt()', 'AND i.channel=NEW.channel AND NEW.human_id=coalesce(i.approving_human_id,
       CASE WHEN i.execution_principal_kind=''HUMAN'' THEN i.execution_principal_id END)', 'AND i.channel=NEW.channel AND EXISTS (SELECT FROM north_star_internal.invocation_answers(i) w

@@ -24,7 +24,11 @@ import {
   type StandingYesTerms,
 } from '../../packages/postgres-provider/src/standing-yes-terms.js';
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
-import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import { PostgresRequestRuntimeViewService } from '../../packages/postgres-provider/src/request-runtime-view-service.js';
+import {
+  AuthenticatedRequestRuntimeEntryAdapter,
+  type RequestRuntimeView,
+} from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { withWorkflowTransaction } from '../../packages/postgres-provider/src/workflow-consumer.js';
 import { decisionDesk, signedIn } from './standing-authority.js';
@@ -373,7 +377,8 @@ export async function standingOver(
         "UPDATE platform.standing_yes_asks SET lease_until=clock_timestamp()-interval '1 second' WHERE proposal_id=$1 AND state='leased'",
         [proposalId],
       ),
-    /** A request as the robot of a lease, as the worker's process enters it. */
+    /** A request as the robot of a lease: its context, and a page of its own, as the
+     * worker's process enters it. */
     robotOf: async (
       lease: NonNullable<Awaited<ReturnType<typeof leaseOne>>>,
     ) => {
@@ -390,7 +395,7 @@ export async function standingOver(
           [lease.leaseToken],
         )
       ).rows;
-      return new AuthenticatedRequestEntryAdapter(async () => ({
+      const adapter = new AuthenticatedRequestEntryAdapter(async () => ({
         ...scope,
         principalId: one!.robot,
         standing: {
@@ -402,7 +407,17 @@ export async function standingOver(
           executor: 'robot' as const,
           operations: one!.operations,
         },
-      })).enter({});
+      }));
+      const entry = new AuthenticatedRequestRuntimeEntryAdapter(
+        adapter,
+        new PostgresRequestRuntimeViewService(host.pool),
+        host.policy,
+      );
+      return {
+        context: await adapter.enter({}),
+        run: <T>(run: (view: RequestRuntimeView) => Promise<T>) =>
+          entry.run({}, run),
+      };
     },
     /** The yes of a colleague, on their own reading. */
     byPerson: async (proposalId: string) => {

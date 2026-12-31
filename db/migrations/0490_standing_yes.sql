@@ -269,7 +269,9 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp SET jit = off AS $$
         -- A workflow that starts by it, not what that one does then: whoever wrote it answers for that.
         CASE s WHEN 'workflows' THEN jsonb_build_object('workflowId',x->'workflowId','trigger',x->'trigger') ELSE x END AS x FROM north_star_internal.standing_rows(design,s) x) y
       WHERE NOT north_star_internal.standing_only_shows(s))
-  SELECT r.part,i.how,r.x FROM rows r JOIN ids i ON i.id IS NOT NULL AND position('"'||i.id||'"' IN CASE WHEN r.part='workflows' AND i.how='into' THEN (r.x#-'{trigger,fromStateId}')::text ELSE r.txt END)>0
+  SELECT r.part,i.how,r.x FROM rows r JOIN ids i ON i.id IS NOT NULL AND position('"'||i.id||'"' IN CASE WHEN r.part='workflows' AND i.how='into' THEN (r.x#-'{trigger,fromStateId}')::text
+      -- Whose slip an act issues, and what it is put back from, is no more than its name.
+      WHEN r.part='operations' AND i.how='act' THEN (r.x#-'{lineStock,slip,issueOperation}'#-'{documentPosting,issueOperation}')::text ELSE r.txt END)>0
    WHERE CASE
       WHEN r.part IN ('operations','documentGenerations') AND r.x->>'operationId'=act THEN false
       WHEN i.how='field' THEN true
@@ -396,7 +398,7 @@ DECLARE o jsonb; move jsonb; makes jsonb; kind text; made text; on_type text; fa
   IF makes#>>'{target,kind}'='create' AND makes#>>'{target,repeat}' IS DISTINCT FROM 'once' THEN RETURN 'an act of this kind is always a person’s'; END IF;
   IF makes#>>'{target,kind}'='create' AND (makes->'target')-'{kind,entityId,backLinkRelationId,stampFieldIds,header,repeat}'::text[]<>'{}' THEN RETURN 'it also makes lines, and nothing counts those yet'; END IF;
   IF family='bill' AND north_star_internal.standing_bill_lines(design,makes#>>'{target,documentEntityId}') IS NULL THEN RETURN 'nothing says what its lines come to'; END IF;
-  IF makes-CASE family WHEN 'bill' THEN 'rules' ELSE '' END-'{gateStateIds,gateWhen,label,lifecycle,operationId,readyStateIds,schemaVersion,sourceEntityId,target}'::text[]<>'{}' THEN RETURN 'it does more than make one record'; END IF;
+  IF makes-(CASE family WHEN 'bill' THEN 'rules' ELSE '' END)-'{gateStateIds,gateWhen,label,lifecycle,operationId,readyStateIds,schemaVersion,sourceEntityId,target}'::text[]<>'{}' THEN RETURN 'it does more than make one record'; END IF;
   IF EXISTS (SELECT FROM unnest(ARRAY[type,made]) named
       WHERE split_part(named,':entity.',2) IN ('legal_entity','tax_code','tax_registration','inventory_period_lock','bookkeeping_draft','bookkeeping_draft_line',
         'inventory_transaction','inventory_transaction_line','stock_count','stock_count_line','reservation','price_list','price_list_entry','price_list_assignment'))
@@ -532,9 +534,9 @@ DECLARE q platform.standing_yes_asks; p platform.workflow_proposals; BEGIN
       AND CASE WHEN x->>'record' IS NOT NULL THEN (x->>'type',x->>'record')=(to_jsonb(NEW)->>'record_type',to_jsonb(NEW)->>'record_id')
         ELSE x->>'type'=to_jsonb(NEW)->>'record_type' AND to_jsonb(NEW)->>'record_id'<>p.record_id::text END) THEN RAISE EXCEPTION 'standing.otherRecord'; END IF;
   -- Only the fields that were signed and what the act itself writes, whatever the caller sent; the document names
-  -- a field as the writer does (`auditFieldId`).
+  -- a field as the writer does (`auditFieldId`), and what an engine says of its own work by a word that is no field.
   IF TG_TABLE_NAME='trust_business_change_documents' AND EXISTS (
-      SELECT FROM jsonb_array_elements(to_jsonb(NEW)->'changes') c WHERE NOT EXISTS (SELECT FROM jsonb_array_elements(q.pairs) x, jsonb_array_elements_text(x->'fields') f
+      SELECT FROM jsonb_array_elements(to_jsonb(NEW)->'changes') c WHERE c->>'fieldId' ~ '\.(field|relation|derived_state_field)\.|^field\.|^(recordLifecycle|legalEntityId)$' AND NOT EXISTS (SELECT FROM jsonb_array_elements(q.pairs) x, jsonb_array_elements_text(x->'fields') f
         WHERE c->>'fieldId' IN (regexp_replace(f,'[^A-Za-z0-9_.-]','.','g'),'field.'||encode(sha256(convert_to(f,'UTF8')),'hex')))) THEN RAISE EXCEPTION 'standing.otherField'; END IF;
   RETURN NEW; END $$;
 CREATE TRIGGER standing_ask_guard BEFORE INSERT ON platform.trust_action_invocations FOR EACH ROW

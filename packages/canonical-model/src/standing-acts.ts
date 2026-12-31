@@ -106,6 +106,26 @@ const ONE_MOVE: ReadonlySet<string> = new Set([
  * only narrow who may; any other that names an act does something with it. */
 const HARMLESS =
   /^(?:assertions|changeHistories|documentTemplate(?:Pointers|Revisions)|entities|fields|fileImports|firstPages|formulaRules|mapPlacements|menuCounts|modules|operationRoleNarrowings|ownPages|permissions|queries|recordCodes|staffRoles|stateMachines|storageMappings|surfaces|workflows)$/u;
+const without = (one: unknown, key: string | undefined): Row =>
+  Object.fromEntries(
+    Object.entries(isRow(one) ? one : {}).filter(([name]) => name !== key),
+  );
+/** Whose slip an act issues, and what it is put back from, is no more than its
+ * name: an operation without the places that say it. */
+const actsOn = (one: Row): Row => {
+  const { documentPosting, lineStock } = one;
+  const slip = isRow(lineStock) ? lineStock.slip : undefined;
+  return {
+    ...one,
+    ...(isRow(lineStock) &&
+      isRow(slip) && {
+        lineStock: { ...lineStock, slip: without(slip, 'issueOperation') },
+      }),
+    ...(isRow(documentPosting) && {
+      documentPosting: without(documentPosting, 'issueOperation'),
+    }),
+  };
+};
 /** Whether another part of the design names the act, by its operation or by its
  * move: a rule that books, a hold that it places or frees. A part that is new
  * counts until somebody has looked. */
@@ -115,7 +135,8 @@ const elsewhere = (design: unknown, ids: readonly string[]): boolean =>
       !HARMLESS.test(section) &&
       rowsOf(design, section).some(
         (one) =>
-          one.operationId !== ids[0] && ids.some((id) => id && named(one, id)),
+          one.operationId !== ids[0] &&
+          ids.some((id) => id && named(actsOn(one), id)),
       ),
   );
 const generationOf = (design: unknown, actId: string): Row =>
@@ -135,10 +156,6 @@ const STOCK_KEY: Readonly<Record<string, string>> = {
   goods: 'documentPosting',
   slip: 'lineStock',
 };
-const without = (one: unknown, key: string | undefined): Row =>
-  Object.fromEntries(
-    Object.entries(isRow(one) ? one : {}).filter(([name]) => name !== key),
-  );
 const plain = (one: unknown, keys: ReadonlySet<string>): boolean =>
   Object.keys(isRow(one) ? one : {}).every((key) => keys.has(key));
 
