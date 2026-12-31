@@ -174,6 +174,7 @@ export const reachabilityProducers = [
     'test/unit/declare-matching-customize.test.ts',
     'test/unit/source-ask.test.ts',
     'test/unit/site-guest.test.ts',
+    'test/unit/act-asks.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
