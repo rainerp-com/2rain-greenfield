@@ -88,18 +88,29 @@ export async function recordNamed(
           (one) => !records.some(({ recordId }) => recordId === one.recordId),
         ),
       ];
-    // OTHER-NAMES-1: one that is called so besides counts as much: two that
-    // share a name are two.
-    for (const { record } of await recordsCalled(
-      { view, company, queries, inOrder: true },
-      name,
-      entityId,
-    ))
-      if (!records.some(({ recordId }) => recordId === record.recordId))
-        records = [...records, record];
   } catch {
     // A read that is refused tells nothing about what is there.
     return none;
+  }
+  // OTHER-NAMES-1: one that is called so besides counts as much: two that share
+  // a name are two.
+  try {
+    const { called, unsure } = await recordsCalled(
+      { view, company, queries, inOrder: true },
+      name,
+      entityId,
+    );
+    if (unsure)
+      return {
+        reason: `Not all other names were read, so there may be more than one ${field.label} called "${shown}". Write its code.`,
+      };
+    for (const { record } of called)
+      if (!records.some(({ recordId }) => recordId === record.recordId))
+        records = [...records, record];
+  } catch {
+    return {
+      reason: `The other names could not be read, so it is not known which ${field.label} is called "${shown}". Try again.`,
+    };
   }
   if (!records.length) return { ...none, none: true };
   if (records.length === 1) return { id: records[0]!.recordId };

@@ -74,6 +74,23 @@
           "expected": "strictly equal"
         }
       ]
+    },
+    {
+      "name": "other-names-live-choice",
+      "claim": "A record that was removed or merged away is never offered by another name.",
+      "file": "packages/postgres-provider/src/record-choices.ts",
+      "original": "  const lost = [...new Set([...chosen, ...coded.keys()])].filter(",
+      "replacement": "  const lost = [\n    ...new Set([...chosen, ...coded.keys(), ...called.keys()]),\n  ].filter(",
+      "test": {
+        "files": ["test/postgres/record-codes-merged.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-codes-merged.test.ts",
+          "name": "the code of a part that was merged away with its stock goes to the part that was kept",
+          "expected": "is no choice"
+        }
+      ]
     }
   ]
 }

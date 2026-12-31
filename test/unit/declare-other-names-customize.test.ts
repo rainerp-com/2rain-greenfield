@@ -202,6 +202,18 @@ test('whole words are changed for others that mean the same', () => {
     'Pick-up compact loader',
   ]);
   assert.deepEqual(otherTexts('alone', ['alone', '= alone =']), []);
+  // A long text beside a long list: each word is folded once (seconds before).
+  const long = Array.from({ length: 40 }, (_, at) => `in${String(at)}`).join(
+    ' ',
+  );
+  const rows = Array.from(
+    { length: 200 },
+    (_, at) => `alpha${String(at)} = beta${String(at)} = gamma ${String(at)}`,
+  );
+  const from = process.cpuUsage().user;
+  for (let look = 0; look < 20; look += 1)
+    assert.deepEqual(otherTexts(`${long} beta7`, rows).length, 2);
+  assert.ok(process.cpuUsage().user - from < 2_000_000);
   const many = Array.from({ length: 40 }, (_, at) => `word${String(at)}`);
   assert.equal(otherTexts('word1', [many.join('=')]).length, MOST_OTHER_TEXTS);
 });

@@ -28,11 +28,17 @@ The same block without a type makes one list of words that mean the same. Write 
 ## The limit of 12 texts: checked, and not what the order says
 Of each type 12 texts are kept ready for a search. A text beyond those, and a long text after its first 500 letters, IS found: the search reads it record by record (`searchPredicate`; now with a test: the 15th text, and a word after 800 letters). So there is no field that is not searched, and nothing to warn of. What it costs is time; the approver now reads that when a type gets more than 12.
 
+## After the read (REVISE at 40f0eabc4b, `reviews/OTHER-NAMES-1-1.md`, one must, six shoulds; all cured)
+- **Must.** A box to choose from offered a record that was removed or merged away, found by an alias that stays under it. What a name finds is now read through the type's own list, live records only (`record-choices.ts`); test on a merged item, control `other-names-live-choice`.
+- The assistant says "exact" no more for part of a name or for a word that only means the same, and gives the reason. The words of a list are folded once. Of the word list only rows are read of which a whole entry stands in the text, so none is pushed out by "in" or "of". A file that could not read all names, or none, says so and takes nothing. The approver reads that a name holds its record.
+- `packet/BATCH-296` 2639fb7c11 is merged.
+
 ## Limits
 - A role that sees only its own records of a type, and other names of that type, do not go together yet: the change is refused in words, whichever comes second.
 - "Add another name" opens the form of the names; the record is chosen there and not filled in.
 - A list of more than 100 matching names explains the first 100; the others are found and not explained.
-- Names of a record that is merged away: the merge is refused while names link to it, as for any link.
+- A name holds its record: with a live name it cannot be removed or merged away until the name is, as for any link that must be there. The approver reads it.
+- A file that meets more than 100 rows of names with one text says that it cannot tell, and takes none.
 - A text that a box of a built-in document looks up exactly (its own lookup) goes by its own name and number, as before.
 
 ## Decisions
@@ -50,8 +56,8 @@ A list search by a name, 20,000 records with a name each, the middle of five: 55
 - A way of a page part that opens the form of a new record now opens a plain form as well (`component-registry.ts`).
 - `searchPredicate` is asked once for each text that is looked for (`searchesOf`); whoever changes the list search keeps `places` and `searches`.
 
-## Controls (`test/evidence/OTHER-NAMES-1.expected-red.json`, 4, each run red and restored)
-`other-names-right` (who may not open the names or the words finds nothing by them), `search-place-read-as-person`, `other-names-two-asked` (a file never takes one of two), `other-names-one-company`.
+## Controls (`test/evidence/OTHER-NAMES-1.expected-red.json`, 5, each run red and restored)
+`other-names-right` (who may not open the names or the words finds nothing by them), `search-place-read-as-person`, `other-names-two-asked` (a file never takes one of two), `other-names-one-company`, `other-names-live-choice`.
 
 ## Gates (Node 22.22.2, PostgreSQL 16)
 - PostgreSQL, own: `search-places` 8, `other-names` 9, `other-names-rights` 6, `other-names-assistant` 4, `other-names-customize-clicks` 4.

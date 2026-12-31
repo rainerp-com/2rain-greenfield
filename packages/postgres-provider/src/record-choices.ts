@@ -114,40 +114,52 @@ export async function recordChoices(
           called.set(recordId, other);
   const scope = list?.legalEntityScope;
   // A list that needs a company offers nothing until there is one.
-  if (list && name && (!scope || company))
-    for (const search of searches.length ? new Set(searches) : [''])
-      try {
-        const { records } = requireSharedListResult(
-          await queryGateway.invoke(view, {
-            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-            queryId: list.queryId,
-            arguments: {
-              includeArchived: false,
-              ...(scope && {
-                [scope.operand.parameterId]:
-                  scope.cardinality === 'exactlyOne' ? company : [company],
-              }),
-              list: {
-                schemaVersion: SHARED_LIST_QUERY_VERSION,
-                cursor: null,
-                pageSize: Math.min(most, list.maximumResultCount),
-                search: search.trim().slice(0, 64),
-                matchMode: 'substring',
-                sort: [{ fieldId: name, direction: 'ascending' }],
-                relationLabels: [],
-              },
+  const read = async (more: {
+    readonly search: string;
+    readonly recordIds?: readonly string[];
+  }) => {
+    if (!list || !name || (scope && !company)) return;
+    try {
+      const { records } = requireSharedListResult(
+        await queryGateway.invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: list.queryId,
+          arguments: {
+            includeArchived: false,
+            ...(scope && {
+              [scope.operand.parameterId]:
+                scope.cardinality === 'exactlyOne' ? company : [company!],
+            }),
+            list: {
+              schemaVersion: SHARED_LIST_QUERY_VERSION,
+              cursor: null,
+              pageSize: Math.min(most, list.maximumResultCount),
+              matchMode: 'substring',
+              sort: [{ fieldId: name, direction: 'ascending' }],
+              relationLabels: [],
+              ...more,
             },
-          }),
-        );
-        for (const record of records)
-          if (!record.archived)
-            found.set(record.recordId, recordLabel(record, fields));
-      } catch (error) {
-        if (!(error instanceof SemanticQueryPolicyDeniedError)) throw error;
-      }
-  const lost = [
-    ...new Set([...chosen, ...coded.keys(), ...called.keys()]),
-  ].filter((id) => id && !found.has(id));
+          },
+        }),
+      );
+      for (const record of records)
+        if (!record.archived)
+          found.set(record.recordId, recordLabel(record, fields));
+    } catch (error) {
+      if (!(error instanceof SemanticQueryPolicyDeniedError)) throw error;
+    }
+  };
+  for (const search of searches.length ? new Set(searches) : [''])
+    await read({ search: search.trim().slice(0, 64) });
+  // A name may be of a record that was removed or merged away: only what the
+  // list still gives is offered.
+  const step = Math.min(most, list?.maximumResultCount ?? most, 100);
+  const unread = [...called.keys()].filter((id) => !found.has(id));
+  for (let at = 0; at < unread.length; at += step)
+    await read({ search: '', recordIds: unread.slice(at, at + step) });
+  const lost = [...new Set([...chosen, ...coded.keys()])].filter(
+    (id) => id && !found.has(id),
+  );
   if (lost.length)
     for (const [id, label] of await readRecordLabels(
       queryGateway,

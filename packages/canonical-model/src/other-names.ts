@@ -273,6 +273,18 @@ export const sameWordsOf = (row: string): readonly string[] => {
     });
 };
 
+/** Every run of whole words of a text, folded: what an entry of the word list
+ * has to be, whole, to say something about it. */
+export function wordRuns(text: string): readonly string[] {
+  const keys = text.split(/\s+/u).map(normalizeSearchText).slice(0, 40);
+  const runs = new Set<string>();
+  for (let at = 0; at < keys.length; at += 1)
+    for (let end = at + 1; end <= Math.min(keys.length, at + 8); end += 1)
+      runs.add(keys.slice(at, end).join(''));
+  runs.delete('');
+  return [...runs];
+}
+
 /**
  * What a search for this text also looks for: the text with whole words of it
  * changed for others that mean the same. "skid steer bucket" is also "compact
@@ -283,8 +295,19 @@ export function otherTexts(
   text: string,
   list: readonly string[],
 ): readonly string[] {
-  const groups = list.map(sameWordsOf).filter((words) => words.length > 1);
-  if (!groups.length) return [];
+  // Each word of the list is folded once, however long the text is.
+  const groupsOf = new Map<string, (readonly string[])[]>();
+  let longest = 0;
+  for (const row of list) {
+    const group = sameWordsOf(row);
+    if (group.length < 2) continue;
+    for (const word of group) {
+      const key = normalizeSearchText(word);
+      longest = Math.max(longest, key.length);
+      groupsOf.set(key, [...(groupsOf.get(key) ?? []), group]);
+    }
+  }
+  if (!groupsOf.size) return [];
   const known = new Set([normalizeSearchText(text)]);
   const found: string[] = [];
   // Twice: the words of one row may stand on another one too, and a text may
@@ -298,10 +321,9 @@ export function otherTexts(
       for (let at = 0; at < words.length; at += 1)
         for (let end = at + 1; end <= words.length; end += 1) {
           const key = keys.slice(at, end).join('');
+          if (key.length > longest) break;
           if (!key || !keys[at] || !keys[end - 1]) continue;
-          for (const group of groups) {
-            if (!group.some((word) => normalizeSearchText(word) === key))
-              continue;
+          for (const group of groupsOf.get(key) ?? []) {
             for (const word of group) {
               const other = [
                 ...words.slice(0, at),

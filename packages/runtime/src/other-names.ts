@@ -167,7 +167,8 @@ export async function namesOfRecord(
     : null;
 }
 
-/** The live records that are called exactly this, each read as the person. */
+/** The live records that are called exactly this, each read as the person.
+ * `unsure`: not all rows that hold the text were read, so there may be more. */
 export async function recordsCalled(
   ask: OtherNamesAsk & {
     readonly inOrder?: boolean;
@@ -175,17 +176,23 @@ export async function recordsCalled(
   },
   text: string,
   thingType?: string,
-): Promise<
-  readonly { readonly by: OtherNameFound; readonly record: SemanticRecordDto }[]
-> {
+): Promise<{
+  readonly called: readonly {
+    readonly by: OtherNameFound;
+    readonly record: SemanticRecordDto;
+  }[];
+  readonly unsure: boolean;
+}> {
   const { view, company, queries } = ask;
   const key = otherNameKey(text);
-  if (!key) return [];
+  if (!key) return { called: [], unsure: false };
+  let unsure = false;
   const all = new Map<string, OtherNameFound>();
   for (const type of typesOfOtherNames(view, thingType)) {
     const list = registeredQueryFromPinnedView(view, type.listQueryId);
     if (ask.shared === false && !list?.legalEntityScope) continue;
-    const { found } = await otherNamesIn(ask, type, text, 'exactly', 100);
+    const { found, more } = await otherNamesIn(ask, type, text, 'exactly', 100);
+    unsure ||= more;
     for (const one of found)
       if (otherNameKey(one.name) === key)
         all.set(`${one.entityId} ${one.recordId}`, one);
@@ -210,7 +217,7 @@ export async function recordsCalled(
     if (record?.recordId === by.recordId && !record.archived)
       records.push({ by, record });
   }
-  return records;
+  return { called: records, unsure };
 }
 
 /**

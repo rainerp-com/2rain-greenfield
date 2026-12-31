@@ -265,11 +265,8 @@ import {
   searchKeyServesText,
   withinSearchKeyCut as columnWithinSearchKeyCut,
 } from './search-key-predicate.js';
-import { otherTexts } from '../../canonical-model/src/other-names.js';
-import {
-  escapeLikePattern,
-  normalizeSearchText,
-} from '../../canonical-model/src/search-key.js';
+import { otherTexts, wordRuns } from '../../canonical-model/src/other-names.js';
+import { escapeLikePattern } from '../../canonical-model/src/search-key.js';
 import { listSearchTerms, type ListSearchTerm } from './search-places.js';
 import { holdNamedRecords, namedRecordIds } from './record-merge-lock.js';
 import { itemMergedSentence } from './inventory-posting-error.js';
@@ -27321,8 +27318,8 @@ const MOST_WORD_ROWS = 200;
 
 /**
  * What a search also looks for, by the words this person's companies say mean
- * the same. Only rows that hold a word of the text are read. A text somebody
- * looks up exactly, or with a slip in it, is what it is.
+ * the same. Only rows with a word that stands in the text, whole, are read. A
+ * text somebody looks up exactly, or with a slip in it, is what it is.
  */
 async function searchedAlso(
   client: PoolClient,
@@ -27332,11 +27329,8 @@ async function searchedAlso(
 ): Promise<readonly string[]> {
   const { search, matchMode } = list.query;
   if (!list.sameWords?.length || matchMode !== 'substring') return [];
-  const words = search
-    .split(/\s+/u)
-    .map(normalizeSearchText)
-    .filter((word) => word.length > 1);
-  if (!words.length) return [];
+  const runs = wordRuns(search);
+  if (!runs.length) return [];
   const held: string[] = [];
   for (const { entityId, fieldId } of list.sameWords) {
     const entity = requiredEntity(storage, entityId);
@@ -27346,15 +27340,22 @@ async function searchedAlso(
     if (!column) continue;
     const alias = 'same_words';
     const values: unknown[] = [];
+    const text = `${qualified(alias, column.physicalName)}::text`;
     const key = entity.searchKey;
-    const texts =
+    // The stored key is the cheap look; whether a whole entry of the row is one
+    // of the runs is asked after it, by the same fold.
+    const stored =
       key && keyReads(key, column.physicalName)
-        ? qualified(alias, key.physicalName)
-        : `regexp_replace(${foldedVisibleFieldExpression(entity, column, alias)}, '[^[:alnum:]]+', '', 'g')`;
-    const patterns = parameter(
-      values,
-      words.map((word) => `%${escapeLikePattern(word)}%`),
-    );
+        ? `${qualified(alias, key.physicalName)} LIKE ANY(${parameter(
+            values,
+            runs.map((run) => `%${escapeLikePattern(run)}%`),
+          )}::text[])`
+        : null;
+    const fold = (sql: string) =>
+      stored
+        ? `north_star_module.nsm_search_key_v1(${sql})`
+        : `regexp_replace(lower(${sql}), '[^[:alnum:]]+', '', 'g')`;
+    const wanted = parameter(values, runs);
     const scope = legalEntityReadScopeJoinConjunction(
       entity,
       readScope,
@@ -27362,11 +27363,11 @@ async function searchedAlso(
       alias,
     );
     const { rows } = await client.query<{ words: string }>(
-      `SELECT ${qualified(alias, column.physicalName)}::text AS words
+      `SELECT ${text} AS words
          FROM north_star_module.${quoted(entity.physicalTableName)} AS ${quoted(alias)}
-        WHERE ${qualified(alias, entity.archive.archivedAtColumn)} IS NULL${scope}
-          AND EXISTS (SELECT 1 FROM unnest(${patterns}::text[]) AS typed(word)
-                WHERE ${texts} LIKE typed.word ESCAPE '!')
+        WHERE ${qualified(alias, entity.archive.archivedAtColumn)} IS NULL${scope}${stored ? `\n          AND ${stored}` : ''}
+          AND EXISTS (SELECT 1 FROM regexp_split_to_table(${text}, '[=;,\n]+') AS entry(word)
+                WHERE ${fold('entry.word')} = ANY(${wanted}::text[]))
         ORDER BY ${qualified(alias, entity.recordIdentity.column)}
         LIMIT ${String(MOST_WORD_ROWS)}`,
       values,

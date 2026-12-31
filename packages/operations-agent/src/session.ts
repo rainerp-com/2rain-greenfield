@@ -46,7 +46,8 @@ import {
   type RecordWithLinesReady,
   type RecordWithLinesRequest,
 } from '../../runtime/src/record-with-lines.js';
-import { recordsCalled } from '../../runtime/src/other-names.js';
+import { normalizeSearchText } from '../../canonical-model/src/search-key.js';
+import { foundByName, recordsCalled } from '../../runtime/src/other-names.js';
 import {
   partnerCodesNamed,
   thingsOf,
@@ -2603,7 +2604,7 @@ export class OperationsAgentSession {
                 text,
                 type,
               )
-            ).filter(
+            ).called.filter(
               ({ record }) =>
                 !byCode.some(({ thing }) => thing.recordId === record.recordId),
             )
@@ -2678,16 +2679,54 @@ export class OperationsAgentSession {
         }
         const listed = await this.#list(view, list!, { search: text }, 10);
         this.#learn(list!.sourceEntityId, listed.records);
+        // OTHER-NAMES-1: part of another name, or a word that means the same, is
+        // a reason to ask and never the record itself.
+        const typed = normalizeSearchText(text);
+        const shown = listed.records.map((record) => ({
+          recordId: record.recordId,
+          texts: [
+            ...Object.values(record.values),
+            ...Object.values(record.relationLabels ?? {}).map(
+              ({ label }) => label,
+            ),
+          ],
+        }));
+        const byOther = await foundByName(
+          {
+            view,
+            company: this.#options.companyId,
+            queries: this.#options.runtime.queryGateway,
+          },
+          list!.sourceEntityId,
+          text,
+          shown,
+        );
+        const [only] = shown;
+        const inferred =
+          byOther.size > 0 ||
+          (listed.searchedAlso !== undefined &&
+            only !== undefined &&
+            !only.texts.some(
+              (one) =>
+                typeof one === 'string' &&
+                normalizeSearchText(one).includes(typed),
+            ));
         return {
           mode,
           queryId: list!.queryId,
+          ...(listed.searchedAlso && { searchedAlso: listed.searchedAlso }),
           outcome:
-            listed.records.length === 1
+            listed.records.length === 1 && !inferred
               ? 'exact'
               : listed.records.length === 0
                 ? 'not-found'
                 : 'ambiguous',
-          candidates: listed.records.map((record) => compactRecord(record)),
+          candidates: listed.records.map((record) => ({
+            ...(compactRecord(record) as Record<string, ImmutableJsonValue>),
+            ...(byOther.has(record.recordId) && {
+              otherName: byOther.get(record.recordId)!,
+            }),
+          })),
         };
       }
       throw new ToolInputError(
@@ -3216,6 +3255,7 @@ export class OperationsAgentSession {
     records: readonly SemanticRecordDto[];
     nextCursor: string | null;
     presentationFields?: readonly string[];
+    searchedAlso?: readonly string[];
   }> {
     const { preset, presetView, filters, parent } = this.#narrowed(
       query,
@@ -3324,6 +3364,9 @@ export class OperationsAgentSession {
     return {
       records: result.records,
       nextCursor: result.listCoverage?.nextCursor ?? null,
+      ...(result.listCoverage?.searchedAlso && {
+        searchedAlso: result.listCoverage.searchedAlso,
+      }),
       ...(presetView?.columns
         ? { presentationFields: presetView.columns }
         : {}),

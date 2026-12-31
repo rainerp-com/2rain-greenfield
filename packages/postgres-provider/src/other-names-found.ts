@@ -66,7 +66,7 @@ registerNamedPlace({
         { ...ask, ...(shared !== undefined && { shared }) },
         text,
       )
-    ).map(({ by }) => ({
+    ).called.map(({ by }) => ({
       entityId: by.entityId,
       recordId: by.recordId,
       said: by.name,

@@ -106,6 +106,13 @@ test('the assistant finds by other names, and proposes them', async (t) => {
         const [one] = found.candidates as Record<string, unknown>[];
         assert.equal(one!.recordId, red.recordId);
         assert.equal(one!.otherName, 'Old Betsy');
+        // Part of a name is a reason to ask, not the record itself.
+        const part = await looked('bets');
+        assert.equal(part.outcome, 'ambiguous', JSON.stringify(part));
+        assert.equal(
+          (part.candidates as Record<string, unknown>[])[0]!.otherName,
+          'Old Betsy',
+        );
       });
 
       await t.test('a text past the ready ones is searched too', async () => {
