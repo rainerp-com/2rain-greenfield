@@ -34,6 +34,7 @@ import { engineForm, engineHttp } from '../helpers/engine-press.js';
 import { ledgerFileWorld } from '../helpers/ledger-file-world.js';
 import {
   booksAuthored,
+  firstOf,
   type Json,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
@@ -506,7 +507,7 @@ test(
               to: '2150',
               amount: '25',
               currency: 'CAD',
-              day: '2026-04-20',
+              day: firstOf(-7),
             };
             const review = await move.review(asked);
             assert.equal(review.status, 200, review.text.slice(0, 900));

@@ -130,8 +130,8 @@ test(
             const [first, second] = [part(days(-2)), part(days(-2) + days(-1))];
             const { rows: found } = await x.list(company);
             assert.deepEqual(
-              found.map(
-                ({ values }) => Number(values[NO_BILL_YET.amount]) * 100,
+              found.map(({ values }) =>
+                Math.round(Number(values[NO_BILL_YET.amount]) * 100),
               ),
               [first, second],
             );
