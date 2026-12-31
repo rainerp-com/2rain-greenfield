@@ -1116,8 +1116,8 @@
       "name": "currency-answers-go-along",
       "claim": "What a step fills in is in the worth that is read before its yes.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "          await this.#asAnswered(client, request, null, request.answers),\n",
-      "replacement": "          null,\n",
+      "original": "        await this.#asAnswered(client, request, null, request.answers),\n",
+      "replacement": "        null,\n",
       "test": {
         "files": ["test/postgres/currency-said.test.ts"]
       },
