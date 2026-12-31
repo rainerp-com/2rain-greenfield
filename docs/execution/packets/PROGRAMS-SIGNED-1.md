@@ -20,7 +20,7 @@ Branch `packet/PROGRAMS-SIGNED-1` from `packet/STANDING-YES-1` at 6943f7c9ca. Cr
 - `platform.programs_here()`: the pages' and the worker's login may ask whether programs are open, and whether a decision takes a passkey. Nothing else.
 - A signed "Retry" on Decisions now also lets a run go on that stood still because of a lost right or connection. It was for new versions alone. Who may sign it is the same.
 - Two columns: the words a program was made with, and the review of it that an approver signs. No login of the application writes the second.
-- One table less: `staff_workflow_decision_openings`, a second switch for the same thing, which nothing ever wrote.
+- One switch less: nothing asks the table `staff_workflow_decision_openings` any more. It was empty and stays so.
 - No login, no right, no tick is new.
 
 ## Found by walking, and cured

@@ -14,7 +14,8 @@
 -- a call of an app. So the word shuts what runs as well, also past the application.
 --
 -- The table staff_workflow_decision_openings (0276) was a second word for the same thing: whether a person may
--- decide a step of a workflow with their passkey. No migration, command or release ever wrote it. It goes.
+-- decide a step of a workflow with their passkey. No migration, command or release ever wrote it. Nothing asks it
+-- any more; it stays where it is, empty, until the next re-baseline.
 
 -- Whether a person decides a step of a workflow with their passkey: in a store with the real sign-in, once
 -- programs are open there.
@@ -99,9 +100,8 @@ DO $$ DECLARE x record; said text; BEGIN
       RAISE EXCEPTION 'programs: % no longer asks what is exchanged here', x.routine; END IF;
     EXECUTE replace(said, x.was, x.becomes); END LOOP; END $$;
 
-DROP TABLE north_star_internal.staff_workflow_decision_openings;
-DELETE FROM north_star_internal.erasing_columns WHERE table_name = 'staff_workflow_decision_openings';
-DELETE FROM north_star_internal.erasing_tables WHERE table_name = 'staff_workflow_decision_openings';
+COMMENT ON TABLE north_star_internal.staff_workflow_decision_openings IS
+  'Asked by nothing since the word programs of code_open (PROGRAMS-SIGNED-1). A row here opens nothing. It goes with the next re-baseline.';
 
 -- No run begins while programs are closed, whoever claims it and whatever started it.
 CREATE FUNCTION north_star_internal.programs_begin() RETURNS trigger
