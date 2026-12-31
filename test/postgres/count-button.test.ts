@@ -69,16 +69,17 @@ test(
   () =>
     withRepairWorld('count-button', STEPS, async (w) => {
       const kind = await w.create(JIG_KIND, { name: 'Frame jig' });
-      for (const name of ['J-1', 'J-2', 'J-3'])
+      const jigs: string[] = [];
+      for (let at = 1; at <= 8; at += 1) {
+        const jig = await w.create(JIG, { name: `J-${String(at)}` });
+        jigs.push(jig);
         await w.press(`${JOB}_jig_kind_add`, {
           recordId: kind,
           expectedRevision: 1,
-          arguments: {
-            resourceId: await w.create(JIG, { name }),
-            reason: 'Ours',
-            asNow: true,
-          },
+          arguments: { resourceId: jig, reason: 'Ours', asNow: true },
         });
+      }
+      const [first, second, third] = jigs as [string, string, string];
       const job = await w.create(JOB, { name: 'Gate' });
       const line = await w.create(
         JOB_LINE,
@@ -173,10 +174,11 @@ test(
       // Pressed all the same, from a page that was open before: it does not
       // open. The company's two others start their Tasks as before.
       const manager = { cookie: 'northstar-demo-actor=manager' };
-      const opens = async (
+      const opened = async (
         type: string,
         recordId: string,
         actionId: string,
+        more: Record<string, string> = {},
       ) => {
         const url = new URL('/', w.app.baseUrl);
         for (const [name, value] of [
@@ -189,10 +191,12 @@ test(
           method: 'POST',
           redirect: 'manual',
           headers: { ...manager, origin: url.origin },
-          body: new URLSearchParams({ compositionAction: actionId }),
+          body: new URLSearchParams({ compositionAction: actionId, ...more }),
         });
-        return /name="taskToken" value="[^"]+"/u.test(await answer.text());
+        return answer.text();
       };
+      const opens = async (...asked: Parameters<typeof opened>) =>
+        /name="taskToken" value="[^"]+"/u.test(await opened(...asked));
       const taskOf = (type: string, label: string) =>
         String(designed(type).find((a) => a.label === label)!.actionId);
       const ownOf = (label: string) =>
@@ -223,5 +227,119 @@ test(
       });
       const to = decodeURIComponent(scanned.headers.get('location') ?? '');
       assert.ok(to.includes(job) && !to.includes('start='), to);
+
+      // SMALL-FIXES-1: a record that is no line takes one jig, by its name or by
+      // kind. The second one is refused when it is asked for, whichever it is.
+      const live = async (recordId: string) =>
+        (
+          await w.pool.query<{ slot: string }>(
+            `SELECT CASE WHEN f.kind='class' THEN 'by kind' ELSE 'by name' END AS slot
+               FROM platform.booking_commitments f JOIN platform.booking_owner_cursors o USING (owner_key)
+              WHERE o.record_id=$1 AND f.state IN ('hold','confirmed') ORDER BY 1`,
+            [recordId],
+          )
+        ).rows.map(({ slot }) => slot);
+      const holds = async (type: string, recordId: string, jig?: string) =>
+        said(
+          w.press(`${type}_jig${jig ? '' : '_kind'}_hold`, {
+            ...(await w.onRecord(type, recordId)),
+            arguments: { resourceId: jig ?? kind, quantity: '1', interval },
+          }),
+        );
+      assert.match(
+        await holds(JOB, job, first),
+        /booking\.kindBesideName/u,
+        'a jig by name beside one asked for by kind',
+      );
+      const fence = await w.create(JOB, { name: 'Fence' });
+      assert.equal(await holds(JOB, fence, first), 'done');
+      assert.match(
+        await holds(JOB, fence),
+        /booking\.kindBesideName/u,
+        'one asked for by kind beside a jig by name',
+      );
+      assert.deepEqual(await live(job), ['by kind']);
+      assert.deepEqual(await live(fence), ['by name']);
+      // Two people at the same moment: one of them gets it.
+      const arch = await w.create(JOB, { name: 'Arch' });
+      const both = await Promise.all([
+        holds(JOB, arch, second),
+        holds(JOB, arch),
+      ]);
+      assert.equal(both.filter((one) => one === 'done').length, 1, both.join());
+      assert.equal((await live(arch)).length, 1);
+      // A line may have both: what it asks for is picked onto its sisters.
+      assert.equal(
+        await holds(JOB_LINE, line, third),
+        'done',
+        'a line with one by kind was refused one by name',
+      );
+      assert.deepEqual(await live(line), ['by kind', 'by name']);
+
+      // The Tasks of the job ask neither how many nor for another line; those of
+      // the line ask both.
+      const form = async (type: string, recordId: string, label: string) =>
+        opened(type, recordId, taskOf(type, label));
+      const spare = await w.create(JOB, { name: 'Spare' });
+      const holding = await form(JOB, spare, 'Hold Jig by kind');
+      assert.doesNotMatch(
+        holding,
+        /How many/u,
+        'the job is asked how many, though only 1 goes through',
+      );
+      const choosing = await form(JOB, job, 'Choose the Jig');
+      assert.match(choosing, /Which Jig/u);
+      assert.doesNotMatch(
+        choosing,
+        /Onto another/u,
+        'the job is asked for another line, which refuses every one',
+      );
+      assert.match(
+        await form(JOB_LINE, line, 'Choose the Jig'),
+        /Onto another/u,
+      );
+
+      // Sent as they stand, both go through: one asked for, then named.
+      const presses = async (label: string, typed: Record<string, string>) => {
+        const [task, open] = [
+          taskOf(JOB, label),
+          await form(JOB, spare, label),
+        ];
+        const sent = Object.fromEntries(
+          [
+            ...open.matchAll(
+              /<input type="hidden" name="([^"]+)" value="([^"]*)">/gu,
+            ),
+          ].map(([, name, value]) => [name!, value!]),
+        );
+        const token = /name="taskToken" value="([^"]+)"/u.exec(open)![1]!;
+        const at = { ...sent, taskToken: token };
+        const review = await opened(JOB, spare, task, {
+          ...at,
+          ...typed,
+          taskStage: 'prepare',
+        });
+        const prepared = /name="preparedId" value="([^"]+)"/u.exec(review)?.[1];
+        assert.ok(prepared, review.replaceAll(/<[^>]*>/gu, ' ').slice(-1500));
+        const answer = await opened(JOB, spare, task, {
+          taskToken: token,
+          preparedId: prepared,
+          taskStage: 'confirm',
+        });
+        return answer
+          .replaceAll(/<(script|style)[\s\S]*?<\/\1>|<[^>]*>/gu, ' ')
+          .replaceAll(/\s+/gu, ' ');
+      };
+      const input = (name: string) => `${N}input.${JOB}_jig_kind_${name}`;
+      await presses('Hold Jig by kind', {
+        [`${input('when')}:start`]: interval.start,
+        [`${input('when')}:end`]: interval.end,
+        [input('which')]: kind,
+      });
+      assert.deepEqual(await live(spare), ['by kind']);
+      const chose = await presses('Choose the Jig', {
+        [input('chosen')]: jigs[3]!,
+      });
+      assert.deepEqual(await live(spare), ['by name'], chose);
     }),
 );
