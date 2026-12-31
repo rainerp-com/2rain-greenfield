@@ -1,4 +1,4 @@
-// postgres-suite: postgres-930 (estimate 150 s)
+// postgres-suite: postgres-933 (estimate 150 s)
 /**
  * BOOKS-START-1, slice 3: somebody set the first day of the books by hand, so
  * the set leaves that step out and brings in the rest. An invoice of the

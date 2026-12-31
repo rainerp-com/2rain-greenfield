@@ -1,10 +1,34 @@
 # BOOKS-START-1: the first day of the books
 
-Status: BUILT (slices 1 and 2 are ACCEPTED at 8cfe3c5874; slice 3 is cured after its read)
+Status: BUILT (slices 1 and 2 are ACCEPTED at 8cfe3c5874; slice 3 is cured after its second read, and that difference waits for its read)
 CI tier: pull request
 Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: money, rights. Merged: BOOKS-PARTS-1 at 15749a4f5b (accepted), BOOKS-IN-1B at 94fede22f7 and then at 2022dd7b20 (accepted). What is said of the code was read in it.
 
 **A company adds this by** taking "Books for a small shop" in Customize: it is then offered on Today, to who may set up the books, while the company has none; **sees then** what it said yes to and nothing else; **and without it** (or after "Not for me") never sees it again.
+
+## The cures of the fourth read (`reviews/BOOKS-START-1-4.md`), on top of BATCH-301
+
+**Which commit is what.** `c05f752e56` merges `packet/BATCH-301` at exactly `a7c40bb549`; what comes after it is the cures, their tests and what the join needed. Our migration is **0466** here, behind 301's 0465: the stream takes no gap, so 0488 and on is given by `renumber-migrations` at the join. It is one file, and it has to stay behind whatever states `ledger_set_books_start`, `ready_set_step_done` or `opening_bills_read`.
+
+| What was wrong | How it holds now | Test | Control |
+|---|---|---|---|
+| **Must 1.** An own entry held the lists of a set only where the set itself had set the first day. With that day set by hand, 5,000.00 went from under an own invoice of 99.99 | Whenever a list that posts goes back, the books are asked what the company booked itself, before the yes and again before each thing goes. If there is any, nothing goes, and the page names the entry | `ready-set-lists-by-hand` (day by hand, "First day" unticked; before the yes, and between the yes and the first step), `ready-set-lists-only` (a made-up set of lists alone) | `bs3-own-entry-under-a-day-by-hand` |
+| **Must 2.** The owner's list left out that a live read tells one thing more | Point 2 below, and the comment in 0466, say it | no code | |
+| Should 1: a run could be put away over a list that was coming in | Refused, by the page and by the database | `ready-set-lists-only` | `bs3-put-away-over-a-list` |
+| Should 2: what "Yes, leave these as they are" ends | A sentence above that button, where some of it went already | no test | |
+| Should 3: somebody else's list under way | The refusal says that they stop it, or an owner of the business | `ready-set-lists-only` | |
+| Should 4: a begun statement under a set with lists | Tried: nothing goes, and no yes | `ready-set-lists-back` | |
+
+**Seen red first** on the merge without the cure: in `-by-hand` the balances stood as "Done" under the invoice, and before the yes the page answered 200 in place of 422.
+
+**FOR THE OWNER: function 1 below answers one more question, to one more person.** `ledger_start_rests` is also asked where the first day stays. Then it may be asked, beside who may set up the books, by a person who brought a list of a set into that company; without the right to set up the books or to read the journal they learn only that something was booked, no number and no day (`bs3-rests-told-to-anybody`, `bs3-entries-told-without-the-right`). It still only reads, and is closed with the page of sets.
+
+**Decided here**
+- **Openings that somebody brought in by hand hold nothing** where the first day stays: they do not rest on what the set brought in. Where the set takes its own first day back they hold that day, as before.
+- **An own entry holds for good**, also one that is older than the lists, or that was turned back since: the same as for the first day. A single list can still go back on its own page, and the refusal says so.
+- With the first day set by hand, "Put back what was taken back" shows that step ticked again and refuses it in words; it is unticked once more. Not changed.
+
+**What 301 changed for this branch.** Its 0454 puts the guard against robots on the four tables of the sets, so ours are gone from 0466; git had joined both without a word, and the second would have stopped every new database. The pin of the assistant's words holds what both sides added. Our suites are 930 to 933.
 
 ## The cures of the read of slice 3 (`reviews/BOOKS-START-1-code-3.md`), and the merge of BATCH-299
 
@@ -30,7 +54,7 @@ Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: 
 **Limits.** Between the last question and the first entry there are moments, and a list is taken back in pieces: an own entry booked just then stops it at the next step, and what went can be put back. While a list is under way "Take it back" waits too; it can be stopped on its own page. `ledger_start_rests` names an own entry that was turned back as well: the first day stays with it for good, as before.
 
 ### The merge of BATCH-299
-0443, 0444 and 0445 are its text to the letter; our 0412 to 0414 are gone and 0415 is **0446**. It says `ledger_set_books_start` last and changes two phrases of `opening_bills_read` (the second: it tells the currency the books are kept in, to who may bring old papers in there). `file-import-jobs.ts` has this branch's one reading of a file and 299's `whose`; the cure of `placed-things.ts` stands once, this branch's, beside 299's `known` and `askedSources`.
+0443, 0444 and 0445 (0452 to 0454 since 301) are its text to the letter; our 0412 to 0414 are gone and 0415 became 0446 (0466 since 301). It says `ledger_set_books_start` last and changes two phrases of `opening_bills_read` (the second: it tells the currency the books are kept in, to who may bring old papers in there). `file-import-jobs.ts` has this branch's one reading of a file and 299's `whose`; the cure of `placed-things.ts` stands once, this branch's, beside 299's `known` and `askedSources`.
 
 | What git joined silently wrong | Now | Test, control |
 |---|---|---|
@@ -48,7 +72,7 @@ Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: 
 
 **FOR THE OWNER, what needs your yes before the join**
 1. **The ledger's own functions that are LIVE and change with this branch.** Slice 3 changes none that writes. By slice 2, three (its list below: the first day may move, may be taken off, an account may be switched off without a first day; and one new refusal). By BOOKS-IN-1, merged here: `ledger_write_entry` takes entries dated before the books start, for old books by month alone, each with its exact opposite; and the readers and checks in the table of `BOOKS-IN-1.md`. That record is the whole list for them.
-2. **`opening_bills_read`** (north_star_runtime, reads; one phrase): the page of old papers failed for a company without books, from about the sixth time it was opened. Now it says that the books have not started. For a company with books the answer is the same.
+2. **`opening_bills_read`, LIVE** (north_star_runtime, reads; two phrases). The first: the page of old papers failed for a company without books, from about the sixth time it was opened; now it says that the books have not started. The second changes the answer for a company with books: **that page is also told which currency the books are kept in, so whoever may bring old papers in there can learn it.** Nothing else of the answer changes.
 3. **One yes covers lists.** A person reads the rows and sums of each list and gives one yes to all of it; the lists then come in one after the other under that yes, each with the rights and checks of its own page. No new right, role, login or table. New and inside only: `ready_set_list_done`; said anew, inside only: `ready_set_step_done` (whether a step of a set is done).
 4. **A new step "Old books" in "Books for a small shop"**: three ready pages of files (accounts, balances, old months). Who does not take it has none of them. Everything stays closed in the real sign-in.
 

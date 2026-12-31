@@ -728,6 +728,11 @@
           "file": "test/postgres/ready-set-lists-back.test.ts",
           "name": "a payment on one of two opening bills",
           "expected": "must contain only immutable JSON values"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-back.test.ts",
+          "name": "a begun statement: nothing goes, and no yes",
+          "expected": "200 !== 422"
         }
       ]
     },
@@ -926,6 +931,21 @@
           "file": "test/postgres/ready-set-lists-only.test.ts",
           "name": "a list under way is not put away",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-only.test.ts",
+          "name": "without an entry of its own it goes back",
+          "expected": "no form for reviewBack"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-only.test.ts",
+          "name": "an own invoice holds all of it",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/ready-set-lists-only.test.ts",
+          "name": "told in full only to who may read the books",
+          "expected": "Expected values to be strictly equal|Missing expected rejection|ledger\\.unavailable"
         }
       ]
     },
