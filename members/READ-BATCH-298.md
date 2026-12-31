@@ -1,3 +1,3 @@
-by READ-BATCH-298, 2026-12-31T09:52Z
+by READ-BATCH-298, 2026-12-31T11:32Z
 
-Done: BATCH-298 read at 9738c28a3d7880f3266e90dd17ee09263816acab: ACCEPT, no must, two shoulds. Review 436d8e5545 on claude/review-BATCH-298-join-3 (reviews/BATCH-298-join-3.md), finding read-BATCH-298-join-3. What comes after that commit (packet/NEW-YEAR-1, cures of the early check) is not read; wake me for that difference if it changes the program or the database.
+Done: the cures of BATCH-298 read at fb0e0ae4d392820575d2fd162703742e8cf7cafc: REVISE, one must (step-engines.ts: the look and the yes of a button whose required question is closed leave different answers; a message cannot be marked as read). Review cf0309b3ff on claude/review-BATCH-298-join-4, finding read-BATCH-298-join-4 with the cure. Wake me for the cured difference.
