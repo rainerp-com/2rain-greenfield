@@ -16,6 +16,8 @@ export interface AskedShort {
   /** The thing or kind; or the booking that asks for more or other hours. */
   readonly thing?: { readonly entityId: string; readonly recordId: string };
   readonly booking?: string;
+  /** The line of that record it was asked for, where the engine goes by lines. */
+  readonly line?: { readonly entityId: string; readonly recordId: string };
   readonly place?: { readonly entityId: string; readonly recordId: string };
   /** From when until when, as the instants or company times that were asked. */
   readonly hours?: {
@@ -28,6 +30,7 @@ export interface AskedShort {
   /** Exact decimals, each left out where the engine did not say or count it. */
   readonly asked?: string;
   readonly short?: string;
+  /** What it is counted in; left out where things are counted by the piece. */
   readonly unit?: string;
 }
 

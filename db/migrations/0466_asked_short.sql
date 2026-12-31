@@ -18,8 +18,9 @@ CREATE TABLE platform.asked_short (
   -- Empty: whoever refused did not count.
   short numeric CHECK (short > 0 AND short <= asked),
   unit text CHECK (length(unit) BETWEEN 1 AND 40),
-  -- What the record said it was worth then, for the part that was short.
+  -- What the record it was asked on said it was worth then, for the part that was short; or its line that takes the thing.
   worth numeric CHECK (worth >= 0 AND worth < 1e18), currency_code text CHECK (currency_code ~ '^[A-Z]{3}$'),
+  worth_of_line boolean NOT NULL DEFAULT false,
   -- More was asked by this person that day than is kept.
   more boolean NOT NULL DEFAULT false,
   PRIMARY KEY (tenant_id, environment_id, ask_id),
@@ -27,6 +28,9 @@ CREATE TABLE platform.asked_short (
   CHECK ((from_at IS NULL) = (until_at IS NULL)), CHECK ((worth IS NULL) = (currency_code IS NULL))
 );
 CREATE INDEX asked_short_company ON platform.asked_short (tenant_id, environment_id, company_id, asked_at);
+-- The amount of one record stands on one row, and the amount of a line on one for each thing: a sum never counts it twice.
+CREATE UNIQUE INDEX asked_short_worth_of_record ON platform.asked_short (tenant_id, environment_id, asking_type, asking_id) WHERE worth IS NOT NULL AND NOT worth_of_line;
+CREATE UNIQUE INDEX asked_short_worth_of_line ON platform.asked_short (tenant_id, environment_id, asking_type, asking_id, thing_type, thing_id) WHERE worth IS NOT NULL AND worth_of_line;
 CREATE INDEX asked_short_person ON platform.asked_short (tenant_id, environment_id, company_id, principal_id, asked_at);
 ALTER TABLE platform.asked_short ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform.asked_short FORCE ROW LEVEL SECURITY;
@@ -56,7 +60,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 CREATE FUNCTION platform.asked_short_keep(released uuid, c uuid, ask jsonb) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  who uuid := north_star_internal.agent_trail_person(c); now_at timestamptz := clock_timestamp(); n platform.asked_short; was platform.asked_short; newest uuid; BEGIN
+  who uuid := north_star_internal.agent_trail_person(c); now_at timestamptz := clock_timestamp(); n platform.asked_short; was platform.asked_short; newest uuid; more_short boolean; BEGIN
   IF NOT EXISTS (SELECT FROM jsonb_array_elements(coalesce(north_star_internal.ledger_release_projection(released,
       'northstar.compiler:projection-family.surface-manifest')->'askedShort', '[]')) one WHERE one->>'entityId' = ask->>'askingType') THEN RETURN 'off'; END IF;
   IF cardinality(north_star_internal.asked_short_open(c, released, ARRAY[ask->>'askingType'])) = 0 THEN
@@ -73,21 +77,34 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       JOIN platform.booking_owner_cursors o USING (tenant_id, environment_id, owner_key)
       WHERE (f.tenant_id, f.environment_id, f.booking_id, o.entity_id, o.record_id) = (t, e, (ask->>'bookingId')::uuid, n.asking_type, n.asking_id);
     IF NOT FOUND THEN RAISE EXCEPTION 'askedShort.invalid'; END IF; END IF;
-  -- The record says what all of it is worth; the part that was short is worth its share. Not counted, so not known.
-  SELECT round((ask->>'worth')::numeric * n.short / n.asked, u.minor_unit), u.currency_code INTO n.worth, n.currency_code
+  n.worth_of_line := ask ? 'worthOf';
+  -- The record, or the line, says what all of it is worth; the part that was short is worth its share. Not counted, so not known.
+  SELECT round((ask->>'worth')::numeric * least(n.short / coalesce((ask->>'worthOf')::numeric, n.asked), 1), u.minor_unit), u.currency_code INTO n.worth, n.currency_code
     FROM platform.ledger_currencies u WHERE u.currency_code = ask->>'currency' AND n.short IS NOT NULL AND (ask->>'worth')::numeric >= 0;
   -- Two companies never wait for each other here, nor two people of one, but for the company's own count.
   PERFORM pg_advisory_xact_lock(hashtextextended('northstar.asked_short:' || t || ':' || e || ':' || c || ':' || who, 0));
+  -- Nor do two people take the amount of the same record at once. After the lock of the person, always, so nobody waits in a ring.
+  IF n.worth IS NOT NULL THEN
+    PERFORM pg_advisory_xact_lock(hashtextextended('northstar.asked_short.worth:' || t || ':' || e || ':' || n.asking_type || ':' || n.asking_id, 0)); END IF;
   SELECT * INTO was FROM platform.asked_short a WHERE (a.tenant_id, a.environment_id, a.company_id, a.principal_id) = (t, e, c, who)
       AND a.asked_at > now_at - interval '1 day' AND (a.asking_type, a.thing_type, a.thing_id) = (n.asking_type, n.thing_type, n.thing_id)
       AND (a.place_id, a.from_at, a.until_at) IS NOT DISTINCT FROM (n.place_id, n.from_at, n.until_at)
       -- The same customer; where none is known, the same record.
       AND a.for_id IS NOT DISTINCT FROM n.for_id AND (n.for_id IS NOT NULL OR a.asking_id = n.asking_id)
     ORDER BY a.asked_at DESC LIMIT 1;
-  IF FOUND THEN
+  -- What the record is worth stands on another ask of it already: whatever else is asked on it has no amount of its own.
+  IF n.worth IS NOT NULL AND EXISTS (SELECT FROM platform.asked_short a WHERE (a.tenant_id, a.environment_id, a.asking_type, a.asking_id) = (t, e, n.asking_type, n.asking_id)
+      AND a.worth IS NOT NULL AND a.ask_id IS DISTINCT FROM was.ask_id
+      AND (NOT (a.worth_of_line AND n.worth_of_line) OR (a.thing_type, a.thing_id) = (n.thing_type, n.thing_id))) THEN
+    n.worth := NULL; n.currency_code := NULL; END IF;
+  IF was.ask_id IS NOT NULL THEN
+    more_short := (coalesce(n.short, 0), n.asked) > (coalesce(was.short, 0), was.asked);
+    IF more_short THEN was.asked := n.asked; was.short := n.short; END IF;
+    -- The row stands on the record it was first asked on, and the amount on it is that record's.
+    IF n.worth IS NOT NULL AND was.asking_id = n.asking_id AND (more_short OR was.worth IS NULL) THEN
+      was.worth := n.worth; was.currency_code := n.currency_code; was.worth_of_line := n.worth_of_line; END IF;
     UPDATE platform.asked_short a SET last_at = now_at, times = least(a.times + 1, 1000000),
-        (asked, short, worth, currency_code) = (SELECT x.* FROM (SELECT n.asked, n.short, n.worth, n.currency_code) x WHERE (coalesce(n.short, 0), n.asked) > (coalesce(was.short, 0), was.asked)
-          UNION ALL SELECT was.asked, was.short, was.worth, was.currency_code WHERE (coalesce(n.short, 0), n.asked) <= (coalesce(was.short, 0), was.asked))
+        asked = was.asked, short = was.short, worth = was.worth, currency_code = was.currency_code, worth_of_line = was.worth_of_line
       WHERE (a.tenant_id, a.environment_id, a.ask_id) = (t, e, was.ask_id);
     RETURN 'again'; END IF;
   IF (SELECT count(*) >= 60 FROM platform.asked_short a WHERE (a.tenant_id, a.environment_id, a.company_id, a.principal_id) = (t, e, c, who)
@@ -98,9 +115,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     UPDATE platform.asked_short a SET more = true WHERE (a.tenant_id, a.environment_id, a.ask_id) = (t, e, newest) AND NOT a.more;
     RETURN 'full'; END IF;
   INSERT INTO platform.asked_short (tenant_id, environment_id, company_id, principal_id, asked_at, last_at, asking_type, asking_id, thing_type, thing_id,
-      place_type, place_id, for_type, for_id, from_at, until_at, asked, short, unit, worth, currency_code)
+      place_type, place_id, for_type, for_id, from_at, until_at, asked, short, unit, worth, currency_code, worth_of_line)
     VALUES (t, e, c, who, now_at, now_at, n.asking_type, n.asking_id, n.thing_type, n.thing_id, n.place_type, n.place_id, n.for_type, n.for_id,
-      n.from_at, n.until_at, n.asked, n.short, n.unit, n.worth, n.currency_code);
+      n.from_at, n.until_at, n.asked, n.short, n.unit, n.worth, n.currency_code, n.worth_of_line);
   RETURN 'kept'; END $$;
 
 -- The asks of the last days on records of these types, for whoever may read those records in this company. Which names and
@@ -108,7 +125,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 CREATE FUNCTION north_star_internal.asked_short_rows(c uuid, released uuid, types text[], days integer)
 RETURNS TABLE (row_id text, asking_type text, asking_id uuid, thing_type text, thing_id uuid, place_type text, place_id uuid, for_type text, for_id uuid,
   day date, from_at timestamptz, until_at timestamptz, asked numeric, short numeric, unit text, worth numeric, currency text, who text, asked_at timestamptz,
-  times integer, more boolean, mine boolean)
+  times integer, more boolean, mine boolean, met boolean)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); open text[]; zone text; boundary time; BEGIN
   open := north_star_internal.asked_short_open(c, released, types);
@@ -117,7 +134,13 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   RETURN QUERY SELECT a.ask_id::text, a.asking_type, a.asking_id, a.thing_type, a.thing_id, a.place_type, a.place_id, a.for_type, a.for_id,
       (coalesce(a.from_at, a.asked_at) AT TIME ZONE zone - boundary)::date, a.from_at, a.until_at, a.asked, a.short, a.unit, a.worth, a.currency_code,
       p.display_name,
-      a.asked_at, a.times, a.more, a.principal_id = nullif(current_setting('north_star.principal_id', true), '')::uuid
+      a.asked_at, a.times, a.more, a.principal_id = nullif(current_setting('north_star.principal_id', true), '')::uuid,
+      -- As many of that kind of thing are booked for this record by now, for all of those hours. Goods have no hours: not known.
+      CASE WHEN a.from_at IS NOT NULL THEN a.asked <= coalesce((SELECT sum(f.quantity) FROM platform.booking_owner_cursors o
+        JOIN platform.booking_commitments f USING (tenant_id, environment_id, owner_key) JOIN platform.booking_resources d USING (tenant_id, environment_id, resource_key)
+        WHERE (o.tenant_id, o.environment_id, o.entity_id, o.company_id, o.record_id) = (t, e, a.asking_type, c, a.asking_id) AND d.entity_id = a.thing_type
+          AND lower(f.agreed_interval) <= a.from_at AND upper(f.agreed_interval) >= a.until_at AND f.parent_id IS NULL
+          AND (f.state IN ('confirmed', 'inUse', 'returned', 'completed') OR f.state = 'hold' AND f.deadline > statement_timestamp())), 0) END
     FROM platform.asked_short a LEFT JOIN platform.staff_accounts p ON (p.tenant_id, p.environment_id, p.principal_id) = (t, e, a.principal_id)
     WHERE (a.tenant_id, a.environment_id, a.company_id) = (t, e, c) AND a.asking_type = ANY (open)
       AND a.asked_at > statement_timestamp() - make_interval(days => least(greatest(days, 1), 3660)); END $$;

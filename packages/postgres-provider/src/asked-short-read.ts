@@ -1,6 +1,6 @@
 /**
  * The reading half of `asked-short-source.ts` (ASKED-SHORT-1): the asks come from
- * the one function that tells them (0447), each on a record this person may see;
+ * the one function that tells them (0466), each on a record this person may see;
  * names are read beside them, and the list has asked for each kind of name.
  */
 import {
@@ -80,7 +80,7 @@ registerEngineSourceReader({
                a.day, a.from_at, a.until_at, a.asked, a.short, COALESCE(a.unit, 'each') AS unit,
                ${customer} AS for_whom, a.for_type || ' ' || a.for_id::text AS for_record,
                a.worth, a.currency, COALESCE(a.who, 'Somebody without a name here') AS who,
-               CASE WHEN a.mine THEN ${sqlText(ASKED_BY.you)} ELSE ${sqlText(ASKED_BY.others)} END AS asked_by, a.asked_at, a.times, CASE WHEN a.more THEN ${sqlText(MORE)} END AS note
+               CASE WHEN a.mine THEN ${sqlText(ASKED_BY.you)} ELSE ${sqlText(ASKED_BY.others)} END AS asked_by, a.asked_at, a.times, a.met, CASE WHEN a.more THEN ${sqlText(MORE)} END AS note
           FROM north_star_internal.asked_short_rows($1::uuid, ${released}::uuid, ${asked}::text[], ${String(ASKED_SHORT_DAYS)}) a
           JOIN ${from} ON a.asking_type = ${sqlText(entityId)} AND r.${of.id} = a.asking_id
           ${joins.join('\n          ')}
@@ -119,6 +119,7 @@ registerEngineSourceReader({
           asked_by: A.by,
           asked_at: A.at,
           times: A.times,
+          met: A.met,
           note: A.note,
         }).filter(([, columnId]) => has.has(columnId)),
       ),

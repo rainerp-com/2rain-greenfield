@@ -22,7 +22,7 @@
     {
       "name": "as1-counted-twice",
       "claim": "The same ask by the same person for the same customer within a day is one. Without it every press is another amount not earned.",
-      "file": "db/migrations/0447_asked_short.sql",
+      "file": "db/migrations/0466_asked_short.sql",
       "original": "AND a.asked_at > now_at - interval '1 day' AND (a.asking_type, a.thing_type, a.thing_id) =",
       "replacement": "AND a.asked_at > now_at AND (a.asking_type, a.thing_type, a.thing_id) =",
       "test": {
@@ -49,7 +49,7 @@
     {
       "name": "as1-filled-by-pressing",
       "claim": "A person cannot fill the table by pressing often: after sixty asks in a day nothing more is written, and the last one says so.",
-      "file": "db/migrations/0447_asked_short.sql",
+      "file": "db/migrations/0466_asked_short.sql",
       "original": "SELECT count(*) >= 60 FROM",
       "replacement": "SELECT count(*) >= 60000 FROM",
       "test": {

@@ -48,12 +48,34 @@ import {
 /** How long one ask may take, and how many wait. More are dropped and noted: a
  * person who presses often is counted by the database, and nobody waits here. */
 const ONE_ASK_MS = 2_000;
+/** Of that, what stays for writing it down when the count of what was free is
+ * slow: then it is kept without the number. */
+const TO_WRITE_MS = 750;
+/** The end for all of one ask, whatever it waits for, so the next one begins. */
+const ONE_ASK_ENDS_MS = 3_000;
+/** How long whoever closes waits for the asks that are still to be written. */
+const CLOSE_MS = 10_000;
 const MOST_WAITING = 50;
 const DECIMAL = /^\d{1,18}(?:\.\d{1,18})?$/u;
 
 export interface AskedShortKeeper extends AskedShortGateway {
-  /** Once nothing waits any more: before the process ends, and for a test. */
-  settled(): Promise<void>;
+  /** Once nothing waits any more: before the process ends, and for a test.
+   * False: `within` this time some still waited. */
+  settled(within?: number): Promise<boolean>;
+}
+
+/** What it answers, or null once this time is over. It is not stopped then: it
+ * ends by its own end, and nobody waits for it. */
+async function atMost<T>(ms: number, work: Promise<T>): Promise<T | null> {
+  let timer: NodeJS.Timeout | undefined;
+  const over = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), Math.max(1, ms));
+  });
+  try {
+    return await Promise.race([work, over]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 type Column = ReturnType<typeof dueStorage>;
@@ -82,7 +104,15 @@ export function askedShortKeeper(
         }
         waiting += 1;
         last = last.then(() =>
-          outsideAnyRequest(() => keepOne(pool, queryGateway(), view, meant))
+          atMost(
+            ONE_ASK_ENDS_MS,
+            outsideAnyRequest(() =>
+              keepOne(pool, queryGateway(), view, meant),
+            ).then(() => true),
+          )
+            .then((done) => {
+              if (!done) note(new Error('it took too long'));
+            })
             .catch(note)
             .finally(() => {
               waiting -= 1;
@@ -90,11 +120,14 @@ export function askedShortKeeper(
         );
       }
     },
-    async settled() {
+    async settled(within = CLOSE_MS) {
+      const end = performance.now() + within;
       for (let seen; seen !== last;) {
         seen = last;
-        await seen;
+        const waited = seen.then(() => true);
+        if (!(await atMost(end - performance.now(), waited))) return false;
       }
+      return true;
     },
   };
 }
@@ -166,7 +199,11 @@ async function keepOne(
   const { ask, choice } = found;
   const { hours } = found;
   const short =
-    ask.short ?? (await missing(queries, view, found.company, ask, hours));
+    ask.short ??
+    (await atMost(
+      remaining() - TO_WRITE_MS,
+      missing(queries, view, found.company, ask, hours),
+    ));
   await withTrustedRequestTransaction(
     pool,
     context,
@@ -196,7 +233,12 @@ async function keepOne(
           ...(short && { short }),
           ...(ask.unit && { unit: ask.unit }),
           ...(found.worth && found.currency
-            ? { worth: found.worth, currency: found.currency }
+            ? {
+                worth: found.worth,
+                currency: found.currency,
+                // Of how many it is the amount: of the line, or of what is asked.
+                ...(found.worthOf && { worthOf: found.worthOf }),
+              }
             : {}),
         }),
       ]),
@@ -237,11 +279,18 @@ async function readAsking(
     return { alias, at };
   };
   const customer = forWhom && up(above);
+  /** The amount of a line says its currency on the line, or on the record. */
+  const ownCurrency =
+    worth?.line && !worth.currencyAbove && 'fieldId' in worth.currency;
   const currency =
-    worth && 'fieldId' in worth.currency
-      ? up(worth.currencyAbove ? [worth.currencyAbove] : [])
+    worth && 'fieldId' in worth.currency && !ownCurrency
+      ? up(worth.currencyAbove && !worth.line ? [worth.currencyAbove] : [])
       : undefined;
+  const values: unknown[] = [slip ? ask.pressedOn : ask.asking.recordId];
+  const line =
+    worth?.line && amountOfLines(storage, worth, `r.${own.id}`, ask, values);
   const { rows } = await client.query<{
+    worth_of: string | null;
     record: string;
     company: string | null;
     for_whom: string | null;
@@ -250,9 +299,10 @@ async function readAsking(
   }>(
     `SELECT r.${own.id}::text AS record, r.legal_entity_id::text AS company,
             ${customer ? `${customer.alias}.${customer.at.column(forWhom.relationId)}::text` : 'NULL'} AS for_whom,
-            ${worth ? `r.${own.column(worth.fieldId)}::text` : 'NULL'} AS worth,
-            ${currency && 'fieldId' in worth!.currency ? `${currency.alias}.${currency.at.column(worth!.currency.fieldId)}::text` : 'NULL'} AS currency
-       FROM ${own.table} r ${joins.join(' ')}
+            ${!worth ? 'NULL' : worth.line ? (line ? 'w.amount::text' : 'NULL') : `r.${own.column(worth.fieldId)}::text`} AS worth,
+            ${line ? 'w.quantity::text' : 'NULL'} AS worth_of,
+            ${line && ownCurrency ? 'w.currency' : currency && 'fieldId' in worth!.currency ? `${currency.alias}.${currency.at.column(worth!.currency.fieldId)}::text` : 'NULL'} AS currency
+       FROM ${own.table} r ${joins.join(' ')} ${line ?? ''}
       WHERE r.tenant_id = north_star_internal.trusted_tenant_id()
         AND r.environment_id = north_star_internal.trusted_environment_id() AND r.${own.id} = ${
           slip && ask.by
@@ -260,7 +310,7 @@ async function readAsking(
                  WHERE (s.tenant_id, s.environment_id, s.${slip.id}) = (r.tenant_id, r.environment_id, $1::uuid)), $1::uuid)`
             : '$1::uuid'
         }`,
-    [slip ? ask.pressedOn : ask.asking.recordId],
+    values,
   );
   const [row] = rows;
   return row?.company
@@ -270,12 +320,54 @@ async function readAsking(
         hours: await instantsOf(client, row.company, ask),
         forWhom: row.for_whom,
         worth: row.worth,
+        worthOf: row.worth_of,
         currency:
           worth && 'code' in worth.currency
             ? worth.currency.code
             : (row.currency?.match(/[A-Z]{3}$/u)?.[0] ?? null),
       }
     : null;
+}
+
+/** The amount of the line that takes the thing, and of how many it is. Where the
+ * engine did not say which line, all lines of the record with that thing at that
+ * place together. One without an amount or a number: none is known. */
+function amountOfLines(
+  storage: Awaited<ReturnType<typeof storageOf>>,
+  {
+    fieldId,
+    currency,
+    currencyAbove,
+    line,
+  }: NonNullable<BoundAskedShort['worth']>,
+  record: string,
+  ask: Asked,
+  values: unknown[],
+): string | undefined {
+  if (!line || !ask.thing) return undefined;
+  if (ask.line && ask.line.entityId !== line.entityId) return undefined;
+  const at = dueStorage(storage, line.entityId);
+  const bind = (value: unknown) => `$${String(values.push(value))}::uuid`;
+  const own =
+    'fieldId' in currency && !currencyAbove
+      ? `l.${at.column(currency.fieldId)}::text`
+      : 'NULL::text';
+  const where = [
+    `(l.tenant_id, l.environment_id, l.${at.column(line.parent)}) = (r.tenant_id, r.environment_id, ${record})`,
+    `l.${at.archived} IS NULL`,
+    `l.${at.column(line.thing)} = ${bind(ask.thing.recordId)}`,
+    ...(ask.line ? [`l.${at.id} = ${bind(ask.line.recordId)}`] : []),
+    ...(line.place && ask.place
+      ? [`l.${at.column(line.place)} = ${bind(ask.place.recordId)}`]
+      : []),
+  ];
+  const amount = `l.${at.column(fieldId)}`;
+  const many = `l.${at.column(line.quantityFieldId)}`;
+  return `LEFT JOIN LATERAL (
+      SELECT sum(${amount}) AS amount, sum(${many}) AS quantity, min(${own}) AS currency
+        FROM ${at.table} l WHERE ${where.join(' AND ')}
+      HAVING count(*) = count(${amount}) AND count(*) = count(*) FILTER (WHERE ${many} > 0)
+         AND min(${own}) IS NOT DISTINCT FROM max(${own})) w ON true`;
 }
 
 /** The hours as two moments, by the clock of the company, as the booking takes

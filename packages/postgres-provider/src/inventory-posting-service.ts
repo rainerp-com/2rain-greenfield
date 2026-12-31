@@ -7255,6 +7255,8 @@ async function enforceNegativeStock(
               },
               asked: scaledToDecimal(wanted),
               short: scaledToDecimal(by < wanted ? by : wanted),
+              // Checked before: it is the unit the item is counted in.
+              unit: identity.unitId,
             })
           : refusal;
       const projected = new Map<string | null, bigint>();

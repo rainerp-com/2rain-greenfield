@@ -23,7 +23,10 @@ export interface ChangeHistoryOffer {
    * be had; for whom that can be, and what can say its worth. */
   readonly of?: 'askedShort';
   readonly forWhom?: readonly AskedShortOption[];
-  readonly worths?: readonly AskedShortOption[];
+  readonly worths?: readonly (AskedShortOption & {
+    /** The amount of a line that takes stock: of the whole line, not of one. */
+    readonly ofLine?: true;
+  })[];
 }
 
 /** The persisted member (and the drafter input: the model emits it as is). */
@@ -54,9 +57,10 @@ export function changeHistoryOffers(
       id,
       label,
     })),
-    worths: askedWorths(definition, entityId).map(({ id, label }) => ({
+    worths: askedWorths(definition, entityId).map(({ id, label, line }) => ({
       id,
       label,
+      ...(line && { ofLine: true as const }),
     })),
   }));
   const listed = ((definition.entities ?? []) as readonly Row[])
@@ -94,7 +98,7 @@ function askedShortSentences(from: Readonly<Row>, to: Readonly<Row>): string[] {
         const worth = askedWorths(to, entityId).find(
           ({ id }) => id === worthFieldId,
         );
-        return `When somebody asks on a “${labelsOf(to)(entityId)}” for a thing, a kind of thing or an amount, and there is not enough, the ask is kept: what, where, for which hours, how many short, and who asked${link ? `, for whom by “${link.label}”` : ''}${worth ? `, and what it would have been worth by “${worth.label}”, told only to who may see that amount` : ''}. The same ask by the same person for the same customer within a day counts once. It books and changes nothing, and nobody gets a right. Whoever may see such a record sees its asks in the list “Asked for and not to be had”, which you add yourself. A set of several things that is refused as a whole is not kept.`;
+        return `When somebody asks on a “${labelsOf(to)(entityId)}” for a thing, a kind of thing or an amount, and there is not enough, the ask is kept: what, where, for which hours, how many short, and who asked${link ? `, for whom by “${link.label}”` : ''}${worth ? `, and what it would have been worth by “${worth.label}”, told only to who may see that amount (${worth.line ? 'the amount of the whole line that takes the thing, once for each thing on a record' : 'the amount of one record stands on one ask only, the first, whatever else is asked on it'})` : ''}. The same ask by the same person for the same customer within a day counts once. It books and changes nothing, and nobody gets a right. Whoever may see such a record sees its asks in the list “Asked for and not to be had”, which you add yourself. A set of several things that is refused as a whole is not kept.`;
       }),
     ...before
       .filter(({ entityId }) => !after.some((one) => one.entityId === entityId))
@@ -196,11 +200,18 @@ export const changeHistoryKind = defineChangeKind({
       },
       {
         name: 'worth',
-        label: 'What it would have been worth: an amount on it (optional)',
+        label:
+          'What it would have been worth: an amount on it, or of a whole line (optional)',
         control: 'select',
         options: listed('worths'),
         shown: begins,
-        now: only('worths'),
+        // An amount of a line may be the price of one: a person says which it is.
+        now: (offer) => {
+          const { worths } = offer as ChangeHistoryOffer;
+          return worths?.some(({ ofLine }) => ofLine)
+            ? ''
+            : only('worths')(offer);
+        },
       },
     ],
     offerInput: (offer) => {

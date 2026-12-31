@@ -14,7 +14,7 @@ import { active, rows, target, type Json } from './record-fact.js';
  */
 
 /** A lower runtime does not know the key and would keep nothing. */
-export const ASKED_SHORT_OPERATION_READER = 324;
+export const ASKED_SHORT_OPERATION_READER = 354;
 export const MAX_ASKED_SHORT = 64;
 
 export const askedShortSchemas = (id: z.ZodType<string>) => ({
@@ -24,7 +24,8 @@ export const askedShortSchemas = (id: z.ZodType<string>) => ({
         entityId: id,
         /** The link that says for whom, on the type or on what it is a line of. */
         relationId: id.optional(),
-        /** The amount an ask would have been worth, on the type itself. */
+        /** The amount an ask would have been worth: on the type itself, or on
+         * its lines where they take stock. */
         worthFieldId: id.optional(),
       }),
     )
@@ -51,6 +52,8 @@ export interface BoundAskedShort {
   readonly worth?: {
     readonly fieldId: string;
     readonly currency: CreditCurrency;
+    /** The amount stands on the line that takes the thing, not on the record. */
+    readonly line?: AskedLine;
     /** The currency stands on the record it is a line of, by this link. */
     readonly currencyAbove?: string;
   };
@@ -148,6 +151,17 @@ function upwards(def: unknown, entityId: string) {
   return all;
 }
 
+/** Lines that take stock: what an amount of one of them is of. */
+export interface AskedLine {
+  readonly entityId: string;
+  /** The links to the record, to the thing, and to the place if it has one. */
+  readonly parent: string;
+  readonly thing: string;
+  readonly place?: string;
+  /** How many of the thing the amount is for, in the unit it is counted in. */
+  readonly quantityFieldId: string;
+}
+
 export interface AskedShortOption {
   readonly id: string;
   readonly label: string;
@@ -186,22 +200,61 @@ export function askedForLinks(
     }),
   );
 }
-/** The amounts of the type that can say what an ask was worth, each with its
- * currency: always the same, on the record, or on the one it is a line of. */
+/** The amounts that can say what an ask was worth, each with its currency:
+ * always the same, on the record, or on the one it is a line of. Where the lines
+ * of the type take stock, what is short is one line of it: then an amount of such
+ * a line is offered, and never one of the whole record. */
 export function askedWorths(
   def: unknown,
   entityId: string,
 ): readonly (AskedShortOption & {
   readonly currency: CreditCurrency;
   readonly currencyAbove?: string;
+  readonly line?: AskedLine;
 })[] {
+  const taking = lineStockBindings({
+    operations: rows(def, 'operations'),
+  }).flatMap(({ binding: { host } }) =>
+    host.entity === entityId ? [host] : [],
+  );
+  if (taking.length) {
+    const seen = new Set<string>();
+    return taking.flatMap((host) => {
+      if (seen.has(host.lineEntity)) return [];
+      seen.add(host.lineEntity);
+      return amountsOf(def, host.lineEntity, host.entity, host.lines).map(
+        (one) => ({
+          ...one,
+          label: `${labelOf(def, host.lineEntity)}: ${one.label}`,
+          line: {
+            entityId: host.lineEntity,
+            parent: host.lines,
+            thing: host.item,
+            ...(host.location.on === 'line' && {
+              place: host.location.relation,
+            }),
+            quantityFieldId: host.quantity,
+          },
+        }),
+      );
+    });
+  }
   const above = upwards(def, entityId)[1];
+  return amountsOf(def, entityId, above?.entityId, above?.above[0]);
+}
+/** The amounts of a type; `up` leads to the record its lines stand on. */
+function amountsOf(
+  def: unknown,
+  entityId: string,
+  above: string | undefined,
+  up: string | undefined,
+) {
   const own = moneyOf(def, entityId);
   return [
     ...own.map((one) => ({ ...one, currencyAbove: undefined })),
-    ...(above ? moneyOf(def, entityId, above.entityId) : [])
+    ...(above ? moneyOf(def, entityId, above) : [])
       .filter((one) => !own.some(({ fieldId }) => fieldId === one.fieldId))
-      .map((one) => ({ ...one, currencyAbove: above!.above[0] })),
+      .map((one) => ({ ...one, currencyAbove: up })),
   ].map(({ fieldId, label, currency, currencyAbove }) => ({
     id: fieldId,
     label,
@@ -223,7 +276,7 @@ export function askedShortProblem(
         ? 'The link that says for whom something was asked stands on the record type or on the record it is a line of, and does not lead to the thing itself.'
         : worthFieldId !== undefined &&
             !askedWorths(def, entityId).some(({ id }) => id === worthFieldId)
-          ? 'What an ask would have been worth is an amount of money on the record type itself.'
+          ? 'What an ask would have been worth is an amount of money on the record type itself; where its lines take stock, it is an amount of such a line.'
           : null;
     if (message) return { entityId, message };
   }
@@ -249,6 +302,7 @@ export const bindAskedShort = (def: unknown): readonly BoundAskedShort[] =>
           fieldId: worth.id,
           currency: worth.currency,
           ...(worth.currencyAbove && { currencyAbove: worth.currencyAbove }),
+          ...(worth.line && { line: worth.line }),
         },
       }),
     };

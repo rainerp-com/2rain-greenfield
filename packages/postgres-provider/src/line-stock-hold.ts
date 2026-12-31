@@ -1903,6 +1903,7 @@ export async function applyLineStockHold(
             asked: fulfillmentDecimal(need),
             short: fulfillmentDecimal(need - (free > 0n ? free : 0n)),
             unit: line.baseUnit,
+            line: { entityId: binding.host.lineEntity, recordId: line.id },
           },
         );
       await insertHold(client, cols, scope, company, hostId, {

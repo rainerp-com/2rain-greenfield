@@ -10,7 +10,7 @@ import {
   askedWorths,
   askingTypes,
 } from './asked-short.js';
-import { titlesOf } from './company-lists.js';
+import { companyListOf, titlesOf } from './company-lists.js';
 import {
   listedTypes,
   recordColumns,
@@ -18,6 +18,7 @@ import {
 } from './engine-listed-types.js';
 import {
   registerEngineSourceProvider,
+  wholeLists,
   type EngineColumnDeclaration,
   type EngineRests,
   type EngineSourceDeclaration,
@@ -53,6 +54,7 @@ export const ASKED_SHORT = {
   by: `${P}:column.asked_by`,
   at: `${P}:column.asked_at`,
   times: `${P}:column.times`,
+  met: `${P}:column.met`,
   note: `${P}:column.note`,
 } as const;
 
@@ -116,13 +118,30 @@ const naming = (
     },
   ];
 };
-const quantity = (columnId: string, label: string) =>
+/** How many are short tells how many are there, and that is for whoever may open
+ * the list of the things themselves and of the places: every record of them, and
+ * not only their names. A type all companies share has no list in one company. */
+const wholly = (def: unknown, entityIds: readonly string[]): EngineRests => {
+  const lists = entityIds.map((entityId) => ({
+    list: companyListOf(def, entityId, true),
+    get: recordGetOf(def, entityId),
+  }));
+  const shared = lists.flatMap(({ list, get }) =>
+    list === undefined && get ? [String(get.queryId)] : [],
+  );
+  return {
+    ...wholeLists(lists.flatMap(({ list }) => list ?? [])),
+    ...(shared.length && { readQueryIds: shared }),
+  };
+};
+const quantity = (columnId: string, label: string, rests: EngineRests) =>
   ({
     columnId,
     label,
     value: { kind: 'quantity', unit: { columnId: ASKED_SHORT.unit } },
     empty: true,
     adds: true,
+    rests,
   }) as const satisfies EngineColumnDeclaration;
 const plain = (
   columnId: string,
@@ -170,6 +189,7 @@ registerEngineSourceProvider({
       return type && worth ? [{ type, worth }] : [];
     });
     const all = [...new Set([...things, ...places, ...forWhom])].sort();
+    const counted = wholly(def, [...new Set([...things, ...places])].sort());
     const detail: AskedShortNames = {
       names: Object.fromEntries(
         named(def, all).map(({ entityId, fieldIds }) => [entityId, fieldIds]),
@@ -182,8 +202,8 @@ registerEngineSourceProvider({
       plain(ASKED_SHORT.day, 'For the day', 'date', false),
       plain(ASKED_SHORT.from, 'From', 'instant'),
       plain(ASKED_SHORT.until, 'Until', 'instant'),
-      quantity(ASKED_SHORT.asked, 'Asked for'),
-      quantity(ASKED_SHORT.short, 'How many short'),
+      quantity(ASKED_SHORT.asked, 'Asked for', counted),
+      quantity(ASKED_SHORT.short, 'How many short', counted),
       plain(ASKED_SHORT.unit, 'Unit', 'text'),
       ...naming(
         def,
@@ -202,9 +222,21 @@ registerEngineSourceProvider({
               },
               empty: true,
               adds: true,
-              // The price of a type is told to who may read it on that type.
+              // The price of a type is told to who may read it on that type, or
+              // on its lines. Beside the whole price it tells how many were short.
               rests: {
-                queryIds: worths.map(({ type }) => type.queryId),
+                ...counted,
+                queryIds: [
+                  ...new Set([
+                    ...worths.flatMap(({ type, worth: { line } }) => [
+                      type.queryId,
+                      ...(line
+                        ? [companyListOf(def, line.entityId, true) ?? []].flat()
+                        : []),
+                    ]),
+                    ...counted.queryIds,
+                  ]),
+                ],
                 fieldIds: worths.flatMap(({ worth: { id, currency } }) => [
                   id,
                   ...('fieldId' in currency ? [currency.fieldId] : []),
@@ -236,6 +268,13 @@ registerEngineSourceProvider({
         label: 'How often within a day',
         value: { kind: 'count', unit: 'times' },
       },
+      {
+        columnId: ASKED_SHORT.met,
+        label: 'Has it by now',
+        value: { kind: 'yesNo' },
+        empty: true,
+        rests: counted,
+      },
       plain(ASKED_SHORT.note, 'Note', 'text'),
     ];
     const has = new Set(columns.map(({ columnId }) => columnId));
@@ -258,7 +297,7 @@ registerEngineSourceProvider({
         sourceId: ASKED_SHORT_SOURCE,
         label: 'Asked for and not to be had',
         row: 'One time somebody asked for a thing, a kind of thing or an amount, and there was not enough.',
-        explains: `The same ask by the same person for the same customer within a day is one row, with the most that was asked for. What it would have been worth is the amount on the record it was asked on, for the part that was short, as it stood then. It goes back ${String(ASKED_SHORT_DAYS)} days. An ask that was met later is still here.`,
+        explains: `The same ask by the same person for the same customer within a day is one row, with the most that was asked for. What it would have been worth is the amount on the record it was asked on, for the part that was short, as it stood then. The amount of one record stands on one row only, the first; other things and hours asked for on it have none, so a sum never counts it twice. Where lines take stock it is the amount of the line, once for each thing on a record. It goes back ${String(ASKED_SHORT_DAYS)} days. An ask that was met later is still here; “Has it by now” says whether the record has booked as many of that kind of thing for all of those hours, and is empty for goods.`,
         columns,
         standsFor: { columnId: ASKED_SHORT.record },
         parts: typeParts(P, types),
