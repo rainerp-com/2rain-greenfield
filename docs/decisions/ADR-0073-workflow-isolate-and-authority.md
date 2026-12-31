@@ -1299,6 +1299,12 @@ day of the company or as many days back as was signed; a draft by the lines that
 stock document names the use of the yes and the owner who answers for it; each right is asked
 for the owner of today, for this act alone.
 
-Built for changing a record and making one (`aloneRecords`), and for goods, slips and drafts of
-bills (`aloneStock`); each is closed in a signed-in store. Bookings, sending, the books and
-paying each have a word of their own and are not built.
+**The books and paying.** A plain bill is counted by its total, tax included; an entry by all
+that the act booked, on the debit side; a payment by itself, used whole on the one document that
+was named. Each is dated on a day of the company that was signed. Where one operation carries
+more than one act (a journal's Post also turns one back), what was confirmed for this use has to
+be the signed act. No bank is told by any of it.
+
+Built for changing a record and making one (`aloneRecords`), for goods, slips and drafts of bills
+(`aloneStock`), for the books (`aloneBooks`) and for paying (`alonePays`); each is closed in a
+signed-in store. Bookings and sending are not built.
