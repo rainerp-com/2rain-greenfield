@@ -1,0 +1,4 @@
+by RECORD-TREE-1, 2026-12-31T07:26Z
+
+A FAULT OF TODAY, also on main (19cfb859f3): when the assistant plans a change to MANY records, `#selected` in packages/operations-agent/src/session.ts takes the words of the selection it knows and leaves out the rest without a word: an unknown one, and a known one in another form (filters as one object and not a list, parent as a text). Then more records are planned than were meant, up to every record of the type; where the company lets the assistant do it without asking, nobody sees it first. Read in the code; the refusal is tested, no harm was seen in use.
+Cured at 73e84c982184735afd1f76ba2e3fc414747da9c0 on packet/RECORD-TREE-1: packages/operations-agent/src/bulk-selection.ts, three lines in session.ts, test/unit/bulk-selection.test.ts. It needs nothing of the trees except its place on that branch: whoever wants it sooner can take those files alone. Whoever adds a word to the selection adds it there.
