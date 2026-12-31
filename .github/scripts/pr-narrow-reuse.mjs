@@ -278,14 +278,21 @@ function ranNothing({ conclusion, steps }, job) {
 // A shard with a step of its own (schema drift, the locale probe) does more
 // than run its files, so a red one cannot be repeated by running them. A build
 // of its own is no reason: the quick job builds too.
-function shardsWithOwnSteps(workflow) {
+// A condition on the shard that is not read here for certain runs everything.
+export function shardsWithOwnSteps(workflow) {
   const own = new Map();
-  const lines = workflow.split('\n');
-  lines.forEach((line, i) => {
-    const shard = /^\s*if: matrix\.shard == (\d+)$/u.exec(line)?.[1];
-    if (shard && !/^\s*run: corepack pnpm build$/u.test(lines[i + 1] ?? ''))
-      own.set(shard, /- name: (.+)$/u.exec(lines[i - 1] ?? '')?.[1]);
-  });
+  for (const job of readCiJobs(workflow))
+    for (const { name, run, condition } of readSteps(job)) {
+      if (!condition?.includes('matrix.')) continue;
+      const shard =
+        /^(?:\$\{\{ !cancelled\(\) && steps\.ready\.outcome == 'success' && )?matrix\.shard == (\d+)(?: \}\})?$/u.exec(
+          condition,
+        )?.[1];
+      if (!shard)
+        throw new Error(`${job.id}: unreadable condition of "${name}"`);
+      if (run !== 'corepack pnpm build' && !own.has(shard))
+        own.set(shard, name);
+    }
   return own;
 }
 

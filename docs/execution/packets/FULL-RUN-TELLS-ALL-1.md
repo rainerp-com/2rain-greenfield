@@ -1,6 +1,6 @@
 # FULL-RUN-TELLS-ALL-1 — a job on GitHub tells every red suite, not only the first
 
-Status: BUILT (one independent reader follows)
+Status: BUILT (the read, REVISE at eae5f39c56, asked for one cure; it is in)
 CI tier: pull request
 Branch `packet/FULL-RUN-TELLS-ALL-1` from `packet/BATCH-303`. Critical: `.github/`. Only checks: no page, block, right, grant or migration.
 
@@ -19,9 +19,12 @@ Every other job runs one suite. "Check repository cleanliness after the tests" s
 **What it costs:** nothing on a green run. On a red one the job goes on for the minutes of its other suites; `node-suites` takes 5 of its 25.
 **With CI-ONCE-5:** a job with a red suite and then a stop by the clock has two steps that did not end well, so it stays red.
 
+## The read, one must
+`shardsWithOwnSteps` (`pr-narrow-reuse.mjs`) found a shard with steps of its own by the exact old words of the condition. With the new words it saw none, so a red schema drift or locale probe of shard 1 would have been "repeated" by its test file alone, and the queue would have taken that green. It reads the steps now (`readSteps`), in both forms; a condition on the shard that it cannot read for certain throws, and then everything runs. A test asks the real `ci.yml` for shard 1, so other words cannot hide it again; with the old reading it is red.
+
 ## The proof
-`ci-tiers`, "each suite of a job runs whatever the one before it said": it reads every job of `ci.yml` and names each suite after the first that has no such condition. On the workflow of before it names all 14. It takes the words from one step itself and must find it; it asks that what a condition names stands before it in the same job, and that no step may fail in silence (`continue-on-error`).
+`ci-tiers`, "each suite of a job runs whatever the one before it said": in every job each step after the first suite needs the words, but for keeping and summing up evidence and the look for cleanliness; so a suite in a block of lines or a new kind of check is seen too. What a step waits for has to make ready and be no suite, and `success()` is refused. On the workflow of before it named all 14. It tries five other wordings and a new step without words, and must find each; no step may fail in silence (`continue-on-error`).
 
 ## Checked
-- `ci-tiers` 20, `pr-narrow-reuse` 33, `proven-reuse` 15, `pr-records-reuse` 19, `main-push` 8, `test-reachability` 26: green. `repository-hygiene` 10 needs Docker and `ci-checkout` 2 older history, on this machine alone. ESLint, Prettier, `regen-shared --check`; no job stands twice.
+- `ci-tiers` 20, `pr-narrow-reuse` 34, `proven-reuse` 15, `pr-records-reuse` 19, `main-push` 8, `test-reachability` 26: green. `repository-hygiene` 10 needs Docker and `ci-checkout` 2 older history, on this machine alone. ESLint, Prettier, `regen-shared --check`; no job stands twice.
 - Not checked: a real red run on GitHub. The first one shows it.

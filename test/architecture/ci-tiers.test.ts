@@ -53,32 +53,42 @@ test('each suite of a job runs whatever the one before it said, and a red one ke
   const { readCiJobs, readSteps } = (await import(
     pathToFileURL(resolve('.github/scripts/ci-job-names.mjs')).href
   )) as {
-    readCiJobs: (text: string) => { id: string }[];
+    readCiJobs: (text: string) => { id: string; body: string }[];
     readSteps: (job: object) => Step[];
   };
+  const SUITE =
+    /^corepack pnpm (?:test:|check:|lint$|format$|exec bash scripts\/run-suite\.sh )|^node scripts\/|run-quick-node\.mjs$/u;
+  // After the first suite every step needs the words, but for these: after a red
+  // suite there is no whole evidence to keep or to sum up, and what lies about is
+  // no finding.
+  const AFTER = /^(?:Retain |Summarize |Check repository cleanliness after )/u;
+  const WORDS =
+    /^\$\{\{ !cancelled\(\) && steps\.(\w+)\.outcome == 'success'(?: && (?!.*(?:success|failure|always)\(\))(?!.*\bsteps\.).+)? \}\}$/u;
   const suites = (text: string) =>
-    readCiJobs(text)
-      .map((job) => ({ id: job.id, steps: readSteps(job) }))
-      .map(({ id, steps }) => ({
-        id,
-        steps: steps.filter(({ run }) =>
-          /^corepack pnpm (?:test:|check:|exec bash scripts\/run-suite\.sh )|run-quick-node\.mjs$/u.test(
-            run ?? '',
-          ),
-        ),
-      }));
-  // The first suite needs no word: what stands before it only makes ready.
+    readCiJobs(text).flatMap((job) => {
+      const steps = readSteps(job);
+      const first = steps.findIndex(({ run }) => SUITE.test(run ?? ''));
+      return first < 0 ? [] : [{ job, steps, first }];
+    });
   const hidden = (text: string) =>
-    suites(text).flatMap(({ id, steps }) =>
+    suites(text).flatMap(({ job, steps, first }) =>
       steps
-        .slice(1)
-        .filter(
-          ({ condition }) =>
-            !/^\$\{\{ !cancelled\(\) && steps\.\w+\.outcome == 'success'(?: && .+)? \}\}$/u.test(
-              condition ?? '',
-            ),
-        )
-        .map(({ name }) => `${id}: ${name}`),
+        .slice(first + 1)
+        .filter(({ name, condition }) => {
+          if (AFTER.test(name)) return false;
+          const waitsFor = WORDS.exec(condition ?? '')?.[1];
+          const at = job.body.split(/\n {6}- /u);
+          const other = at.find((one) =>
+            one.includes(`\n        id: ${waitsFor}\n`),
+          );
+          // What it waits for makes ready, and is no suite itself.
+          return (
+            !waitsFor ||
+            !other ||
+            SUITE.test(/^ {8}run: (.+)$/mu.exec(other)?.[1] ?? '')
+          );
+        })
+        .map(({ name }) => `${job.id}: ${name}`),
     );
   assert.deepEqual(
     hidden(ci),
@@ -86,20 +96,32 @@ test('each suite of a job runs whatever the one before it said, and a red one ke
     'FULL-RUN-TELLS-ALL-1 a red suite before it would hide this one: give it the condition of its neighbours',
   );
   // The jobs it is about are seen at all, and one without the words is found.
-  const several = suites(ci).filter(({ steps }) => steps.length > 1);
   for (const id of ['node-suites', 'unit-walkthroughs', 'postgres', 'quality'])
     assert.ok(
-      several.some((job) => job.id === id),
+      suites(ci).some(({ job }) => job.id === id),
       id,
+    );
+  const agent = /( {6}- name: Run agent tests\n {8}if: ).+\n/u;
+  for (const words of [
+    "needs.select.outputs.tier == 'full'",
+    "${{ !cancelled() && steps.ready.outcome == 'success' && success() }}",
+    "${{ !cancelled() && steps.ready.outcome == 'success' && steps.one.outcome == 'success' }}",
+    "${{ !cancelled() && steps.nowhere.outcome == 'success' }}",
+    'always()',
+  ])
+    assert.deepEqual(
+      hidden(ci.replace(agent, (_, at: string) => `${at}${words}\n`)),
+      ['node-suites: Run agent tests'],
+      words,
     );
   assert.deepEqual(
     hidden(
       ci.replace(
-        /( {6}- name: Run agent tests\n) {8}if: .+\n/u,
-        "$1        if: needs.select.outputs.tier == 'full'\n",
+        '      - name: Run agent tests\n',
+        '      - name: Another one\n        run: |\n          corepack pnpm test:other\n      - name: Run agent tests\n',
       ),
     ),
-    ['node-suites: Run agent tests'],
+    ['node-suites: Another one'],
   );
   // What each condition names stands before it in the same job.
   for (const job of ci.split(/^ {2}(?=[\w-]+:$)/mu).slice(1))
