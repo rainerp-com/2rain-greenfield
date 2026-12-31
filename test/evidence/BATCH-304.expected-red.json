@@ -5,7 +5,7 @@
     {
       "name": "b304-costs-under-at-home",
       "claim": "Where the books have a home currency, the cost of everything under a record is told in it, line by line, as the page of the record tells it: never as two currencies, nor in the other one.",
-      "file": "db/migrations/0493_record_costs.sql",
+      "file": "db/migrations/0494_record_costs.sql",
       "original": "CASE WHEN home IS NULL THEN l.amount ELSE l.home_amount END AS signed",
       "replacement": "l.amount AS signed",
       "test": {

@@ -14,7 +14,7 @@ import { active, rows, target, type Json } from './record-fact.js';
  */
 
 /** A lower runtime does not know the key and would keep nothing. */
-export const ASKED_SHORT_OPERATION_READER = 354;
+export const ASKED_SHORT_OPERATION_READER = 420;
 export const MAX_ASKED_SHORT = 64;
 
 export const askedShortSchemas = (id: z.ZodType<string>) => ({
