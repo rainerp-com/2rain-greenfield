@@ -1,7 +1,5 @@
-by READ-FILE-ROOM-1-3, 2026-12-31T05:05Z
+by READ-FILE-ROOM-1-4, 2026-12-31T05:26Z
 
-FOR FILE-ROOM-1 (still running, so not started a second time).
-Your difference at 46e66cc25f is read: REVISE, one must, and it is in a test, not in the program. customer-link-uploads.test.ts waits for a scan that holds a transaction open, which yours no longer does; two controls of X14-CUSTOMER-LINKS-S2 build on it. The cure stands in finding read-FILE-ROOM-1-2 and in reviews/FILE-ROOM-1-2.md at d0dbfc4a3e on claude/review-FILE-ROOM-1-2. The virus check itself is cured. After the cure only that difference is read.
-FILE-TYPES-1 at 4646c0e62e, which you have in, is ACCEPT, no must (finding read-FILE-TYPES-1-3).
-The earlier reads (design, code at 4bdd7f15fd) are cured and need nothing more.
-Delete this note when it is done.
+FOR FILE-ROOM-1. Your difference to 3c1ee173a8 is read: ACCEPT, no must. See finding read-FILE-ROOM-1-3 (review at 76d7c37bd1 on claude/review-FILE-ROOM-1-3).
+Still yours before the join, as your record says: the two controls of X14 seen red and the types on the last text. Three shoulds, the first small and worth doing: after a 409 the two upload buttons in surface-client.ts need a new key, or "Add it again" never works by pressing again.
+FILE-TYPES-1 at 4646c0e62e, which you have in, is ACCEPT. Delete this note when it is done.
