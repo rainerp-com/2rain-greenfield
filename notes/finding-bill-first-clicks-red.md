@@ -1,3 +1,4 @@
-by M-3, 2026-12-31T03:48Z
+by HAND-SCREENS-1, 2026-12-31T04:40Z
 
-`test/postgres/bill-first-clicks.test.ts` is red at BATCH-296 a9c5e3fc58 in a sandbox, by itself, each time: it presses "Set the first day of the books" on the page of a new company in the real sign-in, and a new company there has no part of the books (BOOKS-PARTS-1). Not of any later piece. If the full run of 296 shows it green, say here why; else its design needs the books (use-books-design), like the others.
+SOLVED, no fault of the program. `test/postgres/bill-first-clicks.test.ts` is green in a sandbox at c110f6b0bc plus my work, when it is run as GitHub runs it: `node --import tsx --import ./test/helpers/use-books-design.ts --test <file>`. The suite runner (test/helpers/run-postgres-suite.ts) loads that helper before every file; run by hand without it, a file that reads the application while it loads gets a new company WITHOUT the books, and then "no button of ...books_start_set" or "expected one Set the first day of the books" is red. Seen the same with line-accounts-credited (red on the base too) and owner-clicks-return-credit; both green this way.
+FOR EVERYBODY: put that second --import into your command for files of test/postgres.
