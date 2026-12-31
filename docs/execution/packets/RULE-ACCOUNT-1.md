@@ -1,6 +1,6 @@
 # RULE-ACCOUNT-1: a company's own booking rule finds its account
 
-Status: BUILDING
+Status: CODE FINAL (closed in the real sign-in; an independent read and the full run are owed)
 CI tier: pull request
 **For the owner.** A company could make a rule that books ("when a canal toll is paid, cost against what we owe"), and it could never book: it asked for an account that was *named* for its kind, and no page let anybody name one. Now it finds its account as a bill does.
 - **An example.** One account for costs, 6000: a toll of 40 books there, as the bill for rope does. A second one, 6010, comes: both stop and book nothing. The rule now says *"The company has 2 active accounts for “Costs”: 6000 Rent, 6010 Moorings. Say which one is used ..."*. Somebody presses the new button, picks 6010, and the toll that waited goes there.
@@ -16,7 +16,7 @@ First day, accounts 6000, 2300 and 2000, a toll and a bill of 40: the bill booke
 
 | Who reads the names | How it finds the account | Could it be served? |
 |---|---|---|
-| A paper: `open_item_post_account_plan` (0455:685) | named for the currency, then for all; else the only active one that takes the currency; else refused | with one account; with two only by a name, so **never** |
+| A paper: `open_item_post_account_plan` (0455:685) | named for the currency, then for all; else the only active one that takes the currency; else refused | with one account, or where a line or payment says its own; two and nothing said: only by a name, so **never** |
 | Its lines `open_item_line_accounts`, months `ledger_recognition_account`, old papers `open_item_carry_in`, first stock `stock_opening_account` | the same (the last three do not look at the currency of an account) | as above |
 | An account set aside for another company: `open_item_post_role_plan` (0226) | only where it is named | **never** |
 | A posting rule: `posting_rule_step` (0210:502) | named alone | **never** |
@@ -32,14 +32,19 @@ First day, accounts 6000, 2300 and 2000, a toll and a bill of 40: the bill booke
 ## Naming one of two (part 3)
 - Operation `bookkeeping_account_name` on the act `ledger_map_put`, under the right of "Put account"; the act asks "set up the books" itself. The review shows the kind, what was used until now and what follows; the yes is bound to that state, so of two people the second is told.
 - **A part of its own, not in "Books".** A part with an act more than its review knew is closed whole in the real sign-in (`isReviewedPart`): put into "Books", signed-in owners would have lost all of it. It stands in `PARTS_AFTER_OWN_REVIEW`; to open it, move it to `REVIEWED_PARTS`.
-- The assistant cannot plan it: a person says where money is booked.
+- The assistant cannot plan it, as with the acts of other currencies: a person says where money is booked (read in the planner, not tried in a chat).
 
-@@GATES@@
+## What ran (this sandbox: Node 22.22.2, PostgreSQL 16 without Docker)
+- **Proof, by the operations people press, no row put in by hand:** `rule-account` 9 cases (one account; two and none named; none; seven; switched off between reading and press; another company; another currency; taken back; the 387 states), `rule-account-named` 5 (two and one named, for one currency, named and switched off, two people at once, no right).
+- **PostgreSQL, 47 files, green in their last run:** those above, `posting-rule-*`, `open-item-taxed-`, `-payable-posting`, `-issue-confirmation`, `money-to-bank`, `step-posting-books`, `line-accounts`, `ticked-moves`, `prepaid-costs`, `docgen-bill`, `supplier-credit`, both `ledger-intercompany`, tax, card, bank, currency, staff and `books-*` files that name the accounts, `migrations`. Two were red by this packet and are cured: `open-item-taxed-posting` (its design made the operation we now ship; it presses ours) and a list of acts in `books-parts-older`.
+- **Controls, each its exact red and put back:** `rule-account-guess-between-two`, `rule-account-of-another-company`, `rule-account-name-of-another-company`; and three older ones that follow their line into 0498: `posting-rule-kernel-foreign-designation`, `g12-s2-exact-component`, `g12-s3-recoverable-component`.
+- **Green:** both type checks, eslint and prettier on touched files, `regen-shared --check`, `check-expected-red.sh` (10,295), the picture of the database, the release check and its lineage, 131 unit, compiler and integration files that name the books, the acts, the parts or a digest. The pins of `rows-pages-replay` moved with our own application; over the one of before the bytes are the same.
+- **`test/architecture`:** 538 green, 8 red, none on a line of this packet: three want Docker and one its lock, three want the whole history, one is `postgres-976` below. Not run: `test-lock-observability`, `record-claim-fidelity`, `preflight`, `check-records.sh`, the full suite, a browser by hand.
 
 ## Found, and left
 - **A step of a rule does not show its accounts before the yes;** a bill does.
 - An account that was named and is switched off refuses until another is named; a name cannot be taken away again, only given to another account (the act of 0093 has no such way).
-- A post of the same content again, after a second account came, says "two accounts" and not "already booked". Nothing is written either way.
+- Read, not pressed: a post of the same content again, after a second account came, says "two accounts" and not "already booked". Nothing is written either way.
 - **SAY-LEDGER** states that a rule needs a *named* account. At the join: an active one is enough; new codes `postingRule.roleAmbiguous`, `postingRule.roleSetAside`; its words "no account designated for" are gone.
-- **Names put in by hand:** taken out of `posting-rule-step` and `posting-rule-customize-form`, which hid this. Still in 11 other test files where an only account would do (such as `ticked-moves`, `currency-said`, `card-posting-types`): they pass, and hide nothing now.
+- **Names put in by hand:** taken out of `posting-rule-step` and `posting-rule-customize-form`, which hid this. Still in other test files where an only account would do (such as `ticked-moves`, `currency-said`, `card-posting-types`): they pass, and hide nothing now.
 - `postgres-976` is 30 s over its budget at the base already (`pack-postgres-shards --check`); not touched.
