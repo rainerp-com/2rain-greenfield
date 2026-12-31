@@ -25,6 +25,7 @@ import {
 } from './engine-source-reads.js';
 import { didRelation } from './program-app-did.js';
 import { kitRelation, refusalsRelation } from './program-kit-read.js';
+import { PROGRAMS_CLOSED_LIST } from './programs-here.js';
 import { sqlOptions } from './engine-typed-rows.js';
 
 const byKey = <K extends string>(
@@ -58,6 +59,24 @@ registerEngineSourceReader({
         )
       : Promise.resolve(null),
   source: async (at, sourceId, _partIds, only): Promise<EngineRelation> => {
+    // Where programs are closed the list says so. A company that has apps from
+    // before still sees them, or its owner could end none.
+    if (
+      (sourceId === PROGRAM_SOURCES.apps || sourceId === PROGRAM_SOURCES.kit) &&
+      !(
+        await at.client.query<{ open: boolean }>(
+          'SELECT north_star_internal.programs_open() AS open',
+        )
+      ).rows[0]!.open &&
+      (sourceId === PROGRAM_SOURCES.kit ||
+        !(
+          await at.client.query(
+            'SELECT FROM north_star_internal.program_apps_read($1::uuid) LIMIT 1',
+            [at.companies[0]!.company],
+          )
+        ).rowCount)
+    )
+      return PROGRAMS_CLOSED_LIST;
     if (
       sourceId === PROGRAM_SOURCES.kit ||
       sourceId === PROGRAM_SOURCES.answers

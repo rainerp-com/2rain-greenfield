@@ -471,6 +471,7 @@ export async function clockDesk(
         leavesOut = false,
         says = 'done',
         company = COMPANY,
+        instead,
       }: {
         overlap?: ClockOverlap;
         key?: string;
@@ -478,6 +479,8 @@ export async function clockDesk(
         leavesOut?: boolean;
         says?: ClockAnswer;
         company?: string;
+        /** The clock it replaces, where the list of clocks tells none. */
+        instead?: string;
       } = {},
     ) {
       const view = await desk.gateway.loadView(person);
@@ -491,7 +494,7 @@ export async function clockDesk(
           rule,
           overlap,
           leavesOut,
-          instead: shown?.clock?.clockId ?? null,
+          instead: instead ?? shown?.clock?.clockId ?? null,
         }),
         says,
       );

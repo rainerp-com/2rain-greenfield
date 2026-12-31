@@ -1,4 +1,4 @@
-// postgres-suite: postgres-901 (estimate 150 s)
+// postgres-suite: postgres-873 (estimate 150 s)
 /**
  * OWNER-WHEN-STUCK-1: the owner's own answers to a new version of ours go by the
  * same exception. Answering is closed in the real sign-in (0490); here its two

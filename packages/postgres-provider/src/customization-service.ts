@@ -395,7 +395,7 @@ import {
   workflowRestsBecause,
   workflowRestsLine,
 } from '../../canonical-model/src/workflow-rests.js';
-import { readName } from '../../canonical-model/src/company-query.js';
+import { workflowLabels } from './workflow-labels.js';
 import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
 import { workflowAuthoringRules } from './workflow-compile.js';
 import { logicBlockCheckIssues, type LogicBlockCheck } from './logic-block.js';
@@ -11207,54 +11207,6 @@ export function staffReviewNotReproducible(
     error instanceof ReleaseVerificationIntegrityError &&
     !VERIFICATION_PROBE_LEFTOVER_CODES.has(error.code)
   );
-}
-
-/** What the parts of a workflow are called in a design, by their IDs. */
-function workflowLabels(
-  definition: ReturnType<typeof parseNormalizedApplicationPackageJson>,
-  workflows: readonly {
-    readonly grants: {
-      readonly queries: readonly string[];
-      readonly reads?: readonly string[] | undefined;
-    };
-  }[],
-  operations: readonly {
-    readonly operationId: string;
-    readonly label?: string;
-  }[] = definition.operations as never,
-): ReadonlyMap<string, string> {
-  const labels = new Map<string, string>(
-    definition.fields.map((f) => [f.fieldId, f.label]),
-  );
-  for (const { operationId, label } of operations)
-    if (label) labels.set(operationId, label);
-  for (const { entityId, label } of definition.entities)
-    labels.set(entityId, label);
-  // A link is called as the type it points to, where it has no name of its own.
-  for (const { relationId, targetEntity } of definition.relations)
-    labels.set(
-      relationId,
-      `the link to ${labels.get(targetEntity.targetId) ?? targetEntity.targetId}`,
-    );
-  const reads = workflows.flatMap(({ grants }) => grants.reads ?? []);
-  const catalogue = reads.length ? engineCatalogue(definition) : null;
-  for (const id of reads)
-    labels.set(
-      id,
-      readName(
-        definition,
-        id,
-        (catalogue!.sources.get(id) ?? catalogue!.figures.get(id))?.label ?? id,
-      ),
-    );
-  for (const query of definition.queries) {
-    const entity = definition.entities.find(
-      (e) => e.entityId === query.sourceEntity.targetId,
-    );
-    if (entity)
-      labels.set(query.queryId, entity.label + ' (' + query.queryType + ')');
-  }
-  return labels;
 }
 
 /** Of a review: one of a workflow that is taken off has none. */
