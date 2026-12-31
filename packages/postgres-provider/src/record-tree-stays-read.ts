@@ -22,7 +22,10 @@ import {
   type RecordStays,
   type ToldStay,
 } from '../../canonical-model/src/record-tree-stays.js';
-import { sharedRecordRelationIds } from '../../canonical-model/src/role-choices.js';
+import {
+  isCompanyEntity,
+  sharedRecordRelationIds,
+} from '../../canonical-model/src/role-choices.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
@@ -50,14 +53,15 @@ export const STAYS_ON_PAGE = 25;
 export const STAYS_AT_MOST = 200;
 /** So many records are looked at for one answer, seen by this person or not. */
 export const STAYS_LOOKED_AT = 400;
+/** What moved last is asked for so far back, of all companies together: which of
+ * them a person may read is known only of the records themselves. */
+const MOVED_ASKED = 2_000;
 
 export interface StaysAsk {
   readonly entityId: string;
   readonly recordId: string;
   /** The company of the record; null where all companies share it. */
   readonly company: string | null;
-  /** For a shared record: the companies whose records may be told of. */
-  readonly companies: readonly string[];
   /** `here`: what stood in this record. `there`: where this record stood. */
   readonly which: 'here' | 'there';
   readonly all?: boolean;
@@ -104,13 +108,31 @@ async function storedPlaces(
       WHERE ${HERE} AND c.${quoted(type.id)} = ANY($1::uuid[])`,
     [ids],
   );
+  const times = new Map<string, number>();
+  for (const { id } of rows) times.set(id, (times.get(id) ?? 0) + 1);
   return rows.map(({ id, company, above }) => ({
     type,
     recordId: id,
     company,
     above,
-    twice: rows.filter((one) => one.id === id).length > 1,
+    twice: times.get(id)! > 1,
   }));
+}
+
+/** Every company there is, for a record that all of them share. */
+async function everyCompany(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+): Promise<readonly string[]> {
+  const entity = storage.entities.find((one) => isCompanyEntity(one.entityId));
+  if (!entity) return [];
+  const id = quoted(entity.recordIdentity.column);
+  const { rows } = await client.query<{ id: string }>(
+    `SELECT c.${id}::text AS id
+       FROM north_star_module.${quoted(entity.physicalTableName)} c
+      WHERE ${HERE} ORDER BY c.${id}`,
+  );
+  return rows.map(({ id: one }) => one);
 }
 
 /** The records of a type that stand in this one now. */
@@ -147,7 +169,7 @@ async function linkSteps(
               (SELECT made#>>'{newState,value}' FROM jsonb_array_elements(d.changes) made
                 WHERE made->>'fieldId' = 'legalEntityId')) AS company,
             c->>'fieldId' AS link, d.recorded_at AS at,
-            c#>>'{oldState,value}' AS "from", c#>>'{newState,value}' AS "to"
+            lower(c#>>'{oldState,value}') AS "from", lower(c#>>'{newState,value}') AS "to"
        FROM unnest($1::text[], $2::text[]) asked(record_type, record_id)
        JOIN platform.trust_business_change_documents d USING (record_type, record_id)
        JOIN platform.trust_action_invocations i
@@ -219,13 +241,9 @@ export function recordStaysRead(options: {
         )
         .map(({ label }) => label);
 
-    /** Null where the person may not read the type in that company at all. */
     const reads = new Map<string, Promise<boolean>>();
-    const readAs = async (
-      entityId: string,
-      recordId: string,
-      of: string | null,
-    ): Promise<SemanticRecordDto | undefined> => {
+    /** The type's own read, and whether this person has it in that company. */
+    const readOf = async (entityId: string, of: string | null) => {
       const queryId = pinnedRecordReadQuery(view, entityId)?.queryId;
       if (!queryId) return undefined;
       const scope = registeredSemanticQueryFromPinnedView(
@@ -241,7 +259,16 @@ export function recordStaysRead(options: {
             .previewEligibility(view, queryId, scope ? of : null)
             .then((answer) => answer === 'eligible'),
         );
-      if (!(await reads.get(key)!)) return undefined;
+      return (await reads.get(key)!) ? { queryId, scope } : undefined;
+    };
+    const readAs = async (
+      entityId: string,
+      recordId: string,
+      of: string | null,
+    ): Promise<SemanticRecordDto | undefined> => {
+      const read = await readOf(entityId, of);
+      if (!read) return undefined;
+      const { queryId, scope } = read;
       const result = await queryGateway.invoke(view, {
         schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
         queryId,
@@ -304,7 +331,6 @@ export function recordStaysRead(options: {
     const platform = <T>(run: (client: PoolClient) => Promise<T>) =>
       withTrustedRequestRead(pool, context, run);
     const limit = ask.all ? STAYS_AT_MOST : STAYS_ON_PAGE;
-    const allowed = ask.company === null ? ask.companies : [ask.company];
 
     // Whose stays are told, and as what: this record's own, or those of the
     // records that stood in it: those there now, then the last moved.
@@ -319,6 +345,20 @@ export function recordStaysRead(options: {
       records = own.filter(({ company }) => company === ask.company);
     } else if (told.length) {
       const kinds = [...new Set(told.map(({ from }) => from))];
+      // Under a record that all companies share, those of each company in which
+      // this person may read the type.
+      const companies =
+        ask.company === null
+          ? await module((client) => everyCompany(client, storage))
+          : [ask.company];
+      const allowed = new Map<string, readonly string[]>();
+      for (const type of kinds) {
+        const may: string[] = [];
+        if (types.get(type)!.company !== null)
+          for (const one of companies)
+            if (await readOf(type, one)) may.push(one);
+        allowed.set(type, may);
+      }
       const once = await platform(async (client) => {
         const { rows } = await client.query<{ type: string; id: string }>(
           `SELECT record_type AS type, record_id AS id
@@ -327,7 +367,7 @@ export function recordStaysRead(options: {
             ask.recordId,
             kinds,
             told.map(({ relationId }) => auditFieldId(relationId)),
-            STAYS_LOOKED_AT + 1,
+            MOVED_ASKED,
           ],
         );
         return rows;
@@ -347,7 +387,7 @@ export function recordStaysRead(options: {
               )
               .map(({ column }) => column),
             ask.recordId,
-            allowed,
+            allowed.get(type)!,
           ))
             standing.set(`${type} ${id}`, { type, id });
         }
@@ -362,23 +402,24 @@ export function recordStaysRead(options: {
             ].map((one) => [key(one), one]),
           ).values(),
         ];
-        stopped = asked.length > STAYS_LOOKED_AT;
-        const looked = asked.slice(0, STAYS_LOOKED_AT);
         const stored = new Map<string, StoredPlace[]>();
         for (const type of kinds)
           for (const one of await storedPlaces(
             client,
             types.get(type)!,
-            looked.filter((asks) => asks.type === type).map(({ id }) => id),
+            asked.filter((asks) => asks.type === type).map(({ id }) => id),
           )) {
             const at = `${type} ${one.recordId}`;
             stored.set(at, [...(stored.get(at) ?? []), one]);
           }
-        return looked
-          .flatMap(({ type, id }) => stored.get(`${type} ${id}`) ?? [])
+        const theirs = asked
+          .flatMap((one) => stored.get(key(one)) ?? [])
           .filter(
-            ({ company }) => company === null || allowed.includes(company),
+            ({ type, company }) =>
+              company === null || allowed.get(type.entityId)!.includes(company),
           );
+        stopped = theirs.length > STAYS_LOOKED_AT || once.length >= MOVED_ASKED;
+        return theirs.slice(0, STAYS_LOOKED_AT);
       });
       const seen: StoredPlace[] = [];
       for (let at = 0; at < candidates.length && seen.length <= limit; at += 24)

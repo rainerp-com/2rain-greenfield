@@ -56,7 +56,8 @@ export function staysAnswer(
                 text: stay.name,
                 record: { entityId: stay.entityId, recordId: stay.place },
               },
-          typeLabel(stay.entityId),
+          // Of a place that may not be opened not even the kind is told.
+          stay.name === null ? null : typeLabel(stay.entityId),
           moment(stay.from),
           moment(stay.until),
           stay.trees.join(', '),
@@ -113,7 +114,6 @@ registerEngineSourceReader({
           entityId,
           recordId,
           company: at.company,
-          companies: at.companies,
           which: source === STOOD_HERE_SOURCE ? 'here' : 'there',
           all,
         });

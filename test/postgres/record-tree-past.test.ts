@@ -42,25 +42,29 @@ import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
 const NOOK = 'custom_nook';
 const CABIN = 'custom_cabin';
 const TRINKET = 'custom_trinket';
-const PAGE = 'northstar.app:surface.custom_nook_detail';
-/** The company places both on the page of a nook, as its form sends it. */
-const placed = (authored: Record<string, unknown>) =>
+const YARD = 'custom_yard';
+const pageOf = (type: string) => `northstar.app:surface.${type}_detail`;
+/** The company places both on the page of a nook, and one on that of a yard, as its form sends it. */
+const placed = (type: string) => (authored: Record<string, unknown>) =>
   layoutCommand(
     {
-      ...layoutOf(authored, PAGE, 'detail'),
+      ...layoutOf(authored, pageOf(type), 'detail'),
       known: knownForPages(authored as never)(
         (authored.surfaces as { surfaceId: string }[]).find(
-          ({ surfaceId }) => surfaceId === PAGE,
+          ({ surfaceId }) => surfaceId === pageOf(type),
         ) as never,
       ),
     },
     {
       action: 'addPart',
       part: {
-        label: 'The past of this nook',
+        label: 'The past of this place',
         entries: [
           [STOOD_HERE_SOURCE, STOOD_HERE_COLUMNS] as const,
-          [WHERE_IT_WAS_SOURCE, WHERE_IT_WAS_COLUMNS] as const,
+          // A yard stands in nothing.
+          ...(type === YARD
+            ? []
+            : [[WHERE_IT_WAS_SOURCE, WHERE_IT_WAS_COLUMNS] as const]),
         ].map(([source, columns]) => ({
           source,
           show: 'table' as const,
@@ -93,7 +97,8 @@ test('the past of a tree', { timeout: 600_000 }, async (t) => {
       name: 'Yards',
       links: [link('nook_in_yard')],
     } as never,
-    placed as never,
+    placed(NOOK) as never,
+    placed(YARD) as never,
   );
   const w = await roleReadsWorldOf('record-tree-past', release);
   const { runtime } = w.world;
@@ -130,7 +135,6 @@ test('the past of a tree', { timeout: 600_000 }, async (t) => {
         entityId: `northstar.app:entity.${type}`,
         recordId,
         company: COMPANY,
-        companies: [COMPANY],
         which,
         ...more,
       }),
@@ -149,6 +153,13 @@ test('the past of a tree', { timeout: 600_000 }, async (t) => {
       () => 'Thing',
       false,
     );
+  /** Ben opens yards, which are of no company, and all else in one alone. */
+  const inOneCompany = (company: string) =>
+    w.holdsOnly(
+      w.ben,
+      { key: 'technician', may: (id) => /custom_yard_/u.test(id) },
+      { key: 'helper', may: () => true, in: company },
+    );
   /** Past every program: no document is left. */
   const behind = (type: string, id: string, at: string, to: string | null) =>
     w.admin.query(
@@ -162,6 +173,7 @@ test('the past of a tree', { timeout: 600_000 }, async (t) => {
     const oak = await add(NOOK, 'Oak');
     const ash = await add(NOOK, 'Ash');
     const hut = await add(CABIN, 'Hut');
+    const yard = randomUUID();
     const key = await add(TRINKET, 'Key', { in_nook: oak });
 
     await t.test('what stood in it, and where it stood, meet', async () => {
@@ -214,6 +226,31 @@ test('the past of a tree', { timeout: 600_000 }, async (t) => {
       assert.equal(cells[0]![3], 'Now');
       assert.equal(cells[1]![3], 'Not recorded');
     });
+
+    await t.test('an ID typed in capitals is the same record', async () => {
+      const pit = await add(NOOK, 'Pit');
+      await add(TRINKET, 'Lead', { in_nook: pit.toUpperCase() });
+      assert.deepEqual(await told('here', NOOK, pit), [
+        ['Lead', 'from', 'now'],
+      ]);
+    });
+
+    await t.test(
+      'the function asks by the very text the index holds',
+      async () => {
+        const { rows } = await w.admin.query<{ index: string; asks: string }>(
+          `SELECT pg_get_indexdef('platform.trust_business_change_documents_named_idx'::regclass) AS index,
+                substring(prosrc FROM $1)::jsonpath::text AS asks
+           FROM pg_proc WHERE proname = 'records_once_linked'`,
+          ["jsonb_path_query_array\\(d\\.changes, '([^']+)'\\)"],
+        );
+        assert.ok(rows[0]!.asks);
+        assert.ok(
+          rows[0]!.index.includes(`'${rows[0]!.asks}'`),
+          rows[0]!.index,
+        );
+      },
+    );
 
     await t.test('a record a person may not read is not told of', async () => {
       const empty = await add(NOOK, 'Empty');
@@ -356,13 +393,12 @@ test('the past of a tree', { timeout: 600_000 }, async (t) => {
         assert.equal(
           await read('here', NOOK, bay, w.ana, {
             company: w.companyB,
-            companies: [w.companyB],
           }),
           'withheld',
         );
 
-        // A yard of all: each reads what stands there of the companies they ask.
-        const yard = randomUUID();
+        // A yard of all: whoever may read both companies reads both, and Ben,
+        // who has his role in one, that one alone.
         const made = await w.invokeAs(w.ana, 'custom_yard_create', {
           recordId: yard,
           values: { 'northstar.app:field.custom_yard_name': 'Yard' },
@@ -377,16 +413,18 @@ test('the past of a tree', { timeout: 600_000 }, async (t) => {
           w.ana,
           w.companyB,
         );
-        const inYard = async (...companies: string[]) =>
+        const inYard = async (who = w.ana) =>
           (
-            await read('here', 'custom_yard', yard, w.ana, {
-              company: null,
-              companies,
-            })
+            await read('here', 'custom_yard', yard, who, { company: null })
           ).stays.map(({ name }) => name);
-        assert.deepEqual(await inYard(COMPANY), ['Ours']);
-        assert.deepEqual(await inYard(w.companyB), ['Theirs']);
-        assert.deepEqual(await inYard(COMPANY, w.companyB), ['Theirs', 'Ours']);
+        assert.deepEqual(await inYard(), ['Theirs', 'Ours']);
+        for (const [company, name] of [
+          [COMPANY, 'Ours'],
+          [w.companyB, 'Theirs'],
+        ] as const) {
+          await inOneCompany(company);
+          assert.deepEqual(await inYard(w.ben), [name]);
+        }
 
         const found = async (tenant: string) => {
           const client = await w.admin.connect();
@@ -425,20 +463,33 @@ test('the past of a tree', { timeout: 600_000 }, async (t) => {
         compiledApplication: release,
       });
       try {
-        const page = async (local: string, id: string) =>
+        const page = async (local: string, id: string, who = w.ana) =>
           (
             await fetch(
-              `${app.baseUrl}/?surface=${encodeURIComponent(`northstar.app:surface.${local}_detail`)}&record=${id}&${encodeURIComponent(`northstar.app:parameter.${local}_get_legal_entity_scope`)}=${COMPANY}`,
-              { headers: { cookie: `northstar-demo-actor=${w.ana.actor}` } },
+              `${app.baseUrl}/?surface=${encodeURIComponent(pageOf(local))}&record=${id}${
+                // A yard is of no company, and its page asks for none.
+                local === YARD
+                  ? ''
+                  : `&${encodeURIComponent(`northstar.app:parameter.${local}_get_legal_entity_scope`)}=${COMPANY}`
+              }`,
+              { headers: { cookie: `northstar-demo-actor=${who.actor}` } },
             )
           ).text();
         const shown = await page(NOOK, oak);
-        assert.ok(shown.includes('The past of this nook'));
+        assert.ok(shown.includes('The past of this place'));
         assert.ok(shown.includes(`data-known="${STOOD_HERE_SOURCE}"`));
         const [, table = ''] = shown.split(`data-known="${STOOD_HERE_SOURCE}"`);
         assert.match(table, /What was here[^]*Ash[^]*Now[^]*Bell[^]*Key/u);
         // Nobody placed it on the page of a cabin.
         assert.doesNotMatch(await page(CABIN, hut), /recordtree:source/u);
+        // The nooks of two companies in a yard of all.
+        const all = await page(YARD, yard);
+        assert.match(all, /Theirs[^]*Now/u);
+        assert.match(all, /Ours[^]*Now/u);
+        await inOneCompany(COMPANY);
+        const his = await page(YARD, yard, w.ben);
+        assert.match(his, /Ours[^]*Now/u);
+        assert.doesNotMatch(his, /Theirs/u);
       } finally {
         await app.close();
       }
