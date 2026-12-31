@@ -17,7 +17,7 @@ The same block without a type makes one list of words that mean the same. Write 
 - Why "Codes of a partner" is not widened: a code there belongs to a pair and stands for one thing only. A name belongs to one record, and two may share it.
 
 ## Claims
-1. **The place in the search** (`search-places.ts`, `registerNamedPlace`): each part of the product adds its own from its own file. What a place finds is read through the type's own list as the person before it is told. FILE-SEARCH-1 and RECORD-TREE-1 build on 
+1. **The place in the search** (`search-places.ts`, `registerNamedPlace`): each part of the product adds its own from its own file. What a place finds is read through the type's own list as the person before it is told. FILE-SEARCH-1 and RECORD-TREE-1 build on 27fede530f.
 2. **One reading** (`runtime/src/other-names.ts`), by the lists people have. Every list search asks for the names of its type by the right of the names' own list (`namesToSearch`, the gateway). Without that right the search goes on without them, in the words of a search that finds nothing.
 3. **A name typed exactly is an exact hit.** Alone it opens the record; two that share it are shown for the person to choose; a file refuses the row and names both.
 4. **Companies apart.** Names stand in the company of their records. Names of a type all companies share are shared too: a name kept by one company on such a record is refused, by Customize and by the compiler.
@@ -38,4 +38,5 @@ Of each type 12 texts are kept ready for a search. A text beyond those, and a lo
 ## Decisions
 - One block for names and for words, and one list of words for all companies.
 - Names and words are not told as records of their own in "Find anything": what is called so is.
+- A box to choose an item from finds it by an alias also where that box did not ask for aliases. `catalog-extras` said the opposite until now, and its line is turned round.
 - Another word is never "Exactly": the record opens by itself only for a name or a number that was typed.
