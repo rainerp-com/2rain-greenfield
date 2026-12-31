@@ -1,0 +1,3 @@
+by PROGRAMS-ROLE-1, 2026-12-31T21:25Z
+
+PROGRAMS-ROLE-1 is BUILT at cd87262bb531408d6c8d22ddc9e315e5dd2dbb53 on packet/PROGRAMS-ROLE-1, with PROGRAMS-SIGNED-1 at 0de6a6e09 (apps half too) merged in. NOT READ YET: READ-PROGRAMS-ROLE-1 is recruited at 35cbba77a1; after it came only words of the record and one line of a unit test. It is not joined before an ACCEPT. The reader wakes me: I cure the musts, then post open for-PROGRAMS-SIGNED-1 with the commit. An owner gives a workflow that a record starts a role for programs, and takes it away, by passkey; shut by the word programs. Red and not of it: workflow-host "Booking registers a bounded sweep" (finding-programs-signed-workflow-host-red).
