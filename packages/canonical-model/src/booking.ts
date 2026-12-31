@@ -114,9 +114,9 @@ export const BOOKING_MOMENTS_OPERATION_READER = 262;
  * migration 0397; an older runtime would refuse the key unnamed. */
 export const BOOKING_LATE_END_OPERATION_READER = 279;
 /** ROUTES-3B: a set whose times change together, or whose roles book what a
- * link names, needs migration 0452; an older runtime would refuse the act
+ * link names, needs migration 0453; an older runtime would refuse the act
  * unnamed, and would hold a role that its record names nothing for. */
-export const BOOKING_SET_TIMES_OPERATION_READER = 414;
+export const BOOKING_SET_TIMES_OPERATION_READER = 415;
 export const hasBookingSetTimes = (revision: unknown): boolean => {
   const operations = (revision as { readonly operations?: unknown } | null)
     ?.operations;
