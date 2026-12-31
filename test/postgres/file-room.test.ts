@@ -256,6 +256,9 @@ test(
         async () => {
           const next = await w.record('Loads');
           const realm = { tenantId, environmentId };
+          // Room enough of its own, whatever the case before left.
+          await w.hold(['addFiles', 'openFiles']);
+          await roomOf(3 * 1024 * MiB);
           const said = await fileRoom(pool as never, realm, {
             serverGib: 1,
             ruling: 'a test, today',

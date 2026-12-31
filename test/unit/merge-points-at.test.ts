@@ -147,6 +147,8 @@ const HISTORY: Answers = {
     words('ready_before_answers'),
   'a code stays on the record it was put on; scanning it opens that page, which says where a merged record leads':
     words('record_codes'),
+  'how much a company keeps in files and a small copy of a stored picture; both hang on the bytes, which a merge does not touch':
+    words(`file_room file_small_pictures`),
   'a small copy of a file for outside; the worker takes it away once its record is archived':
     words(`outside_pictures`),
   'an email of a document stays with it; one that still waits is stopped by name when its document or customer is merged away (`document_email_next`)':
@@ -233,7 +235,7 @@ const NO_RECORD = [
     semantic_aggregate_anchor_discrepancies semantic_aggregate_anchors
     semantic_aggregate_generations staff_change_admissions staff_role_narrowings
     staff_store_mode staff_workflow_decision_openings
-    workflow_start_limits`,
+    file_room_server workflow_start_limits`,
     'north_star_internal',
   ),
   ...words(
