@@ -1,6 +1,6 @@
 # OUTSIDE-1-A7 — "A fixed amount, or an amount of the record, is paid", before any step
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/OUTSIDE-1-A7` from packet/OUTSIDE-1-A1 at eb97c080cb. Design: `OUTSIDE-1-SITE.md`, sections 9, 16 (row A7) and 17. Critical: money.
 
@@ -31,3 +31,20 @@ Branch `packet/OUTSIDE-1-A7` from packet/OUTSIDE-1-A1 at eb97c080cb. Design: `OU
 - **The one function A2's reader calls for this kind:** `RECORD_FACT_ANSWERS.billsPaid` (`billsPaidFact`), as it does already; the amount is answered inside it. In `billsPaidAnswer` keep A2's `hold = holdsStill(asked)`. The amount's field, its currency and the customer links stand in the compiled condition, and the record's own get in `recordFactReads`, so A2 finds what it rests on. Its words "Its bills are paid as far as they have to be" want a second branch where `one.amount` is set: "CAD 500.00 is paid", or "What “Asked” says is paid". For a stranger the kind stays "no".
 - With A3 and A4: `move-condition-schema.ts`, `reader-rungs.ts`, `document-posting-engines.ts` one line each, `ai-draft-kinds.ts` untouched; the two pins of `customerBWords` (`schema`, `words`) anew.
 - **Changed beside it:** a type whose bills are made by a button that collects (`documentGenerations`, `collect`) was meant to be offered "only when it is paid" and was not, for the button was looked up by a name it does not have. It is offered now, share and all.
+- **Red on A1 already, not touched here:** `g16-linked-reads-s2`, "no reader of a change document ...": A1's `asked-of-last.ts` is missing from its list (seen red on eb97c080cb).
+
+## Proof
+- `test/postgres/paid-amount.test.ts` (13 cases on made-up types): before a bill and to the cent; money let go and used elsewhere; taken back before the action and before the hand-over; held money used on its own bill counts once; another customer; no customer; another currency; empty, below nothing, 0.00; a type that nothing bills; two visits on one bill; two at once; letting go by the figures read; who may read neither the money nor the record.
+- `test/postgres/paid-amount-clicks.test.ts`: said by clicking in Chromium, approved, put live, refused, then paid. `test/unit/paid-amount.test.ts` (8): form, assistant and approver alike, every refusal, closed, old bytes.
+- **Controls, all run red and restored:** `pa-another-customer`, `pa-another-currency`, `pa-taken-back` (the row's), `pa-two-records`, `pa-half-a-cent`, `pa-empty-amount`, `pa-amount-told`, `pa-let-go-for-less`; and two of GOING-OUT-1 that name their lines where they stand now, `going-out-credit-is-no-payment`, `going-out-figures-only-to-readers`.
+- **Green in the sandbox:** both type projects, the build with its declarations, eslint whole, prettier of the changed files, `regen-shared --check`, all control texts, language coverage, boundaries, document names; 159 unit, integration and compiler files that touch what changed; 25 PostgreSQL files, among them all of going out, asked only when, credit limit, money held, own names, trust-substrate. No migration, so grants, migrations and logins were not run.
+- **Red by the sandbox, not by this:** in `test/architecture`, run whole, three of `dependency-boundaries` and one of `repository-hygiene` want a real Docker, two of `ci-checkout` the whole history, one of `test-lock-observability` a user who is not root. Three more were red by this, are cured, and their files are green again.
+- **Time, before and after:** a refused press with a share 71 and 62 ms; with an amount 71 to 78 ms. The page of Customize for that company 468 and 473 ms, 816 and 817 KB.
+
+## Limits
+- One rule of this kind stands on an action: a share and an amount together are not asked there.
+- A fixed amount stays what it is where the bills come to less; the approver reads it, and somebody may let one go.
+- The share goes on counting held money by the record it is held for, whoever paid it: its answers are kept to the letter.
+
+## Test it yourself
+In Customize as the demo manager, "Rule on an action: only when it is paid", choose an action, type 500.00 and CAD, tick the money held that counts, approve, and press the action on a record without a bill: once as it is, once with 500.00 held for it.
