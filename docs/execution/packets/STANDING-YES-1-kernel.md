@@ -56,7 +56,7 @@ Release, policy, account, authority, stop, run, proposal; then the act's own in 
 
 ## 7. Columns and names
 Beside the grants one column of a person opens: `stock_cost_additions.principal_id`, while the caller holds a taken ask: the robot, as who did it. By name closed stay emails, "sent", approvals, limits, choices, clocks, files, equipment, rows.
-Who did it is told by one function, from the invocation: “Late fees” by itself; Ona Marsh answers for it. Never “confirmed by” or “approved by”. Writers of a name: `open_item_note_void`, `open_item_credit_free` (`open_item_bill_again` is reached by none). Readers: `ledger_reversal_posted_by`, `stock_difference_read`, `open_item_voids_of`, `open_item_freed_of`, `open_item_lines_let_go`, `journal-reversal.ts` 92 (its words too). What reads the starting person (`field-changed`, `press-told`, the history) was put right in slice 2. 
+Who did it is told by one function, from the invocation: “Late fees” by itself; Ona Marsh answers for it. Never “confirmed by” or “approved by”. Writers of a name: `open_item_note_void`, `open_item_credit_free` (`open_item_bill_again` is reached by none). Readers: `ledger_reversal_posted_by`, `stock_difference_read`, `open_item_voids_of`, `open_item_freed_of`, `open_item_lines_let_go`, `journal-reversal.ts` 92 (its words too). What reads the starting person (`field-changed`, `press-told`, the history) was put right in slice 2.
 
 ## 8. What a taken-over part could do
 | Part | Today | With this |
