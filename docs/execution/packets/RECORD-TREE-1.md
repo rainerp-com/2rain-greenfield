@@ -1,7 +1,7 @@
 # RECORD-TREE-1: a company turns links between its records into a tree
 
 Status: DESIGN, third text (reads: REVISE at 8dad659b78, five musts, and at eb6a9cc0f8, three; all are cured below)
-CI tier: pending
+CI tier: pull request
 Branch `packet/RECORD-TREE-1` from `packet/BATCH-296` c110f6b0bc. Critical: rights, company separation, locks. Slices 1 and 2 are built, closed; the rest is design, slices 4 and 6 by RECORD-TREE-4 and RECORD-TREE-6.
 
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The link, "May be changed later", the condition, the list over a source, the figure and the part of a page, each widened; one new kind of change says which links make the tree. Yes: on every type a company may change in Customize, its own and the built-in ones. No type is named in the code. The proof uses types made up in the test.

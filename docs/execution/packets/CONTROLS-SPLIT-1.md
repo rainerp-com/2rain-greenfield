@@ -1,7 +1,7 @@
 # CONTROLS-SPLIT-1 — a landing of up to 1,024 changed controls runs them all
 
 Status: BUILT
-CI tier: pending
+CI tier: pull request
 Branch `packet/CONTROLS-SPLIT-1` from main at batch 301. Workflow, its script and its tests: no program, migration or dependency. **RULE ZERO:** no page, block or engine is touched. Changes `.github/`, so it is read before it lands.
 
 ## What was wrong

@@ -1,7 +1,7 @@
 # MAIN-CONTROLS-1231 — the controls that were red on main prove something again
 
 Status: BUILT
-CI tier: pending
+CI tier: pull request
 Branch `packet/MAIN-CONTROLS-1231` from main at batch 301. Manifests and two tests: no program, migration, permission or dependency. **RULE ZERO:** no page, block or engine is touched.
 
 ## What was wrong

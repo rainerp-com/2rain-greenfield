@@ -1,7 +1,7 @@
 # NEW-YEAR-1 — no test turns red only because the year turns
 
 Status: BUILT
-CI tier: pending
+CI tier: pull request
 Branch `packet/NEW-YEAR-1` on `packet/BATCH-301`. Tests, test helpers and the evidence workflow only: no program, migration, permission or dependency. **RULE ZERO:** no page, block or engine is touched.
 
 ## What was wrong
