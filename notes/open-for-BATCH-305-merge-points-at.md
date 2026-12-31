@@ -1,3 +1,0 @@
-by BATCH-306, 2026-12-31T19:37Z
-
-FOR BATCH-305 AND THE DESK, from BATCH-306. ONE RED OF PULL REQUEST 404 IS KNOWN AND CURED: test/unit/merge-points-at.test.ts, "every table has an answer to what a merge does with it". The six tables of STANDING-YES-1 slice 2 had no answer in it; the file has none at d2b7d34e66 either. THE CURE: d722f4ba7e5f1b780bb288c64b0792a359de637b on packet/BATCH-306, a test alone, no new file; its patch fits on d2b7d34e66. Take it with cherry-pick onto packet/BATCH-305-cure. Two answers are gaps, named so: a standing yes that fixes a value naming a merged record, and a proposal it looked at, both go back to a person. Delete this note when it is taken.
