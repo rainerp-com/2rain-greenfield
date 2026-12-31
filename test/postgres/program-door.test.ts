@@ -1149,11 +1149,10 @@ test('a program reads one list through the door, and nothing else', async (t) =>
           const records: Readonly<Record<string, string>> = {
             'north_star_internal.credit_limit_begin':
               'platform.credit_limit_starts',
-            'platform.card_prepare': 'platform.card_collections',
-            'platform.card_recover': 'platform.card_collections',
             'platform.custody_append': 'platform.custody_grant_uses',
             'platform.ledger_apply_document_post':
               'platform.ledger_approval_grants',
+            'platform.ledger_apply_opening': 'platform.ledger_entries',
             'platform.ledger_apply_stock_setup':
               'platform.ledger_approval_grants',
             // DOOR-2: only what the act of this very transaction names; asked in
@@ -1563,8 +1562,18 @@ test('a program reads one list through the door, and nothing else', async (t) =>
             'platform.connection_link_apply':
               'lets the connector worker pass; all others need a right',
             'platform.connection_pass_take': 'for it alone',
+            'platform.connection_secret_put':
+              'lets the logins that keep such keys pass; all others need a right',
             'platform.connection_secret_read':
               'for whoever opens the keys of that kind alone',
+            'platform.pay_listen_key':
+              'for the listener of payment services alone',
+            'platform.pay_message_put':
+              'for the listener of payment services alone',
+            'platform.pay_message_refused':
+              'for the listener of payment services alone',
+            'platform.pay_work_next': 'for the connector worker alone',
+            'platform.pay_work_told': 'for the connector worker alone',
             'platform.person_ask_answer': 'for the pages’ login alone',
             'platform.person_asks': 'for the pages’ login alone',
             'platform.person_tell': 'for the pages’ login alone',
@@ -1689,6 +1698,138 @@ test('a program reads one list through the door, and nothing else', async (t) =>
         await world.newKey(planner);
         await pool.query(stood[0]!.text);
         await put();
+      },
+    );
+
+    await t.test(
+      'BATCH-298: a connection that takes payments takes no key of a program',
+      async () => {
+        const [made] = await world.byOwner<{ id: string }>(
+          "SELECT platform.pay_connection_add($1,'tern-pay',1,'acct-tern',ARRAY['CAD']) AS id",
+          [companyA],
+        );
+        await assert.rejects(
+          world.newKey({ company: companyA, connection: made!.id }),
+          /connection\.noProgram/u,
+        );
+      },
+    );
+
+    await t.test(
+      'BATCH-298: a mailbox, a feed of rows, a payment service and an app are signed once each, with the words of their own kind',
+      async () => {
+        const id = () => randomUUID();
+        const [mailbox, feed, app] = [id(), id(), id()];
+        const { owner } = world;
+        const sealed = ['v1', Buffer.alloc(12), Buffer.alloc(32)];
+        await world.byOwner('SELECT platform.mail_box_put($1,$2,$3,$4,$5,$6)', [
+          companyA,
+          mailbox,
+          {
+            address: 'office@tern.example',
+            host: 'mail.tern.example',
+            port: '465',
+            user: 'office',
+          },
+          ...sealed,
+        ]);
+        await pool.query(
+          "INSERT INTO platform.outside_services VALUES ('tern-lines','Tern lines','quantity','In its settings.')",
+        );
+        await pool.query(
+          "INSERT INTO platform.connections(tenant_id,environment_id,company_id,connection_id,connector_id,contract_version,created_by) VALUES ($1,$2,$3,$4,'tern-lines',1,$5)",
+          [tenant, environment, companyA, feed, owner],
+        );
+        await pool.query(
+          `INSERT INTO platform.outside_feeds(tenant_id,environment_id,company_id,connection_id,connector_id,source_id,label,account_there,first_day,made_by)
+             VALUES ($1,$2,$3,$4,'tern-lines','northstar.outside:source.rows','Tern lines','T-1','2026-01-01',$5)`,
+          [tenant, environment, companyA, feed, owner],
+        );
+        const [paid] = await world.byOwner<{ id: string }>(
+          "SELECT platform.pay_connection_add($1,'tern-pay',1,'acct-tern-2',ARRAY['CAD']) AS id",
+          [companyA],
+        );
+        await world.byOwner('SELECT platform.program_app_put($1,$2,$3,$4,$5)', [
+          companyA,
+          app,
+          'Tern app',
+          'Tern',
+          'Nowhere',
+        ]);
+        const kinds: readonly (readonly [string, RegExp])[] = [
+          [mailbox, /^Send this company’s papers from office@tern\.example/u],
+          [feed, /^Read all movements of T-1 at Tern lines/u],
+          [paid!.id, /to take payments of customers in CAD$/u],
+          [app, /^Connect the app Tern app$/u],
+        ];
+        for (const [connection, words] of kinds) {
+          const { terms } = await world.activate(companyA, connection);
+          const [told] = (terms as { targets: { label: string }[] }).targets;
+          assert.match(told!.label, words);
+          // The yes is used up: there is nothing left to say yes to.
+          await assert.rejects(world.activate(companyA, connection));
+        }
+        const { rows } = await pool.query<{ id: string; on: string }>(
+          `SELECT connection_id AS id, status || ' ' || revision AS on FROM platform.connections
+            WHERE connection_id = ANY($1)`,
+          [kinds.map(([one]) => one)],
+        );
+        assert.deepEqual(
+          new Map(rows.map((one) => [one.id, one.on])),
+          new Map(kinds.map(([one]) => [one, 'active 2'])),
+        );
+        const { rows: events } = await pool.query(
+          "SELECT 1 FROM platform.mailbox_events WHERE connection_id=$1 AND what='connected'",
+          [mailbox],
+        );
+        assert.equal(events.length, 1, 'the mailbox was not told, or twice');
+      },
+    );
+
+    await t.test(
+      'BATCH-298: no app closes a month, and the boxes for people who look at the books bring it nothing',
+      async () => {
+        const boxes = [
+          'closes_month',
+          'prepares_month',
+          'adds_parties',
+        ] as const;
+        const all = await world.role(
+          boxes.map(
+            (one) =>
+              [
+                `northstar.roles:permission.${one}`,
+                `northstar.roles:scope.${one}`,
+              ] as const,
+          ),
+        );
+        const person = randomUUID();
+        await world.member(person, all, companyA);
+        await world.member(planner.principal, all, companyA);
+        const held = (principal: string) =>
+          world.as(pool, principal, async (client) =>
+            (
+              await client.query<{ held: boolean }>(
+                `SELECT north_star_internal.role_press_held(tick,$1) AS held
+                     FROM unnest(ARRAY['closeMonth','prepareMonth','addParties']) tick`,
+                [companyA],
+              )
+            ).rows.map((one) => one.held),
+          );
+        assert.deepEqual(await held(person), [true, true, true]);
+        assert.deepEqual(await held(planner.principal), [false, false, false]);
+        // A role text that says both, however it came there: the form refuses it.
+        const looks = ['closeMonth', 'readBank', 'seeCompany'];
+        const brings = async (choices: readonly string[]) =>
+          (
+            await pool.query<{ n: number }>(
+              `SELECT jsonb_array_length(north_star_internal.staff_choice_grants('{}',
+                 jsonb_build_object('applicationPermissions','[]'::jsonb,'choices',$1::jsonb))) AS n`,
+              [JSON.stringify(choices)],
+            )
+          ).rows[0]!.n;
+        assert.equal(await brings(looks), 3);
+        assert.equal(await brings(['app', ...looks]), await brings(['app']));
       },
     );
 

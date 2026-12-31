@@ -414,6 +414,91 @@
           "expected": "is tried out"
         }
       ]
+    },
+    {
+      "name": "b298-gain-nobody-read-planned",
+      "claim": "What a use of money gains or loses at home is read by a person before it is booked. The mutant lets the assistant plan it without a word.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "      if (await this.#useWords(view, step.operation, step.recordId, given))\n        throw new ToolInputError(USE_ON_ITS_PAGE);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/books-hands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-hands.test.ts",
+          "name": "BATCH-298: money in another currency: what a use gains or loses is read on the page of the payment, never booked by the assistant",
+          "expected": "planId"
+        }
+      ]
+    },
+    {
+      "name": "b298-gain-nobody-read-run",
+      "claim": "The same where the gain or loss came after the card. The mutant books it.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "          if (\n            step.uses &&\n",
+      "replacement": "          if (\n            !step.uses &&\n",
+      "test": {
+        "files": ["test/postgres/books-hands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-hands.test.ts",
+          "name": "BATCH-298: money in another currency: what a use gains or loses is read on the page of the payment, never booked by the assistant",
+          "expected": "also books a gain or a loss"
+        }
+      ]
+    },
+    {
+      "name": "b298-program-key-for-payments",
+      "claim": "No key of a program is made for a connection that takes payments of customers. The mutant asks only which login opens its keys.",
+      "file": "db/migrations/0469_program_door.sql",
+      "original": " OR c.takes_payments_in IS NOT NULL THEN\n",
+      "replacement": " THEN\n",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "BATCH-298: a connection that takes payments takes no key of a program",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "b298-app-closes-a-month",
+      "claim": "An app presses nothing that a box of a role opens for a person, closing the books of a month among them. The mutant asks only whether it is an AI employee.",
+      "file": "db/migrations/0469_program_door.sql",
+      "original": "    ('north_star_internal', 'role_press_held', 'platform.is_ai_employee(', 'north_star_internal.is_not_a_person('),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "BATCH-298: no app closes a month, and the boxes for people who look at the books bring it nothing",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "b298-app-gets-the-box",
+      "claim": "The boxes for people who look at the books, or close a month, bring a role for an app nothing. The mutant gives an app the right to close.",
+      "file": "db/migrations/0469_program_door.sql",
+      "original": "    ('north_star_internal', 'staff_choice_grants', 'WHERE t ? ''closeMonth''', 'WHERE t ? ''closeMonth'' AND NOT t ? ''app'''),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "BATCH-298: no app closes a month, and the boxes for people who look at the books bring it nothing",
+          "expected": "strictly equal"
+        }
+      ]
     }
   ]
 }

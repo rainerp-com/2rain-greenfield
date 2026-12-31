@@ -22,6 +22,7 @@ import {
   type Json,
   type MonthlyBooksWorld,
 } from './monthly-books-world.js';
+import { NO_OTHER_CURRENCIES } from './books-design.js';
 import { questionList } from './question-list.js';
 import { sendButton } from './send-button.js';
 
@@ -49,6 +50,7 @@ export function tellDesign() {
   const asks = questionList(booksAuthored([]));
   const limits = aiLimitButtons(booksAuthored([]));
   const plain = [
+    NO_OTHER_CURRENCIES,
     ...asks.patches,
     ...limits,
     {

@@ -80,7 +80,15 @@ test('a role for an app reads, and has nothing that is for a person', () => {
       choices,
     },
   });
-  for (const no of [['appShared'], ['app', 'openFiles'], ['app', 'customers']])
+  for (const no of [
+    ['appShared'],
+    ['app', 'openFiles'],
+    ['app', 'customers'],
+    // LOOK-ONLY-1: the three boxes for people who look at the books.
+    ['app', 'closeMonth'],
+    ['app', 'readBank'],
+    ['app', 'seeCompany'],
+  ])
     assert.equal(RoleChoicesSchema.safeParse(no).success, false, no.join());
   const made = applyCustomizationPatches(authored, [
     CustomizationPatchSchema.parse(
