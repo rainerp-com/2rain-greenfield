@@ -237,7 +237,7 @@ import { structureBindings } from '../../canonical-model/src/structure.js';
 import { PARTNER_CODE_TAKEN, partnerCodeTaken } from './partner-code-guard.js';
 import { requireAcyclicStructure } from './structure-guard.js';
 import {
-  holdTreesOfLink,
+  holdTreesOf,
   RECORD_TREE_REFUSED,
   recordTreeRefused,
 } from './record-tree-guard.js';
@@ -6849,6 +6849,22 @@ export class PostgresModuleRuntimeInterpreter
                   recordId: parsedInput.recordId,
                   relations: {},
                 },
+              ),
+            );
+          // RECORD-TREE-1: whoever may move a record in a tree, or bring one
+          // back, waits for another who does before the record is held. Any
+          // link of its type: its place can follow the one that is changed.
+          if (
+            (request.definition.effect.kind === 'setRelationEffect' ||
+              request.definition.effect.kind === 'restoreRecordEffect') &&
+            (!entity.legalEntity || request.recordCompanyId)
+          )
+            await withModuleRuntimeRole(client, () =>
+              holdTreesOf(
+                client,
+                request.view.projections.surface.payload,
+                entity.entityId,
+                entity.legalEntity ? request.recordCompanyId! : null,
               ),
             );
           recordCompany = entity.legalEntity
@@ -16017,18 +16033,6 @@ async function prepareMutationBody(
     },
     (code, message) => failure(code, message, request.definition.operationId),
   );
-  // RECORD-TREE-1: whoever moves a record in a tree waits here for another who
-  // does, before the record is locked.
-  if (kind === 'setRelationEffect' && input.linkSet && !verifying)
-    await holdTreesOfLink(
-      client,
-      request.view.projections.surface.payload,
-      input.linkSet.relationId,
-      entity.legalEntity
-        ? (input.editCompany ??
-            (await readRecordCompany(client, entity, input.recordId)))
-        : null,
-    );
   if (kind === 'setRelationEffect')
     return prepareLinkSet(
       client,

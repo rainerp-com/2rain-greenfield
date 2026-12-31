@@ -215,7 +215,7 @@ const SECTION_EXEMPT: Exempt = {
   'it says of the design itself what it is, or how it was tried':
     'assertions canonicalizationProfileVersion hashAlgorithm impactAnalyses kind languageVersion normalizationProfileVersion schemaVersion',
   'it shows, finds, prints or sends what is there':
-    'changeHistories companyBudget companyLook customerLinks documentEmails documentTemplatePointers documentTemplateRevisions dueRules farDates firstPages mapPlacements menuCounts monthlyBooks newBeside noBillYetRules orderedCosts outsidePages outsideViews ownPages partnerCodes stepDeadlines',
+    'changeHistories companyBudget companyLook customerLinks documentEmails documentTemplatePointers documentTemplateRevisions dueRules farDates firstPages mapPlacements menuCounts monthlyBooks newBeside noBillYetRules orderedCosts outsidePages outsideViews ownPages partnerCodes recordTrees stepDeadlines',
   'which records can have codes; a code is no field of theirs': 'recordCodes',
   'the copy writes each field from the same field of the first record':
     'recordCopies',

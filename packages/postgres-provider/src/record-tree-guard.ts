@@ -63,17 +63,18 @@ async function holdTree(
   if (company !== null) await hold(company, created);
 }
 
-/** Before a chosen link is changed and its record is locked: the keys of its
- * trees, in one order, so that two such moves wait and do not collide.
+/** Before a link of a saved record is changed and any row is locked for it: the
+ * keys of the trees its type stands in, in one order. Without it two who move
+ * two records into each other would each hold the row the other needs.
  * `company`: null where all companies share the record. */
-export async function holdTreesOfLink(
+export async function holdTreesOf(
   client: PoolClient,
   surfacePayload: unknown,
-  relationId: string,
+  entityId: string,
   company: string | null,
 ): Promise<void> {
   for (const tree of pinnedRecordTrees(surfacePayload))
-    if (tree.links.some((link) => link.relationId === relationId))
+    if (tree.links.some(({ from }) => from === entityId))
       await holdTree(client, tree, company, false);
 }
 

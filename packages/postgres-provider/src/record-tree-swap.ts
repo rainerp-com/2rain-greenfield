@@ -25,6 +25,12 @@ const FAULTS = {
     `The tree “${tree}” would go deeper than ${String(RECORD_TREE_LEVELS)} levels. Move the lowest records further up, then switch again. Nothing was changed.`,
 } as const;
 
+/** Every save of the company waits behind the switch while the check runs, so it
+ * has a limit of its own; 200,000 records take under a second. */
+const CHECK_LIMIT_MILLISECONDS = 5_000;
+const TOO_LONG = (tree: string) =>
+  `The records that are there already could not be checked for the tree “${tree}” in ${String(CHECK_LIMIT_MILLISECONDS / 1_000)} seconds, so it was not switched on. Nothing was changed. Switch again when fewer people are at work.`;
+
 export class RecordTreeStoredRefusal extends Error {
   readonly code = RECORD_TREE_STORED;
 }
@@ -79,15 +85,29 @@ export async function assertStoredTreesFit(
   );
   if (!changed.length) return;
   const storage = await storageOf(client, target);
+  const limits = await client.query<{ was: string }>(
+    "SELECT current_setting('statement_timeout') AS was",
+  );
+  const limit = (to: string) =>
+    client.query("SELECT set_config('statement_timeout', $1, true)", [to]);
+  await limit(String(CHECK_LIMIT_MILLISECONDS));
   for (const tree of changed) {
-    const fault = await client.query<{ fault: keyof typeof FAULTS | null }>(
-      'SELECT north_star_internal.record_tree_fault($1::jsonb, $2) AS fault',
-      [JSON.stringify(treeTypes(storage, tree)), RECORD_TREE_LEVELS],
-    );
+    const fault = await client
+      .query<{ fault: keyof typeof FAULTS | null }>(
+        'SELECT north_star_internal.record_tree_fault($1::jsonb, $2) AS fault',
+        [JSON.stringify(treeTypes(storage, tree)), RECORD_TREE_LEVELS],
+      )
+      .catch((error: unknown) => {
+        // Never skipped: a check that is not finished refuses the switch.
+        if ((error as { code?: unknown }).code === '57014')
+          throw new RecordTreeStoredRefusal(TOO_LONG(tree.label));
+        throw error;
+      });
     const said = fault.rows[0]!.fault;
     if (said !== null)
       throw new RecordTreeStoredRefusal(FAULTS[said](tree.label));
   }
+  await limit(limits.rows[0]!.was);
 }
 
 /** The names a release gives its record types and links in the database. */

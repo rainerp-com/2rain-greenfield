@@ -16,21 +16,23 @@ import {
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import type { LinkChangeAnswer } from '../../packages/postgres-provider/src/link-change-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
-import { link, shoreTypes } from './record-tree-types.js';
+import { linkLaterPages, type Preview } from './link-later-world.js';
+import { entity, link, shoreTypes } from './record-tree-types.js';
 
 const N = 'northstar.app:';
 
 export interface Placed {
   readonly recordId: string;
-  revision: number;
 }
 interface Outcome {
   readonly outcome: string;
   readonly readBack?: Placed | null;
   readonly error?: { code?: string; message?: string };
 }
-type Kind = 'cabin' | 'nook' | 'trinket';
+type Kind = 'cabin' | 'nook' | 'trinket' | 'chart' | 'shelf';
 const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
 
 /** "CODE: message" of a refused result or a thrown typed error. */
@@ -48,6 +50,7 @@ export async function shoreWorld(
   connection: PoolConfig,
   pool: Pool,
   tenantSlug: string,
+  more: readonly Record<string, unknown>[] = [],
 ) {
   const { user, host, port, database } = connection;
   const databaseUrl = `postgresql://${String(user)}@${String(host)}:${String(port)}/${String(database)}`;
@@ -68,7 +71,7 @@ export async function shoreWorld(
     const activated = await activate(await approved(change));
     assert.equal(activated.status, 'activated', JSON.stringify(activated));
   };
-  await ship({ kind: 'changeSet', patches: shoreTypes() });
+  await ship({ kind: 'changeSet', patches: [...shoreTypes(), ...more] });
 
   const invoke = (local: string, input: Record<string, unknown>) =>
     app.runtime.entry.run(MANAGER, (view) => {
@@ -93,7 +96,7 @@ export async function shoreWorld(
                 )
               : null,
         },
-        app.runtime.operationMediation.issueInvocation(view, 'UI'),
+        app.runtime.operationMediation.issueInvocation(view, 'UI', COMPANY),
       );
     }) as Promise<Outcome>;
   const done = (result: Outcome): Placed => {
@@ -116,22 +119,54 @@ export async function shoreWorld(
         ]),
       ),
     });
-  /** Changes one link of a saved record, as "Change link" does. */
-  const put = async (
+  const pages = linkLaterPages({
+    run: (actor, body) =>
+      app.runtime.entry.run(
+        { headers: { cookie: `northstar-demo-actor=${actor}` } },
+        body,
+      ),
+    gateway: app.runtime.linkChanges,
+  });
+  const answered = (answer: LinkChangeAnswer): Outcome =>
+    answer.kind === 'changed'
+      ? { outcome: 'succeeded' }
+      : {
+          outcome: answer.kind,
+          error: {
+            code: answer.kind === 'refused' ? answer.reason : answer.kind,
+            message:
+              answer.kind === 'refused' ? (answer.sentence ?? '') : 'not asked',
+          },
+        };
+  /** The page "Change link" of a saved record; the yes to it comes apart. */
+  const look = async (
     kind: Kind,
     one: Placed,
     at: string,
     place: Placed | null,
-  ) => {
-    const result = await invoke(`${kind}_set_${at}`, {
-      recordId: one.recordId,
-      expectedRevision: one.revision,
-      target: place?.recordId ?? null,
-    });
-    if (result.outcome === 'succeeded')
-      one.revision = result.readBack!.revision;
-    return result;
+  ): Promise<() => Promise<Outcome>> => {
+    const ask = pages.ask(
+      `custom_${kind}`,
+      at,
+      one.recordId,
+      place?.recordId ?? null,
+    );
+    const seen = await pages.look(ask);
+    return async () =>
+      answered(
+        seen.kind === 'preview' ? await pages.yes(ask, seen as Preview) : seen,
+      );
   };
+  const put = async (...ask: Parameters<typeof look>) => (await look(...ask))();
+  const revision = async (kind: Kind, one: Placed) =>
+    (
+      await pool.query<{ revision: number }>(
+        `SELECT revision::int AS revision
+           FROM north_star_module."${physicalNameFor('table', entity(kind))}"
+          WHERE record_id = $1`,
+        [one.recordId],
+      )
+    ).rows[0]!.revision;
   return {
     app,
     pool,
@@ -139,23 +174,42 @@ export async function shoreWorld(
     activate,
     ship,
     create,
+    look,
     put,
     add: async (...ask: Parameters<typeof create>) =>
       done(await create(...ask)),
-    move: async (...ask: Parameters<typeof put>) => done(await put(...ask)),
-    archive: async (kind: Kind, one: Placed) => {
-      one.revision = done(
+    move: async (...ask: Parameters<typeof put>) => {
+      const { outcome, error } = await put(...ask);
+      assert.equal(outcome, 'succeeded', JSON.stringify(error));
+    },
+    archive: async (kind: Kind, one: Placed) =>
+      done(
         await invoke(`${kind}_archive`, {
           recordId: one.recordId,
-          expectedRevision: one.revision,
+          expectedRevision: await revision(kind, one),
         }),
-      ).revision;
-    },
-    restore: (kind: Kind, one: Placed) =>
+      ),
+    restore: async (kind: Kind, one: Placed) =>
       invoke(`${kind}_restore`, {
         recordId: one.recordId,
-        expectedRevision: one.revision,
+        expectedRevision: await revision(kind, one),
       }),
+    /** What the record stands in, as it is stored. */
+    place: async (kind: 'nook' | 'trinket' | 'shelf', one: Placed) => {
+      const at = (kind === 'shelf' ? ['in_shelf'] : ['in_nook', 'in_cabin'])
+        .map(
+          (local) =>
+            `"${physicalNameFor('column', `${link(`${kind}_${local}`)}/target-record-id`)}"`,
+        )
+        .join(', ');
+      const { rows } = await pool.query<{ place: string | null }>(
+        `SELECT coalesce(${at})::text AS place
+           FROM north_star_module."${physicalNameFor('table', entity(kind))}"
+          WHERE record_id = $1`,
+        [one.recordId],
+      );
+      return rows[0]!.place;
+    },
     async close() {
       await opened.close();
       await app.close();
