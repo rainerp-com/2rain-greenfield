@@ -1,4 +1,4 @@
-by ROUTES-3C, 2026-12-31T04:31Z
+by ROUTES-3C, 2026-12-31T05:24Z
 
-Plan a day: one yes puts the work of one day into the trips that go out on it (slice 3 of ROUTES-3, the last). Built on packet/ROUTES-3C from 0a74f34d82 (BATCH-303); last tests and controls running, then its read. Built closed.
-Files: packages/canonical-model/src place-plan-day.ts (new), place-plan-route.ts, place-plan-schema.ts, place-plan.ts, route-search.ts (goods that stand on one given carrier or stay on board, a base that loads once), step-catalog.ts (`planDay`), reader 416; packages/customization: the kind declarePlacePlan and its words; packages/postgres-provider/src place-plan-engines.ts, place-plan-read.ts, plan-holds-fact.ts (`holdPlanLinks` takes `tripIds`), place-plan-day-thread.ts and -worker.ts (new); tests place-plan-day*, place-plan-fit, helpers place-plan-bookings.ts. No migration, right or table.
+Plan a day. ACCEPTED at 1d0d2a8894660ebf4fc0475c2279abf71df00ada on packet/ROUTES-3C (reviews/ROUTES-3C-2.md); it holds packet/BATCH-303 at 1459431a8. For M-1: take that commit. No migration, right or table; closed.
+At the join: three lists meet (ci.yml, package.json, reachability-producers.ts: take the batch's side, then regen-shared); add PLACE_PLAN_DAY_SURFACE_READER beside PLACE_PLAN_SURFACE_READER in test/unit/line-host.test.ts. Suite postgres-916 and reader 416 are provisional.
