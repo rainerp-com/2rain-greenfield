@@ -1,6 +1,6 @@
 # PROGRAMS-ROLE-1: an owner gives a workflow that a record starts a role made for programs
 
-Status: DRAFT (built; neighbouring suites and controls are running)
+Status: DRAFT (code whole; its read, and the last runs on the merged tree, are under way)
 CI tier: pull request
 Branch `packet/PROGRAMS-ROLE-1` from `packet/PROGRAMS-SIGNED-1` at c40239b002, with its 0de6a6e09 merged in, which holds PROGRAMS-APPS-SIGNED-1. Critical: a way to give a right. Joined with PROGRAMS-SIGNED-1. Ruling: note `open-for-PROGRAMS-SIGNED-1`.
 
@@ -28,7 +28,12 @@ Branch `packet/PROGRAMS-ROLE-1` from `packet/PROGRAMS-SIGNED-1` at c40239b002, w
 What it does BY ITSELF needs the tick "by itself" and an act that the release lets a program do alone (`app-alone.ts`), which is narrower than what a workflow could be approved for. For another act the page says: let it propose it. APP-COMPARISON: leave it so.
 
 ## Checked (Node 22.24.0, PostgreSQL 16 in the sandbox)
-CHECKED_HERE
+- **In the real sign-in, word on in the test alone** (`programs-role`, 11 steps): it stands still without a role; only an owner chooses, only a role for programs; nothing before the passkey, and not when another role was chosen after the page was read; it works; no person holds the role and a person's role gives nothing; a version of the role with less is taken, with more refused; taken away, a run that waits stops at its next step; an approver without the right stops it; a version that names more gets no more; given by clicking in Chromium and signed with a passkey; word off: put, list and signature refuse, also past the application.
+- `programs-role-shared` (6 steps, a made-up shared type): read and mark; without the mark; in two roles; no act; not what the approver may not read.
+- Before the last merge, each green on its own: `programs-signed`, `workflow-consumer`, `-clock`, `-clock-each`, `-condition`, `-told-doors`, `-mail`, `-file-starts`, `-record-transitioned`, `-company-query`, `staff-workflow-decision`, `staff-company-memberships`, `program-apps`, `program-app-do`, `one-key-list`, `staff-decision-registry`; `workflow-flow`, `step-buttons`, `design-writes`; ten architecture files; both type checks.
+- Five controls, each red for its reason (`of-a-person-gives-nothing` is run again after a correction of the test).
+- **Red and not of it:** `workflow-host` "Booking registers a bounded sweep" (its made-up pool does not know `programs_here`; told to PROGRAMS-SIGNED-1); `merge-points-at` lacks the six tables of 0498.
+- **Not run:** whole suites; `check-records.sh` (this clone has no old history); making the drafted role by clicking in the form "Staff role".
 
 ## For the joiner
 - The migration is 0501 and stays after 0499 and 0500: it renames `connection_staff_terms`, `connection_consume`, `connection_choices` to `..._apps` and wraps them, and states `program_stands_in_its_company` whole (from 0469).
