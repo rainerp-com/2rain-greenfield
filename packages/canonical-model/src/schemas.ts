@@ -128,6 +128,7 @@ import { ApprovalInOrderSchema } from './approval-steps-schema.js';
 import { MAXIMUM_VIEW_TOTALS } from './list-conditions.js';
 import { firstPageSchemas } from './first-page.js';
 import { ownPageSchemas } from './own-page.js';
+import { outsideFormSchemas } from './outside-form-schema.js';
 import { outsidePageSchemas } from './outside-page-schema.js';
 import { outsideViewSchemas } from './outside-view-schema.js';
 import { menuCountSchemas } from './menu-count.js';
@@ -4005,6 +4006,7 @@ const firstPages = {
 const outsideViews = {
   ...outsideViewSchemas(CanonicalIdSchema),
   ...outsidePageSchemas(CanonicalIdSchema),
+  ...outsideFormSchemas(CanonicalIdSchema),
 };
 const menuCounts = menuCountSchemas(CanonicalIdSchema);
 const stepDeadlines = {

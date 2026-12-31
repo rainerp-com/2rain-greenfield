@@ -4885,6 +4885,18 @@
       "versions": []
     }
   },
+  "declareOutsideForm": {
+    "change": {
+      "kind": "declareOutsideForm",
+      "entity": "northstar.app:entity.custom_repair_order",
+      "fields": ["northstar.app:field.custom_repair_order_name"]
+    },
+    "writes": {
+      "ids": ["northstar.app:outside_form.custom_repair_order_repair_order"],
+      "types": {},
+      "versions": []
+    }
+  },
   "declareCompanyLook": {
     "change": {
       "kind": "declareCompanyLook",

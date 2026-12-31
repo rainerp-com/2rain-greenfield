@@ -125,7 +125,10 @@ export const ownPageThatOpens = (
 export interface OwnPageChoice {
   readonly value: string;
   readonly label: string;
-  readonly part: Exclude<ListedPagePart, { kind: 'records' | 'late' }>;
+  readonly part: Exclude<
+    ListedPagePart,
+    { kind: 'records' | 'late' | 'form' | 'dates' | 'basket' }
+  >;
   /** The right its rows ask for, where there is one. */
   readonly permissionId: string | null;
 }

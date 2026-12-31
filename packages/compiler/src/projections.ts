@@ -103,6 +103,11 @@ import {
 } from '../../canonical-model/src/first-page.js';
 import { bindOutsideViews } from '../../canonical-model/src/outside-binding.js';
 import {
+  bindOutsideForms,
+  declaresOutsideForms,
+  OUTSIDE_FORM_SURFACE_READER,
+} from '../../canonical-model/src/outside-form.js';
+import {
   declaresOutsidePages,
   outsidePagesOf,
 } from '../../canonical-model/src/outside-page.js';
@@ -1612,6 +1617,15 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       outsidePages: outsidePagesOf(verificationPackageRevision),
+    };
+  }
+  if (declaresOutsideForms(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      outsideForms: bindOutsideForms(verificationPackageRevision),
     };
   }
   // MENU-COUNT-1: the entries of the menu that say how many there are.
@@ -3212,6 +3226,8 @@ function surfaceManifestPayload(
     declaresOutsideViews(original) || declaresOutsidePages(original)
       ? OUTSIDE_VIEW_SURFACE_READER
       : 0,
+    // OUTSIDE-1-C6: nor a form, or a part of a page that shows one.
+    declaresOutsideForms(original) ? OUTSIDE_FORM_SURFACE_READER : 0,
     declaresSidePages(original) ? SIDE_PAGE_SURFACE_READER : 0,
     declaresCompanyLook(original) ? COMPANY_LOOK_SURFACE_READER : 0,
     declaresNewBeside(original) ? NEW_BESIDE_SURFACE_READER : 0,

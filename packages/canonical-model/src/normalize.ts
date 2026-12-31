@@ -811,6 +811,13 @@ function normalizeParsed(
           compareCodeUnits(left.pageId, right.pageId),
         ),
       }),
+    // OUTSIDE-1-C6: the fields of a form keep their order too.
+    ...(authored.languageVersion === 'v6' &&
+      authored.outsideForms && {
+        outsideForms: [...authored.outsideForms].sort((left, right) =>
+          compareCodeUnits(left.formId, right.formId),
+        ),
+      }),
     // MENU-COUNT-1: emitted only when declared.
     ...(authored.languageVersion === 'v6' &&
       authored.menuCounts && {

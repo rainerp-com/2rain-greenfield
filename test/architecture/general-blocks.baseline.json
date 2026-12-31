@@ -437,6 +437,7 @@
     "resource-rows-view.ts": "stood on 27 December 2026",
     "timeline-view.ts": "stood on 27 December 2026",
     "declare-company-look.ts": "the colours, corners and row height of the whole application, from closed lists; it is of the company, not of a page (SCREENS-UPGRADE-1)",
+    "declare-outside-form.ts": "Ask outside: a form for people nobody knows, on ANY record type a company keeps, with and without stages and lines; its fields, lines, words and whose questions it asks are the company's; proof on made-up types in test/unit/outside-form.test.ts",
     "declare-outside-page.ts": "Outside page: a page for people outside made of parts (words, any Show-outside view as cards or a table, a button to a page); proof on made-up types in test/unit/outside-page.test.ts",
     "declare-outside-view.ts": "Show outside: what of ANY record type everyone, or the customer it belongs to, may be shown; proof on made-up types in test/unit/outside-view-customize.test.ts",
     "declare-odd-rule.ts": "a rule for the source \"Odd entries\" of the shared catalogue (`engine-sources.ts`), over any list or source with an amount and a day, shown by the ordinary list, report or part (odd-entries, on made-up types without money)"

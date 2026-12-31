@@ -1,0 +1,330 @@
+{
+  "version": 1,
+  "packet": "OUTSIDE-1-C6",
+  "entries": [
+    {
+      "name": "c6-form-unsigned",
+      "claim": "A form that differs from what an owner signed never goes out (outside access).",
+      "file": "packages/canonical-model/src/outside-door.ts",
+      "original": "digest: digestOf([signs, fieldIds.map((id) => [id, made(id)])]),",
+      "replacement": "digest: digestOf([form.formId]),",
+      "test": {
+        "files": ["test/unit/outside-form.test.ts"],
+        "namePattern": "an owner signs the form whole, with what the action it names asks"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-form.test.ts",
+          "name": "an owner signs the form whole, with what the action it names asks",
+          "expected": "outside-c6-signed"
+        }
+      ]
+    },
+    {
+      "name": "c6-step-unsigned",
+      "claim": "A form closes when the action it names asks something else (outside access).",
+      "file": "packages/canonical-model/src/outside-form.ts",
+      "original": "        at.move.conditions ?? null,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/outside-form.test.ts"],
+        "namePattern": "an owner signs the form whole, with what the action it names asks"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-form.test.ts",
+          "name": "an owner signs the form whole, with what the action it names asks",
+          "expected": "outside-c6-step"
+        }
+      ]
+    },
+    {
+      "name": "c6-gate",
+      "claim": "A stranger never fills in what an action waits for (permissions).",
+      "file": "packages/canonical-model/src/outside-form.ts",
+      "original": "gates.has(fieldId) && !brings.has(fieldId)",
+      "replacement": "gates.has(`${fieldId} `) && !brings.has(fieldId)",
+      "test": {
+        "files": ["test/unit/outside-form.test.ts"],
+        "namePattern": "a field that an action, an approval or a page for outsiders looks at is a person’s to answer"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-form.test.ts",
+          "name": "a field that an action, an approval or a page for outsiders looks at is a person’s to answer",
+          "expected": "it was accepted"
+        }
+      ]
+    },
+    {
+      "name": "c6-approval-is-a-gate",
+      "claim": "A stranger never fills in what decides who approves (permissions).",
+      "file": "packages/canonical-model/src/outside-form.ts",
+      "original": "return { ...move, approvalConditions: [amount, by, lines, inOrder] };",
+      "replacement": "return { ...move, approvalAsks: [amount, by, lines, inOrder] };",
+      "test": {
+        "files": ["test/unit/outside-form.test.ts"],
+        "namePattern": "a field that an action, an approval or a page for outsiders looks at is a person’s to answer"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-form.test.ts",
+          "name": "a field that an action, an approval or a page for outsiders looks at is a person’s to answer",
+          "expected": "it was accepted"
+        }
+      ]
+    },
+    {
+      "name": "c6-shows-itself",
+      "claim": "What a stranger sends never puts itself on a page for everyone (outside access).",
+      "file": "packages/canonical-model/src/outside-form.ts",
+      "original": "{ showsConditions: shows }",
+      "replacement": "{ showsThese: shows }",
+      "test": {
+        "files": ["test/unit/outside-form.test.ts"],
+        "namePattern": "a field that an action, an approval or a page for outsiders looks at is a person’s to answer"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-form.test.ts",
+          "name": "a field that an action, an approval or a page for outsiders looks at is a person’s to answer",
+          "expected": "it was accepted"
+        }
+      ]
+    },
+    {
+      "name": "c6-also-another",
+      "claim": "What another action looks at as well stays the company’s, also where the named action asks it (permissions).",
+      "file": "packages/canonical-model/src/outside-form.ts",
+      "original": "|| !gates.has(about!),\n",
+      "replacement": "|| !Object.is(gates.has(about!), 0),\n",
+      "test": {
+        "files": ["test/unit/outside-form.test.ts"],
+        "namePattern": "what the named action asks is the exception, unless something else looks at it as well"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-form.test.ts",
+          "name": "what the named action asks is the exception, unless something else looks at it as well",
+          "expected": "it was accepted"
+        }
+      ]
+    },
+    {
+      "name": "c6-certain-answer",
+      "claim": "A kind that wants a certain answer is never a stranger’s (permissions).",
+      "file": "packages/canonical-model/src/outside-form.ts",
+      "original": "          kind,\n          brought: broughtByOutside(kind),\n          ...(thing !== undefined",
+      "replacement": "          kind,\n          brought: broughtByOutside(kind) ?? 'filledIn',\n          ...(thing !== undefined",
+      "test": {
+        "files": ["test/unit/outside-form.test.ts"],
+        "namePattern": "what the named action asks is the exception, unless something else looks at it as well"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-form.test.ts",
+          "name": "what the named action asks is the exception, unless something else looks at it as well",
+          "expected": "it was accepted"
+        }
+      ]
+    },
+    {
+      "name": "c6-amount",
+      "claim": "Nobody outside says an amount (money).",
+      "file": "packages/canonical-model/src/outside-form.ts",
+      "original": "  quantityFieldType: 'number',\n",
+      "replacement": "  quantityFieldType: 'number',\n  exactDecimalFieldType: 'number',\n",
+      "test": {
+        "files": ["test/unit/outside-form.test.ts"],
+        "namePattern": "no amount stands on a form, nor a number that could be one, nor what the application writes"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-form.test.ts",
+          "name": "no amount stands on a form, nor a number that could be one, nor what the application writes",
+          "expected": "it was accepted"
+        }
+      ]
+    },
+    {
+      "name": "c6-approval-by-what-was-said",
+      "claim": "No approval goes by the price that was said outside (money).",
+      "file": "packages/canonical-model/src/outside-form.ts",
+      "original": "if (gates.has(amountField) || gates.has(atField))",
+      "replacement": "if (gates.has(atField))",
+      "test": {
+        "files": ["test/unit/outside-form.test.ts"],
+        "namePattern": "what was said outside decides nothing"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-form.test.ts",
+          "name": "what was said outside decides nothing",
+          "expected": "outside-c6-approval-by-what-was-said"
+        }
+      ]
+    },
+    {
+      "name": "c6-when-over-a-cost",
+      "claim": "Whether something is asked never tells a stranger what an item costs (money).",
+      "file": "packages/canonical-model/src/outside-form.ts",
+      "original": "      if (cost)\n",
+      "replacement": "      if (cost === '')\n",
+      "test": {
+        "files": ["test/unit/outside-form.test.ts"],
+        "namePattern": "whether something is asked never goes by a cost"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-form.test.ts",
+          "name": "whether something is asked never goes by a cost",
+          "expected": "outside-c6-when-over-a-cost"
+        }
+      ]
+    },
+    {
+      "name": "c6-met-or-not",
+      "claim": "A page for outsiders says the same whether a need of the company is met or not (permissions).",
+      "file": "packages/canonical-model/src/outside-form.ts",
+      "original": "company: asks.some(({ brought }) => brought === null),",
+      "replacement": "company: needs.some(\n      (need) =>\n        need.state !== 'met' &&\n        asks.some((ask) => ask.key === need.key && ask.brought === null),\n    ),",
+      "test": {
+        "files": ["test/unit/outside-form.test.ts"],
+        "namePattern": "a page says the same whether a need of the company is met or not"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-form.test.ts",
+          "name": "a page says the same whether a need of the company is met or not",
+          "expected": "outside-c6-met-or-not"
+        }
+      ]
+    },
+    {
+      "name": "c6-without-a-page",
+      "claim": "A form that no signed page shows goes out by nothing (outside access).",
+      "file": "db/migrations/0464_outside_form.sql",
+      "original": "$b$OR o.now->>'kind' IN ('view','form') AND NOT EXISTS$b$",
+      "replacement": "$b$OR o.now->>'kind' IN ('view') AND NOT EXISTS$b$",
+      "test": {
+        "files": ["test/postgres/outside-form.test.ts"],
+        "namePattern": "a form that no page shows goes out by nothing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-form.test.ts",
+          "name": "a form that no page shows goes out by nothing",
+          "expected": "outside-c6-no-page"
+        }
+      ]
+    },
+    {
+      "name": "c6-right",
+      "claim": "Nobody keeps a form open for what they may not do themselves (permissions).",
+      "file": "packages/canonical-model/src/outside-door.ts",
+      "original": "needs: outsideFormNeeds(def, form),",
+      "replacement": "needs: outsideFormNeeds(def, form).slice(0, 1),",
+      "test": {
+        "files": ["test/postgres/outside-form.test.ts"],
+        "namePattern": "nobody opens to strangers what they may not do themselves"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-form.test.ts",
+          "name": "nobody opens to strangers what they may not do themselves",
+          "expected": "outside-c6-right"
+        }
+      ]
+    },
+    {
+      "name": "c6-second-rule",
+      "claim": "Of two rules about one field each is held against the record (outside access).",
+      "file": "packages/canonical-model/src/outside-form.ts",
+      "original": "needs.find(({ key }) => key === ask.key);",
+      "replacement": "needs[asks.findIndex(({ about }) => about === ask.about)];",
+      "test": {
+        "files": ["test/unit/outside-form.test.ts"],
+        "namePattern": "what the reader cannot tell, or says nothing of, is never taken for all well"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-form.test.ts",
+          "name": "what the reader cannot tell, or says nothing of, is never taken for all well",
+          "expected": "outside-c6-second-rule"
+        }
+      ]
+    },
+    {
+      "name": "c6-silence",
+      "claim": "What the reader says nothing of is never taken for met (outside access).",
+      "file": "packages/canonical-model/src/outside-form.ts",
+      "original": "state: ask.only ? 'met' : 'unread' }",
+      "replacement": "state: 'met' }",
+      "test": {
+        "files": ["test/unit/outside-form.test.ts"],
+        "namePattern": "what the reader cannot tell, or says nothing of, is never taken for all well"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-form.test.ts",
+          "name": "what the reader cannot tell, or says nothing of, is never taken for all well",
+          "expected": "outside-c6-silence"
+        }
+      ]
+    },
+    {
+      "name": "c6-when-is-signed",
+      "claim": "A form closes when what its “when” goes by is made in another way (outside access).",
+      "file": "packages/canonical-model/src/outside-form.ts",
+      "original": "new Set([...fieldIds, ...by])",
+      "replacement": "new Set([...fieldIds, ...by.slice(by.length)])",
+      "test": {
+        "files": ["test/unit/outside-form.test.ts"],
+        "namePattern": "an owner signs what a “when” goes by, and reads who says it"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-form.test.ts",
+          "name": "an owner signs what a “when” goes by, and reads who says it",
+          "expected": "outside-c6-when-is-signed"
+        }
+      ]
+    },
+    {
+      "name": "c6-files",
+      "claim": "Nobody opens a place for files who may not attach one (permissions).",
+      "file": "packages/canonical-model/src/outside-form.ts",
+      "original": "        [documentAttachPermission(form.entityId), form.entityId],\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/outside-form.test.ts"],
+        "namePattern": "whoever opens a place for files may attach one themselves"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-form.test.ts",
+          "name": "whoever opens a place for files may attach one themselves",
+          "expected": "outside-c6-files"
+        }
+      ]
+    },
+    {
+      "name": "c6-yes-by-itself",
+      "claim": "What a stranger sends never stands before everyone by a value of the design (outside access).",
+      "file": "packages/canonical-model/src/outside-form.ts",
+      "original": "fieldId === only.fieldId && defaultValue !== undefined",
+      "replacement": "fieldId === only.fieldId && Object.is(defaultValue, 0)",
+      "test": {
+        "files": ["test/unit/outside-form.test.ts"],
+        "namePattern": "the yes that shows a record is no value the design fills in"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-form.test.ts",
+          "name": "the yes that shows a record is no value the design fills in",
+          "expected": "outside-c6-yes-by-itself"
+        }
+      ]
+    }
+  ]
+}

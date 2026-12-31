@@ -461,6 +461,7 @@ export * from './page-parts.js';
 export * from './own-page.js';
 export * from './outside-binding.js';
 export * from './outside-page.js';
+export * from './outside-form.js';
 export * from './outside-costs.js';
 export * from './outside-door.js';
 export * from './outside-view.js';

@@ -436,6 +436,7 @@
     "test/unit/opening-bills-customize.test.ts": 10,
     "test/unit/outside-door.test.ts": 26,
     "test/unit/outside-page-stored.test.ts": 13,
+    "test/unit/outside-form.test.ts": 22,
     "test/unit/outside-page.test.ts": 22,
     "test/unit/outside-view-customize.test.ts": 94,
     "test/unit/own-company-bills.test.ts": 7,

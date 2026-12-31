@@ -103,6 +103,8 @@ const WITHHELD: readonly RegExp[] = [
   // customer is shown. No person of a role reads by it; the page that shows
   // staff what outsiders see has to read as that person, through the gateway.
   /^outsideViews\[\]\.(?:(?:only|order|parts\[\](?:\.parts\[\])?)\.fieldId|narrowBy\[\])$/u,
+  // OUTSIDE-1-C6: what people outside fill in; it shows no record to anybody.
+  /^outsideForms\[\]\.(?:(?:lines\.)?fields\[\]\.fieldId|lines\.manyField|dates\.(?:from|until)|said\.(?:amountField|atField))$/u,
   // ROUTES-3: a list tells nothing that rests on a field kept from the person.
   /^placePlans\[\]\./u,
 ];
@@ -141,6 +143,7 @@ const OWN_PARTS: ReadonlySet<string> = new Set([
   'logicalFields',
   'operations',
   // OUTSIDE-1: for people outside; the same holds as for a hidden field.
+  'outsideForms',
   'outsideViews',
   'permissions',
   'queries',
@@ -187,6 +190,8 @@ const OWN_NAMED_BY_OTHERS: readonly RegExp[] = [
   // OUTSIDE-1: a field of a linked record, for people outside. Staff who look
   // read it through the gateway, which says of others that they are not shown.
   /^outsideViews\[\]\.parts\[\](?:\.parts\[\])?\.(?:fieldId|relationId)$/u,
+  // OUTSIDE-1-C6: a line of a form names the type by the link it is chosen by.
+  /^outsideForms\[\]\.lines\.(?:relationId|chosen\.relationId)$/u,
 ];
 
 /**

@@ -480,6 +480,7 @@ const suiteDefinitions = [
       'test/unit/opened-stages.test.ts',
       'test/unit/opening-bills-customize.test.ts',
       'test/unit/outside-door.test.ts',
+      'test/unit/outside-form.test.ts',
       'test/unit/outside-page-stored.test.ts',
       'test/unit/outside-page.test.ts',
       'test/unit/outside-view-customize.test.ts',

@@ -15,6 +15,7 @@ import {
   menuCountSources,
 } from '../../canonical-model/src/menu-count.js';
 import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
+import { outsideFormProblem } from '../../canonical-model/src/outside-form.js';
 import { outsidePageProblem } from '../../canonical-model/src/outside-page.js';
 import { outsideViewProblem } from '../../canonical-model/src/outside-view.js';
 import { stepDeadlineProblem } from '../../canonical-model/src/step-deadline.js';
@@ -703,6 +704,15 @@ export function applyCustomizationPatches(
         status: 'refused' as const,
         code: 'CUSTOMIZE_OUTSIDE_VIEW_INVALID' as const,
         message: outside.rule,
+        patchIndex: patches.length - 1,
+      });
+    // OUTSIDE-1-C6: a new thing an action, an approval or a rule looks at.
+    const outsideForm = recorded ? null : outsideFormProblem(authored);
+    if (outsideForm)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_OUTSIDE_FORM_INVALID' as const,
+        message: outsideForm.rule,
         patchIndex: patches.length - 1,
       });
     const outsidePage = recorded ? null : outsidePageProblem(authored);

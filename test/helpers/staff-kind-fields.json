@@ -69,6 +69,7 @@
   "declareFirstPage": "menu most no opensFirstFor page parts question roleKey roles texts title unsure yes",
   "declareOutsideView": "audience audience=customer audience=everyone basket basket=yes entity fields lines narrowBy onlyWhen orderBy orderDown orderDown=yes ownBy search search=yes stages title view",
   "declareOutsidePage": "audience audience=customer audience=everyone opensFirst opensFirst=yes page parts texts title",
+  "declareOutsideForm": "after dateFrom dateUntil days entity fields form from intro lines many must saidAt saidIn step title",
   "declareMenuCount": "counts entry zero zero=yes",
   "declareCompanyLook": "accent accent=blue accent=green accent=indigo accent=own accent=plum accent=rust accent=slate accent=teal brand corners corners=round corners=soft corners=square ground ground=grey ground=rose ground=sage ground=sky ground=warm ground=white labels labels=above labels=beside mode mode=dark mode=device mode=light rows rows=comfortable rows=compact",
   "declareStepDeadline": "closedFrom closedTo dayField days entity remove remove=yes state weekdays weekdays=1 weekdays=2 weekdays=3 weekdays=4 weekdays=5 weekdays=6 weekdays=7",

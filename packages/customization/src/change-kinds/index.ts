@@ -23,6 +23,7 @@ import { rowRuleKind } from './declare-row-rule.js';
 import { loadLimitsKind } from './declare-load-limits.js';
 import { placePlanKind } from './declare-place-plan.js';
 import { farDatesKind } from './declare-far-dates.js';
+import { outsideFormKind } from './declare-outside-form.js';
 import { outsidePageKind } from './declare-outside-page.js';
 import { outsideViewKind } from './declare-outside-view.js';
 import { companyLookKind } from './declare-company-look.js';
@@ -82,6 +83,7 @@ export { matchingKind } from './declare-matching.js';
 export { loadLimitsKind } from './declare-load-limits.js';
 export { placePlanKind } from './declare-place-plan.js';
 export { farDatesKind } from './declare-far-dates.js';
+export { outsideFormKind } from './declare-outside-form.js';
 export { outsidePageKind } from './declare-outside-page.js';
 export { outsideViewKind } from './declare-outside-view.js';
 export { companyLookKind } from './declare-company-look.js';
@@ -188,6 +190,7 @@ export const CHANGE_KINDS = Object.freeze([
   newBesideKind,
   outsideViewKind,
   outsidePageKind,
+  outsideFormKind,
   oddRuleKind,
   enginePartKind,
   readyBeforeKind,

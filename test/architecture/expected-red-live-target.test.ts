@@ -846,6 +846,7 @@ const PINNED_UNCLASSIFIED = [
   'batch-257-tracking-yes-by-a-robot', // DO-block trigger list (0245: the tracking switch's row)
   'bt-closed-in-sign-in', // DO block (0459, the row it puts into staff_member_closed_part; nothing later restates it)
   'c5-everybody-may-keep-a-basket', // DO-block dynamic SQL (what is taken from everybody in 0449)
+  'c6-without-a-page', // DO block (0464 changes outside_sorted in place; nothing later restates it)
   'calendar-backfill-verbatim', // INSERT seed (0073 backfill)
   'calendar-set-booking-of-its-moment', // DO block (0460 changes the readers of the frozen calendar in place; nothing later restates them)
   'confirmation-grant-issuer-log-parameters', // ALTER ROLE (0213 issuer log parameters; nothing later resets them)

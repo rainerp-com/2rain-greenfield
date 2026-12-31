@@ -90,6 +90,7 @@ const declarationKeys = {
   stateMachines: 'machineId',
   outsideViews: 'viewId',
   outsidePages: 'pageId',
+  outsideForms: 'formId',
 } as const;
 function declarations(def: Definition) {
   const ids = new Map<string, Member>();
@@ -158,6 +159,10 @@ function referencedIds(
       for (const place of [...fields!, ...lines])
         referencedIds(place.split('>'), out, skipped);
     }
+    // OUTSIDE-1-C6: a link of a line and the view it is chosen from.
+    if (kind === 'declareOutsideForm')
+      for (const place of (value as { from?: string[] }).from ?? [])
+        referencedIds(place.split('>'), out, skipped);
     // BUTTON-ACTS-1: a button whose act rests on something that went is idle,
     // and a brought one whose page went is left out: neither stops an upgrade.
     if (kind === 'engineAction') return out;

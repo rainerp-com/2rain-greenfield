@@ -596,6 +596,7 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | declareFirstPage | yes (schema) | yes | - |
 | declareOutsideView | yes (schema) | yes | - |
 | declareOutsidePage | yes (schema) | yes | - |
+| declareOutsideForm | yes (schema) | yes | - |
 | declareStepDeadline | yes (schema) | yes | - |
 | declareHeldMoney | yes (schema) | yes | - |
 | declareChangeHistory | yes (schema) | yes | - |
