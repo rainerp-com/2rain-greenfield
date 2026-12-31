@@ -102,6 +102,8 @@ export interface Block {
   readonly why: string;
   /** The records that stand wrong for it. */
   readonly waitsFor: readonly number[];
+  /** How many of its needs were met before that one: how near it came. */
+  readonly near?: number;
 }
 
 interface Val {
@@ -1038,7 +1040,9 @@ export class World {
       const made = this.#does(state, slot, act, stage);
       if (this.#missing >= 0) {
         const at = this.#missing;
-        for (const one of this.#options(at)) go(new Map(picks).set(at, one));
+        const options = this.#options(at);
+        for (const one of options) go(new Map(picks).set(at, one));
+        if (!options.length) blocked ??= this.#nothingFor(at, act);
         return;
       }
       if ('act' in made) {
@@ -1058,6 +1062,16 @@ export class World {
     go(new Map());
     this.#new = undefined;
     return seen.size ? undefined : blocked;
+  }
+  /** There is no such record to choose. */
+  #nothingFor(at: number, act: Act): Block {
+    const id = this.slots
+      .flatMap(({ links }) => [...links.values()])
+      .find((link) => link.at === at)?.id;
+    const need = act.needs.find(
+      ({ where }) => where.at === 'linked' && where.relationId === id,
+    );
+    return { act, ...(need ? { need } : {}), why: '', waitsFor: [], near: 0 };
   }
   /** One try, with what was chosen so far. */
   #does(
@@ -1157,14 +1171,14 @@ export class World {
     };
     if (act.by.kind === 'step')
       this.#why ??= `“${act.label}” is done by an engine, and by nobody here.`;
-    for (const need of act.needs) {
+    for (const [near, need] of act.needs.entries()) {
       if (need.otherwise === 'warn' || need.sometimes) continue;
       if (need.whileIn && (stage === null || !need.whileIn.includes(stage)))
         continue;
       if (made && need.want.kind !== 'stage') continue;
       if (note(this.#holds(slot, act, need, stage)))
         return {
-          ...{ act, need, why: '' },
+          ...{ act, need, near, why: '' },
           waitsFor: this.#wrong(slot, need),
         };
       if (this.#missing >= 0) return undefined;
@@ -1658,18 +1672,21 @@ export class World {
       });
     });
   }
-  /** Where an act that is done on no way comes nearest to it, and what stops it. */
+  /** Where an act that is done on no way comes nearest to it, and what stops
+   * it there. */
   stopped(
     act: Act,
   ): { readonly at: number; readonly block: Block } | undefined {
-    let best: { at: number; block: Block } | undefined;
+    let best: { at: number; block: Block; near: number } | undefined;
     for (const at of this.reached.keys()) {
       const block = this.stops(at, act);
-      // Best where something that is there stands wrong, or nothing else does.
       if (!block || (!block.need && !block.why)) continue;
-      if (!best || (!best.block.waitsFor.length && block.waitsFor.length))
-        best = { at, block };
-      if (block.waitsFor.length) break;
+      // A step comes after every need, and one thing that is there and stands
+      // wrong says more than one that is not there.
+      const near =
+        (block.step ? 1_000 : (block.near ?? act.needs.length)) * 2 +
+        Number(block.waitsFor.length > 0);
+      if (!best || near > best.near) best = { at, block, near };
     }
     return best;
   }

@@ -29,10 +29,20 @@ for (const { name, types, patches } of MADE_UP)
 
 for (const { name, expect, people, design } of FAULTS)
   test(`a fault on purpose: ${name}`, () => {
-    const { findings, verdict } = checkConfig(
+    const { findings, hints, verdict } = checkConfig(
       design(),
       people ? { people } : {},
     );
+    if (expect.hint) {
+      assert.ok(
+        hints.some(
+          (one) =>
+            one.subject.includes(expect.subject) &&
+            expect.hint!.test(one.story),
+        ),
+      );
+      return;
+    }
     const found = findings.find(
       (one) =>
         one.answer === (expect.answer ?? 'doesNotHold') &&

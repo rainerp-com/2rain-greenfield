@@ -35,6 +35,8 @@ export interface Fault {
     readonly block: string;
     readonly subject: string;
     readonly answer?: 'notKnown';
+    /** Whoever is refused puts it right there and then: told as a hint. */
+    readonly hint?: RegExp;
   };
   readonly people?: readonly Person[];
   readonly design: () => Row;
@@ -209,7 +211,7 @@ export const FAULTS: readonly Fault[] = [
   {
     name: 'a line is asked for while lines are still closed',
     expect: {
-      question: 'when',
+      question: 'order',
       block: 'condition hasLine',
       subject: 'ledger_page_action_hand_in',
     },
@@ -346,6 +348,7 @@ export const FAULTS: readonly Fault[] = [
   {
     name: 'a button needs what its form does not ask for',
     expect: {
+      hint: /“Seen on” may stay empty; whoever/u,
       question: 'marked',
       block: 'button',
       subject: 'sighting_report_generate',
@@ -405,7 +408,12 @@ export const FAULTS: readonly Fault[] = [
   },
   {
     name: 'own code reads a field that may stay empty',
-    expect: { question: 'marked', block: 'own code', subject: 'wick_create' },
+    expect: {
+      hint: /“Hours” may stay empty; whoever/u,
+      question: 'marked',
+      block: 'own code',
+      subject: 'wick_create',
+    },
     design: () =>
       designOf([
         type('Wick', [
@@ -557,7 +565,7 @@ export const FAULTS: readonly Fault[] = [
   {
     name: 'a reason that a button leaves out and nobody can add later',
     expect: {
-      question: 'when',
+      question: 'marked',
       block: 'condition textGiven',
       subject: 'report_action_file',
     },

@@ -11,13 +11,13 @@ import {
   checkConfig,
   MAX_ANSWER_SETS,
   MAX_MUST_CASES,
-  MAX_STUCK_SETS,
   MAX_WAYS_INSIDE,
   type Finding,
   type Said,
   type Stand,
   type Told,
 } from '../../packages/canonical-model/src/config-check.js';
+import { MAX_WALK_STATES } from '../../packages/canonical-model/src/config-walk.js';
 import {
   conditionsCan,
   MAX_CONDITION_CASES,
@@ -68,11 +68,16 @@ import { WORKED } from '../helpers/config-worked.js';
 
 const said = ({ answer, question, block }: Finding) =>
   `${answer} ${question} ${block}`;
-/** No fault any more (SETUP-CHECK-3): in 08 the dig can be archived, which is
- * said as a hint; in 30 the shift that was called off, and the season ends. */
+/** No fault but a hint. SETUP-CHECK-3: in 08 the dig can be archived; in 30 the
+ * shift that was called off, and the season ends. SETUP-CHECK-4, as ruled: in 26
+ * the load can be archived; in 19 and 35 whoever is refused can fill the box in
+ * there and then, and press again. */
 const FREED: Readonly<Record<string, RegExp | null>> = {
   '08': /When Permit is Refused, .*only Archive is left/u,
+  '19': /“Hours” may stay empty; whoever is refused can fill it in there/u,
+  '26': /has to be the one that .*only Archive is left/u,
   '30': null,
+  '35': /while “Tint” is empty\. Whoever is refused can fill it in there/u,
 };
 /** What is told of the wrong one, at which act; the right one holds, but for
  * what the reader found right to tell there too. `refused`: Customize or the
@@ -101,14 +106,12 @@ const TOLD: Readonly<
   '16': 'refused',
   '17': 'refused',
   '18': ['doesNotHold marked step over a link', 'batch_action_begin'],
-  '19': ['doesNotHold marked own code', 'batch_action_begin'],
   '20': 'refused',
   '21': ['doesNotHold marked rule', 'quote_action_send'],
   '22': ['doesNotHold who record', 'visit_create'],
   '23': ['doesNotHold who stage', 'pass_action_give'],
   '24': 'refused',
   '25': ['doesNotHold what rule', 'claim_repair_generate'],
-  '26': ['doesNotHold when condition linksAgree', 'load_action_send'],
   '27': ['doesNotHold who approval', 'drawing_update'],
   '28': ['doesNotHold who record', 'crate_lines_create'],
   '29': ['doesNotHold who stage', 'permit_action_use_up', 'permit'],
@@ -119,8 +122,6 @@ const TOLD: Readonly<
   '33': ['doesNotHold when condition linkedHereIn', 'job_action_finish'],
   // The right one is too large to follow, and says so.
   '34': ['doesNotHold what rule', 'barrel_action_send', 'barrel'],
-  // Both wrong: the same rule is told whatever its message is.
-  '35': ['doesNotHold marked rule', 'label_update', 'label'],
 };
 test('the designs of the reader: each wrong one is told by its right name, and its right twin holds', async (t) => {
   assert.deepEqual(
@@ -135,7 +136,7 @@ test('the designs of the reader: each wrong one is told by its right name, and i
         for (const one of types) assert.equal(said.get(entity(one)), 'holds');
         assert.equal(
           hints.some(({ story }) => story.includes('only Archive is left')),
-          freed !== null,
+          freed?.source.includes('only Archive') === true,
         );
         if (freed) assert.ok(hints.some(({ story }) => freed.test(story)));
         return;
@@ -203,9 +204,11 @@ const NEXT: Readonly<
   W09: { wrong: ['doesNotHold what rule', 'hoist_action_lift'] },
   W10: {
     wrong: ['doesNotHold marked condition textGiven', 'bell_action_hang'],
-    right: ['doesNotHold marked', /“New Bell”.* may stay empty/u],
+    hint: /“Tone” may stay empty; whoever is refused can fill it in there/u,
   },
-  W11: { wrong: [`${OPEN} stage`, 'repair_action_do', /that very one/u] },
+  // W11, W17 and X11 work on one way, which was pressed: the wheel is taken off,
+  // or the berth set free, by hand before that.
+  W11: { works: true },
   W12: {
     wrong: [`${OPEN} button`, 'flag_label_generate'],
     right: [OPEN, worked('Code')],
@@ -217,7 +220,7 @@ const NEXT: Readonly<
   },
   W15: { wrong: ['doesNotHold what rule', 'swarm_box_generate'] },
   W16: { wrong: ['doesNotHold when condition linesIn', 'tray_action_send'] },
-  W17: { wrong: [`${OPEN} stage`, 'repair_action_do', /that very one/u] },
+  W17: { works: true },
   W18: {
     wrong: [`${OPEN} rule`, 'load_action_close'],
     right: [OPEN, worked('Sacks in')],
@@ -226,7 +229,7 @@ const NEXT: Readonly<
   W19: { wrong: ['doesNotHold where filler', 'visit_create'] },
   S1: {},
   S2: {},
-  S3: { right: ['doesNotHold marked', /“New Dig”.* may stay empty/u] },
+  S3: { hint: /“Permit” is empty.* can fill it in there/u },
   S4: { hint: /When Permit is Refused, .*only Archive is left/u },
   S5: {},
   S6: {},
@@ -264,7 +267,7 @@ const NEXT: Readonly<
     wrong: [`${OPEN} rule`, 'market_action_shut_it'],
     right: [OPEN, worked('Tents up')],
   },
-  X11: { wrong: [`${OPEN} stage`, 'voyage_action_sail', /that very one/u] },
+  X11: { works: true },
   X12: {
     wrong: [`${OPEN} condition linesIn`, 'basket_action_sell'],
     right: [OPEN, worked('Verdict')],
@@ -570,9 +573,12 @@ const locked = (many: number) =>
         ]),
       ),
   ]);
-test('limit: more sets of values that stick than are followed', () => {
-  assert.ok(3 ** 7 > MAX_STUCK_SETS && 3 ** 6 < MAX_STUCK_SETS);
-  assert.ok(unknown(locked(7), 'barrel', 'barrel_action_send'));
+test('limit: more states of one small world than are followed', () => {
+  // Each size is under or over when it is closed, and all of them together.
+  assert.ok(2 ** 11 > MAX_WALK_STATES && 2 ** 6 < MAX_WALK_STATES);
+  const { findings, types } = checkConfig(locked(11));
+  assert.equal(types.get(entity('barrel')), 'notKnown');
+  assert.ok(findings.some(({ story }) => /more ways than are/u.test(story)));
   assert.deepEqual(about(locked(6), 'barrel').map(said), [
     'doesNotHold when rule',
   ]);
@@ -810,10 +816,11 @@ test('two checks are the same by their rule, never by their words', () => {
     return { ...one, rule: { ...one.rule, message } };
   };
   const told = (...checks: unknown[]) =>
-    about(
+    checkConfig(
       designOf([type('Label', [number('Width'), number('Tint')]), ...checks]),
-      'label',
-    ).map(({ subject }) => subject);
+    )
+      .hints.filter(({ story }) => /can fill it in there/u.test(story))
+      .map(({ subject }) => subject);
   const [make, edit] = [operation('label_create'), operation('label_update')];
   // The same rule in other words is told once, where the record is made.
   assert.deepEqual(

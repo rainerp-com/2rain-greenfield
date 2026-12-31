@@ -52,13 +52,13 @@ const step = {
   link: relation('trip_boat'),
   operation: operation('boat_action_cast_off'),
 };
-const told = [`marked condition textGiven ${operation('trip_action_leave')}`];
+const told = [`marked step over a link ${operation('trip_action_leave')}`];
 
 test('Customize, one change: only what it brings is told', () => {
   const before = designOf(boats);
-  assert.deepEqual(brings(before, designOf([reason], before)), told);
+  assert.deepEqual(brings(before, designOf([step], before)), told);
   // What was there before is not told again for a change of something else.
-  const live = designOf([reason], before);
+  const live = designOf([step], before);
   assert.deepEqual(brings(live, designOf([type('Oar')], live)), []);
 });
 
@@ -68,12 +68,12 @@ test('the assistant, a ready-made set and an import of a set: one change with ma
     [{ kind: 'changeSet', patches: [step, reason] }],
     before,
   );
-  assert.deepEqual(
-    brings(before, after).sort(),
-    [
-      ...told,
-      `marked step over a link ${operation('trip_action_leave')}`,
-    ].sort(),
+  assert.deepEqual(brings(before, after), told);
+  // The other member asks for what can be filled in there: a hint.
+  assert.ok(
+    checkConfig(after).hints.some(({ story }) =>
+      /“Reason” may stay empty; whoever/u.test(story),
+    ),
   );
 });
 

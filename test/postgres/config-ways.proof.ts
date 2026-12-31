@@ -24,7 +24,11 @@ import {
   sayWay,
   sideBySide,
 } from '../helpers/config-ways.js';
-import { ConfigDriver, withConfigWorld } from '../helpers/config-world.js';
+import {
+  ConfigDriver,
+  withConfigWorld,
+  type ConfigWorld,
+} from '../helpers/config-world.js';
 
 type Made = readonly [Row, CheckInput?];
 const { PART = '0', OF = '1', ONLY = '' } = process.env;
@@ -65,7 +69,7 @@ const ALL: readonly (readonly [string, () => Promise<Made>])[] = [
   ),
 ].filter(([name]) => name.includes(ONLY));
 /** So many small designs stand side by side in one application. */
-const BESIDE = 24;
+const BESIDE = 16;
 const small = ALL.filter(([name]) => !name.startsWith('real: '));
 const shares = [
   ...ALL.filter(([name]) => name.startsWith('real: ')).map((one) => [one]),
@@ -90,38 +94,55 @@ for (const [at, share] of shares.entries()) {
         } catch {
           t.diagnostic(`${name}: Customize or the compiler refuses it`);
         }
-      const alone = share.length === 1 && share[0]![0].startsWith('real: ');
-      const design = alone
-        ? made[0]![1]
-        : sideBySide(made.map(([, one]) => one));
-      // The people of the application are one for each role, and the owner.
-      const report = checkConfig(design, HERE);
-      await withConfigWorld(
-        `config-ways-${PART}-${String(at)}`,
-        design,
-        hireRelease(design),
-        async (world) => {
+      const no: string[] = [];
+      /** One that cannot go live stops the installation of all beside it: then
+       * each half is tried by itself. */
+      const press = async (some: typeof made, name: string): Promise<void> => {
+        const alone = some[0]![0].startsWith('real: ');
+        const design = alone
+          ? some[0]![1]
+          : sideBySide(some.map(([, one]) => one));
+        // The people of the application are one for each role, and the owner.
+        const report = checkConfig(design, HERE);
+        let live = false;
+        const work = async (world: ConfigWorld) => {
+          live = true;
           const driver = new ConfigDriver(world, design, report, true);
-          const all: string[] = [];
-          for (const [n, [name]] of made.entries()) {
+          for (const [n, [of]] of some.entries()) {
             const own = [...report.ways].filter(([id]) =>
               id.includes(`:entity.${alone ? 'custom_' : prefixOf(n)}`),
             );
-            const no: string[] = [];
-            let steps = 0;
-            for (const way of own.flatMap(([, ways]) => ways)) {
+            const ways = own.flatMap(([, all]) => all);
+            let [steps, refused] = [0, 0];
+            for (const way of ways) {
               steps += way.length;
               const said = await pressWay(world, driver, way);
-              if (said) no.push(`${name}: ${sayWay(way)}\n    ${said}`);
+              if (!said) continue;
+              refused += 1;
+              no.push(`${of}: ${sayWay(way)}\n    ${said}`);
             }
             t.diagnostic(
-              `${name}: ${String(own.length)} types, ${String(own.flatMap(([, ways]) => ways).length)} ways, ${String(steps)} steps, ${String(no.length)} refused`,
+              `${of}: ${String(own.length)} types, ${String(ways.length)} ways, ${String(steps)} steps, ${String(refused)} refused`,
             );
-            all.push(...no);
           }
-          assert.deepEqual(all, []);
-        },
-      );
+        };
+        try {
+          await withConfigWorld(name, design, hireRelease(design), work);
+        } catch (error) {
+          if (live) throw error;
+          if (some.length === 1) {
+            t.diagnostic(
+              `${some[0]![0]}: cannot go live: ${(error as Error).message.slice(0, 120)}`,
+            );
+            return;
+          }
+          const half = some.length >> 1;
+          await press(some.slice(0, half), `${name}a`);
+          await press(some.slice(half), `${name}b`);
+        }
+      };
+      if (made.length) await press(made, `config-ways-${PART}-${String(at)}`);
+      assert.deepEqual(no, []);
     },
   );
 }

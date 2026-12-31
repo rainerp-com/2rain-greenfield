@@ -55,7 +55,8 @@ import { WRONG } from '../helpers/config-wrong.js';
 // ------------------------------------------------ the 28 designs of the reader
 /** What has to be told of each: the question and the block; `notKnown` where
  * the design alone cannot say; `refused` where Customize takes it from nobody;
- * `holds` for the one that is right. */
+ * `only Archive` where that alone leads on, which is a hint; `holds` for the one
+ * that is right. */
 const TOLD: Readonly<Record<string, string>> = {
   'photo-after-three': 'refused',
   'photo-no-box-says-so': 'notKnown open documentFields',
@@ -64,7 +65,7 @@ const TOLD: Readonly<Record<string, string>> = {
   'when-then-no-star': 'doesNotHold marked rule',
   'must-on-the-linked-record': 'doesNotHold marked rule',
   'no-other-in-a-locked-stage': 'doesNotHold when condition noOther',
-  'links-that-never-agree-again': 'doesNotHold when condition linksAgree',
+  'links-that-never-agree-again': 'only Archive',
   'demanded-and-refused': 'notKnown open rule',
   'approver-is-the-only-asker': 'doesNotHold who approval',
   'button-into-a-check': 'doesNotHold what rule',
@@ -104,8 +105,15 @@ test('the designs of the reader: none is called good that is not, and each is to
       }
       const report = checkConfig(design(), people ? { people } : {});
       const verdicts = types.map((one) => report.types.get(entity(one)));
-      if (wanted === 'holds') {
+      if (wanted === 'holds' || wanted === 'only Archive') {
         assert.ok(verdicts.every((one) => one === 'holds'));
+        assert.equal(
+          report.hints.some(
+            ({ subject, story }) =>
+              about.test(subject) && story.includes('only Archive is left'),
+          ),
+          wanted !== 'holds',
+        );
         return;
       }
       assert.ok(
@@ -732,10 +740,13 @@ test('an engine’s act behind an action: every answer, setting, right and set-u
       ];
     };
     assert.deepEqual(ask(stormChecks(true, {})), ['holds']);
-    // The reason has a box that does not say so.
-    assert.deepEqual(ask(stormChecks(false, {})), [
-      ...['doesNotHold', 'doesNotHold marked'],
-    ]);
+    // The reason has a box that does not say so, and can be filled in there.
+    assert.deepEqual(ask(stormChecks(false, {})), ['holds']);
+    assert.ok(
+      checkConfig(stormChecks(false, {}), { companies: [shop] }).hints.some(
+        ({ story }) => /“Reason” may stay empty; whoever/u.test(story),
+      ),
+    );
     // (3) The answer is the setting: a copy that says something else is told.
     assert.deepEqual(
       ask(stormChecks(false, {}), {
@@ -782,7 +793,7 @@ test('an engine’s act behind an action: every answer, setting, right and set-u
     });
     assert.deepEqual(
       ask(both, { companies: [shop, { ...shop, name: 'harbour' }] }).sort(),
-      ['doesNotHold', 'doesNotHold marked', 'doesNotHold refused'].sort(),
+      ['doesNotHold', 'doesNotHold refused'].sort(),
     );
     const { findings } = checkConfig(both, {
       companies: [shop, { ...shop, name: 'harbour' }],
@@ -870,13 +881,20 @@ test('a value that is a file, and a right of the platform that stands in no desi
       }),
     });
     try {
-      return checkConfig(design)
-        .findings.filter(({ entityId }) => entityId === entity('job'))
-        .map(({ answer, question }) => `${answer} ${question}`);
+      const { findings, hints } = checkConfig(design);
+      return [
+        ...findings
+          .filter(({ entityId }) => entityId === entity('job'))
+          .map(({ answer, question }) => `${answer} ${question}`),
+        ...hints.flatMap(({ story }) =>
+          /“Photos” is empty\. Whoever is refused/u.test(story) ? ['hint'] : [],
+        ),
+      ];
     } finally {
       dropConfigBlock('files box (test)');
     }
   };
-  assert.deepEqual(states(false), ['doesNotHold marked']);
+  // Whoever is refused can add one there, and press again.
+  assert.deepEqual(states(false), ['hint']);
   assert.deepEqual(states(true), []);
 });

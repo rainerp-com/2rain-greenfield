@@ -165,10 +165,9 @@ export interface PossibleAct {
 }
 /** Work one design may cost, counted and never timed: past it, "not known". */
 export const MAX_CONFIG_WORK = 20_000_000;
-/** Sets of answers of programs, of stuck values and of a check's cases that are
- * followed; ways inside an act. Past each, “not known”. */
+/** Sets of answers of programs and of a check's cases that are followed; ways
+ * inside an act. Past each, “not known”. */
 export const MAX_ANSWER_SETS = 5_000;
-export const MAX_STUCK_SETS = 2_000;
 export const MAX_MUST_CASES = 4_000;
 export const MAX_WAYS_INSIDE = 1_000;
 class TooLarge extends Error {}
