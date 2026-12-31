@@ -132,8 +132,9 @@ test(
           customer?: string,
         ) => {
           const line = lineFor(from, length, units);
-          const [told] = linesOf(await ask(of, [line], { customer }));
-          const [again] = linesOf(await ask(of, [line], { customer }));
+          const whom = customer === undefined ? {} : { customer };
+          const [told] = linesOf(await ask(of, [line], whom));
+          const [again] = linesOf(await ask(of, [line], whom));
           assert.equal(again, told, 'asked twice');
           const cents = await billOf(w, of, {
             starts: from,
