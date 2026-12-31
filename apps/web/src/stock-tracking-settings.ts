@@ -1,3 +1,7 @@
+/** The way to the settings of stock, from each page of Customize that has one. */
+export const STOCK_SETTINGS_LINKS =
+  '<a href="/?customize=stock-tracking">Lot and serial numbers</a> · <a href="/?customize=stock-tracking#stock-reason">Why stock is corrected</a>';
+
 /** LOT-SERIAL-2: what the owner's lot and serial settings page shows. */
 export interface StockTrackingSettings {
   readonly owner: boolean;

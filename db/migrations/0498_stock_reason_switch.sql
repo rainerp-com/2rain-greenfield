@@ -35,9 +35,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
       AND (platform.stock_tracking_owner() OR north_star_internal.stock_part_person(c.legal_entity_id) IS NOT NULL)
 $$;
 
--- The one governed write: true when it changed something. It takes the row of the live version alone, as a go-live does: every
--- fresh business write shares that row from its start to its end (0111), so nobody corrects stock half under the one answer
--- and half under the other. It waits two seconds for whoever is saving, and nobody waits for it longer than its own moment.
+-- The one governed write: true when it changed something. It takes the row of the live version alone, as a go-live does. A
+-- posting shares that row before it reads this setting, and until it ends (0111), so none is posted half under the one
+-- answer and half under the other. It waits two seconds for whoever is saving and then gives up; others wait for its moment.
 -- updated_at stays: it says when a company began, and the oldest one is the first.
 CREATE FUNCTION platform.stock_reason_set(c uuid, ask boolean) RETURNS boolean
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp SET lock_timeout='2s' AS $$

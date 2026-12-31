@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "packet": "STOCK-REASON-1",
+  "entries": [
+    {
+      "name": "stock-reason-only-the-owner",
+      "claim": "Permission: only the owner's seat says whether a company asks why its stock is corrected; no right a role can hold does.",
+      "file": "db/migrations/0498_stock_reason_switch.sql",
+      "original": "  IF NOT platform.stock_tracking_owner() THEN RAISE EXCEPTION 'stockReason.ownerOnly' USING ERRCODE='42501'; END IF;\n",
+      "replacement": "",
+      "test": { "files": ["test/postgres/stock-reason.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/stock-reason.test.ts",
+          "name": "nobody but the owner, and no other company",
+          "expected": "STOCK-REASON-1 somebody without the owner seat switched it"
+        }
+      ]
+    },
+    {
+      "name": "stock-reason-one-company-alone",
+      "claim": "Company separation: the yes for one company never changes what another company asks.",
+      "file": "db/migrations/0498_stock_reason_switch.sql",
+      "original": "    WHERE (p.tenant_id,p.environment_id)=(t,e) AND p.legal_entity_id=c AND p.adjustment_reason_requirement<>wanted;\n",
+      "replacement": "    WHERE (p.tenant_id,p.environment_id)=(t,e) AND p.adjustment_reason_requirement<>wanted;\n",
+      "test": { "files": ["test/postgres/stock-reason.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/stock-reason.test.ts",
+          "name": "two companies of one customer differ",
+          "expected": "STOCK-REASON-1 the yes for one company changed another"
+        }
+      ]
+    },
+    {
+      "name": "stock-reason-never-under-a-posting",
+      "claim": "Stock: the setting is not switched while a posting that has read it is under way.",
+      "file": "db/migrations/0498_stock_reason_switch.sql",
+      "original": "  PERFORM 1 FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=(t,e) FOR UPDATE;\n",
+      "replacement": "",
+      "test": { "files": ["test/postgres/stock-reason.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/stock-reason.test.ts",
+          "name": "one posts while the other switches",
+          "expected": "STOCK-REASON-1 it was switched under a posting"
+        }
+      ]
+    }
+  ]
+}

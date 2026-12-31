@@ -41,6 +41,8 @@ test(
         const c = correcting(app.runtime, company);
         await w.onlyPlace(room);
 
+        // STOCK-REASON-1: a new company begins without; this one asks.
+        await w.settings('codeAndNarrative');
         await t.test('a company asked today is asked, by boxes', async () => {
           const beans = await w.product('Runner beans');
           const why = ['quantity', 'reason', 'happened'];

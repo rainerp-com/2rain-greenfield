@@ -84,9 +84,10 @@ import {
   type HousekeepingShown,
 } from './journal-reversal.js';
 import type { StaffNameList, StaffTransport } from './staff-names-screen.js';
-import type {
-  StockReasonSettings,
-  StockTrackingSettings,
+import {
+  STOCK_SETTINGS_LINKS,
+  type StockReasonSettings,
+  type StockTrackingSettings,
 } from './stock-tracking-settings.js';
 import {
   clockedLineSentences,
@@ -4209,6 +4210,7 @@ async function signedInOverview(
           ? `${String(count)} change${count === 1 ? '' : 's'} on top of the standard application.`
           : 'The standard application, with no customizations.'
     }</p></section>`,
+    `<p class="panel" data-stock-settings>${STOCK_SETTINGS_LINKS}</p>`,
     upgradeNotice(status.upgradeStands, forms.includes('data-keep-buttons')),
     reviewRequests(await review.requests()),
     `<section class="panel" data-customize-changes><h2>Your changes</h2>${

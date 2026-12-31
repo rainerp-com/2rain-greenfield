@@ -145,11 +145,15 @@ const no = (reason: string, sentence?: string): StepRefused => ({
 
 const NOT_FOLLOWED_HERE =
   'This product is followed by lot or serial number, and this company does not follow them. The owner turns that on in the settings first. Nothing was changed.';
+/** The owner switched it since the form was read (STOCK-REASON-1). */
+const ASKS_NOW =
+  'This company wants to know now why stock is corrected. Look again and say it.';
 /** What Post refuses and a person can put right, by its code. Anything else it
  * names keeps its code, so that nothing is told as something else. */
 const POST_REFUSES: Readonly<Record<string, string>> = {
   INVENTORY_STOCK_NEGATIVE: 'There are fewer there than you take off.',
   [HELD_FOR_SOMEBODY]: 'These goods are held for somebody.',
+  INVENTORY_ADJUSTMENT_REASON_REQUIRED: ASKS_NOW,
   INVENTORY_ITEM_INACTIVE: 'This product is archived. Restore it first.',
   INVENTORY_ITEM_MERGED:
     'This product was merged into another one. Use that one.',
@@ -585,12 +589,7 @@ export function stockCorrectEngines(options: {
       )
         throw new Refuses(SECOND_COMPANY);
       if (now.words && !(one.reason && one.happened))
-        throw new Refuses(
-          no(
-            'changed',
-            'This company wants to know now why stock is corrected. Look again and say it. Nothing was changed.',
-          ),
-        );
+        throw new Refuses(no('changed', `${ASKS_NOW} Nothing was changed.`));
       const at = new Date().toISOString();
       await press.draft({
         company: one.company,
