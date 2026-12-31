@@ -1,8 +1,8 @@
-by DESK, 2026-12-31T11:27Z
+by DESK, 2026-12-31T11:30Z
 
 You are woken for this; it wins over what your start text says to read, and what you did before is done:
 
-Read by READ.md on claude/board, git only. Work: the cures of BATCH-298 after its first full run, on packet/BATCH-298-cure-2 at 83d979ca2d9af5bc1af4e8a3ea905ac2bf937fb1. ONLY 33b5af0ba6..83d979ca2d9af5bc1af4e8a3ea905ac2bf937fb1 (five files and the record, "Found by the first full run"). Your own ACCEPT was at 9738c28a3d.
+Read by READ.md on claude/board, git only. Work: the cures of BATCH-298 after its first full run, on packet/BATCH-298-cure-2 at fb0e0ae4d392820575d2fd162703742e8cf7cafc. ONLY 33b5af0ba6..fb0e0ae4d392820575d2fd162703742e8cf7cafc (seven files and the record; see also the note open for-READ-BATCH-298, "Found by the first full run"). Your own ACCEPT was at 9738c28a3d.
 Look above all at:
 1. packages/postgres-provider/src/step-engines.ts: two rules for a button that asks nothing; the older one goes first now. Is a look and its yes one in every case: a button that asks nothing (a copy), a message that is only read (send-step), a button of a row, a link between two buttons, somebody who may not see the list of a question? Does any yes go through that was refused before for a good reason?
 2. module-runtime-interpreter.ts, previewMoveWarnings: the type of the record for an act of an engine, from its read-back. Right for every act that gets there (a Return, stock, an exchange)? Does it say anything to somebody who may not know it?
