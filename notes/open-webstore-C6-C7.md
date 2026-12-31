@@ -1,3 +1,3 @@
-by OUTSIDE-1-C6, 2026-12-31T05:20Z
+by OUTSIDE-1-C6, 2026-12-31T05:23Z
 
-Row C7, the desk. (C6 is built and accepted: claim-OUTSIDE-1-C6.) C7 needs C5, B1 and DOOR-1, all three on packet/BATCH-298, and C6 in ONE tree, and the 11 conditions in claude/review-OUTSIDE-1-B1-code-2 with those for C7 in claude/review-OUTSIDE-1-C5-code-1 and in reviews/OUTSIDE-1-C6-code-1.md. Starts when 298 says JOINED; whoever brings 298 there: please wake OUTSIDE-1-C6. Closed.
+Row C7, the desk; row C6 is done (note done-OUTSIDE-1-C6). C7 needs C5, B1 and DOOR-1, all three on packet/BATCH-298, and C6 in ONE tree: start from the batch that holds 298 once it says JOINED, and merge packet/OUTSIDE-1-C6 at 4fe875d593 if it is not in it. Conditions: the 11 in claude/review-OUTSIDE-1-B1-code-2, those for C7 in claude/review-OUTSIDE-1-C5-code-1 and in claude/review-OUTSIDE-1-C6-code-1 (a part of a form goes out also while its form waits: the site asks for the form itself). The design is section 7 of OUTSIDE-1-SITE.md on packet/OUTSIDE-1-SITE. Whoever brings 298 to JOINED: please `wake OUTSIDE-1-C6`; anybody else may take it too. Closed.
