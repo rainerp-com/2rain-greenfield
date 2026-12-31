@@ -51,6 +51,7 @@ import {
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { isEngineAct } from '../../canonical-model/src/prepared-acts.js';
+import { actedElsewhere } from '../../canonical-model/src/workflow-sources.js';
 import { withoutBookDigests } from '../../runtime/src/paired-press.js';
 import { actAsks, askedFields, type ActAsk } from './act-asks.js';
 import { storageOf } from './charge-so-far.js';
@@ -66,7 +67,9 @@ import {
   withRecordWrite,
 } from './record-writer-transaction.js';
 import { withTrustedRequestTransaction } from './request-context.js';
+import { recordLines } from './record-lines-read.js';
 import { readStepDraft } from './step-draft.js';
+import { billingPlansIn } from './billing-quote.js';
 import type {
   StepAnswers,
   StepDone,
@@ -180,6 +183,8 @@ export interface FlowDoes {
     readonly recordId: string | null;
     readonly values: Values;
     readonly links?: Values;
+    /** Its lines, as it would stand: also those that were on it before. */
+    readonly lines?: readonly FlowLines[];
   }[];
   /** What every link, and every field that holds another record's ID, names. */
   readonly names?: FlowNames;
@@ -191,6 +196,14 @@ export interface FlowDoes {
     readonly rows: readonly (readonly string[])[];
   };
 }
+/** The lines of one kind of a record that an act makes. */
+export interface FlowLines {
+  readonly recordTypeId: string;
+  /** The link by which a line belongs to its record. */
+  readonly relationId: string;
+  /** What each holds and what it is linked to. */
+  readonly rows: readonly Values[];
+}
 /** An act of an engine: its own reading is asked by who draws it. */
 export interface FlowEngineAct {
   readonly status: 'engine';
@@ -200,6 +213,27 @@ export interface FlowEngineAct {
   /** What is prepared, and how the records it rests on stand. */
   readonly digest: string;
 }
+/** What an act that drafts makes, by what the act is and not by its name. */
+const draftsAs = (
+  view: RequestRuntimeView,
+  definition: RegisteredOperationDefinition,
+): {
+  readonly kind: 'billTime' | 'makeRecord' | 'makeSlip';
+  makes?: string;
+} => {
+  const plan = billingPlansIn(view.projections.surface.payload).find(
+    ({ bindings }) =>
+      bindings?.drafts?.generateOperationId === definition.operationId,
+  )?.bindings?.drafts;
+  if (plan) return { kind: 'billTime', makes: plan.documentEntityId };
+  // A bill and a made record are both told by their own button.
+  return {
+    kind:
+      'lineStock' in definition && definition.lineStock
+        ? 'makeSlip'
+        : 'makeRecord',
+  };
+};
 /** What came of a press of one. */
 export type FlowEngineDone =
   | { readonly status: 'pressed'; readonly done: StepDone }
@@ -1140,9 +1174,11 @@ export function createWorkflowAnswers(options: {
       Object.entries(row.plan.input).filter(([key]) => key !== 'arguments'),
     ),
     ...(Object.keys(given).length && { arguments: given }),
+    // A slip is made of what is owed at that moment, whatever the version.
     ...(definition.inputContract?.closedArgumentKeys.includes(
       'expectedRevision',
-    ) && { expectedRevision: revision }),
+    ) &&
+      !actedElsewhere(definition) && { expectedRevision: revision }),
   });
 
   /** The act once, inside the transaction of its caller; what it does is read
@@ -1158,7 +1194,7 @@ export function createWorkflowAnswers(options: {
     if (!definition || (!before && !row.isNew))
       throw new SemanticOperationPolicyDeniedError(row.act, own);
     // What writes the books or the stock is done as its own review says.
-    const { review } =
+    const { review, grant } =
       before && requiresIssueReview(own, row.act)
         ? await operations.prepareIssueConfirmation(
             own,
@@ -1168,9 +1204,9 @@ export function createWorkflowAnswers(options: {
             undefined,
             undefined,
             // The person's one yes covers it: no token of its own leaves here.
-            false,
+            'within',
           )
-        : { review: null };
+        : { review: null, grant: null };
     const input =
       review?.input ??
       (before
@@ -1185,7 +1221,7 @@ export function createWorkflowAnswers(options: {
         idempotencyKey: row.proposal_id,
         confirmationGrant:
           definition.confirmation === 'humanRequired'
-            ? mediation.issueConfirmationGrant(own, row.act, input)
+            ? (grant ?? mediation.issueConfirmationGrant(own, row.act, input))
             : null,
       },
       mediation.issueInvocation(own, 'UI', row.company_id),
@@ -1224,7 +1260,7 @@ export function createWorkflowAnswers(options: {
                 {
                   stepId: row.act,
                   operationId: row.act,
-                  kind: 'makeRecord',
+                  ...draftsAs(view, definition),
                   requestKey: row.proposal_id,
                   // No list carries it: the press is the act itself.
                   press: { key: randomUUID(), operationId: row.act },
@@ -1235,11 +1271,17 @@ export function createWorkflowAnswers(options: {
               ),
           )
         : null;
-    const makes: (FlowRecordNamed & { values: Values; links: Values })[] = [];
+    const makes: (FlowRecordNamed & FlowDoes['makes'][number])[] = [];
     const madeNames: FlowNames[] = [];
     for (const recordId of drafted?.recordIds ?? []) {
       const recordTypeId = drafted!.entityId!;
       const made = { recordTypeId, recordId };
+      const lineTypes = storage.relations.flatMap((one) =>
+        one.ownership === 'parentScopedChild' &&
+        one.targetEntityId === recordTypeId
+          ? [{ entityId: one.sourceEntityId, relationId: one.relationId }]
+          : [],
+      );
       const told = await mayBeTold(view, hostOf(), {
         company_id: row.company_id,
         record_type: recordTypeId,
@@ -1247,12 +1289,7 @@ export function createWorkflowAnswers(options: {
         act: null,
         input: null,
         reads: [],
-        madeLines: storage.relations.flatMap((one) =>
-          one.ownership === 'parentScopedChild' &&
-          one.targetEntityId === recordTypeId
-            ? [one.sourceEntityId]
-            : [],
-        ),
+        madeLines: lineTypes.map(({ entityId }) => entityId),
       });
       const found = told?.rests
         ? await recordFor(view, made, row.company_id)
@@ -1260,7 +1297,31 @@ export function createWorkflowAnswers(options: {
       if (!found) throw new Unseen();
       const values = found.values as Values;
       const links = await linksOf(view, made, row.company_id);
-      makes.push({ ...made, values, links });
+      const lines: FlowLines[] = [];
+      for (const kind of lineTypes) {
+        const rows = await recordLines(
+          options.queries as never,
+          view,
+          { company: row.company_id, recordId },
+          kind,
+        );
+        if (!rows) throw new Unseen();
+        if (!rows.length) continue;
+        const held: Values[] = [];
+        for (const one of rows)
+          held.push({
+            ...(await linksOf(
+              view,
+              { recordTypeId: kind.entityId, recordId: one.recordId },
+              row.company_id,
+            )),
+            ...(one.values as Values),
+          });
+        const { entityId, relationId } = kind;
+        lines.push({ recordTypeId: entityId, relationId, rows: held });
+        madeNames.push(await namesIn(view, entityId, row.company_id, held));
+      }
+      makes.push({ ...made, values, links, lines });
       madeNames.push(
         await namesIn(view, recordTypeId, row.company_id, [links, values]),
       );

@@ -30,6 +30,7 @@ import {
   type StartingValueDeclaration,
 } from './starting-value-schema.js';
 import { proposalProblem } from './workflow-rests.js';
+import { actedElsewhere } from './workflow-sources.js';
 
 type Row = Readonly<Record<string, unknown>>;
 const isRow = (value: unknown): value is Row =>
@@ -183,7 +184,8 @@ export function askableActs(design: unknown): ReadonlySet<string> {
     rowsOf(design, 'operations').flatMap((operation) => {
       const effect = isRow(operation.effect) ? operation.effect : {};
       const type =
-        target(effect.entity) || readBack.get(target(operation.readBack));
+        target(effect.entity) ||
+        (actedElsewhere(operation) ?? readBack.get(target(operation.readBack)));
       const may =
         effect.kind === 'createRecordEffect'
           ? Object.keys(operation).every((key) => PLAIN_ACT.has(key))

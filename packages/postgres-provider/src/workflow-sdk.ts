@@ -37,6 +37,7 @@ import {
   preparedEntry,
 } from '../../canonical-model/src/prepared-acts.js';
 import type { StepButtonEntry } from '../../canonical-model/src/step-catalog.js';
+import { actedElsewhere } from '../../canonical-model/src/workflow-sources.js';
 import { workflowEventDeclaration } from '../../canonical-model/src/workflow-trigger-events.js';
 import {
   FLOW_CALL_ENVELOPES,
@@ -419,6 +420,8 @@ export function actedType(
   const operation = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   ).find((entry) => entry.operationId === operationId);
+  const elsewhere = operation && actedElsewhere(operation);
+  if (elsewhere) return elsewhere;
   const read =
     operation &&
     registeredSemanticQueryFromPinnedView(view, operation.readBackQueryId);

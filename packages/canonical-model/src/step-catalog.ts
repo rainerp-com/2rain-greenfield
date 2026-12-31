@@ -444,6 +444,8 @@ export interface DesignIndex {
   /** Another part of the design by its name (`ownCompanyBills`); empty where
    * there is none. */
   readonly part: (name: string) => readonly Row[];
+  /** All of it, for what asks the catalogue again. */
+  readonly design: unknown;
 }
 export interface StepButton {
   /** Raised when what a button was agreed to changes its meaning. */
@@ -1371,13 +1373,8 @@ const appText = (
  * themselves; the right is of what each row names. */
 const answersWorkflows =
   (sourceId: string, of: 'acted' | 'started') =>
-  ({ part }: DesignIndex): readonly StepOffer[] => {
-    const types = flowTypes({
-      workflows: part('workflows'),
-      staffRoles: part('staffRoles'),
-      operations: part('operations'),
-      queries: part('queries'),
-    })[of];
+  ({ design }: DesignIndex): readonly StepOffer[] => {
+    const types = flowTypes(design)[of];
     return types.length
       ? [
           { sourceId, operationIds: [], needs: 'any' },
@@ -1899,6 +1896,23 @@ const nature = (
 });
 const BY_DESIGN = { money: 'design', stock: 'design' } as const;
 
+/** What every record type has without a button of the catalogue. A workflow may
+ * prepare the first two, an app may ask for the third. */
+export const RECORD_ACTS = {
+  archiveRecordEffect: nature('none', {
+    ...BY_DESIGN,
+    takenBack: 'Restore it.',
+  }),
+  restoreRecordEffect: nature('none', {
+    ...BY_DESIGN,
+    takenBack: 'Archive it.',
+  }),
+  createRecordEffect: nature('record', {
+    ...BY_DESIGN,
+    takenBack: 'Archive it.',
+  }),
+} as const satisfies Readonly<Record<string, ActNature>>;
+
 export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   handOver: {
     kind: 'handOver',
@@ -1980,7 +1994,11 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     }),
   },
   // Its button: Take. The slip is Ready, never taken: a person confirms it.
-  makeSlip: action('makeSlip', ['record', 'draft']),
+  makeSlip: {
+    ...action('makeSlip', ['record', 'draft']),
+    workflowMayPrepare: true,
+    nature: nature('none', { takenBack: 'Discard the slip.' }),
+  },
   // Its button: the one that makes a record from this one.
   makeRecord: {
     ...action('makeRecord', ['record', 'draft']),
@@ -1999,12 +2017,22 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   billLines: {
     ...action('billLines', ['record', 'draft']),
     takesRevision: true,
+    workflowMayPrepare: true,
+    nature: nature('record', {
+      takenBack:
+        'Archive its lines, then the draft: what it billed is free again.',
+    }),
   },
   // LOST-UNIT-1B. Its button: Generate charges, for every period that is due.
   // Like `billLines` it drafts only.
   billTime: {
     ...action('billTime', ['record', 'draft']),
     takesRevision: true,
+    workflowMayPrepare: true,
+    nature: nature('record', {
+      takenBack:
+        'Archive its lines, then the draft: what it billed is free again.',
+    }),
   },
   // The booking of the record itself ends because the booked one is lost.
   // Before the action itself, which may not leave the record with a booking.
@@ -5676,6 +5704,7 @@ export function buttonOffers(
     operationsWith: (effect) => operations.get(effect) ?? [],
     operation: (operationId) => byId.get(operationId),
     part: rows,
+    design: definition,
   };
   for (const { kind, button } of byDesign)
     for (const offer of button.offered.byDesign!(index)) keep(kind, offer);

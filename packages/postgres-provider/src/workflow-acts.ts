@@ -29,6 +29,7 @@ import type {
   ImmutableJsonValue,
   RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
+import { designWords } from './design-words.js';
 import {
   fieldLabel,
   linkLabel,
@@ -50,6 +51,7 @@ import type {
   FlowAnswered,
   FlowEngineAct,
   FlowMoved,
+  FlowLines,
   FlowNames,
   FlowProposalShown,
   FlowRecordNamed,
@@ -326,6 +328,29 @@ export function workflowEngines(
           rows: [{ label: 'The workflow says', value: text }],
         };
 
+  /** The lines of what an act makes, with what their own pages show of them. */
+  const linesOf = (
+    view: RequestRuntimeView,
+    names: FlowNames | undefined,
+    { recordTypeId, relationId, rows }: FlowLines,
+  ): StepPart => {
+    const words = designWords(view, recordTypeId);
+    const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))]
+      .filter((id) => id !== relationId)
+      .filter((id) => rows.some((row) => (row[id] ?? '') !== ''))
+      .filter((id) => words.shows(relationId, id) !== false);
+    return {
+      kind: 'table',
+      title: `Its lines: ${String(rows.length)}`,
+      columns: columns.map((id) => ({ label: words.column(relationId, id) })),
+      rows: rows.map((row) =>
+        columns.map((id) => {
+          const said = standsIn(view, names, id, row[id] ?? '');
+          return typeof said === 'string' ? words.value(id, said) : said;
+        }),
+      ),
+    };
+  };
   /** What a question is about, in its review. */
   const proposalOf = async (view: RequestRuntimeView, thing: StepThing) =>
     thing.rowId && UUID.test(thing.rowId.split('.')[0]!)
@@ -559,7 +584,7 @@ export function workflowEngines(
             does.names,
           ),
         });
-      for (const { recordTypeId, values, links } of does.makes)
+      for (const { recordTypeId, values, links, lines } of does.makes) {
         parts.push({
           kind: 'table',
           title: `It makes: ${typeWords(view, recordTypeId)}`,
@@ -572,6 +597,8 @@ export function workflowEngines(
               standsIn(view, does.names, id, value),
             ]),
         });
+        for (const of of lines ?? []) parts.push(linesOf(view, does.names, of));
+      }
       parts.push(...appSaid(proposal));
       return {
         kind: 'review',

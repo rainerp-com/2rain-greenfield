@@ -17,35 +17,28 @@ import { flowPage, pageOf } from './workflow-flow-pages.js';
 import {
   companyOf,
   entity,
+  field,
   query,
-  relation,
   type FlowMade,
 } from './workflow-flow-world.js';
 
 export const J = JSON.stringify;
 export const ISSUE = ISSUE_NOTE;
 export const MARK = 'northstar.steps:act.mark_sent';
+export const UNMARK = 'northstar.steps:act.take_back_sent';
 export const EMAIL = 'northstar.steps:act.email_paper';
-const LINKED = relation('nudge_fee_note');
-const NUDGES = [
-  {
-    kind: 'addRecordType',
-    label: 'Nudge',
-    companyOwnership: 'entityOwned',
-    fields: [{ label: 'Name', type: 'text' }],
-  },
-  {
-    kind: 'addLink',
-    entity: entity('nudge'),
-    label: 'Fee note',
-    target: NOTE,
-  },
-];
+/** A nudge says in its name what to prepare, and on which record. */
+export const NUDGE = {
+  kind: 'addRecordType',
+  label: 'Nudge',
+  companyOwnership: 'entityOwned',
+  fields: [{ label: 'Name', type: 'text' }],
+};
 export function nudgeDesign(more: readonly unknown[] = []) {
   const made = openItemCustomized([
     ...emailTypes(),
     noteEmail(),
-    ...NUDGES,
+    NUDGE,
     ...more,
   ]);
   return { authored: made.authored, compiled: applicationFromFixture(made) };
@@ -53,100 +46,124 @@ export function nudgeDesign(more: readonly unknown[] = []) {
 
 const COMPANY = COMPOSED_APPLICATION_INVENTORY_SCOPE.legalEntityId;
 const GET = query('nudge_get');
+const NAME = field('nudge_name');
 const SAYS = 'It is time.';
-const body = `
-  const nudge = sdk.query(${J(GET)}, { recordId: event.recordId, ${J(companyOf('nudge_get'))}: event.legalEntityId, relationTargets: [${J(LINKED)}] }).records[0];
-  const note = nudge?.relationLabels?.[${J(LINKED)}]?.recordId;
-  if (!nudge || !note) return;
-  const what = Object.values(nudge.values).join(' ');
-  if (what.includes('issue')) sdk.waitFor([{ ticket: sdk.propose(${J(ISSUE)}, { recordId: note }, ${J(SAYS)}) }]);
-  if (what.includes('mark')) sdk.waitFor([{ ticket: sdk.propose(${J(MARK)}, { recordTypeId: ${J(NOTE)}, recordId: note, answers: { way: 'email', sentTo: 'ona@harbour.test' } }, ${J(SAYS)}) }]);
-  if (what.includes('mail')) sdk.waitFor([{ ticket: sdk.propose(${J(EMAIL)}, { recordTypeId: ${J(NOTE)}, recordId: note, answers: {} }, ${J(SAYS)}) }]);
+/** What a program may prepare: a word of a nudge, the act and, for an act of an
+ * engine, the type of its record and what the program states. */
+export interface Wish {
+  readonly act: string;
+  readonly of?: string;
+  readonly answers?: Readonly<Record<string, string>>;
+}
+const inputOf = (wish: Wish, recordId: unknown) =>
+  wish.of
+    ? { recordTypeId: wish.of, recordId, answers: wish.answers ?? {} }
+    : { recordId };
+export function nudgesFor(wishes: Readonly<Record<string, Wish>>): FlowMade {
+  const [recordId, target] = [randomUUID(), randomUUID()];
+  const [[word, first]] = Object.entries(wishes) as [[string, Wish]];
+  const proposes = [...new Set(Object.values(wishes).map(({ act }) => act))];
+  const body = `
+  const nudge = sdk.query(${J(GET)}, { recordId: event.recordId, ${J(companyOf('nudge_get'))}: event.legalEntityId }).records[0];
+  const [what, target] = String(nudge?.values[${J(NAME)}] ?? '').split(' ');
+  if (!what || !target) return;
+${Object.entries(wishes)
+  .map(
+    ([key, wish]) =>
+      `  if (what === ${J(key)}) sdk.waitFor([{ ticket: sdk.propose(${J(wish.act)}, ${J(inputOf(wish, '@')).replace('"@"', 'target')}, ${J(SAYS)}) }]);`,
+  )
+  .join('\n')}
 `;
-const [recordId, noteId] = [randomUUID(), randomUUID()];
-export const nudges: FlowMade = {
-  workflowId: 'nudges',
-  trigger: {
-    kind: 'recordCreated',
-    triggerVersion: 'v1',
-    recordTypeId: entity('nudge'),
-  },
-  grants: {
-    operations: [],
-    queries: [GET],
-    proposes: [ISSUE, MARK, EMAIL],
-  },
-  body,
-  fixtures: [
-    {
-      event: {
-        type: 'recordCreated',
-        eventId: randomUUID(),
-        recordTypeId: entity('nudge'),
-        recordId,
-        legalEntityId: COMPANY,
-      },
-      effects: [
-        {
-          call: {
-            kind: 'query',
-            id: GET,
-            input: {
-              recordId,
-              [companyOf('nudge_get')]: COMPANY,
-              relationTargets: [LINKED],
+  return {
+    workflowId: 'nudges',
+    trigger: {
+      kind: 'recordCreated',
+      triggerVersion: 'v1',
+      recordTypeId: entity('nudge'),
+    },
+    grants: { operations: [], queries: [GET], proposes },
+    body,
+    fixtures: [
+      {
+        event: {
+          type: 'recordCreated',
+          eventId: randomUUID(),
+          recordTypeId: entity('nudge'),
+          recordId,
+          legalEntityId: COMPANY,
+        },
+        effects: [
+          {
+            call: {
+              kind: 'query',
+              id: GET,
+              input: { recordId, [companyOf('nudge_get')]: COMPANY },
+            },
+            result: {
+              outcome: 'exact',
+              records: [
+                {
+                  recordId,
+                  revision: 1,
+                  values: { [NAME]: `${word} ${target}` },
+                },
+              ],
             },
           },
-          result: {
-            outcome: 'exact',
-            records: [
-              {
-                recordId,
-                revision: 1,
-                values: { 'northstar.app:field.custom_nudge_name': 'issue' },
-                relationLabels: { [LINKED]: { recordId: noteId, label: null } },
-              },
-            ],
+          {
+            call: {
+              kind: 'propose',
+              act: first.act,
+              input: inputOf(first, target),
+              says: SAYS,
+            },
+            result: 1,
           },
-        },
-        {
-          call: {
-            kind: 'propose',
-            act: ISSUE,
-            input: { recordId: noteId },
-            says: SAYS,
+          {
+            call: { kind: 'waitFor', branches: [{ ticket: 1 }] },
+            result: {
+              branch: 0,
+              tickets: [{ ticket: 1, answer: 'done', recordId: target }],
+            },
           },
-          result: 1,
-        },
-        {
-          call: { kind: 'waitFor', branches: [{ ticket: 1 }] },
-          result: {
-            branch: 0,
-            tickets: [{ ticket: 1, answer: 'done', recordId: noteId }],
-          },
-        },
-      ],
-    },
-  ],
-};
+        ],
+      },
+    ],
+  };
+}
+export const nudges = nudgesFor({
+  issue: { act: ISSUE },
+  mark: {
+    act: MARK,
+    of: NOTE,
+    answers: { way: 'email', sentTo: 'ona@harbour.test' },
+  },
+  mail: { act: EMAIL, of: NOTE },
+  unmark: { act: UNMARK, of: NOTE },
+});
+
 /** The list "Waits for you" with its yes, on the page of a type. */
-export function sayYesOn(type: string) {
+export function sayYesOn(
+  type: string,
+  release: Parameters<typeof flowPage>[5] = nudgeDesign,
+  made: FlowMade = nudges,
+) {
   const changes = flowPage(
     {
       kind: 'saveWorkflow',
       workflow: {
         schemaVersion: 'v6',
-        workflowId: nudges.workflowId,
-        trigger: nudges.trigger,
+        workflowId: made.workflowId,
+        trigger: made.trigger,
         bodyDigest: 'a'.repeat(64),
-        grants: nudges.grants,
+        grants: made.grants,
       },
     },
     type,
     ['open'],
     { sayYes: 'Do it' },
     [],
-    nudgeDesign,
+    release,
   );
   const { actionId } = changes.at(-1) as { actionId: string };
   return { changes, actionId, page: pageOf(type) };

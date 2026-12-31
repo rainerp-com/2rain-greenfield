@@ -17,10 +17,6 @@ import {
 } from '../../canonical-model/src/record-copy.js';
 import { isStartingValue } from '../../canonical-model/src/starting-value-schema.js';
 import {
-  requireSharedListResult,
-  SHARED_LIST_QUERY_VERSION,
-} from '../../runtime/src/list-behavior/index.js';
-import {
   linesWords,
   placeWords,
   RECORD_WITH_LINES_LIMITS,
@@ -42,19 +38,17 @@ import {
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   MAXIMUM_RELATION_TARGETS,
-  SEMANTIC_QUERY_REQUEST_VERSION,
-  SemanticQueryPolicyDeniedError,
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { designWords } from './design-words.js';
-import { surfacesOf } from './page-labels.js';
 import { recordChoices } from './record-choices.js';
 import {
   recordLabel,
   recordLabelFields,
   UNOPENABLE_RECORD,
 } from './record-labels.js';
+import { recordLines } from './record-lines-read.js';
 import type {
   StepAnswers,
   StepDone,
@@ -68,7 +62,6 @@ import type {
 import { stepRecord } from './step-record.js';
 
 type Values = Record<string, ImmutableJsonValue>;
-type Kind = BoundRecordCopy['kinds'][number];
 interface Row {
   readonly values: Values;
   readonly links: Record<string, string>;
@@ -235,114 +228,6 @@ export function copyRecordEngine({
     return alone;
   };
 
-  /** The lines of one kind, in their own order; null: not theirs to read. */
-  const linesOf = async (
-    view: RequestRuntimeView,
-    thing: StepThing,
-    { entityId, relationId }: Kind,
-  ): Promise<readonly SemanticRecordDto[] | null> => {
-    const queries = (
-      view.projections.query.payload as unknown as {
-        readonly queries: readonly {
-          readonly queryId: string;
-          readonly queryType: string;
-          readonly lifecycle: string;
-          readonly sourceEntityId: string;
-          readonly readModel?: unknown;
-          readonly maximumResultCount: number;
-          readonly legalEntityScope?: {
-            readonly cardinality: string;
-            readonly operand: { readonly parameterId: string };
-          };
-        }[];
-      }
-    ).queries.filter(
-      (one) =>
-        one.queryType === 'list' &&
-        one.lifecycle === 'active' &&
-        one.sourceEntityId === entityId &&
-        one.readModel === undefined,
-    );
-    const editor = surfacesOf(view)
-      .map(
-        ({ documentEditor }) =>
-          documentEditor as
-            | {
-                readonly parentRelationId?: string;
-                readonly lineQueryId?: string;
-                readonly lineNumberFieldId?: string;
-              }
-            | undefined,
-      )
-      .find((one) => one?.parentRelationId === relationId);
-    const [, local] = entityId.split(':entity.');
-    const query =
-      queries.find(({ queryId }) => queryId === editor?.lineQueryId) ??
-      queries.find(({ queryId }) =>
-        queryId.endsWith(`:query.${local!}_list`),
-      ) ??
-      queries[0];
-    if (!query) return null;
-    const scope = query.legalEntityScope;
-    const found: SemanticRecordDto[] = [];
-    let cursor: string | null = null;
-    try {
-      do {
-        const page: ReturnType<
-          typeof requireSharedListResult<SemanticRecordDto>
-        > = requireSharedListResult<SemanticRecordDto>(
-          await queryGateway.invoke(view, {
-            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-            queryId: query.queryId,
-            arguments: {
-              ...(scope && {
-                [scope.operand.parameterId]:
-                  scope.cardinality === 'exactlyOne'
-                    ? thing.company
-                    : [thing.company],
-              }),
-              includeArchived: false,
-              list: {
-                schemaVersion: SHARED_LIST_QUERY_VERSION,
-                cursor,
-                matchMode: 'substring',
-                pageSize: query.maximumResultCount,
-                search: '',
-                sort: [],
-                relationLabels: [],
-                parentScope: { relationId, recordId: thing.recordId },
-              },
-            },
-          } as never),
-        );
-        const { records: some, listCoverage } = page;
-        // Never all lines of the type where one record's were asked for.
-        if (listCoverage.parentScope?.recordId !== thing.recordId)
-          throw new Error('The lines were not read of one record.');
-        found.push(...some);
-        cursor = listCoverage.nextCursor;
-        // One too many is enough for the writer to say so.
-      } while (cursor && found.length <= RECORD_WITH_LINES_LIMITS.lines);
-    } catch (error) {
-      if (error instanceof SemanticQueryPolicyDeniedError) return null;
-      throw error;
-    }
-    const numberId =
-      editor?.lineNumberFieldId ??
-      `${entityId.replace(':entity.', ':field.')}_line_number`;
-    const at = ({ values }: SemanticRecordDto) => {
-      const number = Number(values[numberId] ?? Number.NaN);
-      return Number.isNaN(number) ? Number.POSITIVE_INFINITY : number;
-    };
-    return found
-      .map((row, index) => ({ row, index }))
-      .sort((a, b) => {
-        const [one, other] = [at(a.row), at(b.row)];
-        return one === other ? a.index - b.index : one - other;
-      })
-      .map(({ row }) => row);
-  };
-
   const read = async (
     view: RequestRuntimeView,
     thing: StepThing,
@@ -373,7 +258,9 @@ export function copyRecordEngine({
       const own: Row[] = [];
       rows.push(own);
       const all =
-        kind.relationId === null ? [first] : await linesOf(view, thing, kind);
+        kind.relationId === null
+          ? [first]
+          : await recordLines(queryGateway, view, thing, kind);
       if (!all) {
         left.push(notShown([kind.label]));
         continue;

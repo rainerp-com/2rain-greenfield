@@ -8,12 +8,12 @@ import {
   type AskedKind,
 } from '../../canonical-model/src/asked-fields.js';
 import type { StepAsk } from '../../canonical-model/src/step-catalog.js';
+import { approvalFieldWords } from '../../runtime/src/approval-card.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import type { RegisteredOperationDefinition } from '../../runtime/src/semantic-operation-gateway.js';
-import { fieldLabel, optionLabel } from './page-labels.js';
 import type { StepAnswers, StepChoice } from './step-engines.js';
 
 type Field = NonNullable<
@@ -34,11 +34,32 @@ export interface ActAsk {
   readonly ask: StepAsk;
   readonly choices?: readonly StepChoice[];
 }
-const words = (id: string) =>
-  id
-    .replace(/^.*:[a-z_]+\./u, '')
-    .replace(/^custom_/u, '')
-    .replaceAll('_', ' ');
+const NUMBERS: ReadonlySet<string> = new Set([
+  'exactDecimalFieldType',
+  'integerFieldType',
+  'moneyFieldType',
+  'quantityFieldType',
+]);
+/** The unit of a quantity and the one currency of an amount, where the design
+ * says it: a number alone could be meant in another. */
+const measuredIn = (
+  view: Pick<RequestRuntimeView, 'projections'>,
+  fieldId: string,
+): string => {
+  const { logicalFieldBindings = [] } = view.projections.surface.payload as {
+    readonly logicalFieldBindings?: readonly {
+      readonly fieldId: string;
+      readonly currency?: { readonly currencyCode?: string };
+      readonly unit?: { readonly label: string };
+    }[];
+  };
+  const { currency, unit } =
+    logicalFieldBindings.find((one) => one.fieldId === fieldId) ?? {};
+  const said =
+    unit?.label ??
+    (currency && (currency.currencyCode ?? 'in the currency of the record'));
+  return said ? ` (${said})` : '';
+};
 const TYPE: Readonly<Record<AskedKind, StepAsk['type']>> = {
   textFieldType: 'text',
   enumFieldType: 'choice',
@@ -47,14 +68,18 @@ const TYPE: Readonly<Record<AskedKind, StepAsk['type']>> = {
   // Above nothing is not asked of it: a reading of 0 is an answer.
   exactDecimalFieldType: 'text',
   integerFieldType: 'text',
+  moneyFieldType: 'text',
+  quantityFieldType: 'text',
 };
 
 /** In the order of their names. `null`: one of them has no box here. */
 export function actAsks(
-  view: RequestRuntimeView,
+  view: Pick<RequestRuntimeView, 'projections'>,
   definition: RegisteredOperationDefinition | undefined,
 ): readonly ActAsk[] | null {
   const found: ActAsk[] = [];
+  // What the pages call a field and each of its choices.
+  const words = approvalFieldWords(view as never);
   for (const field of askedFields(definition)) {
     const { allowedTexts, bounds, enumOptionIds, fieldId, fieldKind } = field;
     if (!askedHere(fieldKind)) return null;
@@ -63,14 +88,14 @@ export function actAsks(
       : fieldKind === 'enumFieldType'
         ? enumOptionIds.map((id) => ({
             id,
-            label: optionLabel(view, id) ?? words(id),
+            label: words(id),
           }))
         : undefined;
     found.push({
       fieldId,
       ask: {
         id: '',
-        label: fieldLabel(view, fieldId) ?? words(fieldId),
+        label: `${words(fieldId)}${measuredIn(view, fieldId)}`,
         type: allowedTexts ? 'choice' : TYPE[fieldKind],
         required: field.required,
         starts: 'empty',
@@ -112,10 +137,7 @@ export function askedValues(
     if (choices && !choices.some(({ id }) => id === said))
       return wrong(`Choose “${ask.label}” from the list.`);
     if (fieldKind === 'booleanFieldType') values[fieldId] = said === 'yes';
-    else if (
-      fieldKind === 'exactDecimalFieldType' ||
-      fieldKind === 'integerFieldType'
-    ) {
+    else if (NUMBERS.has(fieldKind)) {
       const scale = fieldKind === 'integerFieldType' ? 0 : (bounds.scale ?? 0);
       // A form may be long and a number never is: what is longer than any number
       // is refused before anything looks for one in it.

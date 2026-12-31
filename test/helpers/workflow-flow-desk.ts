@@ -12,6 +12,7 @@ import {
   openCustomizeService,
 } from '../../apps/api/src/composition-root.js';
 import {
+  type ComposedApplicationRuntime,
   provisionLocalDemoAuthorization,
   rolePool,
   trustedContext,
@@ -65,6 +66,26 @@ export async function flowDesk(
     ...installed,
     ...has,
   });
+  return deskOver(runtime, installed, connection, pool, types, (before) =>
+    release([...more, ...before]),
+  );
+}
+
+/** The same desk in a business that is open already. */
+export async function deskOver(
+  runtime: ComposedApplicationRuntime,
+  installed: Parameters<typeof openCustomizeService>[0] & {
+    readonly databaseUrl: string;
+    readonly tenantSlug: string;
+  },
+  connection: PoolConfig,
+  pool: Pool,
+  types: readonly string[],
+  /** Its design, with what is saved before something else. */
+  release: (before: readonly unknown[]) => { readonly authored: unknown },
+) {
+  const { databaseUrl, tenantSlug } = installed;
+  const { database } = connection;
   const customization = await openCustomizeService(installed);
   const worker = rolePool(databaseUrl, 'north_star_workflow_worker', 3);
   const runtimePool = rolePool(databaseUrl, 'north_star_runtime', 6);
@@ -125,7 +146,7 @@ export async function flowDesk(
       undefined,
       made.trigger as never,
       // As Customize hands it in: the live design reads none of them yet.
-      catalogueReads(engineCatalogue(release([...more, ...before]).authored)),
+      catalogueReads(engineCatalogue(release(before).authored)),
     );
     const bodyDigest = await withTrustedRequestTransaction(
       runtimePool,

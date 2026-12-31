@@ -93,11 +93,7 @@ test(
           ) => desk.as('manager', (_, view) => act(view));
           /** The workflow is told what to prepare on which note. */
           const prepared = async (what: string, recordId: string) => {
-            await world.create(
-              'custom_nudge',
-              { name: what },
-              { fee_note: recordId },
-            );
+            await world.create('custom_nudge', { name: `${what} ${recordId}` });
             await desk.work();
             const open = (
               await desk.as('manager', (answers, view) =>
@@ -224,6 +220,27 @@ test(
               [asked.proposalId],
             );
             assert.equal(rows[0]!.status, 'done');
+
+            // And back again. The reason is a person's: code cannot give one.
+            const undo = press(id, (await prepared('unmark', id)).proposalId);
+            const why = await as((view) => buttons.read(view, undo, null));
+            assert.ok(why?.kind === 'ask', J(why));
+            const reason = why.asks.find(({ id }) => id === 'reason')!;
+            assert.equal('value' in reason && reason.value ? 1 : 0, 0);
+            const said = { reason: 'It came back.' };
+            const read = review(
+              await as((view) => buttons.read(view, undo, said)),
+            );
+            const back = await as((view) =>
+              buttons.agree(view, undo, said, read),
+            );
+            assert.equal(back?.kind, 'done', J(back));
+            await as((view) => buttons.agree(view, undo, said, read));
+            const { rows: withdrawn } = await pool.query<{ reason: string }>(
+              'SELECT * FROM platform.open_item_send_withdrawals WHERE record_id=$1',
+              [id],
+            );
+            assert.equal(withdrawn.length, 1);
           });
 
           await t.test('what sends: read whole, queued once', async () => {

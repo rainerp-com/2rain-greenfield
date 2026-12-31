@@ -108,6 +108,12 @@ import { correctionsAuthored } from '../helpers/time-corrections-fixture.js';
 import { booksAuthored, repeats } from '../helpers/monthly-books-designs.js';
 import { mooringInvoice, neverPaid } from '../helpers/write-off-designs.js';
 import { finishDesign } from '../helpers/finish-designs.js';
+import { withOrderingFor } from '../helpers/part-for-record-designs.js';
+import { timeBillingAuthored } from '../helpers/time-billing-fixture.js';
+import {
+  natureOfAct,
+  proposalProblem,
+} from '../../packages/canonical-model/src/workflow-rests.js';
 
 type Row = Record<string, unknown>;
 const N = 'northstar.app:';
@@ -744,7 +750,10 @@ test('CODE-FLOW-1: what a workflow may prepare is a closed list, and no answer t
     [
       'move',
       'setField',
+      'makeSlip',
       'makeRecord',
+      'billLines',
+      'billTime',
       // STANDING-YES-1: what posts, moves stock and sends, for a person's yes.
       'moveGoods',
       'takeStock',
@@ -832,6 +841,24 @@ test('STANDING-YES-1: what may be prepared says what it is, is whole, gives no r
       if (ask.id === 'reason') assert.equal(ask.said, 'person', one.kind);
     }
   }
+});
+
+test('STANDING-YES-1: whatever a workflow may propose has a line that says what it is', () => {
+  const seen = new Set<string>();
+  for (const design of [
+    timeBillingAuthored().authored,
+    withOrderingFor(true),
+  ] as const)
+    for (const { operationId } of design.operations as readonly {
+      readonly operationId: string;
+    }[]) {
+      if (proposalProblem(design, operationId) !== null) continue;
+      const nature = natureOfAct(design, operationId);
+      assert.ok(nature?.whole === true, operationId);
+      seen.add(String(nature.takenBack));
+    }
+  // Not an empty look: moves, edits, archives, slips, stock and bills.
+  assert.ok(seen.size > 6, [...seen].join(' '));
 });
 
 for (const entry of entries)

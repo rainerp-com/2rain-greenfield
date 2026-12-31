@@ -965,6 +965,7 @@ import {
 } from '../../../packages/runtime/src/document-gateway.js';
 import { FONT_STYLESHEET_HREF, registerStaticAsset } from './surface-assets.js';
 import {
+  askedAnswer,
   askedArguments,
   askedFields,
   askedName,
@@ -12575,23 +12576,32 @@ async function submitSurfaceRuntimeIntentInContext(
       : undefined;
   // LOST-UNIT-1B: an action that asks opens its fields first. One that waits
   // for an approval is asked for with its values by the approval's own page.
-  const asks =
+  const asking =
     operation.transition && !approvalMove
-      ? askedFields(view, operation.inputFields, stepFieldLabels(view))
-      : null;
+      ? parsePinnedOperationCatalog(view.projections.operation.payload).find(
+          ({ operationId }) => operationId === operation.operationId,
+        )
+      : undefined;
+  const asks = asking && askedFields(view, asking);
   const questions = () =>
     asks
       ? moveQuestions(asks, operation, submission, backHere(requestUrl))
       : '';
+  const typed =
+    asks && wasAsked(asks, submission)
+      ? askedArguments(asking, asks, submission)
+      : null;
+  const wrong = typed && 'says' in typed ? typed.says : null;
   if (
     asks &&
     typeof submission.confirmationGrant !== 'string' &&
-    !wasAsked(asks, submission)
+    (!typed || wrong)
   )
     return {
-      statusCode: 200,
-      html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-move-questions><h1>${escapeHtml(operation.label)}</h1>${questions()}</main></body></html>`,
+      statusCode: wrong ? 422 : 200,
+      html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-move-questions><h1>${escapeHtml(operation.label)}</h1>${wrong ? `<p role="alert">${escapeHtml(wrong)}</p>` : ''}${questions()}</main></body></html>`,
     };
+  const given = typed && 'values' in typed ? typed.values : {};
   const approvalCompany = approvalMove
     ? (legalEntitySelectionForSurface(
         binding,
@@ -13584,7 +13594,7 @@ async function submitSurfaceRuntimeIntentInContext(
       let moveArguments:
         | Readonly<Record<string, RuntimeViewContract.ImmutableJsonValue>>
         | undefined;
-      if (asks) moveArguments = askedArguments(asks, submission);
+      if (asks) moveArguments = given;
       else if (operation.inputFields?.length) {
         try {
           const [company] = legalEntitySelectionForSurface(
@@ -13676,10 +13686,8 @@ async function submitSurfaceRuntimeIntentInContext(
     }
   }
   // LOST-UNIT-1B: what an action without steps asked goes with it.
-  if (asks && !linked) {
-    const given = askedArguments(asks, submission);
-    if (Object.keys(given).length) input = { ...input, arguments: given };
-  }
+  if (asks && !linked && Object.keys(given).length)
+    input = { ...input, arguments: given };
   // BOOKS-EASE-1: a value that is picked from a list is saved as that value,
   // however it was typed.
   const ownCompany = companyOfForm(
@@ -26329,18 +26337,20 @@ export function linkedMoveArguments(
   return Object.keys(picked).length ? Object.freeze(picked) : undefined;
 }
 
-function askedControl(field: AskedField, value: string): string {
+function askedControl(field: AskedField, submission: AskedSubmission): string {
+  const { ask, choices } = field;
+  const value = askedAnswer(field, submission);
   const name = ` name="${escapeHtml(askedName(field))}"`;
-  const choices =
-    field.kind === 'booleanFieldType'
+  const offered =
+    ask.type === 'yesNo'
       ? [
-          { id: 'true', label: 'Yes' },
-          { id: 'false', label: 'No' },
+          { id: 'yes', label: 'Yes' },
+          { id: 'no', label: 'No' },
         ]
-      : field.options;
-  if (field.kind === 'booleanFieldType' || field.kind === 'enumFieldType')
-    return `<select${name}><option value=""></option>${choices.map(({ id, label }) => `<option value="${escapeHtml(id)}"${id === value ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('')}</select>`;
-  return `<input${name} type="${field.kind === 'dateFieldType' ? 'date' : 'text'}" value="${escapeHtml(value)}" autocomplete="off">`;
+      : choices;
+  if (offered)
+    return `<select${name}><option value=""></option>${offered.map(({ id, label }) => `<option value="${escapeHtml(id)}"${id === value ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('')}</select>`;
+  return `<input${name} type="${ask.type === 'day' ? 'date' : 'text'}" value="${escapeHtml(value)}" autocomplete="off">`;
 }
 
 /** The form alone: under a refusal, or on a page of its own. */
@@ -26366,7 +26376,7 @@ export function moveQuestions(
     )
     .join(
       '',
-    )}<div class="form-fields">${fields.map((field) => `<div class="form-field"><label><span>${escapeHtml(field.label)}</span>${askedControl(field, submission[askedName(field)] ?? '')}</label></div>`).join('')}</div><button class="primary-action" type="submit">Review ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a></form>`;
+    )}<div class="form-fields">${fields.map((field) => `<div class="form-field"><label><span>${escapeHtml(field.ask.label)}</span>${askedControl(field, submission)}</label></div>`).join('')}</div><button class="primary-action" type="submit">Review ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a></form>`;
 }
 
 /** The note a late hand-over or return needs, beside its time. */
