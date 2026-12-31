@@ -10,6 +10,8 @@ import {
   YES_STANDS,
   type YesStands,
 } from '../../canonical-model/src/program-source.js';
+import { isEngineAct } from '../../canonical-model/src/prepared-acts.js';
+import { entryOfActId } from '../../canonical-model/src/step-catalog.js';
 import type { StandingAct } from '../../canonical-model/src/standing-acts.js';
 import type { StepEngineKind } from '../../canonical-model/src/step-catalog.js';
 import {
@@ -59,8 +61,8 @@ interface Offer {
   readonly act: string;
   /** Why no program ever does it by itself; null: an owner can sign for it. */
   readonly never: string | null;
-  readonly called: string;
-  readonly on_type: string;
+  readonly called: string | null;
+  readonly on_type: string | null;
   readonly opens: string | null;
   readonly fields:
     | readonly {
@@ -95,6 +97,13 @@ const refusalOf = (error: unknown): StepRefused | null => {
         reason: 'unavailable',
         sentence:
           'Another standing yes counts by this field, or lets a program fill in what this one counts by. End that one first. Nothing was written down.',
+      };
+    case 'standingYes.tooManyWords':
+      return {
+        kind: 'refused',
+        reason: 'unavailable',
+        sentence:
+          'What you would sign is longer than the page of a signature holds. Name fewer fields in one yes, or a shorter reason. Nothing was written down.',
       };
     case 'standing.notHeld':
       return {
@@ -210,22 +219,13 @@ export function standingYesEngines({
   const judge = (
     view: RequestRuntimeView,
     company: string,
-    acts: readonly StandingAct[],
+    acts: readonly string[],
     fills: boolean,
   ) =>
     reading<Offer>(
       view,
       'SELECT * FROM platform.standing_yes_offer($1,$2::jsonb)',
-      [
-        company,
-        JSON.stringify(
-          acts.map(({ actId, typeId }) => ({
-            act: actId,
-            type: typeId,
-            fills,
-          })),
-        ),
-      ],
+      [company, JSON.stringify(acts.map((act) => ({ act, fills })))],
     );
   /** Everything that an owner could sign: which program, and what of it, as the
    * database judges it; and what stays a person's, with why. */
@@ -236,8 +236,12 @@ export function standingYesEngines({
       ]),
       signable(view.release.releaseId),
     ]);
-    const wanted = new Set(askers.flatMap(({ acts }) => acts));
-    const asked = design.acts.filter(({ actId }) => wanted.has(actId));
+    // Of every act that one of them prepares the database is asked, whatever this
+    // form could draw: what stays a person's is told, never left out.
+    const shapes = new Map(design.acts.map((one) => [one.actId, one] as const));
+    const asked = [...new Set(askers.flatMap(({ acts }) => acts))].filter(
+      (actId) => !isEngineAct(actId),
+    );
     const judged = new Map(
       asked.length
         ? (await judge(view, company, asked, false)).map(
@@ -245,30 +249,44 @@ export function standingYesEngines({
           )
         : [],
     );
-    const all = askers.flatMap(({ acts, asker, name }) =>
-      asked.flatMap((act) => {
-        const offer = judged.get(act.actId);
-        return offer && acts.includes(act.actId)
-          ? [
-              {
-                id: `${asker} ${act.actId}`,
-                asker,
-                name,
-                act,
-                offer,
-                label: `${name}: ${offer.never === null ? `${offer.called}, on ${offer.on_type}` : `${act.label}, on ${act.typeLabel}`}`,
-              },
-            ]
-          : [];
-      }),
-    );
-    return {
-      all: all.filter(({ offer }) => offer.never === null),
-      never: all.flatMap(({ label, offer }) =>
-        offer.never === null ? [] : [`${label}: ${offer.never}.`],
-      ),
-      design,
-    };
+    const all: {
+      id: string;
+      asker: string;
+      name: string;
+      act: StandingAct;
+      offer: Offer;
+      label: string;
+    }[] = [];
+    const never: string[] = [];
+    for (const { acts, asker, name } of askers)
+      for (const actId of acts) {
+        const offer = judged.get(actId);
+        const act = shapes.get(actId);
+        const entry = isEngineAct(actId) ? entryOfActId(actId) : null;
+        const label = `${name}: ${
+          entry?.button.label ??
+          (offer?.called ? `${offer.called}, on ${offer.on_type ?? ''}` : actId)
+        }`;
+        const why = isEngineAct(actId)
+          ? (entry?.neverAlone ??
+            'an act of the books, of stock or of sending is a person’s')
+          : (offer?.never ??
+            // Allowed by the design, and still no form can be drawn for it.
+            (offer && act
+              ? null
+              : 'no page shows its record, so nobody could look at what was done'));
+        if (why === null)
+          all.push({
+            id: `${asker} ${actId}`,
+            asker,
+            name,
+            act: act!,
+            offer: offer!,
+            label,
+          });
+        else never.push(`${label}: ${why}.`);
+      }
+    return { all, never, design };
   };
   /** What somebody typed in whole smallest parts, or null: it is no such figure. */
   const parts = (typed: string | undefined, scale: number): number | null => {
@@ -348,6 +366,16 @@ export function standingYesEngines({
     const currency =
       amount?.currencyCode ??
       CURRENCIES.find((code) => code === said('currency'));
+    if (
+      amount &&
+      !amount.currencyCode &&
+      !amount.currencyFieldId &&
+      said('currency')
+    )
+      return wrong(
+        'currency',
+        'Nothing says in which currency this amount is, so it is counted as a number. Leave this empty.',
+      );
     if (!currency && (amount?.currencyFieldId || measure === 'total'))
       return wrong('currency', 'Each record says its currency. Choose one.');
     const daysBack = said('daysBack') || '0';
@@ -436,11 +464,29 @@ export function standingYesEngines({
           };
         // The only one stands there already, with what it offers below it.
         const what = given.what || (all.length === 1 ? all[0]!.id : '');
-        const chosen = all.find(({ id }) => id === what);
+        const picked = all.find(({ id }) => id === what);
         const mayFill =
-          (chosen?.act.kind === 'set' &&
-            (await judge(view, company, [chosen.act], true))[0]?.fields) ||
+          (picked?.act.kind === 'set' &&
+            (await judge(view, company, [picked.act.actId], true))[0]
+              ?.fields) ||
           [];
+        // A price or a rate that is billed by is an amount as well, and no currency
+        // stands beside it: a program fills it in only where it is what is counted.
+        const chosen = picked && {
+          ...picked,
+          act: {
+            ...picked.act,
+            amounts: [
+              ...picked.act.amounts,
+              ...mayFill.flatMap(({ amount, id, label }) =>
+                amount &&
+                !picked.act.amounts.some(({ fieldId }) => fieldId === id)
+                  ? [{ fieldId: id, label }]
+                  : [],
+              ),
+            ],
+          },
+        };
         const filledIn = chosen
           ? termsOf(chosen.act, mayFill, given)
           : { at: 'what', says: 'Choose the program and what it may do.' };

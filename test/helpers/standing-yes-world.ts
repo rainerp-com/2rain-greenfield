@@ -23,6 +23,7 @@ import {
   standingYesRights,
   type StandingYesTerms,
 } from '../../packages/postgres-provider/src/standing-yes-terms.js';
+import { standingYesEngines } from '../../packages/postgres-provider/src/standing-yes-engines.js';
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
 import { PostgresRequestRuntimeViewService } from '../../packages/postgres-provider/src/request-runtime-view-service.js';
 import {
@@ -338,6 +339,18 @@ export async function standingOver(
     host,
     faults,
     signable,
+    viewOf: (who: { readonly context: typeof owner.context }) =>
+      desk.gateway.loadView(who.context),
+    /** The form of “Let a program do something by itself”, as an owner opens it. */
+    form: async () =>
+      standingYesEngines({ pool: runtimePool, signable: host.signable })
+        .find(({ kind }) => kind === 'letProgramAct')!
+        .read(
+          await desk.gateway.loadView(owner.context),
+          { company: COMPANY, rowId: null } as never,
+          {},
+          { filled: false } as never,
+        ),
     asOwner,
     prepare,
     sign,
@@ -481,14 +494,19 @@ export async function standingYesWorld(
   const zarf = async (
     fee: string | null,
     more: Readonly<Record<string, unknown>> = {},
+    links: Readonly<Record<string, string>> = {},
   ) =>
     (
-      await desk.world.create('custom_zarf', {
-        name: 'Late',
-        currency: 'CAD',
-        ...(fee !== null && { fee }),
-        ...more,
-      } as never)
+      await desk.world.create(
+        'custom_zarf',
+        {
+          name: 'Late',
+          currency: 'CAD',
+          ...(fee !== null && { fee }),
+          ...more,
+        } as never,
+        links,
+      )
     ).recordId;
   return {
     ...over,

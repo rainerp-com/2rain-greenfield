@@ -1831,6 +1831,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Another standing yes counts by this field, or lets a program fill in what this one counts by. End that one first.',
   'standingYes.never':
     'No program does this by itself, whoever signs for it. Open the form again: it says why.',
+  'standingYes.tooManyWords':
+    'What you would sign is longer than the page of a signature holds. Name fewer fields in one yes, or a shorter reason. Nothing was written down.',
   'standingYes.notPrepared':
     'This program does not prepare that any more. Choose again what it may do.',
   'standing.needsAPerson':

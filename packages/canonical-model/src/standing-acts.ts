@@ -1,17 +1,15 @@
 /**
- * STANDING-YES-1: what an owner can sign beforehand for a program of theirs, read
- * from the design alone and for every type alike: a move, a change of named
- * fields, a button that makes one record. It gives a form its shape: by which
- * amount one can be counted and what the act asks. The one judge is the database
+ * STANDING-YES-1: the shape of what an owner may sign beforehand for a program of
+ * theirs, read from the design alone and for every type alike: a move, a change of
+ * named fields, a button that makes one record. By which amount one can be counted
+ * and what the act asks: that is all a form needs. The one judge is the database
  * (`standing_act_never`, `standing_yes_offer`): it is asked for each act before an
  * owner fills in anything, and it says which fields may be named, what the act
  * sets off, and every word that is signed. Nothing here gives a right.
  */
 import { approvalAmountChoices } from './approval-amount.js';
-import { PLAIN_ACT } from './app-alone.js';
 import type { AskedKind } from './asked-fields.js';
 import { recordReadQuery } from './record-read-query.js';
-import { natureOfAct, proposalProblem } from './workflow-rests.js';
 
 type Row = Readonly<Record<string, unknown>>;
 const isRow = (value: unknown): value is Row =>
@@ -25,8 +23,6 @@ const rowsOf = (from: unknown, key: string): readonly Row[] => {
 };
 const target = (value: unknown): string =>
   isRow(value) && typeof value.targetId === 'string' ? value.targetId : '';
-const named = (value: unknown, id: string) =>
-  (JSON.stringify(value) ?? '').includes(`"${id}"`);
 
 export interface StandingAmount {
   readonly fieldId: string;
@@ -67,98 +63,10 @@ export interface StandingAct {
   }[];
 }
 
-/** What a button says of itself that makes one record and nothing beside it. */
-const ONE_RECORD: ReadonlySet<string> = new Set([
-  'backLinkRelationId',
-  'entityId',
-  'header',
-  'kind',
-  'repeat',
-  'stampFieldIds',
-]);
-/** What a button may say beside what it makes. */
-const ONE_BUTTON: ReadonlySet<string> = new Set([
-  'gateStateIds',
-  'gateWhen',
-  'label',
-  'lifecycle',
-  'operationId',
-  'readyStateIds',
-  'schemaVersion',
-  'sourceEntityId',
-  'target',
-]);
-/** What a move may say of itself and still only move the record. One with a
- * meaning calls it off, and frees what hangs on it. */
-const ONE_MOVE: ReadonlySet<string> = new Set([
-  'argumentFields',
-  'conditions',
-  'fromState',
-  'kind',
-  'label',
-  'orderKey',
-  'permission',
-  'schemaVersion',
-  'toState',
-  'transitionId',
-]);
-/** Sections that define, store or show, that only ask and may refuse, or that
- * only narrow who may; any other that names an act does something with it. */
-const HARMLESS =
-  /^(?:assertions|changeHistories|documentTemplate(?:Pointers|Revisions)|entities|fields|fileImports|firstPages|formulaRules|mapPlacements|menuCounts|modules|operationRoleNarrowings|ownPages|permissions|queries|recordCodes|staffRoles|stateMachines|storageMappings|surfaces|workflows)$/u;
-const without = (one: unknown, key: string | undefined): Row =>
-  Object.fromEntries(
-    Object.entries(isRow(one) ? one : {}).filter(([name]) => name !== key),
-  );
-/** Whose slip an act issues, and what it is put back from, is no more than its
- * name: an operation without the places that say it. */
-const actsOn = (one: Row): Row => {
-  const { documentPosting, lineStock } = one;
-  const slip = isRow(lineStock) ? lineStock.slip : undefined;
-  return {
-    ...one,
-    ...(isRow(lineStock) &&
-      isRow(slip) && {
-        lineStock: { ...lineStock, slip: without(slip, 'issueOperation') },
-      }),
-    ...(isRow(documentPosting) && {
-      documentPosting: without(documentPosting, 'issueOperation'),
-    }),
-  };
-};
-/** Whether another part of the design names the act, by its operation or by its
- * move: a rule that books, a hold that it places or frees. A part that is new
- * counts until somebody has looked. */
-const elsewhere = (design: unknown, ids: readonly string[]): boolean =>
-  Object.keys(isRow(design) ? design : {}).some(
-    (section) =>
-      !HARMLESS.test(section) &&
-      rowsOf(design, section).some(
-        (one) =>
-          one.operationId !== ids[0] &&
-          ids.some((id) => id && named(actsOn(one), id)),
-      ),
-  );
 const generationOf = (design: unknown, actId: string): Row =>
   rowsOf(design, 'documentGenerations').find(
     (one) => one.operationId === actId,
   ) ?? {};
-/** Whether something is booked for as long as a record stands in this stage. */
-const bookedIn = (design: unknown, stateId: string): boolean =>
-  rowsOf(design, 'operations').some(
-    ({ booking, precondition }) =>
-      isRow(booking) &&
-      booking.releaseOutsideStates === true &&
-      named(precondition, stateId),
-  );
-/** What a document of goods, and a slip, say of themselves beside a plain act. */
-const STOCK_KEY: Readonly<Record<string, string>> = {
-  goods: 'documentPosting',
-  slip: 'lineStock',
-};
-const plain = (one: unknown, keys: ReadonlySet<string>): boolean =>
-  Object.keys(isRow(one) ? one : {}).every((key) => keys.has(key));
-
 /** The types that these parts of a design name: by themselves, by a field of theirs
  * or by a link of theirs. What an act reads on its way is one of them. */
 function typesNamed(design: unknown, ...parts: readonly unknown[]): string[] {
@@ -202,7 +110,8 @@ const stockOf = (operation: Row): 'goods' | 'slip' | null => {
     ? 'goods'
     : null;
 };
-/** Every act of the design that an owner can sign, for each type that has it. */
+/** The shape of every act that is of one of these kinds, for each type that has it.
+ * Whether one may be signed for the database says, and nothing here does. */
 export function standingActs(design: unknown): readonly StandingAct[] {
   const entities = new Map(
     rowsOf(design, 'entities').map(({ entityId, label }) => [
@@ -218,23 +127,6 @@ export function standingActs(design: unknown): readonly StandingAct[] {
       rowsOf(machine, 'transitions').map(
         (move) => [String(move.transitionId), { machine, move }] as const,
       ),
-    ),
-  );
-  const heldLines = new Set(
-    rowsOf(design, 'operations').flatMap(({ lineStock }) =>
-      isRow(lineStock) && isRow(lineStock.host)
-        ? [String(lineStock.host.lineEntity)]
-        : [],
-    ),
-  );
-  const followed = new Set(
-    rowsOf(design, 'recordFollowers').flatMap(({ operationId }) =>
-      rowsOf(design, 'documentGenerations')
-        .filter((one) => one.operationId === operationId)
-        .flatMap((one) => [
-          String(one.sourceEntityId),
-          isRow(one.target) ? String(one.target.entityId) : '',
-        ]),
     ),
   );
   const sourceOf = design as Parameters<typeof approvalAmountChoices>[0];
@@ -273,8 +165,7 @@ export function standingActs(design: unknown): readonly StandingAct[] {
     const kind =
       effect.kind === 'transitionStateEffect' && found
         ? 'move'
-        : effect.kind === 'updateRecordEffect' &&
-            operation.confirmation === 'none'
+        : effect.kind === 'updateRecordEffect'
           ? 'set'
           : effect.kind === 'registeredCapabilityEffect' &&
               isRow(makes) &&
@@ -283,7 +174,7 @@ export function standingActs(design: unknown): readonly StandingAct[] {
               ? 'make'
               : 'bill'
             : stockOf(operation);
-    if (!kind || proposalProblem(design, actId) !== null) return [];
+    if (!kind) return [];
     const host =
       kind === 'slip'
         ? (operation.lineStock as Row).host
@@ -315,24 +206,6 @@ export function standingActs(design: unknown): readonly StandingAct[] {
       target(readBack?.sourceEntity);
     // A record that a person cannot look at is no program's either.
     if (!entities.has(typeId) || !recordReadQuery(sourceOf as never, typeId))
-      return [];
-    if (
-      natureOfAct(design, actId) === null ||
-      !plain(without(operation, STOCK_KEY[kind]), PLAIN_ACT) ||
-      !plain(found?.move, ONE_MOVE) ||
-      !plain(
-        without(button, kind === 'bill' ? 'rules' : undefined),
-        ONE_BUTTON,
-      ) ||
-      // Somebody agrees to words before it, and no program does.
-      (kind === 'move' && named(found!.move, 'wordsAgreed')) ||
-      elsewhere(design, [actId, String(found?.move.transitionId ?? '')]) ||
-      (kind === 'move' && bookedIn(design, target(found!.move.fromState))) ||
-      (kind !== 'move' && [typeId, made].some((one) => heldLines.has(one))) ||
-      [typeId, made].some((one) => followed.has(one)) ||
-      // Lines, and what else a button may do, are counted by nothing yet.
-      (kind === 'make' && !plain(makes, ONE_RECORD))
-    )
       return [];
     const asked = found ? rowsOf(found.move, 'argumentFields') : [];
     return [

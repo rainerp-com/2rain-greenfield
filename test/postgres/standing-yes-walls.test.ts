@@ -434,9 +434,34 @@ test(
                   String((await done(at))?.why),
                   /Another standing yes counts by what this one fills in/u,
                 );
+              // Neither reads as if it did anything.
+              assert.deepEqual(
+                await w.asOwner(
+                  "SELECT stands, needs FROM north_star_internal.standing_yes_list($1) WHERE stands NOT IN ('ended','unsigned') AND act IN ($2,$3)",
+                  [COMPANY, AGREE, CHANGE],
+                ),
+                [
+                  { stands: 'crosses', needs: true },
+                  { stands: 'crosses', needs: true },
+                ],
+              );
               await w.end(CHANGE);
               assert.equal((await done(await agreed()))?.state, 'done');
             },
+          );
+
+          await t.test(
+            'words longer than a signature holds are refused by a word of their own',
+            () =>
+              assert.rejects(
+                w.prepare(REFUSE, {
+                  most_count: 1,
+                  measure: 'none',
+                  fields: [],
+                  fixed: { [field('zarf_reason')]: 'x'.repeat(7_950) },
+                }),
+                /standingYes\.tooManyWords/u,
+              ),
           );
 
           await t.test(
@@ -577,6 +602,71 @@ test(
               });
               await w.signed(AGREE, LATE_FEES);
               assert.equal((await done(await agreed()))?.state, 'done');
+            },
+          );
+
+          await t.test(
+            'a move with something to say waits for a person, and one that says nothing is done',
+            async () => {
+              await w.publish({
+                kind: 'addLink',
+                entity: entity('zarf'),
+                label: 'Twin',
+                target: entity('zarf'),
+              });
+              await w.signed(AGREE, LATE_FEES);
+              assert.equal(
+                (await done(await agreed('5')))?.state,
+                'done',
+                J(w.faults),
+              );
+              await w.publish({
+                kind: 'guardMove',
+                entity: entity('zarf'),
+                action: 'Agree',
+                requires: {
+                  kind: 'linkedIn',
+                  link: relation('zarf_twin'),
+                  states: ['Agreed'],
+                  whenEmpty: 'allow',
+                },
+                otherwise: 'warn',
+                message: 'Its twin is not agreed.',
+              });
+              await w.signed(AGREE, LATE_FEES);
+              assert.equal(
+                (await done(await agreed('5')))?.state,
+                'done',
+                J(w.faults),
+              );
+              const twin = await w.zarf('5', {}, { twin: await w.zarf('5') });
+              const second = await w.nudge('agree', twin);
+              const seen = await done(second);
+              assert.deepEqual(
+                [seen?.state, seen?.why],
+                [
+                  'waits',
+                  'There is a warning that somebody has to read first.',
+                ],
+              );
+              assert.equal(await w.status(second), 'open');
+              // Whoever may not press it is told nothing on a page. With nobody at the
+              // review that is a reason to wait, and never silence.
+              const nobody = await signedIn(pool, w.scopeOf);
+              const view = await w.viewOf(nobody);
+              const warned = (nobodyReads: boolean) =>
+                w.host.operationGateway.previewMoveWarnings(
+                  view as never,
+                  AGREE,
+                  twin,
+                  COMPANY,
+                  [],
+                  undefined,
+                  nobodyReads,
+                );
+              assert.deepEqual(await warned(false), []);
+              assert.equal((await warned(true)).length, 1);
+              await w.byPerson(second);
             },
           );
 
