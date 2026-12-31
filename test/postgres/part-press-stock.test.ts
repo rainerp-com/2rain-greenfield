@@ -82,7 +82,11 @@ test('an act with a lock of its own is asked, and shares the row, before it coun
           await new Promise((resolve) => setTimeout(resolve, 700));
         });
         const told = await waiting!;
-        assert.doesNotMatch(told, /"kind":"done"/u, String(answered));
+        assert.doesNotMatch(
+          told,
+          /"kind":"done"/u,
+          `it held, ${answered ? 'before' : 'after'} the ending`,
+        );
         assert.doesNotMatch(await said(late.yes), /"kind":"done"/u);
         assert.deepEqual(await held(), ['ONE'], 'nothing new is held');
 

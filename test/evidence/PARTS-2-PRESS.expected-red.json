@@ -13,7 +13,7 @@
         {
           "file": "test/postgres/part-press-stock.test.ts",
           "name": "an act with a lock of its own is asked, and shares the row, before it counts",
-          "expected": "The input was expected to not match the regular expression"
+          "expected": "it held, "
         }
       ]
     },
@@ -28,7 +28,7 @@
         {
           "file": "test/postgres/part-press-stock.test.ts",
           "name": "an act with a lock of its own is asked, and shares the row, before it counts",
-          "expected": "The input was expected to not match the regular expression"
+          "expected": "it held, "
         }
       ]
     },
@@ -103,7 +103,7 @@
         {
           "file": "test/postgres/part-press-program.test.ts",
           "name": "a program begins nothing of a part that is away or ending",
-          "expected": "Missing expected rejection"
+          "expected": "UnauditedRunWriteError"
         }
       ]
     },
