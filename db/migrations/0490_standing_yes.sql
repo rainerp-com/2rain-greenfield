@@ -356,13 +356,14 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp SET jit = off AS $$
 CREATE FUNCTION north_star_internal.standing_yes_kind(o jsonb, makes jsonb) RETURNS text
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT CASE o#>>'{effect,kind}' WHEN 'transitionStateEffect' THEN 'record' WHEN 'updateRecordEffect' THEN 'record'
-    WHEN 'registeredCapabilityEffect' THEN CASE o#>>'{effect,capability,targetId}'
-      WHEN 'northstar.docgen:capability.generate' THEN CASE makes#>>'{target,kind}' WHEN 'create' THEN 'record' WHEN 'bill' THEN 'bill' END
-      WHEN 'northstar.inventory:capability.line_stock_draft' THEN CASE WHEN o ? 'lineStock' THEN 'slip' END
+    WHEN 'registeredCapabilityEffect' THEN CASE
+      WHEN o#>>'{effect,capability,targetId}'='northstar.docgen:capability.generate' THEN CASE makes#>>'{target,kind}' WHEN 'create' THEN 'record' WHEN 'bill' THEN 'bill' END
+      -- What an operation says of itself, whichever part of the application does it.
+      WHEN o ? 'lineStock' THEN 'slip'
       -- A document that brings goods in, sends them back or takes them out. Finished goods, a count and a
       -- correction are a person's.
-      WHEN 'northstar.inventory:capability.posting' THEN CASE WHEN o#>>'{documentPosting,effect}' IN ('issue','receive','sendBack','takeBack')
-        AND NOT o#>'{documentPosting}' ? 'gathered' AND NOT o ? 'stockBinding' THEN 'goods' END END END $$;
+      WHEN o#>>'{documentPosting,effect}' IN ('issue','receive','sendBack','takeBack')
+        AND NOT o#>'{documentPosting}' ? 'gathered' AND NOT o ? 'stockBinding' THEN 'goods' END END $$;
 -- Where the lines of a document of this type keep what they come to: their type and the field.
 CREATE FUNCTION north_star_internal.standing_bill_lines(design jsonb, document text) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$

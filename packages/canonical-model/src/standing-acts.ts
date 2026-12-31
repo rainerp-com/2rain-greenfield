@@ -193,21 +193,14 @@ const GOODS: ReadonlySet<unknown> = new Set([
 const stockOf = (operation: Row): 'goods' | 'slip' | null => {
   const effect = isRow(operation.effect) ? operation.effect : {};
   if (effect.kind !== 'registeredCapabilityEffect') return null;
-  switch (target(effect.capability)) {
-    case 'northstar.inventory:capability.line_stock_draft':
-      return isRow(operation.lineStock) ? 'slip' : null;
-    case 'northstar.inventory:capability.posting': {
-      const posting = operation.documentPosting;
-      return isRow(posting) &&
-        GOODS.has(posting.effect) &&
-        !('gathered' in posting) &&
-        !('stockBinding' in operation)
-        ? 'goods'
-        : null;
-    }
-    default:
-      return null;
-  }
+  if (isRow(operation.lineStock)) return 'slip';
+  const posting = operation.documentPosting;
+  return isRow(posting) &&
+    GOODS.has(posting.effect) &&
+    !('gathered' in posting) &&
+    !('stockBinding' in operation)
+    ? 'goods'
+    : null;
 };
 /** Every act of the design that an owner can sign, for each type that has it. */
 export function standingActs(design: unknown): readonly StandingAct[] {
