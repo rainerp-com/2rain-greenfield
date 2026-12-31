@@ -379,6 +379,28 @@
           "expected": "harbour_diary_read"
         }
       ]
+    },
+    {
+      "name": "b301-an-older-company-keeps-its-list-of-rights",
+      "claim": "A company that stands on an older version can still change its design when a newer one brought a right: the list of rights no evaluator knows is cut to those of its own design. The mutant hands the whole list on, and the press that keeps its buttons is refused.",
+      "file": "packages/customization/src/candidate.ts",
+      "original": "  const acknowledgement = narrowAcknowledgementToDeclared(\n    input.acknowledgement,\n    known,\n  );\n",
+      "replacement": "  const acknowledgement = known.size ? input.acknowledgement : narrowAcknowledgementToDeclared(input.acknowledgement, known);\n",
+      "test": {
+        "files": ["test/postgres/books-parts-older.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-parts-older.test.ts",
+          "name": "books-older-as-it-was: no button is lost, and the new version is taken after a yes",
+          "expected": "COMPILER_PERMISSION_ACKNOWLEDGEMENT_STALE"
+        },
+        {
+          "file": "test/postgres/books-parts-older.test.ts",
+          "name": "books-older-changed: no button is lost, and the new version is taken after a yes",
+          "expected": "COMPILER_PERMISSION_ACKNOWLEDGEMENT_STALE"
+        }
+      ]
     }
   ]
 }

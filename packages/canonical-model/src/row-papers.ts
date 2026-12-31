@@ -14,8 +14,8 @@ import {
 import type { PaperDefinition } from './linked-paper.js';
 import type { SourceReportChoices } from './source-report.js';
 
-// It stands beside the other papers, where the buttons of a page read it too.
-export { ROW_PAPER_SURFACE_READER } from './label-paper.js';
+/** An older reader would refuse the layout, or show no button on the report. */
+export const ROW_PAPER_SURFACE_READER = 322;
 
 /** The company a paper is of, and what one of its fields is read by. */
 export const PAPER_COMPANY_ENTITY = 'northstar.app:entity.legal_entity';

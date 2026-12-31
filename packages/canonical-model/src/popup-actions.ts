@@ -5,10 +5,7 @@ import {
   type ConditionValue,
 } from './condition.js';
 import { listConditionValues } from './list-conditions.js';
-import {
-  PAPER_CODE_SURFACE_READER,
-  ROW_PAPER_SURFACE_READER,
-} from './label-paper.js';
+import { PAPER_CODE_SURFACE_READER } from './label-paper.js';
 import { PART_ID } from './record-parts.js';
 import {
   baseLayout,
@@ -53,14 +50,9 @@ export const FULL_PAGE_SURFACE_READER = 314;
  * lower runtime does not know. */
 export const PICKED_ASK_SURFACE_READER = 315;
 const FULL_BEFORE = 16;
-/** BATCH-301: more than thirty-two, which every part of the books together
- * fills. The number of papers for the rows of a report: both come with one
- * release. */
-export const FULLER_PAGE_SURFACE_READER = ROW_PAPER_SURFACE_READER;
-const FULLER_BEFORE = 32;
 /** The most buttons in one place of a page. Those beside a line or a row do
  * not count against the page's own. */
-export const MOST_IN_A_PLACE = 48;
+export const MOST_IN_A_PLACE = 32;
 /**
  * Where a button of a company stands, whatever it starts: a Task, an edit or an
  * act of an engine. Absent is the page of a record. `tickedRows` (over the
@@ -1289,15 +1281,13 @@ const startsTask = ({ kind }: PopupRevision['target']): boolean =>
 export const engineButtonReader = (buttons: readonly PopupRevision[]) => {
   const acts = buttons.filter(({ target }) => target.kind === 'engineAction');
   if (!acts.length) return 0;
+  // The highest is answered first: a full page with such a question needs both.
+  if (acts.some(({ inputs }) => inputs.some(({ from }) => from)))
+    return PICKED_ASK_SURFACE_READER;
   const places = new Map<string, number>();
   for (const one of buttons)
     if (one.status === 'active' && one.target.kind !== 'tickedRows')
       places.set(placeKey(one), (places.get(placeKey(one)) ?? 0) + 1);
-  // The highest is answered first: a full page with such a question needs both.
-  if ([...places.values()].some((count) => count > FULLER_BEFORE))
-    return FULLER_PAGE_SURFACE_READER;
-  if (acts.some(({ inputs }) => inputs.some(({ from }) => from)))
-    return PICKED_ASK_SURFACE_READER;
   if ([...places.values()].some((count) => count > FULL_BEFORE))
     return FULL_PAGE_SURFACE_READER;
   return acts.some(

@@ -267,14 +267,15 @@ export function compileCustomizationCandidate(input: {
   // older one, which does not know every right on it: an entry of neither the
   // design it stands on nor the one it makes says nothing about this change.
   // One that the design had and the change lost is still refused as stale.
+  const known = new Set(
+    [
+      ...normalized.permissions,
+      ...(input.historical ? [] : parent.permissions),
+    ].map(({ permissionId }) => permissionId),
+  );
   const acknowledgement = narrowAcknowledgementToDeclared(
     input.acknowledgement,
-    new Set(
-      [
-        ...normalized.permissions,
-        ...(input.historical ? [] : parent.permissions),
-      ].map(({ permissionId }) => permissionId),
-    ),
+    known,
   );
   let result: ReturnType<typeof compileApplicationRelease>;
   try {

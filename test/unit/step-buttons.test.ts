@@ -47,7 +47,6 @@ import {
   ENGINE_ACTION_SURFACE_READER,
   engineButtonReader,
   FULL_PAGE_SURFACE_READER,
-  FULLER_PAGE_SURFACE_READER,
   PICKED_ASK_SURFACE_READER,
   engineButtonsReader,
   OWN_RIGHT_ACTION_SURFACE_READER,
@@ -2780,19 +2779,6 @@ test('an act whose engine asks the whole right, and a fourth button in a place, 
     ],
   );
   assert.ok(PICKED_ASK_SURFACE_READER > FULL_PAGE_SURFACE_READER);
-  // BATCH-301: all parts of the books together fill thirty-two places, and a
-  // company still adds buttons of its own: only the newest reader takes those.
-  assert.deepEqual(
-    [32, 33].map((count) =>
-      engineButtonReader(Array.from({ length: count }, () => one!)),
-    ),
-    [FULL_PAGE_SURFACE_READER, FULLER_PAGE_SURFACE_READER],
-  );
-  assert.equal(
-    engineButtonReader([...Array.from({ length: 33 }, () => one!), picked]),
-    FULLER_PAGE_SURFACE_READER,
-  );
-  assert.ok(FULLER_PAGE_SURFACE_READER > PICKED_ASK_SURFACE_READER);
 });
 
 /** An answer of type `record` is read for its shape only; that this person could
