@@ -46,7 +46,7 @@ export function applyPlacePlan(
   const all = placePlansOf(authored);
   const before = all.find((one) => one.entityId === patch.entity);
   const others = all.filter((one) => one !== before);
-  const { order, place, leaves, start, speed } = patch;
+  const { turn, place, leaves, start, speed } = patch;
   if (patch.remove) {
     if (!before || before.tripRelationId !== patch.trip)
       return refuse(`“${type}” has no such plan to take off.`);
@@ -58,7 +58,7 @@ export function applyPlacePlan(
     else delete authored.placePlans;
     return null;
   }
-  if (!order || !place || !leaves || !start || !speed)
+  if (!turn || !place || !leaves || !start || !speed)
     return refuse(
       'Choose the number that gives the order, where it is, when it may leave, where it starts, and type a speed.',
     );
@@ -89,7 +89,7 @@ export function applyPlacePlan(
     schemaVersion: version,
     entityId: patch.entity,
     tripRelationId: patch.trip,
-    orderFieldId: order,
+    orderFieldId: turn,
     placeFieldId: place,
     ...(patch.from && { fromFieldId: patch.from }),
     ...(patch.until && { untilFieldId: patch.until }),

@@ -5204,7 +5204,7 @@
       "kind": "declarePlacePlan",
       "entity": "northstar.app:entity.custom_drops",
       "trip": "northstar.app:relation.custom_drops_goes_with",
-      "order": "northstar.app:field.custom_drops_turn",
+      "turn": "northstar.app:field.custom_drops_turn",
       "place": "northstar.app:field.custom_drops_where",
       "from": "northstar.app:field.custom_drops_opens",
       "until": "northstar.app:field.custom_drops_shuts",
