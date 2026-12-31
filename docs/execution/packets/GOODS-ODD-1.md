@@ -2,7 +2,7 @@
 
 Status: BUILDING
 CI tier: pull request
-Branch `packet/GOODS-ODD-1` from `packet/BATCH-296` b20d36da9c. Critical: stock, money, rights, one migration (0447, provisional; reader 324, suites 910 to 913).
+Branch `packet/GOODS-ODD-1` from `packet/BATCH-296` b20d36da9c. Critical: stock, money, rights, one migration (0447, provisional; reader 324, suites 910 to 914).
 
 ## FOR THE OWNER
 - **Two new rights, in no role and off for everybody.** "May use more than the list of stock says there is" (writes such a note and settles it) and "May say another cost of used goods, for one record only" (works only for who may see what goods cost). Each is a box on a role; nobody has it until you tick it.

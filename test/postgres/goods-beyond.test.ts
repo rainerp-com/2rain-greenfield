@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { IDS } from '../helpers/finish-designs.js';
+import { numbersManySteps } from '../helpers/numbers-many-world.js';
 import { goodsOddPlain } from '../helpers/goods-odd-steps.js';
 import { oddWorld, tick } from '../helpers/goods-odd-world.js';
 import { COMPANY } from '../agent/agent-world.js';
@@ -272,6 +274,45 @@ test(
                   `${type} was put away`,
                 );
               }
+            },
+          );
+
+          await t.test(
+            'one with a number: settled by saying which',
+            async () => {
+              const n = await numbersManySteps(w, pool);
+              const bolt = await w.item('BOLT');
+              const frame = await n.followed('FRAME', 'unit');
+              await w.shelf([[bolt, '1', '4']], true);
+              const made = await w.making('Frames', frame, '1', [[bolt, '1']]);
+              await w.take(made.recordId);
+              const bike = await w.job('Bike 7', [[frame, '1']]);
+              await w.done(w.onJob(bike.recordId), {
+                line: bike.lines[0]!,
+                used: '1',
+                ...why,
+              });
+              await w.posted(
+                IDS.finish,
+                await w.finished(made.recordId, frame, '1', { serial: 'FR-1' }),
+              );
+              const [row] = await w.used(bike.recordId);
+              const settle = w.onRow('settleBeyond', row!.rowId);
+              const received = { answer: 'received', quantity: '1', ...why };
+              assert.match(
+                await askedOf(settle, received),
+                /followed by lot or serial number\. Say which one was used/u,
+              );
+              await w.confirmTake(
+                slipOf(await w.done(settle, { ...received, number: 'FR-1' })),
+              );
+              assert.deepEqual(
+                (await w.used(bike.recordId)).map(
+                  ({ said }) => said.split(' ')[1],
+                ),
+                ['received', 'stock'],
+              );
+              assert.equal(await w.onHand(frame), 0);
             },
           );
 
