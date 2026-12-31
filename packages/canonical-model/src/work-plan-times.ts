@@ -1229,8 +1229,9 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
     )
       return 'nobodyCan';
     // SHOP-PLAN-3: work that can still wait does not begin without a place.
-    if (w.phase === 'started' || w.booked?.length || !places.length)
-      return null;
+    const own = bookedOf(w);
+    const isBooked = places.some((p) => p.named !== null && own.has(p.named));
+    if (w.phase === 'started' || isBooked || !places.length) return null;
     const after = standsOf(w);
     for (const { named, places: n } of after) {
       if (named === null) continue;

@@ -338,6 +338,16 @@ const standsIn = (facts: WorkFacts) =>
       (id) => [s.recordId, id, s.diary] as const,
     ),
   );
+/** Whether this work is there only after its end, not while it is done. */
+const onlyStands = (w: WorkRow, resourceId: string) =>
+  !!w.stands?.some((s, n) => {
+    const place = n ? w.also?.[n - 1] : undefined;
+    return (
+      s?.only === true &&
+      (place?.resourceId === resourceId ||
+        (place?.resourceId === null && !!place.of?.includes(resourceId)))
+    );
+  });
 const neededSeconds = (w: WorkRow) => {
   const seconds = hoursToSeconds(w.needed);
   return seconds === null || seconds <= 0 ? null : seconds;
@@ -375,6 +385,7 @@ export function placeWork(
   >();
   /** Work with a booking still to come, in or outside working hours. */
   const ahead = new Set<string>();
+  const rows = new Map(facts.work.map((w) => [w.recordId, w]));
   const none = {
     left: 0,
     open: 0,
@@ -417,8 +428,11 @@ export function placeWork(
     const spans = diary.spans.get(r.recordId) ?? [];
     const down = diary.down.has(r.recordId);
     for (const s of spans)
-      if (s.work !== null && (s.until ?? Infinity) > facts.now + QUARTER)
-        ahead.add(s.work);
+      if (s.work !== null && (s.until ?? Infinity) > facts.now + QUARTER) {
+        // A place in which it only stands may be booked at any hour.
+        const w = rows.get(s.work);
+        if (!w || !onlyStands(w, r.recordId)) ahead.add(s.work);
+      }
     const atOnce = Math.min(
       1000,
       Math.max(1, Math.floor(Number(r.atOnce ?? 1))),
@@ -583,6 +597,19 @@ export function workPlanPage(
       const key = p.resourceId + ' ' + d.day;
       ownBooked.set(key, (ownBooked.get(key) ?? 0) + d.seconds);
     }
+  // SHOP-PLAN-3: its own booking of a place in which it only stands is its own.
+  for (const [n, { recordId }] of facts.resources.entries())
+    for (const day of days)
+      for (const b of resources[n]!.days[horizon.indexOf(day)]!.booked) {
+        const w = rows.get(b.work);
+        if (!w?.visible || !onlyStands(w, recordId)) continue;
+        const key = recordId + ' ' + day;
+        given.set(key, [
+          ...(given.get(key) ?? []),
+          { recordId: b.work, seconds: b.seconds },
+        ]);
+        ownBooked.set(key, (ownBooked.get(key) ?? 0) + b.seconds);
+      }
   /** Names for those the reader may read; of the rest, only that there are any. */
   const namesOf = (ids: readonly string[]): WorkPlanNames => {
     const may = ids.flatMap((id) => {

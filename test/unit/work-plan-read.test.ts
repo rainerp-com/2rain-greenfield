@@ -916,7 +916,18 @@ test('a place is read with its bookings uncut, and done work there is told by na
   );
   // The work's own booking of the place counts once.
   const own = [booked('2026-11-02T09:00:00Z', '2026-11-03T22:00:00Z', 'paint')];
-  assert.equal(starts(await page({}, own)), '2026-11-02 08:00');
+  const mine = await page({}, own);
+  assert.equal(starts(mine), '2026-11-02 08:00');
+  // It stands there under its own name, and a booking by night is no fault.
+  const rackDay = mine.rows.find((r) => r.recordId === 'rack')!.days[1]!;
+  assert.deepEqual(
+    [rackDay.other, rackDay.work],
+    [0, [{ recordId: 'paint', seconds: 6 * H }]],
+  );
+  const night = [
+    booked('2026-11-02T18:00:00Z', '2026-11-02T22:00:00Z', 'paint'),
+  ];
+  assert.deepEqual((await page({}, night)).lines[0]!.marks, []);
   // Done work, by the end of its time; with a name only for who may read it.
   const until = at('2026-11-03T10:30:00Z') / 1000;
   const door = {

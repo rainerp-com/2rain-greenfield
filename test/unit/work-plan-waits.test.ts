@@ -582,6 +582,14 @@ test('how many places it takes; more than there are is a reason of its own', () 
   assert.deepEqual(starts(places(jobs(1, 2, after('large', 24)), [down])), {
     job1: 'resourceDown',
   });
+  // Also where the work has booked that place, but not its own time.
+  const wanted = {
+    ...after('large', 24),
+    booked: [{ at: 1, seconds: H, from: at(1, 9), resourceId: 'large' }],
+  };
+  assert.deepEqual(starts(places(jobs(1, 2, wanted), [down])), {
+    job1: 'resourceDown',
+  });
   // Full to the end of all days.
   const full = rack('rack', 1, { round: [] });
   assert.deepEqual(starts(places(jobs(1, 2, after('rack', 24)), [full])), {
