@@ -269,16 +269,24 @@ test('planted faults of a workflow: what starts it is gone, and an act that it m
   assert.match(makes.faults[0]!.story, /cannot propose/u);
 });
 
-test('what a proposed act asks a person for: a yes asks for nothing', () => {
-  assert.match(
-    toldOf([asksFor('f', COOL)]).words,
-    /“Why” has to be filled in for “Cool”, and “Say yes” asks for nothing/u,
+test('what a proposed act asks for is filled in beside the yes', () => {
+  const asked = (design: Row) =>
+    [
+      ...together({ ...design, workflows: [saved(asksFor('f', COOL))] }).acts,
+    ].flatMap(([, { block, needs }]) =>
+      block === 'workflow run'
+        ? needs.filter(({ says }) => /beside “Say yes”/u.test(says))
+        : [],
+    );
+  assert.deepEqual(
+    asked(hearth).map(({ says, refusal }) => `${says} ${String(refusal)}`),
+    [
+      '“Why” has to be filled in beside “Say yes”, because “Cool” asks for it MODULE_REQUIRED_FIELD_MISSING',
+    ],
   );
-  const loose = flowRelease(stoves()).authored;
-  assert.match(
-    toldOf([asksFor('f', COOL)], OPEN, loose).words,
-    /whether it puts in “Why”.*goes without it and without a word/u,
-  );
+  assert.deepEqual(toldOf([asksFor('f', COOL)]).faults, []);
+  // One that may stay empty is refused by nobody.
+  assert.deepEqual(asked(flowRelease(stoves()).authored), []);
 });
 
 test('whoever says yes has to hold the act and every read of the workflow together', () => {

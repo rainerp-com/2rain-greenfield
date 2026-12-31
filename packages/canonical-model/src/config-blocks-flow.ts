@@ -1416,8 +1416,6 @@ function statedWorkflow(
       ...{ by: nobody, shows: [], fills: [], needs },
     },
   ];
-  /** What a yes goes without. */
-  const left: string[] = [];
   const said = proposes.flatMap((id) => {
     const op = operationOf(design, id);
     if (!op || rests) return [];
@@ -1437,23 +1435,17 @@ function statedWorkflow(
         ({ transitionId }) =>
           transitionId === target((op.effect as Json).transition),
       );
-    // `workflow-answers.ts`, `yes`: it takes no value, and shows no box.
+    // `workflow-answers.ts`, `yes`: whoever gives it fills in what the act asks
+    // for. A program may not (`workflow-compile.ts`).
     for (const { targetId } of rows(move, 'argumentFields'))
       if (isMust(design, targetId))
         more.push({
           ...{ block: 'workflow run', where: OWN, otherwise: 'refuse' },
-          says: `${nameOf(design, targetId)} has to be filled in for ${name}, and “Say yes” asks for nothing`,
-          want: {
-            kind: 'open',
-            why: 'The workflow has to put it in, and that stands in its own code. Where it does not, every yes is refused.',
-          },
+          says: `${nameOf(design, targetId)} has to be filled in beside “Say yes”, because ${name} asks for it`,
+          want: { kind: 'limit', values: [] },
           refusal: MUST,
-          cure: `Let the workflow put in ${nameOf(design, targetId)}, or let ${name} not ask for it.`,
+          cure: `Fill in ${nameOf(design, targetId)} there.`,
         });
-      else
-        left.push(
-          `whether it puts in ${nameOf(design, targetId)}, which ${name} asks a person for: “Say yes” does not, and goes without it and without a word`,
-        );
     return [
       {
         ...{ actId: `${thing} ${id}`, block: 'workflow run' },
@@ -1526,7 +1518,6 @@ function statedWorkflow(
               ]
             : []),
           ...(proposes.length ? ['on which record it proposes something'] : []),
-          ...left,
           ...(again.length
             ? [
                 `whether what ${again.map((other) => `“${String(other.workflowId)}”`).join(' and ')} makes starts it again`,

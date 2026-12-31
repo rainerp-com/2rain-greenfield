@@ -8,6 +8,7 @@ import test, { describe } from 'node:test';
 
 import {
   checkConfig,
+  together,
   type CheckInput,
 } from '../../packages/canonical-model/src/config-check.js';
 import { ANSWERS_OPEN } from '../../packages/canonical-model/src/config-blocks-flow.js';
@@ -28,7 +29,7 @@ import {
   TAKE_AWAY,
   waitsForADay,
 } from '../helpers/config-flow-runs.js';
-import { entity } from '../helpers/config-made-up.js';
+import { entity, field } from '../helpers/config-made-up.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -195,6 +196,8 @@ const answer = async (
   { workflowId }: FlowMade,
   record: string,
   by: By = (act) => desk.as('manager', act),
+  /** What is filled in beside “Say yes”. */
+  given: Record<string, string> = {},
 ) => {
   const { rows } = (await by((answers, view) =>
     answers.open(view, { record }),
@@ -202,12 +205,12 @@ const answer = async (
   const one = rows.find((row) => row.workflowId === workflowId);
   if (!one) return 'nothing is told';
   const seen = (await by((answers, view) =>
-    answers.read(view, one.proposalId),
+    answers.read(view, one.proposalId, given),
   )) as { status: string; digest?: string; error?: { code?: string } };
   if (seen.status !== 'review')
     return `${seen.status} ${seen.error?.code ?? ''}`.trim();
   const said = (await by((answers, view) =>
-    answers.yes(view, one.proposalId, seen.digest!),
+    answers.yes(view, one.proposalId, seen.digest!, given),
   )) as { status: string; answer?: string };
   return `${said.status} ${said.answer ?? ''}`.trim();
 };
@@ -223,32 +226,38 @@ const same =
     tell(`${what}: ${said}`);
     assert.equal(said, is, what);
   };
-/** What the act asks for is put in by the workflow alone. */
+/** What the act asks for is filled in beside the yes. */
 const asksForMore =
   (must: boolean): Work =>
   async (desk, tell) => {
     const met = same(tell);
     const cool = asksFor('cool-it', COOL);
-    const why = asksFor('cool-why', COOL, { why: 'It smokes' });
     const { authored: design } = flowRelease(stoves(must));
-    const words = must
-      ? /“Say yes” asks for nothing/u
-      : /goes without it and without a word/u;
     assert.ok(
-      told(cool, ALL, design).some((said) => words.test(said)),
-      told(cool, ALL, design).join('\n'),
+      told(cool, ALL, design).every((said) => said.startsWith('notKnown')),
     );
+    const beside = [
+      ...together({ ...design, workflows: [saved(cool)] }).acts.values(),
+    ]
+      .filter(({ block }) => block === 'workflow run')
+      .flatMap(({ needs }) => needs)
+      .filter(({ says }) => /beside “Say yes”/u.test(says));
+    assert.equal(beside.length, must ? 1 : 0);
+    const id = await asked(desk, cool);
     met(
       `a value that the act asks for is left out, ${must ? 'a must' : 'no must'}`,
-      await answer(desk, cool, await asked(desk, cool)),
-      must ? 'refused MODULE_REQUIRED_FIELD_MISSING' : 'answered done',
+      await answer(desk, cool, id),
+      must ? `refused ${beside[0]!.refusal!}` : 'answered done',
     );
     if (must) {
+      const why = field('stove_why');
       met(
-        'and put in',
-        await answer(desk, why, await asked(desk, why)),
+        'and filled in there',
+        await answer(desk, cool, id, undefined, { [why]: 'It smokes' }),
         'answered done',
       );
+      const { values } = await desk.world.read('custom_stove', id);
+      met('and kept', String(values[why]), 'It smokes');
       return;
     }
     const last = await stove(desk, { why: 'New' });

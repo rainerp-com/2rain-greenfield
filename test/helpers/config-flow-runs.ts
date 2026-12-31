@@ -195,23 +195,21 @@ export const makesAsh = (ofShed = false): FlowMade => {
     ],
   );
 };
-/** Puts an act before a person and waits for the answer; `why`: what it puts in
- * for the act, `read`: it reads the stove before. */
+/** Puts an act before a person and waits for the answer; `read`: it reads the
+ * stove before. */
 export const asksFor = (
   workflowId: string,
   act: string,
-  { why, read = false }: { why?: string; read?: boolean } = {},
+  { read = false }: { read?: boolean } = {},
 ): FlowMade => {
   const says = 'It is too hot.';
-  // `arguments` without quotes is “forbidden syntax” to the compiler of bodies.
   // The place of the call.
   const ticket = read ? 1 : 0;
-  const more = why ? { arguments: { [field('stove_why')]: why } } : {};
   const get = { [companyOf('stove_get')]: COMPANY };
   return made(
     ...([workflowId, created] as const),
     { proposes: [act], ...(read ? { queries: [GET] } : {}) },
-    `${read ? `sdk.query(${J(GET)}, { recordId: event.recordId, ${J(companyOf('stove_get'))}: event.legalEntityId });\n` : ''}const t = sdk.propose(${J(act)}, { recordId: event.recordId${why ? `, 'arguments': ${J(more.arguments)}` : ''} }, ${J(says)}); sdk.waitFor([{ ticket: t }]);`,
+    `${read ? `sdk.query(${J(GET)}, { recordId: event.recordId, ${J(companyOf('stove_get'))}: event.legalEntityId });\n` : ''}const t = sdk.propose(${J(act)}, { recordId: event.recordId }, ${J(says)}); sdk.waitFor([{ ticket: t }]);`,
     (recordId) => [
       ...(read
         ? [
@@ -225,7 +223,7 @@ export const asksFor = (
           ]
         : []),
       {
-        call: { kind: 'propose', act, input: { recordId, ...more }, says },
+        call: { kind: 'propose', act, input: { recordId }, says },
         result: ticket,
       },
       {
