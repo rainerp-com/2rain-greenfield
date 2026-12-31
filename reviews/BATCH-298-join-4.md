@@ -1,7 +1,7 @@
 Verdict: REVISE
-83d979ca2d9af5bc1af4e8a3ea905ac2bf937fb1
+fb0e0ae4d392820575d2fd162703742e8cf7cafc
 
-Read: 33b5af0ba6..83d979ca2d, by git only; nothing was run. General blocks only: yes, no type or page is known by name. One must; the other cures hold.
+Read: 33b5af0ba6..fb0e0ae4d3 (first to 83d979ca2d, then the two commits after it, which do not touch the must), by git only; nothing was run. General blocks only: yes, no type or page is known by name. One must; the other cures hold.
 
 ## Must
 
@@ -27,6 +27,10 @@ Nothing wrong is written: it is refused. But the press can never succeed.
 2. **`previewMoveWarnings`.** Right. It is the same way the gateway itself finds the type of such an act (`actedOn`). Were the type another one than the record's, the function finds no row and nothing is said. It is asked only after the right to press was asked, and says no more than the page of the record.
 3. **Settings of the ledger's reads.** They can change no result: they end with the transaction, and hold only how PostgreSQL plans. In a shared snapshot they stay for the reads after them; `books-source-read` does the same since EXPLAIN-1. A read there that calls a function many times plans it each time. No harm that I can name.
 4. **The two tests.** Both still prove what their names say. The payment abroad asks for the sentence and that no entry was made, now in an open month, so it is refused for the gain or loss and not for the month. The guest's list drops only lines `binary_upgrade_*` that this PostgreSQL has no function for; every other right is compared both ways.
+
+## The two later commits
+- **`role-choices.ts`:** right. The form leaves out for an app exactly the three that `staff_choice_grants` leaves out since 0469 (`readBank`, `seeCompany`, `closeMonth`), and every grant in the function goes through the same `has`. It only takes away.
+- **`test-lock-observability`:** the same answers. The pattern keeps no state between calls, files do not change while it runs, and what a file calls and names does not depend on who asks. No check is weaker.
 
 ## Should
 - The record says "A button that asks nothing refused its own yes ... The older one goes first": put it right with the cure, both rules leave the same answers.
