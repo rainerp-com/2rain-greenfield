@@ -415,6 +415,29 @@ export interface Cause {
   /** The numbers of the worlds in which it came. */
   readonly came: readonly number[];
 }
+/** Small worlds of an earlier run, walked anew: what they show with this check.
+ * The number of each find is the place of its world in the list. */
+export async function shownBy(
+  worlds: readonly World[],
+  check: Checker,
+  setting: Setting,
+): Promise<readonly Found[]> {
+  const numbers = new Map<number, Kept>();
+  const jobs = worlds.map((world, at) => ({ world, tag: tagOf(900_000 + at) }));
+  await sent(
+    inTens(jobs, setting.together).map((some) => ({ jobs: some })),
+    setting,
+    { ...setting.limits, presses: 300 },
+    (kept) => {
+      for (const one of kept)
+        numbers.set(
+          jobs.findIndex(({ tag }) => tag === one.tag),
+          one,
+        );
+    },
+  );
+  return compared(numbers, check).found;
+}
 const same = (left: Find, right: Find) =>
   left.kind === right.kind && left.of === right.of;
 /** Every part of the small shape stands in the large one as well. */
@@ -580,15 +603,23 @@ async function shrunk(
   return now.map(({ found }) => found);
 }
 
+/** How it was refused, or what kind of fault is told, without any name. */
+export const codeOf = ({ said }: Find): string => {
+  const [, outcome] =
+    /"outcome":"(wrongState|rule|linkEmpty|alreadyMoved)"/u.exec(said) ?? [];
+  const [, inside] = /"refusal":\{"code":"(\w+)"/u.exec(said) ?? [];
+  if (outcome) return `step ${outcome}${inside ? ` ${inside}` : ''}`;
+  return /^[A-Z_]{4,}|^\w+(?=: )/u.exec(said)?.[0] ?? 'no word';
+};
 /** What stands on the act itself, and how the program put it: finds that look
  * alike are likely to have one cause, so one of them is made small first. */
 function lookOf({ world, find }: Found): string {
   const [head, ...parts] = shapeOf(world, find).split(' | ');
-  const code = /^[A-Z_]+|"outcome":"\w+"|"kind":"\w+"/u.exec(find.said)?.[0];
+  const code = codeOf(find);
   return [
     head,
     ...parts.filter((one) => / this act | save |^button|^own yes/u.test(one)),
-    find.kind === 'alarm' ? '' : String(code),
+    code,
   ].join(' | ');
 }
 /** The causes behind these finds. A few of each look are made small; what a
@@ -617,7 +648,11 @@ export async function causesOf(
   const explains = (found: Found) => {
     const shape = shapeOf(found.world, found.find);
     return small
-      .filter((one) => holdsIn(shapeOf(one.world, one.find), shape))
+      .filter(
+        (one) =>
+          codeOf(one.find) === codeOf(found.find) &&
+          holdsIn(shapeOf(one.world, one.find), shape),
+      )
       .sort(
         (left, right) =>
           shapeOf(right.world, right.find).length -
@@ -635,13 +670,15 @@ export async function causesOf(
     if (!looks.size) break;
     // Of each look the smallest worlds, in turns.
     const next: Found[] = [];
-    const heaps = [...looks.values()].map((some) =>
-      some.sort(
-        (left, right) =>
-          Number(right.find.sure) - Number(left.find.sure) ||
-          sizeOf(left.world) - sizeOf(right.world),
-      ),
-    );
+    const heaps = [...looks.values()]
+      .sort((left, right) => right.length - left.length)
+      .map((some) =>
+        some.sort(
+          (left, right) =>
+            Number(right.find.sure) - Number(left.find.sure) ||
+            sizeOf(left.world) - sizeOf(right.world),
+        ),
+      );
     for (let at = 0; next.length < most && at < 1; at += 1)
       for (const heap of heaps)
         if (heap[at] && next.length < most) next.push(heap[at]!);
@@ -662,7 +699,7 @@ export async function causesOf(
       (find.sure ? 0 : 1e6) +
       ['stuck', 'never', 'alarm', 'untold'].indexOf(find.kind) * 1e5;
     if (worth(one) < worth(cause.small)) cause.small = one;
-    cause.came.add(number);
+    if (number >= 0) cause.came.add(number);
     causes.set(shape, cause);
   };
   const left: Found[] = [];
@@ -679,6 +716,7 @@ export async function causesOf(
         small: one,
         came: [...came].sort((a, b) => a - b),
       }))
+      .filter(({ came }) => came.length)
       .sort((a, b) => b.came.length - a.came.length),
     left,
   };

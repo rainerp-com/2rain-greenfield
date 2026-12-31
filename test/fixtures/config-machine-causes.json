@@ -1,0 +1,826 @@
+[
+  {
+    "shape": "nothing found move | own this act step move",
+    "kind": "stuck",
+    "of": "b at One",
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [
+            ["One", "Two"],
+            ["Two", "Three"]
+          ],
+          "locked": []
+        },
+        {
+          "part": "type",
+          "type": "b",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "b",
+          "moves": [["One", "Two"]],
+          "locked": []
+        },
+        {
+          "part": "link",
+          "type": "b",
+          "to": "a",
+          "must": true
+        },
+        {
+          "part": "step",
+          "type": "b",
+          "move": ["One", "Two"],
+          "link": "a",
+          "does": {
+            "does": "move",
+            "move": ["One", "Two"]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "shape": "nothing found move | other has lines | own this act step set",
+    "kind": "untold",
+    "of": "b One>Two",
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": [
+            {
+              "name": "Pick",
+              "kind": "choice"
+            }
+          ]
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [["One", "Two"]],
+          "locked": []
+        },
+        {
+          "part": "type",
+          "type": "b",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "b",
+          "moves": [["One", "Two"]],
+          "locked": []
+        },
+        {
+          "part": "link",
+          "type": "b",
+          "to": "a",
+          "must": true
+        },
+        {
+          "part": "lines",
+          "type": "a",
+          "boxes": [
+            {
+              "name": "Item",
+              "kind": "text",
+              "must": true
+            }
+          ]
+        },
+        {
+          "part": "step",
+          "type": "b",
+          "move": ["One", "Two"],
+          "link": "a",
+          "does": {
+            "does": "set",
+            "box": "Pick",
+            "value": {
+              "put": "fixed",
+              "value": "Right"
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "shape": "nothing found move | own this act waits linkedIn",
+    "kind": "stuck",
+    "of": "b at Two",
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [["One", "Two"]],
+          "locked": []
+        },
+        {
+          "part": "type",
+          "type": "b",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "b",
+          "moves": [
+            ["One", "Two"],
+            ["Two", "One"]
+          ],
+          "locked": []
+        },
+        {
+          "part": "link",
+          "type": "b",
+          "to": "a",
+          "must": true
+        },
+        {
+          "part": "waits",
+          "type": "b",
+          "move": ["Two", "One"],
+          "asks": {
+            "ask": "linkedIn",
+            "link": "a",
+            "stages": ["One"]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "shape": "nothing found move after its own act | own has lines | own this act waits hasLine",
+    "kind": "stuck",
+    "of": "a at Two",
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [
+            ["One", "Two"],
+            ["Two", "Three"]
+          ],
+          "locked": []
+        },
+        {
+          "part": "lines",
+          "type": "a",
+          "boxes": [
+            {
+              "name": "Item",
+              "kind": "text",
+              "must": true
+            }
+          ]
+        },
+        {
+          "part": "waits",
+          "type": "a",
+          "move": ["Two", "Three"],
+          "asks": {
+            "ask": "hasLine"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "shape": "nothing found move after its own act | other act step set | own locks | own this act waits linkedHereIn",
+    "kind": "stuck",
+    "of": "a at Two",
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": [
+            {
+              "name": "Word",
+              "kind": "text"
+            }
+          ]
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [
+            ["One", "Two"],
+            ["Two", "Three"]
+          ],
+          "locked": ["Two"]
+        },
+        {
+          "part": "type",
+          "type": "b",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "b",
+          "moves": [
+            ["One", "Two"],
+            ["Two", "Three"],
+            ["Three", "Four"]
+          ],
+          "locked": []
+        },
+        {
+          "part": "link",
+          "type": "b",
+          "to": "a",
+          "must": true
+        },
+        {
+          "part": "step",
+          "type": "b",
+          "move": ["One", "Two"],
+          "link": "a",
+          "does": {
+            "does": "set",
+            "box": "Word",
+            "value": {
+              "put": "fixed",
+              "value": "Written"
+            }
+          }
+        },
+        {
+          "part": "waits",
+          "type": "a",
+          "move": ["Two", "Three"],
+          "asks": {
+            "ask": "linkedHereIn",
+            "from": "b",
+            "link": "a",
+            "stages": ["Four"]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "shape": "nothing found move after its own act | own has lines | own this act waits linesIn",
+    "kind": "stuck",
+    "of": "a at Two",
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [
+            ["One", "Two"],
+            ["Two", "One"]
+          ],
+          "locked": []
+        },
+        {
+          "part": "lines",
+          "type": "a",
+          "boxes": [
+            {
+              "name": "Item",
+              "kind": "text",
+              "must": true
+            },
+            {
+              "name": "Pick",
+              "kind": "choice",
+              "must": true
+            }
+          ]
+        },
+        {
+          "part": "waits",
+          "type": "a",
+          "move": ["Two", "One"],
+          "asks": {
+            "ask": "linesIn",
+            "box": "Pick",
+            "answers": ["Left"]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "shape": "nothing found move | other once | own this act step set",
+    "kind": "stuck",
+    "of": "c at One",
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "b",
+          "boxes": [
+            {
+              "name": "Word",
+              "kind": "text"
+            }
+          ]
+        },
+        {
+          "part": "type",
+          "type": "c",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "c",
+          "moves": [["One", "Two"]],
+          "locked": []
+        },
+        {
+          "part": "link",
+          "type": "c",
+          "to": "b",
+          "must": true
+        },
+        {
+          "part": "once",
+          "type": "b",
+          "box": "Word"
+        },
+        {
+          "part": "step",
+          "type": "c",
+          "move": ["One", "Two"],
+          "link": "b",
+          "does": {
+            "does": "set",
+            "box": "Word",
+            "value": {
+              "put": "fixed",
+              "value": "Written"
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "shape": "nothing found move | button from own by an act | other kept",
+    "kind": "never",
+    "of": "a One>Two",
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [["One", "Two"]],
+          "locked": []
+        },
+        {
+          "part": "type",
+          "type": "b",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "b",
+          "moves": [["One", "Two"]],
+          "locked": []
+        },
+        {
+          "part": "link",
+          "type": "b",
+          "to": "a"
+        },
+        {
+          "part": "kept",
+          "type": "b",
+          "link": "a",
+          "whileIn": ["Two"],
+          "stages": ["Two"]
+        },
+        {
+          "part": "button",
+          "from": "a",
+          "to": "b",
+          "copies": [],
+          "by": ["One", "Two"]
+        }
+      ]
+    }
+  },
+  {
+    "shape": "alarm at once move | own once | own this act waits whenThen",
+    "kind": "alarm",
+    "of": "a Two>Three",
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": [
+            {
+              "name": "Pick",
+              "kind": "choice"
+            },
+            {
+              "name": "Word",
+              "kind": "text"
+            }
+          ]
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [
+            ["One", "Two"],
+            ["Two", "Three"]
+          ],
+          "locked": []
+        },
+        {
+          "part": "once",
+          "type": "a",
+          "box": "Word"
+        },
+        {
+          "part": "waits",
+          "type": "a",
+          "move": ["Two", "Three"],
+          "asks": {
+            "ask": "whenThen",
+            "box": "Pick",
+            "answer": "Off",
+            "then": {
+              "is": "box",
+              "box": "Word"
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "shape": "alarm at once move | own this act check answer",
+    "kind": "alarm",
+    "of": "a One>Two",
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": [
+            {
+              "name": "Pick",
+              "kind": "choice"
+            }
+          ]
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [["One", "Two"]],
+          "locked": []
+        },
+        {
+          "part": "check",
+          "type": "a",
+          "at": ["One", "Two"],
+          "test": {
+            "test": "answer",
+            "box": "Pick",
+            "answer": "Left"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "shape": "alarm at once move | own this act waits numberGiven",
+    "kind": "alarm",
+    "of": "a One>Two",
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": [
+            {
+              "name": "Size",
+              "kind": "number"
+            }
+          ]
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [["One", "Two"]],
+          "locked": []
+        },
+        {
+          "part": "waits",
+          "type": "a",
+          "move": ["One", "Two"],
+          "asks": {
+            "ask": "numberGiven",
+            "box": "Size"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "shape": "alarm at once move | own this act waits textGiven",
+    "kind": "alarm",
+    "of": "c One>Two",
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "c",
+          "boxes": [
+            {
+              "name": "Word",
+              "kind": "text"
+            }
+          ]
+        },
+        {
+          "part": "stages",
+          "type": "c",
+          "moves": [["One", "Two"]],
+          "locked": []
+        },
+        {
+          "part": "waits",
+          "type": "c",
+          "move": ["One", "Two"],
+          "asks": {
+            "ask": "textGiven",
+            "box": "Word"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "shape": "alarm at once move | own another act step move | own this act step move",
+    "kind": "alarm",
+    "of": "b Two>One",
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [["One", "Two"]],
+          "locked": []
+        },
+        {
+          "part": "type",
+          "type": "b",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "b",
+          "moves": [
+            ["One", "Two"],
+            ["Two", "One"]
+          ],
+          "locked": []
+        },
+        {
+          "part": "link",
+          "type": "b",
+          "to": "a"
+        },
+        {
+          "part": "step",
+          "type": "b",
+          "move": ["Two", "One"],
+          "link": "a",
+          "does": {
+            "does": "move",
+            "move": ["One", "Two"]
+          }
+        },
+        {
+          "part": "step",
+          "type": "b",
+          "move": ["One", "Two"],
+          "link": "a",
+          "does": {
+            "does": "move",
+            "move": ["One", "Two"]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "shape": "alarm at once move | own this act check number",
+    "kind": "alarm",
+    "of": "a One>Two",
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": [
+            {
+              "name": "Size",
+              "kind": "number"
+            }
+          ]
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [["One", "Two"]],
+          "locked": []
+        },
+        {
+          "part": "check",
+          "type": "a",
+          "at": ["One", "Two"],
+          "test": {
+            "test": "number",
+            "box": "Size",
+            "than": "lessThan",
+            "by": 5
+          }
+        }
+      ]
+    }
+  },
+  {
+    "shape": "alarm at once make | own save check ifThen",
+    "kind": "alarm",
+    "of": "a make",
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": [
+            {
+              "name": "Day",
+              "kind": "date",
+              "must": true
+            },
+            {
+              "name": "Word",
+              "kind": "text"
+            }
+          ]
+        },
+        {
+          "part": "check",
+          "type": "a",
+          "at": "save",
+          "test": {
+            "test": "ifThen",
+            "box": "Day",
+            "then": "Word"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "shape": "alarm at once move | own this act waits whenThen",
+    "kind": "alarm",
+    "of": "c One>Two",
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "a",
+          "moves": [["One", "Two"]],
+          "locked": []
+        },
+        {
+          "part": "type",
+          "type": "c",
+          "boxes": [
+            {
+              "name": "Pick",
+              "kind": "choice"
+            }
+          ]
+        },
+        {
+          "part": "stages",
+          "type": "c",
+          "moves": [["One", "Two"]],
+          "locked": []
+        },
+        {
+          "part": "link",
+          "type": "c",
+          "to": "a"
+        },
+        {
+          "part": "waits",
+          "type": "c",
+          "move": ["One", "Two"],
+          "asks": {
+            "ask": "whenThen",
+            "box": "Pick",
+            "answer": "Right",
+            "then": {
+              "is": "stage",
+              "link": "a",
+              "stages": ["One"]
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "shape": "alarm later move | own this act check linkedNumber",
+    "kind": "alarm",
+    "of": "b One>Two",
+    "world": {
+      "parts": [
+        {
+          "part": "type",
+          "type": "a",
+          "boxes": [
+            {
+              "name": "Load",
+              "kind": "number"
+            }
+          ]
+        },
+        {
+          "part": "type",
+          "type": "b",
+          "boxes": []
+        },
+        {
+          "part": "stages",
+          "type": "b",
+          "moves": [["One", "Two"]],
+          "locked": []
+        },
+        {
+          "part": "link",
+          "type": "b",
+          "to": "a",
+          "must": true
+        },
+        {
+          "part": "check",
+          "type": "b",
+          "at": ["One", "Two"],
+          "test": {
+            "test": "linkedNumber",
+            "link": "a",
+            "box": "Load",
+            "than": "lessThan",
+            "by": 2
+          }
+        }
+      ]
+    }
+  }
+]

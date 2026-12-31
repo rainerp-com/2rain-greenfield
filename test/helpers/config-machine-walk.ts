@@ -538,20 +538,17 @@ export class Walk {
                 },
                 weight: 1,
               });
-      let edits = 0;
       for (const box of this.#boxes.get(type) ?? []) {
         const key = `${type}.${box.name}`;
         if (this.#worked.has(key) || this.#once.has(key)) continue;
         for (const value of this.#values.get(key) ?? []) {
           if (value === boxes[box.name]) continue;
-          edits += 1;
           acts.push({
             does: { do: 'edit', on: name, boxes: { [box.name]: value } },
             weight: 3,
           });
         }
         if (!box.must && boxes[box.name]) {
-          edits += 1;
           acts.push({
             does: { do: 'edit', on: name, boxes: { [box.name]: null } },
             weight: 5,
@@ -561,7 +558,7 @@ export class Walk {
       const where = `${type} ${String(stage)} ${Object.values(links)
         .map((to) => stands.find((other) => other.name === to)?.stage)
         .join(' ')}`;
-      if (!edits && !this.#idle.has(where) && this.#idle.add(where))
+      if (!this.#idle.has(where) && this.#idle.add(where))
         acts.push({
           does: {
             do: 'edit',

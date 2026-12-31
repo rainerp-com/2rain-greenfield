@@ -152,6 +152,9 @@ export function judged(
     const no = refusals.filter((one) => plainAct(one.does) === plain);
     if (!done.has(plain)) {
       const last = shortest(no);
+      // Another value might have passed: that is about what was typed.
+      if (does.do === 'edit' && /^MODULE_VALIDATION/u.test(last?.said ?? ''))
+        continue;
       finds.push({
         kind: 'never',
         sure: complete && !changes.length,
@@ -292,6 +295,17 @@ export function judged(
 const stageOf = (map: Map_, at: string, name: string) =>
   map.states.get(at)?.find((one) => one.name === name)?.stage ?? null;
 
+/** What stops it was done by an earlier act of the record itself: nobody
+ * pressed anything on another record on the way. */
+const byItself = (mine: string, { kind, way }: Find): boolean =>
+  kind !== 'alarm' &&
+  way
+    .slice(0, -1)
+    .some(({ does }) => does.do === 'move' && typeOf(does.on) === mine) &&
+  !way.some(
+    ({ does }) =>
+      does.do !== 'make' && 'on' in does && typeOf(does.on) !== mine,
+  );
 /** How a part stands to the act of a find, without a name: what finds of one
  * cause have in common. */
 export function shapeOf(world: World, find: Find): string {
@@ -340,7 +354,10 @@ export function shapeOf(world: World, find: Find): string {
     // Never done, stuck or not told: three looks of one and the same thing.
     `${find.kind === 'alarm' ? `alarm ${String(find.how)}` : 'nothing found'} ${find.of
       .replace(/^\S+ /u, '')
-      .replace(/^\S+>\S+$|^at \S+$/u, 'move')}`,
+      .replace(
+        /^\S+>\S+$|^at \S+$/u,
+        'move',
+      )}${byItself(mine, find) ? ' after its own act' : ''}`,
     ...world.parts.flatMap((part) => told(part) ?? []).sort(),
     ...(world.staff ? ['only these people'] : []),
   ].join(' | ');
