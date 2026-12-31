@@ -83,6 +83,56 @@ test("the open kinds are today's, and a set is never open on this page", () => {
   );
 });
 
+// PART-OPEN-1: "Keep these buttons" adds every part a page has, in one set.
+test('a set of parts of engines is open once that kind is, and with nothing else in it', () => {
+  const part = (more: object = {}) => ({
+    kind: 'declareEnginePart',
+    part: 'northstar.ledger:part.bank',
+    page: 'northstar.app:surface.seen',
+    show: true,
+    ...more,
+  });
+  const set = (...patches: unknown[]) =>
+    ({ kind: 'changeSet', patches }) as unknown as CustomizationPatch;
+  const opened = openReviewKinds(new Set(['declareEnginePart', 'addField']));
+  assert.deepEqual(opened.inSet, ['declareEnginePart']);
+  assert.equal(changeIsOpen(set(part(), part()), opened, 'byPerson'), true);
+  assert.equal(changeIsOpen(set(part(), field), opened, 'byPerson'), false);
+  assert.equal(
+    changeIsOpen(set(part(), part()), openReviewKinds(), 'byPerson'),
+    false,
+  );
+  // What comes with a part is no secret; what the person named, and what a part
+  // takes off, is asked as ever.
+  const known = {
+    entities: new Set<string>(),
+    hidden: new Set(['northstar.app:surface.secret']),
+  };
+  const writes = (things: string[]) => ({
+    writes: { buttons: [], lists: [], things },
+  });
+  const secret = ['northstar.app:surface.secret'];
+  for (const [change, unavailable] of [
+    [part(writes(secret)), false],
+    [part({ ...writes([]), page: secret[0] }), true],
+    [part({ ...writes(secret), show: false }), true],
+  ] as const) {
+    assert.equal(
+      namesUnavailable(change as unknown as CustomizationPatch, known),
+      unavailable,
+    );
+    assert.equal(namesUnavailable(set(change, part()), known), unavailable);
+  }
+  // What a set says of itself is asked too.
+  assert.equal(
+    namesUnavailable(
+      { ...set(part()), reuseReport: [{ entity: secret[0] }] } as never,
+      known,
+    ),
+    true,
+  );
+});
+
 test('what the installer opened is added, and an automation stays closed', () => {
   const open = openReviewKinds(new Set(['addPopupActionRevision', 'addField']));
   assert.deepEqual(open, {
@@ -311,6 +361,16 @@ test('each form offered to a signed-in person drafts the kind it stands for', ()
     metricLists: [{ surfaceId: 's', label: 'L', views: [], measures: [] }],
     reports: [{ source: { listSurfaceId: 's' }, label: 'L' }],
     choiceFields: [],
+    enginePartOffers: [
+      {
+        part: 'x.y:part.z',
+        page: 's',
+        show: true,
+        label: 'Books on “Company” (add it)',
+        about: 'It keeps books.',
+        make: [],
+      },
+    ],
   } as never;
   const editors: Readonly<Record<string, string>> = {
     addMetricCard: 'metric',
@@ -331,6 +391,20 @@ test('each form offered to a signed-in person drafts the kind it stands for', ()
       );
       // CALENDAR-SET-1: named by its act; what it drafts is a button.
     } else if (kind === 'setCalendar') assert.equal(html, '');
-    else assert.deepEqual(kinds, [kind]);
+    else if (kind === 'declareEnginePart') {
+      // PART-OPEN-1: the way to its form; and, where a page has its buttons as
+      // Tasks, the one press a new version waits for.
+      assert.match(html, /name="changeKind" value="declareEnginePart"/u);
+      assert.match(html, /Books on “Company” \(add it\)/u);
+      assert.doesNotMatch(html, /data-keep-buttons/u);
+      const { enginePartOffers } = targets as {
+        enginePartOffers: readonly object[];
+      };
+      const kept = draw({
+        ...(targets as object),
+        enginePartOffers: [{ ...enginePartOffers[0], keeps: true }],
+      } as never);
+      assert.match(kept, /data-keep-buttons.*Keep these buttons/su);
+    } else assert.deepEqual(kinds, [kind]);
   }
 });

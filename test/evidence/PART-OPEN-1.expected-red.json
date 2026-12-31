@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "packet": "PART-OPEN-1",
+  "entries": [
+    {
+      "name": "part-open-taken-off-is-asked-whole",
+      "claim": "What a part takes off is asked whole: it may name pages this person may not see.",
+      "file": "apps/api/src/staff-customize.ts",
+      "original": "one.kind === 'declareEnginePart' && one.show && one.writes",
+      "replacement": "one.kind === 'declareEnginePart' && one.writes",
+      "test": {
+        "files": ["test/unit/staff-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-customize.test.ts",
+          "name": "a set of parts of engines is open once that kind is, and with nothing else in it",
+          "expected": "AssertionError|Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "part-open-set-of-parts-alone",
+      "claim": "A set is open on the signed-in page only once the kind of its parts is opened.",
+      "file": "apps/api/src/staff-customize.ts",
+      "original": "['declareEnginePart'].filter((kind) => opened.has(kind))",
+      "replacement": "['declareEnginePart']",
+      "test": {
+        "files": ["test/unit/staff-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-customize.test.ts",
+          "name": "a set of parts of engines is open once that kind is, and with nothing else in it",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/staff-customize.test.ts",
+          "name": "the open kinds are today's, and a set is never open on this page",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/staff-customize.test.ts",
+          "name": "what the installer opened is added, and an automation stays closed",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "part-open-only-what-was-read",
+      "claim": "A part of an engine that nobody read for the real sign-in stays closed there, whatever is opened.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "(member.kind === 'declareEnginePart' && !isReviewedPart(member.part)) ||",
+      "replacement": "(member.kind === 'declareEnginePart' && false) ||",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "every part of an engine was reviewed for the real sign-in, act by act, or waits",
+          "expected": "a part nobody read is open"
+        }
+      ]
+    }
+  ]
+}
