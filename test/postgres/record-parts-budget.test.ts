@@ -15,6 +15,7 @@ import '../helpers/use-books-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { PART_STATE_WORDS } from '../../packages/canonical-model/src/record-parts.js';
 import { AI_TRAIL_PROVIDER } from '../../packages/canonical-model/src/ai-trail-source.js';
 import {
   customizationTargets,
@@ -161,14 +162,17 @@ test(
             }),
           );
           const withLists = await loaded();
-          assert.match(withLists.html, /<h2>Kept of everything<\/h2>/u);
-          for (const { sourceId } of lists)
-            assert.ok(sourcesOn(withLists.html).includes(sourceId), sourceId);
+          // Nothing was done here yet, so the part has nothing to say and is not
+          // drawn. That it was read is seen by the work; one that was refused or
+          // not read would say so, and prove nothing.
+          assert.ok(withLists.counts.transactions > after.counts.transactions);
+          for (const state of Object.values(PART_STATE_WORDS))
+            assert.ok(!withLists.html.includes(state), state);
           noMoreThan(withLists, {
-            transactions: 8 * lists.length,
-            statements: 120 * lists.length,
-            authorization: 8 * lists.length,
-            repeats: 20 * lists.length,
+            transactions: 6 * lists.length,
+            statements: 50 * lists.length,
+            authorization: 6 * lists.length,
+            repeats: 10 * lists.length,
           });
         } finally {
           await w.close();
