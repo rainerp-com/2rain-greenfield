@@ -36,11 +36,15 @@ import {
 import {
   beforeBooking,
   canBeTried,
+  firstOfDay,
+  DAY_FREE,
+  DAY_LINKS,
   DAY_TRIPS,
   DAY_WORK,
   leftBefore,
   ordersFor,
   type DayLeft,
+  type DayAsked,
   type DayStop,
   type DayTrip,
 } from '../../canonical-model/src/place-plan-day.js';
@@ -1667,7 +1671,7 @@ export function placePlanEngines(
           ((
             await readStops(client, storage, plan, {
               company,
-              by: { none: which, day: on, most: DAY_WORK },
+              by: { none: which, day: on, most: DAY_FREE },
               forDay: true,
             })
           ).get('') ?? []) as readonly DayStop[];
@@ -1847,28 +1851,58 @@ export function placePlanEngines(
               'tooMany',
               `${String(trips.length)} of “${own.tripLabel}” go out on that day; one plan takes ${String(DAY_TRIPS)} at most. Nothing was changed.`,
             );
-          if (
-            free.length > DAY_WORK ||
-            inTrips.length + tried.length > DAY_WORK
-          )
+          if (free.length > DAY_FREE || inTrips.length > DAY_WORK)
             return refused(
               'tooMany',
-              `There are more than ${String(DAY_WORK)} of “${own.label}” for that day; one plan takes ${String(DAY_WORK)} at most. Nothing was changed.`,
+              `There are more than ${String(free.length > DAY_FREE ? DAY_FREE : DAY_WORK)} of “${own.label}” ${free.length > DAY_FREE ? 'for that day that are in none' : `in what goes out on that day`}; one plan takes no more. Nothing was changed.`,
             );
           const undated = any.filter(
             (stop) => canBeTried(own, stop) && !workGaps(own, stop).length,
           );
-          const fits =
-            undated.length + inTrips.length + tried.length <= DAY_WORK;
-          const found = trips.length
-            ? await plannedDay({
-                plan: own,
-                trips,
-                free: tried,
+          const room = Math.min(DAY_LINKS, DAY_WORK - inTrips.length);
+          const fits = undated.length + tried.length <= room;
+          /** Who goes where, and how many of them change where they are. */
+          const attempt = async (
+            now: readonly DayStop[],
+            more: Pick<DayAsked, 'anyDay' | 'stay'>,
+          ) => {
+            const plans = await plannedDay({
+              plan: own,
+              trips,
+              free: now,
+              mayTakeOut,
+              ...more,
+            });
+            const home = new Map(
+              trips.flatMap(({ trip, stops: all }) =>
+                all.map((one) => [one.id, trip.id] as const),
+              ),
+            );
+            const moved = plans.routes.reduce(
+              (sum, { tripId, stopIds }) =>
+                sum + stopIds.filter((id) => home.get(id) !== tripId).length,
+              plans.takenOut.length,
+            );
+            return { plans, now, tooMany: moved > DAY_LINKS };
+          };
+          let last = trips.length
+            ? await attempt(firstOfDay(tried, room), {
                 anyDay: fits ? undated : [],
-                mayTakeOut,
               })
             : null;
+          // Too much for one yes: fewer go along, and nobody changes trips.
+          if (last?.tooMany)
+            last = await attempt(
+              firstOfDay(tried, Math.min(room, DAY_LINKS / 2)),
+              { anyDay: [], stay: true },
+            );
+          if (last?.tooMany)
+            return refused(
+              'tooMany',
+              `More than ${String(DAY_LINKS)} of “${own.label}” would change where they are, and one yes takes no more. Nothing was changed.`,
+            );
+          const found = last?.plans ?? null;
+          const waits = last ? tried.length - last.now.length : 0;
 
           const stops = new Map(
             [...inTrips, ...tried, ...undated].map((one) => [one.id, one]),
@@ -1877,14 +1911,19 @@ export function placePlanEngines(
             left.push(
               `${names.get(id)!}: no plan was found in which all that has to stay there does.`,
             );
-          for (const id of found?.notPlaced ?? [])
+          for (const id of found?.notPlaced ?? tried.map((one) => one.id))
             gone.push(
               `${quoted(stops.get(id)!.title)}: ${whyNot(stops.get(id)!)}`,
             );
           const said = [
             ...follows('Not placed', gone),
             ...follows('Left as it is', left),
-            ...(undated.length && (!fits || found?.anyDay === 'left')
+            ...(waits
+              ? follows('For the next time', [
+                  `${String(waits)} more of “${own.label}” can be done on that day. One yes takes ${String(DAY_LINKS)} at most, the most urgent first: press this again after it.`,
+                ])
+              : []),
+            ...(undated.length && trips.length && found?.anyDay !== 'placed'
               ? follows('What says no day', [
                   'Not all of it fits as well, so none of it is in this plan.',
                 ])
@@ -1978,7 +2017,7 @@ export function placePlanEngines(
               links: links.map(({ id, to }) => ({ id, to })),
               orders: doing.orders.map(({ id, order }) => ({ id, order })),
               after: done.after.map(summary),
-              said: [...gone, ...left],
+              said: [...gone, ...left, String(waits)],
             },
             locks: null,
             run: async ({ requestKey }) => {

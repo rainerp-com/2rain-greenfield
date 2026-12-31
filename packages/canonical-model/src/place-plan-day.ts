@@ -31,6 +31,11 @@ import {
 /** At most so many trips and pieces of work in one day; more is said. */
 export const DAY_TRIPS = 20;
 export const DAY_WORK = 100;
+/** So many go into another trip, or into none, with one yes: each is read and
+ * tried by itself (some 0.16 s), and a review may take 15 s in all. */
+export const DAY_LINKS = 40;
+/** What is read of the work of one day that is in no trip yet. */
+export const DAY_FREE = 1_000;
 /** All steps of one plan together, and at most so many of them in one search:
  * a trip that is left as it is after one of them asks for another. */
 const STEPS = 2_000_000;
@@ -60,6 +65,8 @@ export interface DayAsked {
   readonly anyDay: readonly DayStop[];
   /** Whether a piece may end up in no trip that was in one. */
   readonly mayTakeOut: boolean;
+  /** What is in a trip changes its turn there at most, not the trip. */
+  readonly stay?: boolean;
 }
 export interface PlannedDay {
   /** Of every trip that was planned, what is in it then, in order. */
@@ -124,6 +131,21 @@ export function leftBefore(
     return 'unknown';
   if (until < trip.leaves! || stops.some(turned)) return 'never';
   return null;
+}
+/** What goes along with this yes, the most urgent first and then what shuts
+ * first; the rest waits for the next one. */
+export function firstOfDay(
+  free: readonly DayStop[],
+  most: number,
+): readonly DayStop[] {
+  return [...free]
+    .sort(
+      (a, b) =>
+        b.urgent - a.urgent ||
+        (a.until ?? Infinity) - (b.until ?? Infinity) ||
+        (a.id < b.id ? -1 : 1),
+    )
+    .slice(0, Math.max(0, most));
 }
 /** Whether a piece in no trip can be tried at all; else it is told why. */
 export const canBeTried = (plan: BoundPlacePlan, stop: DayStop): boolean =>
@@ -415,7 +437,8 @@ export function planDay(asked: DayAsked): PlannedDay {
               return null;
             const from = home.get(workId);
             // To change trips is only worth it where it saves something.
-            return from === undefined || from === tripId ? 0 : WORTH;
+            if (from === undefined || from === tripId) return 0;
+            return asked.stay ? null : WORTH;
           },
           steps,
         },

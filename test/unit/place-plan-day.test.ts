@@ -9,6 +9,7 @@ import test from 'node:test';
 import type { BoundPlacePlan } from '../../packages/canonical-model/src/place-plan.js';
 import {
   canBeTried,
+  firstOfDay,
   leftBefore,
   ordersFor,
   planDay,
@@ -362,6 +363,25 @@ test('what is no part of a plan of the day is said before anything is tried', ()
   assert.equal(canBeTried(p, call('a', 1, { from: 9, until: 8 })), false);
 });
 
+test('one yes takes the most urgent first, then what shuts first', () => {
+  const free = [
+    call('late', 1, { until: 9 }),
+    call('soon', 1, { until: 5 }),
+    call('open', 1),
+    call('rush', 1, { urgent: 1 }),
+  ];
+  assert.deepEqual(
+    firstOfDay(free, 3).map(({ id }) => id),
+    ['rush', 'soon', 'late'],
+  );
+  assert.deepEqual(firstOfDay(free, -1), []);
+  // Where nobody may change trips, a better one is no reason.
+  const trips = [round('A', [call('a', 30)]), round('B', [call('b', 30)])];
+  const of = asked({ trips, plan: plan({ tripCosts: 30 }) });
+  assert.equal(planDay(of).better, true);
+  assert.equal(planDay({ ...of, stay: true }).better, false);
+});
+
 test('as few numbers change as there can be', () => {
   const edits = (...orders: (number | null)[]) =>
     ordersFor(orders.map((order, n) => ({ id: String(n), order })))
@@ -373,7 +393,8 @@ test('as few numbers change as there can be', () => {
   assert.equal(edits(1, null, 2, 3), '1:2 2:3 3:4');
   assert.equal(edits(3, 1, 2), '1:4 2:5');
   assert.equal(edits(null, 5, 9), '0:1');
-  assert.equal(edits(7, 7, 8), '1:8 2:9');
+  // The second seven stands with the eight.
+  assert.equal(edits(7, 7, 8), '0:1');
   for (const orders of [
     [4, 1, 9, null, 2, 10],
     [null, null, 1],

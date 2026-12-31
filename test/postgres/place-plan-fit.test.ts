@@ -343,6 +343,12 @@ test('one more stop: the best place, one yes for its order and all that is booke
   ]);
   assert.match(told, /The own dates of this Flims change with it\./u);
   assert.match(told, /Nobody is told of this by itself/u);
+  // What an undo by the other button does not give back, with its time.
+  assert.match(
+    told,
+    /It does not set back “Norp”: change that by itself to 07:00 to 09:30\./u,
+  );
+  assert.doesNotMatch(told, /does not set back “Quax”/u);
   assert.deepEqual(await orderOf(north.id), ['A', 'C']);
   const done = await yes();
   assert.ok(done?.kind === 'done', JSON.stringify(done));

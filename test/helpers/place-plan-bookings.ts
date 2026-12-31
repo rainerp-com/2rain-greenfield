@@ -143,20 +143,45 @@ export const fittedPlan: readonly unknown[] = [
     change: 'yes',
   },
 ];
-/** And both acts stand behind a button of the company's own words. */
-export const fittedIn: readonly unknown[] = [
-  ...fittedPlan,
-  ...(['fitIn', 'bookNewTimes'] as const).map((act) => (authored: Row) => {
+const button =
+  (act: 'fitIn' | 'bookNewTimes' | 'planDay', label: string) =>
+  (authored: Row) => {
+    const page = act === 'planDay' ? '_list' : '_detail';
     const option = allPopupOptions(
       authored as unknown as LayoutDefinition,
     ).find(
-      ({ engine, surface }) =>
-        engine?.kind === act && surface.endsWith('_detail'),
+      ({ engine, surface }) => engine?.kind === act && surface.endsWith(page),
     )!;
     return popupCommand([option], {
       option: popupOptionId(option),
-      label: act === 'fitIn' ? 'Squeeze it in' : 'Book it anew',
+      label,
       inputs: option.fields.map(({ id }) => ({ binding: id, source: 'entry' })),
     });
+  };
+/** And both acts stand behind a button of the company's own words. */
+export const fittedIn: readonly unknown[] = [
+  ...fittedPlan,
+  button('fitIn', 'Squeeze it in'),
+  button('bookNewTimes', 'Book it anew'),
+];
+/** ROUTES-3C: how urgent a stop is, whether it stays, and a whole day planned
+ * from the list of the stops. */
+export const plannedDays: readonly unknown[] = [
+  ...fittedIn,
+  ...(
+    [
+      ['Rush', 'number'],
+      ['Stuck', 'yesNo'],
+    ] as const
+  ).map(([label, type]) => ({
+    kind: 'addField',
+    entity: names(MADE_UP).stopType,
+    field: { label, type },
+  })),
+  placePlan(MADE_UP, {
+    books: [`${link('Drell')} ${DRELL}`, `${link('Quax')} ${QUAX}`],
+    urgent: names(MADE_UP).stop('Rush'),
+    keep: names(MADE_UP).stop('Stuck'),
   }),
+  button('planDay', 'Sort out a day'),
 ];
