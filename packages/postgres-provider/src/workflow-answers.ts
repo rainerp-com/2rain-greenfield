@@ -1110,7 +1110,8 @@ export function createWorkflowAnswers(options: {
       : (row.plan.input.relations as Values);
     if (!definition || (!before && !row.isNew))
       throw new SemanticOperationPolicyDeniedError(row.act, own);
-    // CURRENCY-1: read in the transaction that books, so the digest of the yes holds it.
+    // CURRENCY-1: read in the transaction that books, so the digest of the yes holds it,
+    // and of what the person fills in: that is what is written (STANDING-YES-1A).
     const worth =
       before && definition.effect.kind === 'transitionStateEffect'
         ? await operations.previewRuleWorth(
@@ -1118,7 +1119,7 @@ export function createWorkflowAnswers(options: {
             row.act,
             row.record_id,
             row.company_id,
-            row.plan.input.arguments as never,
+            given as never,
           )
         : null;
     const input = {
