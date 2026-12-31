@@ -23,6 +23,7 @@ The last slice of [ROUTES-3](ROUTES-3.md); its page there holds the design, as b
 
 ## The read (claude/review-ROUTES-3C-1, REVISE at 9f66c93fd3), cured
 The number in “Where it is now” is the one in the record, with a test that puts all back by it (10, 20, 30); a refusal always names its piece. All four shoulds are taken.
+The second read is ACCEPT at 1d0d2a8894. Three of its shoulds are ROUTES-3C-SMALL, a commit of its own on packet/ROUTES-3C-SMALL with its own read: a refusal of one piece has the words of its button; a piece that its stage closes stays in its trip with its number; its stage is asked as the change of a link asks it. Run again: types, lint, `place-plan-day` 11 and 13, `place-plan-fit` 16, `place-plan-route`.
 
 ## How it holds
 - **The search only proposes.** Every trip is judged by `planTrip`, which the list and the Leave rule use: before it is shown, and once more after it is written, with its order, when it is back and when what stays begins. No yes: that trip is left as it is, or all goes back.
@@ -64,7 +65,7 @@ Node 22.24 and PostgreSQL 16 in the sandbox.
 - 40 pieces with one yes, 20 trips and 100 pieces in them. If more than 40 would change trips, it looks once more with fewer and lets nobody change trips.
 - A kept piece in the middle of a trip lets new ones in only where its own time does not move: mostly after it.
 - A trip with no booking has only the clock: a stage “out” closes it only where a role is booked and its stages are limited.
-- A piece whose stage lets nobody change it is not placed, and a trip that holds one is left as it is; both are named. What else refuses one piece (a record that follows it) stops the whole yes, by its name, and nothing is written.
+- A piece whose stage lets nobody change it is not placed, and is named; one that is in a trip stays there with its number and at its time, and the others go round it. What else refuses one piece (a record that follows it) stops the whole yes, by its name, and nothing is written.
 - The review holds the trips and pieces it changes for as long as it tries them (some 6 s for 40): who saves one of them meanwhile waits or is told to try again.
 - Not here: a new trip, another round to load, another person than usual, “must match” (the booking obeys it), wishes in words.
 
