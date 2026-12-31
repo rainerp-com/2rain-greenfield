@@ -1525,6 +1525,8 @@ test('a program reads one list through the door, and nothing else', async (t) =>
               'lets the connector worker pass; all others need a right',
             'north_star_internal.connection_kind_guard':
               'names the logins that open such keys; all others need the owner',
+            'north_star_internal.file_reader_only':
+              'for the reader of files alone',
             'north_star_internal.inventory_base_unit_change_allowed':
               'asks the module login only, as of the pages',
             'north_star_internal.inventory_business_period':
@@ -1863,6 +1865,8 @@ test('a program reads one list through the door, and nothing else', async (t) =>
           'platform.ai_settings_set': its,
           'platform.billing_publish': 'asks is_program beside it',
           'platform.booking_moments_for_records': role,
+          'platform.file_text_find':
+            'an AI employee needs the right to files of the person it works for too; a program is held to its own role',
           'platform.time_seconds_for_records': role,
         };
         const { rows } = await pool.query<{ name: string }>(
