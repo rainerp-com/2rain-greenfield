@@ -147,7 +147,7 @@ test('a list wider than its card says so, and is turned by a key', async () => {
     .waitFor();
   await page.getByRole('button', { name: /More columns/u }).waitFor();
   // What fits has no button, and a phone shows cards.
-  assert.equal(await page.locator('[data-more-columns]').count(), 1);
+  assert.equal(await page.locator('[data-more-columns]:visible').count(), 1);
   await page.setViewportSize({ width: 390, height: 900 });
   await page
     .getByRole('button', { name: /More columns/u })

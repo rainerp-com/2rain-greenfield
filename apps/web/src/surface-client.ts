@@ -64,24 +64,11 @@ const smallerPhoto = async (file, large, drawings) => {
   const tables = '[data-declared-list] > .data-table-wrap';
   const seen = new WeakSet();
   const say = (wrap) => {
-    const place = wrap.parentElement?.querySelector('.list-summary');
-    if (!place) return;
-    let button = place.querySelector('[data-more-columns]');
+    const button = wrap.parentElement?.querySelector('[data-more-columns]');
+    if (!button) return;
     const wide = wrap.scrollWidth - wrap.clientWidth;
     // Without a side scroll the rows are cards, or all of it is there.
-    if (wide < 2 || getComputedStyle(wrap).overflowX === 'visible') { if (button) button.hidden = true; return; }
-    if (!button) {
-      button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'secondary-action';
-      button.setAttribute('data-more-columns', '');
-      button.addEventListener('click', () => {
-        const back = button.getAttribute('data-more-columns') === 'back';
-        const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-        wrap.scrollTo({ left: back ? 0 : wrap.scrollLeft + wrap.clientWidth * 0.8, behavior: calm ? 'auto' : 'smooth' });
-      });
-      place.append(button);
-    }
+    if (wide < 2 || getComputedStyle(wrap).overflowX === 'visible') { button.hidden = true; return; }
     button.hidden = false;
     const back = Math.abs(wrap.scrollLeft) >= wide - 1;
     button.setAttribute('data-more-columns', back ? 'back' : 'on');
@@ -101,6 +88,11 @@ const smallerPhoto = async (file, large, drawings) => {
       sizes.observe(wrap);
       if (wrap.firstElementChild) sizes.observe(wrap.firstElementChild);
       wrap.addEventListener('scroll', () => say(wrap), { passive: true });
+      wrap.parentElement.querySelector('[data-more-columns]')?.addEventListener('click', (event) => {
+        const back = event.currentTarget.getAttribute('data-more-columns') === 'back';
+        const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        wrap.scrollTo({ left: back ? 0 : wrap.scrollLeft + wrap.clientWidth * 0.8, behavior: calm ? 'auto' : 'smooth' });
+      });
     }
   };
   find();
