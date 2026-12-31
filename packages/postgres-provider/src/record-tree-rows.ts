@@ -53,7 +53,7 @@ export async function namedUnder(
 }
 /** Whether a row is one of them; `column` is its column in the statement. */
 export const namedUnderSql = (
-  { names }: NamedUnder,
+  { names }: Pick<NamedUnder, 'names'>,
   column: string,
   bind: (value: unknown) => string,
 ) => `coalesce(${column} = ANY(${bind(names)}::text[]), false)`;

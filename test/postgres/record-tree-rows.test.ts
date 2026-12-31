@@ -30,6 +30,8 @@ import {
   roleReadsWorldOf,
   VISIT,
 } from '../helpers/role-reads-world.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import { sourceReportPatch } from '../helpers/source-report-designs.js';
 import { readyList } from '../helpers/source-lists.js';
 import type { Person } from '../helpers/time-clock-world.js';
 
@@ -38,12 +40,32 @@ const TREE = `${N}record_tree.custom_belongs_to`;
 const listOf = (type: string) => `${N}query.${type}_list`;
 
 test('the rows of an engine keep to what stands under a record', async (t) => {
+  let hoursByJob = '';
   const w = await roleReadsWorldOf(
     'record-tree-rows',
     releaseWithGiving(
       ownJobs,
       clockOnJobs,
       readyList(TIME_SOURCES.entries),
+      (authored: Record<string, unknown>) => {
+        const made = sourceReportPatch(
+          authored as never,
+          `${N}surface.${JOB}_list`,
+          { reads: TIME_SOURCES.entries },
+          {
+            label: 'Hours by job',
+            'by0.column': TIME.title,
+            'figure0.column': TIME.hours,
+            'figure0.label': 'Hours',
+            day: TIME.day,
+          },
+        );
+        hoursByJob = String((made as { reportId?: unknown }).reportId).replace(
+          ':report.custom_',
+          ':query.custom_report_',
+        );
+        return made;
+      },
       {
         kind: 'addLink',
         entity: entity(JOB),
@@ -262,6 +284,66 @@ test('the rows of an engine keep to what stands under a record', async (t) => {
       ),
       /no tree has records of party/u,
     );
+  });
+
+  await t.test('a report over the source keeps to it as well', async () => {
+    const report = async (words: Record<string, unknown>) =>
+      JSON.stringify(
+        await asked(w.ana, hoursByJob, {
+          from: '2031-03',
+          through: '2031-03',
+          compare: 'before',
+          ...words,
+        }),
+      );
+    assert.match(await report({}), /"Apart"/u);
+    const kept = await report({ under: { type: MACHINE, recordId: loader } });
+    assert.match(kept, /"Low"/u);
+    assert.ok(!kept.includes('"Apart"'), 'a report told time beside the tree');
+  });
+
+  await t.test('a visit to an archived job still counts', async () => {
+    // As it stands where a company lets old records keep what is archived.
+    await w.admin.query(
+      `UPDATE north_star_module."${physicalNameFor('table', entity(JOB))}"
+          SET archived_at = clock_timestamp() WHERE record_id = $1`,
+      [low],
+    );
+    try {
+      const link = relation(`${VISIT}_job`);
+      const listed = await w.list(w.ana, VISIT, {
+        relationLabels: [
+          {
+            relationId: link,
+            queryId: listOf(JOB),
+            fieldId: `${N}field.${JOB}_name`,
+          },
+        ],
+        treeScope: {
+          treeId: TREE,
+          queryId: listOf(MACHINE),
+          recordId: loader,
+          relationId: link,
+        },
+      });
+      assert.deepEqual(names(listed, VISIT), ['Below']);
+      assert.match(
+        JSON.stringify(
+          await asked(w.ana, listOf(VISIT), {
+            under: { type: MACHINE, recordId: loader },
+            figures: ['rows'],
+          }),
+        ),
+        /"whole":\{"figures":\{"[^"]+":"1\b/u,
+        'a figure left out a row that the list shows',
+      );
+    } finally {
+      await w.admin.query(
+        `UPDATE north_star_module."${physicalNameFor('table', entity(JOB))}"
+            SET archived_at = NULL WHERE record_id = $1`,
+        [low],
+      );
+    }
   });
 
   await t.test('who sees only their own is told of that alone', async () => {

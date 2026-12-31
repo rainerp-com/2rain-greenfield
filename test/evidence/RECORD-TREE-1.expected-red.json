@@ -327,6 +327,40 @@
           "expected": "a word inside a filter was dropped"
         }
       ]
+    },
+    {
+      "name": "record-tree-figure-by-tick",
+      "claim": "Rights: a figure by place takes the full right to the list all companies share, as the list does; a tick or a right in one company is not enough.",
+      "file": "packages/runtime/src/tree-asked.ts",
+      "original": "sharedQueryIds: [queryId]",
+      "replacement": "readQueryIds: [queryId]",
+      "test": {
+        "files": ["test/postgres/record-tree-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-lists.test.ts",
+          "name": "a name or a tick of a record tells no place",
+          "expected": "told a figure by place"
+        }
+      ]
+    },
+    {
+      "name": "record-tree-archived-link-dropped",
+      "claim": "A figure by a link counts the rows a list by that link shows, also where the linked record is archived.",
+      "file": "packages/canonical-model/src/record-sources.ts",
+      "original": "  return columnId.includes(LED_TO)",
+      "replacement": "  return columnId === LED_TO",
+      "test": {
+        "files": ["test/postgres/record-tree-rows.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-tree-rows.test.ts",
+          "name": "a visit to an archived job still counts",
+          "expected": "a figure left out a row that the list shows"
+        }
+      ]
     }
   ]
 }

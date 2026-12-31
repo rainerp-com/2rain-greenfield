@@ -8,7 +8,10 @@
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 
-import type { EngineSourceDeclaration } from '../../canonical-model/src/engine-sources.js';
+import type {
+  EngineColumnDeclaration,
+  EngineSourceDeclaration,
+} from '../../canonical-model/src/engine-sources.js';
 import {
   perOf,
   ROWS_COLUMN,
@@ -36,7 +39,7 @@ import {
 import { conditionKind, engineRelationSql } from './engine-relation-sql.js';
 import type { EngineRelation } from './engine-source-reads.js';
 import type { SourceTaking } from '../../canonical-model/src/source-ask.js';
-import { namedUnderSql, type NamedUnder } from './record-tree-rows.js';
+import { namedUnderSql } from './record-tree-rows.js';
 
 /** What a reader answered with, when it tells anything. */
 export type SourceStatement = Extract<
@@ -92,7 +95,13 @@ export interface SqlInput {
   /** BOOKS-ASK-1: what the assistant asks beside the choices of a report. */
   readonly taking?: SourceTaking | undefined;
   /** RECORD-TREE-1: only the rows that name one of these records. */
-  readonly under?: NamedUnder | undefined;
+  readonly under?:
+    | {
+        /** What a row says of them; it may be read for this alone. */
+        readonly column: EngineColumnDeclaration;
+        readonly names: readonly string[];
+      }
+    | undefined;
 }
 
 const currencyCode = (code: string) => {
@@ -105,7 +114,17 @@ export function parts(input: SqlInput, values: unknown[] = []) {
   const { source, now, relation, kept, day, period, taking = {} } = input;
   const { under } = input;
   const bind = (value: unknown) => `$${String(values.push(value))}`;
-  const typed = engineRelationSql(relation, source.columns, bind);
+  const typed = engineRelationSql(
+    relation,
+    [
+      ...source.columns,
+      ...(under &&
+      !source.columns.some(({ columnId }) => columnId === under.column.columnId)
+        ? [under.column]
+        : []),
+    ],
+    bind,
+  );
   const raw = (id: string) =>
     id === ROWS_COLUMN ? '1' : `r.${typed.columnName(id)}`;
   const text = (id: string): string => {
@@ -169,7 +188,7 @@ export function parts(input: SqlInput, values: unknown[] = []) {
     return `CASE ${sorted.join(' ')} END`;
   };
   const taken = () => [
-    ...(under ? [namedUnderSql(under, raw(under.columnId), bind)] : []),
+    ...(under ? [namedUnderSql(under, raw(under.column.columnId), bind)] : []),
     ...(taking.line
       ? [
           taking.line.ids === null

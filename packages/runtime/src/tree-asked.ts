@@ -131,7 +131,7 @@ async function fullRight(
     fieldIds: [],
     ...(list.legalEntityScope
       ? { queryIds: [queryId] }
-      : { queryIds: [], readQueryIds: [queryId] }),
+      : { queryIds: [], sharedQueryIds: [queryId] }),
   });
   return may && (may.own.get(queryId) ?? []);
 }
@@ -166,7 +166,8 @@ export interface RowsUnder {
     readonly own: readonly OwnRecordsPlan[];
   }[];
   /** The rows name records of another type of the tree as well, whose list is
-   * not open to this person: that rows are left out is said. */
+   * not open to this person, or they see only their own: rows may be left out,
+   * and that is said. */
   readonly partly: boolean;
 }
 /**
@@ -213,7 +214,9 @@ export async function rowsUnder(
         tree,
         top: { recordId, entityId: top, own },
         named,
-        partly: named.length < types.length,
+        partly:
+          named.length < types.length ||
+          named.some((one) => one.own.length > 0),
       }
     : null;
 }
