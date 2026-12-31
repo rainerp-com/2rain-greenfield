@@ -152,7 +152,14 @@ test(
             compiledApplication: conflict.envelope,
           });
           try {
-            assert.deepEqual(again.customizationUpgrade, diagnostic);
+            // UPGRADE-REPAIR-1: what the company is asked is worked out behind the
+            // start, so it may stand there by now; the report is the same one.
+            const found = again.customizationUpgrade;
+            assert.ok(found?.status === 'rejected');
+            const { asks = [], ...report } = found;
+            assert.deepEqual(report, diagnostic);
+            for (const ask of asks)
+              assert.equal(ask.title, 'Adds the field “Shelf code” (Item)');
           } finally {
             await again.close();
           }
