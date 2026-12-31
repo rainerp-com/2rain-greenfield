@@ -691,7 +691,12 @@ test('done work still stands there; its own booking of the place counts once', (
   );
   assert.deepEqual(unknown.standing, [
     { id: 'other', resourceId: 'left', until: at(1, 10, 30) },
-    { id: 'gone', resourceId: 'rack', until: at(1, 10, 30) },
+    {
+      id: 'gone',
+      resourceId: 'rack',
+      until: at(1, 10, 30),
+      unknown: true,
+    },
   ]);
   assert.deepEqual(starts(unknown), { job1: '06-09 08:30' });
   // Over: it stands nowhere.

@@ -37,7 +37,7 @@ import {
   severalWaits,
   waitingChain,
 } from '../helpers/waiting-shop.js';
-import { applied, planInput, type Row } from '../helpers/work-plan-shop.js';
+import { applied, id, planInput, type Row } from '../helpers/work-plan-shop.js';
 
 const base = JSON.parse(
   readFileSync('apps/web/release/app.authored.json', 'utf8'),
@@ -131,11 +131,21 @@ test('each choice is made, read by the approver and taken off in the form', () =
       /What follows a Job starts only when the hours in “Hours after it” have passed after its end\. They are hours of the clock: nights and days off count.*shares a Station, shows the time of day/su,
       /waits for every Job|Next within/u,
     ],
+    [
+      'standsHow',
+      'also',
+      /After its end a Job stays at its Station for the hours in “Hours it stands”, on one place of the Station\..*round the clock: nights, closed days and days off end nothing/su,
+      /waits for every Job|What follows a Job/u,
+    ],
   ] as const) {
+    const more =
+      name === 'standsHow'
+        ? { standsHoursFieldId: field(PAINTED.shop, 'hours_it_stands') }
+        : {};
     const plain = shop.live();
     assert.doesNotMatch(
       JSON.stringify(plain.revision),
-      /afterRows|intoRelation|passing/u,
+      /afterRows|intoRelation|passing|stands/u,
     );
     const [offer] = workPlanOffers(plain.authored);
     const form = workPlanForm(offer!);
@@ -148,7 +158,7 @@ test('each choice is made, read by the approver and taken off in the form', () =
     assert.doesNotMatch(folded, / selected/u);
     const pressed = draftWorkPlan(
       [offer!],
-      workPlanSubmission([offer!], filledIn(form, { [name]: value })),
+      workPlanSubmission([offer!], filledIn(form, { [name]: value, ...more })),
     );
     // The assistant's draft, which names only what changes, ends the same.
     assert.deepEqual(
@@ -157,6 +167,7 @@ test('each choice is made, read by the approver and taken off in the form', () =
         label: 'Job plan',
         surface: plain.revision.surfaceId,
         [name]: value,
+        ...more,
       }).body,
       pressed.body,
     );
@@ -178,6 +189,56 @@ test('each choice is made, read by the approver and taken off in the form', () =
     const off = draftWorkPlan(
       [now!],
       workPlanSubmission([now!], filledIn(workPlanForm(now!), { [name]: '' })),
+    );
+    assert.deepEqual(off.body, plain.revision.body);
+  }
+});
+
+test('a place for afterwards only is chosen in the form, for both trades', () => {
+  for (const { trade, chain, live, before } of shops) {
+    const plain = live();
+    const [offer] = workPlanOffers(plain.authored);
+    const second = trade.links[0]!;
+    const work = trade.shop.work;
+    const pressed = draftWorkPlan(
+      [offer!],
+      workPlanSubmission(
+        [offer!],
+        filledIn(workPlanForm(offer!), {
+          'also0:relationId': link(trade.shop, second.toLowerCase()),
+          'also0:anyOf': id('field', `${second.toLowerCase()}_clean`),
+          'also0:standsHow': 'only',
+          'also0:standsHoursFieldId': field(trade.shop, 'hours_it_stands'),
+          'also0:standsPlacesFieldId': field(trade.shop, 'places_it_takes'),
+        }),
+      ),
+    );
+    assert.equal(timelineReader(pressed.body), WORK_PLAN_WAITS_READER);
+    const after = applied(base, [
+      ...chain,
+      plain.revision as unknown as CustomizationPatch,
+      pressed as unknown as CustomizationPatch,
+    ]);
+    assert.deepEqual(rows(after, 'permissions'), rows(before, 'permissions'));
+    assert.match(
+      said(plain.authored, after),
+      new RegExp(
+        `After its end a ${work} stands at the ${second} in “${second}” for the hours in “Hours it stands”, on as many places of the ${second} as “Places it takes” says \\(empty: one\\)\\. It is not needed there before\\. Where nobody chose one, the plan chooses a ${second} whose “Clean” is yes`,
+        'u',
+      ),
+    );
+    const [now] = workPlanOffers(after);
+    const kept = draftWorkPlan(
+      [now!],
+      workPlanSubmission([now!], filledIn(workPlanForm(now!), {})),
+    );
+    assert.deepEqual(kept.body, pressed.body, 'the form shows it as it is');
+    const off = draftWorkPlan(
+      [now!],
+      workPlanSubmission(
+        [now!],
+        filledIn(workPlanForm(now!), { 'also0:relationId': '' }),
+      ),
     );
     assert.deepEqual(off.body, plain.revision.body);
   }
@@ -219,6 +280,37 @@ test('each refusal names what to choose', () => {
     withinFieldId: field(PAINTED.shop, 'next_within'),
     sinceFieldId: field(PAINTED.shop, 'dry_from'),
   });
+  // How long, and what a place for afterwards only is not asked.
+  const only = { standsHow: 'only' as const };
+  const place = {
+    relationId: link(PAINTED.shop, 'rack'),
+    standsHoursFieldId: field(PAINTED.shop, 'hours_it_stands'),
+    ...only,
+  };
+  assert.throws(
+    () => shop.draft({ standsHow: 'also' }),
+    /Choose how long the work stands at “Station”/u,
+  );
+  assert.throws(
+    () => shop.draft({ ...only, standsHoursFieldId: place.standsHoursFieldId }),
+    /The machine or person that does the work is needed for the work/u,
+  );
+  assert.throws(
+    () =>
+      shop.draft({
+        also: [{ ...place, hoursFieldId: field(PAINTED.shop, 'hours_needed') }],
+      }),
+    /takes no hours from its start and no hours a day of its own/u,
+  );
+  assert.throws(
+    () =>
+      shop.draft({
+        also: [
+          { ...place, standsPlacesFieldId: field(PAINTED.shop, 'next_within') },
+        ],
+      }),
+    /Choose a listed field for the places it takes at Rack/u,
+  );
   // A type without a second link and without a list is offered neither.
   const plain = workPlanOffers(applied(base, shop.chain.slice(0, -6)))[0]!;
   assert.deepEqual(plain.lists, []);
@@ -323,4 +415,79 @@ test('the page says which time must pass, until when, and what starts too late',
     }),
     /It must start within 48 h after <a href="\/\?r=r">Coat<\/a>, and starts 65 h after it/u,
   );
+});
+
+test('the page says where it stands afterwards, and what is done and still there', () => {
+  const moment = (day: string, at: string) => ({ day, at });
+  const rack = {
+    recordId: 'rack',
+    label: 'Rack 1',
+    down: false,
+    days: [
+      {
+        total: 0,
+        other: 0,
+        work: [],
+        stands: { work: [{ recordId: 'a', label: 'Frame' }], other: true },
+      },
+    ],
+  };
+  const html = workPlanBody(
+    {
+      ...page([
+        line({
+          marks: ['noPlaceAfter'],
+          stands: {
+            at: [
+              {
+                resourceId: 'rack',
+                chosen: true,
+                places: 2,
+                from: moment('2026-06-08', '10:00'),
+                until: moment('2026-06-09', '10:00'),
+              },
+            ],
+            missing: true,
+            waited: true,
+          },
+        }),
+        line({
+          recordId: 'b',
+          start: null,
+          end: null,
+          notPlanned: 'tooFewPlaces',
+        }),
+      ]),
+      days: ['2026-06-08'],
+      rows: [rack],
+      standing: [
+        {
+          recordId: 'd',
+          label: 'Door',
+          resourceId: 'rack',
+          until: moment('2026-06-09', '10:30'),
+        },
+        {
+          recordId: 'e',
+          label: 'Gate',
+          resourceId: 'rack',
+          until: moment('2026-06-09', '11:30'),
+          unknown: true,
+        },
+      ],
+    },
+    { resource: 'Station' },
+    (r) => '/?r=' + r,
+  );
+  for (const part of [
+    'Afterwards at Rack 1 (chosen by the plan), 2 places, until Tue 2026-06-09 10:00',
+    'It starts so that a place is free for it at its end',
+    'No place is free for it afterwards. It has begun or is booked',
+    'It takes more places to stand afterwards than there are.',
+    'Stands here: <a href="/?r=a">Frame</a>, other work',
+    '<a href="/?r=d">Door</a>: Rack 1, until Tue 2026-06-09 10:30',
+    '<a href="/?r=e">Gate</a>: nobody wrote down in which place it stands, so the plan counts it at Rack 1, until Tue 2026-06-09 11:30',
+  ])
+    assert.ok(html.includes(part), part + '\n' + html);
+  assert.doesNotMatch(shown({}), /Afterwards|Stands here|still in its place/u);
 });

@@ -23,7 +23,10 @@ const Q = 900;
 const DAY = 96;
 const DAYS = 35;
 const END = DAYS * DAY;
-const midnights = Array.from({ length: DAYS + 1 }, (_, n) => n * DAY * Q);
+/** Monday 8 June 2026, in seconds: the numbers are as large as real ones. */
+const MONDAY = Date.parse('2026-06-08T00:00:00Z') / 1000;
+const clock = (quarter: number) => MONDAY + quarter * Q;
+const midnights = Array.from({ length: DAYS + 1 }, (_, n) => clock(n * DAY));
 
 /** The same shops at every run. */
 function dice(seed: number) {
@@ -122,7 +125,7 @@ function madeUp(seed: number): Shop {
       id: 'gone',
       finished: true,
       done: {
-        since: -roll(100) * Q,
+        since: clock(-roll(100)),
         pass: roll(300) * Q,
         within: null,
       },
@@ -165,7 +168,7 @@ function madeUp(seed: number): Shop {
       id: `old${String(k)}`,
       resourceId: one(places!),
       of: null,
-      until: (1 + roll(200)) * Q,
+      until: clock(1 + roll(200)),
       places: 1,
     })),
   };
@@ -192,7 +195,7 @@ class Slow {
       this.left.set(t.id, left);
     }
     for (const s of [...shop.standing].sort((a, b) => (a.id < b.id ? -1 : 1)))
-      this.take(s.resourceId!, 0, s.until / Q);
+      this.take(s.resourceId!, 0, (s.until - MONDAY) / Q);
     this.plan();
   }
   private take(id: string, from: number, until: number) {
@@ -242,7 +245,9 @@ class Slow {
       ...(w.phase === 'started'
         ? []
         : w.waits!.flatMap((a) =>
-            a.done ? [Math.ceil((a.done.since + a.done.pass) / Q)] : [],
+            a.done
+              ? [Math.ceil((a.done.since + a.done.pass - MONDAY) / Q)]
+              : [],
           )),
     );
   }
@@ -381,8 +386,9 @@ const resourceOf = (t: Thing): WorkResource => {
         t.atOnce - t.booked.filter(([a, b]) => q >= a && q < b).length,
       );
       const last = free.at(-1);
-      if (last?.until === q * Q && last.places === places) last.until += Q;
-      else if (places) free.push({ from: q * Q, until: (q + 1) * Q, places });
+      if (last?.until === clock(q) && last.places === places) last.until += Q;
+      else if (places)
+        free.push({ from: clock(q), until: clock(q + 1), places });
     }
     return free;
   };
@@ -404,7 +410,7 @@ const resourceOf = (t: Thing): WorkResource => {
         left: sum((g) => g.places),
         open: sum(() => 1),
         most: (until - from) * Q,
-        opens: (day * DAY + from) * Q,
+        opens: clock(day * DAY + from),
         free,
       };
     }),
@@ -421,7 +427,7 @@ test('1,000 made-up shops: the plan is that of the slow, simple check, and nothi
       today: '2026-06-08',
       resources: shop.things.map(resourceOf),
       midnights,
-      now: 0,
+      now: MONDAY,
       standing: shop.standing,
     };
     const plan = planWork({ ...input, work: shop.work });
@@ -447,8 +453,8 @@ test('1,000 made-up shops: the plan is that of the slow, simple check, and nothi
           p.id,
           p.places
             ? [
-                p.places.starts / Q,
-                p.places.ends / Q,
+                (p.places.starts - MONDAY) / Q,
+                (p.places.ends - MONDAY) / Q,
                 p.places.also[0]?.resourceId ?? '-',
                 place?.resourceId ?? '-',
               ].join(' ')

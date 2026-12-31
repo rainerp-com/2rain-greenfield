@@ -913,7 +913,8 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
     if (high <= start || !late(high)) return null;
     for (let low = start; low + 1 < high;) {
       if (!late(high - 1)) break;
-      const middle = (low + high) >> 1;
+      // Seconds since 1970: twice as many no longer fit in 32 bits.
+      const middle = Math.floor((low + high) / 2);
       if (late(middle)) high = middle;
       else low = middle;
     }
@@ -1135,7 +1136,12 @@ export function timedPlacer(host: TimedHost, most = WORK_PLAN_STEPS) {
             one.places,
             aroundOf(one.around, id),
           );
-        return { id: one.id, resourceId: id, until: one.until };
+        return {
+          id: one.id,
+          resourceId: id,
+          until: one.until,
+          ...(one.resourceId === null && { unknown: true as const }),
+        };
       });
   };
   const placeBooked = (w: WorkItem, floor: number): void => {

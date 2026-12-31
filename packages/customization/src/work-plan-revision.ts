@@ -16,6 +16,7 @@ import {
   workPlansOf,
   type BoardSource,
   type PlannedWorkSource,
+  type PlanPlace,
   type PlanSays,
   type TimelineBody,
 } from '@north-star/canonical-model';
@@ -74,6 +75,13 @@ export const WORK_PLAN_OPTIONS = [
 /** SHOP-PLAN-2: how many machines or people beside the first one. */
 export const WORK_PLAN_ALSO = 5;
 const optional = z.string().max(240).optional();
+/** SHOP-PLAN-3: whether the work stands there after its end, for how many hours
+ * (else the time that must pass after it) and on how many places (else one). */
+const standing = {
+  standsHow: z.enum(['', 'also', 'only']).optional(),
+  standsHoursFieldId: optional,
+  standsPlacesFieldId: optional,
+};
 /** What the Customize form and the AI drafter both submit. */
 export const WorkPlanDraft = z.strictObject({
   kind: z.literal('addWorkPlan'),
@@ -105,6 +113,7 @@ export const WorkPlanDraft = z.strictObject({
   /** SHOP-PLAN-2: a listed `says` of the machine or person: the plan chooses
    * one of them where nobody is chosen. */
   anyOf: optional,
+  ...standing,
   /** What each piece needs beside it, all at the same time; empty: nothing. */
   also: z
     .array(
@@ -113,6 +122,7 @@ export const WorkPlanDraft = z.strictObject({
         hoursFieldId: optional,
         anyOf: optional,
         resourceHoursFieldId: optional,
+        ...standing,
       }),
     )
     .max(WORK_PLAN_ALSO)
@@ -141,6 +151,12 @@ export const WORK_PLAN_REFUSALS = {
     'Choose two different links: one for what it waits for, one for what it starts together with.',
   passing:
     'Choose the hours that must pass after it first: the hours within which what follows must start, and the date and time they count from, belong to it.',
+  standsFirst:
+    'The machine or person that does the work is needed for the work. Choose “With it and after it” there, or another place for only after it.',
+  standsOnly:
+    'A place that is needed only after the work takes no hours from its start and no hours a day of its own. Say how long the work stands there instead.',
+  standsHow:
+    'Choose how long the work stands at {Link}: a number of hours of its own, or the hours that must pass after it.',
   into: 'Choose another link for what it goes into: this one already says what it waits for or starts together with.',
   stages:
     'Give each stage one meaning at most, with at least one stage that means done and one that means agreed or started.',
@@ -323,6 +339,17 @@ function listsOf(source: Catalog, entityId: string): RowsChoice[] {
   }));
 }
 const saysId = (says: PlanSays) => says.optionId ?? says.fieldId;
+/** The choices of a place where the work stands afterwards, as they are drafted. */
+const standsChoice = (stands: PlanPlace['stands']) =>
+  stands
+    ? {
+        standsHow: stands.how,
+        ...(stands.hoursFieldId && { standsHoursFieldId: stands.hoursFieldId }),
+        ...(stands.placesFieldId && {
+          standsPlacesFieldId: stands.placesFieldId,
+        }),
+      }
+    : {};
 const HOURS = ['exactDecimalFieldType', 'integerFieldType'] as const;
 
 /** The type's plan, a live one before a retired one. */
@@ -435,7 +462,7 @@ export function workPlanOffers(
             label: String(
               offer.list.columns.find((c) => c.field === r.relationId)?.label ??
                 r.label ??
-                r.relationId,
+                relationLabels(source)(String(r.relationId)),
             ),
           })),
         lists: listsOf(source, entityId),
@@ -473,6 +500,7 @@ export function workPlanChoices(body: TimelineBody) {
       }),
     }),
     ...(s.anyOf && { anyOf: saysId(s.anyOf) }),
+    ...standsChoice(s.stands),
     ...(s.also && {
       also: s.also.map((p) => ({
         relationId: p.relationId,
@@ -481,6 +509,7 @@ export function workPlanChoices(body: TimelineBody) {
         ...(p.resourceHoursFieldId && {
           resourceHoursFieldId: p.resourceHoursFieldId,
         }),
+        ...standsChoice(p.stands),
       })),
     }),
     ...(s.clockedBy && { clockedBy: s.clockedBy }),
@@ -616,6 +645,36 @@ function bodyFor(
   if (anyOf === null) return wrong('who can do it', draft.anyOf);
   const whole = draft.whole === 'all' ? 'all' : saysIn(offer.says, draft.whole);
   if (whole === null) return wrong('what is not cut', draft.whole);
+  const standsAt = (
+    one: {
+      readonly standsHow?: string | undefined;
+      readonly standsHoursFieldId?: string | undefined;
+      readonly standsPlacesFieldId?: string | undefined;
+    },
+    label: string,
+    subject: string,
+  ): PlanPlace['stands'] | WorkPlanProblem | null => {
+    const { standsHow: how } = one;
+    if (!how) return null;
+    const [hoursId, placesId] = [
+      one.standsHoursFieldId,
+      one.standsPlacesFieldId,
+    ];
+    if (hoursId && !offer.hours.some((c) => c.id === hoursId))
+      return wrong(`the hours the work stands at ${label}`, hoursId);
+    if (placesId && !offer.numbers.some((c) => c.id === placesId))
+      return wrong(`the places it takes at ${label}`, placesId);
+    if (!hoursId && !passing.hoursFieldId)
+      return { cause: 'standsHow', subject, words: { Link: `“${label}”` } };
+    return {
+      how: how as 'also' | 'only',
+      ...(hoursId && { hoursFieldId: hoursId }),
+      ...(placesId && { placesFieldId: placesId }),
+    };
+  };
+  const stands = standsAt(draft, link.label, link.id);
+  if (stands && 'cause' in stands) return stands;
+  if (stands?.how === 'only') return { cause: 'standsFirst', subject: link.id };
   const also: NonNullable<PlannedWorkSource['also']> = [];
   for (const one of draft.also ?? []) {
     const further = place(one.relationId);
@@ -629,7 +688,12 @@ function bodyFor(
       !further.hours.some((c) => c.id === one.resourceHoursFieldId)
     )
       return wrong('the hours a day', one.resourceHoursFieldId);
-    if (can && !one.hoursFieldId)
+    const after = standsAt(one, further.label, further.id);
+    if (after && 'cause' in after) return after;
+    const only = after?.how === 'only';
+    if (only && (one.hoursFieldId || one.resourceHoursFieldId))
+      return { cause: 'standsOnly', subject: further.id };
+    if (can && !one.hoursFieldId && !only)
       return {
         cause: 'anyHours',
         subject: one.relationId,
@@ -641,6 +705,7 @@ function bodyFor(
       windowQueryId: further.windowQueryId,
       ...(one.hoursFieldId && { hoursFieldId: one.hoursFieldId }),
       ...(can && { anyOf: can }),
+      ...(after && { stands: after }),
       ...(one.resourceHoursFieldId && {
         resourceHoursFieldId: one.resourceHoursFieldId,
       }),
@@ -683,6 +748,7 @@ function bodyFor(
         ...(list && { afterRows: list.rows }),
         ...(passing.hoursFieldId && { passing }),
         ...(anyOf && { anyOf }),
+        ...(stands && { stands }),
         ...(also.length && { also }),
         ...(clockedBy && { clockedBy }),
         ...(whole && { whole }),
@@ -896,7 +962,7 @@ export function workPlanSentences(
     (columns.find((c) => c.field === relationId)?.label ??
       String(
         source.relations?.find((r) => r.relationId === relationId)?.label ??
-          (relationId === s.afterRows?.afterRelationId
+          ([s.afterRows?.afterRelationId, s.intoRelationId].includes(relationId)
             ? relationLabels(source)(relationId)
             : fallback),
       )) +
@@ -941,8 +1007,32 @@ export function workPlanSentences(
     );
     return `${name(fieldId)} is ${optionId === undefined ? 'yes' : `“${String(option?.label ?? optionId)}”`}`;
   };
+  /** SHOP-PLAN-3: how long the work stands there, and on how many places. */
+  const stays = ({ stands: x }: PlanPlace, type: string) => {
+    const { hoursFieldId, placesFieldId } = x!;
+    const passes = s.passing && name(s.passing.hoursFieldId);
+    return (
+      `for the hours in ${
+        hoursFieldId
+          ? name(hoursFieldId) +
+            (passes ? `, else, where that is empty, those in ${passes}` : '')
+          : passes!
+      }` +
+      (placesFieldId
+        ? `, on as many places of the ${type} as ${name(placesFieldId)} says (empty: one)`
+        : `, on one place of the ${type}`)
+    );
+  };
+  const standing = planPlaces(s).filter((p) => p.stands);
   const places = (s.also ?? []).map((p) => {
     const type = labelOf(source, p.resourceEntityId);
+    if (p.stands?.how === 'only')
+      return (
+        `After its end a ${Owner} stands at the ${type} in ${link(p.relationId, type)} ${stays(p, type)}. It is not needed there before.` +
+        (p.anyOf
+          ? ` Where nobody chose one, the plan chooses a ${type} whose ${says(p.anyOf)}.`
+          : ` Where none is chosen, no place is counted.`)
+      );
     return (
       `Beside it, the ${type} in ${link(p.relationId, type)}` +
       (p.hoursFieldId
@@ -966,8 +1056,26 @@ export function workPlanSentences(
           `Where no ${Resource} is chosen, the plan chooses one whose ${says(s.anyOf)}. A chosen one stays, and nothing the plan chooses is saved.`,
         ]
       : []),
+    ...(s.stands
+      ? [
+          `After its end a ${Owner} stays at its ${Resource} ${stays(s, Resource)}.`,
+        ]
+      : []),
     ...places,
-    ...(places.length
+    ...(s.also ?? []).flatMap((p) => {
+      const type = labelOf(source, p.resourceEntityId);
+      return p.stands?.how === 'also'
+        ? [
+            `After its end a ${Owner} stays at the ${type} in ${link(p.relationId, type)} ${stays(p, type)}.`,
+          ]
+        : [];
+    }),
+    ...(standing.length
+      ? [
+          `What stands there does so round the clock: nights, closed days and days off end nothing, only bookings of the place are counted. No ${Owner} is planned to start that has no place at its end. One that has begun or is booked keeps its time and is marked. A ${Owner} that is done keeps its place until its time is over, also one this person may not read; where the plan had chosen the place, nothing says which it was, and the page says so.`,
+        ]
+      : []),
+    ...((s.also ?? []).some((p) => p.stands?.how !== 'only')
       ? [
           'It starts only when all it needs are free at the same time, goes on only while all it still needs are free, and none of them is planned elsewhere meanwhile. Each keeps its own working hours, days off and bookings.',
           ...(clocked
@@ -1031,7 +1139,7 @@ export function workPlanSentences(
             : []),
         ]
       : []),
-    ...(s.passing ? [byTheHour(s.resourceEntityId)] : []),
+    ...(s.passing || standing.length ? [byTheHour(s.resourceEntityId)] : []),
     ...(s.withRelationId
       ? [
           `Work with a ${link(s.withRelationId, Owner)} starts at the same moment as that ${Owner}, each on its own ${Resource}: where one of them has no free hours, both wait, and the page says for which one. They take the turn of whichever comes first. Work that has started or is done holds nobody, a booking is not moved, and a quote never holds agreed work.`,

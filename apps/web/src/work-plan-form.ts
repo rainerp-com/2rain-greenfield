@@ -152,6 +152,47 @@ export function workPlanForm(offer: WorkPlanOffer): string {
           'The moment it was moved to done',
         )
       : '',
+    // Where the work stands afterwards, for the first one and each further one.
+    ...(offer.hours.length
+      ? [
+          { box: '', at: 'the first machine or place', was },
+          ...boxes.map((_, n) => ({
+            box: `also${String(n)}:`,
+            at: `the other one (${String(n + 1)})`,
+            was: was?.also?.[n],
+          })),
+        ].map(
+          ({ box, at, was: one }) =>
+            `<fieldset><legend>${h(`After the work, at ${at}`)}</legend>` +
+            select(
+              box + 'standsHow',
+              'The work is there',
+              [
+                { id: 'also', label: 'With it and after it' },
+                ...(box ? [{ id: 'only', label: 'Only after it' }] : []),
+              ],
+              one?.standsHow,
+              'Only while it is worked on',
+            ) +
+            select(
+              box + 'standsHoursFieldId',
+              'For how many hours after it',
+              offer.hours,
+              one?.standsHoursFieldId,
+              'The hours that must pass after it',
+            ) +
+            (offer.numbers.length
+              ? select(
+                  box + 'standsPlacesFieldId',
+                  'How many places it takes',
+                  offer.numbers,
+                  one?.standsPlacesFieldId,
+                  'One',
+                )
+              : '') +
+            '</fieldset>',
+        )
+      : []),
   ].join('');
   const more = several
     ? `<details><summary>More: waiting and places</summary>${several}</details>`
@@ -269,6 +310,13 @@ export function workPlanForm(offer: WorkPlanOffer): string {
   );
 }
 
+/** SHOP-PLAN-3: whether, how long and on how many places it stands there. */
+const stands = (said: (key: string) => string | undefined) => ({
+  standsHow: (said('standsHow') ?? '') as '' | 'also' | 'only',
+  standsHoursFieldId: said('standsHoursFieldId') ?? '',
+  standsPlacesFieldId: said('standsPlacesFieldId') ?? '',
+});
+
 /** What the form says, as the drafter's own input (`draftWorkPlan`). */
 export function workPlanSubmission(
   offers: readonly WorkPlanOffer[],
@@ -287,6 +335,7 @@ export function workPlanSubmission(
     neededFieldId: form.neededFieldId ?? '',
     ...Object.fromEntries(WORK_PLAN_OPTIONS.map((k) => [k, form[k] ?? ''])),
     afterRowsRelationId: form.afterRowsRelationId ?? '',
+    ...stands((key) => form[key]),
     passHoursFieldId: form.passHoursFieldId ?? '',
     passWithinFieldId: form.passWithinFieldId ?? '',
     passSinceFieldId: form.passSinceFieldId ?? '',
@@ -303,6 +352,7 @@ export function workPlanSubmission(
               hoursFieldId: said('hoursFieldId') ?? '',
               anyOf: said('anyOf') ?? '',
               resourceHoursFieldId: said('resourceHoursFieldId') ?? '',
+              ...stands(said),
             },
           ]
         : [];

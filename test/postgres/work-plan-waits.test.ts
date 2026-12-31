@@ -2,286 +2,47 @@
 /**
  * SHOP-PLAN-3 on PostgreSQL: a workshop and a bakery, both built of Customize
  * members in one release. The workshop's plan counts in days and its work
- * waits for several others; in the bakery time must pass too, so its plan
- * counts in hours. The plans are read through the real gateway,
+ * waits for several others; in the bakery time must pass too, and what
+ * is baked stands on a trolley, so its plan counts in hours. The plans are read through the real gateway,
  * grants and booking engine and compared with dates written by hand. All work
  * is “not before” a Monday two weeks ahead, whatever the time of the run.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { renderSurfaceRuntimeWithData } from '../../apps/web/src/surface-runtime.js';
-import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
-import {
-  derivedStateFieldId,
-  workDayAfter,
-  type WorkPlanLine,
-  type WorkPlanPage,
-} from '../../packages/canonical-model/src/index.js';
-import { customPermissionBindings } from '../../packages/customization/src/apply.js';
-import type { WorkPlanRevision } from '../../packages/customization/src/index.js';
-import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import type { WorkPlanLine } from '../../packages/canonical-model/src/index.js';
 import { COMPANY } from '../agent/agent-world.js';
-import { CivilCalendar } from '../../packages/canonical-model/src/civil-calendar.js';
-import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
+import { headers, type TimeWorld } from '../helpers/time-clock-world.js';
+import { BAKED, PAINTED } from '../helpers/waiting-shop.js';
 import {
-  headers,
-  timeWorld,
-  type TimeWorld,
-} from '../helpers/time-clock-world.js';
+  workshop,
+  H,
+  MONDAY,
+  day,
+  world,
+  baked,
+  thing,
+  revisionOf,
+  press,
+  work,
+  plan,
+  line,
+  start,
+  edit,
+  without,
+  stored,
+  changedAt,
+  hoursUntil,
+  type Made,
+} from '../helpers/waiting-world.js';
 import {
-  BAKED,
-  PAINTED,
-  severalWaits,
-  timePasses,
-  waitingShop,
-} from '../helpers/waiting-shop.js';
-import {
-  applied,
-  id,
   local,
-  NS,
   stateOf,
   type Row,
   type Shop,
 } from '../helpers/work-plan-shop.js';
 
-const base = JSON.parse(
-  readFileSync('apps/web/release/app.authored.json', 'utf8'),
-) as Row;
-const workshop = waitingShop(base, PAINTED, severalWaits(PAINTED));
-const bakery = waitingShop(base, BAKED, {
-  ...severalWaits(BAKED),
-  ...timePasses(BAKED),
-});
-const H = 3600;
-const MONDAY = (() => {
-  const today = new Date().toISOString().slice(0, 10);
-  const weekday = (new Date(today + 'T00:00:00Z').getUTCDay() + 6) % 7;
-  return workDayAfter(today, 14 - weekday);
-})();
-const day = (n: number) => workDayAfter(MONDAY, n);
-
-let shared: Promise<TimeWorld> | undefined;
-const world = () =>
-  (shared ??= (async () => {
-    const authored = structuredClone(
-      applied(base, [...workshop.chain, ...bakery.chain]),
-    );
-    authored.package = base.package;
-    return timeWorld(
-      'work-plan-waits',
-      nextPlatformRelease(
-        readCompiledRelease('apps/web/release/app.compiled'),
-        authored,
-        customPermissionBindings(authored),
-      ),
-    );
-  })());
-
-async function make(
-  w: TimeWorld,
-  type: string,
-  values: Row,
-  links: Readonly<Record<string, string | undefined>> = {},
-  company?: string,
-) {
-  const recordId = randomUUID();
-  const made = await w.world.invoke(`custom_${type}_create`, {
-    recordId,
-    ...(company ? { legalEntityId: company } : {}),
-    values: Object.fromEntries(
-      Object.entries(values).map(([k, v]) => [id('field', `${type}_${k}`), v]),
-    ) as never,
-    relations: Object.fromEntries(
-      Object.entries(links).flatMap(([k, v]) =>
-        v ? [[id('relation', `${type}_${k}`), v]] : [],
-      ),
-    ),
-  });
-  assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
-  return recordId;
-}
-/** A machine or a place that is ready. */
-const thing = (w: TimeWorld, type: string, name: string, more: Row = {}) =>
-  make(w, type, {
-    name,
-    status: `${NS}:option.custom_${type}_status_ready`,
-    ...more,
-  });
-const revisionOf = async (w: TimeWorld, type: string, recordId: string) =>
-  Number((await w.world.read(`custom_${type}`, recordId)).revision);
-async function press(
-  w: TimeWorld,
-  type: string,
-  action: string,
-  recordId: string,
-  revision?: number,
-) {
-  const done = await w.world.invoke(`custom_${type}_action_${action}`, {
-    recordId,
-    expectedRevision: revision ?? (await revisionOf(w, type, recordId)),
-  });
-  assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
-}
-interface Made {
-  readonly on: string;
-  readonly hours?: string;
-  readonly after?: string;
-  readonly into?: string;
-  /** What its list “Pieces” names. */
-  readonly pieces?: readonly string[];
-  readonly quoted?: true;
-  readonly company?: string;
-  readonly more?: Row;
-  readonly links?: Readonly<Record<string, string>>;
-}
-/** Work of either trade, not before Monday; agreed unless it is a quote. */
-async function work(w: TimeWorld, shop: Shop, name: string, made: Made) {
-  const type = local(shop.work);
-  const company = made.company ?? COMPANY;
-  const recordId = await make(
-    w,
-    type,
-    { name, not_before: MONDAY, hours_needed: made.hours ?? '1', ...made.more },
-    {
-      [local(shop.resource)]: made.on,
-      waits_for: made.after,
-      goes_into: made.into,
-      ...made.links,
-    },
-    company,
-  );
-  for (const [n, piece] of (made.pieces ?? []).entries())
-    await make(
-      w,
-      `${type}_lines`,
-      { line_number: String(n + 1) },
-      { parent: recordId, piece },
-      company,
-    );
-  if (!made.quoted) await press(w, type, 'accept', recordId, 1);
-  return recordId;
-}
-const PLANS = new Map<Shop, WorkPlanRevision>([
-  [PAINTED.shop, workshop.revision],
-  [BAKED.shop, bakery.revision],
-]);
-async function plan(
-  w: TimeWorld,
-  shop: Shop,
-  more: Row = {},
-): Promise<WorkPlanPage> {
-  const { surfaceId, revisionId, body } = PLANS.get(shop)!;
-  const result = await w.world.runtime.entry.run(headers('manager'), (view) =>
-    w.world.runtime.queryGateway.invoke(view, {
-      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-      queryId: body.listQuery.queryId,
-      arguments: {
-        [`${body.listQuery.queryId.replace(':query.', ':parameter.')}_legal_entity_scope`]:
-          COMPANY,
-        timelinePage: {
-          surfaceId,
-          revisionId,
-          company: COMPANY,
-          date: MONDAY,
-          days: 14,
-          filters: {},
-          ...more,
-        },
-      },
-    }),
-  );
-  assert.equal(result.outcome, 'exact', JSON.stringify(result));
-  return result.timelinePage!.plan!;
-}
-const line = (page: WorkPlanPage, recordId: string): WorkPlanLine => {
-  const found = page.lines.find((l) => l.recordId === recordId);
-  assert.ok(found, 'it has a line');
-  return found;
-};
-/** `4 08:00`, by the day after Monday. */
-const start = (page: WorkPlanPage, recordId: string) => {
-  const l = line(page, recordId);
-  assert.ok(l.start, JSON.stringify(l));
-  const days =
-    (Date.parse(l.start + 'T00:00:00Z') - Date.parse(MONDAY + 'T00:00:00Z')) /
-    86_400_000;
-  return `${String(days)} ${l.places!.startsAt}`;
-};
-async function edit(w: TimeWorld, type: string, recordId: string, values: Row) {
-  const done = await w.world.invoke(`custom_${type}_update`, {
-    recordId,
-    expectedRevision: await revisionOf(w, type, recordId),
-    patch: Object.fromEntries(
-      Object.entries(values).map(([k, v]) => [id('field', `${type}_${k}`), v]),
-    ) as never,
-  });
-  assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
-}
-/** The rights of everybody to one permission, off for as long as `body` runs. */
-async function without<T>(
-  w: TimeWorld,
-  permission: string,
-  body: () => Promise<T>,
-) {
-  const right = (on: boolean) =>
-    w.admin.query(
-      `UPDATE platform.current_policy_permission_grants SET revoked_at=${on ? 'NULL' : 'statement_timestamp()'}
-        WHERE permission_id=$1`,
-      [`${NS}:permission.${permission}`],
-    );
-  await right(false);
-  try {
-    return await body();
-  } finally {
-    await right(true);
-  }
-}
-/** Where the records of a type are kept. */
-async function stored(w: TimeWorld, type: 'job' | 'batch') {
-  interface Projection {
-    readonly entity: {
-      readonly physicalTableName: string;
-      readonly columns: readonly {
-        readonly canonicalFieldId: string;
-        readonly physicalName: string;
-      }[];
-    };
-    readonly relations: readonly {
-      readonly relationId: string;
-      readonly relationColumn: { readonly physicalName: string };
-    }[];
-  }
-  const release = await w.run('manager', async (v) => v.release.releaseId);
-  const { entity, relations } = (
-    await w.admin.query<Projection>(
-      `SELECT (SELECT x FROM jsonb_array_elements(p->'entities') x WHERE x->>'entityId'=$4) AS entity, p->'relations' AS relations
-         FROM (SELECT north_star_internal.booking_projection($1,$2,$3,'storageTargetPayload') AS p) s`,
-      [w.tenant, w.environment, release, id('entity', type)],
-    )
-  ).rows[0]!;
-  const column = (fieldId: string) =>
-    entity.columns.find((c) => c.canonicalFieldId === fieldId)!.physicalName;
-  const source = (type === 'job' ? workshop : bakery).revision.body.sources[0]!;
-  assert.ok(source.kind === 'plannedWork');
-  return {
-    table: entity.physicalTableName,
-    field: (name: string) => column(id('field', `${type}_${name}`)),
-    link: (name: string) =>
-      relations.find((r) => r.relationId === id('relation', `${type}_${name}`))!
-        .relationColumn.physicalName,
-    state: column(derivedStateFieldId(source.stages.machineId)),
-  };
-}
-const businessZone = async (w: TimeWorld) =>
-  (
-    await w.admin.query<{ zone: string }>(
-      `SELECT DISTINCT time_zone AS zone FROM platform.business_calendar_versions`,
-    )
-  ).rows[0]!.zone;
 /** A frame of three pieces, each on a machine of its own. */
 async function frame(
   w: TimeWorld,
@@ -451,7 +212,8 @@ test('time that must pass goes on over nights and days off, and after it is done
   const glaze = await work(w, shop, 'Glaze', {
     on: oven,
     hours: '7',
-    more: { not_before: day(1), hours_after_it: '16' },
+    // It stands nowhere afterwards, whatever must pass.
+    more: { not_before: day(1), hours_after_it: '16', hours_it_stands: '0' },
   });
   const next = await work(w, shop, 'Next', { on: other, after: glaze });
   assert.equal(start(await plan(w, shop), next), '2 08:00');
@@ -471,23 +233,13 @@ test('time that must pass goes on over nights and days off, and after it is done
   // Done now; its time is made to end on Thursday at 09:30.
   await press(w, 'batch', 'start', glaze);
   await press(w, 'batch', 'finish', glaze);
-  const at = async (action: string) =>
-    Number(
-      (
-        await w.admin.query<{ at: string }>(
-          `SELECT extract(epoch FROM recorded_at)::text AS at FROM platform.trust_business_change_documents
-            WHERE record_id=$1 AND action_id LIKE '%' || $2`,
-          [glaze, action],
-        )
-      ).rows[0]!.at,
-    );
-  const zone = await businessZone(w);
-  const target =
-    new CivilCalendar(zone).resolveBoundary(Date.parse(day(3) + 'T09:30:00Z')) /
-    1000;
-  const hours = Math.floor(((target - (await at('_finish'))) / H) * 100) / 100;
+  const hours = await hoursUntil(
+    w,
+    await changedAt(w, glaze, '_finish'),
+    day(3) + 'T09:30:00',
+  );
   await edit(w, 'batch', glaze, {
-    hours_after_it: hours.toFixed(2),
+    hours_after_it: hours,
     next_within: null,
   });
   // To the hundredth of an hour: within the minute before 09:30, or at it.
@@ -510,7 +262,7 @@ test('time that must pass goes on over nights and days off, and after it is done
   // A second stage that means done does not start its time again.
   await edit(w, 'batch', glaze, {
     dry_from: null,
-    hours_after_it: hours.toFixed(2),
+    hours_after_it: hours,
   });
   await press(w, 'batch', 'invoice', glaze);
   assert.equal(start(await plan(w, shop), next), start(held, next));
@@ -518,7 +270,7 @@ test('time that must pass goes on over nights and days off, and after it is done
   const sweet = await work(w, shop, 'Read in', {
     on: oven,
     quoted: true,
-    more: { hours_after_it: hours.toFixed(2) },
+    more: { hours_after_it: hours, hours_it_stands: '0' },
   });
   const fresh = await work(w, shop, 'Fresh', { on: other, after: sweet });
   const { table, state } = await stored(w, 'batch');
@@ -527,4 +279,188 @@ test('time that must pass goes on over nights and days off, and after it is done
     [stateOf(shop, 'Baked'), sweet],
   );
   assert.match(start(await plan(w, shop), fresh), /^3 09:(29|3\d)$/u);
+});
+
+test('nothing is baked that has no place at its end, round the clock', async () => {
+  const w = await world();
+  const { shop } = BAKED;
+  const oven = await thing(w, 'oven', 'Booth');
+  const two = await thing(w, 'trolley', 'Two places', { places: '2' });
+  const stands = {
+    hours: '2',
+    on: oven,
+    links: { trolley: two },
+    more: { hours_it_stands: '24' },
+  };
+  const three = [];
+  for (const name of ['A', 'B', 'C'])
+    three.push(await work(w, shop, name, stands));
+  const page = await plan(w, shop);
+  assert.deepEqual(
+    three.map((one) => start(page, one)),
+    ['0 08:00', '0 10:00', '1 08:00'],
+  );
+  assert.equal(line(page, three[2]!).stands!.waited, true);
+  const at = (l: WorkPlanLine) => l.stands!.at.map((s) => s.until);
+  assert.deepEqual(at(line(page, three[0]!)), [{ day: day(1), at: '10:00' }]);
+  const days = page.rows.find((r) => r.recordId === two)!.days;
+  assert.deepEqual(
+    days.slice(0, 4).map((d) => d.stands?.work.map((x) => x.label)),
+    [['A', 'B'], ['A', 'B', 'C'], ['C'], undefined],
+  );
+  // More places than there are, and as many as it says.
+  await edit(w, 'batch', three[0]!, { places_it_takes: '3' });
+  await edit(w, 'batch', three[1]!, { places_it_takes: '2' });
+  const more = await plan(w, shop);
+  assert.equal(line(more, three[0]!).notPlanned, 'tooFewPlaces');
+  assert.deepEqual(
+    [three[1]!, three[2]!].map((one) => start(more, one)),
+    ['0 08:00', '1 08:00'],
+  );
+  // A place booked from 17:00 to 22:00 is not free from 16:00 on.
+  const night = await thing(w, 'trolley', 'By night');
+  const other = await work(w, shop, 'Booker', { on: oven });
+  const held = await w.world.invoke('custom_batch_trolley_hold', {
+    recordId: other,
+    expectedRevision: 2,
+    arguments: {
+      resourceId: night,
+      quantity: '1',
+      interval: {
+        kind: 'time',
+        start: `${day(0)}T17:00`,
+        end: `${day(0)}T22:00`,
+      },
+    },
+  });
+  assert.equal(held.outcome, 'succeeded', JSON.stringify(held));
+  const free = await thing(w, 'oven', 'Free oven');
+  const late = await work(w, shop, 'Late', {
+    on: free,
+    hours: '8',
+    links: { trolley: night },
+    more: { hours_it_stands: '3' },
+  });
+  assert.equal(start(await plan(w, shop), late), '0 08:15');
+  await edit(w, 'batch', late, { hours_it_stands: '1' });
+  assert.equal(start(await plan(w, shop), late), '0 08:00');
+  // An oven that keeps it 16 hours is not free before Tuesday.
+  const keeps = await thing(w, 'oven', 'Keeps');
+  const [one, next] = [
+    await work(w, shop, 'K1', {
+      on: keeps,
+      hours: '2',
+      more: { hours_it_stays: '16' },
+    }),
+    await work(w, shop, 'K2', { on: keeps, hours: '2' }),
+  ];
+  const kept = await plan(w, shop);
+  assert.deepEqual(
+    [one, next].map((x) => start(kept, x)),
+    ['0 08:00', '1 08:00'],
+  );
+});
+
+test('what is done still stands in its place: also hidden, with its own booking once, and where nobody wrote down which', async () => {
+  const w = await world();
+  const { shop } = BAKED;
+  const until = day(1) + 'T10:30:00';
+  const start2 = async (trolley: string | undefined, more: Row = {}) => {
+    const oven = await thing(w, 'oven', 'Fresh oven');
+    const recordId = await work(w, shop, 'Next', {
+      on: oven,
+      hours: '2',
+      ...(trolley && { links: { trolley } }),
+      more: { hours_it_stands: '24', ...more },
+    });
+    const page = await plan(w, shop);
+    const at = start(page, recordId);
+    await press(w, 'batch', 'give_up', recordId);
+    return { page, at };
+  };
+  const single = (name: string, more: Row = {}) =>
+    thing(w, 'trolley', name, more);
+  const oven = await thing(w, 'oven', 'Old oven');
+  const trolley = await single('Only one');
+  assert.equal((await start2(trolley)).at, '0 08:00');
+  const door = await baked(w, 'Door', { on: oven, links: { trolley } }, until);
+  // To the hundredth of an hour, rounded down: up to 36 seconds before.
+  const held = await start2(trolley);
+  assert.match(held.at, /^1 08:(29|30)$/u);
+  const told = held.page.standing!.find((s) => s.recordId === door)!;
+  assert.equal(told.label, 'Door');
+  assert.equal(told.resourceId, trolley);
+  assert.equal(told.unknown, undefined);
+  // Archived, it is gone.
+  const gone = await w.world.invoke('custom_batch_archive', {
+    recordId: door,
+    expectedRevision: await revisionOf(w, 'batch', door),
+  });
+  assert.equal(gone.outcome, 'succeeded', JSON.stringify(gone));
+  assert.equal((await start2(trolley)).at, '0 08:00');
+
+  // Of another company: the same dates, no name, no number and no moment.
+  const theirs = await single('Shared');
+  await baked(
+    w,
+    'HIDDEN-BATCH',
+    { on: oven, company: w.companyB, links: { trolley: theirs } },
+    until,
+  );
+  const hidden = await start2(theirs);
+  assert.match(hidden.at, /^1 08:(29|30)$/u);
+  assert.ok(!/HIDDEN/u.test(JSON.stringify(hidden.page)));
+  assert.deepEqual(
+    hidden.page.rows.find((r) => r.recordId === theirs)!.days[0]!.stands,
+    { work: [], other: true },
+  );
+
+  // The plan had chosen: it takes a clean one, and the page says so.
+  const clean = await single('Clean', { clean: true });
+  const lost = await baked(w, 'Lost', { on: oven }, until);
+  const unknown = await start2(clean);
+  assert.match(unknown.at, /^1 08:(29|30)$/u);
+  assert.deepEqual(
+    unknown.page
+      .standing!.filter((s) => s.unknown)
+      .map((s) => [s.recordId, s.resourceId]),
+    [[lost, clean]],
+  );
+  // Where nobody is chosen for the next one either, it waits for that place.
+  assert.match((await start2(undefined)).at, /^1 08:(29|30)$/u);
+
+  // Its own booking of the place, by night too, is not a second one.
+  const booked = await single('Booked', { places: '2' });
+  const own = await work(w, shop, 'Own', {
+    on: oven,
+    links: { trolley: booked },
+  });
+  const hold = await w.world.invoke('custom_batch_trolley_hold', {
+    recordId: own,
+    expectedRevision: 2,
+    arguments: {
+      resourceId: booked,
+      quantity: '1',
+      interval: {
+        kind: 'time',
+        start: `${day(0)}T00:00`,
+        end: `${day(1)}T10:00`,
+      },
+    },
+  });
+  assert.equal(hold.outcome, 'succeeded', JSON.stringify(hold));
+  await press(w, 'batch', 'start', own);
+  await press(w, 'batch', 'finish', own);
+  await edit(w, 'batch', own, {
+    hours_it_stands: await hoursUntil(
+      w,
+      await changedAt(w, own, '_finish'),
+      until,
+    ),
+  });
+  assert.equal((await start2(booked)).at, '0 08:00');
+  assert.match(
+    (await start2(booked, { places_it_takes: '2' })).at,
+    /^1 08:(29|30)$/u,
+  );
 });

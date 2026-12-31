@@ -31,6 +31,7 @@ export type PlanPlace = Pick<
   | 'windowQueryId'
   | 'resourceHoursFieldId'
   | 'anyOf'
+  | 'stands'
 > & { readonly hoursFieldId?: string | undefined };
 export const planPlaces = (source: PlannedWorkSource): readonly PlanPlace[] => [
   source,
@@ -38,7 +39,13 @@ export const planPlaces = (source: PlannedWorkSource): readonly PlanPlace[] => [
 ];
 /** Whether the plan has to know the time of day of its work. */
 export const plansByTime = (source: PlannedWorkSource): boolean =>
-  !!(source.also ?? source.anyOf ?? source.whole ?? source.passing);
+  !!(
+    source.also ??
+    source.anyOf ??
+    source.whole ??
+    source.passing ??
+    source.stands
+  );
 
 /** Where a design only shows a date, prints it, lets a person type it, or hands
  * it on where a person reads that before the yes; as written and as served. */
@@ -170,6 +177,10 @@ export function workPlanFields(
       [source.passing?.withinFieldId, hours],
       [source.passing?.sinceFieldId, ['dateTimeFieldType']],
       ...(source.also ?? []).map((p) => [p.hoursFieldId, hours] as const),
+      ...planPlaces(source).flatMap(({ stands }) => [
+        [stands?.hoursFieldId, hours] as const,
+        [stands?.placesFieldId, ['integerFieldType']] as const,
+      ]),
     ] as const
   ).flatMap(([fieldId, kinds]) => (fieldId ? [{ fieldId, kinds }] : []));
 }
@@ -318,6 +329,17 @@ export function workPlanProblem(
       ])
     )
       return place.resourceHoursFieldId;
+    if (place.stands) {
+      // SHOP-PLAN-3: how long is known, and one that is only for afterwards
+      // takes no hours of the work.
+      const only = place.stands.how === 'only';
+      if (
+        (only &&
+          (n === 0 || place.hoursFieldId || place.resourceHoursFieldId)) ||
+        !(place.stands.hoursFieldId ?? source.passing)
+      )
+        return place.relationId;
+    }
     if (place.anyOf) {
       // Who can do it is read as the machine or person itself is.
       const get = model.queries.find(
@@ -328,7 +350,9 @@ export function workPlanProblem(
         !optionIn(place.anyOf) ||
         !get ||
         !selectedFieldIds(get).includes(place.anyOf.fieldId) ||
-        (n > 0 && place.hoursFieldId === undefined)
+        (n > 0 &&
+          place.hoursFieldId === undefined &&
+          place.stands?.how !== 'only')
       )
         return place.anyOf.fieldId;
     }

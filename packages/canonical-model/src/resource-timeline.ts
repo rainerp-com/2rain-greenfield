@@ -32,7 +32,8 @@ export const WORK_PLAN_TOGETHER_READER = 236;
 /** SHOP-PLAN-2: only for a plan with several places, a choice of its own, work
  * that is not cut, or dates to write. */
 export const WORK_PLAN_PLACES_READER = 248;
-/** SHOP-PLAN-3: only for a plan whose work waits for several, or for time. */
+/** SHOP-PLAN-3: only for a plan whose work waits for several, for
+ * time, or for a place to stand. */
 export const WORK_PLAN_WAITS_READER = 322;
 export const timelineDigest = (body: TimelineBody) =>
   canonicalizeAndHash(body).contentHash;
@@ -45,7 +46,10 @@ export function timelineReader(body: TimelineBody) {
   )
     return TIMELINE_DETAIL_SURFACE_READER;
   return source?.kind === 'plannedWork'
-    ? source.afterRows || source.intoRelationId || source.passing
+    ? source.afterRows ||
+      source.intoRelationId ||
+      source.passing ||
+      planPlaces(source).some((p) => p.stands)
       ? WORK_PLAN_WAITS_READER
       : source.also ||
           source.anyOf ||

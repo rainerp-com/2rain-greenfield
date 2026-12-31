@@ -45,11 +45,17 @@ const trade = (shop: Shop, second: string): SeveralShop => ({
     { label: 'Next within', type: 'decimal', scale: 2 },
     { label: 'Hours it stands', type: 'decimal', scale: 2 },
     { label: 'Places it takes', type: 'number' },
+    { label: 'Hours it stays', type: 'decimal', scale: 2 },
   ],
   choices: {},
 });
 export const PAINTED = trade(WORKSHOP, 'Rack');
-export const BAKED = trade(BAKERY, 'Trolley');
+/** A trolley may be booked at any hour of a working day. */
+export const BAKED: SeveralShop = {
+  ...trade(BAKERY, 'Trolley'),
+  from: '00:00',
+  to: '24:00',
+};
 
 export const field = (shop: Shop, name: string) =>
   id('field', `${local(shop.work)}_${name}`);
@@ -68,6 +74,22 @@ export const timePasses = ({ shop }: SeveralShop): Row => ({
   passHoursFieldId: field(shop, 'hours_after_it'),
   passWithinFieldId: field(shop, 'next_within'),
   passSinceFieldId: field(shop, 'dry_from'),
+});
+
+/** A place it stands in afterwards, one of the clean ones where none is chosen;
+ * and hours for which it stays in the machine itself. */
+export const placeAfter = ({ shop, second }: SeveralShop): Row => ({
+  standsHow: 'also',
+  standsHoursFieldId: field(shop, 'hours_it_stays'),
+  also: [
+    {
+      relationId: link(shop, local(second)),
+      anyOf: id('field', `${local(second)}_clean`),
+      standsHow: 'only',
+      standsHoursFieldId: field(shop, 'hours_it_stands'),
+      standsPlacesFieldId: field(shop, 'places_it_takes'),
+    },
+  ],
 });
 
 /** All but the plan: the shop, its list “Pieces” and its link “Goes into”. */

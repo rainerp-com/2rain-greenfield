@@ -100,6 +100,7 @@ const OF_LANES: Readonly<Record<string, readonly string[]>> = {
     'addWorkPlan $.**.afterRows',
     'addWorkPlan $.**.intoRelationId',
     'addWorkPlan $.**.passing',
+    'addWorkPlan $.**.stands',
   ],
   // A view kept by a comparison; a query, a drawing and a workflow are whole
   // kinds that are never opened (below).

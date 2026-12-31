@@ -280,6 +280,8 @@ export interface WorkPlan {
     readonly id: string;
     readonly resourceId: string | null;
     readonly until: number;
+    /** Nothing says where it stands: it is counted here. */
+    readonly unknown?: true;
   }[];
 }
 

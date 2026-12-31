@@ -40,6 +40,14 @@ const stateIds = z.array(id).max(64);
 /** SHOP-PLAN-2: a yes/no that says yes, or one option of a choice. */
 const says = z.strictObject({ fieldId: id, optionId: id.optional() });
 export type PlanSays = z.infer<typeof says>;
+/** SHOP-PLAN-3: the work stands there after its end, round the clock: with the
+ * work and after it, or only after it. How many hours, else the time that must
+ * pass; how many places it takes, else one. */
+const stands = z.strictObject({
+  how: z.enum(['also', 'only']),
+  hoursFieldId: id.optional(),
+  placesFieldId: id.optional(),
+});
 /**
  * SHOP-PLAN-1: the work of a type planned day by day on the one resource its
  * link names, by `planWork`. It names fields, stages and links only; the
@@ -93,6 +101,8 @@ const planned = resource.extend({
   /** SHOP-PLAN-2: where nobody is chosen, the plan chooses one of the resources
    * that say this. */
   anyOf: says.optional(),
+  /** The first machine or place is never needed only afterwards. */
+  stands: stands.optional(),
   /** What it needs beside the first resource, all at the same time. */
   also: z
     .array(
@@ -103,6 +113,7 @@ const planned = resource.extend({
          * not needed where nobody is chosen. */
         hoursFieldId: id.optional(),
         anyOf: says.optional(),
+        stands: stands.optional(),
         resourceHoursFieldId: id.optional(),
       }),
     )

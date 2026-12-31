@@ -121,9 +121,11 @@ import {
   hoursToSeconds,
   planAroundDiary,
   planToday,
+  standOf,
   withoutPlan,
   type BookedSpan,
   type DiaryPage,
+  type StandingRow,
   type TimeOffRow,
   type WorkResourceRow,
   type WorkRow,
@@ -23417,6 +23419,163 @@ async function awaitedBySeveral(
   }));
 }
 
+/** SHOP-PLAN-3: for each place of the work in turn, how many hours it stands
+ * there and how many places it takes; null where no place says so. */
+const standsSql = (
+  plan: PlannedWorkSource,
+  text: (fieldId: string | undefined) => string,
+) =>
+  planPlaces(plan).some((p) => p.stands)
+    ? `ARRAY[${planPlaces(plan)
+        .flatMap(({ stands }) => [
+          text(stands?.hoursFieldId),
+          text(stands?.placesFieldId),
+        ])
+        .join(', ')}]`
+    : 'NULL::text[]';
+const standRows = (
+  plan: PlannedWorkSource,
+  values: readonly (string | null)[],
+) =>
+  planPlaces(plan).map(({ stands }, n) =>
+    stands
+      ? {
+          hours: values[2 * n] ?? null,
+          places: values[2 * n + 1] ?? null,
+          only: stands.how === 'only',
+        }
+      : null,
+  );
+
+/** Done work in one place, before the plan says of whom it chooses. */
+type Stood = Omit<StandingRow, 'of' | 'diary'> & { readonly place: PlanPlace };
+/**
+ * SHOP-PLAN-3: the done work of one plan that still stands in a place, of
+ * every company and whatever the List shows, but not archived. Old done work
+ * costs one look at the longest time any of it says: only moves to done within
+ * that time are read, by their index, and only those records.
+ */
+async function stillStanding(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  context: SemanticQueryExecutionRequest['context'],
+  plan: PlannedWorkSource,
+  body: SurfaceTimeline['body'],
+  { now, key }: { readonly now: number; readonly key: (id: string) => string },
+): Promise<readonly Stood[]> {
+  const entity = requiredEntity(storage, body.entityId);
+  const column = (fieldId: string) =>
+    quoted(
+      entity.columns.find((c) => c.canonicalFieldId === fieldId)!.physicalName,
+    );
+  const text = (fieldId: string | undefined) =>
+    fieldId ? `one.${column(fieldId)}::text` : 'NULL::text';
+  const pk = `one.${quoted(entity.recordIdentity.column)}`;
+  const places = planPlaces(plan);
+  const passes = plan.passing
+    ? `one.${column(plan.passing.hoursFieldId)}`
+    : '0';
+  const longest = `greatest(${places
+    .flatMap(({ stands }) =>
+      stands
+        ? [
+            stands.hoursFieldId
+              ? `coalesce(one.${column(stands.hoursFieldId)}, ${passes})`
+              : passes,
+          ]
+        : [],
+    )
+    .join(', ')}, 0)`;
+  const since = plan.passing?.sinceFieldId
+    ? secondsOf(entity, plan.passing.sinceFieldId, 'one')
+    : 'NULL::numeric';
+  const from = `FROM north_star_module.${quoted(entity.physicalTableName)} one
+      WHERE ${archivePredicate(entity, false).join(' AND ')}
+        AND one.${column(derivedStateFieldId(plan.stages.machineId))}::text = ANY($1::text[])`;
+  const seconds = now / 1000;
+  // Where the work says itself since when, that is asked at once.
+  const first = await withModuleRuntimeRole(client, () =>
+    client.query<{ longest: string | null; ids: string[] | null }>(
+      `SELECT max(${longest}) FILTER (WHERE ${since} IS NULL)::text AS longest,
+              array_agg(${pk}::text) FILTER (WHERE ${since} + ${longest} * 3600 > $2::numeric) AS ids
+         ${from} AND ${longest} > 0`,
+      [plan.stages.done, seconds],
+    ),
+  );
+  const { longest: hours, ids } = first.rows[0]!;
+  const recent = hours
+    ? (
+        await unmemoised(client).query<{ id: string }>(
+          `SELECT DISTINCT d.record_id AS id
+             FROM platform.trust_business_change_documents d
+            CROSS JOIN LATERAL jsonb_array_elements(d.changes) c
+            WHERE d.tenant_id = $1 AND d.environment_id = $2 AND d.record_type = $3
+              AND d.recorded_at > to_timestamp($4::numeric - $5::numeric * 3600)
+              AND d.invocation_outcome = 'SUCCEEDED'
+              AND c->>'fieldId' = $6
+              AND (c#>>'{newState,value}' = ANY($7::text[])) IS TRUE
+              AND (c#>>'{oldState,value}' = ANY($7::text[])) IS NOT TRUE`,
+          [
+            context.tenantId,
+            context.environmentId,
+            entity.entityId,
+            seconds,
+            hours,
+            auditFieldId(derivedStateFieldId(plan.stages.machineId)),
+            plan.stages.done,
+          ],
+        )
+      ).rows.map((r) => r.id)
+    : [];
+  const asked = [...new Set([...(ids ?? []), ...recent])];
+  if (!asked.length) return [];
+  const links = places.map((p) =>
+    p.stands
+      ? `one.${quoted(relationTargetPlans(storage, entity, [p.relationId])[0]!.column)}::text`
+      : 'NULL::text',
+  );
+  const { rows } = await withModuleRuntimeRole(client, () =>
+    client.query<{
+      id: string;
+      since: string | null;
+      passes: string | null;
+      stands: readonly (string | null)[];
+      places: readonly (string | null)[];
+    }>(
+      `SELECT ${pk}::text AS id, ${since}::text AS since, ${passes}::text AS passes,
+              ${standsSql(plan, text)} AS stands, ARRAY[${links.join(', ')}] AS places
+         ${from} AND ${pk} = ANY($2::uuid[])`,
+      [plan.stages.done, asked],
+    ),
+  );
+  const moved = await doneSince(
+    unmemoised(client),
+    context,
+    rows
+      .filter((r) => r.since === null)
+      .map((r) => ({ name: r.id, id: r.id, plan, entity })),
+  );
+  return rows.flatMap((r) => {
+    const done = r.since === null ? moved.get(r.id) : Number(r.since);
+    if (done === undefined) return [];
+    return standRows(plan, r.stands).flatMap((row, n): Stood[] => {
+      const stand = standOf(row, r.passes);
+      const until = done + (stand?.seconds ?? 0);
+      return stand && until > seconds
+        ? [
+            {
+              recordId: key(r.id),
+              place: places[n]!,
+              resourceId: r.places[n] ?? null,
+              until,
+              places: stand.places,
+            },
+          ]
+        : [];
+    });
+  });
+}
+
 /** A date with a time as whole seconds, a part of one rounded up. */
 function secondsOf(entity: StorageEntity, fieldId: string, row: string) {
   const check = dateTimeCheck(entity, fieldId);
@@ -23640,6 +23799,7 @@ async function readWorkPlan(
         written: readonly (string | null)[] | null;
         passes: string | null;
         within: string | null;
+        stands: readonly (string | null)[] | null;
       }>(
         `SELECT ${pk}::text AS id, ${state}::text AS state,
                 ${linkOf(entity, plan.relationId)} AS resource,
@@ -23654,6 +23814,7 @@ async function readWorkPlan(
                 ${text(entity, body.title.fieldId)} AS label,
                 ${text(entity, plan.passing?.hoursFieldId)} AS passes,
                 ${text(entity, plan.passing?.withinFieldId)} AS within,
+                ${standsSql(plan, (fieldId) => text(entity, fieldId))} AS stands,
                 ${company ? quoted(company.column) + '::text' : 'NULL::text'} AS company,
                 (${visible.join(' AND ')}) AS visible,
                 ${
@@ -23707,6 +23868,7 @@ async function readWorkPlan(
           })),
           whole: plan.whole === 'all' || r.whole === true,
           ...(plan.passing && { passes: r.passes, within: r.within }),
+          ...(r.stands && { stands: standRows(plan, r.stands) }),
           ...(r.written && {
             written: {
               ...(plan.startFieldId && { start: r.written[0] ?? null }),
@@ -23966,8 +24128,20 @@ async function readWorkPlan(
   if (!read) return without('tooMuchWork');
   if (typeof read === 'string') return without(read);
 
-  // SHOP-PLAN-3: since when done work is done, by its history. The changes are
-  // platform records, which the module role may not read.
+  // SHOP-PLAN-3: done work of every plan here that may still stand in a place.
+  const stood: Stood[] = [];
+  for (const { body, source: plan } of plans)
+    if (planPlaces(plan).some((p) => p.stands)) {
+      const mine = body.entityId === timeline.body.entityId;
+      stood.push(
+        ...(await stillStanding(client, storage, req.context, plan, body, {
+          now,
+          key: (id) => (mine ? id : body.entityId + ' ' + id),
+        })),
+      );
+    }
+  // Since when done work is done, by its history. The changes are platform
+  // records, which the module role may not read.
   const since = await doneSince(
     unmemoised(client),
     req.context,
@@ -24116,7 +24290,10 @@ async function readWorkPlan(
   /** The first of each kind holds every booking of it. */
   const firstOfKind = (kind: string) =>
     diaries.findIndex((d) => d.kind === kind);
-  const works = new Set(read.work.map((w) => w.recordId));
+  const works = new Set([
+    ...read.work.map((w) => w.recordId),
+    ...stood.map((s) => s.recordId),
+  ]);
   /** Of whom the plan chooses: those who say that they can, by name. */
   const chosenFrom = (place: PlanPlace) =>
     place.anyOf
@@ -24133,10 +24310,20 @@ async function readWorkPlan(
       planPlaces(p.source).map((place) => [place, chosenFrom(place)] as const),
     ),
   );
+  const standing = stood.flatMap(({ place, ...s }): StandingRow[] => {
+    const of = s.resourceId === null ? (choices.get(place) ?? null) : null;
+    // Nobody chosen, and the plan may not choose: it stands nowhere we know.
+    return s.resourceId === null && !of
+      ? []
+      : [{ ...s, of, diary: diaryNamed(place.windowQueryId) }];
+  });
   const result = await planAroundDiary(
     {
       zone: cal.zone,
       now,
+      ...(plans.some((p) => planPlaces(p.source).some((x) => x.stands)) && {
+        standing,
+      }),
       from: ask.date,
       shown: ask.days ?? 14,
       calendar: capacities.get(source.resourceEntityId)!.calendar,
