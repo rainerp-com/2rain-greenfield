@@ -374,7 +374,7 @@ test('a stop that is being changed at that moment: nobody waits, and it is said'
     );
     // BATCH-303: who only looks at what "Set off" still needs holds nothing
     // still, so nobody is in the way and the answer is there.
-    const looked = await w.run(w.ana.actor, (view) =>
+    const look = w.run(w.ana.actor, (view) =>
       w.world.runtime.operationGateway.whatIsNeeded(
         view as never,
         { entityId: names(HAULAGE).tripType, recordId: south },
@@ -387,10 +387,11 @@ test('a stop that is being changed at that moment: nobody waits, and it is said'
         COMPANY,
       ),
     );
+    await assert.doesNotReject(look, 'BATCH-303 a look holds nothing');
+    const looked = await look;
     assert.deepEqual(
       looked?.[0]?.needs.map(({ kind, state }) => [kind, state]),
       [['planHolds', 'met']],
-      'BATCH-303 a look holds nothing',
     );
     assert.equal(
       await leave(HAULAGE, south),
