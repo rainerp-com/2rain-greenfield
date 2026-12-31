@@ -62,7 +62,10 @@ test('without a tree nothing is offered; with one, the numbers under each type',
     ],
   );
   // What is in a nook is in its cabin too: no list adds these up.
-  assert.ok(figures.every((one) => one.known === 'every' && !figureAdds(one)));
+  assert.ok(
+    figures.every((one) => one.known === 'every' && !figureAdds(one)),
+    'a list adds up what stands in two of its records',
+  );
 });
 
 test('a sum rests on every type it goes through, whole, and on no other', () => {

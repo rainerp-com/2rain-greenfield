@@ -498,6 +498,7 @@
     "test/unit/record-read-query.test.ts": 13,
     "test/unit/record-stays.test.ts": 10,
     "test/unit/record-type-reuse.test.ts": 9,
+    "test/unit/record-under.test.ts": 12,
     "test/unit/record-wait-ring.test.ts": 12,
     "test/unit/record-wait-truth.test.ts": 27,
     "test/unit/record-writer-request-key.test.ts": 7,

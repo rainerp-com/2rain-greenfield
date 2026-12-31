@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "packet": "RECORD-TREE-5",
+  "entries": [
+    {
+      "name": "under-part-told-as-whole",
+      "claim": "Rights 3: a sum from below is told only to somebody who may read every record in it (silent harm: a sum over records that are kept from this person).",
+      "file": "packages/canonical-model/src/record-under-source.ts",
+      "original": "                one === top && !under.has(top) ? [] : list(one)!,",
+      "replacement": "                one === top || under.has(one) ? [] : list(one)!,",
+      "test": {
+        "files": ["test/postgres/record-under.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-under.test.ts",
+          "name": "kept to their own, or a hidden field: nothing",
+          "expected": "a part of the sum was told"
+        }
+      ]
+    },
+    {
+      "name": "under-hidden-field-added-up",
+      "claim": "Rights 3: nobody reads the sum of a field that is hidden from their role.",
+      "file": "packages/canonical-model/src/record-under-source.ts",
+      "original": "                  fieldIds: [fieldId, ...(by === undefined ? [] : [by])],",
+      "replacement": "                  fieldIds: by === undefined ? [] : [by],",
+      "test": {
+        "files": ["test/postgres/record-under.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-under.test.ts",
+          "name": "kept to their own, or a hidden field: nothing",
+          "expected": "a part of the sum was told"
+        }
+      ]
+    },
+    {
+      "name": "under-added-up-twice",
+      "claim": "What stands in two records of a list is never added up under it: it would count twice.",
+      "file": "packages/canonical-model/src/figure-columns.ts",
+      "original": "  !overlaps &&\n",
+      "replacement": "  (!overlaps || overlaps) &&\n",
+      "test": {
+        "files": ["test/unit/record-under.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-under.test.ts",
+          "name": "without a tree nothing is offered; with one, the numbers under each type",
+          "expected": "a list adds up what stands in two of its records"
+        }
+      ]
+    },
+    {
+      "name": "under-two-currencies",
+      "claim": "No amount is added up over two currencies.",
+      "file": "packages/postgres-provider/src/record-under-read.ts",
+      "original": "to.currency === one.currency ? to.currency : null",
+      "replacement": "to.currency === one.currency ? to.currency : to.currency",
+      "test": {
+        "files": ["test/postgres/record-under-companies.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-under-companies.test.ts",
+          "name": "two currencies are not added up, and it says so",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "under-other-company-counted",
+      "claim": "Each company has its own sum, also under a record that all companies share.",
+      "file": "packages/postgres-provider/src/record-tree-walk.ts",
+      "original": "      : [`${companyOf(type)} = ${bind(company)}::uuid`]),",
+      "replacement": "      : [`${bind(company)}::uuid IS NOT NULL`]),",
+      "test": {
+        "files": ["test/postgres/record-under-companies.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-under-companies.test.ts",
+          "name": "one company never counts what is another’s",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "under-too-many-cut",
+      "claim": "Of more records than one read goes through nothing is told, never the sum of a part.",
+      "file": "packages/postgres-provider/src/record-under-read.ts",
+      "original": "if (places.length > left) return { kind: 'tooMany' };",
+      "replacement": "if (places.length > left) places.slice(left);",
+      "test": {
+        "files": ["test/postgres/record-under-companies.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-under-companies.test.ts",
+          "name": "many records, and one too many",
+          "expected": "SOURCE_LIST_TOO_MANY"
+        }
+      ]
+    }
+  ]
+}

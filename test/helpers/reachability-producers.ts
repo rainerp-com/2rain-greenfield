@@ -659,6 +659,7 @@ export const reachabilityProducers = [
     'test/unit/row-rule-learn.test.ts',
     'test/unit/trail-black-out.test.ts',
     'test/unit/money-text.test.ts',
+    'test/unit/record-under.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',
