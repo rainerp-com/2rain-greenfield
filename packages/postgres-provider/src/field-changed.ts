@@ -28,6 +28,7 @@ import {
   type Storage,
 } from './record-facts.js';
 import { asRuntime } from './record-holds.js';
+import { doneByPrograms } from './standing-yes-told.js';
 
 type Unchanged = Extract<CompiledMoveCondition, { kind: 'unchangedFor' }>;
 
@@ -100,6 +101,11 @@ export async function changedLately(
         rows.map(({ id }) => id),
       ],
     );
+    // Before the person whose rights a program used: they did not do it.
+    const programs = await doneByPrograms(
+      client,
+      rows.map(({ id }) => id),
+    );
     const zone =
       asked.company === null
         ? null
@@ -110,6 +116,8 @@ export async function changedLately(
             )
           ).rows[0]?.zone ?? null);
     const who = ({ id, person, agent }: (typeof rows)[number]) => {
+      const program = programs.get(id);
+      if (program) return program;
       if (person === null) return 'an automatic step';
       const told = people.find(
         (one) => one.document === id && one.person === person,

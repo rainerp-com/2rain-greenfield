@@ -7,19 +7,23 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { changedLately } from '../../packages/postgres-provider/src/field-changed.js';
+import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { COMPANY } from '../agent/agent-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import {
   AGREE,
+  CHANGE,
   FEE,
   J,
   LATE_FEES,
   program,
   standingYesWorld,
 } from '../helpers/standing-yes-world.js';
-import { entity } from '../helpers/workflow-flow-world.js';
+import { entity, field } from '../helpers/workflow-flow-world.js';
 
 const BENCH = [
   ['nudge', 'read'],
@@ -110,6 +114,50 @@ test(
             },
           );
           await t.test(
+            'whoever meets its act is told of the program, never that the owner did it',
+            async () => {
+              const NOTE = field('zarf_note');
+              await w.signed(CHANGE, {
+                most_count: 5,
+                measure: 'none',
+                fields: [NOTE],
+              });
+              const recordId = await w.zarf('4');
+              const note = await w.nudge('note', recordId, 'late');
+              await w.pass();
+              assert.equal(await w.status(note), 'done', J(await w.ask(note)));
+              const lately = await withTrustedRequestTransaction(
+                w.runtimePool,
+                w.owner.context,
+                (client) =>
+                  changedLately(client, {
+                    entityId: entity('zarf'),
+                    recordId,
+                    fieldId: NOTE,
+                    days: 5,
+                    permissionId: 'northstar.app:permission.custom_zarf_read',
+                    company: COMPANY,
+                  }),
+                'read committed',
+              );
+              const BY = 'the program “Late fees”, by itself';
+              assert.deepEqual(
+                lately?.changes.map(({ by }) => by),
+                [BY],
+              );
+              const since = await w.as('manager', (_, view) =>
+                w.runtime.pressTold.changedSince(
+                  view,
+                  COMPANY,
+                  { entityId: entity('zarf'), recordId },
+                  CHANGE,
+                  1,
+                ),
+              );
+              assert.deepEqual([since?.you, since?.who], [false, BY]);
+            },
+          );
+          await t.test(
             'a rule that books at this step: the database never lets it be signed',
             async () => {
               const { rows } = await pool.query<{
@@ -158,9 +206,14 @@ test(
                   stands: string;
                   needs: boolean;
                 }>(
-                  "SELECT stands, needs FROM north_star_internal.standing_yes_list((SELECT company_id FROM platform.standing_authorities WHERE state='live' AND asker IS NOT NULL)) WHERE stands<>'ended'",
+                  "SELECT stands, needs FROM north_star_internal.standing_yes_list($1) WHERE stands<>'ended' ORDER BY act",
+                  [COMPANY],
                 );
-                assert.deepEqual(listed, [{ stands: 'act', needs: true }]);
+                // Both yeses of this type, each about an act that went.
+                assert.deepEqual(listed, [
+                  { stands: 'act', needs: true },
+                  { stands: 'act', needs: true },
+                ]);
               } finally {
                 await client.query('ROLLBACK');
                 client.release();

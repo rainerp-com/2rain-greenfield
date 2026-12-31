@@ -51,7 +51,7 @@ Code only puts a row in `platform.workflow_proposals`. Beside a person, a **stan
 The door of apps and the workflow itself get **no** new right: they put a row, as now. `workflow_proposal_rows` and `program_ask_rows` still tell a robot nothing; `program_ask_answerable` lets a robot with such a lease through, and nobody else new.
 
 ## 4. One act, in one transaction
-Locks, in this order: release pointer, policy epoch, holder's account, authority, stop of the company, run or connection, proposal, the day's counter, then what the act locks.
+Locks, in this order: release pointer, policy epoch, holder’s account, authority, stop of the company, run or connection, proposal, then what the act locks, and the day’s counter last: nobody who holds it waits for anything else.
 1. Live, not stopped, not past its last day; the holder still an owner with every listed right there; program and contract as signed; the run or the app still stands; the company has a calendar.
 2. The record's "do not touch" field is not yes. The act needs no approval and is not on the list of section 7; `standing_yes_never` has nothing against it. **In slice 2** every move that places or frees a hold, and every new or changed line whose hold follows, is a person's; a quantity that reads the reservations may come with slice 3.
 3. What the program sends in are named fields only; another one: a person. Every ask that is required has an answer. An ask without a mark counts as `person`. So: `states`, from the program, within what the signing fixes; a `person` reason only from the signer's own fixed words, told as theirs and of that day; an acknowledgement or a secret never. Anything missing: a person.

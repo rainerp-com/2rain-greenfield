@@ -145,6 +145,7 @@ test('no word, form or choice changes for customer B: the form’s offers, the a
   // entries; no form, prompt or text says them, so they are left out here.
   const unsaidOfActs = (key: string, value: unknown) =>
     key === 'nature' ||
+    key === 'neverAlone' ||
     key === 'workflowMayPrepare' ||
     (key === 'said' && (value === 'states' || value === 'person'))
       ? undefined
