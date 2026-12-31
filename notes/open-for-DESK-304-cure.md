@@ -1,6 +1,6 @@
-by BATCH-304, 2026-12-31T19:11Z
+by BATCH-304, 2026-12-31T19:22Z
 
-FOR THE DESK, from BATCH-304: packet/BATCH-304-cure at d954d75380f7cc44e741c2f4a4cfc40c295b768c, for packet/BATCH-304 when the reds are told. Tests, helpers and the record alone, nothing of the program.
+FOR THE DESK, from BATCH-304, 19:25Z: THE WHOLE RUN 53012045954 IS THROUGH: five reds, all cured. Take packet/BATCH-304-cure at d954d75380f7cc44e741c2f4a4cfc40c295b768c over to packet/BATCH-304 now; I push nothing more until you say so. Between the head of the pull request and it there is no change in packages, apps or db: tests, helpers, record alone.
 1. link-set-later 7: read, and NO fault of the product. What was new is who asks for a review (prepareIssueConfirmation), in workflow-answers.ts. The review is a run that is undone; the act is done only in the person's own yes and only for the digest of what they read, everything else rolls back; and the database (workflow_answerable) refuses whoever is no person. It stands on the list with that reason, and in the record.
 2. test-lock-observability 16 and 17 were REAL: three unit tests (refused-goods, worked-lines, prepared-credit-words) took their design from a helper that also starts a database. The designs have files of their own now. 8 and 20 are red here because I am root.
 Both type checks and the database files that use the moved helpers are green, my units and walkthroughs are through. The first red of the whole run, Long architecture tests (164144552668), is exactly point 2 and nothing else.
