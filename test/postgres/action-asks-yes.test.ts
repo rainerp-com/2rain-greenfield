@@ -2,8 +2,8 @@
 /**
  * CHANGE-ACT: a workflow of the company, which is its own code, prepares an
  * action; a go-live makes that action ask for one more thing. Whoever says yes is
- * asked for it on the review, also to what was prepared before; nothing is done
- * without it, and the code never fills it in. An app that asks a person goes the
+ * asked for it on the review, and what was prepared before waits no more; nothing is
+ * done without it, and the code never fills it in. An app that asks a person goes the
  * same way (`act-asks.ts`). On a record type that no code names.
  */
 import assert from 'node:assert/strict';
@@ -120,23 +120,15 @@ test(
             assert.equal(answer?.kind, 'ask', J(answer));
             return answer as Extract<StepAnswer, { kind: 'ask' }>;
           };
-          for (const [name, recordId] of [
-            ['prepared before', before],
-            ['prepared after', await florble('After')],
-          ] as const) {
+          // What was prepared of the action as it was waits no more, and nothing of
+          // it was done.
+          assert.ok(!(await pressOf(before)), 'the older one still waits');
+          assert.ok(!J(await valuesOf(before)).includes('_stopped"'));
+          {
+            const recordId = await florble('After');
             const press = await pressOf(recordId);
-            if (!press) {
-              console.log(`# ${name}: nothing waits any more`);
-              assert.equal(name, 'prepared before');
-              continue;
-            }
+            assert.ok(press);
             const first = await as((view) => buttons.read(view, press, null));
-            if (first?.kind !== 'ask') {
-              console.log(`# ${name}:`, J(first));
-              assert.equal(name, 'prepared before');
-              assert.ok(!J(await valuesOf(recordId)).includes('_stopped"'));
-              continue;
-            }
             const form = asked(first);
             const idOf = (label: string) =>
               form.asks.find((ask) => ask.label === label)!.id;
@@ -147,7 +139,7 @@ test(
                 buttons.read(view, press, { [idOf('Reason')]: 'It rattled.' }),
               ),
             );
-            assert.match(String(empty.problem), /Fill in “Seen by”/u, name);
+            assert.match(String(empty.problem), /Fill in “Seen by”/u);
             const values = {
               [idOf('Reason')]: 'It rattled.',
               [idOf('Seen by')]: 'Ines',
@@ -160,8 +152,7 @@ test(
               buttons.agree(view, press, values, review),
             );
             assert.equal(done?.kind, 'done', J(done));
-            assert.equal((await valuesOf(recordId))[SEEN], 'Ines', name);
-            console.log(`# ${name}: asked, and stored`);
+            assert.equal((await valuesOf(recordId))[SEEN], 'Ines');
           }
           assert.ok(STOP);
         } finally {

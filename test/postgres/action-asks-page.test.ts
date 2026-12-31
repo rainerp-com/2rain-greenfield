@@ -250,9 +250,9 @@ test(
             revision,
           );
           assert.equal((await valuesOf(shared))[f('count')], '9');
-          console.log(
-            '# the late one reads:',
-            (await said(late)).slice(0, 700),
+          assert.match(
+            await said(late),
+            /Close: done already .* your own press did nothing\./u,
           );
         } finally {
           await browser.close();

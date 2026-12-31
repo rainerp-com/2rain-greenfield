@@ -120,7 +120,6 @@ test('every door asks for what the action has to have', async (t) => {
           'Name,Slip,Loss\nAlder,S-1,2.5\nBirch,,1\n',
         );
         const read = said(short.html);
-        console.log('# a file with a row without it:', read.slice(0, 900));
         assert.match(read, /Slip/u);
         const done = await w.bring(
           'custom_wug',
@@ -154,7 +153,6 @@ test('every door asks for what the action has to have', async (t) => {
       const names = [...asked.html.matchAll(/name="(once_\d+)"/gu)].map(
         ([, name]) => name!,
       );
-      console.log('# boxes over rows:', names.join(' '));
       const answers = (slip: string) =>
         Object.fromEntries(
           names.map((name, at) => [
@@ -164,8 +162,8 @@ test('every door asks for what the action has to have', async (t) => {
           ]),
         );
       const empty = await review(asked, answers(''));
+      assert.match(said(empty.html), /Error: Fill in “Slip”\./u);
       assert.ok(!(await named('Dogwood')).shut);
-      console.log('# ticked rows without it:', said(empty.html).slice(0, 700));
       const full = await review(asked, answers('S-9'));
       const { status, html } = await (async () => {
         const answer = await fetch(w.f.app.baseUrl + w.listPath('custom_wug'), {
@@ -226,7 +224,6 @@ test('every door asks for what the action has to have', async (t) => {
           return `${planned} ${JSON.stringify(done.content)}`;
         };
         const without = await plan({ note: 'only this' });
-        console.log('# the assistant without it:', without.slice(-900));
         assert.match(without, /“?(?:Slip|Loss)”?[^"]*filled in/u);
         assert.ok(!(await named('Fir')).shut);
         const full = await plan({ slip: 'S-7', loss: '1.5' });

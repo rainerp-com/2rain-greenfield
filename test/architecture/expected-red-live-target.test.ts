@@ -850,7 +850,9 @@ const PINNED_UNCLASSIFIED = [
   'c5-everybody-may-keep-a-basket', // DO-block dynamic SQL (what is taken from everybody in 0468)
   'c6-without-a-page', // DO block (0483 changes outside_sorted in place; nothing later restates it)
   'calendar-backfill-verbatim', // INSERT seed (0073 backfill)
-  'calendar-set-booking-of-its-moment', // DO block (0479 changes the readers of the frozen calendar in place; nothing later restates them)
+  'calendar-set-booking-of-its-moment',
+  // CHANGE-ACT: a row of the live text of `staff_member_closed_part`, put in place by 0490.
+  'change-act-asking-closed', // DO block (0479 changes the readers of the frozen calendar in place; nothing later restates them)
   'confirmation-grant-issuer-log-parameters', // ALTER ROLE (0213 issuer log parameters; nothing later resets them)
   'confirmation-grant-runtime-login-issues', // GRANT (0213 confirmation_grant_issue to the approval issuer only)
   'daily-step-worker-only', // GRANT (0255 item functions to the worker login only)
