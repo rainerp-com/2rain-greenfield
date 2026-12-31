@@ -1128,7 +1128,7 @@ test(
                       said: error.message,
                     }))
                   ).said,
-                  /not open here yet|unavailable/u,
+                  /^closed$/u,
                 );
                 await go();
                 assert.deepEqual(await became(file), ['trays: waits']);

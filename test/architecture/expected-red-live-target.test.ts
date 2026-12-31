@@ -811,7 +811,7 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 3296;
+const CLASSIFIED = 3293;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -852,6 +852,7 @@ const PINNED_UNCLASSIFIED = [
   'c6-without-a-page', // DO block (0483 changes outside_sorted in place; nothing later restates it)
   'calendar-backfill-verbatim', // INSERT seed (0073 backfill)
   'calendar-set-booking-of-its-moment', // DO block (0479 changes the readers of the frozen calendar in place; nothing later restates them)
+  'code-flow-signed-in-rows-closed', // DO block (0499 puts the one word into functions that stand; nothing later restates them)
   'confirmation-grant-issuer-log-parameters', // ALTER ROLE (0213 issuer log parameters; nothing later resets them)
   'confirmation-grant-runtime-login-issues', // GRANT (0213 confirmation_grant_issue to the approval issuer only)
   'daily-step-worker-only', // GRANT (0255 item functions to the worker login only)
@@ -894,6 +895,13 @@ const PINNED_UNCLASSIFIED = [
   'outside-visitor-effective-rights', // GRANT (the schema to the visitor's login; no later migration grants it more)
   'outside-visitor-lock-functions', // DO-block dynamic SQL (each login may run only what it needs)
   'outside-visitor-policy-of-the-reader', // DO-block dynamic SQL (the reader's policy on tables that stand)
+  'ps1-going-on-is-signed', // DO block (0499 puts the one word into functions that stand; nothing later restates them)
+  'ps1-no-answer-is-taken', // DO block (0499 puts the one word into functions that stand; nothing later restates them)
+  'ps1-no-clock-is-set', // DO block (0499 puts the one word into functions that stand; nothing later restates them)
+  'ps1-no-run-is-stopped-from-outside', // DO block (0499 puts the one word into functions that stand; nothing later restates them)
+  'ps1-no-start-by-mail-is-chosen', // DO block (0499 puts the one word into functions that stand; nothing later restates them)
+  'ps1-the-program-is-read-before-it-is-signed', // DO block (0499 puts the one word into functions that stand; nothing later restates them)
+  'ps1-the-word-is-off', // DO block (0499 puts the one word into functions that stand; nothing later restates them)
   'role-tree-open-in-the-database', // DO block (0495, the row it puts into staff_member_closed_part; nothing later restates it)
   'rt-closed-in-sign-in', // DO block (0477, the row it puts into staff_member_closed_part; nothing later restates it)
   'runtime-writes-give-up', // GRANT (0190 give-ups: runtime reads, never writes; no later migration grants on the table)
@@ -916,6 +924,8 @@ const PINNED_UNCLASSIFIED = [
   'wear-plan-needs-the-right', // DO-block clause (0436 fixed_asset_review; nothing later restates it)
   'wear-sold-before-it-is-worn', // DO-block clause (0436 fixed_asset_dispose; nothing later restates it)
   'work-log-read-not-for-customers', // GRANT (0134 work_log_for_record to the staff runtime only)
+  'workflow-yes-closed-not-listed', // DO block (0499 puts the one word into functions that stand; nothing later restates them)
+  'workflow-yes-ships-closed', // DO block (0499 puts the one word into functions that stand; nothing later restates them)
   'x14-sign-flag-grant', // GRANT (0128 signature_seal_flag to the staff runtime only)
   'x14-sign-seal-grant', // GRANT (0128 signature_seal to the sealer login)
   'x30-refuse-pending-legacy-amendment', // one-shot DO check (0122)
