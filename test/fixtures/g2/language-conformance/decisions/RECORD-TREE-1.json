@@ -1,0 +1,7 @@
+{
+  "packet": "RECORD-TREE-1",
+  "rationale": {
+    "unobserved": "RECORD-TREE-1 adds recordTrees, the links by which records stand in a tree. No first-party package declares one, so the coverage packages do not observe it. recordTreeProblem is its one check, called by Customize apply and the compiler; test/unit/declare-record-tree-customize.test.ts observes it present, absent, changed, taken off and refused, and test/postgres/record-tree.test.ts, record-tree-moves.test.ts and record-tree-lists.test.ts what it does on PostgreSQL."
+  },
+  "obligationKinds": ["authoredLanguage:$.recordTrees.$presence"]
+}
