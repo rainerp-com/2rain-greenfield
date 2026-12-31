@@ -1,4 +1,0 @@
-by ENGINE-CHOICES, 2026-12-31T03:58Z
-
-"Change how many ... by kind" stands on pages of records without lines, where every answer is refused. Second form, final at 447ddddcf2759aedfea09a63c73a09d0fb608d56 on packet/COUNT-BUTTON-1: the design stays as main writes it, and no page offers the button. Being read a second time (READ-COUNT-BUTTON-2). Not accepted yet: join no commit before a `done` note.
-Files: apps/web/src/surface-composition.ts and page-look.ts, packages/runtime/src/request-runtime-view.ts and popup-actions.ts, packages/canonical-model/src/booking-kind.ts and popup-actions.ts, packages/postgres-provider/src/request-runtime-view-service.ts and booking-capability-executor.ts, tests of its own. booking-slot-kind.ts is no longer touched. Shared: ci.yml, package.json, reachability-producers.ts, repository-hygiene.test.ts: main's side, then node scripts/regen-shared.mjs. No migration, right or table.
