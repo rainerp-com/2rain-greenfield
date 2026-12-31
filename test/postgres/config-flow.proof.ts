@@ -121,7 +121,9 @@ function deskOf(
       const own = [...checkConfig(design, { companies: [company] }).ways]
         .flatMap(([id, all]) => (id.includes('custom_') ? all : []))
         // Its page asks which lines, and where to: pressed by hand below.
-        .filter((way) => !way.some(({ act }) => act.label === 'Move things'));
+        .filter(
+          (way) => !way.some(({ act }) => act.label.startsWith('Move things')),
+        );
       assert.ok(own.length, 'no way');
       for (const way of own) {
         const said = await pressWay(world, driver, way);
@@ -454,7 +456,7 @@ const backAndAway = async (desk: Desk) => {
   ) =>
     met(
       what,
-      move,
+      into === 'new' ? `${move} apart` : move,
       await readFirst(
         ...([desk, who, 'lamp_box', move, from] as const),
         { lines: ticked.join(','), into, ...(name ? { name } : {}) },

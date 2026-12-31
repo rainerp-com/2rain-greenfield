@@ -416,6 +416,72 @@ export const shedRoles = (): readonly unknown[] => {
     role('smith', 'Smith', [...all, 'tool_read', 'tool_bag_lines_read']),
   ];
 };
+/** A paper is called off only where its keeper may do so much; who undoes the
+ * press that made it does that too, and has to see the keeper. */
+export const sealed = (): readonly unknown[] => {
+  const { transitions, ...more } = stages(
+    ...(['seal_paper', ['Written', 'Signed', 'Sign']] as const),
+    ['Written', 'Off', 'Call off'],
+  );
+  const all = [
+    ...['seal_lease_read', 'seal_paper_read', 'seal_paper_action_call_off'],
+    'seal_lease_seal_paper_generate',
+  ];
+  return [
+    type('Seal keeper', [whole('Most', true)]),
+    type('Seal lease', [whole('Size', true)]),
+    link('seal_lease', 'Keeper', 'seal_keeper', true),
+    type('Seal paper', [whole('Size', true)]),
+    link('seal_paper', 'Lease', 'seal_lease'),
+    link('seal_paper', 'Keeper', 'seal_keeper'),
+    {
+      ...more,
+      transitions: transitions.map((one) =>
+        one.label === 'Call off' ? { ...one, cancels: true } : one,
+      ),
+    },
+    makes(
+      ...(['seal_lease', 'Write it', 'seal_paper', 'lease'] as const),
+      [
+        ...copied('seal_lease', 'seal_paper', [
+          ['name', 'name'],
+          ['size', 'size'],
+        ]),
+        {
+          from: relation('seal_lease_keeper'),
+          to: relation('seal_paper_keeper'),
+        },
+      ],
+      { repeat: 'once' },
+    ),
+    {
+      ...{ kind: 'declareDocumentGeneration', schemaVersion: 'v6' },
+      ...{ label: 'Undo it', source: entity('seal_lease') },
+      target: {
+        kind: 'takeBack',
+        press: operation('seal_lease_seal_paper_generate'),
+      },
+    },
+    check(
+      ...(['seal_paper', 'size'] as const),
+      compare(
+        own('seal_paper_size'),
+        'lessThanOrEqual',
+        over('seal_paper_keeper', 'seal_keeper_most'),
+      ),
+      ['action_call_off'],
+    ),
+    role('desk', 'Desk', all),
+    role('smith', 'Smith', [...all, 'seal_keeper_read']),
+  ];
+};
+export const UNDOES = 'seal_lease_undo_seal_lease_seal_paper_generate';
+/** Whether “Call off” means that the work is called off. */
+export const meansOff = (cancels: boolean): Row => ({
+  ...{ kind: 'extendLifecycle', entity: entity('seal_paper') },
+  ...{ states: [], transitions: [] },
+  meanings: [{ action: 'Call off', cancels }],
+});
 /** Trips on a bill whose line has to say what it is: by a word of the trip, or by
  * whom it was led. */
 export const inWords = (by: 'own' | 'link'): readonly unknown[] => {

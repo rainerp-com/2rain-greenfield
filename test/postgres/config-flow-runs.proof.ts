@@ -129,6 +129,13 @@ const byItself: Work = async (desk, tell) => {
     ...([ash, 'a link that did not start it'] as const),
     'QUARANTINED operation-receipt-link-refused',
   );
+  // Saved again, so that a new shed starts it: the ash is tied to that one.
+  const byShed = makesAsh(true);
+  noFault(byShed);
+  await desk.automate(byShed);
+  await desk.world.create('custom_shed', { name: 'A shed' });
+  await desk.work();
+  await met(byShed, 'the link that started it', 'COMPLETED null');
   await stove(desk);
   await desk.work();
   await met(read, 'a must left empty', 'QUARANTINED permanent-guest-failure');

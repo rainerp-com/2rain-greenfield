@@ -90,7 +90,7 @@ export const isHot = {
 const eventOf = (trigger: Row, recordId: string): Row => {
   const at = {
     ...{ eventId: randomUUID(), recordId, legalEntityId: COMPANY },
-    recordTypeId: entity('stove'),
+    recordTypeId: trigger.recordTypeId,
   };
   switch (trigger.kind) {
     case 'recordTransitioned':
@@ -172,25 +172,29 @@ export const notes = (
     ],
   );
 };
-/** Makes ash, which needs a shed; none started it. */
-export const makesAsh = (): FlowMade =>
-  made(
-    ...(['make-ash', created, { operations: [ASH] }] as const),
-    `sdk.operation(${J(ASH)}, { recordId: event.eventId, legalEntityId: event.legalEntityId, values: { ${J(field('ash_name'))}: 'Ash' }, relations: { ${J(relation('ash_shed'))}: event.eventId } });`,
-    (_recordId, eventId) => [
+/** Makes ash, which needs a shed; none started it, unless it is “of a shed”. */
+export const makesAsh = (ofShed = false): FlowMade => {
+  const shed = ofShed ? 'recordId' : 'eventId';
+  return made(
+    ofShed ? 'ash-of-a-shed' : 'make-ash',
+    ofShed ? { ...created, recordTypeId: entity('shed') } : created,
+    { operations: [ASH] },
+    `sdk.operation(${J(ASH)}, { recordId: event.eventId, legalEntityId: event.legalEntityId, values: { ${J(field('ash_name'))}: 'Ash' }, relations: { ${J(relation('ash_shed'))}: event.${shed} } });`,
+    (recordId, eventId) => [
       {
         call: {
           ...{ kind: 'operation', id: ASH },
           input: {
             ...{ recordId: eventId, legalEntityId: COMPANY },
             values: { [field('ash_name')]: 'Ash' },
-            relations: { [relation('ash_shed')]: eventId },
+            relations: { [relation('ash_shed')]: ofShed ? recordId : eventId },
           },
         },
         result: done(eventId),
       },
     ],
   );
+};
 /** Puts an act before a person and waits for the answer; `why`: what it puts in
  * for the act, `read`: it reads the stove before. */
 export const asksFor = (

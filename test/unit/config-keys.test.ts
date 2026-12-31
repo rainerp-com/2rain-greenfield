@@ -29,6 +29,7 @@ import {
   undone,
   whatIsShort,
 } from '../helpers/config-flow.js';
+import { inWords } from '../helpers/config-flow-cure.js';
 import {
   asksFor,
   comesTo,
@@ -587,6 +588,7 @@ test('what is read is named, and what is named as read is read', () => {
       designOf([...oilPapers(), ...oilCredits()]),
     ],
     designOf(gathered()),
+    designOf(inWords('link')),
     ...PAIRS.filter(({ key }) =>
       /^(?:01|04|11|12|13|14|18|25|33) /u.test(key),
     ).map(({ wrong }) => wrong()[0]),

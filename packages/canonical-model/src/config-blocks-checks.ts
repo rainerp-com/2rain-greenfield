@@ -8,6 +8,7 @@ import { operandsOf, neededValues } from './config-condition.js';
 import { met } from './config-contract.js';
 import type { Need, Want } from './config-contract.js';
 import { active, rows, target, type Json } from './record-fact.js';
+import { isUnitOfItem } from './shared-names.js';
 
 const live = (design: unknown, section: string) =>
   rows(design, section).filter(active);
@@ -52,8 +53,11 @@ function typesOf(design: unknown, predicate: unknown): readonly string[] {
   };
   const linked = operandsOf(predicate).flatMap((one) => {
     if (one.kind === 'path')
-      return (one.relationIds as readonly string[]).map((id) =>
-        target(linkOf(design, id)?.targetEntity),
+      return (
+        (one.relationIds as readonly string[])
+          .map((id) => target(linkOf(design, id)?.targetEntity))
+          // The unit of a ware is read for whoever writes the line (`mayReadForRule`).
+          .filter((id) => !isUnitOfItem(id, String(one.fieldId)))
       );
     if (typeof one.fieldId === 'string') follow(one.fieldId);
     return [];

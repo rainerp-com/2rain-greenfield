@@ -31,10 +31,13 @@ import {
   framer,
   inWords,
   joiner,
+  meansOff,
   movers,
   movesOf,
+  sealed,
   shed,
   shedRoles,
+  UNDOES,
 } from '../helpers/config-flow-cure.js';
 import {
   eachLine,
@@ -208,18 +211,15 @@ test('nothing that these statements ask is without a cure, or a reason why it ne
 });
 
 test('the cure of an undo: the action means again that the work is called off', () => {
-  const says = (cancels: boolean) => ({
-    ...{ kind: 'extendLifecycle', entity: entity('lamp_paper') },
-    ...{ states: [], transitions: [] },
-    meanings: [{ action: 'Call off', cancels }],
-  });
-  const button = 'lamp_lease_undo_lamp_lease_lamp_paper_generate';
-  const off = [...undone(), says(false)];
+  const off = [...sealed(), meansOff(false)];
   assert.match(
-    wrongs(told(designOf(off), button))[0]!.story,
-    /No action calls a Lamp paper off/u,
+    wrongs(told(designOf(off), UNDOES))[0]!.story,
+    /No action calls a Seal paper off/u,
   );
-  assert.deepEqual(wrongs(told(designOf([...off, says(true)]), button)), []);
+  assert.deepEqual(
+    wrongs(told(designOf([...off, meansOff(true)]), UNDOES)),
+    [],
+  );
 });
 
 test('the cure of a workflow is the workflow saved again, or a calendar', () => {
@@ -232,13 +232,9 @@ test('the cure of a workflow is the workflow saved again, or a calendar', () => 
       ({ block, answer }) =>
         block === 'workflow run' && answer === 'doesNotHold',
     ).length;
-  const ash = makesAsh();
-  assert.equal(faults(ash), 1);
+  assert.equal(faults(makesAsh()), 1);
   // A new shed starts it, and the ash is tied to that one.
-  assert.equal(
-    faults({ ...ash, trigger: { ...created, recordTypeId: entity('shed') } }),
-    0,
-  );
+  assert.equal(faults(makesAsh(true)), 0);
   assert.equal(faults(asksFor('c', NOTE)), 1);
   assert.equal(faults(notes('c', created)), 0);
   assert.equal(faults(asksFor('b', HEAT_OFF), [CALENDAR.id]), 1);
@@ -382,6 +378,14 @@ test('whoever does what a check looks at another record for has to be able to re
   const hint = ({ says, want }: Need) =>
     want.kind === 'limit' && /able to see a Tool/u.test(says);
   assert.ok(together(design).acts.get(edit)!.needs.some(hint));
+});
+
+test('and so for the actions that an undo does', () => {
+  assert.deepEqual(who(designOf(sealed()), actOf(UNDOES)), [
+    'the owner',
+    'Admin',
+    'Smith',
+  ]);
 });
 
 test('a line of a bill says only what whoever gathers may read', () => {

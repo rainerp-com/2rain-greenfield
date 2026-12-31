@@ -21,11 +21,14 @@ import {
   framer,
   inWords,
   joiner,
+  meansOff,
   movers,
   movesOf,
   nowhere,
+  sealed,
   shed,
   shedRoles,
+  UNDOES,
 } from '../helpers/config-flow-cure.js';
 import { eachLinked } from '../helpers/config-flow.js';
 import {
@@ -135,14 +138,22 @@ function deskOf(
         },
         false,
       ),
-    /** Read first, with the lines and where they go, then a yes to that. */
-    async move(who: string | null, of: string, id: string, answers: Values) {
-      const act = operation(`${movesOf(of)}_generate`);
-      const revision = await revisionOf(of, id);
+    /** Read first, with whatever a person says, then a yes to that. */
+    async reads(
+      who: string | null,
+      type: string,
+      local: string,
+      id: string,
+      answers: Values,
+      /** Its page asks for the answers before it reads. */
+      chosen = false,
+    ) {
+      const act = operation(local);
+      const revision = await revisionOf(type, id);
       const shown = await run(who)((view) =>
         world.runtime.operationGateway.previewTaskStep(view, act, {
-          ...{ recordId: id, expectedRevision: revision },
-          ...{ company: COMPANY, answers },
+          ...{ recordId: id, expectedRevision: revision, company: COMPANY },
+          ...(chosen ? { answers } : {}),
         }),
       ).catch((error: unknown) => String((error as Error).message));
       if (typeof shown === 'string') return shown;
@@ -157,6 +168,8 @@ function deskOf(
         false,
       );
     },
+    move: (who: string | null, of: string, id: string, answers: Values) =>
+      desk.reads(who, of, `${movesOf(of)}_generate`, id, answers, true),
     /** One of these, with so many books in it. */
     async books(
       of: string,
@@ -433,6 +446,30 @@ const chests = async ({ books, move, met, named: isNamed }: Desk) => {
   );
 };
 
+/** An undo calls off what the press made, checks and all. */
+const undoing = async (desk: Desk) => {
+  const { make, press, met, reads, named: isNamed, world } = desk;
+  const act = `${UNDOES}_generate`;
+  const keeper = await make('seal_keeper', { most: '9' });
+  const undo = async (who: string | null) => {
+    const id = await make('seal_lease', { size: '3' }, { keeper });
+    await press('seal_lease', 'seal_lease_seal_paper_generate', id);
+    return reads(who, 'seal_lease', act, id, { reason: 'By mistake' });
+  };
+  met(
+    'undone by whoever does not see the keeper',
+    await undo('Desk'),
+    /[a-z]{9}/u,
+  );
+  isNamed('undone', act, 'Desk', false);
+  met('undone by whoever sees it', await undo('Smith'), null);
+  isNamed('undone', act, 'Smith', true);
+  // Customize takes no design in which nothing calls one off, so nobody is ever
+  // stuck with that fault of the check.
+  await assert.rejects(world.publish(meansOff(false)), /No action calls/u);
+  met('as it was', await undo(null), null);
+};
+
 /** A bill whose lines say what they are, by whoever may read that. */
 const gathers = async (desk: Desk) => {
   const { make, press, met, named: isNamed } = desk;
@@ -494,6 +531,7 @@ void describe('the cure', { concurrency: 3 }, () => {
     ],
     chests,
   );
+  at('An undo', sealed, undoing);
   at(
     'Never short',
     () => shed(true),
