@@ -38,10 +38,10 @@
     },
     {
       "name": "adopt-without-the-right",
-      "claim": "The plan names every older paper of a company: whoever may not set up its books is told nothing.",
+      "claim": "What the papers and the accounts of a company come to is told to nobody who may not set up its books.",
       "file": "db/migrations/0499_bring_older_papers.sql",
-      "original": "SELECT a.revision INTO stored FROM north_star_internal.ledger_operation_access(of_company, released, expected_fence, false) a;",
-      "replacement": "stored := 1;",
+      "original": "  PERFORM north_star_internal.ledger_operation_access(of_company, released, expected_fence, false);\n",
+      "replacement": "  PERFORM 1;\n",
       "test": {
         "files": ["test/postgres/adopt-seen.test.ts"]
       },
@@ -49,7 +49,7 @@
         {
           "file": "test/postgres/adopt-seen.test.ts",
           "name": "without the right to set up the books nothing is told, and of the yes of another neither",
-          "expected": "the plan was told to somebody without the right"
+          "expected": "the ties was told to somebody without the right"
         }
       ]
     },
@@ -66,7 +66,7 @@
         {
           "file": "test/postgres/adopt-seen.test.ts",
           "name": "who sees only their own is told of the others by their number alone",
-          "expected": "the act tells of a paper this person may not see"
+          "expected": "the list shows a paper this person may not see"
         },
         {
           "file": "test/postgres/adopt-seen.test.ts",
