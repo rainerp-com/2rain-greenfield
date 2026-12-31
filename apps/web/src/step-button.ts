@@ -313,9 +313,13 @@ function tickedRows(
   const choices = ask.choices ?? [];
   const now = tickedIn(ask.value);
   const known = new Set(choices.map(({ id }) => id));
+  // Never the first of them as if they were all: also where none can be written.
+  const part = ask.many
+    ? `<p class="form-field__hint">The first ${String(choices.length)} of ${String(ask.many)} stand here.${ask.open ? '' : ' The others cannot be ticked on this form.'}</p>`
+    : '';
   const more = !ask.open
-    ? ''
-    : `<p class="ask-written"><label>${h(choices.length ? 'Another one, by its number' : 'By its number')} <input name="${h(`${ANSWER}${ask.id}${TICKED}${WRITTEN}`)}" autocomplete="off" value="${h(now.filter((one) => !known.has(one)).join(', '))}"></label></p>${ask.many ? `<p class="form-field__hint">The first ${String(choices.length)} of ${String(ask.many)} stand here.</p>` : ''}`;
+    ? part
+    : `<p class="ask-written"><label>${h(choices.length ? 'Another one, by its number' : 'By its number')} <input name="${h(`${ANSWER}${ask.id}${TICKED}${WRITTEN}`)}" autocomplete="off" value="${h(now.filter((one) => !known.has(one)).join(', '))}"></label></p>${part}`;
   if (!choices.length)
     return `${hidden(ANSWER + ask.id, '')}<p data-step-none>There is nothing to tick here now.</p>${more}`;
   const heads = [
