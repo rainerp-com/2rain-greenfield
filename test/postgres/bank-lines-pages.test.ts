@@ -34,7 +34,6 @@ import { engineForm, engineHttp } from '../helpers/engine-press.js';
 import { ledgerFileWorld } from '../helpers/ledger-file-world.js';
 import {
   booksAuthored,
-  firstOf,
   type Json,
   today,
   withMonthlyBooks,
