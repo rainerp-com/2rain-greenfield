@@ -40,26 +40,13 @@ Branch `packet/STANDING-YES-1` from `packet/BATCH-298` at 4e894de20a. Critical: 
 ## Slice 1: landed, in BATCH-304
 What was run, both cures after its reads, its joining and its two controls stand in this record at fdcdff833b, on `packet/STANDING-YES-1-SLICE-1`. **Two acts were not whole in one transaction and left the list:** "Make a copy", and "Book the wear of a month".
 
-## Slice 2: what was run, and what it showed
-- **On PostgreSQL**, on two made-up types (`standing-yes`, 16 checks; `-walls`, 10; `-kept`, 6): at the limit and 0.01 above; the sum of the day and its number, also after signing anew; two at once, held at the counter until both had come to it; the same lease again; three lost leases; a stop between the lease and the act; a person who is quicker; a full day that goes on the next; an amount changed, empty, below nothing, in another currency, or said otherwise by the program; the holder without right, seat or account; another program, another meaning of the act, an approval that came, the type gone; a yes of another company, act, type or program, ended or unsigned; and the store with real sign-in, closed.
-- **By clicking** (`standing-yes-clicks`): an app's late fee, from the form to the stop: 85.00 done and told in history, 340.00 waits and says why, "Undo" says that a move goes back on its own page.
-- **What it costs:** where no yes lives, one look with 24 wishes open takes 0.7 ms. One act by a standing yes takes 257 ms, a person's reading and yes 298 ms (the middle of 24 each, on this machine, beside other runs).
-- **Controls, each run red and put back:** an unsigned yes gives nothing; one currency; the day has one lock; its counter only grows; the closed list is asked in the database; the signed program is the one that runs; the holder of today (`sy1-…` in `test/evidence/STANDING-YES-1.expected-red.json`). `sy1a-code-answers-for-a-person` has its place again.
-- **Found on the way:** the list could not be read under the login of the pages' lists; the lock of the day had no proof until the test made two acts meet at the counter; and a move at which a rule of yours books could have been signed for: now whatever else of the design names a move closes it, also a part that is new.
-
-## Slice 2 cured, after two reads
-The ten musts of 7d4379bf7 and what was found after them; the whole account stands in this record at af58da1059.
+## Slice 2: accepted at 4ee52304e7, landed with BATCH-304
+The whole account, with what was run, both cures and the joining, stands in this record at af58da1059.
 - **One judge, by a list of what is harmless:** `standing_act_never` and `standing_fields_of`; the form asks it for each act and shows its words. An unknown word on an operation, a move or a button closes it. What was signed is kept part by part, so the owner reads which part changed.
 - **The words** come from the design and the program. **The figure** of a changed amount is the greater of before and after. **History** tells figures only to who reads the field. A robot never says no; two owners who signed at once are caught at the act; what was leased at a stop goes on after it.
 - **A person reads first:** a warning of the owner's own, a move that takes up again what is charged, one that sends out where something later is booked, one that ends what is still on order.
-
-## Slice 2 lands, with BATCH-304
-Slice 2 as accepted at 4ee52304e7, with `packet/BATCH-304` at 11c58c2e7f (JOINED at 904a4d657e). Its migration stands last, as `0498_standing_yes.sql`; `0497_prepared_acts.sql` is the batch's and stays as it is, and `code_open` keeps its word beside `aloneRecords`.
-- **What a person reads before the yes stays whole:** both files are those of the batch, with the reading of the signed words (`inputOfProposal`) and the robot's look at warnings beside it. An act of an engine whose record an app wrote last is told by the batch; with nobody present that is not asked, as before.
-- **One part of a design is new in 304** (`askedShort`: of which types it is kept what was not to be had). Nothing was put on the list of what is harmless.
-- **Two things that are not in 4ee52304e7:** `standing-authority` names every place that asks whether somebody is a person, and "no robot says no" was missing there; and the list of what apps did puts the changes in order before it looks up their documents. With sixty thousand changes, beside ten other runs on this machine, both forms and the function of 303 take the same time (3.3 to 3.8 s) and each gives up now and then: that is the limit of a list, and no change of this lane.
-- **Run on this tree, green:** both type checks; `standing-yes` 19, `-walls` 17, `-kept` 9 and `-judge` 16 checks, both by clicking; `workflow-prepared-acts` and `-books`; `program-door`, `standing-authority`, `erasing-columns`, `migrations`, `step-buttons`, `company-rule` (the offers and the prompt taken anew, for the three acts of this lane); every architecture test that runs without a real Docker, `preflight` not to its end. `program-app-told` is green but for the sixty thousand (above).
-- **Not run to its end here:** `language-conformance-ledger` (memory), and what needs a real Docker or a whole clone.
+- **What it costs:** where no yes lives, one look with 24 wishes open takes 0.7 ms. One act by a standing yes takes 257 ms, a person's reading and yes 298 ms (the middle of 24 each, on this machine).
+- **Not run to its end here, for any slice:** `language-conformance-ledger` (memory), and what needs a real Docker or a whole clone.
 
 ## Slice 3: what was run, and what it showed
 - **All of it is in `0499_standing_yes_stock.sql`; `0498` is as it was accepted.** What 0498 says is taken as it stands and exchanged at 32 places, each found once or nothing is installed; no function is written out twice. The installed functions are the same as when both were one file (compared by the snapshot).

@@ -332,7 +332,7 @@
         {
           "file": "test/postgres/standing-yes-judge.test.ts",
           "name": "goods, slips and drafts of bills: which of them, what they set off, and what closes one",
-          "expected": "a workflow starts when one is made"
+          "expected": "custom_customer_bill"
         }
       ]
     },
@@ -366,7 +366,7 @@
         {
           "file": "test/postgres/standing-yes-judge.test.ts",
           "name": "goods, slips and drafts of bills: which of them, what they set off, and what closes one",
-          "expected": "finished goods, and what takes them back"
+          "expected": "custom_finish_undone_action_move_goods"
         }
       ]
     }
