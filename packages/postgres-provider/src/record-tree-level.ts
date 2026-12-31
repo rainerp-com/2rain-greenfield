@@ -9,7 +9,7 @@
  * told under a line without a name, a type or an ID; that there may be more is
  * for whoever shows this to say each time, not only when it is so.
  */
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import {
@@ -17,7 +17,9 @@ import {
   RECORD_TREE_LEVELS,
   type BoundRecordTree,
 } from '../../canonical-model/src/record-tree.js';
+import { isCompanyEntity } from '../../canonical-model/src/role-choices.js';
 import type { CurrentPolicyGateway } from '../../runtime/src/request-runtime-view.js';
+import { fullRight } from '../../runtime/src/tree-asked.js';
 import {
   encodeSharedListCursor,
   requireSharedListResult,
@@ -45,6 +47,7 @@ import {
   stepBelow,
   treeTypes,
   type RecordBelow,
+  type TreeType,
 } from './record-tree-walk.js';
 import { withTrustedRequestRead } from './request-context.js';
 
@@ -81,24 +84,23 @@ export interface TreeAsk {
   /** Of the record; a page of one that all companies share may say one too, so
    * whose it is goes by its type. */
   readonly company: string | null;
-  /** Those the page is open for: what several companies put under a record all
-   * of them share is told for these. */
-  readonly companies: readonly string[];
   /** So many are left out before the first one. */
   readonly from: number;
   readonly archived: boolean;
 }
 export interface RecordTreeLevels {
+  /** `withheld`: where a record stands is told of it, so this person has to have
+   * the full right to its type. A name or a tick of it is not enough. */
   level(
     view: RequestRuntimeView,
     /** One that this person was shown: it is not asked again here. */
     ask: TreeAsk,
-  ): Promise<TreeLevel | null>;
+  ): Promise<TreeLevel | 'withheld' | null>;
   /** The types and links by which a list can be kept to what stands under a
    * record of this type (`treeScope`), of those this person may list. */
   listsUnder(
     view: RequestRuntimeView,
-    ask: Pick<TreeAsk, 'treeId' | 'entityId' | 'companies'>,
+    ask: Pick<TreeAsk, 'treeId' | 'entityId' | 'company'>,
   ): Promise<readonly TreeList[]>;
 }
 /** `by`: its records do not stand there, but this link of theirs names one. */
@@ -198,6 +200,72 @@ export function recordTreeLevels(options: {
     };
   };
 
+  /** The list of a type this person may read as a whole in a company, else
+   * null; asked once for a page. */
+  const lists = new WeakMap<object, Map<string, Promise<ListQuery | null>>>();
+  const listFor = (
+    view: RequestRuntimeView,
+    entityId: string,
+    company: string | null,
+  ): Promise<ListQuery | null> => {
+    const known =
+      lists.get(view) ?? new Map<string, Promise<ListQuery | null>>();
+    lists.set(view, known);
+    const key = `${entityId} ${company ?? ''}`;
+    let found = known.get(key);
+    if (!found) {
+      const query = listOfType(view, entityId);
+      found =
+        !query || (query.legalEntityScope && company === null)
+          ? Promise.resolve(null)
+          : fullRight(
+              queryGateway.askRests(view as never, company ?? ''),
+              view,
+              entityId,
+            ).then((own) => (own ? query : null));
+      known.set(key, found);
+    }
+    return found;
+  };
+  /** Of a record all companies share: each company this person may read one of
+   * these types in. What another one has there is theirs. */
+  const companiesOf = async (
+    view: RequestRuntimeView,
+    storage: StorageTargetPayloadV1,
+    types: readonly TreeType[],
+  ): Promise<readonly string[]> => {
+    const entity = storage.entities.find(({ entityId }) =>
+      isCompanyEntity(entityId),
+    );
+    if (!entity) return [];
+    const all = await read(view, (client) => everyRecord(client, entity));
+    const may = await Promise.all(
+      all.map(async (company) => {
+        for (const type of types)
+          if (
+            type.company !== null &&
+            (await listFor(view, type.entityId, company))
+          )
+            return company;
+        return null;
+      }),
+    );
+    return may.flatMap((one) => one ?? []);
+  };
+  const read = <T>(
+    view: RequestRuntimeView,
+    work: (client: PoolClient) => Promise<T>,
+  ): Promise<T> =>
+    withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      (client, snapshot) =>
+        snapshot
+          ? work(client)
+          : withModuleRuntimeRole(client, () => work(client)),
+      MODULE_RUNTIME_READ_ROLE,
+    );
+
   const hiddenLinks = async (
     view: RequestRuntimeView,
     links: readonly string[],
@@ -215,11 +283,15 @@ export function recordTreeLevels(options: {
     const at = types.findIndex(({ entityId }) => entityId === ask.entityId);
     if (at < 0 || !types.some(({ links }) => links.some(({ to }) => to === at)))
       return null;
+    const company = types[at]!.company === null ? null : ask.company;
+    if (!(await listFor(view, ask.entityId, company))) return 'withheld';
+    const companies =
+      company === null ? await companiesOf(view, storage, types) : [company];
     // A link that is hidden from this person tells nothing here either.
     const hidden = await hiddenLinks(
       view,
       tree.links.map(({ relationId }) => relationId),
-      ask.companies,
+      companies,
     );
     const open = new Set(
       tree.links.flatMap(({ relationId }) =>
@@ -227,45 +299,16 @@ export function recordTreeLevels(options: {
       ),
     );
     const below = (level: readonly RecordBelow[], atMost: number) =>
-      withTrustedRequestRead(
-        pool,
-        trustedContextForRequestRuntimeView(view),
-        (client, snapshot) => {
-          const read = () =>
-            stepBelow(client, types, level, atMost, {
-              companies: ask.companies,
-              by: open,
-            });
-          return snapshot ? read() : withModuleRuntimeRole(client, read);
-        },
-        MODULE_RUNTIME_READ_ROLE,
+      read(view, (client) =>
+        stepBelow(client, types, level, atMost, { companies, by: open }),
       );
-    /** The list of a type this person may read in a company, else null. */
-    const lists = new Map<string, Promise<ListQuery | null>>();
-    const listFor = (t: number, company: string | null) => {
-      const key = `${String(t)} ${company ?? ''}`;
-      let found = lists.get(key);
-      if (!found) {
-        const query = listOfType(view, types[t]!.entityId);
-        found = !query
-          ? Promise.resolve(null)
-          : queryGateway
-              .previewEligibility(view as never, query.queryId, company)
-              .then((may) => (may === 'eligible' ? query : null));
-        lists.set(key, found);
-      }
-      return found;
-    };
-    const company = types[at]!.company === null ? null : ask.company;
-    const companies = company === null ? ask.companies : [company];
-    const ours = (of: string | null) => of === null || companies.includes(of);
+    const listOf = (t: number, of: string | null) =>
+      listFor(view, types[t]!.entityId, of);
 
-    const direct = (
-      await below(
-        [{ t: at, id: ask.recordId, company, d: 0 }],
-        RECORD_TREE_READ_LIMIT,
-      )
-    ).filter((one) => ours(one.company));
+    const direct = await below(
+      [{ t: at, id: ask.recordId, company, d: 0 }],
+      RECORD_TREE_READ_LIMIT,
+    );
 
     const rows: TreeRecord[] = [];
     let seen = 0;
@@ -283,7 +326,7 @@ export function recordTreeLevels(options: {
               one.company === company,
           );
           if (!there.length) continue;
-          const query = await listFor(t, company);
+          const query = await listOf(t, company);
           if (!query) {
             kept.push(...there);
             continue;
@@ -327,7 +370,7 @@ export function recordTreeLevels(options: {
             level.flatMap((one) => (one.t === t ? [one.company] : [])),
           ),
         ]) {
-          const query = await listFor(t, company);
+          const query = await listOf(t, company);
           if (!query) continue;
           const ids = [
             ...new Set(
@@ -396,7 +439,7 @@ export function recordTreeLevels(options: {
 
   const listsUnder: RecordTreeLevels['listsUnder'] = async (
     view,
-    { treeId, entityId, companies },
+    { treeId, entityId, company },
   ) => {
     const tree = treeOfView(view, treeId);
     const storage = await options.storage(view.release.releaseId);
@@ -426,7 +469,7 @@ export function recordTreeLevels(options: {
     const hidden = await hiddenLinks(
       view,
       naming.map(({ relationId }) => relationId),
-      companies,
+      company === null ? [] : [company],
     );
     const asked: TreeList[] = [
       ...[...below].sort().map((one) => ({ entityId: one })),
@@ -447,20 +490,15 @@ export function recordTreeLevels(options: {
       entityId,
       ...asked.map((one) => one.entityId),
       ...linkedType.values(),
-    ])) {
-      const query = listOfType(view, type);
-      const company = query?.legalEntityScope ? (companies[0] ?? null) : null;
+    ]))
       may.set(
         type,
-        query !== undefined &&
-          !(query.legalEntityScope && company === null) &&
-          (await queryGateway.previewEligibility(
-            view as never,
-            query.queryId,
-            company,
-          )) === 'eligible',
+        (await listFor(
+          view,
+          type,
+          listOfType(view, type)?.legalEntityScope ? company : null,
+        )) !== null,
       );
-    }
     return may.get(entityId)
       ? asked.filter(
           ({ entityId: type, by }) =>
@@ -471,6 +509,19 @@ export function recordTreeLevels(options: {
   return { level, listsUnder };
 }
 
+async function everyRecord(
+  client: PoolClient,
+  entity: StorageTargetPayloadV1['entities'][number],
+): Promise<readonly string[]> {
+  const { rows } = await client.query<{ id: string }>(
+    `SELECT c."${entity.recordIdentity.column}"::text AS id
+       FROM north_star_module."${entity.physicalTableName}" c
+      WHERE c.tenant_id = north_star_internal.trusted_tenant_id()
+        AND c.environment_id = north_star_internal.trusted_environment_id()
+      ORDER BY 1`,
+  );
+  return rows.map(({ id }) => id);
+}
 const keyOf = ({
   t,
   company,

@@ -2,7 +2,7 @@
 
 Status: BUILT (gates below; the full run rides the batch)
 CI tier: pending
-Branch `packet/RECORD-TREE-3` from `packet/RECORD-TREE-1`, with its ec702cbef merged in (slices 1 and 2 are read ACCEPT at 73e84c982). Contract: `RECORD-TREE-1.md`. Critical: rights, company separation. No migration.
+Branch `packet/RECORD-TREE-3` from `packet/RECORD-TREE-1`, with its ded98e257 merged in (slices 1 and 2 are read ACCEPT at 73e84c982). Contract: `RECORD-TREE-1.md`. Critical: rights, company separation. No migration.
 
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** A new form that the rows of ANY source can have, `tree`, beside talk, standing and ticks; each tree a company declares is a source with that form, and the company places it as a part of a page. Yes: on every type its trees name. No type, page or trade is named in the code, and no page shows a tree by itself. Proven on a made-up shore, and on sites, machines and jobs.
 
@@ -18,16 +18,17 @@ Branch `packet/RECORD-TREE-3` from `packet/RECORD-TREE-1`, with its ec702cbef me
 - **Built-in types:** an item, a sales order and a purchase order can stand in another of their kind, and a location by the link it has; such links, and links a company added to them, may be "changed later". Links our own modules go by may not.
 
 ## Rights
-1. Each row is told by the list of its own type, asked as the person who looks, in the company of the page: own records only, hidden records and removed rights hold as there.
+1. Each row is told by the list of its own type, asked as the person who looks, in the company of the record: own records only, hidden records and removed rights hold as there.
 2. Under a record that is kept from them, what they may open stands under "Something you may not open", without a name, a type, an ID or a number. "There may be others that you may not open" is said each time, whether it is so or not.
 3. The address opens only a row that is shown: the ID of a hidden record in it changes nothing.
-4. **A type seen only by name or by a tick counts as hidden here:** a row and a list by a link take the full right to the type's list. That a visible record stands somewhere under this one is then still told, as the contract has it (rights 1).
+4. **The full right to a type, or nothing:** a type seen only by name, by a tick, or by a right in one company to what all companies share counts as hidden here, for a row, for a list by a link and for the record of the page itself ("Not shown to you."). It is the same question slice 1 asks (`fullRight`). That a visible record stands somewhere under this one is still told, as the contract has it (rights 1).
 5. Nobody moves a record out of, or into, one they may not open. The check goes by what is stored, for a hidden place reads as empty. Before this a person could empty such a link without knowing it.
 6. A filled-in link of a record they may not open leaves the box empty, in the same words as one that is not there.
-7. Under a record all companies share, only those the page is open for are read.
+7. Under a record all companies share, what stands there is told for each company this person may read, with the company's name where it is not theirs of the moment, and opens in its own. Whose a record is goes by its type, never by the page.
 
 ## Limits
 - 40 rows open on one page. Of records that are kept from a person, a page looks past at most 1,000 that have something under them; more is covered by the sentence of rights 2.
+- The lists of "everything under this" open for the company of the page alone, as every list.
 - Under "Something you may not open" the first 50 stand; the others are in the lists.
 - Opening a row loads the page again, at that row. A script that changes only the part would be nicer.
 - **A party cannot stand in a party yet:** its page has not the ordinary form and list that a link needs. No shipped built-in type is of one company today; that rule is proven on the compiler alone.
@@ -41,7 +42,7 @@ Under a hidden record a row does not name the link it stands by, for that tells 
 
 ## Gates (Node 22.22.2, PostgreSQL 16)
 - PostgreSQL, 0 failed: `record-tree-page` (rights, companies, 19,960 records), `record-tree-clicks` (a real browser, from placing the part in Customize to the lists), `record-tree-moves`, `record-tree`, `-lists`, `-rows`; neighbours `record-parts-budget`, `-rights`, `-rows`, `-clicks`, `-made-up`, `link-later`, `-follows`, `-clicks`, `-chain`, `customize-link-later`, `-item`, `structure`, `live-parts`, `step-buttons-clicks`.
-- Controls red for the reason they name, and restored: the nine of `RECORD-TREE-3.expected-red.json`; of slice 1 `record-tree-other-company-counted`, which follows its text, and `record-tree-two-places-unchecked`, which is held by a new record alone now: a move leaves the other place by itself, so one line of `record-tree.test.ts` expects that.
+- Controls red for the reason they name, and restored: the ten of `RECORD-TREE-3.expected-red.json`; of slice 1 `record-tree-other-company-counted`, which follows its text, and `record-tree-two-places-unchecked`, which is held by a new record alone now: a move leaves the other place by itself, so one line of `record-tree.test.ts` expects that.
 - Both type checks, eslint and prettier on what changed, `regen-shared --check`, `check-expected-red.sh`; the 103 unit, integration and page files that name what changed here; 14 architecture files. In the golden pages only the name of the style sheet changed.
 - Red here alone, for want of a real Docker: `repository-hygiene` part 10 and `dependency-boundaries` parts 18 to 20.
 - NOT VERIFIED: the whole suites, `check-records.sh` (a commit it reads is not in this checkout), a live model that drafts the part, a phone.
@@ -50,6 +51,7 @@ Under a hidden record a row does not name the link it stands by, for that tells 
 - The source of a tree stands in `record-tree-level-source.ts`; RECORD-TREE-4 has `record-tree-source.ts` for its two.
 - Suites 914 and 915 and reader 325 are provisional.
 - RECORD-TREE-4 has the same line for arranged pages in `link-set-dependents.ts`; RECORD-TREE-5 and -6 change `record-tree-walk.ts` too: one step down stands once here, `stepBelow`, and `walkBelow` goes by it.
+- RECORD-TREE-4 finds every company by a function of its own (`everyCompany`); mine is `everyRecord` in `record-tree-level.ts`: one can go.
 - RECORD-TREE-6 changes `link-change-gateway.ts`: the words on who sees a moved branch go beside `trees`.
 - Early check: `record-tree-page`, `record-tree-clicks`, `record-tree-moves`, `record-parts-budget`, `link-later`.
 

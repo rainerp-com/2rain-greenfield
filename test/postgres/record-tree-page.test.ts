@@ -204,7 +204,7 @@ test('a tree on a page', async (t) => {
       await w.holdsOnly(w.ben, { key: 'technician', may: () => true });
     });
 
-    await t.test('each company by itself under a shared one', async () => {
+    await t.test('under a shared one, each company they may read', async () => {
       const crane = await w.made(
         MACHINE,
         { name: 'Crane abroad' },
@@ -212,9 +212,41 @@ test('a tree on a page', async (t) => {
         w.ana,
         w.companyB,
       );
-      const { html, rows } = await tree(w.ana, SITE, pier);
-      assert.deepEqual(rows, ['Loader Machines On site']);
-      assert.ok(!html.includes(crane) && !html.includes('Crane abroad'));
+      const lift = await w.made(
+        JOB,
+        { name: 'Lift', value: '1' },
+        { machine: crane },
+        w.ana,
+        w.companyB,
+      );
+      // Ana may read both, and is told whose the other one is.
+      const { html, rows } = await tree(w.ana, SITE, pier, [crane]);
+      assert.deepEqual(rows.sort(), [
+        '  Lift Jobs Machine TC-B',
+        'Crane abroad Machines On site TC-B',
+        'Loader Machines On site',
+      ]);
+      // It opens in its own company.
+      const [, href = ''] =
+        new RegExp(`href="([^"]*record=${lift}[^"]*)"`, 'u').exec(html) ?? [];
+      assert.ok(href.includes(w.companyB) && !href.includes(COMPANY), href);
+      // Ben may read the machines of one company, and the sites of all.
+      await w.holdsOnly(
+        w.ben,
+        { key: 'here', may: (id) => !id.includes(SITE), in: COMPANY },
+        { key: 'sites', may: (id) => !/custom_(?!site)/u.test(id) },
+      );
+      const his = await tree(w.ben, SITE, pier);
+      assert.deepEqual(his.rows, ['Loader Machines On site']);
+      assert.ok(!his.html.includes(crane) && !his.html.includes('Crane'));
+      // A right to sites in one company is none to where a shared one stands.
+      await w.holdsOnly(w.ben, { key: 'here', may: () => true, in: COMPANY });
+      const page = await rendered(w.ben, at(SITE, pier));
+      assert.ok(
+        !page.html.includes('Loader'),
+        'told by a right in one company',
+      );
+      await w.holdsOnly(w.ben, { key: 'technician', may: () => true });
     });
 
     await t.test('a list of everything under it', async () => {

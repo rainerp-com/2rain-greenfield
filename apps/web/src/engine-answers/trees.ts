@@ -26,7 +26,7 @@ import { parsePinnedOperationCatalog } from '../../../../packages/runtime/src/se
 import { linkedStart } from '../linked-start.js';
 import { treeScopeParameters } from '../list-declaration.js';
 import { composed } from './composed.js';
-import { named, row } from './rows.js';
+import { named, notTold, row } from './rows.js';
 
 /**
  * RECORD-TREE-3: what stands under the record of a page. Which rows are open
@@ -112,14 +112,9 @@ export async function treeAnswer(
   const { operationGateway, linkChanges } = composed(at);
   const source = treeSourceId(tree.treeId);
   const turned = readTurned(query, source);
-  const companies = at.company
-    ? [at.company]
-    : at.companies.length
-      ? at.companies
-      : at.working
-        ? [at.working]
-        : [];
-  const acting = at.company ?? companies[0] ?? null;
+  /** The company of a record that has none of its own to say: the one the page
+   * is open for, or the one the person works in. */
+  const acting = at.company ?? at.companies[0] ?? at.working;
 
   const once = <T>(work: (key: string) => Promise<T>) => {
     const known = new Map<string, Promise<T>>();
@@ -139,22 +134,26 @@ export async function treeAnswer(
           : [],
     ),
   );
-  const mayAdd = once(async (entityId) => {
+  const key = (entityId: string, company: string | null) =>
+    `${entityId} ${company ?? ''}`;
+  const mayAdd = once(async (asked) => {
+    const [entityId = '', company] = asked.split(' ');
     const operation = creates.get(entityId);
     return (
       operation !== undefined &&
       operationGateway !== undefined &&
       (await operationGateway
-        .previewTaskEligibility(view as never, [operation], acting)
+        .previewTaskEligibility(view as never, [operation], company || null)
         .catch(() => 'ineligible')) === 'eligible'
     );
   });
-  const mayMove = once(async (entityId) => {
+  const mayMove = once(async (asked) => {
+    const [entityId = '', company] = asked.split(' ');
     for (const { from, relationId } of tree.links)
       if (
         from === entityId &&
         (await linkChanges
-          ?.may(view as never, entityId, acting, relationId)
+          ?.may(view as never, entityId, company || null, relationId)
           .catch(() => false))
       )
         return true;
@@ -167,7 +166,7 @@ export async function treeAnswer(
     const ways: PartWay[] = [];
     if (one.archived) return ways;
     for (const { from, relationId } of into)
-      if (await mayAdd(from)) {
+      if (await mayAdd(key(from, one.company ?? acting))) {
         const several = into.filter((other) => other.from === from).length > 1;
         const link = names.link(relationId);
         ways.push({
@@ -176,10 +175,16 @@ export async function treeAnswer(
           to: page.typeLabel(from) + (several && link ? ` (${link})` : ''),
           opens: { form: from },
           with: linkedStart({ [relationId]: one.recordId }),
+          ...(one.company && { company: one.company }),
         });
       }
     return ways;
   };
+
+  const companyType = `${record.entityId.split(':')[0]!}:entity.legal_entity`;
+  const companyName = once((company) =>
+    page.nameOf(companyType, company, company).catch(() => null),
+  );
 
   const rows: Row[] = [];
   const opensMore = (entityId: string) =>
@@ -207,17 +212,28 @@ export async function treeAnswer(
         [
           {
             text: title,
-            record: { entityId: one.entityId, recordId: one.recordId },
+            record: {
+              entityId: one.entityId,
+              recordId: one.recordId,
+              ...(company && { company }),
+            },
           },
           page.typeLabel(one.entityId),
           inKept ? null : (names.link(relationId) ?? null),
         ],
-        one.archived ? ['Archived'] : [],
+        [
+          // One of another company than this person works in says so.
+          ...(company && company !== acting
+            ? [(await companyName(company)) ?? 'Another company']
+            : []),
+          ...(one.archived ? ['Archived'] : []),
+        ],
       ),
       called: title,
       ways: [
         ...(await adds(placed)),
-        ...(!one.archived && (await mayMove(one.entityId))
+        ...(!one.archived &&
+        (await mayMove(key(one.entityId, company ?? acting)))
           ? [
               {
                 wayId: TREE_WAYS.move,
@@ -226,6 +242,7 @@ export async function treeAnswer(
                   act: 'changeLink',
                   on: { entityId: one.entityId, recordId: one.recordId },
                 },
+                ...(company && { company }),
               },
             ]
           : []),
@@ -249,6 +266,7 @@ export async function treeAnswer(
     rows.push({ rowId, cells: {}, say: [says], stands: { level } });
 
   let archived = 0;
+  let withheld = false;
   const met = new Set<string>();
   const below = async (one: Placed, level: number): Promise<void> => {
     // A loop is never stored; were there one, it would end here.
@@ -260,11 +278,11 @@ export async function treeAnswer(
       entityId: one.entityId,
       recordId: one.recordId,
       company: one.company,
-      companies,
       from: at50 * PAGE,
       archived: turned.archived,
     });
-    if (!found) return;
+    if (found === 'withheld') withheld = true;
+    if (!found || found === 'withheld') return;
     archived += found.archived;
     for (const next of found.rows) await told(next, level);
     const pageAt = (to: number) => {
@@ -328,13 +346,14 @@ export async function treeAnswer(
     archived: record.archived,
   };
   await below(own, 1);
+  if (withheld) return notTold(source, 'withheld');
 
   const top = listOfType(view, record.entityId);
   const lists = top
     ? await trees.listsUnder(view, {
         treeId: tree.treeId,
         entityId: record.entityId,
-        companies,
+        company: acting,
       })
     : [];
   const listed = (wayId: string, before: string, by: boolean): PartWay[] =>
@@ -359,9 +378,6 @@ export async function treeAnswer(
     columns: named(TREE_COLUMNS),
     rows,
     say: [
-      ...(!at.company && !companies.length
-        ? ['Choose a company to see what belongs to one.']
-        : []),
       ...(archived
         ? [
             `${String(archived)} archived ${archived === 1 ? 'one is' : 'ones are'} not shown.`,

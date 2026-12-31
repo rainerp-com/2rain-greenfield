@@ -7540,6 +7540,15 @@ export const pageKindOf = (
   composed: surface.composition !== undefined,
 });
 
+/** RECORD-TREE-3: the page a link leads to, in the company of what it opens. */
+const inCompany = (
+  context: SurfaceComponentContext,
+  company: string | undefined,
+): SurfaceComponentContext =>
+  company === undefined
+    ? context
+    : { ...context, legalEntitySelection: [company] };
+
 /** RECORD-PARTS-1: a way on, where this person's app has the page it opens. */
 function partWay(
   context: SurfaceComponentContext,
@@ -7580,7 +7589,9 @@ function partWay(
       : undefined;
   if (typeof opens === 'object' && 'act' in opens && !button) return '';
   const more = way.with ? `&${new URLSearchParams(way.with).toString()}` : '';
-  const plain = surfaceHref(page, recordId, archived, context) + more;
+  const plain =
+    surfaceHref(page, recordId, archived, inCompany(context, way.company)) +
+    more;
   const href = button ? startLink(plain, button.revision.actionId) : plain;
   return `${way.before ? `<span>${escapeHtml(way.before)}:</span> ` : ''}<a class="secondary-action" data-way-on href="${escapeHtml(href)}"${of ? ` aria-label="${escapeHtml(`${way.label}${way.to ? `: ${way.to}` : ''}, ${of}`)}"` : ''}>${escapeHtml(way.label + (way.to ? `: ${way.to}` : ''))}</a>`;
 }
@@ -7645,7 +7656,7 @@ function renderKnownEntry(
     if (cell.open) return totalLink(cell.open, escapeHtml(cell.text));
     const page = cell.record && recordPageOf(context, cell.record.entityId);
     return page
-      ? `<a href="${escapeHtml(surfaceHref(page, cell.record!.recordId, false, context))}">${escapeHtml(cell.text)}</a>`
+      ? `<a href="${escapeHtml(surfaceHref(page, cell.record!.recordId, false, inCompany(context, cell.record!.company)))}">${escapeHtml(cell.text)}</a>`
       : cell.text.includes('\n')
         ? `<span class="work-log-body">${escapeHtml(cell.text)}</span>`
         : escapeHtml(cell.text);

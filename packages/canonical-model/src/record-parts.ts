@@ -161,7 +161,12 @@ export interface PartCell {
    * `YYYY-MM-DD`, an exact number, a moment. */
   readonly value?: string;
   /** The record it names, where this person may open it. */
-  readonly record?: { readonly entityId: string; readonly recordId: string };
+  readonly record?: {
+    readonly entityId: string;
+    readonly recordId: string;
+    /** Its company, where that may be another one than the page is open for. */
+    readonly company?: string;
+  };
   /** TOTALS-LINE-1: the page with the records a total counted. */
   readonly open?: string;
 }
@@ -193,6 +198,8 @@ export interface PartWay {
       }
     | 'thisPage';
   readonly with?: Readonly<Record<string, string>>;
+  /** The company it opens in, where that may be another one than the page's. */
+  readonly company?: string;
 }
 export interface RecordPartAnswer {
   readonly source: string;
