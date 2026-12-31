@@ -129,7 +129,7 @@ RUN by the read on PostgreSQL: the part stayed away over two versions of ours an
 4. *Proof on each design in use, both ways:* active operations, reads, pages, boxes on each page, answers of each box, musts and conditions, compared with `design-loss.ts`. What is lost, and a thing of an away or a new part, stops the upgrade and is named. A new box of no part, or of a part that is there, is told and stops nothing.
 What the upgrade decides (2) is stored as one member of the company's chain, like an answer of UPGRADE-REPAIR-1, so a replay gives the same. Two starts on one version give the same design (RUN by the read).
 
-**The same bytes, RUN.** Six designs compiled at b058cad449 and with the trial: the shipped one, the release file, one from before the parts, two trades, a shop with files, three businesses in one. The whole output is the same. (A seventh differs from itself between two runs: random IDs of its test.)
+**The same bytes, RUN on slice 1.** Nine whole designs, each compiled at b058cad449 and with slice 1: the record `PARTS-1.md` names them. The whole output is the same.
 
 ## 7. The place that is left for PARTS-2 and the choices, and nothing more
 
