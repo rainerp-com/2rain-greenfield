@@ -1000,6 +1000,7 @@ const suiteDefinitions = [
       'test/architecture/first-guess.test.ts',
       'test/architecture/general-blocks.test.ts',
       'test/architecture/install-chromium.test.ts',
+      'test/architecture/item-followed-readers.test.ts',
       'test/architecture/ledger-journal-core.test.ts',
       'test/architecture/link-set-dependents.test.ts',
       'test/architecture/live-parts.test.ts',

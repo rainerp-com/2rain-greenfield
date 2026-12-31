@@ -1,4 +1,4 @@
-// postgres-suite: postgres-990 (estimate 200 s)
+// postgres-suite: postgres-904 (estimate 200 s)
 /**
  * PARTS-2-FOLLOWED: one item that two own companies share. What today's
  * customers have is carried over as it is; then one company begins to follow an

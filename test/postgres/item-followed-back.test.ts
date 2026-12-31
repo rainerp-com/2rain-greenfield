@@ -1,4 +1,4 @@
-// postgres-suite: postgres-990 (estimate 150 s)
+// postgres-suite: postgres-869 (estimate 150 s)
 /**
  * PARTS-2-FOLLOWED: goods left while their item was only counted, and come back
  * after the company began to follow it by batch; and the other way round. The
