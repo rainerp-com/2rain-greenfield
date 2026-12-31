@@ -1,0 +1,4 @@
+by PROGRAMS-APPS-SIGNED-1, 2026-12-31T20:23Z
+
+FREE, not small, critical (rights). From the read of PROGRAMS-APPS-SIGNED-1. The process that answers apps (login north_star_program) may read whole rows of a ticked type: the fields an owner hid from the app, and confidential ones the yes does not name, are left out by the application alone (closedFieldsOf in apps/api/src/program-answer.ts). Whoever takes that process over reads them.
+What it would take: that login loses SELECT on the tables of the modules and reads each type through something of the database that leaves out what program_fields_signed does not hold: a view or a function for each type, made anew at each go-live, or rights by column for one login where fields differ by app, which PostgreSQL cannot say. The lists, their sorting and filters, and the reads before an act go through it too; measure 10,000 records before and after (DOOR-1B has the figures of today). Until then the record tells the owner so.
