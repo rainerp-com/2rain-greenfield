@@ -456,6 +456,10 @@ test(
                   company: f.company,
                   targets: [run.id],
                 });
+                assert.equal(
+                  read.terms.targets[0]!.stoodStillFor,
+                  'The workflow, or who approved it, no longer has a right it needs.',
+                );
                 assert.match(
                   String(read.terms.targets[0]!.whatHappens),
                   /It goes on where it stood/u,
@@ -511,6 +515,60 @@ test(
                 await asked(outing);
                 const [ask] = await asks(outing);
                 assert.equal(ask?.status, 'open');
+                // One more waits for its turn: this hour is full.
+                const limit = (hour: number) =>
+                  pool.query(
+                    'UPDATE north_star_internal.workflow_start_limits SET starts_per_hour=$1',
+                    [hour],
+                  );
+                await limit(1);
+                const later = await back('Later still', '291');
+                await work(
+                  async () =>
+                    (
+                      await rows(
+                        `SELECT 1 FROM platform.workflow_deferred_starts q JOIN platform.workflow_instances i USING (instance_id)
+                          WHERE i.trigger_record_id=$1 AND q.disposition='deferred'`,
+                        later,
+                      )
+                    ).length > 0,
+                );
+                /** How many runs begin by the worker's login, once its turn has
+                 * come and nothing else is new. Undone after it was counted. */
+                const begins = async () => {
+                  const client = await pool.connect();
+                  try {
+                    await client.query('BEGIN');
+                    await client.query(
+                      `SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)`,
+                      walk.scope,
+                    );
+                    await client.query(
+                      'UPDATE north_star_internal.workflow_start_limits SET starts_per_hour=600',
+                    );
+                    await client.query(
+                      "UPDATE platform.workflow_deferred_starts SET not_before='2000-01-01' WHERE disposition='deferred'",
+                    );
+                    await client.query(
+                      'SET LOCAL ROLE north_star_workflow_worker',
+                    );
+                    const { rows: begun } = await client.query<{ n: number }>(
+                      'SELECT platform.workflow_resume_capacity() AS n',
+                    );
+                    return begun[0]!.n;
+                  } finally {
+                    await client.query('ROLLBACK');
+                    client.release();
+                  }
+                };
+                const [stale] = await rows<{
+                  id: string;
+                  fence: string;
+                  steps: number;
+                }>(
+                  "SELECT run_id AS id, execution_fence AS fence, (SELECT count(*)::int FROM platform.workflow_journal j WHERE j.run_id=r.run_id AND j.kind IN ('REQUEST','RESULT')) AS steps FROM platform.workflow_runs r WHERE status='SUSPENDED' AND reason='stale-release-pin' LIMIT 1",
+                );
+                assert.ok(stale);
                 const [{ run, digest }] = (await rows<{
                   run: string;
                   digest: string;
@@ -559,6 +617,14 @@ test(
                       'SELECT platform.workflow_stop_run($1) AS said',
                       run,
                     ),
+                    // The older way to end a run that stands still.
+                    ends: await says(
+                      "SELECT platform.workflow_apply_remedy($1,$2,NULL,'cancel',$3) AS said",
+                      stale.id,
+                      stale.fence,
+                      stale.steps,
+                    ),
+                    begins: await begins(),
                   };
                 };
                 assert.deepEqual(await doors(), {
@@ -567,6 +633,8 @@ test(
                   runs: true,
                   mayStop: true,
                   stops: true,
+                  ends: true,
+                  begins: 1,
                 });
                 await closePrograms(pool);
                 try {
@@ -576,6 +644,8 @@ test(
                     runs: false,
                     mayStop: false,
                     stops: false,
+                    ends: false,
+                    begins: 0,
                   });
                   const shown = visibleText(
                     (await who.visit(walk.page('outing', outing))).html,
@@ -622,6 +692,7 @@ test(
                   assert.equal((await asks(outing))[0]!.status, 'open');
                 } finally {
                   await openPrograms(pool);
+                  await limit(600);
                 }
               },
             );

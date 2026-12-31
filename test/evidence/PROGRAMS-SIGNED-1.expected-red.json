@@ -171,6 +171,74 @@
           "expected": "validation function is expected to return"
         }
       ]
+    },
+    {
+      "name": "ps1-no-waiting-start-begins",
+      "claim": "A start that waited for its turn does not begin while programs are closed, though nothing new happened and the worker's login asks for it.",
+      "file": "db/migrations/0499_programs_word.sql",
+      "original": "'IF NOT FOUND OR NOT north_star_internal.code_open(''programs'') THEN RETURN 0; END IF;'",
+      "replacement": "'IF NOT FOUND THEN RETURN 0; END IF; '",
+      "test": {
+        "files": ["test/postgres/programs-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/programs-signed.test.ts",
+          "name": "shut again: nothing starts, goes on, or is answered, also past the application, and the page says so",
+          "expected": "begins: 1"
+        }
+      ]
+    },
+    {
+      "name": "ps1-no-run-is-ended-by-the-older-door",
+      "claim": "While programs are closed the older door for an approver ends no run that stands still.",
+      "file": "db/migrations/0499_programs_word.sql",
+      "original": "'OR principal IS NULL OR request IS NULL OR NOT north_star_internal.code_open(''programs'')'",
+      "replacement": "'OR principal IS NULL OR request IS NULL '",
+      "test": {
+        "files": ["test/postgres/programs-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/programs-signed.test.ts",
+          "name": "shut again: nothing starts, goes on, or is answered, also past the application, and the page says so",
+          "expected": "ends: true"
+        }
+      ]
+    },
+    {
+      "name": "ps1-no-retry-while-shut",
+      "claim": "While programs are closed nobody signs that a run goes on, also not with a new version of its program.",
+      "file": "db/migrations/0499_programs_word.sql",
+      "original": "'AND north_star_internal.code_open(''programs'') AND (r.status=''SUSPENDED'' AND r.reason=''stale-release-pin''",
+      "replacement": "'AND (r.status=''SUSPENDED'' AND r.reason=''stale-release-pin''",
+      "test": {
+        "files": ["test/postgres/workflow-consumer.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-consumer.test.ts",
+          "name": "while programs are shut nobody signs that a run goes on with a new version",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "ps1-failed-runs-hide-no-decision",
+      "claim": "However many runs failed, every other decision stays on the page Decisions.",
+      "file": "db/migrations/0499_programs_word.sql",
+      "original": "'NOT IN (''approver'',''workflow'',''retry'')'",
+      "replacement": "'NOT IN (''approver'',''workflow'',''nothing'')'",
+      "test": {
+        "files": ["test/postgres/staff-workflow-decision.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-workflow-decision.test.ts",
+          "name": "many failed runs never push another decision off the list, with the word on or off",
+          "expected": "older: false"
+        }
+      ]
     }
   ]
 }

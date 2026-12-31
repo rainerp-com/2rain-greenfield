@@ -64,6 +64,12 @@ DO $$ DECLARE x record; said text; BEGIN
       'EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode=''pilot'')', 'NOT north_star_internal.code_open(''programs'')'),
     ('platform.workflow_asked_rows(uuid,uuid,uuid)',
       'NOT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode=''pilot'')', 'north_star_internal.code_open(''programs'')'),
+    -- Runs that waited for their turn: none begins and none wakes. Nothing is refused, for a pass goes on after it.
+    ('platform.workflow_resume_capacity()',
+      'IF NOT FOUND THEN RETURN 0; END IF;', 'IF NOT FOUND OR NOT north_star_internal.code_open(''programs'') THEN RETURN 0; END IF;'),
+    -- An approver ends a run that stands still, or lets it go on with a new version (0192).
+    ('platform.workflow_apply_remedy(uuid,bigint,bigint,text,integer)',
+      'OR principal IS NULL OR request IS NULL', 'OR principal IS NULL OR request IS NULL OR NOT north_star_internal.code_open(''programs'')'),
     -- A step that is about to write. The question of 0276, whether the signed yes stands, is asked before it.
     ('platform.workflow_lock_runnable_effect(uuid,uuid,uuid,bigint,uuid)',
       '  RETURN true; END', '  RETURN north_star_internal.code_open(''programs''); END'),
@@ -103,7 +109,8 @@ DO $$ DECLARE x record; said text; BEGIN
 COMMENT ON TABLE north_star_internal.staff_workflow_decision_openings IS
   'Asked by nothing since the word programs of code_open (PROGRAMS-SIGNED-1). A row here opens nothing. It goes with the next re-baseline.';
 
--- No run begins while programs are closed, whoever claims it and whatever started it.
+-- No run begins while programs are closed, whoever claims it and whatever started it. This is a wall and not an
+-- answer: it refuses the whole claim. `staff programs` asks the word before its pass and never meets it.
 CREATE FUNCTION north_star_internal.programs_begin() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp SECURITY DEFINER AS $$ BEGIN
   IF NOT north_star_internal.code_open('programs') THEN RAISE EXCEPTION 'programs.closed' USING ERRCODE = '42501'; END IF;
@@ -174,8 +181,8 @@ INSERT INTO north_star_internal.erasing_columns(schema_name,table_name,column_na
 CREATE FUNCTION north_star_internal.workflow_words_to_sign(t uuid, e uuid, evidence uuid, release uuid, live uuid) RETURNS text
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT string_agg('The workflow ' || d.workflow_id || E'\n\n' || coalesce(v.review_words,
-      (SELECT convert_from(b.bundle, 'UTF8')::jsonb->>'body' FROM platform.workflow_body_blobs b WHERE (b.tenant_id, b.environment_id, b.body_digest) = (t, e, d.body_digest))),
-      E'\n\n' ORDER BY d.workflow_id)
+      (SELECT convert_from(b.bundle, 'UTF8')::jsonb->>'body' FROM platform.workflow_body_blobs b WHERE (b.tenant_id, b.environment_id, b.body_digest) = (t, e, d.body_digest)),
+      'Its text could not be found. Do not approve what you cannot read.'), E'\n\n' ORDER BY d.workflow_id)
     FROM platform.workflow_verification_evidence v
     JOIN platform.workflow_definitions d ON (d.tenant_id, d.environment_id, d.release_id, d.workflow_id) = (v.tenant_id, v.environment_id, v.verified_release_id, v.workflow_id)
     LEFT JOIN platform.workflow_definitions was ON (was.tenant_id, was.environment_id, was.release_id, was.workflow_id) = (t, e, live, d.workflow_id)
@@ -210,17 +217,38 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   UPDATE platform.workflow_runs x SET status='RUNNABLE', reason=NULL WHERE (x.tenant_id,x.environment_id,x.run_id)=(t,e,run);
   RETURN true; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.workflow_goes_on(uuid,uuid) FROM PUBLIC;
+-- Why it stood still, in the words its page has (`run-ends.ts`; `workflow-wait-day` compares the two).
+CREATE FUNCTION north_star_internal.workflow_stood_for(reason text) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$ SELECT CASE reason
+    WHEN 'kept-failing' THEN 'A step was tried ten times and did not get through, for a reason that is not the workflow’s own.'
+    WHEN 'WAITS_FOR_DAY_NO_CALENDAR' THEN 'It waited for a day while this company had no calendar, so nobody could say which day it was there. Whoever runs this system sets the company’s time zone and the start of its day.'
+    WHEN 'host-watchdog-expired' THEN 'Its program did not answer in time.'
+    WHEN 'current-policy-refused' THEN 'The workflow, or who approved it, no longer has a right it needs.'
+    WHEN 'clock-person-no-right' THEN 'Whose clock or start began it does not have a right it needs, may not read the mailbox or open the file it began at, or is no longer in this company.'
+    WHEN 'company-query-gave-no-rows' THEN 'A query of your own that it reads gave no rows. Open it under “Your calculations and queries” to see why.'
+    WHEN 'no-reader-of-papers' THEN 'Papers are not read here yet: nobody has set up a reader of files.'
+    WHEN 'approval-no-longer-stands' THEN 'The yes it had for this step no longer stands.'
+    ELSE 'A step was refused by the record or the list it was for. Look at what it was about to do, and put that right first.' END $$;
+REVOKE ALL ON FUNCTION north_star_internal.workflow_stood_for(text) FROM PUBLIC;
 DROP TRIGGER staff_workflow_retry ON platform.workflow_runs;
 CREATE TRIGGER staff_workflow_retry BEFORE UPDATE OF execution_fence, status ON platform.workflow_runs FOR EACH ROW
   WHEN (OLD.execution_fence <> NEW.execution_fence OR (OLD.status IN ('SUSPENDED','QUARANTINED') AND NEW.status = 'RUNNABLE'))
   EXECUTE FUNCTION north_star_internal.staff_guard_workflow_retry();
 DO $$ DECLARE x record; said text; BEGIN
   FOR x IN SELECT * FROM (VALUES
-    ('staff_retry_terms', 'SELECT jsonb_build_object(''run'',r.run_id', 'SELECT CASE WHEN p.fence=r.execution_fence THEN jsonb_build_object(''stoodStillFor'',r.reason,
+    ('staff_retry_terms', 'SELECT jsonb_build_object(''run'',r.run_id', 'SELECT CASE WHEN p.fence=r.execution_fence THEN jsonb_build_object(''stoodStillFor'',north_star_internal.workflow_stood_for(r.reason),
       ''whatHappens'',''It goes on where it stood. What it did before is not done again. Every further step asks the rights of today.'') ELSE ''{}''::jsonb END || jsonb_build_object(''run'',r.run_id'),
-    ('staff_retry_terms', 'AND r.status=''SUSPENDED'' AND r.reason=''stale-release-pin'' AND p.fence>r.execution_fence', 'AND (r.status=''SUSPENDED'' AND r.reason=''stale-release-pin'' AND p.fence>r.execution_fence
-      OR north_star_internal.workflow_may_go_on(r.status,r.reason) AND p.fence=r.execution_fence AND NOT north_star_internal.workflow_begun_for_gone(i) AND north_star_internal.code_open(''programs''))'),
-    ('staff_retry_choices', 'AND r.status=''SUSPENDED''', 'AND (r.status=''SUSPENDED'' OR north_star_internal.workflow_may_go_on(r.status,r.reason))'),
+    ('staff_retry_terms', 'AND r.status=''SUSPENDED'' AND r.reason=''stale-release-pin'' AND p.fence>r.execution_fence', 'AND north_star_internal.code_open(''programs'') AND (r.status=''SUSPENDED'' AND r.reason=''stale-release-pin'' AND p.fence>r.execution_fence
+      OR north_star_internal.workflow_may_go_on(r.status,r.reason) AND p.fence=r.execution_fence AND NOT north_star_internal.workflow_begun_for_gone(i))'),
+    ('staff_retry_choices', 'AND r.status=''SUSPENDED''', 'AND north_star_internal.code_open(''programs'') AND (r.status=''SUSPENDED'' OR north_star_internal.workflow_may_go_on(r.status,r.reason))'),
+    -- A workflow that fails at each record makes 64 failed runs in half an hour, and so many of the newest decisions
+    -- are listed. So a Retry has sixteen places of its own after the others, as the steps of a workflow have.
+    ('staff_review_choices', 'told integer := 0;', 'told integer := 0; again integer := 0;'),
+    ('staff_review_choices', 'NOT IN (''approver'',''workflow'')', 'NOT IN (''approver'',''workflow'',''retry'')'),
+    ('staff_review_choices', 'FROM c WHERE c.kind=''workflow'')', 'FROM c WHERE c.kind IN (''workflow'',''retry''))'),
+    ('staff_review_choices', 'ORDER BY x.kind=''approver'',x.kind=''workflow'',', 'ORDER BY x.kind=''approver'',x.kind=''workflow'',x.kind=''retry'','),
+    ('staff_review_choices', 'CONTINUE WHEN', 'CONTINUE WHEN choice.kind=''retry'' AND again>=16; CONTINUE WHEN'),
+    ('staff_review_choices', 'THEN steps := steps+1;', 'THEN steps := steps+1; ELSIF choice.kind=''retry'' THEN again := again+1;'),
     ('staff_consume_retry', 'IF NOT platform.workflow_apply_remedy(', 'IF target->>''previousFence''=target->>''fence'' THEN
       IF NOT north_star_internal.workflow_goes_on((target->>''run'')::uuid,proof.principal_id) THEN RAISE EXCEPTION ''reviewed workflow Retry is unavailable''; END IF;
       CONTINUE; END IF;
