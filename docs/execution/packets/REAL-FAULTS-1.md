@@ -1,6 +1,6 @@
 # REAL-FAULTS-1: things that did not work, and one that was not proven
 
-Status: BUILT, read ACCEPT at `3077e0618f`; its five shoulds are cured since, and that difference is to be read.
+Status: BUILT, read ACCEPT at `3077e0618f`; its five shoulds cured, and that difference read ACCEPT at `d80b16d23e`.
 CI tier: pull request
 Branch `packet/REAL-FAULTS-1` from `packet/BATCH-303` 3b4aee79b9. Critical: approvals and money (point 1). No migration, no reader rung, no new right, nothing opened.
 
