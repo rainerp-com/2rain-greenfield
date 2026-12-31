@@ -99,7 +99,7 @@
       "kills": [
         {
           "file": "test/postgres/programs-signed.test.ts",
-          "name": "a run that lost a right stands still, and goes on once an owner signs that it may",
+          "name": "a faulty workflow is taken off while programs are shut; open again, nothing of it goes on, and the other one does",
           "expected": "Missing expected rejection"
         }
       ]

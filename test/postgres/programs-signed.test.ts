@@ -872,6 +872,13 @@ test(
                   workflowId,
                 );
                 await assert.rejects(
+                  pool.query(
+                    "UPDATE platform.workflow_runs SET status='RUNNABLE', reason=NULL WHERE run_id=$1",
+                    [stood!.id],
+                  ),
+                  /requires its current staff Retry decision/u,
+                );
+                await assert.rejects(
                   walk.signs(second, {
                     kind: 'retry',
                     outcome: 'retry',
