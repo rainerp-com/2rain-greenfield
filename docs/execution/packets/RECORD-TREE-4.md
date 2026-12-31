@@ -1,6 +1,6 @@
 # RECORD-TREE-4: where it was, slice 4 of trees of records
 
-Status: BUILT, CODE FINAL (read once: REVISE at 7c8493430b, one must; cured, see below)
+Status: BUILT, CODE FINAL (read twice: REVISE at 7c8493430b and at f164910214, one must each; both cured, see below)
 CI tier: pending
 Branch `packet/RECORD-TREE-4` from `packet/RECORD-TREE-1` b790f19c46 (slice 1; the cure of slice 1 and slice 2 are not in it). Contract: `RECORD-TREE-1.md`. Critical: one migration, rights, company separation.
 
@@ -33,7 +33,7 @@ PostgreSQL 16, 200,000 documents (one in four a new record with three links and 
 1. Each other record is read as the person who asks, now, through its own type's read; the right to names alone is not enough. One that read does not answer is left out of "What was in it", and reads "A record you may not open" in "Where it was", without its name, ID, link or kind.
 2. "There may be others you may not open" is always said there. That there are older ones counts only what this person may see.
 3. A link that somebody with a tick alone is not shown tells them nothing.
-4. Under a record all companies share, the records of each company in which this person may read their type are told, each judged by its own read. The page does not say which company one belongs to.
+4. The record says whose it is, never its page. Under a record all companies share, the records of each company in which this person may read their type are told, each judged by its own read. The page does not say which company one belongs to.
 5. Two companies can hold a record under one ID: a change counts only if it names the company of the record; one that names none is then nobody's, and the stay reads "Not recorded". A later change of a link names no company today.
 6. **"Own records only"** cannot be chosen beside a tree at this commit; packet/RECORD-TREE-1 lets it since slice 2. The read asks each record for itself, so it follows that rule; a test withholds one record so.
 
@@ -43,8 +43,8 @@ PostgreSQL 16, 200,000 documents (one in four a new record with three links and 
 - An ID sent in capitals is the same record; one in mixed letters reads "Not recorded".
 - It says nothing of who moved it: the source "Changes" does.
 
-## What the read found
-The page of a shared record handed on no company, so what stood in a yard was never told, and the sentence said nothing was known. Now the read finds the companies itself; proven on the page over HTTP with nooks of two companies, for somebody who may read both and one.
+## What the reads found
+The page of a shared record handed on no company, so what stood in a yard was never told, and the sentence said nothing was known. Now the read finds the companies itself; proven on the page over HTTP with nooks of two companies, for somebody who may read both and one. The page of an item is shared too, but open for one company: it said "not known to have stood in anything" and told of that company alone. Now the stored type decides; proven on that page with a company chosen, both sources, two companies.
 
 ## Found on the way
 Customize refused to arrange any part on a page that shows a link marked "May be changed later": the arranged page's own list of fields stood in no list of what goes by a link. One line in `link-set-dependents.ts`; on the board for slices 3 and 5.
@@ -55,9 +55,9 @@ Customize refused to arrange any part on a page that shows a link marked "May be
 
 ## Gates (Node 22.22.2, PostgreSQL 16)
 - PostgreSQL, 0 failed: `record-tree-past` (9 parts); before the cure, and not touched by it: `customize-link-later`, `application-grants`.
-- All nine controls of `RECORD-TREE-4.expected-red.json` red for the reason they name, and restored, at the cured code.
+- All ten controls of `RECORD-TREE-4.expected-red.json` red for the reason they name, and restored: the seven of the read at the last code, the other three (function, words, stays) before the second cure, which does not touch those files.
 - Before the cure: `test:compiler` 243, `test:agent` 116, `test:contracts` 94, `test:integration` 530 (16 of `code-room` were red only because Node lay in a private folder; 17 of 17 green with another Node), the unit files of links, parts, closed kinds and conditions, 12 architecture files.
-- After it: `record-parts-budget` and `standing-authority` again, both type checks, eslint, prettier, `regen-shared --check`, `check-expected-red.sh`, `check-records.sh`, the picture of the database.
+- After the first cure: `record-parts-budget` and `standing-authority` again, both type checks, eslint, prettier, `regen-shared --check`, `check-expected-red.sh`, `check-records.sh`, the picture of the database. After the second: `record-tree-past`, the types of the PostgreSQL half, eslint, prettier.
 - Red here alone, for want of a real Docker: `repository-hygiene` part 10 and `dependency-boundaries` parts 18 to 20.
 - NOT VERIFIED: the whole unit and PostgreSQL suites; placing the part by clicking in a browser; a live model; the write of a document on a real disk.
 
