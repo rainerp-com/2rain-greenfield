@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "RULE-ACCOUNT-1",
+  "entries": [
+    {
+      "name": "rule-account-guess-between-two",
+      "claim": "With two accounts of a kind and none named, neither a rule nor a paper takes one of them: an amount never lands where nobody chose.",
+      "file": "db/migrations/0498_rule_account.sql",
+      "original": "    IF cardinality(choices) = 1 THEN account := choices[1]; END IF; END IF;",
+      "replacement": "    IF cardinality(choices) >= 1 THEN account := choices[1]; choices := choices[1:1]; END IF; END IF;",
+      "test": {
+        "files": ["test/postgres/rule-account.test.ts"],
+        "namePattern": "a rule of a company finds its account as a paper does|two and none named"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rule-account.test.ts",
+          "name": "two and none named: neither guesses, the rule says which two, and the record waits",
+          "expected": "the rule guessed between two accounts"
+        }
+      ]
+    },
+    {
+      "name": "rule-account-of-another-company",
+      "claim": "The only account of a kind is looked for among the accounts of the record's own company: another company's never stands in for a missing one.",
+      "file": "db/migrations/0498_rule_account.sql",
+      "original": "      WHERE (a.tenant_id, a.environment_id, a.company_id, a.kind_role_id) = (t, e, company, kind) AND a.active",
+      "replacement": "      WHERE (a.tenant_id, a.environment_id, a.kind_role_id) = (t, e, kind) AND a.active",
+      "test": {
+        "files": ["test/postgres/rule-account.test.ts"],
+        "namePattern": "a rule of a company finds its account as a paper does|another company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/rule-account.test.ts",
+          "name": "another company: each on its own account, and never on the other’s",
+          "expected": "the account of another company was found"
+        }
+      ]
+    }
+  ]
+}

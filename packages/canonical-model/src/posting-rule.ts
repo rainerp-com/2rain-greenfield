@@ -27,7 +27,8 @@ import { minorText } from './money-text.js';
  *    step, the exact mirror of what the rule holds. A repeated post of the
  *    same content plans nothing; a changed one refuses (reverse first). It
  *    refuses an unbalanced result, a negative amount (owner ruling 3), a role
- *    the company has not mapped, an account of another company, an inactive
+ *    for which no account is named and there is none or more than one in use
+ *    (RULE-ACCOUNT-1, as a paper does), an account of another company, an inactive
  *    account, a fraction of a minor unit, a forward date and a closed date. It
  *    writes nothing: the posting kernel stays the only writer of journal rows.
  * 4. `postingRulePreview` / `postingRuleLegRows`: the journal the person
@@ -772,6 +773,9 @@ export interface PostingBooks {
   /** Minor units per known currency (the ledger's currency table). */
   readonly minorUnits: Readonly<Record<string, number>>;
   readonly designations: readonly AccountDesignation[];
+  /** Every account by its own kind: where none is named, the only one in use
+   * stands for it, and two are never chosen between. */
+  readonly accounts?: readonly AccountDesignation[];
 }
 
 export interface PostingEntryLine {
@@ -948,9 +952,12 @@ export function postingRuleLines(
   const minor = books.minorUnits[document.currency];
   if (minor === undefined) refuse('unknownCurrency');
   const resolve = (roleId: string) => {
-    const mapped = books.designations.filter(
-      (d) => d.companyId === document.companyId && d.roleId === roleId,
-    );
+    const its = (d: AccountDesignation) =>
+      d.companyId === document.companyId && d.roleId === roleId;
+    const named = books.designations.filter(its);
+    const mapped = named.length
+      ? named
+      : (books.accounts ?? []).filter((a) => its(a) && a.active);
     if (mapped.length === 0) refuse('roleUnmapped:' + roleId);
     if (mapped.length > 1) refuse('roleAmbiguous:' + roleId);
     const account = mapped[0]!;

@@ -501,7 +501,11 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'postingRule.worthUnread':
     'This step books an amount in another currency, and nobody read its rate yet. Open the record, press the step there and read it first. Nothing was booked.',
   'postingRule.roleUnmapped':
-    'This company has no account for a part of this posting. Ask your bookkeeper to add it.',
+    'This company has no active account for a part of this posting. Ask your bookkeeper to add it or to switch it on.',
+  'postingRule.roleAmbiguous':
+    'More than one active account fits a part of this posting. Ask your bookkeeper to say which one is used.',
+  'postingRule.roleSetAside':
+    'The only account for a part of this posting is set aside for amounts between your own companies. Ask your bookkeeper to say which one is used.',
 
   // ---- Invoices, bills, payments and credits --------------------------------
   'listFile.again':

@@ -6,10 +6,12 @@
  * are Customize patches (test/helpers/posting-rule-fixture.ts) installed at
  * boot; every step and edit goes through the real gateway and the generic
  * press, which calls `platform.posting_rule_step` (migration 0210) in the
- * write's transaction. Books, accounts and designations are rows written
- * here.
+ * write's transaction. Books and accounts are rows written here; no account
+ * is named for its kind (RULE-ACCOUNT-1: naming them here hid that a company
+ * could not).
  *
- * Proves: the post step writes the balanced entry by designation; while it
+ * Proves: the post step writes the balanced entry on the only account of each
+ * kind; while it
  * is posted, an edit that changes what the rule posts, a line added, and a
  * step out of the posted state other than the reverse step are refused on
  * the first press (orchestrator ruling 2); the kernel itself writes nothing
@@ -20,7 +22,7 @@
  * is closed and posted on the original day after a reopen (owner ruling 2,
  * corrected); a changed posting after a reversal posts afresh under the next
  * ordinal (review D2); a closed period, a negative amount (ruling 3) and an
- * undesignated role in another company refuse and roll the step back; a cost
+ * role another company has no account for refuse and roll the step back; a cost
  * transfer's lines post per line and mirror; an ended rule posts nothing and
  * a replaced rule posts its new version.
  */
@@ -80,7 +82,7 @@ interface Entry {
   readonly lines: readonly Line[];
 }
 
-/** Boots the composed application with the patches, books and designations. */
+/** Boots the composed application with the patches, books and accounts. */
 async function withBooks(
   name: string,
   patches: readonly unknown[],
@@ -148,7 +150,7 @@ async function setUp(
         `${String((error as { code?: string }).code ?? '')} ${String((error as Error).message ?? error)}`,
     );
 
-  // A second company, then books, accounts and designations.
+  // A second company, then books and accounts.
   const second = randomUUID();
   await succeeded(
     world.invoke('legal_entity_create', {
@@ -181,18 +183,13 @@ async function setUp(
       ['6000', 'expense'],
       ['1400', 'prepaid_expense'],
     ] as const) {
+      // The second company has no account for what is owed.
+      if (company === second && code === '2300') continue;
       const id = randomUUID();
       await pool.query(
         'INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,$4,$5,$6,true,$5)',
         [...scope, company, id, code, role(kind)],
       );
-      // Only the main company designates its accounts (explicitly); the
-      // second company designates none.
-      if (company === COMPANY)
-        await pool.query(
-          'INSERT INTO platform.ledger_account_bindings(tenant_id,environment_id,company_id,role_id,account_id) VALUES ($1,$2,$3,$4,$5)',
-          [...scope, company, role(kind), id],
-        );
     }
   }
   const entries = async (
@@ -722,13 +719,13 @@ test(
         );
         assert.equal((await entries(pool, negative)).length, 0);
 
-        // 8. Another company resolves only its own designations: an
-        // undesignated role refuses, never the main company's account.
+        // 8. Another company finds only its own accounts: a kind it has none
+        // of refuses, never the main company's account.
         const elsewhere = await depositIn(second, '150');
         assert.match(
           await stepOf('deposit_action_forfeit', elsewhere),
-          /no account designated for other current liability/u,
-          'resolved another company’s designation',
+          /no active account for other current liability/u,
+          'resolved another company’s account',
         );
         assert.equal((await entries(pool, elsewhere)).length, 0);
 
@@ -889,7 +886,8 @@ test(
       /A rule may not post the role northstar\.ledger:role\.purchase_price_variance/u,
       'a posting rule may name Price difference',
     );
-    // Nor does Expense, which a rule may name, once pointed at the account.
+    // Nor does Expense, which a rule may name, once pointed at the account by
+    // a row that no act of the books would write.
     await withBooks(
       'posting-rule-difference',
       [forfeitMember, transferMember],
@@ -900,7 +898,7 @@ test(
           [...scope, COMPANY, id, role('purchase_price_variance')],
         );
         await pool.query(
-          'UPDATE platform.ledger_account_bindings SET account_id=$5 WHERE (tenant_id,environment_id,company_id,role_id)=($1,$2,$3,$4)',
+          'INSERT INTO platform.ledger_account_bindings(tenant_id,environment_id,company_id,role_id,account_id) VALUES ($1,$2,$3,$4,$5)',
           [...scope, COMPANY, role('expense'), id],
         );
         const transfer = await transferIn(['20']);

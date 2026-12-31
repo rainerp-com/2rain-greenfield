@@ -137,8 +137,19 @@ export function postingRuleRefusalMessage(
       return 'The application changed while this step was taken. Read the record again and retry.';
     case 'postingRule.negativeAmount':
       return `An amount this step posts is negative (${detail}). Correct it: a posting rule never moves a negative amount to the other side.`;
-    case 'postingRule.roleUnmapped':
-      return `The company has no account designated for ${roleName(detail)}. Designate one in the books before taking this step.`;
+    // RULE-ACCOUNT-1: what is missing, or which there are to choose between.
+    case 'postingRule.roleUnmapped': {
+      const [kind = '', currency] = detail.split('|');
+      return `The company has no active account for ${roleName(kind)}${currency ? ` that takes ${currency}` : ''}. Add one in the books, or switch one on, then take this step again. Nothing was booked.`;
+    }
+    case 'postingRule.roleAmbiguous': {
+      const [kind = '', many = '', ...which] = detail.split('|');
+      const more =
+        Number(many) > 5 ? ` and ${String(Number(many) - 5)} more` : '';
+      return `The company has ${many} active accounts for ${roleName(kind)}: ${which.join('|')}${more}. Somebody who sets up the books has to say which one is used for it. Nothing was booked.`;
+    }
+    case 'postingRule.roleSetAside':
+      return `The only account for ${roleName(detail)} is set aside for amounts between your own companies, so this step does not take it by itself. Nothing was booked.`;
     case 'postingRule.forwardDate':
       return 'The date is after today: the books do not post a future date.';
     case 'postingRule.dateChanged':
@@ -164,6 +175,8 @@ export function postingRuleRefusalMessage(
       return 'An account designated for this posting is not of its role. Correct the designation in the books.';
     case 'ledger.controlRoleRefused':
       return 'A posting rule may not post a customer or supplier account.';
+    case 'ledger.originClaimRequired':
+      return 'An account of this posting is written by the stock of the company alone, so a step cannot book on it. Somebody who sets up the books has to say which other account is used. Nothing was booked.';
     case 'ledger.costObjectUnavailable':
     case 'ledger.dimensionUnavailable':
       return 'A line names a cost object or dimension this company cannot post to.';

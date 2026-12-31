@@ -1343,6 +1343,45 @@ test('a rule never resolves another company’s account', () => {
   );
 });
 
+test('without a name the only account in use stands for its kind, and two are never chosen between', () => {
+  const rule = ruleOf(customized([forfeitMember]).authored, DEPOSIT);
+  const held = designation('other_current_liability', '2300');
+  const income = designation('other_income', '4900');
+  const other = designation('other_income', '4910');
+  const plan = (
+    accounts: readonly AccountDesignation[],
+    named: readonly AccountDesignation[] = [],
+  ) =>
+    planPostingRuleEntry(
+      rule,
+      depositDoc(),
+      { ...books(named), accounts },
+      NOTHING_HELD,
+      'post',
+    );
+  const codes = (planned: ReturnType<typeof plan>) => {
+    assert.ok(planned.status === 'post', JSON.stringify(planned));
+    return planned.request.lines.map(({ accountCode }) => accountCode);
+  };
+  assert.deepEqual(codes(plan([held, income])), ['2300', '4900']);
+  assert.equal(
+    refusedAs(plan([held, income, other])),
+    'postingRule.roleAmbiguous:' + role('other_income'),
+  );
+  assert.deepEqual(codes(plan([held, income, other], [other])), [
+    '2300',
+    '4910',
+  ]);
+  assert.deepEqual(codes(plan([held, income, { ...other, active: false }])), [
+    '2300',
+    '4900',
+  ]);
+  assert.equal(
+    refusedAs(plan([held, designation('other_income', '4900', OTHER)])),
+    'postingRule.roleUnmapped:' + role('other_income'),
+  );
+});
+
 test('a posting refuses without a mapped role, in a closed period, for a fraction of a cent or a negative amount', () => {
   const rule = ruleOf(customized([forfeitMember]).authored, DEPOSIT);
   const doc = depositDoc();

@@ -22,10 +22,10 @@
     },
     {
       "name": "posting-rule-kernel-foreign-designation",
-      "claim": "The kernel resolves a role only through the stored company's own designation, never another company's.",
-      "file": "db/migrations/0210_posting_rule_step.sql",
-      "original": "          WHERE (b.tenant_id, b.environment_id, b.company_id, b.role_id) = (t, e, doc.company, leg->>'roleId')",
-      "replacement": "          WHERE (b.tenant_id, b.environment_id, b.role_id) = (t, e, leg->>'roleId')",
+      "claim": "The kernel finds the account of a kind only among the stored company's own, never another company's.",
+      "file": "db/migrations/0498_rule_account.sql",
+      "original": "      WHERE (a.tenant_id, a.environment_id, a.company_id, a.kind_role_id) = (t, e, company, kind) AND a.active",
+      "replacement": "      WHERE (a.tenant_id, a.environment_id, a.kind_role_id) = (t, e, kind) AND a.active",
       "test": {
         "files": ["test/postgres/posting-rule-step.test.ts"],
         "namePattern": "named step"
@@ -34,7 +34,7 @@
         {
           "file": "test/postgres/posting-rule-step.test.ts",
           "name": "POSTING-RULES-1: an approved posting rule posts on its named step through the kernel",
-          "expected": "resolved another company’s designation"
+          "expected": "resolved another company’s account"
         }
       ]
     },
