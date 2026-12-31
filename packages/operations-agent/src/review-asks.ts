@@ -45,12 +45,22 @@ export function reviewQuestion(error: unknown): ReviewQuestion | null {
       says: 'This company has more than one cash or bank account the money can go through',
       proposes: (label) =>
         `Nobody said which account the money goes through. The AI proposes ${label}: with your yes it is booked there.`,
-      choices: error.choices.map(({ accountId, code, label }) => ({
-        id: accountId,
-        label: `${code} ${label}`,
-        names: [code, label],
-        number: code,
-      })),
+      choices: error.choices.map(({ accountId, code, currency, label }) => {
+        // CURRENCY-1 says its currency behind the name; nobody has to say it.
+        const beside = ` (${String(currency)})`;
+        return {
+          id: accountId,
+          label: `${code} ${label}`,
+          names: [
+            code,
+            label,
+            ...(currency && label.endsWith(beside)
+              ? [label.slice(0, -beside.length)]
+              : []),
+          ],
+          number: code,
+        };
+      }),
     };
   if (error instanceof SpreadEndChoiceNeeded)
     return {

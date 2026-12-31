@@ -504,6 +504,23 @@
           "expected": "strictly equal"
         }
       ]
+    },
+    {
+      "name": "b298-dollar-account-by-its-name",
+      "claim": "A bank account that says its currency is still found by the name a person gives it. The mutant knows it only with the currency behind the name, and asks again and again.",
+      "file": "packages/operations-agent/src/review-asks.ts",
+      "original": "            ...(currency && label.endsWith(beside)\n",
+      "replacement": "            ...(!currency && label.endsWith(beside)\n",
+      "test": {
+        "files": ["test/postgres/books-hands-choices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-hands-choices.test.ts",
+          "name": "an account under a new name is the same one; a closed one is none",
+          "expected": "none of the choices"
+        }
+      ]
     }
   ]
 }
