@@ -441,6 +441,7 @@ const suiteDefinitions = [
       'test/unit/linked-view-filter.test.ts',
       'test/unit/list-display-state.test.ts',
       'test/unit/list-file.test.ts',
+      'test/unit/list-look.test.ts',
       'test/unit/lists-meet-holds.test.ts',
       'test/unit/live-parts.test.ts',
       'test/unit/location-definition.test.ts',

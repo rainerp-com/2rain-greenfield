@@ -2961,12 +2961,12 @@ test('WAREHOUSE-MODE: a launcher renders large tiles and one scan field that wor
   // a target far above 44px; the scan field and its action are as tall as a
   // thumb, and the action fills the width at phone size.
   for (const rule of [
-    '.launcher-tiles ul{display:flex;flex-wrap:wrap;gap:1px',
-    '.launcher-tiles li{display:flex;flex:1 1 calc(25% - 1px)',
+    '.launcher-tiles>ul{display:flex;flex-wrap:wrap;gap:1px',
+    '.launcher-tiles>ul>li{display:flex;flex:1 1 calc(25% - 1px)',
     '.launcher-tile{position:relative;display:grid;align-content:start;gap:4px;width:100%;min-height:88px',
     '.launcher-scan__field input{min-height:44px',
     '.launcher-action button{min-height:44px}',
-    '.launcher-tiles li{flex-basis:calc(50% - 1px)}',
+    '.launcher-tiles>ul>li{flex-basis:calc(50% - 1px)}',
     '.launcher-action button{width:100%}',
     // The action is a Task's primary action: at phone width it sticks to the
     // bottom of the screen, as every Task's does.

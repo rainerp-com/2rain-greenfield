@@ -1309,7 +1309,7 @@ html:has([data-page-header]){scroll-padding-top:calc(var(--page-header-top,0px) 
 .data-table-wrap th[data-cell-kind=number] .list-sort{justify-content:flex-end}
 .data-table-wrap td .status-pill{vertical-align:middle}
 .data-table-wrap td[data-cell-role=actions]:empty{padding:0}
-.data-table-wrap{background:linear-gradient(to right,var(--sheet) 30%,transparent) left/24px 100% no-repeat local,linear-gradient(to left,var(--sheet) 30%,transparent) right/24px 100% no-repeat local,radial-gradient(farthest-side at 0 50%,color-mix(in srgb,var(--ink) 16%,transparent),transparent) left/10px 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,color-mix(in srgb,var(--ink) 16%,transparent),transparent) right/10px 100% no-repeat scroll}
+.data-table-wrap,.view-tabs ul{background:linear-gradient(to right,var(--sheet) 30%,transparent) left/24px 100% no-repeat local,linear-gradient(to left,var(--sheet) 30%,transparent) right/24px 100% no-repeat local,radial-gradient(farthest-side at 0 50%,color-mix(in srgb,var(--ink) 16%,transparent),transparent) left/10px 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,color-mix(in srgb,var(--ink) 16%,transparent),transparent) right/10px 100% no-repeat scroll}
 .data-table-wrap[data-density=comfortable],.data-table-wrap:not([data-density]){--row-y:8px}
 @container ledger (min-width:801px){
 .data-table-wrap :is(th,td){padding-inline:8px}

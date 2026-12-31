@@ -414,7 +414,6 @@ function changeThere(design: Design, namespace: string, change: Row): boolean {
   }
 }
 
-/** The two changes of a card on Today that are not there yet. */
 /** "Is today or within the last … days", as the form of a view says it. */
 function lastDays(fieldId: string, days: number): Condition {
   const schemaVersion = 'v6';
@@ -440,15 +439,17 @@ function lastDays(fieldId: string, days: number): Condition {
   };
 }
 
-const plain = (value: unknown) => JSON.stringify(value ?? null);
-const sameRecords = (filters: unknown) =>
-  plain(
-    ((filters ?? []) as Row[]).map(({ field, value }) => [
+/** What a view shows, whatever order it was written in. */
+const recordsOf = (filters: unknown, where: unknown) =>
+  canonicalize({
+    where: where ?? null,
+    filters: ((filters ?? []) as Row[]).map(({ field, value }) => [
       String(field),
       String(value),
     ]),
-  );
+  } as never);
 
+/** The two changes of a card on Today that are not there yet. */
 function cardChanges(
   design: Design,
   place: StarterPlace,
@@ -486,8 +487,10 @@ function cardChanges(
   const short = named(part.view);
   const ours =
     !short ||
-    (same(sameRecords(short.filters), sameRecords(filters)) &&
-      same(plain(short.conditions), plain(since)));
+    recordsOf(
+      short.filters,
+      (short.conditions as { where?: unknown } | undefined)?.where,
+    ) === recordsOf(filters, since);
   const viewLabel = named(part.label) || !ours ? part.label : part.view;
   const view = named(viewLabel) !== undefined;
   const shown = rows(design, 'surfaces').some((one) =>

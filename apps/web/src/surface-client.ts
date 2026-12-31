@@ -90,6 +90,11 @@ const smallerPhoto = async (file, large, drawings) => {
   };
   const sizes = new ResizeObserver((changed) => { for (const { target } of changed) say(target.closest('.data-table-wrap')); });
   const find = () => {
+    // The view that is open stands in sight, however many come before it.
+    for (const strip of document.querySelectorAll('.view-tabs ul')) {
+      const now = strip.querySelector('[aria-current]')?.parentElement;
+      if (now && strip.scrollWidth > strip.clientWidth) strip.scrollLeft += now.getBoundingClientRect().right - strip.getBoundingClientRect().right + 24;
+    }
     for (const wrap of document.querySelectorAll(tables)) {
       if (seen.has(wrap)) continue;
       seen.add(wrap);
