@@ -7,7 +7,11 @@
  */
 import type { Pool } from 'pg';
 
-import { JOURNAL_ENGINE } from '../../canonical-model/src/monthly-books.js';
+import { moneyText } from '../../canonical-model/src/money-text.js';
+import {
+  JOURNAL_ENGINE,
+  repeatDebit,
+} from '../../canonical-model/src/monthly-books.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
@@ -22,11 +26,16 @@ import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gate
 import { booksRefused } from './books-refused.js';
 import { storageOf } from './charge-so-far.js';
 import { ledgerDimensionColumns } from './ledger-capability-executor.js';
+import { LineStockStorage } from './line-stock-guard.js';
 import { queryOf } from './line-stock-position-read.js';
+import { moduleRead } from './stock-numbers-read.js';
+import { companyAccountHorizon } from './open-item-detail.js';
+import { withTrustedRequestRead } from './request-context.js';
 import { withRecordRead } from './record-writer-transaction.js';
 import { hasValue } from './row-matches.js';
 import type {
   FormReceipts,
+  StepAlike,
   StepEngine,
   StepRefused,
   StepThing,
@@ -54,6 +63,8 @@ type TurnBack =
       readonly digest: string | null;
     });
 
+/** Of one day more are not looked at: the first ones are named. */
+const MOST_ALIKE = 50;
 const entry = (one: number) => `Journal entry ${String(one)}`;
 const refused = (reason: string, sentence?: string): StepRefused => ({
   kind: 'refused',
@@ -71,8 +82,37 @@ const settledAs = (found: Exclude<TurnBack, { state: 'open' }>): StepRefused =>
         'named',
         `${entry(found.entryNumber)} says itself that it is reversed on ${found.reverseOn}. It is turned back on that day, on the journal's page, and not on another one.`,
       );
-const closedWords = (through: string) =>
-  `The books are closed through ${through}. Name a later day, or ask who may to open that month again.`;
+const dayAfter = (day: string) =>
+  new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+/** `today`: the first open day is offered where it has come already. */
+const closedWords = (through: string, today?: string) => {
+  const first = dayAfter(through);
+  if (today === undefined)
+    return `The books are closed through ${through}. Name a later day, or ask who may to open that month again.`;
+  return first <= today
+    ? `The books are closed through ${through}. The first open day is ${first}: name that day or a later one, or ask who may to open that month again.`
+    : `The books are closed through ${through}. It can be turned back from ${first} on, or ask who may to open that month again.`;
+};
+const WEEKDAYS =
+  'Sunday Monday Tuesday Wednesday Thursday Friday Saturday'.split(' ');
+/** With its weekday, so that a day that was counted wrong is seen. */
+const withWeekday = (day: string) =>
+  `${WEEKDAYS[new Date(`${day}T00:00:00Z`).getUTCDay()]!}, ${day}`;
+/** What a journal moves: the sum of the debit side of its opposite. */
+const movedBy = (rows: readonly (readonly string[])[]) =>
+  repeatDebit({
+    currency: '',
+    memo: '',
+    lines: rows
+      .filter(([, debit]) => debit)
+      .map(([account, debit]) => ({
+        account: account!,
+        side: 'D' as const,
+        amount: debit!,
+      })),
+  });
 const beforeWords = (posted: string) =>
   `The journal is dated ${posted}. It cannot be turned back before that day.`;
 /** The ledger's own refusal at the press, in words. */
@@ -216,9 +256,111 @@ export function turnBackEngine(options: {
       )) !== null
     );
   };
+  /** SAY-ENTRY-1: the journals dated or posted on its day that can still be turned
+   * back, itself first. Its day is the one it is dated, and the one it was posted
+   * where the words name that. */
+  const alike = async (
+    view: RequestRuntimeView,
+    thing: StepThing,
+    means: (day: string) => boolean,
+  ) => {
+    const own = await read(view, thing, null);
+    const found = postOf(view, thing.entityId);
+    if (!own || own === 'withheld' || own.state !== 'open' || !found) return [];
+    const { documentPosting: binding } = found as unknown as {
+      readonly documentPosting: {
+        readonly roles: { readonly date: string; readonly memo: string };
+      };
+    };
+    const storage = new LineStockStorage(await storageOf(options.pool, view));
+    const header = storage.entity(thing.entityId!);
+    // Posted that day, whatever day it is dated: the history of the type says it.
+    const { days, posted } = await withTrustedRequestRead(
+      options.pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) => {
+        const { zone } = await companyAccountHorizon(client, thing.company!);
+        const {
+          rows: [itself],
+        } = await client.query<{ day: string }>(
+          `SELECT to_char(max(d.recorded_at) AT TIME ZONE $4, 'YYYY-MM-DD') AS day
+             FROM platform.trust_business_change_documents d
+            WHERE (d.tenant_id, d.environment_id, d.record_type, d.record_id, d.action_id) =
+                  ($5::uuid, $6::uuid, $1, $3, $2)`,
+          [
+            thing.entityId,
+            found.operationId,
+            thing.recordId,
+            zone,
+            view.tenantId,
+            view.environmentId,
+          ],
+        );
+        const named = [own.postedOn, itself?.day].filter(
+          (day): day is string => Boolean(day) && means(day!),
+        );
+        const days = named.length ? [...new Set(named)] : [own.postedOn];
+        const { rows } = await client.query<{ id: string }>(
+          `SELECT DISTINCT d.record_id AS id FROM platform.trust_business_change_documents d
+            WHERE (d.tenant_id, d.environment_id, d.record_type, d.action_id) =
+                  ($5::uuid, $6::uuid, $1, $2)
+              AND EXISTS (SELECT 1 FROM unnest($3::timestamp[]) AS one(day)
+                    WHERE d.recorded_at >= one.day AT TIME ZONE $4
+                      AND d.recorded_at < (one.day + interval '1 day') AT TIME ZONE $4)`,
+          [
+            thing.entityId,
+            found.operationId,
+            days,
+            zone,
+            view.tenantId,
+            view.environmentId,
+          ],
+        );
+        return { days, posted: rows };
+      },
+    );
+    const { rows } = await moduleRead(options.pool, view, (client) =>
+      client.query<{ id: string; memo: string | null }>(
+        `SELECT x.${storage.id(header)}::text AS id, x.${storage.column(header, binding.roles.memo)}::text AS memo
+           FROM ${storage.table(header)} x
+          WHERE x.tenant_id = north_star_internal.trusted_tenant_id()
+            AND x.environment_id = north_star_internal.trusted_environment_id()
+            AND x.${storage.company(header)} = $1::uuid AND x.${storage.archived(header)} IS NULL
+            AND (x.${storage.column(header, binding.roles.date)}::date = ANY ($2::date[])
+              OR x.${storage.id(header)}::text = ANY ($4::text[]))
+          ORDER BY x.${storage.id(header)} = $3::uuid DESC, 1 LIMIT ${String(MOST_ALIKE)}`,
+        [thing.company, days, thing.recordId, posted.map(({ id }) => id)],
+      ),
+    );
+    const others: StepAlike[] = [];
+    for (const { id, memo } of rows) {
+      const one = await read(view, { ...thing, recordId: id }, null);
+      if (!one || one === 'withheld' || one.state !== 'open') continue;
+      const moved = movedBy(one.rows);
+      const number = String(one.entryNumber);
+      others.push({
+        recordId: id,
+        says: `${entry(one.entryNumber)} of ${one.postedOn}${memo ? `, “${memo}”` : ''}, ${one.currency} ${moneyText(moved)} (${one.rows.map(([account]) => account).join(', ')})`,
+        tells: [
+          `=${number}`,
+          ...['entry', 'number', 'no', 'no.', '#', 'entry number'].flatMap(
+            (word) => [`${word} ${number}`, `${word}${number}`],
+          ),
+          moved,
+          moneyText(moved),
+          ...(/\.0+$/u.test(moved)
+            ? [moved, moneyText(moved)].map((all) => all.replace(/\.0+$/u, ''))
+            : []),
+          ...(memo?.trim() ? [memo] : []),
+        ],
+      });
+    }
+    return others;
+  };
   return Object.freeze({
     kind: 'turnBack',
     may,
+    alike,
     /** Only on a journal that stands: not on a draft, nor on one taken back. */
     there: async (view: RequestRuntimeView, thing: StepThing) => {
       const found = await read(view, thing, null);
@@ -253,13 +395,15 @@ export function turnBackEngine(options: {
           kind: 'ask',
           parts: [],
           starts: { day: today },
+          // In words it is taken back as if it never was: in its own month.
+          unsaid: { day: postedOn },
           hints: [
             `${entry(entryNumber)} is dated ${postedOn}.${closedThrough ? ` The books are closed through ${closedThrough}.` : ''}`,
           ],
           problem: null,
         };
       if (closedThrough !== null && day <= closedThrough)
-        return refused('closed', closedWords(closedThrough));
+        return refused('closed', closedWords(closedThrough, today));
       if (day < postedOn) return refused('day', beforeWords(postedOn));
       if (day > today)
         return refused(
@@ -282,7 +426,7 @@ export function turnBackEngine(options: {
                 label: 'Turns back',
                 value: `${entry(entryNumber)}, dated ${postedOn}`,
               },
-              { label: 'On', value: day },
+              { label: 'On', value: withWeekday(day) },
             ],
           },
           {
@@ -307,9 +451,10 @@ export function turnBackEngine(options: {
           },
         ],
         agreed: input,
+        money: { currency: found.currency, total: movedBy(found.rows) },
         // The journal, the books and its accounts, found under the first lock.
         locks: null,
-        run: async ({ requestKey }) => {
+        run: async ({ requestKey, byAi }) => {
           try {
             const done = await options.operationGateway.invoke(
               view as never,
@@ -327,7 +472,7 @@ export function turnBackEngine(options: {
               },
               options.mediation.issueInvocation(
                 view as never,
-                'UI',
+                byAi ? 'AGENT' : 'UI',
                 thing.company ?? undefined,
               ),
             );

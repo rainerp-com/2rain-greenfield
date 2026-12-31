@@ -1,4 +1,4 @@
-// postgres-suite: postgres-863 (estimate 240 s)
+// postgres-suite: postgres-915 (estimate 240 s)
 /**
  * CHARGE-SPEED-1 on PostgreSQL: the records of a page and their lines ask
  * together. Every answer is the one each gives when it is asked for itself, one

@@ -2385,7 +2385,8 @@ part(
           `${NS}:permission.${JOB}_read`,
           `${NS}:permission.legal_entity_read`,
         ],
-        ticks: ROLE_CHOICES,
+        // The three of a role for an app stand on no role of a person.
+        ticks: ROLE_CHOICES.filter((tick) => !tick.startsWith('app')),
       },
     );
     assert.equal(composed.status, 'proposed', JSON.stringify(composed));

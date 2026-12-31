@@ -54,8 +54,7 @@ import {
 } from '../../canonical-model/src/record-fact.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
 import {
-  agentDelegationOf,
-  standingAuthorityOf,
+  whoActs,
   type TrustedRequestContext,
 } from '../../runtime/src/request-context.js';
 import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
@@ -410,8 +409,8 @@ export async function whoMayAsk(
   /** A run of a workflow: the one automation that is answered. */
   run = false,
 ): Promise<'notAPerson' | 'notHere' | null> {
-  if (agentDelegationOf(context) || standingAuthorityOf(context))
-    return 'notAPerson';
+  // DOOR-1: a program neither, until the slice that reads queries for one.
+  if (whoActs(context).kind !== 'person') return 'notAPerson';
   if (!here) return 'notHere';
   // Until the process that holds no login runs a company's code.
   if (isStaffRequest(context)) return 'notHere';

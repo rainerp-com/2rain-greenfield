@@ -88,8 +88,6 @@ export interface SourceAsked {
   readonly asItStands: boolean;
   /** Its figures are turned, as the line they are taken out of. */
   readonly turned: boolean;
-  /** Words that were sent and have no use here. */
-  readonly notUsed: readonly string[];
 }
 
 /** The line of what fits no line. No line can have this ID. */
@@ -422,9 +420,15 @@ export function askSource(
       throw new SourceAskProblem(`"${word}" is a list`);
     return value;
   };
-  const notUsed = Object.keys(words).filter(
+  // BOOKS-READ-1: a word that would choose rows or a time and is not known here
+  // refuses: the answer would be to another question.
+  const strange = Object.keys(words).filter(
     (word) => !(SOURCE_WORDS as readonly string[]).includes(word),
   );
+  if (strange.length)
+    throw new SourceAskProblem(
+      `A report or a source is not asked with ${strange.map((word) => `"${word}"`).join(', ')}. Its words: ${SOURCE_WORDS.join(', ')}`,
+    );
   const single = words.rows === true;
   if (words.rows !== undefined && typeof words.rows !== 'boolean')
     throw new SourceAskProblem('"rows" is true for the single rows');
@@ -632,12 +636,17 @@ export function askSource(
       '"compare" is before (the time just before), yearBefore, or {"from", "through"}',
     );
   if (single && (compare || against)) {
-    if (words.compare !== undefined)
-      notUsed.push('compare (single rows are of one time)');
+    if (words.compare !== undefined && words.compare !== null)
+      throw new SourceAskProblem(
+        'Single rows are of one time: leave "compare" out, or "rows"',
+      );
     compare = undefined;
     against = undefined;
   }
-  if (single && by.length) notUsed.push('by (single rows are not grouped)');
+  if (single && by.length)
+    throw new SourceAskProblem(
+      'Single rows are not grouped: leave "by" out, or "rows"',
+    );
 
   // ---- What the source asks of every report
   const chosen = new Map(
@@ -721,6 +730,5 @@ export function askSource(
     parameters,
     asItStands,
     turned,
-    notUsed,
   };
 }

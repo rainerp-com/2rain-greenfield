@@ -1,4 +1,5 @@
 import { saysItWaits, settlePress } from './ready-before.js';
+import { isRuntimeLogin, worksAsRuntimeLogin } from './runtime-logins.js';
 import { currencySentence } from '../../canonical-model/src/currency-words.js';
 import type { StateWriter } from './record-state-move.js';
 import type { LegacyStockApproval } from './stock-accounting-approval.js';
@@ -6228,8 +6229,8 @@ async function assertRuntimeLogin(client: PoolClient): Promise<void> {
        WHERE role.rolname = current_user`);
   const role = result.rows[0];
   if (
-    role?.currentRole !== 'north_star_runtime' ||
-    role.sessionRole !== 'north_star_runtime' ||
+    !role ||
+    !worksAsRuntimeLogin(role.currentRole, role.sessionRole) ||
     role.superuser ||
     role.bypassRls
   ) {
@@ -6256,7 +6257,7 @@ async function assumeModuleRole(client: PoolClient): Promise<void> {
   const assumed = role.rows[0];
   if (
     assumed?.currentRole !== 'north_star_module_runtime' ||
-    assumed.sessionRole !== 'north_star_runtime' ||
+    !isRuntimeLogin(assumed.sessionRole) ||
     assumed.superuser ||
     assumed.bypassRls
   ) {
@@ -6273,8 +6274,7 @@ async function resetModuleRole(client: PoolClient): Promise<void> {
     `SELECT current_user AS "currentRole", session_user AS "sessionRole"`,
   );
   if (
-    role.rows[0]?.currentRole !== 'north_star_runtime' ||
-    role.rows[0]?.sessionRole !== 'north_star_runtime'
+    !worksAsRuntimeLogin(role.rows[0]?.currentRole, role.rows[0]?.sessionRole)
   ) {
     throw postingError(
       'INVENTORY_POSTING_STORAGE_INVALID',

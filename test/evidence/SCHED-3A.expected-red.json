@@ -64,7 +64,7 @@
     {
       "name": "sched-3a-never-a-person-column",
       "claim": "No column that records a person, a decider or a right takes a robot.",
-      "file": "db/migrations/0245_standing_authority.sql",
+      "file": "db/migrations/0469_program_door.sql",
       "original": "    IF platform.is_standing_robot(NEW.tenant_id, (written->>named)::uuid) THEN",
       "replacement": "    IF false THEN",
       "test": {
@@ -100,9 +100,9 @@
     {
       "name": "sched-3a-one-person-predicate",
       "claim": "The shared predicate counts a robot as not a person, so it is no approver (amendment 10).",
-      "file": "db/migrations/0245_standing_authority.sql",
-      "original": "platform.is_ai_employee(t, e, p) OR platform.is_standing_robot(t, p)",
-      "replacement": "platform.is_ai_employee(t, e, p)",
+      "file": "db/migrations/0469_program_door.sql",
+      "original": "platform.is_ai_employee(t, e, p) OR platform.is_standing_robot(t, p) OR platform.is_program(t, p)",
+      "replacement": "platform.is_ai_employee(t, e, p) OR platform.is_program(t, p)",
       "test": {
         "files": ["test/postgres/standing-authority.test.ts"],
         "namePattern": "^(?:every place that asks whether somebody is a person answers no for a robot)$"
@@ -119,7 +119,7 @@
       "name": "sched-3a-no-minted-yes",
       "claim": "The process never signs a confirmation for work with nobody present.",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
-      "original": "    if (standingAuthorityOf(trustedContextForRequestRuntimeView(view)))\n      throw new SemanticOperationConfirmationRequiredError(operationId);\n",
+      "original": "    if (kind === 'scheduledRun' || kind === 'program')\n      throw new SemanticOperationConfirmationRequiredError(operationId);\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/standing-authority-run.test.ts"]

@@ -45,6 +45,10 @@ const SITES: Readonly<Record<string, readonly [number, string]>> = {
   'apps/api/src/contact-channel.ts': [1, 'customer contact channel delivery'],
   'apps/api/src/contact-document-scanner.ts': [1, 'ClamAV socket'],
   'apps/api/src/staff-erp-transport.ts': [1, 'identity origin (staff sign-in)'],
+  'apps/api/src/program-door.ts': [
+    1,
+    'the door for programs hands a call on, over a socket of this machine',
+  ],
   'apps/api/src/staged-scanner-client.ts': [
     1,
     'staged scanner worker on the host',

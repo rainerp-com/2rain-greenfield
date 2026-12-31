@@ -235,7 +235,7 @@
     {
       "name": "b301-closed-word-lost-in-the-database",
       "claim": "Every word closed since batch 293 stays closed in the database. The mutant loses the paper for each row of a report from the last text of the list, as a join does.",
-      "file": "db/migrations/0458_first_guess.sql",
+      "file": "db/migrations/0470_try_it_closed.sql",
       "original": "      ('addReportRevision','$.**.papers'),\n",
       "replacement": "",
       "test": {

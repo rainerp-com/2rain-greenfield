@@ -432,6 +432,9 @@ export const NEVER_OUT_UNSEEN =
   'It was never handed over, and something is still billed for it. Ask somebody who may see the invoices to look at it.';
 export const neverOutDraftUnseen = (made: string): string =>
   `A draft invoice made on ${made} still asks something for it and can no longer be issued: somebody who may see the invoices must archive that draft, its lines first.`;
+/** And of a record that was billed before its price rules were changed. */
+export const CHARGED_BEFORE_UNSEEN =
+  'Nothing was drafted. This record was already billed before the billing rules changed, and billing it again could charge the same thing twice. Ask somebody who may see the invoices to look at it, or put the earlier billing rules back, then generate charges again.';
 /** BILL-AT-CAP-1: why the period now running is not due, and from when. */
 export function nextDueWords(
   plan: Pick<AuthoredBillingPlan, 'bindings'>,

@@ -1,5 +1,5 @@
 {
-  "$comment": "Seconds of each test:unit:core file as GitHub measured it, node test runner per-file duration, three files at a time, and 6 s for each file to start (the parts took 4 to 11 s a file more than the files say): runs 52237424642 (parts 1 to 6 and 8, on 462244ce2) and 52252353165 (part 7, on b3fdd18bc), 2026-12-28. scripts/unit-parts.mjs places a new file by these; a file without an entry counts default seconds. BATCH-284's twelve new files: measured on its lane's machine under load. BATCH-289's own new files and those of batch 288 without a time: measured on its lane's machine, divided by what the files with a time took longer there. BATCH-290: 21 files had none; theirs are read in a sandbox and taken 1.48 times, as the median of the other files is. BATCH-291: twelve files, measured in a busy sandbox, with 6 s to start. BATCH-296: 28 new files, 15 from run 52883130704, 13 as one laptop took them.",
+  "$comment": "Seconds of each test:unit:core file as GitHub measured it, node test runner per-file duration, three files at a time, and 6 s for each file to start (the parts took 4 to 11 s a file more than the files say): runs 52237424642 (parts 1 to 6 and 8, on 462244ce2) and 52252353165 (part 7, on b3fdd18bc), 2026-12-28. scripts/unit-parts.mjs places a new file by these; a file without an entry counts default seconds. BATCH-284's twelve new files: measured on its lane's machine under load. BATCH-289's own new files and those of batch 288 without a time: measured on its lane's machine, divided by what the files with a time took longer there. BATCH-290: 21 files had none; theirs are read in a sandbox and taken 1.48 times, as the median of the other files is. BATCH-291: twelve files, measured in a busy sandbox, with 6 s to start. BATCH-296: 28 new files, 15 from run 52883130704, 13 as one laptop took them. BATCH-298: 13 files of 295, 297 and 298, measured in a sandbox, three at a time.",
   "default": 10,
   "files": {
     "test/unit/acct-doc-baseline.test.ts": 7,
@@ -751,6 +751,19 @@
     "test/unit/condition-words.test.ts": 9,
     "test/unit/declare-no-bill-yet-customize.test.ts": 12,
     "test/unit/declare-ready-set-customize.test.ts": 12,
-    "test/unit/staff-draft-steps.test.ts": 6
+    "test/unit/staff-draft-steps.test.ts": 6,
+    "test/unit/app-alone.test.ts": 35,
+    "test/unit/assistant-acts.test.ts": 14,
+    "test/unit/site-guest.test.ts": 6,
+    "test/unit/try-it.test.ts": 18,
+    "test/unit/try-it-price.test.ts": 11,
+    "test/unit/send-step.test.ts": 8,
+    "test/unit/program-fields-closed.test.ts": 6,
+    "test/unit/fields-naming-records.test.ts": 6,
+    "test/unit/site.test.ts": 7,
+    "test/unit/divide-amount.test.ts": 6,
+    "test/unit/said-entry.test.ts": 7,
+    "test/unit/program-door.test.ts": 9,
+    "test/unit/site-limits.test.ts": 19
   }
 }

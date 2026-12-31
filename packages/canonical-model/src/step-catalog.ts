@@ -20,7 +20,13 @@
  * posts or sends says so in `onlyByYes`: it runs under a person's yes that
  * showed its figures, be it the yes of its button, of a reviewed list of steps
  * or of an import; never by a company rule, and never with nobody there.
+ *
+ * An entry with `byAssistant` the AI of a person may do as well, by its name, for
+ * that person and under the limits of the company (`run-rights.ts`): its plan is
+ * the very review that a person gets, and the same engine does it.
+ * Never by a company rule, and never by code of a company's own.
  */
+import type { StepAsk, StepAskLines, StepAskType } from './asked-shape.js';
 import {
   DOCUMENT_SEND_REASON_MAXIMUM,
   DOCUMENT_SEND_TO_MAXIMUM,
@@ -73,6 +79,7 @@ import type { GatheredCostAct } from './gathered-cost.js';
 import { TAX_RETURNS_SOURCE, taxedDesign } from './tax-sources.js';
 import { writeOffOffers } from './write-off.js';
 import { CLOCK_SOURCE } from './clock-source.js';
+import { PROGRAM_SOURCES } from './program-source-ids.js';
 import { MAIL_SOURCES } from './mail-source-ids.js';
 import {
   flowTypes,
@@ -82,9 +89,9 @@ import {
 } from './workflow-sources.js';
 import { cameraReads, LIVE_CODES_SOURCE } from './record-codes.js';
 import { REMEMBERED_SOURCE } from './starting-value-schema.js';
+import { wayFor } from './send-ways.js';
 import { isLabel } from './label-paper.js';
 import { numberedParts } from './numbered-parts.js';
-import type { AskList } from './engine-sources.js';
 import { BOOKS_ACTS, type BooksAct, type BooksActKind } from './books-acts.js';
 import { ACCOUNT_KIND_CHOICES } from './account-kinds.js';
 import {
@@ -150,6 +157,7 @@ export type StepEngineKind =
   | 'sendBackRequest'
   | 'ledgerFile'
   | 'turnBack'
+  | 'repeat'
   | 'moveMoney'
   | 'nameStatementAccount'
   | 'bringInStatement'
@@ -194,6 +202,15 @@ export type StepEngineKind =
   | 'liftAiLimit'
   | 'stopBulkJob'
   | 'takeActBack'
+  | 'connectApp'
+  | 'chooseAppRole'
+  | 'newAppKey'
+  | 'endAppKeys'
+  | 'turnAppOff'
+  | 'turnAppOn'
+  | 'pauseApp'
+  | 'undoAppAct'
+  | 'endApp'
   | 'sayRight'
   | 'addCode'
   | 'makeCode'
@@ -204,6 +221,7 @@ export type StepEngineKind =
   | 'goTo'
   | 'countLine'
   | 'openCamera'
+  | 'send'
   | 'connectMailbox'
   | 'renewMailbox'
   | 'connectOutlook'
@@ -363,6 +381,18 @@ export interface StepCatalogEntry {
    * the mark that it was done, has it.
    */
   readonly workflowMayPrepare?: true;
+  /**
+   * The company's assistant may do it for a person, by its name and by the same
+   * engine as a button. The closed list is this mark: each act gets it after a
+   * review of its own. Absent means never, and never with `ownerOnly`.
+   *
+   * `withYes` (SAY-ENTRY-1): on a card that the person says yes to, where the
+   * design has the act and with the right to the operations it runs.
+   * `alone` (AI-SEND-1): under the limits of the company, asked first only where
+   * one of them says so. It rests on no operation: its engine alone says who
+   * may, and says what it is to those limits (`StepReading.deed`).
+   */
+  readonly byAssistant?: 'withYes' | 'alone';
   /** BOOKS-START-1: it may stand in a ready-made set, whose one yes covers
    * several acts, and how it is then taken back. Absent means never. Only an act
    * whose review writes nothing, and that leaves a receipt under the key it was
@@ -433,6 +463,8 @@ export interface StepRow {
   readonly asks: readonly StepAsk[];
 }
 
+export type { StepAsk, StepAskLines, StepAskType } from './asked-shape.js';
+
 /**
  * What a press acts on: the record of the page, a saved line, all records of a
  * list, or one row of a source an engine declares (`engine-sources.ts`), by the
@@ -448,78 +480,6 @@ export type StepOn =
    * a list, and on its page where it is a record. */
   | 'row'
   | { readonly row: string };
-
-export type StepAskType =
-  /** One of what the engine offers. */
-  | 'choice'
-  /** BOOKS-PARTS-1: as many of what the engine offers as are ticked; the answer
-   * is their IDs with a comma between. None is an answer too. */
-  | 'several'
-  /** A record, looked for by its name. */
-  | 'record'
-  /** A company this person works in. */
-  | 'company'
-  /** An exact decimal above nothing. */
-  | 'quantity'
-  | 'amount'
-  /** `YYYY-MM-DD`. */
-  | 'day'
-  /** A minute of the wall clock, `YYYY-MM-DDTHH:MM`. */
-  | 'minute'
-  | 'yesNo'
-  | 'text'
-  /** MAIL-1: a password or a key. It is sealed when it arrives (`StepEngine.seal`):
-   * what a page carries after that is only the sealed text, no page draws it, and a
-   * company can fill none in on a button. */
-  | 'secret'
-  /** BANK-LINES-1: a file. The page sends it, it is read off the server's own
-   * thread and its rows are held for a while; the answer is the ID they are held
-   * under and the file's name, never the file. */
-  | 'file';
-export interface StepAsk {
-  readonly id: string;
-  /** Our words; a company may put its own on the button. */
-  readonly label: string;
-  readonly type: StepAskType;
-  readonly required: boolean;
-  /** `now`: it starts with what the thing has. */
-  readonly starts: 'now' | 'empty';
-  readonly maximumLength?: number;
-  /** SCAN-1: a text that is a code: a scanner may type it and end with Enter. */
-  readonly takes?: 'code';
-  /** SCAN-1: a scanned record may answer it, where a company says so. */
-  readonly scanned?: true;
-  /** What it offers depends on the answer to this one, asked before it: beside
-   * that one stands a button that brings what is offered up to date. */
-  readonly after?: string;
-  /** BUTTON-FORMS-1: what is typed here never stands in an address. */
-  readonly private?: true;
-  /** BOOKS-EASE-1: it is picked from the rows of a source of
-   * `engine-sources.ts`, in the company of the form, as this person may read
-   * them. Where they may not, a choice is typed as text. What an engine offers
-   * for the same ask goes first; and what is sent is no proof of anything. */
-  readonly from?: AskList;
-  /** BOOKS-EASE-1: the answer is a number or a code that a person can write as
-   * well. Where nothing is offered, or the engine says that its list is not whole
-   * (`StepAsking.partly`), it is written, and the engine judges it. */
-  readonly written?: true;
-  /** Of a `choice` that is the same for everybody: what there is. */
-  readonly options?: readonly {
-    readonly id: string;
-    readonly label: string;
-  }[];
-}
-/** A group of asks that repeats: the lines of a transfer. */
-export interface StepAskLines {
-  readonly id: string;
-  readonly label: string;
-  readonly type: 'lines';
-  /** More is a refusal in words, never a cut. */
-  readonly most: number;
-  /** It may be left empty; without this one line at least is filled in. */
-  readonly optional?: true;
-  readonly asks: readonly StepAsk[];
-}
 
 /** Where an entry is there: a record type, or a source whose rows are of none;
  * and the operations it rests on. Their rights are asked again at every press,
@@ -1039,8 +999,6 @@ const listsRecords = (surface: Row): boolean => {
   );
 };
 const linkedLists = ({ part }: DesignIndex): readonly StepOffer[] => {
-  const idOf = (value: unknown) =>
-    String((value as Row | undefined)?.targetId ?? '');
   const queries = new Map(
     part('queries').map((one) => [String(one.queryId), one]),
   );
@@ -1072,8 +1030,6 @@ const linkedLists = ({ part }: DesignIndex): readonly StepOffer[] => {
 /** The types whose saved records are filled in with lines, on a form of theirs,
  * where a line links to another record. */
 const countedLines = ({ part, operationsOf }: DesignIndex) => {
-  const idOf = (value: unknown) =>
-    String((value as Row | undefined)?.targetId ?? '');
   const relations = new Map(
     part('relations').map((one) => [String(one.relationId), one]),
   );
@@ -1094,24 +1050,15 @@ const countedLines = ({ part, operationsOf }: DesignIndex) => {
       : [];
   });
 };
-/** SCAN-1: every type and every source of rows that has a page, once the camera
- * may read codes. The query it names is that of the type the camera is for. */
-const cameraPages = ({ part }: DesignIndex): readonly StepOffer[] => {
-  const idOf = (value: unknown) =>
-    String((value as Row | undefined)?.targetId ?? '');
-  const queries = part('queries');
-  const coded = part('recordCodes').find(({ camera }) => camera === true);
-  const read = queries.find(
-    (one) =>
-      one.queryType === 'get' &&
-      one.lifecycle !== 'retired' &&
-      !one.readModel &&
-      idOf(one.sourceEntity) === coded?.entityId,
-  );
-  if (!coded || !read) return [];
-  const operationIds = [String(read.queryId)];
+const idOf = (value: unknown) =>
+  String((value as Row | undefined)?.targetId ?? '');
+/** Every type and every source of rows that has a page. */
+const everyPage = (
+  { part }: DesignIndex,
+  offer: Pick<StepOffer, 'operationIds' | 'needs'>,
+): readonly StepOffer[] => {
   const typeOf = new Map(
-    queries.map((one) => [String(one.queryId), idOf(one.sourceEntity)]),
+    part('queries').map((one) => [String(one.queryId), idOf(one.sourceEntity)]),
   );
   return part('surfaces').flatMap((surface): StepOffer[] => {
     if (
@@ -1122,11 +1069,27 @@ const cameraPages = ({ part }: DesignIndex): readonly StepOffer[] => {
     const entityId = typeOf.get(idOf(surface.dataSource));
     const sourceId = (surface.list as Row | undefined)?.sourceId;
     return entityId
-      ? [{ entityId, operationIds }]
+      ? [{ ...offer, entityId }]
       : typeof sourceId === 'string'
-        ? [{ sourceId, operationIds }]
+        ? [{ ...offer, sourceId }]
         : [];
   });
+};
+/** SCAN-1: all of them, once the camera may read codes. The query it names is
+ * that of the type the camera is for. */
+const cameraPages = (index: DesignIndex): readonly StepOffer[] => {
+  const { part } = index;
+  const queries = part('queries');
+  const coded = part('recordCodes').find(({ camera }) => camera === true);
+  const read = queries.find(
+    (one) =>
+      one.queryType === 'get' &&
+      one.lifecycle !== 'retired' &&
+      !one.readModel &&
+      idOf(one.sourceEntity) === coded?.entityId,
+  );
+  if (!coded || !read) return [];
+  return everyPage(index, { operationIds: [String(read.queryId)] });
 };
 const CODE_REFUSALS = {
   ...BUTTON_REFUSALS,
@@ -1404,6 +1367,19 @@ const postsJournal = ({ part }: DesignIndex): readonly Row[] =>
       (documentPosting as Row | undefined)?.engine === JOURNAL_ENGINE,
   );
 
+/** Where a company added journals that repeat: what writes one there. */
+const repeatsJournals = (index: DesignIndex): readonly StepOffer[] => {
+  const writes = writesJournal(index);
+  return writes
+    ? index
+        .part('monthlyBooks')
+        .filter(({ part }) => part === 'repeatingJournal')
+        .map(({ entityId }) => ({
+          entityId: String(entityId),
+          operationIds: writes.slice(0, 2),
+        }))
+    : [];
+};
 /** TAX-BOXES-1: a design with tax and a journal of its own: a return is filed by
  * the journal's Post, so its right is asked. */
 const filesReturns = (index: DesignIndex): readonly string[] | null => {
@@ -1413,6 +1389,66 @@ const filesReturns = (index: DesignIndex): readonly string[] | null => {
 
 const ONLY_A_PERSON =
   'a workflow asks a person, and only that person answers, one row at a time';
+/** DOOR-1: an act on the apps of a company; its engine says who may, for every
+ * row. The database asks the same again. */
+const OWNER_CONNECTS = 'Only the owner of the company.';
+const appAct = (
+  kind: StepEngineKind,
+  {
+    on,
+    label,
+    does,
+    whoMay = OWNER_CONNECTS,
+    asks = [],
+    reads,
+    again,
+    undo,
+    of = PROGRAM_SOURCES.apps,
+  }: Pick<StepButton, 'label' | 'does' | 'reads' | 'again' | 'undo'> & {
+    readonly on?: 'list';
+    /** The list whose rows it is on. */
+    readonly of?: string;
+    readonly whoMay?: string;
+    readonly asks?: readonly StepAsk[];
+  },
+): StepCatalogEntry =>
+  engine(kind, ['record', 'state'], {
+    notAStep: 'a person says it of one app at a time',
+    button: {
+      version: 1,
+      on: on ?? { row: of },
+      label,
+      does,
+      asks,
+      whoMay,
+      offered: {
+        byDesign: () => [{ sourceId: of, operationIds: [], needs: 'any' }],
+      },
+      keys: 'derived',
+      reads,
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed: 'This is not yours to do here.',
+        input: 'Something filled in cannot be used. Nothing was changed.',
+      },
+      again,
+      undo,
+      compared: 'underLocks',
+    },
+  });
+const appText = (
+  id: string,
+  label: string,
+  maximumLength: number,
+): StepAsk => ({
+  id,
+  label,
+  type: 'text',
+  required: true,
+  starts: 'empty',
+  maximumLength,
+});
+
 /** MAIL-1: the lists of the mail of a design that sends papers. MAIL-2: what is
  * read is there in every design. */
 const ofMail =
@@ -1551,10 +1587,9 @@ const mailAct = (
 const answersWorkflows =
   (sourceId: string, of: 'acted' | 'started') =>
   ({ part }: DesignIndex): readonly StepOffer[] => {
-    const workflows = part('workflows');
-    if (!workflows.length) return [];
     const types = flowTypes({
-      workflows,
+      workflows: part('workflows'),
+      staffRoles: part('staffRoles'),
       operations: part('operations'),
       queries: part('queries'),
     })[of];
@@ -1577,7 +1612,7 @@ const WORKFLOW_REFUSALS = {
     'It rests on something that is not shown to you, so you cannot answer it. Ask somebody who may see all of it.',
   gone: 'A record it rests on is archived or gone. Nothing was done.',
   refused: 'The act cannot be done now. Nothing was done.',
-  closed: 'Answering a workflow is not open in this company yet.',
+  closed: 'Answering a workflow or an app is not open in this company yet.',
 } as const;
 /** MADE-COST-1: where a type's cost is gathered, by the operation of its act. */
 const gatheredCost =
@@ -3731,7 +3766,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       version: 1,
       on: { row: WORKFLOW_OPEN_SOURCE },
       label: 'Answer',
-      does: 'It gives the answer to a question that the assistant of somebody asked this person. The assistant goes on with it. It is never a yes to anything that the assistant has planned.',
+      does: 'It gives the answer to a question that the assistant of somebody asked this person. The assistant goes on with it. It is never a yes to anything that the assistant has planned. Of a message it only says that this person has read it.',
       asks: [
         {
           id: 'how',
@@ -3808,13 +3843,13 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       version: 1,
       on: { row: WORKFLOW_OPEN_SOURCE },
       label: 'Say yes',
-      does: 'It does what a workflow of yours has prepared: the person reads the act’s own review, with its figures as they are now, and does it by their own press and with their own rights. It is a press, not an approval.',
+      does: 'It does what a workflow of yours has prepared or an app of yours asks for: the person reads the act’s own review, with its figures as they are now, and does it by their own press and with their own rights. It is a press, not an approval.',
       asks: [],
       rightsByRow: true,
       offered: { byDesign: answersWorkflows(WORKFLOW_OPEN_SOURCE, 'acted') },
       keys: 'derived',
       reads: [
-        'which workflow has prepared it, and what it says',
+        'which workflow has prepared it or which app asks, and what it says',
         'what changed since then, where the person may read it',
         'what the act does, worked out now',
       ],
@@ -3832,7 +3867,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       version: 1,
       on: { row: WORKFLOW_OPEN_SOURCE },
       label: 'Say no',
-      does: 'It tells the workflow no. Nothing is done, and the workflow goes on with that answer.',
+      does: 'It says no to the workflow or the app that asks. Nothing is done, and a workflow goes on with that answer.',
       asks: [
         {
           id: 'reason',
@@ -3846,7 +3881,9 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       rightsByRow: true,
       offered: { byDesign: answersWorkflows(WORKFLOW_OPEN_SOURCE, 'acted') },
       keys: 'derived',
-      reads: ['which workflow has prepared it, and what it says'],
+      reads: [
+        'which workflow has prepared it or which app asks, and what it says',
+      ],
       refusals: WORKFLOW_REFUSALS,
       again: 'A second press finds it answered and changes nothing.',
       undo: 'Do the act by hand on its record.',
@@ -4096,6 +4133,121 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       undo: 'A run that goes on can be stopped. One that was put away stays so.',
       compared: 'underLocks',
     },
+  }),
+  // DOOR-1: a company's own programs, each an act on the list of its apps.
+  connectApp: appAct('connectApp', {
+    on: 'list',
+    label: 'Connect an app',
+    does: 'It writes down an app that may read lists of your company. The app gets nothing by it: it needs a role of its own, your passkey and a key.',
+    asks: [
+      appText('name', 'Name of the app', 80),
+      appText('madeBy', 'Who made it and looks after it', 120),
+      appText('dataGoes', 'Where what it reads goes', 200),
+    ],
+    reads: ['the name, who made it, where the data goes, and what comes next'],
+    again: 'A second press finds it there and makes no second one.',
+    undo: { entry: 'endApp' },
+  }),
+  chooseAppRole: appAct('chooseAppRole', {
+    label: 'What it may read',
+    does: 'It gives this app a role that you made for apps in Customize. What is more than you signed before counts after your passkey, not sooner.',
+    asks: [
+      {
+        id: 'role',
+        label: 'Role for the app',
+        type: 'choice',
+        required: true,
+        starts: 'empty',
+      },
+      {
+        id: 'aDay',
+        label: 'How many changes a day may it make by itself?',
+        type: 'quantity',
+        required: false,
+        starts: 'now',
+      },
+    ],
+    reads: [
+      'what the app reads now, and what the role lets it read',
+      'how many changes a day it may make by itself: a new app starts with 1,000; left empty: no limit',
+    ],
+    again: 'A second press chooses the same role and gives nothing more.',
+    undo: { entry: 'chooseAppRole' },
+  }),
+  newAppKey: appAct('newAppKey', {
+    label: 'New key',
+    does: 'It makes a key for this app and shows it once. The key before it ends, now or after some days.',
+    asks: [
+      {
+        id: 'oldKey',
+        label: 'How long the old key still works',
+        type: 'choice',
+        required: true,
+        starts: 'now',
+      },
+    ],
+    reads: ['which app it is, and until when its old key works'],
+    again: 'A second press makes no second key and shows none.',
+    undo: { entry: 'endAppKeys' },
+  }),
+  endAppKeys: appAct('endAppKeys', {
+    label: 'End its keys',
+    does: 'Every key of this app ends now, also one that was to end later. Its next call is refused.',
+    reads: ['which app it is, and when its key was last used'],
+    again: 'A second press finds no key and changes nothing.',
+    undo: 'An ended key never counts again. Make a new one.',
+  }),
+  turnAppOff: appAct('turnAppOff', {
+    label: 'Turn off',
+    does: 'The app reads and does nothing from now on, also in the middle of a call. What it did stays, and its keys stay.',
+    whoMay: 'The owner of the company, and who manages its connections.',
+    reads: ['which app it is, and when its key was last used'],
+    again: 'A second press finds it off and changes nothing.',
+    undo: { entry: 'turnAppOn' },
+  }),
+  turnAppOn: appAct('turnAppOn', {
+    label: 'Turn on again',
+    does: 'The app reads again what you signed for it, with the key it had. What was ticked since then waits for your passkey.',
+    reads: ['which app it is, and since when it is off'],
+    again: 'A second press finds it on and changes nothing.',
+    undo: { entry: 'turnAppOff' },
+  }),
+  pauseApp: appAct('pauseApp', {
+    of: PROGRAM_SOURCES.unusual,
+    label: 'Pause',
+    does: 'The app reads and does nothing from now on, also in the middle of a call. What it did stays, and its keys stay.',
+    whoMay: 'The owner of the company, and who manages its connections.',
+    reads: ['which app it is, and when its key was last used'],
+    again: 'A second press finds it off and changes nothing.',
+    undo: { entry: 'turnAppOn' },
+  }),
+  undoAppAct: {
+    ...appAct('undoAppAct', {
+      of: PROGRAM_SOURCES.did,
+      label: 'Undo',
+      does: 'A record that the app made is put away. Of a record that it changed, the fields get the values back that stood there before. It is done by the person, with their own right, and stands in the history as theirs.',
+      whoMay:
+        'The owner of the company, who also has to hold the right to do it by hand.',
+      reads: [
+        'what the app wrote, and what stands there now',
+        'whether somebody changed it since',
+      ],
+      again: 'What is undone already is not undone a second time.',
+      undo: 'A record that was put away can be restored on its own page. A value is typed again.',
+    }),
+    ticked: {
+      by: 'row',
+      together: ['each'],
+      most: 50,
+      says: 'Each ticked change is undone by itself. One that somebody worked on since is left as it is, and you are told which.',
+    },
+  },
+  endApp: appAct('endApp', {
+    label: 'End',
+    does: 'The app is ended for good, with all its keys. What was refused of it stays in the list.',
+    reads: ['which app it is, and that it cannot come back'],
+    again: 'A second press finds it ended and changes nothing.',
+    undo: 'An ended app does not come back. Connect it again as a new one.',
   }),
   // MAIL-1: a company's own mailbox, and what became of its emails. Each is an act
   // of the mail engine on a list over what it lets others list.
@@ -5183,12 +5335,67 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       },
     }),
     onlyByYes: 'posts',
+    byAssistant: 'withYes',
     ticked: {
       by: 'row',
       together: ['each'],
       most: 20,
       says: 'The exact opposite of each ticked journal is posted on the day that is named. Each happens once.',
     },
+  },
+  // SAY-ENTRY-1: a journal that stands ready again each month (BOOKS-MONTH-1),
+  // where the company added that part to its journals.
+  repeat: {
+    ...engine('repeat', ['record', 'figures'], {
+      notAStep: 'a person says until when it repeats, and reads every line',
+      button: {
+        version: 1,
+        on: 'record',
+        label: 'Repeat this journal',
+        does: 'Its lines stand ready again each month, until the last month a person names. It posts nothing.',
+        asks: [
+          {
+            id: 'first',
+            label: 'First day it repeats on',
+            type: 'day',
+            required: true,
+            starts: 'now',
+          },
+          {
+            id: 'last',
+            label: 'Not after this day',
+            type: 'day',
+            required: true,
+            starts: 'empty',
+          },
+          {
+            id: 'prepared',
+            label: 'Prepare each draft by itself on its day',
+            type: 'yesNo',
+            required: false,
+            starts: 'empty',
+          },
+        ],
+        offered: { byDesign: repeatsJournals },
+        reads: ['the journal and every line of it, and what repeats already'],
+        refusals: {
+          ...BUTTON_REFUSALS,
+          notAllowed:
+            'You need the right to read and make journals here. Nothing was set up.',
+          refused: 'The books refused it. Nothing was set up.',
+          already: 'This journal repeats already. Change or stop that one.',
+          days: 'Name a first day, and a last one after it.',
+        },
+        again: 'A second press finds it set up and says so.',
+        undo: 'Stop it on the page of the journals that repeat.',
+        compared: {
+          before:
+            'The lines are compared before the yes; the ledger checks accounts and sums again.',
+        },
+        keys: 'derived',
+      },
+    }),
+    byAssistant: 'withYes',
   },
   // BOOKS-GAPS-1: money that went from one own account to another. It is an
   // ordinary journal of two lines, so all that knows a journal knows it.
@@ -5437,6 +5644,15 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           required: false,
           starts: 'now',
         },
+        // AI-SEND-1: in place of an amount, never beside one.
+        {
+          id: 'many',
+          label:
+            'Only above so many in one chat: records, or people who are told something (empty: any number)',
+          type: 'quantity',
+          required: false,
+          starts: 'empty',
+        },
         {
           id: 'goesBy',
           label:
@@ -5485,6 +5701,64 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'form',
     },
   }),
+  // AI-SEND-1: a message, by the first way that fits who receives it
+  // (`send-ways.ts`). Today that is a person of the company, in the program.
+  send: {
+    ...engine('send', ['record', 'person', 'value'], {
+      notAStep: 'a person writes the words and reads them before they go',
+      button: {
+        version: 1,
+        on: 'page',
+        label: 'Send a message',
+        does: 'It puts a message into the list of what is asked of one person of this company. That person marks it as read; nothing else follows from it. On the page of a record the message names that record, and only who may open the record can open it from there.',
+        asks: [
+          {
+            id: 'to',
+            label: 'To',
+            type: 'record',
+            required: true,
+            starts: 'empty',
+          },
+          {
+            id: 'words',
+            label: 'Message',
+            type: 'text',
+            required: true,
+            starts: 'empty',
+            maximumLength: wayFor('colleague', 'words')!.longest,
+          },
+        ],
+        anywhere: true,
+        offered: {
+          byDesign: (index) =>
+            everyPage(index, { operationIds: [], needs: 'any' }),
+        },
+        whoMay: 'a person who works in this company',
+        reads: [
+          'who gets it and from whom',
+          'the words',
+          'the record it names',
+        ],
+        refusals: {
+          ...BUTTON_REFUSALS,
+          notAllowed:
+            'Only somebody who works in this company can send a message here.',
+          notFound: 'The record is not here, or you cannot open it.',
+          gone: 'This person cannot be sent anything in this company now. Nothing was sent.',
+          closed: 'Messages are not open in this company yet.',
+        },
+        again:
+          'The same form sends one message. Another form sends another one.',
+        undo: 'A message that went cannot be taken back.',
+        compared: {
+          before:
+            'Who gets it, the words and the record are compared. Whether that person still works here is asked again when it is sent.',
+        },
+        keys: 'derived',
+      },
+    }),
+    byAssistant: 'alone',
+  },
   // ACCRUE-1: what is expected and not here. A draft, and two words of a person.
   draftNoBillYet: engine('draftNoBillYet', ['record', 'draft', 'figures'], {
     notAStep: 'a person reads why it is expected, and says yes to the draft',
@@ -6695,6 +6969,18 @@ export function buttonEntry(kind: string): StepButtonEntry | null {
     ? (entry as StepButtonEntry)
     : null;
 }
+
+/** AI-SEND-1: what stands for an operation where an entry was done by itself: in
+ * a plan, in a limit and on its receipt. */
+export const catalogueActId = (kind: string): string =>
+  `northstar.steps:act.${kind.replace(/[A-Z]/gu, (letter) => `_${letter.toLowerCase()}`)}`;
+
+/** The entry that such a name stands for; null: it is an operation's, or gone. */
+export const entryOfActId = (actId: string): StepButtonEntry | null =>
+  buttonEntry(
+    Object.keys(STEP_CATALOG).find((kind) => catalogueActId(kind) === actId) ??
+      '',
+  );
 
 export interface OfferedStep {
   readonly entry: StepButtonEntry;

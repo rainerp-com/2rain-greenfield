@@ -8,6 +8,7 @@
  * Both are `judged`: who is told of a row is asked for each row, of the act's
  * own right, the record's own read and all that the run had read before.
  */
+import type { Condition } from './condition.js';
 import {
   registerEngineSourceProvider,
   type EngineColumnDeclaration,
@@ -25,8 +26,12 @@ export const WORKFLOW_FAILED_SOURCE = `${P}:source.failed`;
 /** ASK-PERSON-1: the part of `open` with the questions to the person looking.
  * They are of no record type, and nobody else is told of them. */
 export const WORKFLOW_ASKS_PART = `${P}:part.asks`;
+/** AI-SEND-1: the part of `open` with the messages to the person looking, by
+ * the step `send`. They wait for no answer but that they were read. */
+export const WORKFLOW_TELLS_PART = `${P}:part.messages`;
 export const WORKFLOW_COLUMN = {
   record: `${P}:column.record`,
+  sort: `${P}:column.sort`,
   title: `${P}:column.title`,
   act: `${P}:column.act`,
   says: `${P}:column.says`,
@@ -41,6 +46,12 @@ export const WORKFLOW_COLUMN = {
   yours: `${P}:column.yours`,
   owner: `${P}:column.owner`,
   goesOn: `${P}:column.goes_on`,
+} as const;
+/** AI-SEND-1: what a row of `open` is, by the option of the column. */
+export const WORKFLOW_SORTS = {
+  act: `${P}:sort.act`,
+  question: `${P}:sort.question`,
+  message: `${P}:sort.message`,
 } as const;
 /** How a step of a run stands, by the option of the column. */
 export const WORKFLOW_STANDS = {
@@ -64,8 +75,12 @@ export const WORKFLOW_YOURS = {
 } as const;
 /** SOURCES-MORE-1: what waits for this person and is no row of the list. */
 export const WORKFLOW_ELSEWHERE = {
-  one: 'more thing a workflow asks waits for you outside this list, such as in another company',
-  many: 'more things that workflows ask wait for you outside this list, such as in another company',
+  one: 'more thing waits for you outside this list, such as in another company',
+  many: 'more things wait for you outside this list, such as in another company',
+} as const;
+const WORKFLOW_APP_ELSEWHERE = {
+  one: 'more thing that a workflow or an app asks waits for you outside this list, such as in another company',
+  many: 'more things that workflows and apps ask wait for you outside this list, such as in another company',
 } as const;
 /** The most rows one read goes over; more is a refusal in words. */
 export const WORKFLOW_ROWS_LIMIT = 500;
@@ -88,6 +103,26 @@ export const proposedActs = (revision: unknown): readonly string[] => [
     ),
   ),
 ];
+/** The acts that an app of the company may ask a person for, by the roles for
+ * apps of a design (`askableActs`). */
+export const askedByApps = (revision: unknown): readonly string[] => {
+  const named = new Set(
+    rowsOf(revision, 'staffRoles').flatMap(
+      ({ choices, applicationPermissions }) =>
+        Array.isArray(choices) && choices.includes('app')
+          ? ((applicationPermissions as readonly string[] | undefined) ?? [])
+          : [],
+    ),
+  );
+  return named.size
+    ? rowsOf(revision, 'operations').flatMap(
+        ({ operationId, permission, lifecycle }) =>
+          lifecycle !== 'retired' && named.has(target(permission) ?? '')
+            ? [String(operationId)]
+            : [],
+      )
+    : [];
+};
 /** The record types a row of each source can stand for. `started`: those whose
  * records start a workflow. `acted`: those a proposed act is about, and, where a
  * workflow may do something itself after a yes, those that start it. */
@@ -95,7 +130,7 @@ export function flowTypes(revision: unknown): {
   readonly acted: readonly string[];
   readonly started: readonly string[];
 } {
-  const acts = new Set(proposedActs(revision));
+  const acts = new Set([...proposedActs(revision), ...askedByApps(revision)]);
   const readsOne = new Map(
     acts.size
       ? rowsOf(revision, 'queries').flatMap((one) =>
@@ -173,6 +208,8 @@ export const workflowColumns = (
   /** Of what waits: whether a workflow may propose something here. One that the
    * clock starts may do so about no record type (START-1). */
   flows = typeIds.length > 0,
+  /** An app asks here too, also for a record that is not there yet. */
+  apps = false,
 ): readonly EngineColumnDeclaration[] =>
   sourceId === WORKFLOW_FAILED_SOURCE
     ? [
@@ -225,13 +262,36 @@ export const workflowColumns = (
             flows ? 'What it would do' : 'What to do',
             false,
           ),
-          text(
-            WORKFLOW_COLUMN.says,
-            flows ? 'What the workflow says' : 'What is asked',
-          ),
+          // Of an act, a question and a message alike.
+          text(WORKFLOW_COLUMN.says, 'What it says'),
+          {
+            columnId: WORKFLOW_COLUMN.sort,
+            label: 'Kind',
+            value: {
+              kind: 'choice' as const,
+              options: [
+                ...(flows
+                  ? [{ optionId: WORKFLOW_SORTS.act, label: 'Yes or no' }]
+                  : []),
+                { optionId: WORKFLOW_SORTS.question, label: 'Question' },
+                {
+                  optionId: WORKFLOW_SORTS.message,
+                  label: 'Message',
+                  opens: 'Open',
+                },
+              ],
+            },
+          },
           // Every kind of asker by its name; a question has no workflow.
           text(WORKFLOW_COLUMN.asker, 'Asked by', false),
-          ...(flows ? [text(WORKFLOW_COLUMN.workflow, 'Workflow')] : []),
+          ...(flows
+            ? [
+                text(
+                  WORKFLOW_COLUMN.workflow,
+                  apps ? 'Workflow or app' : 'Workflow',
+                ),
+              ]
+            : []),
           {
             columnId: WORKFLOW_COLUMN.since,
             label: 'Since',
@@ -287,9 +347,30 @@ export const workflowColumns = (
           },
         ];
 
+const oldestFirst = [
+  { column: WORKFLOW_COLUMN.since, direction: 'ascending' as const },
+];
+/** Whether a row is a message, which waits for no answer. */
+const messages = (operator: 'equal' | 'notEqual'): Condition => ({
+  schemaVersion: 'v6',
+  kind: 'comparison',
+  operator,
+  left: {
+    kind: 'engine',
+    schemaVersion: 'v6',
+    valueId: WORKFLOW_COLUMN.sort,
+  },
+  right: {
+    kind: 'literal',
+    schemaVersion: 'v6',
+    scalar: { kind: 'text', value: WORKFLOW_SORTS.message },
+  },
+});
+
 registerEngineSourceProvider({
   provider: P,
   sources(revision): readonly EngineSourceDeclaration[] {
+    const apps = askedByApps(revision).length > 0;
     const listOf = new Map(
       rowsOf(revision, 'queries').flatMap((one) =>
         one.queryType === 'list' && one.lifecycle !== 'retired'
@@ -377,7 +458,11 @@ registerEngineSourceProvider({
     // A design without any has no page for a question to stand on.
     if (!acted.length && !companyBy.length) return [];
     // The design's own workflows may propose nothing, and a person still be asked.
-    const label = acted.length ? 'Proposed by a workflow' : 'Asked of you';
+    const label = !acted.length
+      ? 'Asked of you'
+      : apps
+        ? 'Asked by a workflow or an app'
+        : 'Proposed by a workflow';
     const common = {
       speaksOf: 'now' as const,
       companies: 'one' as const,
@@ -392,13 +477,16 @@ registerEngineSourceProvider({
           ...(acted.length > 0 && RECORDS),
           sourceId: WORKFLOW_OPEN_SOURCE,
           label,
-          row: acted.length
-            ? 'One act that a workflow of your own has prepared and that waits for a person, or one question that waits for your answer.'
-            : 'One question that waits for your answer.',
+          row: !acted.length
+            ? 'One question that waits for your answer, or one message that you have not read.'
+            : apps
+              ? 'One act that a workflow or an app of your own asks for and that waits for a person, one question that waits for your answer, or one message that you have not read.'
+              : 'One act that a workflow of your own has prepared and that waits for a person, one question that waits for your answer, or one message that you have not read.',
           columns: workflowColumns(
             WORKFLOW_OPEN_SOURCE,
             typeIds(acted),
             acted.length > 0,
+            apps,
           ),
           parts: [
             ...acted,
@@ -408,9 +496,15 @@ registerEngineSourceProvider({
               rests: { queryIds: [], fieldIds: [] },
               toViewer: true as const,
             },
+            {
+              partId: WORKFLOW_TELLS_PART,
+              label: 'Messages to you',
+              rests: { queryIds: [], fieldIds: [] },
+              toViewer: true as const,
+            },
           ],
           companyBy,
-          elsewhere: WORKFLOW_ELSEWHERE,
+          elsewhere: apps ? WORKFLOW_APP_ELSEWHERE : WORKFLOW_ELSEWHERE,
           order: [
             {
               columnId: WORKFLOW_COLUMN.since,
@@ -431,12 +525,21 @@ registerEngineSourceProvider({
                     WORKFLOW_COLUMN.asker,
                     WORKFLOW_COLUMN.since,
                   ],
-                  sort: [
-                    {
-                      column: WORKFLOW_COLUMN.since,
-                      direction: 'ascending' as const,
-                    },
+                  sort: oldestFirst,
+                  conditions: messages('notEqual'),
+                },
+                // AI-SEND-1: its count is that of any view of a list.
+                {
+                  label: 'Not read',
+                  columns: [
+                    ...(acted.length ? [WORKFLOW_COLUMN.title] : []),
+                    WORKFLOW_COLUMN.act,
+                    WORKFLOW_COLUMN.says,
+                    WORKFLOW_COLUMN.asker,
+                    WORKFLOW_COLUMN.since,
                   ],
+                  sort: oldestFirst,
+                  conditions: messages('equal'),
                 },
               ],
               buttons: [

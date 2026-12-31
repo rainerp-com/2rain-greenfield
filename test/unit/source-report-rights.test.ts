@@ -66,6 +66,7 @@ void test('every list a source rests on is asked whole', () => {
     // MAIL-2: the mailboxes and what came to them, in every design with a type.
     'northstar.mail',
     'northstar.outside',
+    'northstar.programs',
     'northstar.records',
     'northstar.start',
     'northstar.stock',

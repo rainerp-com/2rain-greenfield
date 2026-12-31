@@ -1,0 +1,312 @@
+{
+  "version": 1,
+  "packet": "OUTSIDE-1-C3",
+  "entries": [
+    {
+      "name": "c3-site-asked-once",
+      "claim": "Whether a site is there is asked again before it is said.",
+      "file": "db/migrations/0467_outside_more.sql",
+      "original": "IF north_star_internal.outside_out(d) IS DISTINCT FROM goes OR NOT EXISTS (SELECT FROM platform.outside_plans o\n      WHERE (o.tenant_id, o.environment_id, o.door_id, o.pages) = (d.tenant_id, d.environment_id, d.door_id, x.pages)) THEN\n",
+      "replacement": "IF false THEN\n",
+      "test": {
+        "files": ["test/postgres/outside-site.test.ts"],
+        "namePattern": "^(?:pages that are closed while somebody asks for them are told no more, neither that the site is there nor a page)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-site.test.ts",
+          "name": "pages that are closed while somebody asks for them are told no more, neither that the site is there nor a page",
+          "expected": "\\+\\s+state: 'open'"
+        }
+      ]
+    },
+    {
+      "name": "c1-page-asked-once",
+      "claim": "A page is asked for again before it is told.",
+      "file": "db/migrations/0467_outside_more.sql",
+      "original": "IF north_star_internal.outside_out(d) IS DISTINCT FROM goes OR NOT EXISTS (SELECT FROM platform.outside_plans o\n      WHERE (o.tenant_id, o.environment_id, o.door_id, o.pages, o.reads)",
+      "replacement": "IF false AND NOT EXISTS (SELECT FROM platform.outside_plans o\n      WHERE (o.tenant_id, o.environment_id, o.door_id, o.pages, o.reads)",
+      "test": {
+        "files": ["test/postgres/outside-site.test.ts"],
+        "namePattern": "^(?:pages that are closed while somebody asks for them are told no more, neither that the site is there nor a page)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-site.test.ts",
+          "name": "pages that are closed while somebody asks for them are told no more, neither that the site is there nor a page",
+          "expected": "Our machines"
+        }
+      ]
+    },
+    {
+      "name": "c4-address-from-a-visitors-header",
+      "claim": "Who is counted is never what a visitor says of themselves.",
+      "file": "apps/api/src/client-address.ts",
+      "original": "servers.has(peer)\n",
+      "replacement": "'x-real-ip' in req.headers\n",
+      "test": {
+        "files": ["test/unit/site-limits.test.ts"],
+        "namePattern": "^(?:whoever asks too often reads one sentence with a time, the same for everything, and the database is not asked)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/site-limits.test.ts",
+          "name": "whoever asks too often reads one sentence with a time, the same for everything, and the database is not asked",
+          "expected": "200"
+        }
+      ]
+    },
+    {
+      "name": "c4-ten-thousand-calls",
+      "claim": "However many call, the database gets a few questions at once, so staff do not wait for visitors.",
+      "file": "apps/api/src/site-limits.ts",
+      "original": "while (running.size < room && queue.length) {",
+      "replacement": "while (queue.length) {",
+      "test": {
+        "files": ["test/unit/site-limits.test.ts"],
+        "namePattern": "^(?:ten thousand calls bring the database no more questions at once than a few, and those of one address no more than its number)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/site-limits.test.ts",
+          "name": "ten thousand calls bring the database no more questions at once than a few, and those of one address no more than its number",
+          "expected": "\\d+ questions at once"
+        }
+      ]
+    },
+    {
+      "name": "c4-one-address-fills-the-queue",
+      "claim": "One address does not take the waiting places of everybody.",
+      "file": "apps/api/src/site-limits.ts",
+      "original": "        held >= most.open ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/site-limits.test.ts"],
+        "namePattern": "^(?:the database gets so many questions at once, and one address does not fill the queue for all)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/site-limits.test.ts",
+          "name": "the database gets so many questions at once, and one address does not fill the queue for all",
+          "expected": "an eleventh question of one address took a place"
+        }
+      ]
+    },
+    {
+      "name": "c3-site-beside-another-service",
+      "claim": "No setting lets the site run beside another service under one account.",
+      "file": "apps/api/src/staff-services.ts",
+      "original": "  if (alone && services.length > 1)\n",
+      "replacement": "  if (alone && services.length > 9)\n",
+      "test": {
+        "files": ["test/unit/staff-services.test.ts"],
+        "namePattern": "^(?:staff services refuses the worker beside an internet-facing service unless explicitly accepted)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-services.test.ts",
+          "name": "staff services refuses the worker beside an internet-facing service unless explicitly accepted",
+          "expected": "site"
+        }
+      ]
+    },
+    {
+      "name": "c3-found-by-a-left-out-text",
+      "claim": "A text that is left out is found by no search and orders nothing.",
+      "file": "db/migrations/0467_outside_more.sql",
+      "original": "format('CASE WHEN r.%1$I::text !~ %2$L THEN %3$s END', f.value->>'column', like_id,",
+      "replacement": "format('CASE WHEN r.%1$I::text IS DISTINCT FROM %2$L THEN %3$s END', f.value->>'column', like_id,",
+      "test": {
+        "files": ["test/postgres/outside-more.test.ts"],
+        "namePattern": "^(?:a search finds each word in the shown texts of a record and nowhere else)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-more.test.ts",
+          "name": "a search finds each word in the shown texts of a record and nowhere else",
+          "expected": "Clamp_x"
+        }
+      ]
+    },
+    {
+      "name": "c3-ordered-by-a-left-out-amount",
+      "claim": "An amount whose currency nobody knows orders nothing.",
+      "file": "db/migrations/0467_outside_more.sql",
+      "original": "format('CASE WHEN r.%I::text ~ ''^[A-Z]{3}$'' THEN r.%I END', f.value->>'unitColumn', f.value->>'column')",
+      "replacement": "format('CASE WHEN r.%I::text IS NOT NULL THEN r.%I END', f.value->>'unitColumn', f.value->>'column')",
+      "test": {
+        "files": ["test/postgres/outside-more.test.ts"],
+        "namePattern": "^(?:what a left-out value holds changes nothing of any answer: no order, no number, no next page and no find)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-more.test.ts",
+          "name": "what a left-out value holds changes nothing of any answer: no order, no number, no next page and no find",
+          "expected": "deposit"
+        }
+      ]
+    },
+    {
+      "name": "c3-ordered-by-a-field-not-shown",
+      "claim": "A field that does not go out is not what people order by.",
+      "file": "packages/canonical-model/src/outside-seek.ts",
+      "original": "    if (!shown.includes(fieldId))\n",
+      "replacement": "    if (!fieldId)\n",
+      "test": {
+        "files": ["test/unit/outside-view-customize.test.ts"],
+        "namePattern": "^(?:people outside look further by what a view shows and by nothing else)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-view-customize.test.ts",
+          "name": "people outside look further by what a view shows and by nothing else",
+          "expected": "it was accepted|did not match"
+        }
+      ]
+    },
+    {
+      "name": "c3-chosen-by-what-nobody-offered",
+      "claim": "People choose by no field that the view does not let them choose by.",
+      "file": "db/migrations/0467_outside_more.sql",
+      "original": "WHERE place->'narrow' ? (f.value->>'item') AND f.value->>'column'",
+      "replacement": "WHERE f.value->>'column'",
+      "test": {
+        "files": ["test/postgres/outside-more.test.ts"],
+        "namePattern": "^(?:a field that does not go out orders nothing, finds nothing and is not offered; another order needs no yes)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-more.test.ts",
+          "name": "a field that does not go out orders nothing, finds nothing and is not offered; another order needs no yes",
+          "expected": "\\+\\s+label: 'Size'"
+        }
+      ]
+    },
+    {
+      "name": "c3-found-in-another-company",
+      "claim": "Nothing of another company is found by a search.",
+      "file": "db/migrations/0467_outside_more.sql",
+      "original": "    || CASE WHEN place->>'company' IS NULL THEN '' ELSE format(' AND r.%I = $3', place->>'company') END\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/outside-more.test.ts"],
+        "namePattern": "^(?:a search finds each word in the shown texts of a record and nowhere else)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-more.test.ts",
+          "name": "a search finds each word in the shown texts of a record and nowhere else",
+          "expected": "Anvil of the east"
+        }
+      ]
+    },
+    {
+      "name": "c3-more-after-a-hidden-record",
+      "claim": "On from a record that is hidden now is the beginning, and the answer says so.",
+      "file": "db/migrations/0467_outside_more.sql",
+      "original": "    IF changed THEN after := NULL; END IF; END IF;",
+      "replacement": "    changed := false; END IF;",
+      "test": {
+        "files": ["test/postgres/outside-more.test.ts"],
+        "namePattern": "^(?:a page goes on from where its record stands now, and begins again when that record is not shown any more)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-more.test.ts",
+          "name": "a page goes on from where its record stands now, and begins again when that record is not shown any more",
+          "expected": "one that never was"
+        }
+      ]
+    },
+    {
+      "name": "c3-next-page-address-as-a-record",
+      "claim": "An address of a next page is none of a record.",
+      "file": "apps/api/src/site-http.ts",
+      "original": "addresses.write('next page', [view, record])",
+      "replacement": "addresses.write('record', [view, record])",
+      "test": {
+        "files": ["test/unit/site.test.ts"],
+        "namePattern": "^(?:“Show more” goes on from the last record by an address of its own, and holds what was asked and nothing of ours)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/site.test.ts",
+          "name": "“Show more” goes on from the last record by an address of its own, and holds what was asked and nothing of ours",
+          "expected": "null|undefined"
+        }
+      ]
+    },
+    {
+      "name": "c3-preview-ordered-by-a-hidden-field",
+      "claim": "The preview orders nothing by a field this person does not see.",
+      "file": "packages/postgres-provider/src/outside-seek-sql.ts",
+      "original": "    seek?.order && !hidden.has(seek.order.fieldId) ? seek.order : undefined;",
+      "replacement": "    seek?.order ? seek.order : undefined;",
+      "test": {
+        "files": ["test/postgres/outside-more-preview.test.ts"],
+        "namePattern": "^(?:to staff who do not see a field nothing is ordered, offered or found by it, and the band says so)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-more-preview.test.ts",
+          "name": "to staff who do not see a field nothing is ordered, offered or found by it, and the band says so",
+          "expected": "Zib"
+        }
+      ]
+    },
+    {
+      "name": "c4-a-lasting-rush-slows-the-staff",
+      "claim": "A rush that lasts gets one question at a time, so staff keep the machine.",
+      "file": "apps/api/src/site-limits.ts",
+      "original": "return left > 0 ? limits[asked].atOnce : 1;",
+      "replacement": "return limits[asked].atOnce;",
+      "test": {
+        "files": ["test/unit/site-limits.test.ts"],
+        "namePattern": "^(?:a rush that lasts leaves the database to the staff: one question at a time once its share is used up)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/site-limits.test.ts",
+          "name": "a rush that lasts leaves the database to the staff: one question at a time once its share is used up",
+          "expected": "\\d !== 0"
+        }
+      ]
+    },
+    {
+      "name": "c3-order-of-records-over-fields",
+      "claim": "In what order the records come says nothing of the order of their fields.",
+      "file": "db/migrations/0467_outside_more.sql",
+      "original": "          'sorted', CASE WHEN i ? 'orderBy'",
+      "replacement": "          'order', CASE WHEN i ? 'orderBy'",
+      "test": {
+        "files": ["test/postgres/outside-more.test.ts"],
+        "namePattern": "^(?:the order of the records leaves the fields of a record in the order of the design, those of a linked record among them)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-more.test.ts",
+          "name": "the order of the records leaves the fields of a record in the order of the design, those of a linked record among them",
+          "expected": "ascending"
+        }
+      ]
+    },
+    {
+      "name": "c4-whoever-came-first",
+      "claim": "In a rush that lasts whoever asks all they may does not keep the others from their page.",
+      "file": "apps/api/src/site-limits.ts",
+      "original": "by: [others, network, own, others2, guest, came]",
+      "replacement": "by: [0, 0, 0, 0, 0, came]",
+      "test": {
+        "files": ["test/unit/site-limits.test.ts"],
+        "namePattern": "^(?:beside whoever asks all they may in a rush that lasts, also as a hundred guests of one address, another who asks once in two seconds gets their answer)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/site-limits.test.ts",
+          "name": "beside whoever asks all they may in a rush that lasts, also as a hundred guests of one address, another who asks once in two seconds gets their answer",
+          "expected": "only \\d+ of 60 were answered"
+        }
+      ]
+    }
+  ]
+}

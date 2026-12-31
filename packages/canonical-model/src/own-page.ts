@@ -6,12 +6,14 @@ import {
   firstPagesOf,
   type FirstPageChoice,
 } from './first-page.js';
+import { engineQuestions, type ProvidedQuestion } from './engine-sources.js';
 import {
   pagePartKey,
   partsStandOnce,
   staffPartSchema,
   type ListedPagePart,
   type StaffPagePart,
+  type TryPart,
 } from './page-parts.js';
 
 /**
@@ -27,6 +29,10 @@ export const MAX_OWN_PAGES = 64;
 export const MAX_OWN_PAGE_PARTS = 12;
 /** Each is read whole, as on its own page. */
 export const MAX_OWN_PAGE_LISTS = 4;
+/** Each is asked again whenever the page is read. */
+export const MAX_OWN_PAGE_QUESTIONS = 4;
+/** OUTSIDE-1-B1: an older reader would not know a part that asks. */
+export const TRY_IT_SURFACE_READER = 326;
 
 const once = (all: readonly unknown[]) => new Set(all).size === all.length;
 const roleKey = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u);
@@ -98,6 +104,16 @@ export const declaresOwnPages = (def: unknown): boolean =>
 
 export const declaresSidePages = (def: unknown): boolean =>
   ownPagesOf(def).some(({ side }) => side);
+
+const tryParts = (page: OwnPage): readonly TryPart[] =>
+  page.parts.filter((part): part is TryPart => part.kind === 'try');
+/** OUTSIDE-1-B1: the questions its pages ask, by their IDs. */
+export const questionsAsked = (def: unknown): ReadonlySet<string> =>
+  new Set(
+    ownPagesOf(def).flatMap((page) =>
+      tryParts(page).map(({ question }) => question),
+    ),
+  );
 
 /** The page a role begins with, if it is one of these. */
 export const ownPageThatOpens = (
@@ -214,6 +230,7 @@ export function ownPageProblem(
   const listed = new Set(
     ownPageChoices(def, undefined, goneSources).map(({ value }) => value),
   );
+  let questions: ReadonlyMap<string, ProvidedQuestion> | undefined;
   for (const page of pages) {
     const no = (subject: string, rule: string) => ({ subject, rule });
     const gone = page.roles.find((key) => !roles.has(key));
@@ -266,8 +283,22 @@ export function ownPageProblem(
         page.pageId,
         `“${page.title}” can show ${String(MAX_OWN_PAGE_LISTS)} lists. Show the others as a number, or on a page of their own.`,
       );
+    if (tryParts(page).length > MAX_OWN_PAGE_QUESTIONS)
+      return no(
+        page.pageId,
+        `“${page.title}” can ask ${String(MAX_OWN_PAGE_QUESTIONS)} questions. Put the others on a page of their own.`,
+      );
     for (const part of page.parts) {
       if (part.kind === 'words') continue;
+      if (part.kind === 'try') {
+        questions ??= engineQuestions(def);
+        if (!questions.has(part.question))
+          return no(
+            page.pageId,
+            `“${page.title}” asks a question that nothing would answer any more${part.title ? ` (“${part.title}”)` : ''}. Take it off the page first.`,
+          );
+        continue;
+      }
       if (part.kind === 'page') {
         if (part.pageId === page.pageId)
           return no(page.pageId, `“${page.title}” has a button to itself.`);

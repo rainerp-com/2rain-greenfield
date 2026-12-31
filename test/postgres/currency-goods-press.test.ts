@@ -1,4 +1,4 @@
-// postgres-suite: postgres-233 (estimate 60 s)
+// postgres-suite: postgres-598 (estimate 60 s)
 /**
  * CURRENCY-1 on PostgreSQL: a company that keeps no stock in its books takes
  * goods in and issues the supplier's bill in one press. The goods write no

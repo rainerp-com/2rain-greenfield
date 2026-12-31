@@ -1,9 +1,6 @@
 import type { Pool } from 'pg';
 
-import {
-  agentDelegationOf,
-  standingAuthorityOf,
-} from '../../runtime/src/request-context.js';
+import { whoActs } from '../../runtime/src/request-context.js';
 import {
   authorizeCurrentPolicy,
   trustedContextForRequestRuntimeView,
@@ -126,9 +123,8 @@ export function taxSettingsScreens(
     return { all, rows, put: operation.permissionId };
   };
   const requirePerson = (view: RequestRuntimeView) => {
-    // The runtime's own two claims of somebody other than a person acting.
     const context = trustedContextForRequestRuntimeView(view);
-    if (agentDelegationOf(context) ?? standingAuthorityOf(context))
+    if (whoActs(context).kind !== 'person')
       throw new TaxCatalogRefusal('tax.personRequired');
   };
   return {

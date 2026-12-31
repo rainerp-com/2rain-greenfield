@@ -64,6 +64,16 @@ const table = z.object({
   pairs: z.literal(true).exactOptional(),
   /** LEDGER-FILE-1: its rows go on where the report has a next page. */
   paged: z.literal(true).exactOptional(),
+  /** BOOKS-READ-1: for a reader without the page: which columns hold amounts,
+   * which one says their currency (or the one they are all in), and which one
+   * names the record behind. */
+  figures: z
+    .object({
+      columns: z.array(z.int().nonnegative()),
+      currency: z.union([z.int().nonnegative(), z.string()]),
+      record: z.int().nonnegative().exactOptional(),
+    })
+    .exactOptional(),
   label: z.string(),
   columns: z.array(z.string()),
   rows: z.array(
@@ -99,6 +109,9 @@ export const RecordInquirySchema = z.object({
       }),
     )
     .exactOptional(),
+  /** BOOKS-READ-1: the lists whose records it calls by name, by their queries:
+   * who may not read them is not told what it said. */
+  namesOf: z.array(z.string()).exactOptional(),
   /** What the form carries along unseen when it is run again. */
   keep: z.record(z.string(), z.string()).exactOptional(),
 });

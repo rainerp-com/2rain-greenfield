@@ -33,6 +33,7 @@ import {
   surfacesWriteFiles,
 } from '../../canonical-model/src/list-file.js';
 import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
+import { releasedAloneActs } from '../../canonical-model/src/app-alone.js';
 import { ownLineRoles } from '../../canonical-model/src/own-lines.js';
 import { lineLinkSetters } from '../../canonical-model/src/line-stock.js';
 import {
@@ -119,8 +120,10 @@ import {
   OWN_PAGE_SURFACE_READER,
   SIDE_PAGE_SURFACE_READER,
   declaresSidePages,
+  TRY_IT_SURFACE_READER,
   declaresOwnPages,
   ownPagesOf,
+  questionsAsked,
 } from '../../canonical-model/src/own-page.js';
 import {
   bindNewBeside,
@@ -2524,6 +2527,7 @@ function operationCatalogPayload(
     (restriction) => restriction.operationId,
   );
   const ownLines = ownLineRoles(original);
+  const alone = releasedAloneActs(original);
   return {
     kind: 'operationCatalogPayload',
     operations: packageRevision.operations.map((operation) => {
@@ -2588,6 +2592,10 @@ function operationCatalogPayload(
         ...('opens' in operation && operation.opens
           ? { opens: operation.opens }
           : {}),
+        // DOOR-2: an app of the company may do this one by itself.
+        ...(alone.has(operation.operationId) && {
+          alone: alone.get(operation.operationId)!,
+        }),
         // X30-APPROVAL-BLOCK: a declared move approval travels in the compiled
         // effect, with the decider's resource resolved here so the runtime
         // never walks permissions; a change approval on the operation itself.
@@ -3182,6 +3190,7 @@ function surfaceManifestPayload(
     // FIRST-PAGE-1: an older reader would open Today and count nothing late.
     declaresFirstPages(original) ? FIRST_PAGE_SURFACE_READER : 0,
     declaresOwnPages(original) ? OWN_PAGE_SURFACE_READER : 0,
+    questionsAsked(original).size ? TRY_IT_SURFACE_READER : 0,
     // OUTSIDE-1: an older reader would not know what was chosen.
     declaresOutsideViews(original) || declaresOutsidePages(original)
       ? OUTSIDE_VIEW_SURFACE_READER

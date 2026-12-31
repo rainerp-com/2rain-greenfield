@@ -109,6 +109,16 @@ The owner released one gap: a document goes to its customer by email after a per
 
 **To be done before any real sender is connected:** consent and a stop for customers who do not want mail or whose address bounced (R6, R12 slice 1), a looked-up answer for "unknown, check", and the owner's choice of the provider.
 
+## Amendment of 2026-12-29: the AI sends messages by itself (AI-SEND-1)
+
+The owner, 29 December 2026, asked "May the AI send messages to customers by itself?": "Yes, by itself. Built that way for customers and staff; a company can add limits." For messages of the AI this replaces what stands above; everything else stands, for people as before.
+
+- **A person's yes to each message is not asked of the AI.** It sends when the person it works for asks it to, and only what that person may send, with every check that a message of theirs passes. "The owner requires a person's approval for every outward send", "every environment still requires a person's yes to send" and "an assistant can neither supply an address nor say yes" (2026-12-23) hold no more for the assistant of a signed-in person. They still hold for an AI employee with an account of its own, an automation, a workflow and code of a company's own.
+- **There is no limit by default, and no cap of any kind.** A company adds limits: the AI asks first or never does it, always or only when nobody is there, above an amount, or above a number (0422, 0435).
+- **No signature of a person is made up.** A message of the AI says that the AI wrote it and for whom. What makes it one is a deed of the AI that was written down before, never a field that a caller fills in.
+- **Slice 1, built:** messages in the program to a colleague, by the step `send` and its one list of ways. They stand in the list of what is asked of a person (`platform.workflow_proposals`, kind `tells`). They are no email, leave the company nowhere, and wait for nothing but "Read". The inbox of 0066 is not used.
+- **Email by the AI is not built.** Its rules stand in the design (`docs/execution/packets/AI-SEND-1-design.md`): the owner's one yes at connecting the mailbox takes the place of the passkey of each message; an address that no person put there is asked about; the same thing to the same address within 24 hours asks a person, which a company can change or switch off; after "unknown" a person always looks first. What has "to be done before any real sender is connected" is unchanged.
+
 ## Amendment of 2026-12-28: a company's own mailbox sends (MAIL-1)
 
 The papers of the amendment above leave through the company's own mailbox. It is built and closed: no product code can dial a host until the owner opens it. For this path the following replaces what stands above.

@@ -44,10 +44,16 @@ test(
         ) => {
           const { rowId } = await x.rowAt(company, state);
           const form = x.press(company, rowId, 'draftNoBillYet');
-          const seen = await form.read({ account: '2300' });
-          const done = await form.yes(seen, { account: '2300' });
+          // The opposite asks nothing: a person opens it on its review, and its
+          // yes sends back what stood there.
+          const seen = await form.read(
+            state === 'both' ? null : { account: '2300' },
+          );
+          assert.ok(seen.kind === 'review', JSON.stringify(seen));
+          const given = state === 'both' ? seen.answers : { account: '2300' };
+          const done = await form.yes(seen, given);
           assert.equal(done.kind, 'done', JSON.stringify(done));
-          const again = await form.yes(seen, { account: '2300' });
+          const again = await form.yes(seen, given);
           assert.match(
             JSON.stringify(again),
             /This was done already by this very form/u,

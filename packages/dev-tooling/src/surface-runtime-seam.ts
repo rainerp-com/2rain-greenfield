@@ -669,8 +669,16 @@ function scanForBypass(
     // BUTTON-ACTS-1: the one form and review of every act behind a company's own
     // button, drawn by the kind of part.
     'apps/web/src/step-button.ts',
-    // OUTSIDE-1: any page made of parts for people outside.
+    // OUTSIDE-1-B1: one question of the catalogue on a company's own page, drawn
+    // by the kind of each ask with the boxes of the file above.
+    'apps/web/src/try-it.ts',
+    // OUTSIDE-1: any page made of parts for people outside, its words, and the
+    // preview of it for staff.
+    'apps/web/src/outside-parts.ts',
+    'apps/web/src/outside-words.ts',
     'apps/web/src/outside-page.ts',
+    // The attributes by which a page answers to the company's look.
+    'apps/web/src/look-attributes.ts',
     // BOOKS-START-1: the one form, proposal and progress of every ready-made
     // set, a company's own too; imported only by surface-runtime.ts.
     'apps/web/src/ready-set-screen.ts',

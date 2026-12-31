@@ -55,6 +55,14 @@ const { machine: PICTURE } = PICTURES;
 /** The machines as in the other tests, with one picture of each; and a page that
  * shows jobs, so that not all a door shows is on one page. */
 const SHOWN: Parameters<typeof shop> = [
+  {
+    kind: 'declareCompanyLook',
+    accent: 'plum',
+    ground: 'warm',
+    corners: 'square',
+    rows: 'compact',
+    mode: 'light',
+  },
   ...CHANGES.flatMap((one) =>
     (one as Json).title === machinesView.title
       ? [
@@ -78,6 +86,42 @@ const SHOWN: Parameters<typeof shop> = [
     parts: [`cards ${viewIdOf(now, 'Work we did')}`],
   }),
 ];
+
+/** Each thing to press is large enough for a finger, wears the ring when the
+ * keyboard is on it, and the keyboard comes to all of them in their order; and
+ * the page is in the colours the company chose. */
+const reached = async (page: Page) => {
+  const all = await page.evaluate(() =>
+    [...document.querySelectorAll('a,button,[tabindex="0"]')].map((one) => {
+      const { width, height } = one.getBoundingClientRect();
+      return { says: one.textContent, small: width < 44 || height < 44 };
+    }),
+  );
+  assert.ok(all.length > 1);
+  assert.deepEqual(
+    all.filter(({ small }) => small),
+    [],
+  );
+  await page.evaluate(() => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    window.getSelection()?.removeAllRanges();
+  });
+  for (const { says } of all) {
+    await page.keyboard.press('Tab');
+    const [on, ring] = await page.evaluate(() => {
+      const one = document.activeElement!;
+      return [one.textContent, getComputedStyle(one).outlineStyle];
+    });
+    assert.deepEqual([on, ring], [says, 'solid']);
+  }
+  const looks = await page.evaluate(() => {
+    const said = getComputedStyle(document.documentElement);
+    return ['--accent', '--paper', '--r-lg', 'color-scheme'].map((one) =>
+      said.getPropertyValue(one).trim(),
+    );
+  });
+  assert.deepEqual(looks, ['#86357F', '#F8F4EC', '4px', 'light']);
+};
 
 test('one owner opens the pages with a passkey, another closes them with one press', async () => {
   const { authored } = shop(...SHOWN);
@@ -160,6 +204,7 @@ test('one owner opens the pages with a passkey, another closes them with one pre
         await setStaffPart(f, 'open-kinds', 'outsideDoor');
         await look(page);
         await says(page, 'Closed. Nobody outside was ever shown these pages.');
+        await reached(page);
         // A hand scanner whose code ends with Enter presses no button here.
         await page
           .getByRole('button', { name: 'Open for everyone', exact: true })

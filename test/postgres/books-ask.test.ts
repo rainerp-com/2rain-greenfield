@@ -489,14 +489,15 @@ function questions(report: string, kettles: string): readonly Question[] {
         ],
       ],
       says: ([a]) =>
-        `${a!.rows[0]['The record itself']}, ${String(a!.whole.rows)} in all, opens ${a!.rows[0].opens.type}`,
+        `${a!.rows[0].Name}, ${String(a!.whole.rows)} in all, opens ${a!.rows[0].opens.type}`,
       answer: 'Kettle 4, 1 in all, opens custom_kettle',
     },
     {
       ask: 'What was the average price? (no figure gives one)',
       calls: [[KETTLES, { figures: ['Price'], average: true }]],
-      says: ([a]) => `not said: ${String(a!.notUsed)}`,
-      answer: 'not said: average',
+      // BOOKS-READ-1: an unknown word is refused, never left out of the answer.
+      says: ([a]) => `${String(a!.outcome)}: ${String(a!.reason).slice(0, 48)}`,
+      answer: 'refused: A report or a source is not asked with "average"',
     },
   ];
 }
@@ -598,6 +599,7 @@ test(
               for (const condition of [
                 { fieldId: 'mark.shop.title', is: 'equal', value: 'North' },
                 { fieldId: 'mark.shop.title', is: 'holds', value: 'Nor' },
+                { fieldId: 'mark.shop', is: 'holds', value: 'Nor' },
                 { fieldId: 'mark.shop.title', is: 'filled' },
               ])
                 assert.equal(
