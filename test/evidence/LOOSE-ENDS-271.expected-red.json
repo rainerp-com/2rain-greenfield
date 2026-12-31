@@ -138,7 +138,7 @@
         },
         {
           "file": "test/postgres/role-reads-approvals.test.ts",
-          "name": "the page of waiting steps asks it too: neither shown nor decided",
+          "name": "the list of waiting steps asks it too: neither shown nor decided",
           "expected": "another’s new job is told"
         }
       ]

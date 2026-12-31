@@ -286,7 +286,8 @@ test('acts go with it, and a stranger’s record is as if it were not there', as
 test('two companies may hold a record under one ID: nothing passes from one to the other', async () => {
   const w = await world();
   await w.holdsOnly(w.ben, { key: WARDEN, may: custom });
-  // In company B a nook has the ID of one that is Ben's in the first, and a
+  // Company B has a nook and a cabin under the IDs of two that are Ben's in the
+  // first, and he keeps that cabin too. There the nook stands nowhere, and a
   // trinket stands in it.
   const stranger = await w.made(
     TRINKET,
@@ -296,61 +297,83 @@ test('two companies may hold a record under one ID: nothing passes from one to t
     w.companyB,
   );
   const nook = w.ids[NOOK]['in both'];
-  const { rows } = await w.admin.query<{ columns: string }>(
-    `SELECT string_agg(quote_ident(column_name), ', ') AS columns FROM information_schema.columns
-      WHERE table_schema = 'north_star_module' AND table_name = $1 AND is_generated = 'NEVER'`,
-    [physicalNameFor('table', entity('nook'))],
-  );
-  const client = await w.admin.connect();
-  try {
-    await client.query('BEGIN');
-    await client.query('SET LOCAL session_replication_role = replica');
-    await client.query(
-      `INSERT INTO ${table('nook')} (${rows[0]!.columns})
-       SELECT ${rows[0]!.columns} FROM (SELECT (jsonb_populate_record(n, jsonb_build_object('legal_entity_id', $2::text,
-           $3::text, NULL, $4::text, NULL))).* FROM ${table('nook')} n WHERE n.record_id = $1) r`,
-      [
-        nook,
-        w.companyB,
-        column('nook', 'in_cabin').slice(1, -1),
-        column('nook', 'in_nook').slice(1, -1),
-      ],
+  const cabin = w.ids[CABIN].both;
+  /** Rows written straight into the tables, and taken off again. */
+  const straight = async (
+    work: (
+      query: (sql: string, values: unknown[]) => Promise<unknown>,
+    ) => Promise<void>,
+  ) => {
+    const client = await w.admin.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SET LOCAL session_replication_role = replica');
+      await work((sql, values) => client.query(sql, values));
+      await client.query('COMMIT');
+    } finally {
+      client.release();
+    }
+  };
+  const copied = async (of: string, id: string, without: readonly string[]) => {
+    const { rows } = await w.admin.query<{ columns: string }>(
+      `SELECT string_agg(quote_ident(column_name), ', ') AS columns FROM information_schema.columns
+        WHERE table_schema = 'north_star_module' AND table_name = $1 AND is_generated = 'NEVER'`,
+      [physicalNameFor('table', entity(of))],
     );
-    await client.query(
+    const { columns } = rows[0]!;
+    const changed = {
+      legal_entity_id: w.companyB,
+      ...Object.fromEntries(
+        without.map((at) => [column(of, at).slice(1, -1), null]),
+      ),
+    };
+    await straight(async (query) => {
+      await query(
+        `INSERT INTO ${table(of)} (${columns}) SELECT ${columns} FROM
+           (SELECT (jsonb_populate_record(n, $2::jsonb)).* FROM ${table(of)} n WHERE n.record_id = $1) r`,
+        [id, JSON.stringify(changed)],
+      );
+    });
+  };
+  await copied('nook', nook, ['in_cabin', 'in_nook']);
+  await copied('cabin', cabin, []);
+  await straight(async (query) => {
+    await query(
       `UPDATE ${table('trinket')} SET ${column('trinket', 'in_nook')} = $1 WHERE record_id = $2`,
       [nook, stranger],
     );
-    await client.query('COMMIT');
-  } finally {
-    client.release();
-  }
-  assert.deepEqual(
-    names(await w.list(w.ana, TRINKET, {}, w.companyB), TRINKET),
-    ['stranger'],
-  );
-  assert.deepEqual((await w.list(w.ben, TRINKET, {}, w.companyB)).records, []);
-  assert.deepEqual((await w.list(w.ben, NOOK, {}, w.companyB)).records, []);
-  assert.equal(
-    await w.asked(w.ben, async (db) => {
-      const answer = await db.query<{ kept: boolean }>(
-        'SELECT platform.record_kept_from_roles($1,$2,$3) AS kept',
-        [w.companyB, entity('trinket'), stranger],
-      );
-      return answer.rows[0]!.kept;
-    }),
-    true,
-  );
-  // Out of the way again: an ID in two companies is theirs only by both.
-  const after = await w.admin.connect();
+  });
   try {
-    await after.query("SET session_replication_role = 'replica'");
-    await after.query(
-      `DELETE FROM ${table('nook')} WHERE record_id = $1 AND legal_entity_id = $2`,
-      [nook, w.companyB],
+    const inB = async (who: typeof w.ben, local: string) =>
+      names(await w.list(who, local, {}, w.companyB), local);
+    assert.deepEqual(await inB(w.ana, TRINKET), ['stranger']);
+    assert.deepEqual(await inB(w.ben, CABIN), ['both']);
+    assert.deepEqual(await inB(w.ben, NOOK), []);
+    assert.deepEqual(await inB(w.ben, TRINKET), []);
+    assert.equal(await w.get(w.ben, TRINKET, stranger, w.companyB), null);
+    assert.equal(
+      await w.asked(w.ben, async (db) => {
+        const answer = await db.query<{ kept: boolean }>(
+          'SELECT platform.record_kept_from_roles($1,$2,$3) AS kept',
+          [w.companyB, entity('trinket'), stranger],
+        );
+        return answer.rows[0]!.kept;
+      }),
+      true,
+      'the database walked into the other company',
     );
-    await after.query('RESET session_replication_role');
   } finally {
-    after.release();
+    // Out of the way: an ID in two companies is theirs only by both.
+    await straight(async (query) => {
+      for (const [of, id] of [
+        ['nook', nook],
+        ['cabin', cabin],
+      ] as const)
+        await query(
+          `DELETE FROM ${table(of)} WHERE record_id = $1 AND legal_entity_id = $2`,
+          [id, w.companyB],
+        );
+    });
   }
 });
 

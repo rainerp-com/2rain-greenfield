@@ -83,7 +83,24 @@
         {
           "file": "test/postgres/role-tree.test.ts",
           "name": "two companies may hold a record under one ID: nothing passes from one to the other",
-          "expected": "strictly equal"
+          "expected": "walked into the other company"
+        }
+      ]
+    },
+    {
+      "name": "role-tree-one-record-crosses-companies",
+      "claim": "Rights 9: the same, for one record that is opened by its ID.",
+      "file": "packages/postgres-provider/src/record-tree-walk.ts",
+      "original": "type.company === null\n                   ? ''\n                   : ` AND ${companyOf(type)} = w.company`",
+      "replacement": "type.company === null || types.length > 0\n                   ? ''\n                   : ` AND ${companyOf(type)} = w.company`",
+      "test": {
+        "files": ["test/postgres/role-tree.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-tree.test.ts",
+          "name": "two companies may hold a record under one ID: nothing passes from one to the other",
+          "expected": "strictly equal|null"
         }
       ]
     },
@@ -151,7 +168,7 @@
         {
           "file": "test/postgres/closed-parts-in-sets.test.ts",
           "name": "what passes down a tree, alone and in a set",
-          "expected": "strictly equal"
+          "expected": "ownUnder"
         }
       ]
     },
