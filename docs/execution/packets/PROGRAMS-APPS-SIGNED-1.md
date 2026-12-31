@@ -60,6 +60,7 @@ Branch `packet/PROGRAMS-APPS-SIGNED-1` from `packet/PROGRAMS-SIGNED-1`, with tha
 - Both services name no company: one pair serves the database, as the door always did.
 - The lists were installed with the company in the walk, for the reason under "Before it opens", 1.
 - Turning an app off lapses what it asked; switching the word off does not.
+- An app that waited for its yes when the word was switched off again stays on the list of Decisions, and its review answers "Staff access could not be verified." Nobody meets this before the word was once on.
 
 ## For the joiner
 - Migration 0500 and the suites 901 and 902 are provisional; 0500 comes after 0499 and stops by itself where `connection_key_live` asks in another way.
