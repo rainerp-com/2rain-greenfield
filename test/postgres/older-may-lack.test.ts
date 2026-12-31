@@ -1,4 +1,4 @@
-// postgres-suite: postgres-963 (estimate 300 s)
+// postgres-suite: postgres-965 (estimate 330 s)
 /**
  * CHANGE-MUST: a box or a link that records in use may lack becomes a must,
  * through Customize, the compiler, a go-live and a press, on a record type that
