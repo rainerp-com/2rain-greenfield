@@ -1,6 +1,6 @@
 # OUTSIDE-1-B3 — "Try it" also prices what goes by the item or its group
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/OUTSIDE-1-B3` from `packet/OUTSIDE-1-B2` at `3e4796b1f8` (accepted). Design: `OUTSIDE-1-SITE.md`, section 16 (row B3); `OUTSIDE-1-PRICE.md`, sections 3 to 8 and row 4d.
 **RULE ZERO.** Which blocks make this, and can a company build the same without us? B1's part "Try it" and B2's question, with one more box on a line. Yes, by hand and by talking. No page of ours, and no shipped code names a type.
@@ -29,7 +29,7 @@ Branch `packet/OUTSIDE-1-B3` from `packet/OUTSIDE-1-B2` at `3e4796b1f8` (accepte
 - A type nobody can read gets no box, and its rule keeps B2's reason.
 
 ## Controls (`test/evidence/OUTSIDE-1-B3.expected-red.json`, 6)
-`outside-b3-` `foreign-thing`, `other-customer`, `hidden-thing`, `group-left-out`, `group-of-today`, `lines-at-once`.
+`outside-b3-` `foreign-thing`, `other-customer`, `hidden-thing`, `group-left-out`, `group-of-today`, `lines-at-once`: each red for its own reason and back.
 PRICE-KIND-1's `pk1-page-mixes-records` points at its line again, with the same change.
 
 ## Test it yourself (in the local demo; the real sign-in keeps it closed)
@@ -37,6 +37,11 @@ On a type whose price rule goes by the booked one and its kind: Customize, "A pa
 
 ## Times, in the sandbox
 25 lines with four different things, the most there can be: 186 to 282 ms (without things 75 ms).
+
+## What ran on this tree
+- **PostgreSQL, at most three at once, green:** the three new files (`try-it-price-things`, `-bills`, `-linked`: 8 random bills, 3 worked out by hand, one week by week), `try-it-price`, `try-it`, `-count`, `-clicks`, `charge-so-far`, `price-of-time`, `price-of-new-dates`, `price-kind`, `price-kind-work`, `application-grants`, `engine-grants-explicit`, `migrations`.
+- **Unit and architecture:** `try-it-price`, `try-it`; both type projects, eslint, prettier, `regen-shared --check`, `check-expected-red.sh`. In `test/architecture` four "matrix ..." cases want a real Docker and are red in this sandbox for that alone.
+- Not run: the full run is GitHub's.
 
 ## Limits, and for whoever opens or joins it
 - **Seen, not mine, on the board (`open-two-priced-rules-cannot-issue`):** a record with two rules that both price by something cannot issue a bill with a line of each. The answer is right; the bill is refused.

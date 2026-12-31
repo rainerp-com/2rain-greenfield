@@ -214,7 +214,7 @@ function whyOf(error: unknown): TimeWhy | null {
   if (error instanceof Error && NO_PRICES.has(error.message)) return 'noPrice';
   // It reads like an ordinary reason, so a fault of the program would never be
   // noticed. Its kind alone: a message may hold a figure or a name.
-  console.error('TIME_PRICE_NOT_WORKED_OUT', {
+  console.error('The price of a time could not be worked out', {
     kind: error instanceof Error ? error.name : typeof error,
     code: (error as { code?: unknown }).code,
   });
