@@ -35,7 +35,7 @@ import {
   materials,
   van,
   WORKED_SHOP,
-} from '../helpers/time-price-lines.js';
+} from '../helpers/time-price-line-steps.js';
 
 const HOUR = 3_600_000_000n;
 const line = (cents: bigint, micros: bigint | null = null) => ({
