@@ -368,13 +368,15 @@ export function workflowEngines(
           sentence:
             'The act asks for something that cannot be filled in here. Do it on the page of its record. Nothing was done.',
         });
-      const definition = asks.length
-        ? definitionOfAct(view, (await proposalOf(view, thing))!.shown.act)
-        : undefined;
-      const given = askedValues(definition, asks, typed);
-      if (asks.length && (!filled || 'says' in given)) {
-        const told = await proposalOf(view, thing);
-        if (!told) return refused('notFound');
+      const told = asks.length ? await proposalOf(view, thing) : null;
+      // It was there a moment ago: a right went away, or it was taken back.
+      if (asks.length && !told) return refused('notFound');
+      const given = askedValues(
+        told ? definitionOfAct(view, told.shown.act) : undefined,
+        asks,
+        typed,
+      );
+      if (told && (!filled || 'says' in given)) {
         const { shown: proposal } = told;
         return {
           kind: 'ask',

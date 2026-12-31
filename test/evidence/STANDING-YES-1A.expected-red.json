@@ -6,8 +6,8 @@
       "name": "sy1a-code-answers-for-a-person",
       "claim": "What an act asks of whoever says yes is taken from that person alone: what a workflow, or a worker that was taken over, wrote for it is left out. Without it a reason that nobody gave stands under a person's name.",
       "file": "packages/postgres-provider/src/workflow-answers.ts",
-      "original": "        ([key]) => key !== 'arguments' || !askedFields(definition).length,",
-      "replacement": "        ([key]) => key !== '' || !askedFields(definition).length,",
+      "original": "      Object.entries(row.plan.input).filter(([key]) => key !== 'arguments'),",
+      "replacement": "      Object.entries(row.plan.input).filter(([key]) => key !== ''),",
       "test": {
         "files": ["test/postgres/workflow-asked-values.test.ts"]
       },

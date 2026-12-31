@@ -178,7 +178,11 @@ export function bulkValueOf(
 
 /** A number as it is, however many places it was written with. */
 const bare = (value: unknown): unknown => {
-  const parts = /^(-?)0*(\d+?)(?:\.(\d*?)0*)?$/u.exec(String(value));
+  const said = String(value);
+  // Typed text comes here too: what is longer than any number is none, and the
+  // pattern would look at it for seconds.
+  const parts =
+    said.length > 80 ? null : /^(-?)0*(\d+?)(?:\.(\d*?)0*)?$/u.exec(said);
   if (!parts) return value;
   const text = `${parts[2]!}${parts[3] ? `.${parts[3]}` : ''}`;
   return text === '0' ? text : `${parts[1]!}${text}`;

@@ -89,6 +89,9 @@ export function actAsks(
     }));
 }
 
+/** More than the figures, the zeros, the sign and the point of any number here. */
+const LONGEST_NUMBER = 80;
+
 /** What was filled in, as the act takes it; or what is wrong with it. What was
  * left empty is not sent: it stays as the record has it. */
 export function askedValues(
@@ -114,8 +117,15 @@ export function askedValues(
       fieldKind === 'integerFieldType'
     ) {
       const scale = fieldKind === 'integerFieldType' ? 0 : (bounds.scale ?? 0);
-      const parts = /^(-?)0*(\d+?)(?:\.(\d*?)0*)?$/u.exec(said);
-      const [, minus = '', whole = '', rest = ''] = parts ?? [];
+      // A form may be long and a number never is: what is longer than any number
+      // is refused before anything looks for one in it.
+      const parts =
+        said.length > LONGEST_NUMBER
+          ? null
+          : /^(-?)(\d+)(?:\.(\d*))?$/u.exec(said);
+      const [, minus = '', given = '', places = ''] = parts ?? [];
+      const whole = given.replace(/^0+(?=\d)/u, '');
+      const rest = places.replace(/0+$/u, '');
       const digits = (bounds.precision ?? 38) - scale;
       if (
         !parts ||
