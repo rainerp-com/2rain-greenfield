@@ -427,11 +427,10 @@ export function openingPresses(options: Acting) {
       return refusedAs(
         'refused',
         `A bank statement was matched with these balances: ${found.matched
-          .map(
-            ({ account, through, finished, line }) =>
-              through
-                ? `account ${account}, through ${through}${finished ? ', which is finished' : ''}`
-                : `account ${account}, a line of ${line ?? 'the bank'} on no reconciliation yet`,
+          .map(({ account, through, finished, line }) =>
+            through
+              ? `account ${account}, through ${through}${finished ? ', which is finished' : ''}`
+              : `account ${account}, a line of ${line ?? 'the bank'} on no reconciliation yet`,
           )
           .join('; ')}. Undo that match first.`,
       );
