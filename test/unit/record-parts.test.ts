@@ -10,6 +10,7 @@ import test from 'node:test';
 import {
   renderKnownPart,
   renderPlacedPart,
+  renderRegisteredSurfaceComponent,
 } from '../../apps/web/src/component-registry.js';
 import { costAnswers } from '../../apps/web/src/engine-answers/costing.js';
 import { timeAnswers } from '../../apps/web/src/engine-answers/time.js';
@@ -1082,6 +1083,67 @@ test('a page arranged while the notices were drawn by hand keeps them, each once
     part: { label: 'Water', entries: [tides()] },
   }));
   assert.ok(!bodyOf(now).order.includes(NOTICES_MEMBER));
+});
+
+test('on a page with lines, arranged before the pay rates were a part, they follow the lines, once', () => {
+  const RATES = 'northstar.time:source.pay_rates';
+  const PERSON = 'northstar.time:column.person';
+  const known = [
+    {
+      source: RATES,
+      columns: [{ columnId: PERSON, label: 'Person' }],
+      rows: [{ rowId: 'a', cells: { [PERSON]: { text: 'Kim Specimen' } } }],
+      say: [],
+      folded: 'Show 1 pay rate',
+    },
+  ];
+  const page = context(known);
+  const lines = {
+    definition: { datasetId: 'lines', label: 'Its lines', columns: [] },
+    rows: [],
+    status: 'ready',
+  };
+  const drawn = (members: readonly string[]) =>
+    ['sections', 'childTables']
+      .map(
+        (slot) =>
+          renderRegisteredSurfaceComponent({
+            ...page,
+            data: {
+              ...page.data,
+              composition: { children: [lines], url: '/', fields: {} },
+            },
+            slot: { slot, contentReferenceId: slot },
+            surface: {
+              surfaceId: PAGE,
+              surfaceRole: 'record',
+              archetype: 'record',
+              composition: { children: [], actions: [], fields: [] },
+              layouts: [
+                {
+                  body: {
+                    mode: 'detail',
+                    order: [...members, 'tables'],
+                    parts: [],
+                    sections: [],
+                    blocks: [{ id: 'tables', kind: 'children' }],
+                  },
+                },
+              ],
+            },
+          } as unknown as Parameters<
+            typeof renderRegisteredSurfaceComponent
+          >[0]).html,
+      )
+      .join('');
+  const before = drawn([NOTICES_MEMBER]);
+  assert.equal(
+    before.match(new RegExp(`data-known="${RATES}"`, 'gu'))?.length,
+    1,
+  );
+  assert.ok(before.indexOf('Its lines') < before.indexOf(RATES), before);
+  // Arranged from now on, they stand where their company puts them.
+  assert.ok(!drawn([]).includes(RATES));
 });
 
 test('a way that is sent opens its page with a yes to give, and says only what its engine put there', () => {

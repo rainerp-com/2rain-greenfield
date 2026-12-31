@@ -27,12 +27,12 @@ The three parts stand on the page of an item by themselves until its company arr
 
 ## The shoulds of READ-HAND-SCREENS-1-2
 1. On a page arranged before, a notice or the pay rates that got a place and is taken off would come back by itself. Customize now says that instead of offering it, and refuses it for the assistant too: to hide it, keep the part and say when it shows. This replaces what the record of HAND-SCREENS-1 says of that limit.
-2. `labour-cost` stands on a page with lines that was arranged before: the rates follow the lines, once.
+2. A test draws a page with lines that was arranged before: the rates follow the lines, once. Its control stayed green with my first test, whose page had no lines; this one turns red.
 3. A read that fails answers for a part that was asked for.
 Also: the test of what a way sends turns red for one it cannot read.
 
 ## Proof
-- PostgreSQL, before and after by the same tests, pressing the buttons where they posted to the page: `shop-stock-expiry` 10, `lot-expiry-arrival` 13, `shop-stock-ship` 9, `shop-stock-pick` 12, `pick-sheet-lots` 6, `lot-buttons` 6, `owner-clicks-shop-stock` 6 (a browser), `batch-272-menu` 7. Also `labour-cost` 10, `rate-asks` 7, `record-parts-budget` 1, `stock-hold-figures` 7.
+- PostgreSQL, before and after by the same tests, pressing the buttons where they posted to the page: `shop-stock-expiry` 10, `lot-expiry-arrival` 13, `shop-stock-ship` 9, `shop-stock-pick` 12, `pick-sheet-lots` 6, `lot-buttons` 6, `owner-clicks-shop-stock` 6 (a browser), `batch-272-menu` 7. Also `rate-asks` 7, `record-parts-budget` 1, `stock-hold-figures` 7.
 - New: who is no owner is not offered the first button and changes nothing with a form of their own. `batch-272-menu` asked for the link of the menu; it now asks what that link was drawn from, and that no link is there.
 - Unit: `lot-expiry`, `shop-stock`, `hand-screens-parts`, `record-parts`, `step-buttons` 147, `design-writes`, `learn-tour`, `company-rule`, `change-kind-descriptors`; `general-blocks`, `one-copy`, `refusal-words`, `surface-runtime-seam`, `block-pairs`, `surface-grammar-conformance`.
 - `general-blocks.baseline.json` lost a heading, an address and a page, and won none. `company-rule-pins.json`: two digests, compared with HAND-SCREENS-1: three acts and three sources more, and the way to the old page less.
