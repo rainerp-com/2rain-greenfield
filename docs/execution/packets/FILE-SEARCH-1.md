@@ -57,7 +57,7 @@ The words of the 100,000 pages were made by a program; the page around the searc
 - `sources-answer.ts`, `semantic-query-gateway.ts`: a source that answers typed words can be asked by the assistant, for every such source.
 
 ## Controls (`test/evidence/FILE-SEARCH-1.expected-red.json`)
-`file-search-needs-the-right-to-open`, `-no-paper-made-here`, `-not-when-taken-off`, `-words-go-with-the-bytes`. CONTROLS_RESULT
+`file-search-needs-the-right-to-open`, `-no-paper-made-here`, `-not-when-taken-off`, `-words-go-with-the-bytes`. All four red for their reason and restored in the sandbox.
 The right to SEE the files has a test and no control: a control on it stayed green, because `document_fields(…,'download')` (0048) asks for both rights itself. The line in 0447 is a second lock.
 Companies apart has no control: the tables' key, the function and the list of the type each hold it alone, so no single change turns it red. It has its test, page against page.
 
