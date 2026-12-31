@@ -7,7 +7,6 @@
  */
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import test, { after, before } from 'node:test';
 
 import { sitePool, siteReader } from '../../apps/api/src/site-main.js';
@@ -20,7 +19,7 @@ import {
   emptyOutsideGuests,
   endOutsideSessions,
 } from '../../packages/postgres-provider/src/outside-door.js';
-import { LOGIN_RIGHTS } from '../helpers/login-rights.js';
+import { LOGIN_RIGHTS, rightsListed } from '../helpers/login-rights.js';
 import {
   guestUrl,
   guestWorld,
@@ -582,11 +581,10 @@ test('the login of guests may do what its closed list says and nothing else, and
   const { rows } = await pool.query<{ one: string }>(LOGIN_RIGHTS, [
     'north_star_guest',
   ]);
-  const list = (
-    await readFile('test/postgres/outside-guest-rights.txt', 'utf8')
-  )
-    .split('\n')
-    .filter((line) => line && !line.startsWith('#'));
+  const list = await rightsListed(
+    pool,
+    'test/postgres/outside-guest-rights.txt',
+  );
   assert.deepEqual(rows.map(({ one }) => one).sort(), [...list].sort());
   const { rows: role } = await pool.query(
     `SELECT rolconnlimit AS most, rolpassword AS password, rolsuper OR rolinherit OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication AS power,
