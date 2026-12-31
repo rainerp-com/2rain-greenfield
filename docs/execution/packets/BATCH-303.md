@@ -32,14 +32,15 @@ Said anew, with the same callers: thirteen functions of bookings and the calenda
 | CI-ONCE-5 `79c23ecf89` | `review-CI-ONCE-5-code-3` | none | none |
 | STANDING-YES-1A `061797e461` | `review-STANDING-YES-1A` | none | none |
 | TWO-PRICED-RULES-1 `fe01bcad2f` | `review-TWO-PRICED-RULES-1-1` | none | none |
-| CALENDAR-SET-1 `8dc503474a` | `review-CALENDAR-SET-1-3` | 0454 | none |
+| CALENDAR-SET-1 `ad81a4363d` | `review-CALENDAR-SET-1-3` at 8dc503474a | 0454 | none |
+| PART-OPEN-1 `dda8997f67` | `review-PART-OPEN-1-2` at e5696c1ee4 | none | none |
 | SMALL-FIXES-1 `415197a5b3` | `review-SMALL-FIXES-1-1` | none | none |
 | COUNT-BUTTON-1 `447ddddcf2` | `review-COUNT-BUTTON-1-2` | none | none |
 | UPGRADE-REPAIR-1, slice 1 `488543ba99` | `review-UPGRADE-REPAIR-1-slice-1` | none | none |
 | FULL-RUN-TELLS-ALL-1 `0e0a1c26c0` | `review-FULL-RUN-TELLS-ALL-1-2` | none | none |
 
 **Batch 302 lands in this one** (its record: `BATCH-302.md`), on batch 296.
-**CI-ONCE-5:** a small run on GitHub that only its clock stopped is not a red, once. **STANDING-YES-1A:** who says yes to something a workflow prepared fills in what the act asks, such as a reason; the workflow never does. **COUNT-BUTTON-1:** “Change how many … by kind” stands only where an answer can go through. **UPGRADE-REPAIR-1:** a company whose platform upgrade waits or is refused can go on changing its design, and is told that a new version is there and who does the next step. **SMALL-FIXES-1:** a form with more than 500 rows to tick says so; one menu closes the other; a page no longer waits without end behind a long save. **FULL-RUN-TELLS-ALL-1:** on GitHub every suite of a job runs, also after a red one. **TWO-PRICED-RULES-1:** a record with two price rules, both priced by the thing or its kind, can issue a bill with a line of each; before, Issue refused it every time.
+**CI-ONCE-5:** a small run on GitHub that only its clock stopped is not a red, once. **STANDING-YES-1A:** who says yes to something a workflow prepared fills in what the act asks, such as a reason; the workflow never does. **COUNT-BUTTON-1:** “Change how many … by kind” stands only where an answer can go through. **UPGRADE-REPAIR-1:** a company whose platform upgrade waits or is refused can go on changing its design, and is told that a new version is there and who does the next step. **PART-OPEN-1:** “Add a part, or take one off” is prepared for the real sign-in, six parts by name with each of their acts, and stays shut until your yes; Customize lists it now. **SMALL-FIXES-1:** a form with more than 500 rows to tick says so; one menu closes the other; a page no longer waits without end behind a long save. **FULL-RUN-TELLS-ALL-1:** on GitHub every suite of a job runs, also after a red one. **TWO-PRICED-RULES-1:** a record with two price rules, both priced by the thing or its kind, can issue a bill with a line of each; before, Issue refused it every time.
 
 ## What git joined and was not right
 - **A page that only looks held the trip still.** “What this step still needs” (OUTSIDE-1-A2) asks every condition in a transaction that may write nothing; `planHolds` took its locks there, which the database refuses, so the whole page of the trip failed. It asks `holdsStill` now, as the other conditions do. Its answer is compared with the action itself before every press in `place-plan` (`needsBeside`); control `b303-a-look-holds-nothing`.
@@ -49,6 +50,7 @@ Said anew, with the same callers: thirteen functions of bookings and the calenda
 - **An older control named a reason that is no longer said** (`su-two-cursors`, found by the read of TWO-PRICED-RULES-1); it names the sentence of its test.
 - **Bookings of sets went by the frozen calendar again.** The numbers were given in the order of the old ones, so ROUTES-3B-1, which states `booking_apply_kit` whole from an old text, ran after CALENDAR-SET-1, which changes it in place. The calendar comes last now (0454), and `day-spans` asks the picture of the database that nothing but the provisioning reads the frozen copy.
 - **Three places made a day of a moment by the calendar of today:** a linked record that is still valid (batch 302), a value an approval asks for (moved to a file of its own there), and since which day trips are listed. Each goes by the calendar of its moment.
+- **The list of forms in Customize** left out a choice with nothing to choose (ROUTES-3B-1) and was drawn by a function of its own (PART-OPEN-1): the function does both, and each choice keeps its number.
 - **“Asked only when”** (OUTSIDE-1-A1) can stand on `planHolds` as on every other condition.
 - **The assistant's first call** was 164 bytes over its limit. Nine first sentences are shorter, their examples stand in the second: 16,134 of 16,384.
 - `companyListOf` and `titlesOf` were moved to a file of their own by both sides, the same text; one stands.
