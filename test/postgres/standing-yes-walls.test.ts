@@ -510,6 +510,33 @@ test(
             },
           );
 
+          await t.test(
+            'what a program would like is told to the owner, and is no change of the program',
+            async () => {
+              const wish = {
+                act: AGREE,
+                because: 'It is the same fee every time.',
+                aDay: 3,
+              };
+              // The very same program, before and after.
+              const made = program();
+              await w.automate(made);
+              await w.signed(AGREE, LATE_FEES);
+              assert.equal((await done(await agreed()))?.state, 'done');
+              await w.automate({ ...made, wishes: [wish] });
+              assert.equal((await done(await agreed()))?.state, 'done');
+              const askers = await w.asOwner<{
+                asker: string;
+                wishes: unknown;
+              }>('SELECT asker, wishes FROM platform.standing_yes_askers($1)', [
+                COMPANY,
+              ]);
+              assert.deepEqual(askers, [
+                { asker: 'workflow:nudges', wishes: [wish] },
+              ]);
+            },
+          );
+
           await t.test('the program changes: a new yes is needed', async () => {
             await w.automate(program('It is high time.'));
             const at = await agreed();

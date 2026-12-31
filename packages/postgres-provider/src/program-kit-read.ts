@@ -313,13 +313,19 @@ export async function kitRelation(at: EngineReadAt): Promise<EngineRelation> {
         'asks',
         'Asked: how it stands',
         '{}\nFor one alone: {"ask":"(its id)"}',
-        'asks: ask, act, stands (waits, done, declined, withdrawn, lapsed), record (what was made or changed), asked, until\nThe 200 newest. Who answered, and why not, is not told.',
+        'asks: ask, act, stands (waits, done, declined, withdrawn, lapsed), atOnce (true where it was done with nobody asked, under a yes that the owner signed beforehand), record (what was made or changed), asked, until\nThe 200 newest. Who answered, and why not, is not told. What waits has no answer yet.',
       ),
       call(
         'withdraw',
         'Asked: take it back',
         '{"ask":"(its id)","key":"your-own-word-for-taking-back-0001"}',
         'ask, stands. What was answered before stays answered.',
+      ),
+      call(
+        'wishes',
+        'Say what it would like to do by itself',
+        `${JSON.stringify({ wishes: [{ act: rows[0]!.rowId.split(':ask:')[1], because: 'Why nobody would have to read each one.', aDay: 20, mostOne: '200.00', mostDay: '1500.00', currency: 'CAD' }] })}\nAll of them each time; an empty list takes back what was said. Where an amount counts, "amountFieldId" names its field; of goods, "unit" is the one they are counted in; of a change, "fills" the fields that it fills in.`,
+        'wishes: the acts\nIt allows nothing. The owner reads it, chooses the numbers and signs, or does not. Until then, and above the numbers, a person is asked.',
       ),
     ];
   };

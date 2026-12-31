@@ -411,7 +411,7 @@ async function open(
       headers?: Record<string, string>;
       from?: string;
       raw?: string | Buffer;
-      path?: 'list' | 'do' | 'ask' | 'asks' | 'withdraw';
+      path?: 'list' | 'do' | 'ask' | 'asks' | 'withdraw' | 'wishes';
     } = {},
   ): Promise<Said> =>
     new Promise((resolve, reject) => {

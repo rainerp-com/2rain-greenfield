@@ -486,6 +486,14 @@ function normalizeParsed(
         workflows: authored.workflows
           .map((workflow) => ({
             ...workflow,
+            ...(workflow.wishes && {
+              wishes: workflow.wishes
+                .map((one) => ({
+                  ...one,
+                  ...(one.fills && { fills: sortedStrings(one.fills) }),
+                }))
+                .sort((left, right) => compareCodeUnits(left.act, right.act)),
+            }),
             grants: {
               operations: sortedStrings(workflow.grants.operations),
               queries: sortedStrings(workflow.grants.queries),

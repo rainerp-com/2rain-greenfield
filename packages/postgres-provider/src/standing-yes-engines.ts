@@ -10,6 +10,11 @@ import {
   YES_STANDS,
   type YesStands,
 } from '../../canonical-model/src/program-source.js';
+import {
+  standingWishWords,
+  wishUpTo,
+  type StandingWish,
+} from '../../canonical-model/src/standing-wish.js';
 import { isEngineAct } from '../../canonical-model/src/prepared-acts.js';
 import { entryOfActId } from '../../canonical-model/src/step-catalog.js';
 import type { StandingAct } from '../../canonical-model/src/standing-acts.js';
@@ -83,6 +88,8 @@ interface Asker {
   readonly asker: string;
   readonly name: string;
   readonly acts: readonly string[];
+  /** What whoever made it would like: words and numbers of theirs, never ours. */
+  readonly wishes: readonly StandingWish[];
 }
 
 /** What the database refuses, as a reason of the catalogue and in words. */
@@ -261,10 +268,11 @@ export function standingYesEngines({
       name: string;
       act: StandingAct;
       offer: Offer;
+      wish: StandingWish | undefined;
       label: string;
     }[] = [];
     const never: string[] = [];
-    for (const { acts, asker, name } of askers)
+    for (const { acts, asker, name, wishes } of askers)
       for (const actId of acts) {
         const offer = judged.get(actId);
         const act = shapes.get(actId);
@@ -288,6 +296,7 @@ export function standingYesEngines({
             name,
             act: act!,
             offer: offer!,
+            wish: wishes.find((one) => one.act === actId),
             label,
           });
         else never.push(`${label}: ${why}.`);
@@ -308,6 +317,26 @@ export function standingYesEngines({
     worksWith,
   }: NonNullable<Offer['fields']>[number]) =>
     worksWith ? `${label} (${worksWith})` : label;
+  /** The form as whoever made the program would fill it in, as far as it fits: an
+   * owner changes what they like, and reads all of it again before the yes. */
+  const wishedFor = (act: StandingAct, wish: StandingWish): StepAnswers => {
+    const amount = act.amounts.find(
+      ({ fieldId }) => fieldId === wish.amountFieldId,
+    );
+    return {
+      howMany: String(wish.aDay),
+      ...((amount || act.counts === 'quantity' || act.counts === 'total') && {
+        mostOne: wish.mostOne ?? '',
+        mostDay: wish.mostDay ?? '',
+        ...((amount ? amount.currencyFieldId : act.counts === 'total') && {
+          currency: wish.currency ?? '',
+        }),
+      }),
+      ...(act.counts === 'quantity' && wish.unit && { unit: wish.unit }),
+      ...(amount && { amount: amount.fieldId }),
+      ...(wish.fills && { fields: wish.fills.join(',') }),
+    };
+  };
   /** What was filled in, as terms; or what is wrong with it, and where. */
   const termsOf = (
     act: StandingAct,
@@ -504,6 +533,10 @@ export function standingYesEngines({
             ],
           },
         };
+        const { wish } = chosen ?? {};
+        const wishes = all.filter((one) => one.wish);
+        const fills = chosen && wish && !filled && wishedFor(chosen.act, wish);
+        const amountNow = given.amount || (fills ? fills.amount : undefined);
         const filledIn = chosen
           ? termsOf(chosen.act, mayFill, chosen.offer.units ?? [], given)
           : { at: 'what', says: 'Choose the program and what it may do.' };
@@ -514,8 +547,27 @@ export function standingYesEngines({
               follows(
                 'What stands on no yes here is asked of a person, every time. So is what is above your numbers.',
               ),
+              ...(wishes.length
+                ? [
+                    {
+                      kind: 'table' as const,
+                      title: 'What your programs say they would like',
+                      columns: [
+                        'Program, and what',
+                        'How much',
+                        'Why, in the words of its maker',
+                      ].map((label) => ({ label })),
+                      rows: wishes.map(({ label, wish }) => [
+                        label,
+                        wishUpTo(wish!),
+                        `“${wish!.because}”`,
+                      ]),
+                    },
+                  ]
+                : []),
               ...stays,
             ],
+            ...(fills && { fills }),
             starts: { what },
             choices: {
               what: all.map(({ id, label }) => ({ id, label })),
@@ -529,13 +581,28 @@ export function standingYesEngines({
                 label: id,
               })),
               fields: mayFill
-                .filter(({ amount, id }) => !amount || id === given.amount)
+                .filter(({ amount, id }) => !amount || id === amountNow)
                 .map((one) => ({ id: one.id, label: withUse(one) })),
               leaves: (chosen?.act.keepsAway ?? []).map(
                 ({ fieldId, label }) => ({ id: fieldId, label }),
               ),
             },
-            hints: ['You choose the numbers. We set none, and we advise none.'],
+            hints: [
+              'You choose the numbers. We set none, and we advise none.',
+              ...(wish
+                ? [
+                    `This is filled in as the maker of the program would like it, not as we advise. Change what you like. ${standingWishWords(
+                      wish,
+                      (id) =>
+                        chosen!.act.amounts.find(
+                          ({ fieldId }) => fieldId === id,
+                        )?.label ??
+                        mayFill.find((one) => one.id === id)?.label ??
+                        'a field that it may not fill in',
+                    )}`,
+                  ]
+                : []),
+            ],
             problem: filled && 'says' in filledIn ? filledIn.says : null,
             ...(filled && 'says' in filledIn && { problemAt: filledIn.at }),
           };

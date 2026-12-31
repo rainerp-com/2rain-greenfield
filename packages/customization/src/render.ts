@@ -246,6 +246,7 @@ import {
 } from './engine-button-words.js';
 import { companyRuleReviewLines } from './company-rule-review.js';
 import { companyQueryLabels } from '../../canonical-model/src/company-query.js';
+import { standingWishWords } from '../../canonical-model/src/standing-wish.js';
 import { logicBlockReviewLines } from './logic-block-review.js';
 import type { LogicBlockDefinition } from '../../canonical-model/src/logic-block.js';
 import {
@@ -2304,7 +2305,8 @@ export function renderReleaseDiff(input: {
     if (
       previous?.bodyDigest === workflow.bodyDigest &&
       JSON.stringify(previous.grants) === JSON.stringify(workflow.grants) &&
-      JSON.stringify(previous.trigger) === JSON.stringify(workflow.trigger)
+      JSON.stringify(previous.trigger) === JSON.stringify(workflow.trigger) &&
+      JSON.stringify(previous.wishes) === JSON.stringify(workflow.wishes)
     )
       continue;
     const operations = workflow.grants.operations.map((operationId) =>
@@ -2342,9 +2344,19 @@ export function renderReleaseDiff(input: {
               .map((act) => actWords(act, to))
               .join(
                 '; ',
-              )}. It does none of these itself: each waits until a person who may do it reads it and says yes.`,
+              )}. It does none of these itself: each waits until a person who may do it reads it and says yes, unless an owner signed beforehand that it may.`,
           ]
         : []),
+      ...(workflow.wishes ?? []).map(
+        (wish) =>
+          `Its author would like it to do this by itself: ${actWords(wish.act, to)}. ${standingWishWords(
+            wish,
+            (id) =>
+              String(
+                to.fields.find(({ fieldId }) => fieldId === id)?.label ?? id,
+              ),
+          )} This allows nothing. An owner signs it under “Let a program do something by itself”, with numbers of their own, or does not.`,
+      ),
       ...unshownFlowTypes(to, workflow).map((typeId) => {
         const label = String(
           to.entities.find(({ entityId }) => entityId === typeId)?.label ??

@@ -1284,6 +1284,10 @@ another yes; and a move, a change or a button is held against a list of what is 
 is new closes it. What an act done by a standing yes sets off starts as after a person's press:
 another program does its own act by its own standing yes, within its own numbers of the day.
 
+**What a program would like** is said by whoever makes it: a workflow in its definition
+(`wishes`), an app by a call of its own. It allows nothing, is no part of the program that was
+signed, and is asked by no judge: an owner reads it beside the form, changes it and signs.
+
 **History** names the program, who signed and the limits, and never says that a person
 confirmed it.
 

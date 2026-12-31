@@ -401,6 +401,40 @@
           "expected": "A line of this record was not billed"
         }
       ]
+    },
+    {
+      "name": "sy1-a-wish-is-for-an-act-it-may-ask",
+      "claim": "Slice 5: an app says what it would like only of an act that its role lets it ask for. Without it the form of the owner tells of acts that the app was never given.",
+      "file": "db/migrations/0500_standing_wishes.sql",
+      "original": "IS NULL) THEN RETURN false; END IF;",
+      "replacement": "IS NULL AND false) THEN RETURN false; END IF;",
+      "test": {
+        "files": ["test/postgres/standing-yes-wishes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-wishes.test.ts",
+          "name": "what an app would like: read, changed and signed by the owner on one page",
+          "expected": "signedBy|custom_zibbet_archive"
+        }
+      ]
+    },
+    {
+      "name": "sy1-at-once-is-only-under-a-yes",
+      "claim": "Slice 5: an app is told that an ask was done at once only where a standing yes did it. Without it a person’s yes reads as nobody’s.",
+      "file": "db/migrations/0500_standing_wishes.sql",
+      "original": "q.status = 'done' AND EXISTS (SELECT FROM platform.standing_yes_asks k",
+      "replacement": "q.status <> 'gone' OR EXISTS (SELECT FROM platform.standing_yes_asks k",
+      "test": {
+        "files": ["test/postgres/standing-yes-wishes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-wishes.test.ts",
+          "name": "what an app would like: read, changed and signed by the owner on one page",
+          "expected": "atOnce"
+        }
+      ]
     }
   ]
 }

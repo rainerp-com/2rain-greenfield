@@ -64,6 +64,7 @@ import {
   workflowTriggerReaderFloor,
 } from '../../canonical-model/src/workflow-trigger-events.js';
 import { workflowSdkBindingDigest } from '@north-star/compiler';
+import { withoutWishes } from '../../canonical-model/src/standing-wish.js';
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
@@ -971,12 +972,17 @@ export class PostgresReleaseVerificationService {
       // CODE-FLOW-1: one that rests is declared, and named by the projection.
       const resting = new Set(binding.restingWorkflows);
       const declared = (desired.rows[0]?.workflows ?? null) as
-        readonly { readonly workflowId?: string }[] | null;
-      const live = resting.size
-        ? (declared ?? []).filter(
-            ({ workflowId }) => !resting.has(String(workflowId)),
-          )
-        : declared;
+        | readonly {
+            readonly wishes?: unknown;
+            readonly workflowId?: string;
+          }[]
+        | null;
+      // What its author would like it to do alone is told to an owner and runs
+      // nothing, so the projection has none of it.
+      const live =
+        declared
+          ?.filter(({ workflowId }) => !resting.has(String(workflowId)))
+          .map(withoutWishes) ?? null;
       if (
         canonicalize(live) !== canonicalize(expected) ||
         (declared?.length ?? 0) !== (expected?.length ?? 0) + resting.size
