@@ -391,6 +391,7 @@ export class World {
     return (
       !seen.includes(entityId) &&
       maker !== undefined &&
+      this.ground.may(maker) &&
       maker.needs.every((need) =>
         need.where.at === 'own'
           ? need.want.kind !== 'holds' ||
@@ -860,12 +861,17 @@ export class World {
 
   // ------------------------------------------------------------- one step
 
-  /** Of each value, by the stage of its record: for each who can change it
-   * there, the needs and the checks that still decide whether. */
+  /** Of acts that change values, by the stage of the record: the needs and the
+   * checks that still decide whether. */
   readonly #boxes = new Map<
-    string,
-    readonly (readonly [Act, readonly Need[], readonly Rule[]])[]
+    readonly Act[],
+    (
+      readonly (readonly [Act, readonly Need[], readonly Rule[]])[] | undefined
+    )[]
   >();
+  /** Of what agrees, or not, with what stands on other records: who changes it
+   * there. */
+  readonly #elsewhere = new Map<Place, readonly (readonly [Act])[]>();
   /**
    * Every way in which a box can be closed is asked here: the stage, who may,
    * what a yes went by, what another record keeps as it is, a check that never
@@ -875,72 +881,82 @@ export class World {
   #open(val: Place): Answer {
     const { ground } = this;
     const { slot, agree } = val;
-    const ids = agree ?? [val.id];
-    const own = this.#changes(slot, ids, this.#editors(val));
-    // It agrees, or not, with what stands on another record.
+    const own = this.#changes(slot, val, this.#editors(val));
     if (own.is === 'yes' || !agree?.length) return own;
-    const there = [...ground.acts.values()].filter(
-      (act) =>
+    const there =
+      this.#elsewhere.get(val) ??
+      [...ground.acts.values()].flatMap((act) =>
         act.entityId !== slot.entityId &&
         !act.makes &&
-        agree.some((id) => shows(act, id)),
-    );
-    const linked = agree.every((id) => ground.link(id));
+        agree.some((id) => shows(act, id))
+          ? [[act] as const]
+          : [],
+      );
+    this.#elsewhere.set(val, there);
+    if (!agree.every((id) => ground.link(id))) return there.length ? YES : own;
     return oneOf([
       own,
-      ...there.map((act) => {
+      ...there.map((one) => {
         const at = [...slot.links.keys()]
           .map((id) => this.#to(slot, id))
-          .find((one) => isSlot(one) && one.entityId === act.entityId);
-        return linked && isSlot(at) ? this.#changes(at, ids, [act]) : YES;
+          .find((to) => isSlot(to) && to.entityId === one[0].entityId);
+        return isSlot(at) ? this.#changes(at, val, one) : YES;
       }),
     ]);
   }
-  /** Whether one of these acts can change one of these values of a record. */
-  #changes(slot: Slot, ids: readonly string[], acts: readonly Act[]): Answer {
+  /** Whether one of these acts can change this value, or one of those that agree
+   * or not, on a record. */
+  #changes(slot: Slot, { id, agree }: Place, acts: readonly Act[]): Answer {
     if (!acts.length) return NO;
-    const stage = this.#stage(slot);
-    const key = `${String(slot.n)} ${ids.join(' ')} ${acts[0]!.actId} ${stage}`;
-    let boxes = this.#boxes.get(key);
-    if (!boxes) {
-      boxes = acts.flatMap((act) => {
-        const needs = act.needs.filter(
-          ({ otherwise, sometimes, whileIn }) =>
-            otherwise === 'refuse' &&
-            !sometimes &&
-            whileIn?.includes(stage) !== false,
-        );
-        return act.from?.includes(stage) === false ||
-          this.ground.shut(act, stage) ||
-          ids.every((id) => !shows(act, id) || this.#stays(needs, id))
-          ? []
-          : [
-              [
-                act,
-                needs.filter(
-                  ({ want, where }) =>
-                    where.at !== 'own' && !['none', 'some'].includes(want.kind),
-                ),
-                this.#standing(slot, act),
-              ] as const,
-            ];
-      });
-      this.#boxes.set(key, boxes);
+    const at = this.#now[slot.at]!;
+    const known = this.#boxes.get(acts) ?? [];
+    this.#boxes.set(acts, known);
+    known[at] ??= this.#boxesAt(slot, agree ?? [id], acts);
+    const all: Answer[] = [];
+    for (const [act, needs, rules] of known[at]) {
+      const said = allOf([
+        this.#mine(slot, act),
+        ...needs.map((need) => this.#holds(slot, act, need)),
+        ...(rules.length ? [this.#passes(slot, act, rules)] : []),
+      ]);
+      if (said.is === 'yes') return said;
+      all.push(said);
     }
-    return oneOf(
-      boxes.map(([act, needs, rules]) =>
-        allOf([
-          this.#mine(slot, act),
-          ...needs.map((need) => this.#holds(slot, act, need)),
-          this.#conditions(
-            slot,
-            act,
-            rules,
-            (id) => shows(act, id) && !this.#stays(act.needs, id, stage),
-          ),
-        ]),
-      ),
+    return oneOf(all);
+  }
+  #passes(slot: Slot, act: Act, rules: readonly Rule[]): Answer {
+    const stage = this.#stage(slot);
+    return this.#conditions(
+      slot,
+      act,
+      rules,
+      (id) => shows(act, id) && !this.#stays(act.needs, id, stage),
     );
+  }
+  #boxesAt(slot: Slot, ids: readonly string[], acts: readonly Act[]) {
+    const stage = this.#stage(slot);
+    return acts.flatMap((act) => {
+      const needs = act.needs.filter(
+        ({ otherwise, sometimes, whileIn }) =>
+          otherwise === 'refuse' &&
+          !sometimes &&
+          whileIn?.includes(stage) !== false,
+      );
+      return act.from?.includes(stage) === false ||
+        this.ground.shut(act, stage) ||
+        ids.every((id) => !shows(act, id) || this.#stays(needs, id))
+        ? []
+        : [
+            [
+              act,
+              needs.filter(
+                ({ want, where }) =>
+                  where.at !== 'own' && !['none', 'some'].includes(want.kind),
+              ),
+              this.#standing(slot, act),
+            ] as const,
+          ];
+    });
   }
   /** Whether a value stays as it is there, whoever changes the others. */
   #stays(needs: readonly Need[], id: string, stage?: string): boolean {
@@ -964,6 +980,7 @@ export class World {
   }
   /** What a place may be filled with where somebody has to choose. */
   #options(at: number): readonly number[] {
+    this.#missing = -1;
     const place = this.#places[at]!;
     const fresh = this.#new?.slot === place.slot ? this.#new : undefined;
     const any = place.to
@@ -1073,8 +1090,13 @@ export class World {
       this.ground.spend(3);
       const made = this.#does(state, slot, act, picks);
       if (this.#missing >= 0) {
-        const at = this.#missing;
-        const options = this.#options(at);
+        let at = this.#missing;
+        let options = this.#options(at);
+        // What it is copied from has to be chosen first.
+        while (this.#missing >= 0) {
+          at = this.#missing;
+          options = this.#options(at);
+        }
         const { id } = this.#places[at]!;
         for (const one of options) go(new Map(picks).set(at, one));
         // There is no such record to choose.
@@ -1187,6 +1209,10 @@ export class World {
           this.#makes(at, act, one);
           made = true;
           if (mark) next[this.#marked(at, act).at] = EMPTY + 1;
+          // What it copies stands in it before its checks are asked.
+          for (const place of [...at.links.values(), ...at.vals.values()])
+            if (!place.agree) next[place.at] = this.#read(place);
+          if (this.#missing >= 0) return undefined;
           // Its form would be refused there: so is this.
           const maker = this.ground.maker(at.entityId);
           const bare = maker && { ...maker, shows: [], fills: [] };
@@ -1899,6 +1925,15 @@ export class World {
       this.#heard = new Map();
       this.#does(before, slot, act, picks);
       const wanted = this.#heard;
+      // What the new record has to say is said where the button copies it from.
+      for (const [slot, all] of this.#buttons)
+        for (const { act: by, made, on, of } of all)
+          for (const { from, to } of by === act ? made.copies! : []) {
+            const value = wanted.get(slot)?.get(to);
+            const at = ground.stands(from) === of?.entityId ? of : on;
+            if (value !== undefined && value !== 'empty')
+              this.#want(at, from, value);
+          }
       for (const [at, code] of picks) {
         const { slot, id, to, agree, cases } = this.#places[at]!;
         const one = cases[code - 1];

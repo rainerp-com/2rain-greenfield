@@ -2376,13 +2376,34 @@ export class Walk {
           read.set(id, (read.get(id) ?? new Set()).add(want.predicate));
         }
     }
-    const field = ({ kind, fieldId, select = 'value' }: Json) =>
-      kind === 'path' ? { ...NODE, kind: 'field', fieldId, select } : undefined;
+    /** Where a button copies a value to: what is told apart there is told apart
+     * here too. */
+    const copied = new Map<string, string[]>();
+    for (const { alsoMakes = [] } of whole.acts.values())
+      for (const { from, to } of alsoMakes.flatMap(({ copies = [] }) => copies))
+        if (from !== to && !copied.get(from)?.includes(to))
+          add(copied, from, to);
+    const allOf = (id: string) => {
+      const all = new Set([id]);
+      for (const one of all)
+        for (const to of copied.get(one) ?? []) all.add(to);
+      return [...all];
+    };
     /** The cases of a value that something asked tells apart; first: empty. */
     const cases = remembered((id: string) => {
       const none: ResolvedOperand = { status: 'absent' };
-      const predicates = [...(read.get(id) ?? [])].map(
-        (one) => rewritten(one, field) as Json,
+      const ids = allOf(id);
+      const field = ({ kind, fieldId, select = 'value' }: Json) =>
+        kind === 'path' || (kind === 'field' && fieldId !== id)
+          ? {
+              ...{ ...NODE, kind: 'field', select },
+              fieldId: ids.includes(String(fieldId)) ? id : fieldId,
+            }
+          : undefined;
+      const predicates = ids.flatMap((one) =>
+        [...(read.get(one) ?? [])].map(
+          (term) => rewritten(term, field) as Json,
+        ),
       );
       const options = this.#options(id);
       const found = casesOfValues(predicates, () => ({
@@ -2408,11 +2429,13 @@ export class Walk {
                   operandKeyOf(operand as unknown as Json) === id ? one : none,
                 ),
               ),
-              (wanted.get(id) ?? []).map(
-                (some) =>
-                  one.status === 'present' &&
-                  some.includes(String(one.scalar.value)),
-              ),
+              ids
+                .flatMap((of) => wanted.get(of) ?? [])
+                .map(
+                  (some) =>
+                    one.status === 'present' &&
+                    some.includes(String(one.scalar.value)),
+                ),
             ]);
       const texts = (options ?? ['filled in']).map(
         (value): ResolvedOperand => ({
@@ -3147,10 +3170,26 @@ function walked(
       act.block === 'record' &&
       real.nobodyPresses(act) &&
       real.madeOtherwise(act.entityId);
-    if (primary.length && !alone) broken.add(act.entityId);
     asked += act.needs.length + 1;
     for (const { need, said } of primary) {
       const nobody = need === null && real.nobodyPresses(act);
+      // It never passes there, and is done in another stage.
+      if (
+        said.question === 'what' &&
+        need?.want.kind === 'holds' &&
+        stage !== null &&
+        [...(world(act.entityId).done.get(act.actId)?.values() ?? [])].some(
+          ({ sure }) => sure,
+        )
+      ) {
+        hint(
+          act.actId,
+          `“${act.label}” is there while it is ${real.name(stage)} too, and never works then: ${need.says}.`,
+          `Let “${act.label}” not be there while it is ${real.name(stage)}, or let what stops it change.`,
+          'neverThere',
+        );
+        continue;
+      }
       if (nobody && alone) {
         hint(
           act.actId,
@@ -3160,6 +3199,7 @@ function walked(
         );
         continue;
       }
+      broken.add(act.entityId);
       // Another company of the owner does it: said once, for this one.
       if (nobody && elsewhere.has(act.actId)) absent.add(act.label);
       else
