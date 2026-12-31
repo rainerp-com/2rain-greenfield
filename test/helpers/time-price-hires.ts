@@ -1,6 +1,6 @@
 /**
  * TIME-PRICE-1: studios let by the hour, a block of 4 hours or the day, and
- * lockers lent for 5.00 a week until the first or the last key is back, as
+ * lockers lent for 5.00 a week until the key is back, as
  * record types of `rate-hires.ts`. No code knows these words.
  */
 import {
@@ -26,22 +26,19 @@ export const STUDIOS: HireRule = {
     draftPriceRule(authored, { ...rule, blockHours: 4 }),
 };
 /** 5.00 for each started week, by the agreed dates unless `ends` says more. */
-const weekly =
+export const weekly =
   (kind?: Exclude<ServiceEndKind, 'onDay'>) =>
   (authored: Row, rule: PriceRuleChoice): CustomizationPatch => {
     const drafted = draftPriceRule(authored, {
       ...rule,
       unit: 'each28Days',
       also: [],
-      schedule: 'days7',
+      schedule: 'days28',
       ...(kind && { serviceEnds: { kind } }),
     });
     // The form has no week for an amount that repeats; a rate plan has.
     return JSON.parse(
-      JSON.stringify(drafted).replace(
-        '"kind":"fixedDays","days":28',
-        '"kind":"fixedDays","days":7',
-      ),
+      JSON.stringify(drafted).replaceAll('"days":28', '"days":7'),
     ) as CustomizationPatch;
   };
 const lockers = (
@@ -65,11 +62,5 @@ export const UNTIL_ALL = lockers(
   'Locker loans',
   'Lockers',
   'allBack',
-);
-export const UNTIL_FIRST = lockers(
-  'custom_boat_loans',
-  'Boat loans',
-  'Boats',
-  'firstBack',
 );
 export const AS_AGREED = lockers('custom_bike_loans', 'Bike loans', 'Bikes');
