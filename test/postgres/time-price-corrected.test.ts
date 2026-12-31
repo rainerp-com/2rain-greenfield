@@ -1,4 +1,4 @@
-// postgres-suite: postgres-932 (estimate 220 s)
+// postgres-suite: postgres-970 (estimate 220 s)
 /**
  * TIME-PRICE-1 on PostgreSQL: 2.50 for each hour billed, on the record's own
  * page. Two hours at 64.00 are 128.00 and 5.00; corrected to an hour and a

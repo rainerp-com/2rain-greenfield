@@ -1,4 +1,4 @@
-// postgres-suite: postgres-912 (estimate 150 s)
+// postgres-suite: postgres-973 (estimate 150 s)
 /**
  * OUTSIDE-1-A7 on PostgreSQL: an action waits until a fixed amount, or an amount
  * of the record, is paid, also before there is a bill. What pays, and what does

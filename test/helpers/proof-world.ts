@@ -181,12 +181,20 @@ export async function openProofWorld(
       const { rows } = await pool.query<{ instant: Date }>(
         'SELECT instant FROM public.booking_test_clock',
       );
+      // What is under way is asked while a design goes live: it stands still.
+      await bookingNow(`'${rows[0]!.instant.toISOString()}'::timestamptz`);
       await pool.query('DROP TABLE public.booking_test_clock');
       if (instead)
         assert.equal((await opened.service.rollback()).status, 'rolledBack');
       await save(made.drafts.slice(before));
       await startClock(rows[0]!.instant);
+      await bookingNow(NOW);
     };
+    const NOW = '(SELECT instant FROM public.booking_test_clock)';
+    const bookingNow = (now: string) =>
+      pool.query(
+        `CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT ${now} $$`,
+      );
     const startClock = async (instant: Date) => {
       await pool.query(
         'CREATE TABLE public.booking_test_clock(instant timestamptz NOT NULL)',
@@ -199,12 +207,9 @@ export async function openProofWorld(
 
     // The test clock: bookings, and the day a charge review reads.
     await startClock(new Date());
-    await pool.query(
-      'CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT instant FROM public.booking_test_clock $$',
-    );
+    await bookingNow(NOW);
     // Every read of "now" that a hire, its charge and its invoice share takes
     // the test's clock, so they agree on the day as they do on a real one.
-    const NOW = '(SELECT instant FROM public.booking_test_clock)';
     const { rows: timed } = await pool.query<{ sql: string }>(
       `SELECT pg_get_functiondef(p.oid) AS sql
          FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace

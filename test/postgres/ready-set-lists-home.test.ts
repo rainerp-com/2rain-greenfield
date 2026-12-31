@@ -1,4 +1,4 @@
-// postgres-suite: postgres-932 (estimate 200 s)
+// postgres-suite: postgres-972 (estimate 200 s)
 /**
  * BOOKS-START-1 beside CURRENCY-1 and PARTNER-CODES-1: a set takes in only what
  * can be told exactly before its yes. Books in CAD take no list of balances in

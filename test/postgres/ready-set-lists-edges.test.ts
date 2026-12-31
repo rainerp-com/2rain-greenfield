@@ -1,4 +1,4 @@
-// postgres-suite: postgres-930 (estimate 260 s)
+// postgres-suite: postgres-967 (estimate 260 s)
 /**
  * BOOKS-START-1, slice 3, at its edges: a list of balances wins over what was
  * typed; what no list names is a row the person sees; what is asked of the words

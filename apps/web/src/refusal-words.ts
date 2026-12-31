@@ -2084,6 +2084,29 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Say how many the cost so far was for: at least what you finish now, and at most what is still to finish. Leave it empty for all of them.',
   'stockFinish.waitsMore':
     'More waits here than this record still has of cost. Give it back first.',
+  // GOODS-ODD-1: its buttons word these themselves; here for whatever else asks.
+  'goodsOdd.changed':
+    'Something here changed since you opened this. Open it again, and look at what it says now.',
+  'goodsOdd.costDenied':
+    'You may not see what goods cost here, so you cannot say what these cost. Leave it empty, or ask an owner.',
+  'goodsOdd.denied':
+    'You may not do this in this company. Ask an owner for the box on your role.',
+  'goodsOdd.kept':
+    'What was noted about used goods stays as it was written. Settle it instead, where goods used on a record are listed.',
+  'goodsOdd.noOneCost':
+    'These goods have no one cost in the books, so no other one can be said for them.',
+  'goodsOdd.notOpen':
+    'This is not switched on here. Ask whoever looks after the application.',
+  'goodsOdd.reasonRequired': 'Say why in a few words, at most 300 letters.',
+  'goodsOdd.stillOpen':
+    'Goods were used here that the list of stock did not have, and nobody settled them yet. Settle them first, where goods used on a record are listed.',
+  // ASKED-SHORT-1: a note beside a refusal; whoever pressed hears the refusal.
+  'askedShort.denied':
+    'You may not read records of this kind in this company, so nothing was noted for you.',
+  'askedShort.invalid':
+    'It could not be read what was asked for, so nothing was noted. What you pressed was refused for its own reason.',
+  'askedShort.stays':
+    'What was asked for and not to be had stays on its list. It cannot be taken off.',
   'ownEquipment.closed':
     'The books are closed for today. Ask who may reopen them.',
   'ownEquipment.ready':

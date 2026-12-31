@@ -1,4 +1,4 @@
-// postgres-suite: postgres-932 (estimate 220 s)
+// postgres-suite: postgres-971 (estimate 220 s)
 /**
  * TIME-PRICE-1 on PostgreSQL: one loan of six lockers, each a line with a key
  * of its own. 5.00 a week goes on until the LAST key is back, 2.00 a week for

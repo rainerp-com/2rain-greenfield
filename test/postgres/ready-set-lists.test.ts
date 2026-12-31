@@ -1,4 +1,4 @@
-// postgres-suite: postgres-930 (estimate 220 s)
+// postgres-suite: postgres-970 (estimate 220 s)
 /**
  * BOOKS-START-1, slice 3, on PostgreSQL: a ready-made set brings lists in under
  * its one yes. A yard opens: its first day, its accounts, what customers owe and

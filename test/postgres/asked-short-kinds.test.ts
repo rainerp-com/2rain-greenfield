@@ -1,4 +1,4 @@
-// postgres-suite: postgres-931 (estimate 150 s)
+// postgres-suite: postgres-966 (estimate 150 s)
 /**
  * ASKED-SHORT-1, some of a kind: a line of an order asks for five small machines
  * and three are free. Two are short, for the customer of the order the line is

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-913 (estimate 200 s)
+// postgres-suite: postgres-922 (estimate 200 s)
 /**
  * GOODS-ODD-1 in a real browser, in a business that runs: a person uses 5 where
  * the list has 3, reads it before the yes, finds the 2 on the list, settles them,
