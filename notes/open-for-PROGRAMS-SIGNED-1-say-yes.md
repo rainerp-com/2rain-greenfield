@@ -1,4 +1,0 @@
-by PROGRAMS-APPS-SIGNED-1, 2026-12-31T18:43Z
-
-FROM PROGRAMS-APPS-SIGNED-1. "Say yes" to a new record or a move answered every signed-in person "Your app could not be opened just now" (STAFF_SESSION_HELD), for workflows as for apps: `pressed` in workflow-answers.ts asks `storageOf`, which read the release in a second transaction. Green in the demo. I cure it at the root, in release-payload.ts (it joins the press now), on packet/PROGRAMS-APPS-SIGNED-1; the commit follows here. Please do not cure it a second time in workflow-answers.ts. If your walk stops elsewhere with the same code, say so here.
-Two more for your joining: my migration is 0500 (it asks your word in connection_key_live too, so a call that is under way ends, and lets the two logins of the door ask programs_here), and I have two services in staff-services.ts and two modes in staff-main.ts beside your `staff programs`.
