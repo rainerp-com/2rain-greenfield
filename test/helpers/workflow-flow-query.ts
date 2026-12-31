@@ -10,11 +10,15 @@ import {
 } from '../../packages/canonical-model/src/company-query.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { compiledQuery } from './company-query-fixture.js';
+import { dayOfCompany } from './one-day.js';
 import { J } from './workflow-flow-levy.js';
 import { entity, field, operation, query } from './workflow-flow-world.js';
 
 const UPDATE = operation('quillon_update');
 const DAY = { [field('quillon_promised')]: '2027-01-04' };
+
+/** A day still to come, whenever this runs: what waits for it is waiting. */
+const LATER = dayOfCompany(40);
 
 /** Every record of a type whose number is over ten. */
 const over = (id: string, label: string, type: string, of: string) =>
@@ -108,7 +112,7 @@ export const dayForEach = (queryId: string, workflowId: string) => {
   const asked = heavy.records.map(({ values }) =>
     sdk.propose(${J(UPDATE)}, { recordId: String(values[${J(which)}]).split(' ')[1]!, patch: ${J(DAY)} }, ${J(says)}));
   if (!asked.length) return;
-  sdk.waitFor([{ day: '2027-02-01' }]);
+  sdk.waitFor([{ day: '${LATER}' }]);
   for (const ticket of asked) sdk.withdraw(ticket);
 `,
     fixtures: [
@@ -143,7 +147,7 @@ export const dayForEach = (queryId: string, workflowId: string) => {
             result: 1,
           },
           {
-            call: { kind: 'waitFor', branches: [{ day: '2027-02-01' }] },
+            call: { kind: 'waitFor', branches: [{ day: LATER }] },
             result: { branch: 0, tickets: [] },
           },
           { call: { kind: 'withdraw', ticket: 1 }, result: 'withdrawn' },
