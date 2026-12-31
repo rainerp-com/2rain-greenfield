@@ -3,7 +3,7 @@
  * entries of the catalogue. No operation carries that right, so THIS HALF ASKS
  * IT of the database, when the button is offered, when it is read and at the
  * yes: a person who is an owner of the business, never an AI or an automation.
- * The two functions that write ask it once more (0422, 0444).
+ * The two functions that write ask it once more (0422, 0452).
  *
  * The page is that of a company: its record is the company the limit is for.
  */

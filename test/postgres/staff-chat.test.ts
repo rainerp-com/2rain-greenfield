@@ -404,6 +404,8 @@ test('the signed-in chat: only what the person may read, a press before every ch
 const DOCKET = 'custom_quarry_docket';
 const PAID = 'custom_quarry_payment';
 const PUT = 'custom_quarry_payment_use';
+const GAP = 'custom_quarry_gap';
+const LOAD = 'custom_quarry_load';
 
 // BATCH-298: the owner's yes of 30 December 2026. Three parts are open here from
 // the first day, each change waits for a press, and all of it leaves a proof.
@@ -652,6 +654,37 @@ test('open in the signed-in chat: figures of what may be read, a payment on bill
         'an act left no proof, or not under its yes',
       );
 
+      // What a press waits for stands on its card, before any yes (CLOSE-LIST-1).
+      await create(GAP, { name: 'A docket without its paper' }, {});
+      const load = await create(LOAD, { name: 'Load 1' }, {});
+      script.say(
+        look(LOAD, load),
+        call('erp_plan', {
+          intents: [
+            {
+              operationId: ns + 'operation.' + LOAD + '_action_go',
+              target: load,
+            },
+          ],
+        }),
+        () => ({ text: 'Not yet.' }),
+      );
+      const held = mine.ask('Let load 1 go', page);
+      const waits = await held.until('plan');
+      const { id: talk } = (await held.until('conversation')) as { id: string };
+      assert.match(
+        JSON.stringify(waits),
+        /Quarry gap/u,
+        'the card does not say what the press waits for',
+      );
+      await mine.send('decide', {
+        conversation: talk,
+        planId: waits.planId,
+        digest: waits.digest,
+        approve: false,
+      }).done;
+      await held.done;
+
       // The rest stays closed: it is not offered, and refused all the same.
       const closed: readonly (readonly [Record<string, unknown>, RegExp])[] = [
         [
@@ -688,6 +721,42 @@ test('open in the signed-in chat: figures of what may be read, a payment on bill
         composeSteps([
           { name: 'Quarry docket', draft: () => paper },
           { name: 'Quarry payment', draft: () => payment },
+          {
+            name: 'Quarry gap',
+            draft: () => ({
+              kind: 'addRecordType',
+              label: 'Quarry gap',
+              companyOwnership: 'entityOwned',
+              fields: [{ label: 'Name', type: 'text', required: true }],
+            }),
+          },
+          {
+            name: 'Quarry load',
+            draft: () => ({
+              kind: 'addRecordType',
+              label: 'Quarry load',
+              companyOwnership: 'entityOwned',
+              fields: [{ label: 'Name', type: 'text', required: true }],
+            }),
+          },
+          {
+            name: 'A load stands and goes',
+            draft: () => ({
+              kind: 'declareLifecycle',
+              entity: ns + 'entity.' + LOAD,
+              initial: 'Here',
+              states: [{ label: 'Here' }, { label: 'Gone' }],
+              transitions: [{ label: 'Go', from: 'Here', to: 'Gone' }],
+            }),
+          },
+          {
+            name: 'No load goes while a gap is open',
+            draft: () => ({
+              kind: 'declareReadyBefore',
+              step: ns + 'operation.' + LOAD + '_action_go',
+              list: ns + 'surface.' + GAP + '_list',
+            }),
+          },
         ]),
       ),
     },

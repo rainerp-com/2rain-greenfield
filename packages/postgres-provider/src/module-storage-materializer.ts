@@ -2900,7 +2900,7 @@ const companyColumnOf = (entity: StorageEntityTarget): string | null =>
 /**
  * DOOR-1: what the login that answers a company's programs reads of this table:
  * the company of its live call, where the owner gave that program the type. The
- * database writes the rule (0441), for the tables that stand as for new ones;
+ * database writes the rule (0450), for the tables that stand as for new ones;
  * the check of the stored tables below holds it to these words. As a subquery
  * it is asked once for each statement and not for each row. Never a right to
  * write.

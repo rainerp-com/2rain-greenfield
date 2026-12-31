@@ -56,6 +56,7 @@ export function staffChat(
     | 'operationGateway'
     | 'operationMediation'
     | 'queryGateway'
+    | 'readyBefore'
   >,
   assistant: Pick<StaffAssistant, 'chatModel' | 'prices'>,
 ): {

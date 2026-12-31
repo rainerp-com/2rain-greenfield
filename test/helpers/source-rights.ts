@@ -183,6 +183,7 @@ export async function everyColumnToldTruly({
             company,
             storage: () => storageOf(read, view),
             ask,
+            askIn: () => ask,
             queries,
             remaining: () => 60_000,
             groups: 100_000,
@@ -213,8 +214,9 @@ export async function everyColumnToldTruly({
       // reaches by one way of links, one stands for the others.
       const ways = new Set<string>();
       const asked = source.columns.filter((c) => {
-        // What is known of one page only is in no report.
-        if (isFigureColumn(c) || c.known === 'shown') return false;
+        if (isFigureColumn(c)) return false;
+        // Worked out for one page only: no report may name it.
+        if (c.known === 'shown') return false;
         if (!sources.ofCompany(sourceId)) return true;
         const way = recordColumnPath(c.columnId).via.join(' ');
         return !ways.has(way) && Boolean(ways.add(way));

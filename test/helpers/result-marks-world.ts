@@ -41,18 +41,9 @@ export async function withResultMarks(
     counterparty,
   );
   const authored = added(marked as Record<string, unknown>);
-  const compiled = applicationFromFixture({
-    authored,
-    // What was added has rights of its own.
-    bindings: [
-      ...new Map(
-        [
-          ...customPermissionBindings(authored as never),
-          ...(bindings as { permissionId: string }[]),
-        ].map((one) => [one.permissionId, one]),
-      ).values(),
-    ],
-  } as never);
+  const compiled = applicationFromFixture(
+    withBindings(authored, bindings) as never,
+  );
   await withJobMonths(
     tenantSlug,
     papers === 'bill' ? 'bill' : 'invoice',
@@ -332,5 +323,22 @@ async function marks(w: World) {
     relink,
     setShopArchived,
     withoutShopRead,
+  };
+}
+
+/** What was added has rights of its own, beside those of the fixture. */
+function withBindings(
+  authored: Record<string, unknown>,
+  bindings: readonly unknown[],
+) {
+  const known = new Set(bindings.map((one) => JSON.stringify(one)));
+  return {
+    authored,
+    bindings: [
+      ...bindings,
+      ...customPermissionBindings(authored as never).filter(
+        (one) => !known.has(JSON.stringify(one)),
+      ),
+    ],
   };
 }

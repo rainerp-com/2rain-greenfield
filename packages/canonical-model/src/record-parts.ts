@@ -269,6 +269,8 @@ export const needsDay = (
 function fixedCurrency(where: Condition, key: string): string | null {
   switch (where.kind) {
     case 'required':
+    case 'hasWords':
+    case 'dayOfMonth':
       return null;
     case 'not':
       return fixedCurrency(where.term, key);

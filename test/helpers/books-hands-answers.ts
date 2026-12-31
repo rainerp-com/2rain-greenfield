@@ -70,6 +70,9 @@ const SET_UP = {
 const CLOSE = {
   person: 'A person reads what is still open before the books close or open',
 };
+const RULE = {
+  person: 'A person reads what the rule makes, and says yes to that',
+};
 const APP = {
   person: 'The owner says what an app may do, and takes back what it did',
 };
@@ -137,6 +140,18 @@ export const STEP_ANSWERS: Readonly<Record<StepKind, Answer>> = {
   closeBooks: CLOSE,
   closeYear: CLOSE,
   reopenBooks: CLOSE,
+  tieToLine: STATEMENT,
+  takeOffLine: STATEMENT,
+  makeFromRow: RULE,
+  bookByRules: RULE,
+  undoMake: RULE,
+  sayRight: THEIR_ANSWER,
+  answerNoBillYet: THEIR_ANSWER,
+  sayNoBillYet: SET_UP,
+  sayHolder: { person: 'It says whose card it is, and so who sees its lines' },
+  unsayHolder: {
+    person: 'It says whose card it is, and so who sees its lines',
+  },
   connectApp: APP,
   chooseAppRole: APP,
   newAppKey: APP,
@@ -164,6 +179,7 @@ export const STEP_ANSWERS: Readonly<Record<StepKind, Answer>> = {
   // Not yet, and whose it is.
   writeOff: { cannot: 'TAX-ENDS-1' },
   carryIn: { cannot: 'BOOKS-IN-1' },
+  draftNoBillYet: { cannot: BUTTON },
   ledgerFile: { cannot: 'BOOKS-ASK-1' },
   makeBillThere: { cannot: 'TOGETHER-1' },
   nameOwnCompany: { cannot: 'TOGETHER-1' },

@@ -57,6 +57,7 @@ import { billKeyPrefix } from './docgen-bill.js';
 import { DOCGEN_CAPABILITY } from '../../canonical-model/src/document-generation.js';
 import { slipLinesOf } from './line-stock-hold.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { readMinor, centsText } from '../../canonical-model/src/money-text.js';
 
 /** The newest credits of the customer that are named; the rest is counted. */
 const NAMED_CREDITS = 5;
@@ -311,16 +312,15 @@ export interface ReturnCreditPlan {
 
 type Row = Record<string, string | null>;
 
+/** Empty is nothing; what cannot be read in cents stops the press. */
 const cents = (value: string | null): bigint => {
-  const match = /^(-?)(\d+)(?:\.(\d{1,2})0*)?$/u.exec((value ?? '0').trim());
-  if (!match) throw new Error('credit for returns: not an amount in cents');
-  const units =
-    BigInt(match[2]!) * 100n + BigInt((match[3] ?? '').padEnd(2, '0'));
-  return match[1] ? -units : units;
+  const units = readMinor((value ?? '0').trim(), 2);
+  if (units === null)
+    throw new Error('credit for returns: not an amount in cents');
+  return units;
 };
 export const amountCents = cents;
-export const centsText = (value: bigint): string =>
-  `${(value / 100n).toString()}.${(value % 100n).toString().padStart(2, '0')}`;
+export { centsText };
 const brief = (name: string) =>
   [...name].length > 60 ? `${[...name].slice(0, 59).join('')}…` : name;
 const list = (names: readonly string[]) =>

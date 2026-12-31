@@ -4,6 +4,8 @@ import {
 } from '../../canonical-model/src/engine-sources.js';
 import type { LogicBlockOptions } from './logic-block-runtime.js';
 import { restsAsker } from '../../runtime/src/engine-rests.js';
+import { createCompaniesTogetherGateway } from './companies-together.js';
+import { answerTogetherOf } from './together-source-read.js';
 import { answerCompanyQueriesOf } from './company-query-source.js';
 import {
   companyQueriesOf,
@@ -99,6 +101,7 @@ import './workflow-source-reads.js';
 import './agent-trail-read.js';
 import { AgentTrail } from './agent-trail.js';
 import { takeActBackEngine } from './agent-trail-action.js';
+import { sayRightEngine } from './odd-right-action.js';
 import './links-again-read.js';
 import './booking-free-read.js';
 import './time-price-question-read.js';
@@ -116,6 +119,8 @@ import { takeOverEngine } from './expected-plans.js';
 import { buyingOrders } from './buying-orders.js';
 import './prepared-source-read.js';
 import './work-log-source-read.js';
+import { noBillYetEngines } from './no-bill-yet-action.js';
+import './no-bill-yet-read.js';
 import './repeat-months-read.js';
 import { figuresOfRecord } from './engine-figure-read.js';
 import { createSourceListReader } from './engine-source-list.js';
@@ -190,6 +195,11 @@ import { moneyMoveEngine } from './money-move-step.js';
 import { companyActEngines } from './company-act-step.js';
 import { bankMatching } from './match-steps.js';
 import { outsideRowsEngines } from './outside-rows-acts.js';
+import { paperEngines } from './paper-steps.js';
+import { bankLineHost } from './row-hosts.js';
+import { bankBeside } from './row-bank-beside.js';
+import { rowMakeEngines, typeLabel } from './row-make.js';
+import { rowRuleTrial } from './row-rule-trial.js';
 import { statementEngines } from './statement-steps.js';
 import { assistantActs, assistantStands } from './assistant-acts.js';
 import { journalRepeatEngine } from './journal-repeat-step.js';
@@ -1313,6 +1323,15 @@ export function composeServingGateways(
     operationGateway,
     operationMediation,
   );
+  // TOGETHER-1: the statements of several companies, for whatever lists them.
+  const companiesTogether = createCompaniesTogetherGateway({
+    pool: runtimePool,
+    readBetween: (view, companies, links) =>
+      ownCompanyBills.readBetween(view, companies, links),
+    linkedOwed: (view, seller, buyer, ...days) =>
+      ownCompanyBills.owedOnDay(view, openAccounts, seller, buyer, ...days),
+  });
+  answerTogetherOf(runtimePool, companiesTogether);
   // CODE-FLOW-1: a person answers what a company's own workflow proposes.
   const restsAskerOf = async (releaseId: string) => ({
     gateway: queryGateway,
@@ -1379,6 +1398,31 @@ export function composeServingGateways(
     operationGateway,
     operationMediation,
   );
+  const rowMaking = rowMakeEngines({
+    ...acting,
+    pool: runtimePool,
+    queryGateway,
+    rowsOf: sourceLists.rowsOfRecord,
+    hosts: [
+      bankLineHost({
+        ...acting,
+        pool: runtimePool,
+        beside: bankBeside({
+          pool: runtimePool,
+          policy,
+          queryGateway,
+          typeLabel,
+        }),
+      }),
+    ],
+    reverses: () => engines.of('turnBack'),
+    limitsNow: (view, company) =>
+      new AgentLimitsOfPerson(
+        runtimePool,
+        trustedContextForRequestRuntimeView(view),
+        company,
+      ).list(),
+  });
   const engines = stepEngines([
     ...approvalAnswerEngines({
       pool: runtimePool,
@@ -1441,6 +1485,12 @@ export function composeServingGateways(
     ...companyMoveEngines({ moves: companyMoves, queryGateway }),
     ...ownEquipmentEngines(stockActs),
     ...ownCompanyBillEngines({ bills: ownCompanyBills, queryGateway }),
+    ...noBillYetEngines({
+      ...acting,
+      pool: runtimePool,
+      policy,
+      queryGateway,
+    }),
     ...codeEngines,
     forgetChoiceEngine({
       pool: runtimePool,
@@ -1543,6 +1593,8 @@ export function composeServingGateways(
       engineOf: (kind) => engines.of(kind),
     }),
     journalRepeatEngine({ repeats, pool: runtimePool, actorIssuer }),
+    // EXPLAIN-1: a row of the odd entries that is right.
+    sayRightEngine({ ...acting, rowsOfSource: sourceLists.rowsOfRecord }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     ...companyActEngines({
       ...acting,
@@ -1552,7 +1604,9 @@ export function composeServingGateways(
       readyBefore,
     }),
     ...matching.engines,
+    ...paperEngines({ operationGateway, pool: runtimePool, queryGateway }),
     ...outsideRowsEngines({ pool: runtimePool }),
+    ...rowMaking.engines,
     ...statementEngines({
       ...acting,
       pool: runtimePool,
@@ -1613,14 +1667,21 @@ export function composeServingGateways(
     companyMoves,
     linkChanges,
     ownCompanyBills,
+    companiesTogether,
     engines,
     ledgerFiles,
     stepButtons,
     // BANK-MATCH-1: called by nobody; what may start it waits for the owner.
     matchItself: matching.itself,
+    bookRowsItself: rowMaking.itself,
     figuresOfRecord: figuresRead,
     engineQuestions,
     rowsOfRecord: sourceLists.rowsOfRecord,
+    // BANK-RULES-1: what a rule would have done, before anybody agrees to it.
+    ruleTrial: rowRuleTrial({
+      pool: runtimePool,
+      rowsOf: sourceLists.rowsOfRecord,
+    }),
     operationGateway,
     queryGateway,
     recordApprovals,

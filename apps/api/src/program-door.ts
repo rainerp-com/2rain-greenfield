@@ -23,7 +23,7 @@ import {
 
 /**
  * DOOR-1: the front of the door for programs, the one part that reads the bytes
- * of strangers. It holds a login that can do two things (0441), no list of
+ * of strangers. It holds a login that can do two things (0450), no list of
  * connections and no key but the one that was just sent. It asks the database
  * for a pass and hands the call on, over a socket on this machine, to the
  * process that answers.

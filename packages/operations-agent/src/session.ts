@@ -72,6 +72,7 @@ import {
 } from '../../runtime/src/partner-codes.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import { personFacingRefusal } from '../../runtime/src/refusal-sentences.js';
+import { readByAPerson } from '../../runtime/src/review-warnings.js';
 import {
   availablePopups,
   CompiledPopupSchema,
@@ -5162,26 +5163,31 @@ export class OperationsAgentSession {
       // BOOKING-EDGES-1 (N8): the owner's warning is said before the yes. A
       // record an earlier step makes is not there to look at yet: that move is
       // looked at when it runs, and stops there if it must be warned of.
-      for (const [index, step] of ofTheDesign())
+      // AI-WARNS-1: so is one that the review of an Issue says.
+      for (const [index, step] of ofTheDesign()) {
+        const said = readByAPerson(step.issue?.review ?? {});
         // BULK-1: a record with a warning is left out of a job, with the words.
-        if (
+        const moves =
           !step.bulk &&
           !step.act &&
           (warnsBeforeMove(catalog.operations, step.operation) ||
-            readyBeforePress(view, step.operation.operationId))
-        )
+            readyBeforePress(view, step.operation.operationId));
+        if (said || moves)
           steps[index] = {
             ...step,
-            warnings:
-              typeof step.recordId === 'string'
+            warnings: [
+              ...(said ?? []),
+              ...(moves && typeof step.recordId === 'string'
                 ? await this.#moveWarnings(
                     view,
                     step.operation,
                     step.recordId,
                     step.arguments,
                   )
-                : [],
+                : []),
+            ],
           };
+      }
       const only = steps.length === 1 ? steps[0] : undefined;
       const differs = steps.map((step) =>
         step.together ? differencesTold(step.together.ready.differs) : null,

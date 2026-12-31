@@ -84,8 +84,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE named text:=nullif(current_setting('north_star.agent_proof',true),''); p platform.agent_trail; did text; BEGIN
   SELECT i.channel INTO did FROM platform.trust_action_invocations i
     WHERE (i.tenant_id,i.environment_id,i.invocation_id)=(NEW.tenant_id,NEW.environment_id,NEW.invocation_id);
-  -- A file is brought in and taken back as a file is, also by the assistant: then its transaction names the proof.
-  IF did IS DISTINCT FROM 'AGENT' AND (named IS NULL OR coalesce(did,'') NOT IN ('IMPORT','UI')) THEN RETURN NULL; END IF;
+  IF did IS DISTINCT FROM 'AGENT' THEN RETURN NULL; END IF;
   IF named IS NOT NULL THEN
     SELECT * INTO p FROM platform.agent_trail t WHERE (t.tenant_id,t.environment_id,t.proof_id)=(NEW.tenant_id,NEW.environment_id,named::uuid);
     -- A proof that is not there, or is somebody else's, is a fault: the act is not done.
@@ -209,6 +208,3 @@ REVOKE ALL ON FUNCTION platform.agent_trail_write(uuid,uuid,jsonb,jsonb,boolean)
   platform.agent_trail_rows(uuid,uuid,text[],timestamptz,uuid,uuid[],integer),platform.agent_trail_contents_of(uuid,uuid[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.agent_trail_write(uuid,uuid,jsonb,jsonb,boolean),
   platform.agent_trail_rows(uuid,uuid,text[],timestamptz,uuid,uuid[],integer),platform.agent_trail_contents_of(uuid,uuid[]) TO north_star_runtime;
-
--- DOOR-1 (0441): a company's own app never writes in these tables either.
-SELECT north_star_internal.program_guard_tables();

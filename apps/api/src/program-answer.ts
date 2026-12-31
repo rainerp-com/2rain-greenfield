@@ -71,7 +71,7 @@ import { readBounded, sendJson, sendRefusal } from './program-door.js';
  * internet: the front hands calls on to it over a local socket, each with a pass
  * that the database made. It takes the pass once, learns from the database whose
  * call it is, and asks the ordinary gateways as that program. Its login leaves no
- * trail row, no yes and no approval in a person's name (0441).
+ * trail row, no yes and no approval in a person's name (0450).
  *
  * Nothing starts it, as nothing starts the front. It reads one page of one list,
  * and does one act that the design lets an app do alone (DOOR-2): the database

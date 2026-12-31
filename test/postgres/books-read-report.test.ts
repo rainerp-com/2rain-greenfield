@@ -1,4 +1,4 @@
-// postgres-suite: postgres-865 (estimate 60 s)
+// postgres-suite: postgres-451 (estimate 60 s)
 /**
  * BOOKS-READ-1: a report of 500 lines is read whole by the assistant, whatever
  * the size of a page; it answers the question that was asked, for the time and

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-862 (estimate 90 s)
+// postgres-suite: postgres-895 (estimate 90 s)
 /**
  * BOOKS-ASK-1: 30 questions to the assistant, each with an answer written before
  * the program ran, to the cent. The company, its jobs ("units"), shops and
@@ -489,7 +489,7 @@ function questions(report: string, kettles: string): readonly Question[] {
         ],
       ],
       says: ([a]) =>
-        `${a!.rows[0].Name}, ${String(a!.whole.rows)} in all, opens ${a!.rows[0].opens.type}`,
+        `${a!.rows[0]['The record itself']}, ${String(a!.whole.rows)} in all, opens ${a!.rows[0].opens.type}`,
       answer: 'Kettle 4, 1 in all, opens custom_kettle',
     },
     {
@@ -598,6 +598,7 @@ test(
             async () => {
               for (const condition of [
                 { fieldId: 'mark.shop.title', is: 'equal', value: 'North' },
+                { fieldId: 'mark.shop.title', is: 'holds', value: 'Nor' },
                 { fieldId: 'mark.shop', is: 'holds', value: 'Nor' },
                 { fieldId: 'mark.shop.title', is: 'filled' },
               ])

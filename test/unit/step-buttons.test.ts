@@ -15,6 +15,8 @@ import {
   OUTSIDE_FEEDS_SOURCE,
   OUTSIDE_ROWS_SOURCE,
 } from '../../packages/canonical-model/src/outside-source-ids.js';
+import { ROW_MAKES_SOURCE } from '../../packages/canonical-model/src/row-make-source.js';
+import { RENT } from '../helpers/row-rule-designs.js';
 import { readyList } from '../helpers/source-lists.js';
 import { PROGRAM_SOURCES } from '../../packages/canonical-model/src/program-source-ids.js';
 import assert from 'node:assert/strict';
@@ -25,6 +27,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { besideLeft, readBesideNew } from '../../apps/web/src/new-beside.js';
+import {
+  CASK_RULES,
+  oddList,
+  withCasks,
+} from '../helpers/odd-entries-design.js';
 import {
   readStepSubmission,
   stepPage,
@@ -410,6 +417,28 @@ DESIGNS.push(
     )!.ofSource!.ready![0]!.patches,
   ),
 );
+// ACCRUE-1: the books, with the list of what is expected and not here.
+{
+  const books = applied(writtenOff(), {
+    kind: 'declareNoBillYet',
+    label: 'Monthly bills',
+  });
+  DESIGNS.push(
+    applied(
+      books,
+      ...customizationTargets(defOf(books) as never).lists.find(
+        ({ surfaceId }) => surfaceId === 'northstar.nobillyet:source.not_here',
+      )!.ofSource!.ready![0]!.patches,
+    ),
+  );
+}
+/** EXPLAIN-1: casks with a rule for what is worth a look, and its list. */
+DESIGNS.push(
+  (() => {
+    const ruled = applied(withCasks(kilns as never), CASK_RULES.twice);
+    return applied(ruled, oddList(ruled as never));
+  })(),
+);
 // MADE-COST-1: jobs that gather hours and other costs for what they make.
 DESIGNS.push(madeCostDesign() as Row);
 /** A trade that makes numbered goods, with the two lists a trace and a hold are
@@ -459,6 +488,17 @@ for (const source of [
       )!.ofSource!.ready![0]!.patches,
     ),
   );
+
+// BANK-RULES-1: a rule for the lines of the bank, and what was made by it.
+const ruled = applied(kilns, RENT);
+DESIGNS.push(
+  applied(
+    ruled,
+    ...[BANK_LINES_SOURCE, ROW_MAKES_SOURCE].map((source) =>
+      readyList(source)(ruled as never),
+    ),
+  ),
+);
 
 const entries = (Object.values(STEP_CATALOG) as StepCatalogEntry[]).filter(
   (entry): entry is StepButtonEntry => typeof entry.button !== 'string',
@@ -675,6 +715,38 @@ test('NEW-BESIDE-1: what is typed in the search box of a private question goes n
   }
 });
 
+test('a change that an act calls for is asked of who may draft one, and only asked', () => {
+  const done = (drafts: boolean) =>
+    stepPage(
+      {
+        kind: 'done',
+        button: { actionId: 'a', label: 'Do it', title: 'Do it', yes: 'Yes' },
+        says: ['It is done.'],
+        goesOn: null,
+        digest: 'd',
+        suggests: {
+          says: 'Make this a rule? <b>',
+          label: 'Make this a rule',
+          change: { kind: 'declareRowRule', label: '"Rent"' },
+        },
+      } as unknown as StepAnswer,
+      { rowId: null, answers: {}, search: {} },
+      {
+        url: '/?page',
+        link: () => null,
+        changes: () => [],
+        requestKey: 'k',
+        drafts,
+      },
+    ).html;
+  assert.doesNotMatch(done(false), /Make this a rule/u);
+  const asked = done(true);
+  assert.match(asked, /data-step-suggests action="\/\?customize"/u);
+  assert.match(asked, /name="action" value="draft"/u);
+  assert.match(asked, /&quot;declareRowRule&quot;/u);
+  assert.doesNotMatch(asked, /<b>/u);
+});
+
 const GOOD: Readonly<Record<string, string>> = {
   text: 'Because',
   quantity: '3.5',
@@ -759,6 +831,7 @@ test('CODE-FLOW-1: what a workflow may prepare is a closed list, and no answer t
         'holdClock',
         'giveWorkflow',
         'answerFailed',
+        // BOOKS-PROOF-1.
         'takeActBack',
       ].includes(one.kind),
       one.kind,
@@ -2658,6 +2731,7 @@ const FORGED_IN: Readonly<Record<string, string>> = {
   'copyRecord.to': 'record-copy',
   'moveCode.to': 'record-codes',
   'send.to': 'person-tell-clicks',
+  'makeFromRow.parts.beside': 'row-make-beside',
 };
 test('every ask for a record has a test that forges its answer', () => {
   const asked = Object.keys(STEP_CATALOG).flatMap((kind) =>

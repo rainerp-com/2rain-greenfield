@@ -22,9 +22,9 @@
     {
       "name": "bank-completion-review-read-check",
       "claim": "Crossed permission: the Complete review read lists outstanding items only to a principal holding the reconcile permission in that company; without the check a deposit-only principal reads them.",
-      "file": "db/migrations/0426_bank_lines.sql",
-      "original": "IF NOT north_star_internal.bank_may_read(company, released, pinned_fence, 'northstar.ledger:permission.bank_reconcile') THEN",
-      "replacement": "IF false AND NOT north_star_internal.bank_may_read(company, released, pinned_fence, 'northstar.ledger:permission.bank_reconcile') THEN",
+      "file": "db/migrations/0439_row_makes.sql",
+      "original": "IF NOT north_star_internal.bank_may_read(company, released, pinned_fence, 'northstar.ledger:permission.bank_reconcile') THEN\n    RETURN NULL",
+      "replacement": "IF false AND NOT north_star_internal.bank_may_read(company, released, pinned_fence, 'northstar.ledger:permission.bank_reconcile') THEN\n    RETURN NULL",
       "test": {
         "files": ["test/postgres/bank-reconciliation.test.ts"]
       },

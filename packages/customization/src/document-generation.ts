@@ -1,6 +1,8 @@
 import { RecordFact } from './when-then.js';
 import { createHash } from 'node:crypto';
 
+import { DOCGEN_MORE_LISTS } from '../../canonical-model/src/document-generation-schema.js';
+
 import {
   CanonicalIdSchema,
   CanonicalSignedDecimalStringSchema,
@@ -50,6 +52,51 @@ const earned = z.union([
   z.strictObject({ kind: z.literal('worked') }),
 ]);
 /**
+ * OUTSIDE-1-A5: copies of a button that makes a record which say more than from
+ * and to. Each stands under a key of its own, so that a reviewer and the
+ * database see at once that a change has one.
+ */
+const answers = z
+  .array(
+    z.strictObject({
+      from: id,
+      to: id,
+      /** Which answer there each answer of the choice becomes. */
+      map: z
+        .array(z.strictObject({ from: id, to: id }))
+        .min(1)
+        .max(100),
+    }),
+  )
+  .min(1)
+  .max(24);
+const wideCopies = {
+  /** RECORD-FOLLOWS-2: copies of a date with a time: into a date its day,
+   * into another date with a time the time as well. */
+  moments: map.min(1).optional(),
+  answers: answers.optional(),
+};
+const createLines = z.strictObject({
+  from: id,
+  to: id,
+  map,
+  /**
+   * DOCUMENT-FROM-SOURCE-1: copy only the lines whose `needed` is
+   * more than their `have`, writing the difference `into` a field
+   * of the new line ("order only what the job is short of").
+   */
+  short: z.strictObject({ needed: id, have: id, into: id }).optional(),
+  /** SUPPLIER-CREDIT-1: a link on the new line to the line it is of. */
+  backLink: id.optional(),
+  /** OUTSIDE-1-A5: only the lines with one of these answers. */
+  only: z
+    .strictObject({ field: id, options: z.array(id).min(1).max(100) })
+    .optional(),
+  ...wideCopies,
+});
+export type CreateLinesMember = z.infer<typeof createLines>;
+
+/**
  * INVOICE-WORDS-1: what each drafted line says, written into the text field
  * `into`: the billed row's `own` text when it has any, else the name (and
  * code) of the record it links to. Absent: the line says nothing by itself.
@@ -88,6 +135,8 @@ const lineSource = z.discriminatedUnion('kind', [
      * `describe` a text field of the invoice line that says the share.
      */
     share: z.strictObject({ deposit: id.optional(), describe: id }).optional(),
+    // TOGETHER-1: the customer is a link of each line.
+    eachCustomer: z.literal(true).optional(),
     /** A7: refuse line edits while billed (`notOnInvoice`) or issued. */
     lock: z.enum(['notOnInvoice', 'notIssued']).optional(),
   }),
@@ -220,24 +269,13 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
       /** Required on a tenant target; X5-DOCGEN-3b: optional on a built-in one. */
       backLink: id.optional(),
       header: map,
-      /** RECORD-FOLLOWS-2: copies of a date with a time: into a date its day,
-       * into another date with a time the time as well. */
-      moments: map.min(1).optional(),
-      lines: z
-        .strictObject({
-          from: id,
-          to: id,
-          map: map.min(1),
-          /**
-           * DOCUMENT-FROM-SOURCE-1: copy only the lines whose `needed` is
-           * more than their `have`, writing the difference `into` a field
-           * of the new line ("order only what the job is short of").
-           */
-          short: z.strictObject({ needed: id, have: id, into: id }).optional(),
-          /** SUPPLIER-CREDIT-1: a link on the new line to the line it is of. */
-          backLink: id.optional(),
-        })
-        .optional(),
+      ...wideCopies,
+      /** OUTSIDE-1-A5: addresses, whole; a line has none. */
+      addresses: map.min(1).optional(),
+      lines: createLines.optional(),
+      /** OUTSIDE-1-A5: more lists, each from one of the source into one of the
+       * new record; two of one source list go by one choice of its lines. */
+      moreLines: z.array(createLines).min(1).max(DOCGEN_MORE_LISTS).optional(),
       /** MAKE-STOCK-1: one line of the new record, from this record's own
        * fields and links, counted in the unit of the item it links to. */
       ownLine: z
@@ -356,6 +394,13 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
       button: id,
       facts: z.array(RecordFact).max(3),
     }),
+    // OUTSIDE-1-A5: which answers the choices that a live button copies become,
+    // after one was added.
+    z.strictObject({
+      kind: z.literal('answers'),
+      button: id,
+      answers,
+    }),
     // STAGE-BILLS-1: what the lines of a live billing button are: an agreed
     // total, an extra, never billed, waiting; a difference that is charged on;
     // a deposit that follows them. Null takes all of it off.
@@ -382,6 +427,19 @@ const local = (entityId: string) =>
     .slice(1)
     .join('.')
     .replace(/^custom_/u, '');
+
+/** Every line table it reads (OUTSIDE-1-A5: several), its first one first. */
+export const generationLineTables = (
+  target: DeclareDocumentGeneration['target'],
+): readonly string[] => {
+  const first = generationLineTable(target);
+  return [
+    ...(first === undefined ? [] : [first]),
+    ...(target.kind === 'create'
+      ? (target.moreLines ?? []).map(({ from }) => from)
+      : []),
+  ];
+};
 
 /** The line table, or the linked records, a button reads one by one, if any. */
 export function generationLineTable(
@@ -488,6 +546,7 @@ export function recordGenerationIds(
     patch.target.kind === 'words' ||
     patch.target.kind === 'ready' ||
     patch.target.kind === 'condition' ||
+    patch.target.kind === 'answers' ||
     patch.target.kind === 'rules'
     ? patch
     : { ...patch, ids: deriveGenerationIds(patch, taken) };

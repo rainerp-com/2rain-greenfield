@@ -13,7 +13,6 @@ import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import {
-  creditAmountText,
   creditHoldBeside,
   type CompiledCreditLimit,
   type CreditCurrency,
@@ -29,6 +28,10 @@ import type {
   RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import { ownRecordsFor } from '../../runtime/src/role-reads.js';
+import {
+  moneyText,
+  trimmedText,
+} from '../../canonical-model/src/money-text.js';
 
 type Work = CompiledCreditLimit['works'][number];
 type Query = Pick<PoolClient, 'query'>;
@@ -114,13 +117,7 @@ export function amountUnits(value: string): bigint {
 }
 /** 1,234.50: cents always, and further digits only where there are any. */
 export function amountText(units: bigint): string {
-  const abs = units < 0n ? -units : units;
-  const fraction = String(abs % FACTOR)
-    .padStart(SCALE, '0')
-    .replace(/0+$/u, '');
-  return creditAmountText(
-    `${units < 0n ? '-' : ''}${String(abs / FACTOR)}${fraction ? `.${fraction}` : ''}`,
-  );
+  return moneyText(trimmedText(units, SCALE));
 }
 
 /** Empty is no limit; zero is nothing on credit. */

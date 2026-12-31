@@ -59,7 +59,7 @@ export const ROLE_PAPERS_OPERATION_READER = 268;
 export const ROLE_SENDS_OPERATION_READER = 273;
 /** DOOR-1: nor that a role is for an app, and would give it to a person.
  * Provisional; renumbered at integration. */
-export const ROLE_APPS_OPERATION_READER = 319;
+export const ROLE_APPS_OPERATION_READER = 324;
 
 /** LOT-TRACE-1: nor the two ticks about held stock. Provisional; renumbered at
  * integration. */

@@ -202,8 +202,8 @@
       "name": "docgen1-line-link-dropped",
       "claim": "C3/P2 (lost value): a link mapped on lines is copied into each raised line.",
       "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
-      "original": "          if (isRelation(to)) links[to] = raw;\n",
-      "replacement": "          if (isRelation(to)) continue;\n",
+      "original": "          put(lineTables.get(toRelationId)!, to, raw, row, links);\n",
+      "replacement": "          if (!isRelation(to))\n            put(lineTables.get(toRelationId)!, to, raw, row, links);\n",
       "test": {
         "files": ["test/postgres/docgen-raise.test.ts"]
       },

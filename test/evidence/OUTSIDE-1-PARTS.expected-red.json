@@ -23,7 +23,7 @@
     {
       "name": "outside-parts-signed-in-words",
       "claim": "An owner reads the lines and the linked records of a view that shows a picture too.",
-      "file": "db/migrations/0439_outside_more.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": "\n          || north_star_internal.outside_said_beside(d.signed, g.key), '; '",
       "replacement": ", '; '",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "outside-parts-linked-anyway-in-words",
       "claim": "An owner reads before the yes that a linked record is shown without a yes of its own.",
-      "file": "db/migrations/0439_outside_more.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": "WHEN EXISTS (SELECT FROM i WHERE i.v->>'kind' = 'linked') THEN '. A linked",
       "replacement": "WHEN false THEN '. A linked",
       "test": {

@@ -24,6 +24,8 @@ import {
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import { readByAPerson } from '../../runtime/src/review-warnings.js';
+import { warnsBeforeMove } from '../../operations-agent/src/catalog.js';
 import {
   registeredQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -384,8 +386,10 @@ export function issueEngine(options: Acting): StepEngine {
           // The caller's one yes covers it: no token of its own leaves here.
           false,
         );
+      const warnings = readByAPerson(review);
       const agreed = {
         operation: found.operationId,
+        ...(warnings && { warnings }),
         columns: review.columns,
         rows: review.rows,
       };
@@ -433,32 +437,52 @@ export function moveEngine(options: Acting): StepEngine {
         )) === 'eligible'
       );
     },
-    read(view, thing, answers, { filled }) {
+    async read(view, thing, answers, { filled }) {
       const move = moveOf(view, thing, answers.operation);
-      if (!move) return Promise.resolve(UNAVAILABLE);
-      const agreed = { operation: move.operationId };
-      return Promise.resolve(
-        filled
-          ? {
-              kind: 'review' as const,
-              parts: [],
-              agreed,
-              locks: null,
-              run: (yes: StepYes) =>
-                press(
-                  options,
-                  view,
-                  thing,
-                  move.operationId,
-                  {
-                    recordId: thing.recordId,
-                    expectedRevision: Number(answers.revision),
-                  },
-                  yes,
-                ),
-            }
-          : { kind: 'ask' as const, parts: [], starts: {}, problem: null },
-      );
+      if (!move) return UNAVAILABLE;
+      // AI-WARNS-1: whoever says yes here reads them here.
+      const warnings =
+        filled &&
+        thing.recordId &&
+        warnsBeforeMove(
+          parsePinnedOperationCatalog(view.projections.operation.payload),
+          move,
+        )
+          ? await options.operationGateway.previewMoveWarnings(
+              view as OperationView,
+              move.operationId,
+              thing.recordId,
+              thing.company,
+            )
+          : [];
+      const agreed = {
+        operation: move.operationId,
+        ...(warnings.length && { warnings }),
+      };
+      return filled
+        ? {
+            kind: 'review' as const,
+            parts: warnings.length
+              ? [{ kind: 'follows' as const, sentences: warnings }]
+              : [],
+            agreed,
+            locks: null,
+            run: async (yes: StepYes) =>
+              !yes.stillAgreed(agreed)
+                ? CHANGED
+                : press(
+                    options,
+                    view,
+                    thing,
+                    move.operationId,
+                    {
+                      recordId: thing.recordId,
+                      expectedRevision: Number(answers.revision),
+                    },
+                    yes,
+                  ),
+          }
+        : { kind: 'ask' as const, parts: [], starts: {}, problem: null };
     },
   };
 }

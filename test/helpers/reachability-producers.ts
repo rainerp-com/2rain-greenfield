@@ -172,8 +172,10 @@ export const reachabilityProducers = [
     'test/unit/side-page.test.ts',
     'test/unit/agent-run-talk.test.ts',
     'test/unit/declare-matching-customize.test.ts',
-    'test/unit/source-ask.test.ts',
     'test/unit/site-guest.test.ts',
+    'test/unit/button-lists.test.ts',
+    'test/unit/row-rules.test.ts',
+    'test/unit/batch-296-joined.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
@@ -305,6 +307,9 @@ export const reachabilityProducers = [
     'test/unit/pay-file-customize.test.ts',
     'test/unit/try-it.test.ts',
     'test/unit/try-it-price.test.ts',
+    'test/unit/row-rules-shut.test.ts',
+    'test/unit/together-sources.test.ts',
+    'test/unit/ai-warns.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
@@ -381,6 +386,8 @@ export const reachabilityProducers = [
     'test/unit/amount-words.test.ts',
     'test/unit/send-step.test.ts',
     'test/unit/program-fields-closed.test.ts',
+    'test/unit/row-rule-waits.test.ts',
+    'test/unit/goods-between.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -518,6 +525,9 @@ export const reachabilityProducers = [
     'test/unit/bank-matched-customize.test.ts',
     'test/unit/assistant-acts.test.ts',
     'test/unit/site.test.ts',
+    'test/unit/declare-row-rule-customize.test.ts',
+    'test/unit/no-bill-yet-work.test.ts',
+    'test/unit/books-exam-marker.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',
@@ -582,6 +592,9 @@ export const reachabilityProducers = [
     'test/unit/choice-memory.test.ts',
     'test/unit/divide-amount.test.ts',
     'test/unit/app-alone.test.ts',
+    'test/unit/open-beside.test.ts',
+    'test/unit/source-ask.test.ts',
+    'test/unit/source-explain.test.ts',
   ]),
   nodeProducer('unit-9', 'unit', 'test:unit:core:9', [
     'test/unit/part-pairs-5.test.ts',
@@ -654,6 +667,8 @@ export const reachabilityProducers = [
     'test/unit/file-layout.test.ts',
     'test/unit/said-entry.test.ts',
     'test/unit/program-door.test.ts',
+    'test/unit/row-rule-learn.test.ts',
+    'test/unit/money-text.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',
@@ -724,6 +739,9 @@ export const reachabilityProducers = [
     'test/unit/entry-take-back-reasons.test.ts',
     'test/unit/trail-black-out.test.ts',
     'test/unit/site-limits.test.ts',
+    'test/unit/condition-words.test.ts',
+    'test/unit/declare-no-bill-yet-customize.test.ts',
+    'test/unit/declare-odd-rule-customize.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',

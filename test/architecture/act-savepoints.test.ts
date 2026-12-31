@@ -20,6 +20,7 @@ const OWN_ACTS =
 const JOBS = 'a job of the platform, which writes its own rows and no record';
 /** Each savepoint gone back to by hand: how often, and why it may be. */
 const BY_HAND: Readonly<Record<string, readonly [number, string]>> = {
+  'companies-together.ts goods': [1, READS],
   'document-attachments.ts contact_notices': [1, READS],
   'document-stock-finish.ts stock_finish_read': [1, READS],
   'file-import-return.ts import_return_row': [1, OWN_ACTS],
@@ -43,6 +44,7 @@ const BY_HAND: Readonly<Record<string, readonly [number, string]>> = {
   'move-approval-service.ts approval_step_decided': [1, APPROVALS],
   'move-approval-service.ts earlier_steps': [1, APPROVALS],
   'move-approval.ts approval_steps': [1, APPROVALS],
+  'odd-source-read.ts some_rules': [1, READS],
   // Compared with, never sent: going back is let through when the time is up.
   'ready-before.ts SAVEPOINT': [1, READS],
   'ready-before.ts ready_list': [1, READS],
@@ -57,6 +59,7 @@ const BY_HAND: Readonly<Record<string, readonly [number, string]>> = {
   ],
   'request-context.ts held_read': [1, READS],
   'schedules.ts schedule_advance': [1, JOBS],
+  'source-explain-run.ts what_changed': [1, READS],
   'step-postings.ts step_booking': [1, READS],
   'workflow-consumer.ts condition_row': [2, JOBS],
   'workflow-consumer.ts date_firing': [2, JOBS],

@@ -95,47 +95,59 @@ export async function rolesOf(
       readonly only?: readonly string[];
     }[]
   ) => {
-    await pool.query(
-      `UPDATE platform.current_policy_memberships SET revoked_at = clock_timestamp()
+    // At once, as the program does it: in between, a worker that looks would
+    // see somebody without any role, who has left.
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `UPDATE platform.current_policy_memberships SET revoked_at = clock_timestamp()
         WHERE tenant_id = $1 AND environment_id = $2 AND principal_id = $3
           AND revoked_at IS NULL`,
-      [...at, principalId],
-    );
-    for (const { company, without = [], only } of roles) {
-      const { rows } = await pool.query<{ role_id: string }>(
-        `INSERT INTO platform.current_policy_roles
+        [...at, principalId],
+      );
+      for (const { company, without = [], only } of roles) {
+        const { rows } = await client.query<{ role_id: string }>(
+          `INSERT INTO platform.current_policy_roles
            (tenant_id, environment_id, role_id, role_key)
          VALUES ($1, $2, gen_random_uuid(), 'clerk-' || gen_random_uuid())
          RETURNING role_id`,
-        [...at],
-      );
-      const role = rows[0]!.role_id;
-      const local = (id: string) => id.slice(`${ns}:permission.`.length);
-      const held = first.rows.filter(({ permission_id: id }) =>
-        only ? only.includes(local(id)) : !without.includes(local(id)),
-      );
-      for (const id of only ?? without)
-        assert.ok(
-          first.rows.some((row) => local(row.permission_id) === id),
-          id,
+          [...at],
         );
-      await pool.query(
-        `INSERT INTO platform.current_policy_permission_grants
+        const role = rows[0]!.role_id;
+        const local = (id: string) => id.slice(`${ns}:permission.`.length);
+        const held = first.rows.filter(({ permission_id: id }) =>
+          only ? only.includes(local(id)) : !without.includes(local(id)),
+        );
+        for (const id of only ?? without)
+          assert.ok(
+            first.rows.some((row) => local(row.permission_id) === id),
+            id,
+          );
+        await client.query(
+          `INSERT INTO platform.current_policy_permission_grants
            (tenant_id, environment_id, role_id, permission_id, resource_id)
          SELECT $1, $2, $3, * FROM unnest($4::text[], $5::text[])`,
-        [
-          ...at,
-          role,
-          held.map((row) => row.permission_id),
-          held.map((row) => row.resource_id),
-        ],
-      );
-      await pool.query(
-        `INSERT INTO platform.current_policy_memberships
+          [
+            ...at,
+            role,
+            held.map((row) => row.permission_id),
+            held.map((row) => row.resource_id),
+          ],
+        );
+        await client.query(
+          `INSERT INTO platform.current_policy_memberships
            (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id)
          VALUES ($1, $2, gen_random_uuid(), $3, $4, $5)`,
-        [...at, principalId, role, company],
-      );
+          [...at, principalId, role, company],
+        );
+      }
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
     }
   };
 }

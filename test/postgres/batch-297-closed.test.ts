@@ -1,4 +1,4 @@
-// postgres-suite: postgres-895 (estimate 40 s)
+// postgres-suite: postgres-195 (estimate 40 s)
 /**
  * BATCH-297: the public site and the door for a company's own apps, joined with
  * all that came beside them. Asked of a fresh installation: who may ask a person
@@ -174,6 +174,37 @@ test('the site and the door, joined', async (t) => {
             'platform.trust_action_invocations',
           ],
         );
+      },
+    );
+
+    await t.test(
+      'BATCH-298: what batch 296 closed stays closed under the list that came after it',
+      async () => {
+        const made = (part: object) => ({
+          kind: 'declareDocumentGeneration',
+          button: part,
+        });
+        for (const [name, member] of Object.entries({
+          alone: { kind: 'declareRowRule', rule: { alone: true } },
+          explain: { kind: 'addReportRevision', revision: { explain: {} } },
+          eachCustomer: made({ eachCustomer: true }),
+          moreLines: made({ moreLines: [] }),
+          only: made({ only: {} }),
+          answers: made({ answers: [] }),
+          'kind answers': made({ kind: 'answers' }),
+          addresses: made({ addresses: [] }),
+          asks: { kind: 'declareFirstPage', asks: [] },
+        })) {
+          const { rows } = await pool.query<{ closed: boolean }>(
+            'SELECT north_star_internal.staff_member_closed_part($1) AS closed',
+            [JSON.stringify(member)],
+          );
+          assert.equal(rows[0]!.closed, true, `${name} is open`);
+        }
+        const { rows } = await pool.query<{ closed: boolean }>(
+          `SELECT north_star_internal.staff_member_closed_part('{"kind":"declareFirstPage","title":"Desk"}') AS closed`,
+        );
+        assert.equal(rows[0]!.closed, false);
       },
     );
 

@@ -23,6 +23,10 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
     'the proof of what the assistant did; the change it left is asked',
   agent_trail_ties: 'which change a proof is of, and that change is asked',
   address_geocodes: 'where an address is on the map, worked out by itself',
+  bank_account_holders:
+    'who may see the lines of an account: where the record is removed nobody does, until it is said of another one',
+  bank_line_papers:
+    'which line a record proves: a removed record proves none, and its line says that its paper is missing',
   bank_lines:
     'a line that a bank wrote: its key is its own, and names no record',
   bank_statement_lines: 'which of those lines a reconciliation holds',
@@ -53,6 +57,8 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
   document_tax_lines: AMOUNTS,
   document_upload_staging:
     'a file nobody attached yet; an attached one is asked',
+  no_bill_yet_takes:
+    'which draft was made for something missing; the draft itself is a journal, and is asked',
   file_import_changes:
     'what stood on a record before a row replaced it; the change itself is asked',
   file_import_records:
@@ -84,6 +90,8 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
     'what is matched of a line of the bank; such a line is no record',
   bank_reconciliation_matches:
     'names an entry of the books, and a matched one refuses its undo itself (bank.entryMatched)',
+  row_makes:
+    'what was made from a row: the record leaves its own change, and once it is taken back the make lets its row go',
   open_item_post_dispositions: AMOUNTS,
   open_item_send_withdrawals: AMOUNTS,
   open_item_sends: AMOUNTS,

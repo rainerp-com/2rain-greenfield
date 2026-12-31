@@ -12,6 +12,7 @@
  * those on a line of a hand-over that was taken back. The rest is a person's.
  */
 import { nothingToCredit, type LetGoLine } from './let-go.js';
+import { centsText } from './money-text.js';
 
 export interface ChargeBalance {
   readonly currency: string;
@@ -97,10 +98,8 @@ export const draftsAll = (b: ChargeBalance): boolean =>
   owedOf(b).byHand + BigInt(b.drafts) >= 0n;
 
 const LISTED = 6;
-const amount = (cents: bigint) => {
-  const digits = (cents < 0n ? -cents : cents).toString().padStart(3, '0');
-  return `${digits.slice(0, -2)}.${digits.slice(-2)}`;
-};
+/** Without its sign: the words around it say which way it goes. */
+const amount = (cents: bigint) => centsText(cents < 0n ? -cents : cents);
 type Numbered = readonly { readonly number: string; readonly cents: string }[];
 const wordsIn = (currency: string) => {
   const money = (cents: bigint) => `${currency} ${amount(cents)}`;

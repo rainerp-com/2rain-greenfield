@@ -322,8 +322,10 @@ export async function readPapers(
         readonly currency: string;
         readonly minorUnit: number;
         readonly near: string;
+        /** So many at once; one more says that there are more. */
+        readonly most?: number;
       }
-    | { readonly only: readonly string[] },
+    | { readonly only: readonly string[]; readonly most?: number },
 ): Promise<readonly OpenPaper[]> {
   const storage = new LineStockStorage(target);
   const party = target.entities.find((one) => one.entityId === partyEntityId)!;
@@ -359,7 +361,7 @@ export async function readPapers(
               ? `x.${storage.id(entity)} = ANY($4::uuid[])`
               : `${column(item.currencyFieldId)}::text = $4 AND ${column(item.stateFieldId)}::text = ANY($5::text[]) AND ${column(item.balanceFieldId)} > 0`
           }
-        ORDER BY ${'only' in wanted ? '2' : `abs(${day} - $6::date), 2`} LIMIT ${String(PAPERS_READ + 1)}`,
+        ORDER BY ${'only' in wanted ? '2' : `abs(${day} - $6::date), 2`} LIMIT ${String((wanted.most ?? PAPERS_READ) + 1)}`,
       'only' in wanted
         ? [company, item.entityId, 0, wanted.only]
         : [

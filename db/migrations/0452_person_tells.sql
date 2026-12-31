@@ -12,7 +12,7 @@ ALTER TABLE platform.workflow_proposals
   -- Who sent a message: always the signed-in person, also where their AI wrote it.
   ADD COLUMN told_by uuid,
   DROP CONSTRAINT workflow_proposals_asker_check,
-  -- The one text of all four kinds (0423, 0441 and this): nothing that only another kind has may stand in any of them.
+  -- The one text of all four kinds (0423, 0450 and this): nothing that only another kind has may stand in any of them.
   ADD CONSTRAINT workflow_proposals_asker_check CHECK (CASE asked_by
     WHEN 'workflow' THEN run_id IS NOT NULL AND cursor IS NOT NULL AND workflow_id IS NOT NULL AND act IS NOT NULL
       AND record_type IS NOT NULL AND record_id IS NOT NULL AND plan IS NOT NULL AND plan_digest IS NOT NULL AND fence IS NOT NULL
@@ -188,7 +188,7 @@ DECLARE who uuid:=north_star_internal.agent_limit_owner(c); BEGIN
     THEN RAISE EXCEPTION 'agent.limitOther' USING ERRCODE='23505'; END IF;
   RETURN which; END $$;
 
--- The function of 0443 as it stands there, but for one thing: an act of the AI that is about no record, as a message may be,
+-- The function of 0441 as it stands there, but for one thing: an act of the AI that is about no record, as a message may be,
 -- is there too, for the person it was done for and nobody else.
 CREATE OR REPLACE FUNCTION platform.agent_trail_rows(c uuid,released uuid,types text[],since timestamptz,record uuid,proofs uuid[],most integer) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -226,3 +226,38 @@ REVOKE ALL ON FUNCTION platform.person_tell(uuid,uuid,uuid,jsonb),
 -- The signed-in person alone, never the worker.
 GRANT EXECUTE ON FUNCTION platform.person_tell(uuid,uuid,uuid,jsonb),
   platform.agent_limit_add(uuid,uuid,text[],text[],text,boolean,text,numeric,text[],text,text[],integer) TO north_star_runtime;
+
+-- The guard of the proof as 0441 has it, and one line wider: a file is brought in and taken back as a file is, also by
+-- the assistant. A person's own press names no proof and is not touched.
+CREATE OR REPLACE FUNCTION north_star_internal.agent_trail_tie() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE named text:=nullif(current_setting('north_star.agent_proof',true),''); p platform.agent_trail; did text; BEGIN
+  SELECT i.channel INTO did FROM platform.trust_action_invocations i
+    WHERE (i.tenant_id,i.environment_id,i.invocation_id)=(NEW.tenant_id,NEW.environment_id,NEW.invocation_id);
+  -- A file is brought in and taken back as a file is, also by the assistant: then its transaction names the proof.
+  IF did IS DISTINCT FROM 'AGENT' AND (named IS NULL OR coalesce(did,'') NOT IN ('IMPORT','UI')) THEN RETURN NULL; END IF;
+  IF named IS NOT NULL THEN
+    SELECT * INTO p FROM platform.agent_trail t WHERE (t.tenant_id,t.environment_id,t.proof_id)=(NEW.tenant_id,NEW.environment_id,named::uuid);
+    -- A proof that is not there, or is somebody else's, is a fault: the act is not done.
+    IF p.proof_id IS NULL OR p.kind<>'act' OR p.principal_id<>NEW.principal_id THEN
+      RAISE EXCEPTION 'agent.noProof' USING ERRCODE='55000'; END IF;
+    IF p.many AND EXISTS(SELECT FROM platform.agent_trail_ties x WHERE (x.tenant_id,x.environment_id,x.proof_id)=(p.tenant_id,p.environment_id,p.proof_id))
+      THEN RETURN NULL; END IF;
+  ELSE
+    INSERT INTO platform.agent_trail(tenant_id,environment_id,proof_id,principal_id,kind,operation_id,record_id,under)
+      VALUES (NEW.tenant_id,NEW.environment_id,gen_random_uuid(),NEW.principal_id,'act',NEW.action_id,
+        nullif(NEW.mutation_result->>'recordId','')::uuid,'{"how":"notWritten"}') RETURNING * INTO p; END IF;
+  INSERT INTO platform.agent_trail_ties(tenant_id,environment_id,proof_id,change_document_id,action_id,record_id,revision)
+    VALUES (NEW.tenant_id,NEW.environment_id,p.proof_id,NEW.change_document_id,NEW.action_id,
+      nullif(NEW.mutation_result->>'recordId','')::uuid,nullif(NEW.mutation_result->>'revision','')::bigint) ON CONFLICT DO NOTHING;
+  RETURN NULL; END $$;
+
+-- CARD-1 (0440) and BANK-RULES-1 (0439): who says whose card an account is, and who looked at what a rule did, is a person.
+CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id,back_principal_id ON platform.bank_account_holders
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id','back_principal_id');
+DROP TRIGGER standing_never_a_person ON platform.row_rule_looks;
+CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.row_rule_looks
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');
+
+-- DOOR-1 (0450): a company's own app writes in no table that came since either.
+SELECT north_star_internal.program_guard_tables();

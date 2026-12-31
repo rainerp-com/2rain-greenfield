@@ -130,3 +130,33 @@ export function readAddress(
     }),
   });
 }
+
+/**
+ * OUTSIDE-1-A5: a saved address as a button copies it, read as one text: every
+ * part but its revision, which the new record gets of its own. Null for every
+ * other field.
+ */
+export function copiedAddress(
+  entity: Entity,
+  fieldId: string,
+  column: (physicalName: string) => string,
+): string | null {
+  if (!hasAddress(entity, fieldId)) return null;
+  const columns = addressColumns(entity, fieldId);
+  const parts = addressComponents.map(
+    (part) => `'${part}', ${column(columns[part])}::text`,
+  );
+  return `CASE WHEN ${column(columns.text)} IS NULL THEN NULL ELSE jsonb_build_object(${parts.join(', ')})::text END`;
+}
+
+/** Such a text as a form writes it. */
+export function addressWrite(copied: string) {
+  const parts = Object.fromEntries(
+    addressComponents.map((part) => [part, part]),
+  ) as Record<AddressComponent, string>;
+  const address: Partial<SavedAddress> = {
+    ...readAddress(parts, JSON.parse(copied) as Record<string, unknown>)!,
+  };
+  delete address.revision;
+  return address;
+}

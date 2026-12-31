@@ -525,6 +525,11 @@ const ADMITTED = new Set([
   // day, and a record follows it so; their binders check both ends by type.
   'documentGenerations.target.header.from',
   'documentGenerations.target.header.to',
+  // OUTSIDE-1-A5: and so do the lines of each list that goes along.
+  'documentGenerations.target.lines.map.from',
+  'documentGenerations.target.lines.map.to',
+  'documentGenerations.target.moreLines.map.from',
+  'documentGenerations.target.moreLines.map.to',
   'recordFollowers.date.from',
   'recordFollowers.date.to',
   // BILL-FIRST-1: a step sets it from a day of the pressed record, as a whole

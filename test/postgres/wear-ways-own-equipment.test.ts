@@ -1,4 +1,4 @@
-// postgres-suite: postgres-878 (estimate 110 s)
+// postgres-suite: postgres-917 (estimate 110 s)
 /**
  * WEAR-1 beside MADE-COST-1: a piece of stock that becomes own equipment takes
  * the way its company set for the account. A cart of 450.00, used 12 months,

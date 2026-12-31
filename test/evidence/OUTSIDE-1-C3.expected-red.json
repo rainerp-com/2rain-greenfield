@@ -5,7 +5,7 @@
     {
       "name": "c3-site-asked-once",
       "claim": "Whether a site is there is asked again before it is said.",
-      "file": "db/migrations/0439_outside_more.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": "IF north_star_internal.outside_out(d) IS DISTINCT FROM goes OR NOT EXISTS (SELECT FROM platform.outside_plans o\n      WHERE (o.tenant_id, o.environment_id, o.door_id, o.pages) = (d.tenant_id, d.environment_id, d.door_id, x.pages)) THEN\n",
       "replacement": "IF false THEN\n",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "c1-page-asked-once",
       "claim": "A page is asked for again before it is told.",
-      "file": "db/migrations/0439_outside_more.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": "IF north_star_internal.outside_out(d) IS DISTINCT FROM goes OR NOT EXISTS (SELECT FROM platform.outside_plans o\n      WHERE (o.tenant_id, o.environment_id, o.door_id, o.pages, o.reads)",
       "replacement": "IF false AND NOT EXISTS (SELECT FROM platform.outside_plans o\n      WHERE (o.tenant_id, o.environment_id, o.door_id, o.pages, o.reads)",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "c3-found-by-a-left-out-text",
       "claim": "A text that is left out is found by no search and orders nothing.",
-      "file": "db/migrations/0439_outside_more.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": "format('CASE WHEN r.%1$I::text !~ %2$L THEN %3$s END', f.value->>'column', like_id,",
       "replacement": "format('CASE WHEN r.%1$I::text IS DISTINCT FROM %2$L THEN %3$s END', f.value->>'column', like_id,",
       "test": {
@@ -131,7 +131,7 @@
     {
       "name": "c3-ordered-by-a-left-out-amount",
       "claim": "An amount whose currency nobody knows orders nothing.",
-      "file": "db/migrations/0439_outside_more.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": "format('CASE WHEN r.%I::text ~ ''^[A-Z]{3}$'' THEN r.%I END', f.value->>'unitColumn', f.value->>'column')",
       "replacement": "format('CASE WHEN r.%I::text IS NOT NULL THEN r.%I END', f.value->>'unitColumn', f.value->>'column')",
       "test": {
@@ -167,7 +167,7 @@
     {
       "name": "c3-chosen-by-what-nobody-offered",
       "claim": "People choose by no field that the view does not let them choose by.",
-      "file": "db/migrations/0439_outside_more.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": "WHERE place->'narrow' ? (f.value->>'item') AND f.value->>'column'",
       "replacement": "WHERE f.value->>'column'",
       "test": {
@@ -185,7 +185,7 @@
     {
       "name": "c3-found-in-another-company",
       "claim": "Nothing of another company is found by a search.",
-      "file": "db/migrations/0439_outside_more.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": "    || CASE WHEN place->>'company' IS NULL THEN '' ELSE format(' AND r.%I = $3', place->>'company') END\n",
       "replacement": "",
       "test": {
@@ -203,7 +203,7 @@
     {
       "name": "c3-more-after-a-hidden-record",
       "claim": "On from a record that is hidden now is the beginning, and the answer says so.",
-      "file": "db/migrations/0439_outside_more.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": "    IF changed THEN after := NULL; END IF; END IF;",
       "replacement": "    changed := false; END IF;",
       "test": {
@@ -275,7 +275,7 @@
     {
       "name": "c3-order-of-records-over-fields",
       "claim": "In what order the records come says nothing of the order of their fields.",
-      "file": "db/migrations/0439_outside_more.sql",
+      "file": "db/migrations/0448_outside_more.sql",
       "original": "          'sorted', CASE WHEN i ? 'orderBy'",
       "replacement": "          'order', CASE WHEN i ? 'orderBy'",
       "test": {

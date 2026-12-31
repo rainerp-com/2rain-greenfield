@@ -2,7 +2,7 @@
  * DOOR-1: the engine half of the acts on a company's own programs
  * (`step-catalog.ts`). The owner writes an app down, gives it a key and ends it;
  * whoever manages connections may turn it off. Every right and state is the
- * database's (0441), asked under its locks at the yes; what stands here reads
+ * database's (0450), asked under its locks at the yes; what stands here reads
  * the row for the review and says a refusal in words.
  */
 import { createHash, randomBytes } from 'node:crypto';

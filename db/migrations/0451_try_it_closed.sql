@@ -1,6 +1,6 @@
 -- OUTSIDE-1-B1: “Try it” on a page of the company waits in the real sign-in for its own review. No table, role,
 -- login, right or grant.
--- 1. north_star_internal.staff_member_closed_part: 0432's text and one row, the word `asks` of a page.
+-- 1. north_star_internal.staff_member_closed_part: 0445's text and one row, the word `asks` of a page.
 -- 2. north_star_internal.staff_part_waits: the same word inside a set of changes. No name opens it.
 
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
@@ -9,6 +9,8 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('addDocumentTemplateRevision','$.**.retireCustomerLinks'),
       ('retireDocumentTemplate','$.**.retireCustomerLinks'),
       ('addDocumentField','$.**.type ? (@ == "signature")'),
+      -- BANK-RULES-1: a rule that goes with nobody asked.
+      ('declareRowRule','$.**.alone'),
       -- BANK-MATCH-1: what is booked with nobody asked.
       ('declareMatching','$.**.byItself'),
       ('guardMove','$.**.kind ? (@ == "signed")'),
@@ -20,10 +22,18 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('declareDocumentGeneration','$.**.taxCode'),
       ('declareDocumentGeneration','$.**.perLinked'),
       ('declareDocumentGeneration','$.**.share'),
+      -- TOGETHER-1: a customer of each line, one draft for each.
+      ('declareDocumentGeneration','$.**.eachCustomer'),
       ('declareDocumentGeneration','$.**.kind ? (@ == "unusedTime")'),
       -- RECORD-FOLLOWS-2: two buttons told apart by a choice; dates copied with their time.
       ('declareDocumentGeneration','$.**.mark'),
       ('declareDocumentGeneration','$.**.moments'),
+      -- OUTSIDE-1-A5: several lists of lines, chosen lines, copied choices and addresses.
+      ('declareDocumentGeneration','$.**.moreLines'),
+      ('declareDocumentGeneration','$.**.only'),
+      ('declareDocumentGeneration','$.**.answers'),
+      ('declareDocumentGeneration','$.**.kind ? (@ == "answers")'),
+      ('declareDocumentGeneration','$.**.addresses'),
       -- SMALL-GAPS-275: what is still to bill, on one list; a number an action gives.
       ('declareDocumentGeneration','$.**.kind ? (@ == "ready")'),
       ('declareNumbering','$.**.onMoves'),
@@ -170,6 +180,8 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('arrangeLayout','$.**.written'),
       -- BOOKS-REPORT-1: a report on what an engine lists.
       ('addReportRevision','$.**.sourceId'),
+      -- EXPLAIN-1: what changed between its two columns, line by line.
+      ('addReportRevision','$.**.explain'),
       -- TICK-ACT-1: a button over the ticked rows of a list.
       ('addPopupActionRevision','$.**.kind ? (@ == "tickedRows")'),
       -- RECORD-PARTS-1: what an engine knows of a record, placed on its page.

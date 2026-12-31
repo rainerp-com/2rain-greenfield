@@ -50,6 +50,7 @@ import {
 import { writesOffIn } from '../../canonical-model/src/write-off.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { OddRuleOffer } from './change-kinds/declare-odd-rule.js';
 import type { ExpectedNeedOffer } from './change-kinds/declare-expected-need.js';
 import type { RecordCopyOffer } from './change-kinds/declare-record-copy.js';
 import type { TakenLimitOffer } from './change-kinds/declare-taken-limit.js';
@@ -58,6 +59,7 @@ import type { MenuCountOffer } from './change-kinds/declare-menu-count.js';
 import type { EnginePartOffer } from './change-kinds/declare-engine-part.js';
 import type { ReadyBeforeOffer } from './change-kinds/declare-ready-before.js';
 import type { MatchingOffer } from './change-kinds/declare-matching.js';
+import type { RowRuleOffer } from './change-kinds/declare-row-rule.js';
 import type { FarDatesOffer } from './change-kinds/declare-far-dates.js';
 import type { CompanyLookOffer } from './change-kinds/declare-company-look.js';
 import type { OwnCompanyBillsOffer } from './change-kinds/declare-own-company-bills.js';
@@ -92,6 +94,7 @@ import type { DayClockOffer } from './change-kinds/declare-day-clock.js';
 import type { ClockStagesOffer } from './change-kinds/declare-clock-stages.js';
 import type { PreparedBillsOffer } from './change-kinds/declare-prepared-bills.js';
 import { tickedButtonOffers, type TickedButtonOffer } from './ticked-button.js';
+import type { NoBillYetOffer } from './change-kinds/declare-no-bill-yet.js';
 import type { MonthlyBooksOffer } from './change-kinds/declare-monthly-books.js';
 import type { KeptWhileOffer } from './change-kinds/declare-kept-while.js';
 import type { RoleReadsOffer } from './change-kinds/declare-role-reads.js';
@@ -193,6 +196,7 @@ import {
   type StageBillTarget,
 } from './bill-rules-draft.js';
 import { readyButtons, type ReadyButton } from './ready-to-bill-draft.js';
+import { answerButtons, type AnswerButton } from './button-answers-draft.js';
 import {
   conditionButtons,
   type ConditionButton,
@@ -491,6 +495,7 @@ export interface CustomizationTargets {
   /** SMALL-GAPS-275: live buttons that can say what is ready to bill. */
   readonly readyButtons?: readonly ReadyButton[];
   readonly conditionButtons?: readonly ConditionButton[];
+  readonly answerButtons?: readonly AnswerButton[];
   readonly billRules?: readonly BillRuleButton[];
   readonly stageBills?: readonly StageBillTarget[];
   /** HOURS-TO-BILL-1: records whose clocked time an invoice can bill. */
@@ -638,6 +643,7 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly oddRuleOffers?: readonly OddRuleOffer[];
   readonly expectedNeedOffers?: readonly ExpectedNeedOffer[];
   readonly recordCopyOffers?: readonly RecordCopyOffer[];
   readonly takenLimitOffers?: readonly TakenLimitOffer[];
@@ -646,6 +652,7 @@ export interface CustomizationTargets {
   readonly enginePartOffers?: readonly EnginePartOffer[];
   readonly readyBeforeOffers?: readonly ReadyBeforeOffer[];
   readonly matchingOffers?: readonly MatchingOffer[];
+  readonly rowRuleOffers?: readonly RowRuleOffer[];
   readonly farDatesOffers?: readonly FarDatesOffer[];
   readonly companyLookOffers?: readonly CompanyLookOffer[];
   readonly ownCompanyBillsOffers?: readonly OwnCompanyBillsOffer[];
@@ -681,6 +688,7 @@ export interface CustomizationTargets {
   readonly dayClockOffers?: readonly DayClockOffer[];
   readonly timeCorrectionsOffers?: readonly TimeCorrectionsOffer[];
   readonly preparedBillsOffers?: readonly PreparedBillsOffer[];
+  readonly noBillYetOffers?: readonly NoBillYetOffer[];
   readonly monthlyBooksOffers?: readonly MonthlyBooksOffer[];
   readonly keptWhileOffers?: readonly KeptWhileOffer[];
   readonly roleReadsOffers?: readonly RoleReadsOffer[];
@@ -2899,6 +2907,7 @@ function formOffers(
   wordedButtons?: readonly WordedButton[];
   readyButtons?: readonly ReadyButton[];
   conditionButtons?: readonly ConditionButton[];
+  answerButtons?: readonly AnswerButton[];
   billRules?: readonly BillRuleButton[];
   stageBills?: readonly StageBillTarget[];
   timeBilling?: readonly TimeBillingTarget[];
@@ -3034,6 +3043,11 @@ function formOffers(
     () => readyButtons(definition),
     [],
   );
+  const answered = safe(
+    'what the answers of a button become',
+    () => answerButtons(definition),
+    [],
+  );
   const conditioned = safe(
     'when a button is there',
     () => conditionButtons(definition),
@@ -3150,6 +3164,7 @@ function formOffers(
     ...(worded.length ? { wordedButtons: worded } : {}),
     ...(readied.length ? { readyButtons: readied } : {}),
     ...(conditioned.length ? { conditionButtons: conditioned } : {}),
+    ...(answered.length ? { answerButtons: answered } : {}),
     ...(billRules.length ? { billRules } : {}),
     ...(stageBills.length ? { stageBills } : {}),
     ...(timeBilling.length ? { timeBilling } : {}),

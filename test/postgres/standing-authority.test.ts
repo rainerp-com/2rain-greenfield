@@ -1185,6 +1185,23 @@ test('every place that asks whether somebody is a person answers no for a robot'
         "north_star_internal.workflow_somebody_may($1,$2,'northstar.app:permission.only_a_robot',NULL)",
         [tenantId, environmentId],
       ],
+      // BANK-RULES-1: who keeps, undoes, reads and looks at what a rule made.
+      'platform.row_make_keep': [
+        "platform.row_make_keep($1,$2,'{}')",
+        [w.release, w.west],
+      ],
+      'platform.row_make_undo': [
+        'platform.row_make_undo($1,$2,$3,false)',
+        [w.release, w.west, some],
+      ],
+      'platform.row_makes_of': [
+        "nullif(EXISTS (SELECT FROM platform.row_makes_of($2,$1,'a:thing',NULL)),false)",
+        [w.release, w.west],
+      ],
+      'platform.row_rule_looked': [
+        "platform.row_rule_looked($2,$1,'{}')",
+        [w.release, w.west],
+      ],
       // DOOR-1: who reads what an app asked.
       'platform.program_ask_rows': [
         'EXISTS (SELECT FROM platform.program_ask_rows(NULL,$1,NULL,10))',

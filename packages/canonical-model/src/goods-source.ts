@@ -12,13 +12,15 @@ interface Create {
   readonly kind: string;
   readonly entityId?: string;
   readonly header?: Copies;
-  readonly lines?: {
-    readonly kind?: string;
-    readonly fromRelationId?: string;
-    readonly toRelationId?: string;
-    readonly backLinkRelationId?: string;
-    readonly map?: Copies;
-  };
+  readonly lines?: CopiedList;
+  readonly moreLines?: readonly CopiedList[];
+}
+interface CopiedList {
+  readonly kind?: string;
+  readonly fromRelationId?: string;
+  readonly toRelationId?: string;
+  readonly backLinkRelationId?: string;
+  readonly map?: Copies;
 }
 interface Posting {
   readonly effect?: string;
@@ -118,12 +120,12 @@ export function goodsSourceOf(
     const target = design.documentGenerations?.find(
       ({ operationId }) => operationId === maker.operationId,
     )?.target as Create | undefined;
-    const copied = target?.lines;
-    if (
-      target?.kind !== 'create' ||
-      !copied?.fromRelationId ||
-      copied.toRelationId !== linesRelationId
-    )
+    // Out of two lists (OUTSIDE-1-A5) nobody can say which goods these are.
+    const [copied, other] = [
+      ...(target?.lines ? [target.lines] : []),
+      ...(target?.moreLines ?? []),
+    ].filter(({ toRelationId }) => toRelationId === linesRelationId);
+    if (target?.kind !== 'create' || !copied?.fromRelationId || other)
       return null;
     linesRelationId = copied.fromRelationId;
     const back = (part: GoodsPart | null): GoodsPart | null =>

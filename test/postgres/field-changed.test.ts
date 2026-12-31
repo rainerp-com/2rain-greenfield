@@ -8,15 +8,23 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { OperationsAgentSession } from '../../packages/operations-agent/src/index.js';
+import {
+  BULK_SAYS,
+  BulkJobs,
+} from '../../packages/postgres-provider/src/bulk-jobs.js';
+import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { PARTY, PARTY_ACCOUNT } from '../helpers/bank-file-designs.js';
-import { field } from '../helpers/bill-control-designs.js';
+import { field, relation } from '../helpers/bill-control-designs.js';
 import { formWith, withBillControl } from '../helpers/bill-control-world.js';
-import { today } from '../helpers/monthly-books-world.js';
+import { NS, today } from '../helpers/monthly-books-world.js';
 import {
   MEADOW,
   payControl,
   REED,
+  REED_FEE,
+  reedFee,
   WARNING,
 } from '../helpers/pay-file-designs.js';
 
@@ -234,8 +242,247 @@ test(
             assert.ok(REED && PARTY && formWith);
           },
         );
+
+        // AI-WARNS-1: nobody reads the review of a plan or of a job.
+        const own = (local: string) => field(`${REED_FEE}_${local}`);
+        const fee = async (customer: string, name: string) => {
+          const recordId = randomUUID();
+          for (const [local, input] of [
+            [
+              `${REED_FEE}_create`,
+              {
+                recordId,
+                legalEntityId: COMPANY,
+                values: {
+                  [own('name')]: name,
+                  [own('currency')]: 'CAD',
+                  [own('document_date')]: today(),
+                },
+                relations: { [relation(`${REED_FEE}_customer`)]: customer },
+              },
+            ],
+            [
+              `${REED_FEE}_lines_create`,
+              {
+                recordId: randomUUID(),
+                legalEntityId: COMPANY,
+                values: {
+                  [own('lines_line_number')]: '1',
+                  [own('lines_item')]: 'Reeds',
+                  [own('lines_amount')]: '100',
+                },
+                relations: { [relation(`${REED_FEE}_lines_parent`)]: recordId },
+              },
+            ],
+          ] as const) {
+            const done = await w.world.invoke(local, input as never);
+            assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+          }
+          return recordId;
+        };
+        const payment = async (supplier: string, name: string) => {
+          const recordId = randomUUID();
+          const at = (local: string) => field(`custom_office_payment_${local}`);
+          const done = await w.world.invoke('custom_office_payment_create', {
+            recordId,
+            legalEntityId: COMPANY,
+            values: {
+              [at('name')]: name,
+              [at('currency')]: 'CAD',
+              [at('document_date')]: today(),
+              [at('amount')]: '100',
+            },
+            relations: {
+              [relation('custom_office_payment_supplier')]: supplier,
+            },
+          } as never);
+          assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+          return recordId;
+        };
+        const ISSUE = `${NS}:operation.${REED_FEE}_action_issue`;
+        const stage = async (id: string) =>
+          (await w.documents(`${NS}:entity.${REED_FEE}`)).find(
+            (one) => one.id === id,
+          )?.state;
+        const steady = await w.supplier('Steady reeds');
+        const shifted = await w.supplier('Shifted reeds');
+        const later = await w.supplier('Later reeds');
+        for (const one of [steady, shifted, later])
+          await change(one, { [PARTY_ACCOUNT]: OLD });
+        for (const one of [steady, shifted, later]) await longAgo(one, 20);
+        await change(shifted, { [PARTY_ACCOUNT]: NEW });
+        const CHANGED =
+          /“Bank account” of .* was changed on .* You can still confirm\./u;
+        const { runtime } = w.app;
+        const person = <T>(
+          work: (
+            view: Parameters<Parameters<typeof runtime.entry.run>[1]>[0],
+          ) => Promise<T>,
+        ) =>
+          runtime.entry.run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            work,
+          );
+
+        await t.test(
+          'AI-WARNS-1: every posting of this design that can warn says so in the field of its review, not in its text alone',
+          async () => {
+            // One maker for each; a new posting that warns has none and is red.
+            const makers: Record<string, () => Promise<string>> = {
+              [ISSUE]: () => fee(shifted, 'Walked'),
+              [`${NS}:operation.custom_office_payment_action_issue`]: () =>
+                payment(shifted, 'Walked'),
+            };
+            await person(async (view) => {
+              const warns = parsePinnedOperationCatalog(
+                view.projections.operation.payload,
+              ).flatMap((one) =>
+                'issueConditions' in one &&
+                one.issueConditions?.conditions.some(
+                  ({ otherwise }) => otherwise === 'warn',
+                )
+                  ? [one.operationId]
+                  : [],
+              );
+              assert.deepEqual(warns.sort(), Object.keys(makers).sort());
+              for (const id of warns) {
+                const { review } =
+                  await runtime.operationGateway.prepareIssueConfirmation(
+                    view,
+                    id,
+                    await makers[id]!(),
+                    COMPANY,
+                    undefined,
+                    id === ISSUE ? undefined : bank,
+                  );
+                assert.match(review.summary, CHANGED);
+                assert.equal(
+                  review.warnings?.length,
+                  1,
+                  `AI-WARNS-1: ${id} warns in its text alone`,
+                );
+                assert.ok(review.summary.endsWith(review.warnings[0]!));
+              }
+            });
+          },
+        );
+
+        await t.test(
+          'AI-WARNS-1: the assistant issues what warns of nothing at once; with a warning its plan waits and shows the words',
+          async () => {
+            const session = new OperationsAgentSession({
+              runtime,
+              companyId: COMPANY,
+              personHeaders: { cookie: 'northstar-demo-actor=manager' },
+              immediateEdits: [],
+              approve: () => Promise.resolve(false),
+              // As the kept runs, in a company without a limit on its AI.
+              keeper: {
+                chat: 'none',
+                hears: () => Promise.resolve(null),
+                limits: () => Promise.resolve([]),
+                may: () => Promise.resolve({ may: 'do' }),
+                begin: ({ input }) =>
+                  Promise.resolve({ key: randomUUID(), input, showed: [] }),
+                ended: (_, result) => Promise.resolve(result),
+              },
+            });
+            const plan = async (id: string) => {
+              await session.call('erp_query', {
+                queryId: `${NS}:query.${REED_FEE}_get`,
+                arguments: { recordId: id },
+              });
+              const said = await session.call('erp_plan', {
+                intents: [{ operationId: ISSUE, target: id }],
+              });
+              assert.ok(!said.isError, JSON.stringify(said));
+              const { planId, waits } = said.content as unknown as {
+                planId: string;
+                waits: boolean;
+              };
+              return { waits, shown: session.keptPlan(planId)!.shown };
+            };
+            const calmly = await plan(await fee(steady, 'Alone, steady'));
+            assert.equal(calmly.waits, false);
+            assert.equal(calmly.shown.steps[0]!.warnings, undefined);
+            const warned = await plan(await fee(shifted, 'Alone, shifted'));
+            assert.equal(
+              warned.waits,
+              true,
+              'AI-WARNS-1: a plan with a warning did not wait for a person',
+            );
+            assert.match(warned.shown.steps[0]!.warnings!.join(' '), CHANGED);
+            assert.match(warned.shown.reasons!.join(' '), CHANGED);
+          },
+        );
+
+        await t.test(
+          'AI-WARNS-1: a job leaves out what warns, with the words, and goes on with the others',
+          async () => {
+            const jobs = runtime.bulkJobs!;
+            const really = BulkJobs.prototype.advance.bind(jobs);
+            // Only the test says when a piece is done, not the server's worker.
+            jobs.advance = (view, companyId, jobId) =>
+              jobs.look(view, companyId, jobId);
+            const ids = {
+              one: await fee(steady, 'Job one'),
+              two: await fee(shifted, 'Job two'),
+              three: await fee(later, 'Job three'),
+              four: await fee(steady, 'Job four'),
+            };
+            const { job, amounts } = await person((view) =>
+              jobs.prepare(view, COMPANY, {
+                operationId: ISSUE,
+                queryId: `${NS}:query.${REED_FEE}_list`,
+                list: {
+                  [`${NS}:parameter.${REED_FEE}_list_legal_entity_scope`]:
+                    COMPANY,
+                  list: { search: 'Job ' },
+                },
+                change: {},
+              }),
+            );
+            const why = async (state: 'skipped' | 'failed') =>
+              (
+                await person((view) =>
+                  jobs.records(view, COMPANY, job.jobId, [state], 0, 10),
+                )
+              ).map((one) => [one.recordId, one.why ?? ''] as const);
+            assert.deepEqual(
+              [job.total, job.skipped, amounts],
+              [4, 1, { CAD: '300.00' }],
+              'AI-WARNS-1: what warns is in the job',
+            );
+            const [[left, words] = ['', '']] = await why('skipped');
+            assert.equal(left, ids.two);
+            assert.ok(words.startsWith(BULK_SAYS.needsAPerson), words);
+            assert.match(words, CHANGED);
+            // One more was changed between the preview and its own turn.
+            await change(later, { [PARTY_ACCOUNT]: NEW });
+            await person((view) =>
+              jobs.begin(view, COMPANY, job.jobId, randomUUID()),
+            );
+            const done = await person((view) =>
+              really(view, COMPANY, job.jobId, 60_000),
+            );
+            assert.deepEqual(
+              [done.state, done.done, done.skipped, done.failed],
+              ['done', 2, 1, 1],
+              'AI-WARNS-1: a warning of its turn was passed',
+            );
+            const [[late, told] = ['', '']] = await why('failed');
+            assert.equal(late, ids.three);
+            assert.match(told, CHANGED);
+            assert.deepEqual(await Promise.all(Object.values(ids).map(stage)), [
+              'open',
+              'draft',
+              'draft',
+              'open',
+            ]);
+          },
+        );
       },
-      payControl(),
+      [...payControl(), ...reedFee()],
       { name: 'Pia Payer', role: 'Payer' },
     );
   },
