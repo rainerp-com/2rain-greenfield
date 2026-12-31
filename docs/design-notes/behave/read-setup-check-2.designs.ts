@@ -15,7 +15,6 @@ import {
   designOf,
   entity,
   field,
-  fixed,
   id,
   lines,
   link,
@@ -49,7 +48,6 @@ const size = (label: string, required = false) =>
 const choice = (label: string, options: string[], required = false) =>
   f('choice', label, required, { options });
 const option = (of: string, one: string) => id(`option.custom_${of}_${one}`);
-const text = (value: string) => fixed({ kind: 'text', value });
 const given = (local: string) => ({
   ...V,
   kind: 'required',
