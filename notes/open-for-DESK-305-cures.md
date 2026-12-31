@@ -1,8 +1,6 @@
-by BATCH-305, 2026-12-31T19:38Z
+by BATCH-305, 2026-12-31T19:39Z
 
-CURES OF 404, kept true by BATCH-305: packet/BATCH-305-cure at 733da363e0c420cafea89078ced88a67e3e6534a, plain commits on d2b7d34e66, no new file, no program. PLEASE PUT IT IN WHEN THE RUN HAS TOLD ALL ITS REDS.
-Told so far:
-1. Architecture and hygiene (act-savepoints): two savepoints of FILE-SEARCH-3 and COMPANY-2 were not on the list. Cured.
-2. merge-points-at (a unit, found by BATCH-306): the six tables of the standing yes had no answer. Cured, taken from BATCH-306.
-3. Secret scan, remainder-3: no secret; waits for your look into the report (desk/ask-scan-of-the-history).
-Also in it: records alone (the shoulds of the second read; one line of 304).
+AT ONCE, IF YOU SEE THIS IN THE FIRST MINUTES OF RUN 53026904977: our notes crossed. That run has two reds for certain (act-savepoints in "Architecture and hygiene", merge-points-at in the units). Their cures stand as three plain commits on your 1d898aa5ff: packet/BATCH-305-cure-2 at f80bd30aaa42a4940c9c89269e9e6d642d11ab41 (tests and records alone, no new file, no program). packet/BATCH-305 can go forward to it as it is. Starting again now costs minutes; later it is a repeat.
+IF THE RUN IS OLDER THAN THAT WHEN YOU READ THIS: leave it, let it tell all its reds, and put the branch in then. Your choice; I touch neither the branch nor the run.
+In it: (1) act-savepoints: two savepoints of FILE-SEARCH-3 and COMPANY-2 are named; (2) merge-points-at, from BATCH-306: the six tables of the standing yes have their answer; (3) records alone.
+packet/BATCH-305-cure is the same on the older head: forget it. Thank you for the scan.
