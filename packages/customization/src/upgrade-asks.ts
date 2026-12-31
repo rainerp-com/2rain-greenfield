@@ -15,7 +15,7 @@ import {
 import { canonicalize } from '../../canonical-model/src/canonicalize.js';
 import { changeMemberTitle } from './change-member.js';
 import { takenOffOf } from './change-kinds/index.js';
-import type { Held } from './taken-off.js';
+import { heldBy, type Held } from './taken-off.js';
 import {
   choicesThatStay,
   designLoss,
@@ -29,12 +29,15 @@ import {
 import { editInWords } from './layout-revision.js';
 import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
 import {
+  answered,
+  answeredMembers,
   answersFindings,
   membersOf,
   placeKey,
   placeOf,
   type UpgradeAnswer,
   type UpgradePlace,
+  withAnswers,
 } from './upgrade-answers.js';
 import type {
   BlockedEdit,
@@ -56,7 +59,8 @@ export interface AskedPart {
 }
 export interface UpgradeAsk extends AskedPart {
   readonly findings: readonly UpgradeFinding[];
-  /** The recorded change; another of its kind can stand in its place. */
+  /** The change as it stands today; another of its kind can stand in its
+   * place. */
   readonly change: SingleCustomizationPatch;
   readonly leaveOut:
     | { readonly cannot: string }
@@ -89,7 +93,30 @@ export interface AskInput {
   readonly origins: readonly ReplayOrigin[];
   readonly activeRoleKeys?: readonly string[] | undefined;
   readonly live: readonly UpgradeAnswer[];
-  readonly liveChanges: number;
+}
+
+/** A record type that has no stages any more: what comes of those it has. */
+function stagesThatGo(
+  live: VersionedNormalizedApplicationPackage,
+  without: VersionedNormalizedApplicationPackage,
+): string[] {
+  const still = new Set(
+    without.stateMachines.map(({ machineId }) => machineId),
+  );
+  return live.stateMachines.flatMap((machine) => {
+    const type = without.entities.find(
+      ({ entityId, lifecycle }) =>
+        entityId === machine.entity.targetId && lifecycle !== 'retired',
+    );
+    const first = machine.states.find(
+      ({ stateId }) => stateId === machine.initialState.targetId,
+    );
+    return type && first && !still.has(machine.machineId)
+      ? [
+          `If “${type.label}” gets stages again later, the ones it has now come back with them, and a new record starts at “${first.label}”.`,
+        ]
+      : [];
+  });
 }
 
 const HELD_WORDS: Readonly<Record<Held, string>> = Object.freeze({
@@ -98,6 +125,9 @@ const HELD_WORDS: Readonly<Record<Held, string>> = Object.freeze({
   money: 'Without it, amounts or entries in the books may come out otherwise.',
   stock: 'Without it, stock may be moved or counted otherwise.',
 });
+
+/** What a change is about that only rests on another one: no part by itself. */
+const RESTS = 'rests-on-another-change';
 
 const leaving = (
   place: UpgradePlace,
@@ -116,8 +146,7 @@ const wordsDigest = (place: UpgradePlace, words: readonly string[]): string =>
 export function upgradeAsks(input: AskInput): readonly UpgradeAsk[] | null {
   const answers = (now: readonly UpgradeAnswer[]): ReplayAnswers => ({
     live: input.live,
-    liveChanges: input.liveChanges,
-    all: [...input.live, ...now],
+    all: withAnswers(input.live, now),
   });
   const replay = (now: readonly UpgradeAnswer[]) =>
     replayCustomizationPatches(
@@ -127,18 +156,27 @@ export function upgradeAsks(input: AskInput): readonly UpgradeAsk[] | null {
       input.activeRoleKeys,
       answers(now),
     );
-  const recorded = (place: UpgradePlace) =>
-    membersOf(
-      input.chain[
-        input.origins.findIndex(({ patchId }) => patchId === place.patchId)
-      ]!,
-    )[place.member]!;
+  // As it stands today: with what was put in its place in a version before.
+  const members = answeredMembers(
+    input.chain,
+    input.origins.map(({ patchId }) => patchId),
+    answered(input.live),
+  );
+  const standing = (place: UpgradePlace) => {
+    const index = input.origins.findIndex(
+      ({ patchId }) => patchId === place.patchId,
+    );
+    return (
+      members[index]![place.member] ??
+      membersOf(input.chain[index]!)[place.member]!
+    );
+  };
   const at = (found: UpgradeFinding | BlockedEdit) =>
     placeOf(
       found,
       found.patchId === undefined
         ? undefined
-        : recorded({ patchId: found.patchId, member: found.memberIndex ?? 0 }),
+        : standing({ patchId: found.patchId, member: found.memberIndex ?? 0 }),
     );
 
   const groups = new Map<string, Group>();
@@ -161,7 +199,7 @@ export function upgradeAsks(input: AskInput): readonly UpgradeAsk[] | null {
           : {
               ...found,
               code: 'RETIRED_TARGET',
-              subject: found.patchKind,
+              subject: RESTS,
               expected: null,
               observed: null,
             };
@@ -184,7 +222,7 @@ export function upgradeAsks(input: AskInput): readonly UpgradeAsk[] | null {
 
   const live = liveDesign(input);
   const title = (place: UpgradePlace): string => {
-    const change = recorded(place);
+    const change = standing(place);
     const words = changeMemberTitle(change);
     const type = [live, input.base]
       .flatMap((design) => typeNamedIn(change, design) ?? [])
@@ -206,12 +244,12 @@ export function upgradeAsks(input: AskInput): readonly UpgradeAsk[] | null {
   );
   return inOrder.map((group) => {
     const { place, findings, with: also } = group;
-    const change = recorded(place);
+    const change = standing(place);
     // An edit of a page is no change of its own: only what is arranged goes.
     const parts = [place, ...also];
     const stated = parts.map((part) =>
       takenOffOf(
-        recorded(part).kind as Exclude<CustomizationPatch['kind'], 'changeSet'>,
+        standing(part).kind as Exclude<CustomizationPatch['kind'], 'changeSet'>,
       ),
     );
     const cannot =
@@ -225,7 +263,7 @@ export function upgradeAsks(input: AskInput): readonly UpgradeAsk[] | null {
       leaveOut:
         cannot && 'cannot' in cannot
           ? { cannot: cannot.cannot }
-          : told(live, group, stated, parts.map(recorded), title),
+          : told(live, group, stated, parts.map(standing), title),
     };
   });
 }
@@ -356,8 +394,7 @@ const onRetained = (input: AskInput, now: readonly UpgradeAnswer[]) =>
     undefined,
     {
       live: input.live,
-      liveChanges: input.liveChanges,
-      all: [...input.live, ...now],
+      all: withAnswers(input.live, now),
     },
   );
 
@@ -370,9 +407,7 @@ function told(
 ): Exclude<UpgradeAsk['leaveOut'], { cannot: string }> {
   const loss: DesignLoss | null = without && designLoss(live, without);
   const held = new Set(
-    stated.flatMap((one) =>
-      'cannot' in one || one.holds === 'nothing' ? [] : one.holds,
-    ),
+    stated.flatMap((one, index) => heldBy(one, changes[index]!)),
   );
   const decides = !loss || loss.decides || held.size > 0;
   const must = new Map(
@@ -402,6 +437,7 @@ function told(
           )
       : []),
     ...(decides ? [...held].map((one) => HELD_WORDS[one]) : []),
+    ...(without ? stagesThatGo(live, without) : []),
     ...asksMore.map(
       (label) =>
         `“${label}” still has to be filled in, and nothing fills it in by itself any more: whoever saves a record types it.`,

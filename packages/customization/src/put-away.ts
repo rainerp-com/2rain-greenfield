@@ -99,6 +99,19 @@ export function putAway(
         defaultSemantics: now.defaultSemantics ?? 'nullable',
       });
   }
+  // A link that may be empty today, as an item that is chosen later, too.
+  for (const link of rows(design, 'relations')) {
+    const now = rows(live, 'relations').find(
+      ({ relationId }) => relationId === link.relationId,
+    );
+    if (
+      now &&
+      isTenantId(String(link.relationId)) &&
+      link.required === true &&
+      now.required !== true
+    )
+      link.required = false;
+  }
   ids.push(...keepChoices(design, live));
   return { ids };
 }
@@ -162,6 +175,43 @@ export function keepChoices(design: Json, live: Json): string[] {
   return kept;
 }
 const BEFORE = ' (before)';
+
+/** Stages are declared again where they were put away. Their column is one and
+ * the same, and a record can stand at an old stage: those come into the new
+ * machine as they were, without a step to them, so that a step out of them can
+ * be added. The column starts a record where it always did. Gives the name of
+ * the stage that has to be the first one, where another was chosen. */
+export function stagesComeBack(design: Json, machine: Json): string | null {
+  const id = stageField(machine.machineId);
+  const away = rows(design, 'fields').find(
+    ({ fieldId, lifecycle }) => fieldId === id && lifecycle === 'retired',
+  );
+  if (!away) return null;
+  const old = (away.fieldType as Json).options as Json[];
+  const first = (away.defaultValue as Json).value;
+  if (target(machine.initialState) !== first)
+    return String(old.find(({ optionId }) => optionId === first)!.label);
+  const declared = machine.states as Json[];
+  let last = Math.max(...old.map(({ orderKey }) => Number(orderKey)));
+  machine.states = [
+    ...old.map(({ optionId, label, orderKey, schemaVersion }) => ({
+      kind: 'stateDefinition',
+      schemaVersion,
+      stateId: optionId,
+      terminal: true,
+      ...declared.find(({ stateId }) => stateId === optionId),
+      label,
+      orderKey,
+    })),
+    ...declared
+      .filter(
+        ({ stateId }) => !old.some(({ optionId }) => optionId === stateId),
+      )
+      .map((state) => ({ ...state, orderKey: (last += 10) })),
+  ];
+  design.fields = rows(design, 'fields').filter((one) => one !== away);
+  return null;
+}
 
 const ownerOf = (table: string, row: Json): string =>
   table === 'fields'

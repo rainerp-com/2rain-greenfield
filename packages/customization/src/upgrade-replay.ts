@@ -57,6 +57,7 @@ import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
 import {
   answered,
   answeredMembers,
+  answersKnownTo,
   asChain,
   type UpgradeAnswer,
 } from './upgrade-answers.js';
@@ -205,13 +206,22 @@ function keepIdentities(
   stood: Definition,
   earlier: Definition,
   original: Definition,
+  /** What stands somewhere else than before, by its ID then and now. */
+  moved: Map<string, string>,
 ): string | null {
   // What stands on one of the two versions anyway, as the menu that the first
   // record type makes for all of them, is no part of this change.
   const made = without(newParts(stood, trial), earlier);
   const recorded = without(newParts(earlier, original), stood);
   const renamed = new Map<string, string>();
-  for (const sort of new Set([...made, ...recorded].map((one) => one.sort))) {
+  // Where a field or a link stands is told once its record type has its ID back.
+  const sorts = [
+    ...new Set([...made, ...recorded].map((one) => one.sort)),
+  ].sort(
+    (left, right) => Number(left in STORED_IN) - Number(right in STORED_IN),
+  );
+  const back = (id: string) => renamed.get(`entity ${id}`) ?? id;
+  for (const sort of sorts) {
     const now = made.filter((one) => one.sort === sort);
     const then = recorded.filter((one) => one.sort === sort);
     if (now.length !== then.length)
@@ -221,7 +231,31 @@ function keepIdentities(
         then[0]!
       ).id;
     now.forEach(({ id }, index) => {
-      if (id !== then[index]!.id) renamed.set(`${sort} ${id}`, then[index]!.id);
+      const was = then[index]!.id;
+      const row = storedRow(trial, sort, id);
+      if (
+        row &&
+        storedAt(row, back) !== storedAt(storedRow(original, sort, was)!)
+      ) {
+        // On another record type, or a link to another one: its column holds
+        // none of the values of before. It is another part, the old one is put
+        // away, and nothing can be a must in a type that has records.
+        const own =
+          id === was
+            ? `${id}_${targetOf(row.targetEntity)
+                .split('.')
+                .at(-1)!
+                .replace(/^custom_/u, '')}`
+            : id;
+        if (own !== id) renamed.set(`${sort} ${id}`, own);
+        moved.set(was, own);
+        if (row.required === true) row.required = false;
+        if (row.presence === 'required')
+          Object.assign(row, {
+            presence: 'optional',
+            defaultSemantics: 'nullable',
+          });
+      } else if (id !== was) renamed.set(`${sort} ${id}`, was);
     });
   }
   if (!renamed.size) return null;
@@ -258,6 +292,31 @@ function keepIdentities(
     if (surface.layouts) reseatAdoptedLayouts(layouts, surface);
   return null;
 }
+
+type Row = Record<string, unknown>;
+const targetOf = (reference: unknown): string =>
+  String((reference as { readonly targetId?: unknown } | undefined)?.targetId);
+const STORED_IN: Readonly<Record<string, readonly [string, string]>> = {
+  field: ['fields', 'fieldId'],
+  relation: ['relations', 'relationId'],
+};
+/** A field or a link of a design, where its values are saved. */
+const storedRow = (
+  design: Definition,
+  sort: string,
+  id: string,
+): Row | undefined => {
+  const [table, key] = STORED_IN[sort] ?? [];
+  return table === undefined
+    ? undefined
+    : (
+        (design as unknown as Record<string, Row[] | undefined>)[table] ?? []
+      ).find((row) => row[key!] === id);
+};
+const storedAt = (row: Row, back = (id: string) => id): string =>
+  [row.entity, row.sourceEntity, row.targetEntity]
+    .map((one) => back(targetOf(one)))
+    .join(' ');
 
 function staysOf(
   change: SingleCustomizationPatch,
@@ -417,6 +476,9 @@ function formulaConflicts(
   original: Definition,
   trial: Definition,
   base: Definition,
+  /** It stands in the place of the recorded one, and may be about another
+   * field: what the recorded one was about says nothing of it. */
+  another: boolean,
 ): ReplayConflict[] {
   if (
     patch.kind !== 'addValidation' &&
@@ -432,6 +494,7 @@ function formulaConflicts(
   ) as VersionedNormalizedApplicationPackage;
   if (before.languageVersion !== 'v6' || after.languageVersion !== 'v6')
     return [];
+  if (another && patch.kind !== 'addValidation') return [];
   if (patch.kind === 'addCalculatedDisplayField') {
     if (
       retypedCalculatedDisplayField(
@@ -464,7 +527,10 @@ function formulaConflicts(
         ]
       : [];
   }
-  if (retypedFormulaRule({ ...before, formulaRules: [patch.rule] }, after))
+  if (
+    !another &&
+    retypedFormulaRule({ ...before, formulaRules: [patch.rule] }, after)
+  )
     return [
       {
         code: 'INCOMPATIBLE_TYPE',
@@ -1172,13 +1238,31 @@ const without = (made: readonly Part[], standing: Definition): Part[] => {
   const there = parts(standing);
   return made.filter(({ sort, id }) => !there.has(`${sort} ${id}`));
 };
+interface Moves {
+  readonly until: number;
+  readonly moved: ReadonlyMap<string, string>;
+}
+/** A change that was made before the answer names a part by its ID of then. */
+function follows(
+  patch: SingleCustomizationPatch,
+  index: number,
+  moves: readonly Moves[],
+): SingleCustomizationPatch {
+  let text = JSON.stringify(patch);
+  const before = text;
+  for (const { until, moved } of moves)
+    if (index < until)
+      for (const [was, now] of moved)
+        text = text.replaceAll(JSON.stringify(was), JSON.stringify(now));
+  return text === before
+    ? patch
+    : (JSON.parse(text) as SingleCustomizationPatch);
+}
+
 /** UPGRADE-REPAIR-1: the answers a replay is made with. */
 export interface ReplayAnswers {
   /** Those of the design that is live: it stands as they say. */
   readonly live: readonly UpgradeAnswer[];
-  /** How many changes of the chain that design was upgraded with. The next
-   * ones were drafted on it, so to them the chain is the answered one. */
-  readonly liveChanges: number;
   /** With the ones given now, which hold where both speak of one place. */
   readonly all: readonly UpgradeAnswer[];
 }
@@ -1198,6 +1282,14 @@ export function replayCustomizationPatches(
     ? answeredMembers(chain, patchIds, given)
     : undefined;
   const chainHere = madeHere ? asChain(madeHere) : chain;
+  /** Parts that stand elsewhere by an answer, for the changes made before it. */
+  const moves: Moves[] = [];
+  const knownFrom = new Set(
+    (answers?.live ?? []).flatMap((one) => [
+      one.changes,
+      ...(one.earlier ?? []).map(({ changes }) => changes),
+    ]),
+  );
   let original: Definition | undefined;
   const report: ReplayFailure = {
     status: 'replayConflict',
@@ -1235,20 +1327,25 @@ export function replayCustomizationPatches(
   for (const [patchIndex, change] of chain.entries()) {
     const origin = origins[patchIndex];
     if (origin?.parent) original = structuredClone(origin.parent);
-    // What was drafted after an answered upgrade knows the answered chain.
-    if (answers?.live.length && patchIndex === answers.liveChanges) {
-      const stood = answeredMembers(
-        chain.slice(0, patchIndex),
-        patchIds,
-        answered(answers.live),
+    // What was made after an answered upgrade knows the chain as answered then.
+    if (knownFrom.has(patchIndex))
+      historical.splice(
+        0,
+        historical.length,
+        ...asMembers(
+          answeredMembers(
+            chain.slice(0, patchIndex),
+            patchIds,
+            answered(answersKnownTo(patchIndex, answers!.live)),
+          ),
+        ),
       );
-      historical.splice(0, historical.length, ...asMembers(stood));
-    }
     const members = change.kind === 'changeSet' ? change.patches : [change];
     const here = madeHere?.[patchIndex] ?? members;
     for (const [memberIndex, recorded] of members.entries()) {
       /** What is made on this base; the recorded one also where it is left out. */
-      const patch = here[memberIndex] ?? recorded;
+      const answeredAs = here[memberIndex] ?? recorded;
+      const patch = follows(answeredAs, patchIndex, moves);
       const leftOut = here[memberIndex] === null;
       const at: EditLocation = {
         patchIndex,
@@ -1491,11 +1588,23 @@ export function replayCustomizationPatches(
             } else conflicts.push(applyRefusal(patch, authored, outcome));
           } else {
             settleApplied(trial);
-            // What stands in the place of another keeps its identities.
+            // What stands in the place of another keeps its identities. What
+            // only follows a part to its new place has parts of its own there.
+            const moved = new Map<string, string>();
             const kept =
-              patch === recorded || !earlier || !original
+              answeredAs === recorded ||
+              patch !== answeredAs ||
+              !earlier ||
+              !original
                 ? null
-                : keepIdentities(trial, authored, earlier, original);
+                : keepIdentities(trial, authored, earlier, original, moved);
+            if (moved.size)
+              moves.push({
+                until:
+                  given.instead(origin?.patchId, memberIndex)?.stages.at(-1)
+                    ?.from ?? Infinity,
+                moved,
+              });
             if (kept)
               conflicts.push({
                 code: 'INCOMPATIBLE_TYPE',
@@ -1524,7 +1633,15 @@ export function replayCustomizationPatches(
                 });
             }
             if (original)
-              conflicts.push(...formulaConflicts(patch, original, trial, base));
+              conflicts.push(
+                ...formulaConflicts(
+                  patch,
+                  original,
+                  trial,
+                  base,
+                  given.instead(origin?.patchId, memberIndex) !== undefined,
+                ),
+              );
             if (!conflicts.length) {
               authored = trial;
               applied.push(destinationPatch);

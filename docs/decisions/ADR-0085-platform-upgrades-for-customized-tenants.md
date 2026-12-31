@@ -77,9 +77,9 @@ Persist a versioned report bound to scope, upgrade, verified source release/fenc
 **Built 2026-12-31 as UPGRADE-REPAIR-1, and in these points otherwise than the paragraphs below.** A company answers each conflict itself, on Customize: *leave it out*, or *change it to fit*, for every kind of change and not for five.
 
 - **No replacement kind and no new patch row.** The recorded changes stay as they are and the upgrade's own row carries `answers` beside the whole ordered `patchIds`. An answer names the change, its member and edit, the findings it answers and the root it holds from. The upgrade's ID is made of the row's bytes, and that ID is what a person approves.
-- **What is left out keeps its stored values.** It is put away: retired in the design, on no page, asked of no new record, and shown again by the step back. What depends on it goes with it only where it was listed.
+- **What is left out keeps its stored values.** It is put away: retired in the design, on no page, asked of no new record, and shown again by the step back. What depends on it goes with it only where it was listed. A field or a link that is changed to stand on another record type is a new one there, and the old one is put away.
 - **What lets somebody do more, or checks less, is never chosen beforehand** and says what is lost. The live design is compared with the result, not the names of kinds.
-- **An answer is taken again** for the same change with the same findings: after a change of the company, and for a still newer version. Anything else is asked anew.
+- **An answer is offered again**, filled in, for the same change with the same findings: after a change of the company, and for a still newer version. A person presses it; the service never does. Anything else is asked anew.
 - **The assistant** only fills the form in, as its proposal; nothing is stored of it, so no cost cap across retries is kept.
 - **A saved workflow** is no conflict (below): it rests and says so.
 

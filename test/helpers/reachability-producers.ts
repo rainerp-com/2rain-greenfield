@@ -176,6 +176,7 @@ export const reachabilityProducers = [
     'test/unit/row-rules.test.ts',
     'test/unit/batch-296-joined.test.ts',
     'test/unit/upgrade-stands.test.ts',
+    'test/unit/upgrade-answers-again.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
@@ -308,6 +309,7 @@ export const reachabilityProducers = [
     'test/unit/row-rules-shut.test.ts',
     'test/unit/together-sources.test.ts',
     'test/unit/ai-warns.test.ts',
+    'test/unit/taken-off-options.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
@@ -663,6 +665,7 @@ export const reachabilityProducers = [
     'test/unit/upgrade-left-out-stays.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
+    'test/unit/reworded-kinds-4.test.ts',
     'test/unit/part-pairs-7.test.ts',
     'test/unit/record-hold-model.test.ts',
     'test/unit/booking-edges.test.ts',
@@ -739,7 +742,6 @@ export const reachabilityProducers = [
     'test/unit/booking-edges-order.test.ts',
     'test/unit/invoice-words.test.ts',
     'test/unit/reworded-kinds-1.test.ts',
-    'test/unit/reworded-kinds-4.test.ts',
     'test/unit/declare-own-company-bills-customize.test.ts',
     'test/unit/customization-work-plan.test.ts',
     'test/unit/line-rows.test.ts',

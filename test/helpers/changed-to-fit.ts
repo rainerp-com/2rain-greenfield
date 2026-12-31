@@ -46,7 +46,6 @@ function assertChangedToFit(kind: string, example: ReplayCase): number {
   const stands = (all: readonly UpgradeAnswer[]) => {
     const made = replayCustomizationPatches(base, chain, origins, undefined, {
       live: [],
-      liveChanges: 0,
       all,
     });
     assert.ok(

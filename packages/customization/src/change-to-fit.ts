@@ -44,6 +44,9 @@ export interface FitForm {
     /** The part that is not there, or is another one now. */
     readonly id: string;
     readonly label: string;
+    /** A record type: a field or a link of this change is saved elsewhere then,
+     * and begins empty there. */
+    readonly moves?: true;
     readonly options: readonly {
       readonly value: string;
       readonly label: string;
@@ -131,7 +134,14 @@ export function fitForm(
           .sort((left, right) => left.label.localeCompare(right.label, 'en'))
           .slice(0, LIMIT);
         return options.length
-          ? [{ id, label: String(was.label), options }]
+          ? [
+              {
+                id,
+                label: String(was.label),
+                ...(table === 'entities' && { moves: true as const }),
+                options,
+              },
+            ]
           : [];
       }
       return [];
@@ -175,9 +185,12 @@ export function fitted(
       text = text.replaceAll(JSON.stringify(id), JSON.stringify(other));
   }
   const made = JSON.parse(text) as Json;
-  for (const { path } of form.words) {
-    const value = filled.words.get(path)?.trim();
-    if (!value) continue;
+  for (const { path, value: before } of form.words) {
+    // A form sends line ends in its own way. What nobody touched stays to the
+    // letter: a letter or a consent in several paragraphs is no other one.
+    const sent = oneLineEnd(filled.words.get(path) ?? '');
+    const value = sent.trim();
+    if (!value || sent === oneLineEnd(before)) continue;
     const steps = path.split('.');
     const last = steps.pop()!;
     const at = steps.reduce<unknown>(
@@ -194,6 +207,8 @@ export function fitted(
   ) as { readonly seal?: (patch: never) => unknown };
   return seal ? (seal(made as never) as Json) : made;
 }
+
+const oneLineEnd = (text: string) => text.replaceAll(/\r\n?/gu, '\n');
 
 export function sayAnew(
   value: unknown,

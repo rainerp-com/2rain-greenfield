@@ -2,6 +2,7 @@ import {
   answerAgainPage,
   answerUpgradePage,
   proposedAnswersPage,
+  questionsPage,
   upgradeNotice,
   upgradePanel,
   type UpgradeAnswering,
@@ -3480,7 +3481,6 @@ export async function renderCustomizeScreen(
       case 'answerUpgradeAgain': {
         const again = await answerAgainPage(
           service,
-          await service.status(actor),
           String(submission.patchId),
           actor,
         );
@@ -3489,6 +3489,15 @@ export async function renderCustomizeScreen(
           : page(
               'Answer the new version',
               `${pageHeading('Answer the new version', 'Nothing is live yet')}${again}${backLink()}`,
+            );
+      }
+      case 'workOutUpgradeQuestions': {
+        const asked = await questionsPage(service, actor);
+        return asked === null
+          ? failure(NOT_AN_ACTION)
+          : page(
+              'Answer the new version',
+              `${pageHeading('Answer the new version', 'Nothing is live yet')}${asked}${backLink()}`,
             );
       }
       case 'proposeUpgradeAnswers': {

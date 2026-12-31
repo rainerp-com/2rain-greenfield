@@ -37,14 +37,14 @@ import { answeredChain, leaves } from './answered-chain.js';
 
 type Json = Record<string, unknown>;
 
-const acknowledgement = readUnboundPermissionAcknowledgementFor(
+export const acknowledgement = readUnboundPermissionAcknowledgementFor(
   'apps/web/release/app.authored.json',
   'northstar.app:package.application',
 );
-const tip = parseCompiledApplication(
+export const tip = parseCompiledApplication(
   readCompiledRelease('apps/web/release/app.compiled') as unknown,
 ).application;
-const sandbox = {
+export const sandbox = {
   kind: 'processIsolatedCompile',
   heapLimitBytes: 1024 * 1024 * 1024,
   wallClockLimitMilliseconds: 90_000,
@@ -149,7 +149,6 @@ export function assertLeftOut(kind: string, example: ReplayCase): void {
   const stands = (design: Json, answers: readonly UpgradeAnswer[]) =>
     replayCustomizationPatches(design, chain, origins, undefined, {
       live: [],
-      liveChanges: 0,
       all: answers,
     });
 
@@ -161,7 +160,6 @@ export function assertLeftOut(kind: string, example: ReplayCase): void {
     chain,
     origins,
     live: [],
-    liveChanges: 0,
   });
   assert.ok(asks?.length, `${kind}: nobody is asked`);
   const about = asks.flatMap(({ place, change, leaveOut }) => [
@@ -271,7 +269,7 @@ export function assertLeftOut(kind: string, example: ReplayCase): void {
       sandbox,
       upgradeReplay: true,
       ...(answers.length && {
-        answers: { live: [], liveChanges: 0, all: answers },
+        answers: { live: [], all: answers },
       }),
     });
     assert.ok(

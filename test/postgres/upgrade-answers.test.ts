@@ -1,15 +1,17 @@
-// postgres-suite: postgres-916 (estimate 420 s)
+// postgres-suite: postgres-916 (estimate 560 s)
 /**
  * UPGRADE-REPAIR-1, slice 2: a company answers what stops its platform upgrade.
  * Saved values stay through "put away", a second upgrade and the step back.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import {
   openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
+import { trustedContext } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { worldOver } from '../agent/agent-world.js';
 import {
   answersOf,
@@ -114,6 +116,35 @@ test('what stops an upgrade is answered, approved and live, holds in the next on
             ['Adds the field “Crate count” (Item)', false],
           ],
         );
+        // Who may not change the application is asked nothing and answers
+        // nothing, by whichever door.
+        const { tenantId, environmentId } = app.runtime.identity;
+        const stranger = await trustedContext({
+          tenantId,
+          environmentId,
+          principalId: randomUUID(),
+        });
+        const closed = async (instead?: string) => {
+          assert.equal(
+            await opened.service.upgradeQuestions(stranger, instead),
+            null,
+          );
+          const refused = await opened.service.answerUpgrade(
+            {
+              ...answersOf(
+                questions,
+                questions.asks.map((ask) => leftOut(questions, ask)),
+              ),
+              ...(instead && { instead }),
+            },
+            stranger,
+          );
+          assert.equal(
+            'code' in refused ? refused.code : refused.status,
+            'CUSTOMIZE_AUTHOR_REQUIRED',
+          );
+        };
+        await closed();
         const crates = questions.asks[2]!;
         assert.deepEqual(crates.saved, [{ label: 'Crate count', records: 1 }]);
         assert.deepEqual(crates.stuck, []);
@@ -195,6 +226,7 @@ test('what stops an upgrade is answered, approved and live, holds in the next on
         assert.ok('code' in second);
         assert.equal(second.code, 'CUSTOMIZE_ANSWERED_ALREADY');
         assert.match(second.message, /Left out: Adds a validation/u);
+        await closed(drafted.upgradeId);
         // Answered again before anybody approved: other answers, another
         // version; the first answers once more, the first version again.
         const once = await opened.service.upgradeQuestions(
@@ -215,6 +247,16 @@ test('what stops an upgrade is answered, approved and live, holds in the next on
         assert.ok(back.status === 'drafted', JSON.stringify(back));
         assert.equal(back.upgradeId, drafted.upgradeId);
         assert.equal(back.renderedDiff, drafted.renderedDiff);
+        // One design stands in one row: the one that was pressed last is the
+        // one that is offered, also where it is read again.
+        assert.equal(
+          (await opened.service.status()).upgrades.at(-1)?.upgradeId,
+          drafted.upgradeId,
+          'the answers before the last press are offered',
+        );
+        const read = await opened.service.prepareUpgrade();
+        assert.ok(read.status === 'drafted', JSON.stringify(read));
+        assert.equal(read.upgradeId, drafted.upgradeId);
 
         chosen = drafted.upgradeId;
         // An answer that is altered in its row afterwards is approved by nobody.
@@ -257,6 +299,26 @@ test('what stops an upgrade is answered, approved and live, holds in the next on
         await opened.service.approve(chosen);
         await opened.service.activate(chosen);
         assert.ok((await stored()).includes('"7"'), 'the saved value is gone');
+        // The text that was approved names the very answers of the row. Where it
+        // names others, what is live is not what somebody approved.
+        const replaced = (from: string, to: string) =>
+          alter(
+            `UPDATE platform.release_activation_preparations p
+                SET (reviewed_diff,rendered_diff_evidence_digest)=(
+                  SELECT said, sha256(convert_to('northstar.customization-rendered-diff/v1','UTF8')||decode('00','hex')||convert_to(said,'UTF8'))
+                    FROM (SELECT regexp_replace(p.reviewed_diff,$2,$3) AS said) of_it)
+               FROM platform.release_approvals a
+              WHERE a.customization_upgrade_id=$1 AND a.preparation_id=p.preparation_id`,
+            from,
+            to,
+          );
+        await replaced('\nAnswers ([0-9a-f]{64})$', '\nAnswers 0\\1');
+        assert.equal(
+          (await opened.service.status()).historyUnavailable,
+          true,
+          'answers that nobody approved are taken for the approved ones',
+        );
+        await replaced('\nAnswers 0([0-9a-f]{64})$', '\nAnswers \\1');
         // What was left out is live no more, and Customize says so.
         const after = await opened.service.status();
         assert.equal(after.activeChain.length, 3);
@@ -316,6 +378,81 @@ test('what stops an upgrade is answered, approved and live, holds in the next on
         const item = await world.read('item', loaf.recordId);
         assert.match(JSON.stringify(item), /"7"/u);
         await publish(opened, text('Oven'));
+      });
+
+      // A third one brings "Trays" as well: the very same change is asked about
+      // again, as it stands today, and answered a second time. The application
+      // starts again before anybody has approved it.
+      const brings = (names: readonly string[], version: string) =>
+        withOurs(
+          [
+            { label: 'Shelf life', type: 'decimal', gone: true },
+            ...names.map((label) => ({ label })),
+          ],
+          version,
+        );
+      const fourth = shippedVersion(
+        brings(['Crate count', 'Gate', 'Trays'], '1.3.0'),
+        third,
+      );
+      let again = '';
+      await on(fourth, async (opened, _world, app) => {
+        assert.equal(app.runtime.customizationUpgrade?.status, 'rejected');
+        const questions = await opened.service.upgradeQuestions();
+        assert.ok(questions);
+        assert.deepEqual(
+          questions.asks.map(({ title }) => title),
+          ['Adds the field “Trays” (Item)'],
+          'the question speaks of the change as it was first drafted',
+        );
+        assert.deepEqual(questions.asks[0]!.fit?.words, [
+          { path: 'field.label', value: 'Trays' },
+        ]);
+        const drafted = await opened.service.answerUpgrade(
+          answersOf(questions, [
+            changedToFit(questions, questions.asks[0]!, {
+              ...(questions.asks[0]!.change as unknown as Record<
+                string,
+                unknown
+              >),
+              field: { type: 'text', label: 'Boxes' },
+            }),
+          ]),
+        );
+        assert.ok(
+          drafted.status === 'drafted',
+          JSON.stringify(drafted).slice(0, 1_500),
+        );
+        again = drafted.upgradeId;
+      });
+      await on(fourth, async (opened, world, app) => {
+        const prepared = app.runtime.customizationUpgrade;
+        assert.ok(
+          prepared?.status === 'drafted' && prepared.upgradeId === again,
+          `the second answer to one place is lost: ${JSON.stringify(prepared).slice(0, 1_500)}`,
+        );
+        const asked = await opened.service.upgradeQuestions(undefined, again);
+        assert.equal(asked?.last[0]?.answer.do, 'change');
+        await opened.service.approve(again);
+        await opened.service.activate(again);
+        assert.match(
+          JSON.stringify(await world.read('item', loaf.recordId)),
+          /"7"/u,
+        );
+      });
+      // And one more that touches none of it: both answers hold on.
+      const fifth = shippedVersion(
+        brings(['Crate count', 'Gate', 'Trays', 'Dock'], '1.4.0'),
+        fourth,
+      );
+      await on(fifth, async (opened, _world, app) => {
+        const prepared = app.runtime.customizationUpgrade;
+        assert.ok(
+          prepared?.status === 'drafted',
+          JSON.stringify(prepared).slice(0, 1_500),
+        );
+        await opened.service.approve(prepared.upgradeId);
+        await opened.service.activate(prepared.upgradeId);
       });
     },
     LINEAGE_INSTALL_VOLUME,

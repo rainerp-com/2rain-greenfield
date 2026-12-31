@@ -13,7 +13,6 @@ export const bookingSet = defineChangeKind({
   upgrade: true,
   takenOff: {
     holds: ['stock', 'check'],
-    running: ['out', 'held'],
     seal: (patch) =>
       patch.choices
         ? {

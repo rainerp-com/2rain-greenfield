@@ -136,6 +136,27 @@ test('a sole owner takes a new version that carries the changes of the company, 
         ['Dock note'],
         readCompiledRelease('apps/web/release/app.compiled'),
       );
+      // Answering a new version is not open in the real sign-in, by no way in:
+      // the row itself is refused.
+      assert.equal(
+        await pool
+          .query(
+            `INSERT INTO platform.customization_upgrades (tenant_id,environment_id,upgrade_id,source_release_id,base_release_id,
+               candidate_release_id,candidate_revision_id,payload,payload_digest,authored_by,compiler_acknowledgement)
+             SELECT u.tenant_id,u.environment_id,gen_random_uuid(),u.source_release_id,u.base_release_id,u.candidate_release_id,
+                    u.candidate_revision_id,n.payload,encode(sha256(n.payload),'hex'),u.authored_by,u.compiler_acknowledgement
+               FROM platform.customization_upgrades u
+               CROSS JOIN LATERAL (SELECT convert_to((convert_from(u.payload,'UTF8')::jsonb||'{"answers":[]}')::text,'UTF8') AS payload) n
+              WHERE u.upgrade_id=$1`,
+            [drafted.upgradeId],
+          )
+          .then(
+            () => 'written',
+            (error: Error) => error.message,
+          ),
+        'upgrade.answersClosed',
+        'an answered upgrade was written in the real sign-in',
+      );
       // She reads the notice, and then the review on Decisions.
       const app = await ownerSession(f);
       const person = await staffRequestEntry(review.runtime, () => ({
@@ -561,7 +582,9 @@ test('a sole owner takes a new version that carries the changes of the company, 
         review.verifier,
         release,
       );
-      review.onClose(() => worker.close());
+      review.onClose(async () => {
+        await worker.close();
+      });
       assert.deepEqual(
         (await worker.publisher.prepareRequestedReviews()).map(
           ({ status }) => status,

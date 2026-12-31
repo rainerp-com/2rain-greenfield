@@ -114,6 +114,7 @@ test('answers stand through two people, two starts, a change of the company and 
           { name },
         );
 
+      const tenantOf = { bakery: '' };
       // Two companies with a type “Bay” of their own; in the bakery every
       // delivery has to say which bay it goes to.
       for (const company of ['bakery', 'brewery']) {
@@ -143,11 +144,13 @@ test('answers stand through two people, two starts, a change of the company and 
                   },
             );
           });
-          if (company === 'bakery')
+          if (company === 'bakery') {
+            tenantOf.bakery = app.runtime.identity.tenantId;
             await assert.rejects(
               () => delivered(app, 'Without a bay'),
               'what has to be filled in can be left empty',
             );
+          }
         } finally {
           await app.close();
         }
@@ -155,6 +158,14 @@ test('answers stand through two people, two starts, a change of the company and 
 
       for (const company of ['bakery', 'brewery'])
         assert.equal((await boot(at(company, next)))?.status, 'rejected');
+      type Service = Awaited<
+        ReturnType<typeof openCustomizeService>
+      >['service'];
+      const answersIn = async (service: Service) =>
+        (await service.status()).upgrades
+          .at(-1)!
+          .answers.map(({ answer }) => answer);
+      let last: Awaited<ReturnType<typeof answersIn>> = [];
       const { mine, answers, prepared } = await customize(
         at('bakery', next),
         async ({ service }) => {
@@ -196,12 +207,24 @@ test('answers stand through two people, two starts, a change of the company and 
               .toSorted(),
             ['CUSTOMIZE_ANSWERED_ALREADY', 'drafted'],
           );
+          last = await answersIn(service);
           return { mine, answers, prepared };
         },
       );
 
       // Another company's answers say nothing here.
       await customize(at('brewery', next), async ({ service }) => {
+        // The report stands also where the questions could not be worked out:
+        // the page says that they are not ready, and a person can ask for them.
+        await pool.query(
+          `UPDATE platform.customization_upgrade_refusals SET diagnostic=diagnostic-'asks' WHERE NOT resolved AND tenant_id<>$1`,
+          [tenantOf.bakery],
+        );
+        assert.equal(await service.upgradeQuestions(), null);
+        const { upgradeStands, upgradeRefusal } = await service.status();
+        assert.equal(upgradeStands?.state, 'asks');
+        assert.ok(upgradeRefusal, 'the report went with the questions');
+        assert.equal(await service.workOutUpgradeQuestions(), true);
         const theirs = await service.upgradeQuestions();
         assert.ok(theirs);
         assert.equal(theirs.asks.length, 1);
@@ -220,7 +243,7 @@ test('answers stand through two people, two starts, a change of the company and 
           assert.equal(
             'code' in refused ? refused.code : refused.status,
             code,
-            'the answers of one company were used for another one',
+            'a form of another design was read as one of this company',
           );
         }
         assert.deepEqual((await service.status()).upgrades, []);
@@ -240,35 +263,72 @@ test('answers stand through two people, two starts, a change of the company and 
         const { service } = opened;
         assert.equal(await service.upgradeQuestions(), null);
         assert.equal((await service.status()).upgrades.length, 1);
-        // The company goes on: what was answered is prepared again with it.
+        // The company goes on, and the version it had answered fits its design
+        // no more.
         await publish(opened, text('Shelf'));
         await assert.rejects(() => service.approve(prepared.upgradeId));
       });
-      const later = await boot(at('bakery', next));
-      assert.ok(
-        later?.status === 'drafted',
-        JSON.stringify(later).slice(0, 1_500),
+      // What was answered is prepared by nobody but a person: the same is asked
+      // again, with the last answer filled in, and whoever presses is the one
+      // who made it.
+      const answerAgain = async (
+        { service }: Awaited<ReturnType<typeof openCustomizeService>>,
+        length: number,
+      ) => {
+        assert.equal((await service.status()).upgradeStands?.state, 'asks');
+        const now = await service.upgradeQuestions();
+        assert.ok(now);
+        assert.deepEqual(
+          now.last.map(({ answer }) => answer),
+          last,
+          'the last answer is not offered again',
+        );
+        const drafted = await service.answerUpgrade({
+          sourceReleaseId: now.sourceReleaseId,
+          baseReleaseRoot: now.baseReleaseRoot,
+          answers: [leftOut(now, now.asks[0]!)],
+          read: answersOf(now, []).read,
+        });
+        assert.ok(
+          drafted.status === 'drafted',
+          JSON.stringify(drafted).slice(0, 1_500),
+        );
+        assert.match(
+          drafted.renderedDiff,
+          /Left out: Adds the record type “Bay”/u,
+        );
+        last = await answersIn(service);
+        assert.equal((await service.status()).activeChain.length, length);
+        return drafted.upgradeId;
+      };
+      assert.equal(
+        (await boot(at('bakery', next)))?.status,
+        'rejected',
+        'the service answered for the company',
       );
-      assert.notEqual(later.upgradeId, prepared.upgradeId);
-      assert.match(later.renderedDiff, /Left out: Adds the record type “Bay”/u);
+      const later = await customize(at('bakery', next), (opened) =>
+        answerAgain(opened, 2),
+      );
+      assert.notEqual(later, prepared.upgradeId);
 
-      // A still newer version of ours comes before anybody approved: the same
-      // answers fit the same findings, and the version between goes.
+      // A still newer version of ours comes before anybody approved: it is
+      // asked again as well, and the version between goes.
       const app = await startComposedApplication({
         ...at('bakery', third),
         port: 0,
       });
       try {
-        const newest = app.runtime.customizationUpgrade;
-        assert.ok(
-          newest?.status === 'drafted',
-          JSON.stringify(newest).slice(0, 1_500),
-        );
-        await customize(at('bakery', third), async ({ service }) => {
-          await assert.rejects(() => service.approve(later.upgradeId));
-          await service.approve(newest.upgradeId);
-          await service.activate(newest.upgradeId);
-          assert.equal((await service.status()).activeChain.length, 2);
+        assert.equal(app.runtime.customizationUpgrade?.status, 'rejected');
+        await customize(at('bakery', third), async (opened) => {
+          const { service } = opened;
+          const newest = await answerAgain(opened, 2);
+          await assert.rejects(() => service.approve(later));
+          await service.approve(newest);
+          await service.activate(newest);
+          // Two changes of the company; what was left out counts as none.
+          const { activeChain, patches } = await service.status();
+          assert.equal(patches.length, 2);
+          assert.equal(activeChain.length, 2);
           // No bay is asked of a new delivery any more.
           assert.ok((await delivered(app, 'After')).recordId);
           // Back on the version before, it is asked again.

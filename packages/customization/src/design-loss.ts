@@ -12,13 +12,18 @@ import type { VersionedNormalizedApplicationPackage } from '@north-star/canonica
 
 import { saysMore } from './apply.js';
 import type { Json } from './apply/shared.js';
-import type { Running } from './taken-off.js';
 import {
   actsThatEnd,
   type CountedSort,
   type PartThatRuns as PartThatIsCounted,
 } from './parts-that-run.js';
 import { differenceInWords } from './change-set-preview.js';
+
+/** What can be under way in a design, so that somebody would be stuck without
+ * the act that ends it. The list is closed: the first ones are counted in the
+ * database (`under_way`, 0447); a workflow that waits and somebody outside who
+ * was asked to sign or answer end as before. */
+type Running = CountedSort | 'workflow' | 'outside';
 
 /** They show, store or name. Nobody may do more without one of them. */
 const SHOWS: ReadonlySet<string> = new Set([
@@ -113,6 +118,14 @@ const rowKey = (row: Json): string =>
       .sort(([left], [right]) => (left < right ? -1 : 1)),
   );
 
+/** The roles that a page or a list names as those it is for. */
+const forWhom = (row: unknown): string =>
+  JSON.stringify(
+    Object.entries(row as Json).filter(([key]) =>
+      /^roles?(?:Keys?)?$/u.test(key),
+    ),
+  );
+
 const mentions = (value: unknown, ids: ReadonlySet<string>): boolean =>
   typeof value === 'string'
     ? ids.has(value)
@@ -174,12 +187,14 @@ export function designLoss(
       const [was, is] = [without(row, either), without(same, either)];
       if (JSON.stringify(was) === JSON.stringify(is)) continue;
       const [lost, regained] = [saysMore(was, is), saysMore(is, was)];
-      less ||= lost;
-      more ||= regained;
+      // Only a text or a name in it is another one, as who approves a step: it
+      // is again what it was.
+      less ||= lost || !regained;
+      more ||= regained || !lost;
       if (
         table === 'fields'
           ? ASKS.some((ask) => saysMore((was as Json)[ask], (is as Json)[ask]))
-          : !SHOWS.has(table)
+          : !SHOWS.has(table) || forWhom(was) !== forWhom(is)
       )
         deciding.add(table + key);
     }

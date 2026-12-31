@@ -65,6 +65,9 @@ export interface SandboxRequest {
    */
   readonly answers?: ReplayAnswers;
   readonly retained?: Readonly<Record<string, unknown>>;
+  /** UPGRADE-REPAIR-1: nothing is compiled; only what the company is asked about
+   * this upgrade is worked out. */
+  readonly questions?: true;
   /** PUBLISH-SET-1: build the last step's change-set member sections. */
   readonly changeSetPreview?: boolean;
 }
@@ -86,7 +89,7 @@ export type SandboxResponse =
   | {
       readonly code?: string;
       readonly replayDiagnostics?: ReplayDiagnostics;
-      /** UPGRADE-REPAIR-1: what the company is asked. None: a fault of ours. */
+      /** UPGRADE-REPAIR-1, to `questions`. None: no answer makes it fit. */
       readonly asks?: readonly UpgradeAsk[];
       readonly diagnostics?: readonly unknown[];
       readonly message: string;

@@ -196606,6 +196606,25 @@
     },
     {
       "schema": "north_star_internal",
+      "name": "upgrade_answers_closed",
+      "identity_arguments": "",
+      "kind": "f",
+      "language": "plpgsql",
+      "owner": "postgres",
+      "result_type": "trigger",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.upgrade_answers_closed()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$ BEGIN\n  IF convert_from(NEW.payload,'UTF8')::jsonb ? 'answers'\n    AND EXISTS (SELECT FROM platform.staff_accounts a WHERE (a.tenant_id,a.environment_id)=(NEW.tenant_id,NEW.environment_id)) THEN\n    RAISE EXCEPTION 'upgrade.answersClosed' USING DETAIL='Answering a new version is not open here yet.'; END IF;\n  RETURN NEW; END $function$\n",
+      "security_definer": true,
+      "leakproof": false,
+      "strict": false,
+      "returns_set": false,
+      "volatility": "v",
+      "parallel_safety": "u",
+      "cost": 100,
+      "estimated_rows": 0,
+      "configuration": ["search_path=pg_catalog, pg_temp"]
+    },
+    {
+      "schema": "north_star_internal",
       "name": "verify_confirmed_fact",
       "identity_arguments": "",
       "kind": "f",
@@ -230897,6 +230916,15 @@
     },
     {
       "schema": "north_star_internal",
+      "name": "upgrade_answers_closed",
+      "identity_arguments": "",
+      "grantor": "postgres",
+      "grantee": "postgres",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
       "name": "verify_confirmed_fact",
       "identity_arguments": "",
       "grantor": "postgres",
@@ -250558,6 +250586,15 @@
       "relation": "customization_upgrades",
       "name": "customization_upgrade_release_binding",
       "definition": "CREATE TRIGGER customization_upgrade_release_binding AFTER INSERT ON platform.customization_upgrades FOR EACH ROW EXECUTE FUNCTION platform.check_customization_upgrade_binding()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
+      "relation": "customization_upgrades",
+      "name": "upgrade_answers_closed",
+      "definition": "CREATE TRIGGER upgrade_answers_closed BEFORE INSERT ON platform.customization_upgrades FOR EACH ROW EXECUTE FUNCTION north_star_internal.upgrade_answers_closed()",
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false

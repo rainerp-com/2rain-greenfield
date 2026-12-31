@@ -63,6 +63,8 @@ export interface UpgradeKnown {
         readonly staging?: unknown;
         readonly settles?: 'keepButtons';
         readonly report?: { readonly findings: readonly UpgradeFinding[] };
+        /** The questions, where they are worked out; none: no answer fits. */
+        readonly asks?: readonly unknown[];
       }
     | undefined;
   readonly waiting?: {
@@ -84,7 +86,9 @@ export function upgradeStandsOf({
     if (ends) return { state: ends };
     if ([told, ...findings].some(({ code }) => OURS.has(code ?? '')))
       return { state: 'ours' };
-    return findings.length && findings.every(isAnswerable)
+    return findings.length &&
+      findings.every(isAnswerable) &&
+      told.asks?.length !== 0
       ? { state: 'asks', answers: askedPlaces(findings).length }
       : { state: 'stopped' };
   }

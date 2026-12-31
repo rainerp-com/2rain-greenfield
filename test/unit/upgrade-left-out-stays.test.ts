@@ -6,12 +6,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
+import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
   applyCustomizationPatches,
+  compileCustomizationCandidate,
   parseCustomizationPatch,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import {
+  parseSerializedRelease,
+  serializeRelease,
+} from '../../packages/customization/src/release-envelope.js';
+import { putAway } from '../../packages/customization/src/put-away.js';
+import { compileChain } from '../../packages/customization/src/sandbox-chain.js';
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { answeredChain, leaves } from '../helpers/answered-chain.js';
 import { firstPartyAuthored } from '../helpers/customization-fixture.js';
 
@@ -59,7 +69,6 @@ function without(changes: readonly CustomizationPatch[], gone: number) {
   );
   return replayCustomizationPatches(base, chain, origins, undefined, {
     live: [],
-    liveChanges: 0,
     all: [leaves({ patchId: patchIds[gone]!, member: 0 })],
   });
 }
@@ -146,7 +155,6 @@ test('a record type under another name keeps its identity beside the first recor
   ) as Json;
   const made = replayCustomizationPatches(next, chain, origins, undefined, {
     live: [],
-    liveChanges: 0,
     all: [
       {
         ...leaves({ patchId: patchIds[0]!, member: 0 }),
@@ -161,5 +169,118 @@ test('a record type under another name keeps its identity beside the first recor
       ({ entityId }) => entityId === `${NS}entity.custom_bay`,
     )?.label,
     'Berth',
+  );
+});
+
+test('stages that were left out can be declared again: the old ones come back, for records stand at them', () => {
+  const [type, stages] = (
+    oven as unknown as { patches: unknown[] }
+  ).patches.map(parsed);
+  const again = (initial: string) =>
+    parsed({
+      kind: 'declareLifecycle',
+      entity: OVEN,
+      initial,
+      states: [
+        { label: initial, role: 'inProgress' },
+        { label: 'Done', role: 'success' },
+      ],
+      transitions: [{ from: initial, to: 'Done', label: 'Finish' }],
+    });
+  const { base, chain, patchIds, origins } = answeredChain(
+    firstPartyAuthored as Json,
+    [type, stages],
+  );
+  const acknowledgement = readUnboundPermissionAcknowledgementFor(
+    'apps/web/release/app.authored.json',
+    'northstar.app:package.application',
+  );
+  const sandbox = {
+    kind: 'processIsolatedCompile',
+    heapLimitBytes: 1024 * 1024 * 1024,
+    wallClockLimitMilliseconds: 90_000,
+  } as const;
+  const compile = (
+    parent: Parameters<typeof compileCustomizationCandidate>[0]['parent'],
+    all: Parameters<typeof leaves>[0][],
+  ) => {
+    const made = compileCustomizationCandidate({
+      acknowledgement,
+      base,
+      chain,
+      origins,
+      parent,
+      sandbox,
+      upgradeReplay: true,
+      ...(all.length && {
+        answers: { live: [], all: all.map((one) => leaves(one)) },
+      }),
+    });
+    assert.ok(made.status === 'compiled', JSON.stringify(made).slice(0, 900));
+    return made;
+  };
+  const live = compile(
+    parseCompiledApplication(
+      readCompiledRelease('apps/web/release/app.compiled') as unknown,
+    ).application,
+    [],
+  );
+  const without = compile(live, [{ patchId: patchIds[1]!, member: 0 }]);
+  const next = (change: CustomizationPatch) =>
+    compileChain(
+      {
+        acknowledgement,
+        base: 'tip',
+        chain: [chain[0]!, change],
+        startAt: 1,
+        tip: serializeRelease(without),
+        origins: origins.map((one) => ({ ...one, differentBase: false })),
+      },
+      sandbox,
+    );
+  // The compiler takes them on top of the design without stages, saved ones
+  // and all: a record that stands at “Hot” still does.
+  const back = next(again('Cold'));
+  assert.ok(back.status === 'compiled', JSON.stringify(back).slice(0, 900));
+  const design = JSON.parse(
+    new TextDecoder().decode(
+      parseSerializedRelease(back.steps[0]!.release).normalizedDefinitionBytes,
+    ),
+  ) as Json;
+  const machine = rows(design, 'stateMachines').find(({ machineId }) =>
+    String(machineId).includes('custom_oven'),
+  );
+  assert.deepEqual(
+    (machine!.states as Json[]).map(({ label }) => label),
+    ['Cold', 'Hot', 'Done'],
+  );
+  // The column starts a new record where it always did: said in plain words.
+  const other = next(again('New'));
+  assert.ok(other.status === 'unsupported');
+  assert.match(other.message, /choose “Cold” as the first stage/u);
+});
+
+test('a link that may be empty today is no must again because the change that let it be empty is left out', () => {
+  const link = (relationId: string, required: boolean) => ({
+    relationId,
+    required,
+    sourceEntity: { targetId: OVEN },
+    targetEntity: { targetId: `${NS}entity.item` },
+  });
+  const theirs = `${NS}relation.custom_oven_item`;
+  const ours = `${NS}relation.item_location`;
+  const design = {
+    entities: [{ entityId: OVEN }],
+    relations: [link(theirs, true), link(ours, true)],
+  } as Json;
+  const live = {
+    ...design,
+    relations: [link(theirs, false), link(ours, false)],
+  };
+  putAway(design, live, live);
+  assert.deepEqual(
+    rows(design, 'relations').map(({ required }) => required),
+    // What ours asks is ours to say.
+    [false, true],
   );
 });

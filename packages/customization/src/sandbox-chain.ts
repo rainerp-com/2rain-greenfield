@@ -6,15 +6,10 @@ import {
 import { COMPILE_REFERENCE_PATH } from '@north-star/canonical-model';
 import type { UntrustedDefinitionSandboxAttestation } from '@north-star/compiler';
 
-import { canonicalize } from '../../canonical-model/src/canonicalize.js';
 import { createChainApplier } from './apply.js';
-import {
-  answerProblem,
-  upgradeAsks,
-  type AskInput,
-  type UpgradeAsk,
-} from './upgrade-asks.js';
+import { upgradeAsks } from './upgrade-asks.js';
 import { compileCustomizationCandidate } from './candidate.js';
+import { replayCustomizationPatches } from './upgrade-replay.js';
 import {
   parseSerializedRelease,
   serializeRelease,
@@ -36,8 +31,7 @@ export function compileChain(
   sandbox: UntrustedDefinitionSandboxAttestation,
 ): SandboxResponse {
   let parent = parseSerializedRelease(request.tip);
-  const unasked = answersNotAsked(request);
-  if (unasked) return unasked;
+  if (request.questions) return asked(request);
   const steps: SandboxStep[] = [];
   const seen = new Map<string, Record<string, unknown>>();
   // COMPILE-PERF-2: each prefix continues the previous prefix's replay
@@ -77,10 +71,8 @@ export function compileChain(
       const { findings, blocked } = result;
       // Only something that rests on what was left out, and was not listed.
       const code = findings[0]?.code ?? 'RETIRED_TARGET';
-      const asks = asked(request);
       return {
         code,
-        ...(asks && { asks }),
         message: UPGRADE_CODES_V1[code],
         status: 'rejected',
         replayDiagnostics: { findings, blocked },
@@ -172,49 +164,39 @@ export function compileChain(
   return { status: 'compiled', steps };
 }
 
-const askInput = (request: SandboxRequest): AskInput | null =>
-  request.retained && request.origins && request.base !== 'tip'
-    ? {
-        base: request.base,
-        retained: request.retained,
-        chain: request.chain,
-        origins: request.origins,
-        activeRoleKeys: request.activeRoleKeys,
-        live: request.answers?.live ?? [],
-        liveChanges: request.answers?.liveChanges ?? 0,
-      }
-    : null;
-
-/** UPGRADE-REPAIR-1: what the company is asked. What cannot be worked out is
- * asked of nobody, and the report stands as it always did. */
-function asked(request: SandboxRequest): readonly UpgradeAsk[] | null {
-  const input = askInput(request);
-  try {
-    return input && upgradeAsks(input);
-  } catch {
-    return null;
-  }
-}
-
-/** An upgrade is made with the answers that were asked for, and no others. */
-function answersNotAsked(request: SandboxRequest): SandboxResponse | null {
-  const { answers } = request;
-  if (!answers) return null;
-  const live = new Set(answers.live.map((one) => canonicalize(one)));
-  const now = answers.all.filter((one) => !live.has(canonicalize(one)));
-  if (!now.length) return null;
-  const input = askInput(request);
-  const asks = input && upgradeAsks(input);
-  const problem = asks
-    ? now.map((one) => answerProblem(one, asks)).find((one) => one !== null)
-    : {
-        code: 'CUSTOMIZE_ANSWER_NOT_ASKED',
-        message:
-          'What stops this version is a fault of ours, and no answer changes it.',
-      };
-  return problem
-    ? { ...problem, status: 'refused', ...(asks && { asks }) }
-    : null;
+/** UPGRADE-REPAIR-1: what the company is asked. */
+function asked(request: SandboxRequest): SandboxResponse {
+  const { base, retained, chain, origins = [], activeRoleKeys } = request;
+  const live = request.answers?.live ?? [];
+  const asks =
+    retained && base !== 'tip'
+      ? upgradeAsks({ base, retained, chain, origins, activeRoleKeys, live })
+      : null;
+  if (asks)
+    return {
+      code: 'CUSTOMIZE_ASKED',
+      message: 'The company is asked.',
+      status: 'refused',
+      asks,
+    };
+  // A design that a change was drafted on may be wanted first: the report says
+  // which, as in the compile itself.
+  const made =
+    base === 'tip'
+      ? null
+      : replayCustomizationPatches(base, chain, origins, activeRoleKeys, {
+          live,
+          all: live,
+        });
+  return {
+    code: 'CUSTOMIZE_ANSWER_NOT_ASKED',
+    message:
+      'What stops this version is a fault of ours, and no answer changes it.',
+    status: 'refused',
+    ...(made?.status === 'replayConflict' && {
+      replayDiagnostics: { findings: made.findings, blocked: made.blocked },
+    }),
+  };
 }
 
 /**

@@ -26,7 +26,7 @@ const place = {
 export const UpgradePlaceSchema = z.strictObject(place);
 export type UpgradePlace = z.infer<typeof UpgradePlaceSchema>;
 
-export const UpgradeAnswerSchema = z.strictObject({
+const given = z.strictObject({
   ...place,
   /** What it answers: each code with what it is about. */
   findings: z
@@ -52,8 +52,75 @@ export const UpgradeAnswerSchema = z.strictObject({
     }),
   ]),
 });
+const many = z.number().int().min(0).max(100_000);
+/** An answer as it is sent. */
+export const UpgradeAnswersSentSchema = z.array(given).min(1).max(512);
+/** An answer as it is kept. */
+const UpgradeAnswerSchema = given.extend({
+  /** How many changes the company had when it was given. Every later one was
+   * made on the answered design and speaks of it. Absent: of all of them. */
+  changes: many.optional(),
+  /** What stood in the place before, where it was answered more than once. */
+  earlier: z
+    .array(
+      z.strictObject({
+        changes: many.optional(),
+        to: z.record(z.string(), z.unknown()),
+      }),
+    )
+    .max(64)
+    .optional(),
+});
 export type UpgradeAnswer = z.infer<typeof UpgradeAnswerSchema>;
 export const UpgradeAnswersSchema = z.array(UpgradeAnswerSchema).max(512);
+
+/** Those that the live design does not have, by their very content: one place
+ * can be answered again in a later version. The only way this is asked. */
+export function answersNew(
+  answers: readonly UpgradeAnswer[],
+  live: readonly UpgradeAnswer[],
+): readonly UpgradeAnswer[] {
+  const known = new Set(live.map((one) => canonicalize(one as never)));
+  return answers.filter((one) => !known.has(canonicalize(one as never)));
+}
+
+/** The live answers with those given now, which hold where both speak of one
+ * place. */
+export function withAnswers(
+  live: readonly UpgradeAnswer[],
+  now: readonly UpgradeAnswer[],
+): readonly UpgradeAnswer[] {
+  const again = new Set(now.map(placeKey));
+  return [
+    ...live.filter((one) => !again.has(placeKey(one))),
+    ...now.toSorted((left, right) =>
+      placeKey(left) < placeKey(right) ? -1 : 1,
+    ),
+  ];
+}
+
+/** An answer that is given now, as it is kept: with the number of changes there
+ * are, and with what stood in its place until now. */
+export function answerKept(
+  one: UpgradeAnswer,
+  live: readonly UpgradeAnswer[],
+  changes: number,
+): UpgradeAnswer {
+  const before = live.find((other) => placeKey(other) === placeKey(one));
+  return {
+    ...one,
+    changes,
+    ...(before?.answer.do === 'change' && {
+      earlier: [
+        ...(before.earlier ?? []),
+        {
+          ...(before.changes !== undefined && { changes: before.changes }),
+          to: before.answer.to,
+        },
+      ],
+    }),
+  };
+}
 
 export const placeKey = ({ patchId, member, edit }: UpgradePlace): string =>
   [patchId, member, edit ?? ''].join('/');
@@ -88,32 +155,50 @@ export interface Answered {
     patchId: string | undefined,
     member: number,
   ) => ReadonlySet<number>;
-  /** This stands in its place. */
+  /** This stands in its place, and what stood there until then. */
   readonly instead: (
     patchId: string | undefined,
     member: number,
-  ) => SingleCustomizationPatch | undefined;
+  ) => Instead | undefined;
   readonly any: boolean;
+}
+interface Instead {
+  readonly patch: SingleCustomizationPatch;
+  /** One after the other: from which number of changes on, what stood there. */
+  readonly stages: readonly {
+    readonly from: number;
+    readonly patch: SingleCustomizationPatch;
+  }[];
 }
 
 export function answered(answers: readonly UpgradeAnswer[]): Answered {
   const left = new Set<string>();
   const edits = new Map<string, Set<number>>();
-  const instead = new Map<string, SingleCustomizationPatch>();
+  const instead = new Map<string, Instead>();
   const leave = ({ patchId, member, edit }: UpgradePlace) => {
     const whole = placeKey({ patchId, member });
     if (edit === undefined) left.add(whole);
     else edits.set(whole, (edits.get(whole) ?? new Set<number>()).add(edit));
+  };
+  const read = (to: unknown): SingleCustomizationPatch => {
+    const parsed = parseCustomizationPatch(to);
+    if (parsed.status !== 'parsed' || parsed.patch.kind === 'changeSet')
+      throw new TypeError('an answer holds a change that cannot be read');
+    return parsed.patch;
   };
   for (const one of answers)
     if (one.answer.do === 'leaveOut') {
       leave(one);
       for (const also of one.answer.with) leave(also);
     } else {
-      const parsed = parseCustomizationPatch(one.answer.to);
-      if (parsed.status !== 'parsed' || parsed.patch.kind === 'changeSet')
-        throw new TypeError('an answer holds a change that cannot be read');
-      instead.set(placeKey(one), parsed.patch);
+      const stages = [
+        ...(one.earlier ?? []),
+        { changes: one.changes, to: one.answer.to },
+      ].map(({ changes = Infinity, to }) => ({
+        from: changes,
+        patch: read(to),
+      }));
+      instead.set(placeKey(one), { patch: stages.at(-1)!.patch, stages });
     }
   const none: ReadonlySet<number> = new Set();
   const at = (patchId: string | undefined, member: number) =>
@@ -124,6 +209,21 @@ export function answered(answers: readonly UpgradeAnswer[]): Answered {
     instead: (patchId, member) => instead.get(at(patchId, member)),
     any: answers.length > 0,
   };
+}
+
+/** The answers that a change with this number was made after, each as it stood
+ * then. */
+export function answersKnownTo(
+  index: number,
+  live: readonly UpgradeAnswer[],
+): readonly UpgradeAnswer[] {
+  return live.flatMap((one): UpgradeAnswer[] => {
+    if ((one.changes ?? Infinity) <= index) return [one];
+    const stood = one.earlier?.findLast(
+      ({ changes = Infinity }) => changes <= index,
+    );
+    return stood ? [{ ...one, answer: { do: 'change', to: stood.to } }] : [];
+  });
 }
 
 export const membersOf = (
@@ -139,8 +239,15 @@ export function answeredMembers(
   answers: Answered,
 ): (SingleCustomizationPatch | null)[][] {
   // A later change of the same record type speaks of a stage or a step by its
-  // name: where that has another name now, it means it by that.
-  const anew: { entity: unknown; names: ReturnType<typeof namedAnew> }[] = [];
+  // name, as it was called when that change was made: where it is called
+  // otherwise now, it means it by that.
+  const anew: {
+    /** The answer it comes of. */
+    of: object;
+    entity: unknown;
+    until: number;
+    names: ReturnType<typeof namedAnew>;
+  }[] = [];
   const entityOf = (patch: unknown) =>
     (patch as { readonly entity?: unknown }).entity;
   return chain.map((change, index) =>
@@ -148,12 +255,25 @@ export function answeredMembers(
       if (answers.leaves(patchIds[index], member)) return null;
       const instead = answers.instead(patchIds[index], member);
       if (instead) {
-        const names = namedAnew(patch, instead);
-        if (names.length) anew.push({ entity: entityOf(patch), names });
-        return instead;
+        let was = patch;
+        for (const stage of instead.stages) {
+          anew.push({
+            of: instead,
+            entity: entityOf(patch),
+            until: stage.from,
+            names: namedAnew(was, instead.patch),
+          });
+          was = stage.patch;
+        }
+        return instead.patch;
       }
+      // For each other change the first that it was made before.
       const speaks = anew.filter(
-        ({ entity }) => entity !== undefined && entity === entityOf(patch),
+        (one, at) =>
+          one.entity !== undefined &&
+          one.entity === entityOf(patch) &&
+          index < one.until &&
+          !(anew[at - 1]?.of === one.of && index < anew[at - 1]!.until),
       );
       if (!speaks.length) return patch;
       const made = structuredClone(patch);

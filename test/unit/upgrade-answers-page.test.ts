@@ -11,6 +11,7 @@ import {
   answerUpgradePage,
   proposedAnswersPage,
   submittedAnswers,
+  upgradePanel,
   upgradeQuestionsForm,
   type UpgradeAnswering,
 } from '../../apps/web/src/customize-upgrade-answers.js';
@@ -98,6 +99,7 @@ const questions: UpgradeQuestions = {
       {},
     ),
   ],
+  last: [],
 } as never;
 const cannot = {
   ...questions,
@@ -218,30 +220,177 @@ test('what does not fit comes back as it was sent, with why; answering again sta
   assert.equal(chosen(page.body, 1), 'change');
   assert.match(page.body, /value="Trays &quot;new&quot;"/u);
 
+  // The last answers stand there again. What lets somebody do more is told and
+  // not ticked: whoever presses now decides it.
+  const last = (n: number, answer: object) =>
+    ({ ...place(n), findings: [], from: '', answer }) as never;
+  const before = {
+    ...questions,
+    last: [
+      last(1, {
+        do: 'change',
+        to: { ...field, field: { type: 'text', label: 'Trolleys' } },
+      }),
+      last(2, { do: 'leaveOut', with: [] }),
+    ],
+  } as UpgradeQuestions;
   const again = await answerAgainPage(
-    service,
-    {
-      upgradeRefusal: null,
-      upgrades: [
-        {
-          upgradeId: 'u',
-          state: 'drafted',
-          answers: [
-            {
-              ...place(2),
-              findings: [],
-              from: '',
-              answer: { do: 'leaveOut', with: [] },
-            } as never,
-          ],
-        },
-      ],
-    },
+    { upgradeQuestions: async () => before },
     'u',
   );
-  assert.equal(chosen(again!, 2), 'leaveOut');
-  assert.equal(chosen(again!, 1), undefined);
+  assert.equal(chosen(again!, 1), 'change');
+  assert.match(fieldset(again!, 1), /value="Trolleys"/u);
+  assert.equal(
+    chosen(again!, 2),
+    undefined,
+    'the last person decided for this one who may do more',
+  );
+  assert.match(fieldset(again!, 2), /The last answer was to leave it out\./u);
+  assert.match(again!, /the last answers that somebody gave/u);
   assert.match(again!, /name="instead" value="u"/u);
+});
+
+test('a tick and a word stay with the question they were given to', async () => {
+  const form = sent(upgradeQuestionsForm(questions), {
+    'q0.do': 'change',
+    'q0.word.field.label': 'Trays',
+    'q1.do': 'leaveOut',
+  });
+  // By the time it is sent other things are asked, in another order: the first
+  // is gone, and the words of the second are others.
+  const [crate, fire, lend] = questions.asks;
+  const reworded = {
+    ...fire!,
+    leaveOut: { ...fire!.leaveOut, said: 'c'.repeat(64) },
+  };
+  let round = 0;
+  const service = (now: readonly unknown[]): UpgradeAnswering => ({
+    upgradeQuestions: async () =>
+      ((round += 1) % 2 ? questions : { ...questions, asks: now }) as never,
+    answerUpgrade: async () =>
+      ({ status: 'refused', code: 'X', message: 'Others.' }) as never,
+  });
+  const moved = await answerUpgradePage(
+    service([fire, crate]),
+    form,
+    () => 'never',
+  );
+  assert.equal(chosen(moved!.body, 1), 'leaveOut');
+  assert.equal(chosen(moved!.body, 2), 'change');
+  assert.match(fieldset(moved!.body, 2), /value="Trays"/u);
+  const other = await answerUpgradePage(
+    service([lend, reworded]),
+    form,
+    () => 'never',
+  );
+  for (const n of [1, 2])
+    assert.equal(
+      chosen(other!.body, n),
+      undefined,
+      'a tick moved to a question it was not given to',
+    );
+});
+
+test('a letter in several paragraphs comes back to the letter', () => {
+  const letter = 'Dear customer,\n\nyour oven is ready.\nThe bakery';
+  const change = {
+    kind: 'declareDocumentEmail',
+    words: letter,
+    title: 'Ready',
+  };
+  const fit = {
+    words: [
+      { path: 'words', value: letter },
+      { path: 'title', value: 'Ready' },
+    ],
+    instead: [],
+  };
+  const asks = [{ ...questions.asks[0]!, change, fit }];
+  const html = upgradeQuestionsForm({ ...questions, asks } as never);
+  assert.match(
+    html,
+    /<textarea name="q0\.word\.words" rows="8">\nDear customer,/u,
+  );
+  assert.doesNotMatch(html, /maxlength/u);
+  // As a browser sends it: with its own line ends.
+  const given = (words: string, title: string) =>
+    submittedAnswers(
+      sent(html, {
+        'q0.do': 'change',
+        'q0.word.words': words,
+        'q0.word.title': title,
+      }),
+      { ...questions, asks } as never,
+    ).answers[0] as { answer: { to: typeof change } };
+  const browser = letter.replaceAll('\n', '\r\n');
+  assert.deepEqual(given(browser, 'Ready now').answer.to, {
+    ...change,
+    title: 'Ready now',
+  });
+  assert.equal(
+    given(`${browser}\r\nMonday`, 'Ready').answer.to.words,
+    `${letter}\nMonday`,
+  );
+});
+
+test('where a change still does not fit, the page says which one, without a code or a sentence of a report', async () => {
+  const page = await answerUpgradePage(
+    {
+      upgradeQuestions: async () => questions,
+      answerUpgrade: async () =>
+        ({
+          status: 'refused',
+          code: 'RETIRED_TARGET',
+          message: 'A referenced subject is absent on the destination.',
+          report: {
+            findings: [{ ...place(3), memberIndex: 0, code: 'RETIRED_TARGET' }],
+          },
+        }) as never,
+    },
+    sent(upgradeQuestionsForm(questions), { 'q0.do': 'leaveOut' }),
+    () => 'never',
+  );
+  assert.match(page!.body, /does not fit yet\. Adds the button “Lend”: /u);
+  assert.doesNotMatch(page!.body, /absent on the destination|>[^<]*RETIRED/u);
+});
+
+test('while the questions are not ready the page says so and can ask for them', async () => {
+  const status = {
+    upgradeStands: { state: 'asks', answers: 2 },
+    upgradeRefusal: { code: 'FIELD_COLLISION', message: 'A field.' },
+    upgrades: [],
+  } as never;
+  const html = await upgradePanel(
+    {
+      upgradeQuestions: async () => null,
+      workOutUpgradeQuestions: async () => true,
+    },
+    status,
+    (action, label) => `<button value="${action}">${label}</button>`,
+    '',
+  );
+  assert.match(html, /The questions to you are not ready yet\./u);
+  assert.match(html, /value="workOutUpgradeQuestions"/u);
+  assert.match(html, /you can go on changing it/u);
+});
+
+test('a version that was refused since is not offered as ready', async () => {
+  const shown = (refusal: object) =>
+    upgradePanel(
+      { upgradeQuestions: async () => null },
+      {
+        upgradeStands: { state: 'ours' },
+        upgradeRefusal: { code: 'X', message: 'Why.', ...refusal },
+        upgrades: [{ upgradeId: 'u', state: 'drafted' }],
+      } as never,
+      (action) => `<button value="${action}"></button>`,
+      '',
+    );
+  const refused = await shown({});
+  assert.doesNotMatch(refused, /reviewUpgrade/u);
+  assert.match(refused, /This is a fault of ours/u);
+  // One that could only not be put up for a decision can be read.
+  assert.match(await shown({ staging: true }), /reviewUpgrade/u);
 });
 
 /** A model that says these things one after the other. */
@@ -267,7 +416,13 @@ const proposals = {
       words: [{ word: 1, value: 'Trays' }],
       because: 'Only the name is taken.',
     },
-    { question: 2, do: 'leaveOut', because: 'Sellers could fire <again>.' },
+    {
+      question: 2,
+      do: 'leaveOut',
+      // It says more than it was asked: only a change has words.
+      words: [{ word: 1, value: 'Fire away' }],
+      because: 'Sellers could fire <again>.',
+    },
     { question: 3, do: 'unsure', because: 'Ask who has the ovens.' },
     { question: 4, do: 'unsure', because: 'Read it.' },
   ],

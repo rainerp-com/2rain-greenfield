@@ -49,6 +49,8 @@ export interface UpgradeAnswering {
     | { readonly proposals: readonly ProposedAnswer[] }
     | { readonly refused: string }
   >;
+  /** The questions, where they could not be worked out before. */
+  workOutUpgradeQuestions?(actor?: TrustedRequestContext): Promise<boolean>;
   /** The prepared version once more, to be read before it is approved. */
   prepareUpgrade?(upgradeId?: string): Promise<UpgradePreparation>;
 }
@@ -140,12 +142,15 @@ const STOPS: Readonly<Record<UpgradeCode, (name: string) => string>> = {
   WHOLE_PACKAGE_FAILURE: () =>
     'The new version does not take this change as it is.',
 };
+/** One that is restricted is said to be so; one that has no name is not named:
+ * no ID and no code stands on the page. */
+const stopOf = (code: UpgradeCode, name: string | null | undefined): string =>
+  name === ''
+    ? 'Something that it stands on is not there any more in the new version, or is another thing.'
+    : STOPS[code](name ? `“${name}”` : 'a restricted field');
 const stops = (ask: UpgradeQuestion): string[] => [
   ...new Set(
-    ask.findings.map(({ code }, index) => {
-      const name = ask.about[index];
-      return STOPS[code](name ? `“${name}”` : 'a restricted field');
-    }),
+    ask.findings.map(({ code }, index) => stopOf(code, ask.about[index])),
   ),
 ];
 
@@ -168,15 +173,34 @@ const carried = ({ place, findings, leaveOut }: UpgradeQuestion): Carried => ({
   ...(!('cannot' in leaveOut) && leaveOut.said && { said: leaveOut.said }),
 });
 
+const WORD: Readonly<Record<string, string>> = {
+  message: 'Message',
+  text: 'Text',
+  words: 'Text',
+  title: 'Title',
+  description: 'Description',
+};
+
 function fitFields(
   form: FitForm,
   key: string,
   filled: Submission | null,
 ): string {
-  const words = form.words.map(
-    ({ path, value }) =>
-      `<label>${escapeHtml(form.words.length > 1 ? `In place of “${value}”` : 'Name')} <input name="${escapeHtml(`${key}.word.${path}`)}" value="${escapeHtml(filled?.[`${key}.word.${path}`] ?? value)}" maxlength="2000"></label>`,
-  );
+  const words = form.words.map(({ path, value }) => {
+    const name = escapeHtml(`${key}.word.${path}`);
+    const now = filled?.[`${key}.word.${path}`] ?? value;
+    const label =
+      form.words.length > 1
+        ? `In place of “${value.length > 60 ? `${value.slice(0, 60)}…` : value}”`
+        : (WORD[path.slice(path.lastIndexOf('.') + 1)] ?? 'Name');
+    // One line of a browser drops every line break. How long it may be is the
+    // change's own to say.
+    return `<label>${escapeHtml(label)} ${
+      /[\r\n]/u.test(value) || value.length > 120
+        ? `<textarea name="${name}" rows="8">\n${escapeHtml(now)}</textarea>`
+        : `<input name="${name}" value="${escapeHtml(now)}">`
+    }</label>`;
+  });
   const parts = form.instead.map(({ id, label, options }) => {
     const chosen = filled?.[`${key}.part.${id}`];
     return `<label>Instead of “${escapeHtml(label)}” use <select name="${escapeHtml(`${key}.part.${id}`)}"><option value="">Choose</option>${options.map(({ value, label: name }) => `<option value="${escapeHtml(value)}"${chosen === value ? ' selected' : ''}>${escapeHtml(name)}</option>`).join('')}</select></label>`;
@@ -229,7 +253,15 @@ function question(
             : '',
         ].join('');
   const change = ask.fit
-    ? `${radio('change', '<strong>Change it to fit</strong>')}<div>${fitFields(ask.fit, key, filled)}<p class="hint">What is saved in it stays, and lists and links go on finding it.</p></div>`
+    ? `${radio('change', '<strong>Change it to fit</strong>')}<div>${fitFields(ask.fit, key, filled)}<p class="hint">What is saved in it stays, and lists and links go on finding it.${
+        ask.fit.instead.some(({ moves }) => moves)
+          ? ' Only with another record type in its place it begins empty and can be left empty: what is saved until now is put away and kept.'
+          : ''
+      }</p>${
+        ask.fit.instead.length && !('cannot' in leaveOut) && leaveOut.decides
+          ? '<p class="hint" data-upgrade-moves>With another part in its place it holds for that one. For the part it was about, the same is lost as when you leave it out.</p>'
+          : ''
+      }</div>`
     : '';
   return `<fieldset class="panel" data-upgrade-question><legend>${escapeHtml(ask.title)}</legend>${items(stops(ask))}${note}<input type="hidden" name="${key}" value="${escapeHtml(JSON.stringify(carried(ask)))}">${change}${leave}${
     !ask.fit && 'cannot' in leaveOut
@@ -249,6 +281,8 @@ export function upgradeQuestionsForm(
     readonly notes?: readonly (string | undefined)[];
     /** The way to ask it. */
     readonly ask?: string;
+    /** Whose answers stand in the form already. */
+    readonly told?: string;
   } = {},
 ): string {
   const count = questions.asks.length;
@@ -256,7 +290,7 @@ export function upgradeQuestionsForm(
     problem
       ? `<p role="alert" data-upgrade-problem>${escapeHtml(problem)}</p>`
       : ''
-  }${extra.ask ?? ''}<form method="post" data-customize-form="answerUpgrade"><input type="hidden" name="action" value="answerUpgrade"><input type="hidden" name="source" value="${escapeHtml(questions.sourceReleaseId)}"><input type="hidden" name="base" value="${escapeHtml(questions.baseReleaseRoot)}">${instead && `<input type="hidden" name="instead" value="${escapeHtml(instead)}">`}${questions.asks.map((ask, index) => question(ask, index, filled, extra.notes?.[index])).join('')}<p><button class="primary-action">Prepare the new version with these answers</button></p></form></section>`;
+  }${extra.told ? `<p role="status" data-upgrade-last-answers>${extra.told}</p>` : ''}${extra.ask ?? ''}<form method="post" data-customize-form="answerUpgrade"><input type="hidden" name="action" value="answerUpgrade"><input type="hidden" name="source" value="${escapeHtml(questions.sourceReleaseId)}"><input type="hidden" name="base" value="${escapeHtml(questions.baseReleaseRoot)}">${instead && `<input type="hidden" name="instead" value="${escapeHtml(instead)}">`}${questions.asks.map((ask, index) => question(ask, index, filled, extra.notes?.[index])).join('')}<p><button class="primary-action">Prepare the new version with these answers</button></p></form></section>`;
 }
 
 /** What Customize shows of a newer version on its first page. */
@@ -279,15 +313,22 @@ export async function upgradePanel(
     stands?.state === 'asks'
       ? await service.upgradeQuestions?.(actor)
       : undefined;
-  if (questions)
-    return upgradeQuestionsForm(questions, null, null, '', {
-      ask: askAssistant(service, button),
-    });
+  if (questions) return openedForm(questions, askAssistant(service, button));
+  if (stands?.state === 'asks' && refusal && service.workOutUpgradeQuestions)
+    return panel(
+      'asks',
+      'New version',
+      `<p>The new version does not fit everything that your company has changed. The questions to you are not ready yet. ${KEEPS}</p>${button('workOutUpgradeQuestions', 'Work the questions out now', {})}<p class="hint">It can take a minute or two.</p>`,
+    );
   const approved = status.upgrades.findLast(
     ({ state }) => state === 'approved',
   );
-  // Answered again, the one before is offered no more.
-  const newest = status.upgrades.findLast(({ state }) => state === 'drafted');
+  // Answered again, the one before is offered no more; and none is where the
+  // version was refused since: what stands there was made of another design.
+  const newest =
+    refusal && !refusal.staging
+      ? undefined
+      : status.upgrades.findLast(({ state }) => state === 'drafted');
   const again =
     newest?.answers?.length && service.answerUpgrade
       ? `<p>Somebody answered what it asked. Not what your company wants?</p>${button('answerUpgradeAgain', 'Answer again', { patchId: newest.upgradeId })}`
@@ -400,38 +441,160 @@ export async function answerUpgradePage(
     };
   const problem =
     outcome && 'message' in outcome
-      ? outcome.message
+      ? problemOf(outcome, questions!)
       : 'Nothing is asked any more: the application changed since this page was opened. Open Customize again.';
   const now = await service.upgradeQuestions(actor, instead);
   return {
     done: false,
     body: now
-      ? upgradeQuestionsForm(now, submission, problem, instead)
+      ? upgradeQuestionsForm(
+          now,
+          carriedOver(submission, now),
+          problem,
+          instead,
+        )
       : `<p role="alert" data-upgrade-problem>${escapeHtml(problem)}</p>`,
   };
+}
+
+/** Why the answers were not taken: where a change does not fit with them, which
+ * one and what stops it, and never the sentence of a report. */
+function problemOf(
+  outcome: { readonly message: string; readonly report?: unknown },
+  { asks }: UpgradeQuestions,
+): string {
+  const { findings } = (outcome.report ?? {}) as {
+    readonly findings?: readonly {
+      readonly code: UpgradeCode;
+      readonly patchId?: string;
+      readonly memberIndex?: number;
+    }[];
+  };
+  if (!findings) return outcome.message;
+  const lines = new Set(
+    findings.flatMap(({ code, patchId, memberIndex = 0 }) => {
+      const ask = asks.find(
+        ({ place }) =>
+          place.patchId === patchId && place.member === memberIndex,
+      );
+      return ask ? [`${ask.title}: ${stopOf(code, '')}`] : [];
+    }),
+  );
+  return `With these answers the new version does not fit yet. ${
+    lines.size
+      ? [...lines].join(' ')
+      : 'Choose otherwise, or tell whoever runs your application.'
+  }`;
+}
+
+/** What was sent, under the question it was sent for. By then the questions can
+ * be others: a tick or a word never moves to another one. */
+function carriedOver(sent: Submission, { asks }: UpgradeQuestions): Submission {
+  const about = ({ place, said }: Carried) =>
+    JSON.stringify([placeKey(place), said ?? null]);
+  const before = new Map<string, string>();
+  for (let index = 0; sent[`q${String(index)}`] !== undefined; index += 1)
+    try {
+      before.set(
+        about(JSON.parse(sent[`q${String(index)}`]!) as Carried),
+        `q${String(index)}.`,
+      );
+    } catch {
+      // Not of this page: nothing of it is taken over.
+    }
+  return Object.fromEntries(
+    asks.flatMap((ask, index) => {
+      const key = before.get(about(carried(ask)));
+      return key === undefined
+        ? []
+        : Object.entries(sent).flatMap(([name, value]) =>
+            name.startsWith(key)
+              ? [[`q${String(index)}.${name.slice(key.length)}`, value]]
+              : [],
+          );
+    }),
+  );
+}
+
+/** The questions with the last answers to exactly these, where there are any.
+ * They count for nothing until somebody presses; and what lets somebody do
+ * more, or asks more of people, that person ticks. */
+function openedForm(
+  questions: UpgradeQuestions,
+  ask?: string,
+  instead = '',
+): string {
+  const filled: Record<string, string> = {};
+  const notes: string[] = [];
+  for (const [index, question] of questions.asks.entries()) {
+    const last = questions.last.find(
+      (one) => placeKey(one) === placeKey(question.place),
+    );
+    if (!last) continue;
+    const key = `q${String(index)}`;
+    const { leaveOut, fit } = question;
+    if (last.answer.do === 'leaveOut') {
+      if ('cannot' in leaveOut || leaveOut.decides || leaveOut.asksMore.length)
+        notes[index] =
+          '<p class="hint" data-upgrade-last>The last answer was to leave it out. It is not ticked, because of what comes of it: read it and choose yourself.</p>';
+      else filled[`${key}.do`] = 'leaveOut';
+      continue;
+    }
+    if (!fit) continue;
+    const { to } = last.answer;
+    filled[`${key}.do`] = 'change';
+    for (const { path } of fit.words) {
+      const value = path
+        .split('.')
+        .reduce<unknown>(
+          (one, step) =>
+            (one as Readonly<Record<string, unknown>> | undefined)?.[step],
+          to,
+        );
+      if (typeof value === 'string') filled[`${key}.word.${path}`] = value;
+    }
+    const names = JSON.stringify(to);
+    const named = JSON.stringify(question.change);
+    for (const { id, options } of fit.instead) {
+      const chosen = options.find(
+        ({ value }) =>
+          names.includes(JSON.stringify(value)) &&
+          !named.includes(JSON.stringify(value)),
+      );
+      if (chosen) filled[`${key}.part.${id}`] = chosen.value;
+    }
+  }
+  return upgradeQuestionsForm(questions, filled, null, instead, {
+    notes,
+    ...(ask && { ask }),
+    ...(questions.last.length && {
+      told: 'What is filled in here are the last answers that somebody gave. They count for nothing until you press.',
+    }),
+  });
 }
 
 /** The same questions once more, with what was chosen the last time. */
 export async function answerAgainPage(
   service: UpgradeAnswering,
-  status: Status,
   upgradeId: string,
   actor?: TrustedRequestContext,
 ): Promise<string | null> {
   const questions = await service.upgradeQuestions?.(actor, upgradeId);
-  if (!questions) return null;
-  const before = new Map(
-    status.upgrades
-      .find((one) => one.upgradeId === upgradeId)
-      ?.answers?.map((one) => [placeKey(one), one.answer.do]),
-  );
-  const chosen = Object.fromEntries(
-    questions.asks.flatMap(({ place }, index) => {
-      const what = before.get(placeKey(place));
-      return what ? [[`q${String(index)}.do`, what] as const] : [];
-    }),
-  );
-  return upgradeQuestionsForm(questions, chosen, null, upgradeId);
+  return questions ? openedForm(questions, undefined, upgradeId) : null;
+}
+
+/** The questions, worked out because somebody asked for them. */
+export async function questionsPage(
+  service: UpgradeAnswering,
+  actor?: TrustedRequestContext,
+): Promise<string | null> {
+  if (!service.workOutUpgradeQuestions || !service.upgradeQuestions)
+    return null;
+  const ready = await service.workOutUpgradeQuestions(actor);
+  const questions = ready ? await service.upgradeQuestions(actor) : null;
+  return questions
+    ? openedForm(questions)
+    : `<p role="alert" data-upgrade-problem>The questions could not be worked out. ${KEEPS} Tell whoever runs your application.</p>`;
 }
 
 /** The question with nothing in it but what a person reads on the page. */
@@ -471,7 +634,7 @@ const askAssistant = (
   instead = '',
 ): string =>
   service.proposeUpgradeAnswers
-    ? `<div data-upgrade-ask-assistant>${button('proposeUpgradeAnswers', 'Ask the assistant for proposals', { instead })}<p class="hint">It reads this page and fills it in. It presses nothing: you read, change what you like, and press.</p></div>`
+    ? `<div data-upgrade-ask-assistant>${button('proposeUpgradeAnswers', 'Ask the assistant for proposals', { instead })}<p class="hint">It reads this page and fills it in. The names and words on this page, and how many records there are, are sent to the AI provider this company uses. No record is sent. It presses nothing: you read, change what you like, and press.</p></div>`
     : '';
 
 /** The page filled in by the assistant. What lets somebody do more is told and
@@ -505,9 +668,10 @@ export async function proposedAnswersPage(
       !('cannot' in ask.leaveOut) &&
       (ask.leaveOut.decides || ask.leaveOut.asksMore.length > 0);
     if (one.do !== 'unsure' && !yours) filled[`${key}.do`] = one.do;
-    for (const [at, value] of one.words)
+    // Only a change has words and parts.
+    for (const [at, value] of one.do === 'change' ? one.words : [])
       filled[`${key}.word.${ask.fit!.words[at]!.path}`] = value;
-    for (const [at, option] of one.instead) {
+    for (const [at, option] of one.do === 'change' ? one.instead : []) {
       const part = ask.fit!.instead[at]!;
       filled[`${key}.part.${part.id}`] = part.options[option]!.value;
     }

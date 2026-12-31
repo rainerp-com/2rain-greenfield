@@ -207,8 +207,8 @@
       ]
     },
     {
-      "name": "answers-of-another-company",
-      "claim": "The answers of one company are used for no other (company separation).",
+      "name": "answers-of-another-design",
+      "claim": "The first of three locks between companies: a form that was given for another design is stale before anything in it is read. The other two, which stand without it, are the change it names and the design under the release lock (company separation).",
       "file": "packages/postgres-provider/src/customization-service.ts",
       "original": "    if (active.releaseId !== parsed.data.sourceReleaseId) return stale;\n",
       "replacement": "",
@@ -219,7 +219,41 @@
         {
           "file": "test/postgres/upgrade-answers-between.test.ts",
           "name": "answers stand through two people, two starts, a change of the company and a newer version, and hold for no other company",
-          "expected": "the answers of one company were used for another one"
+          "expected": "a form of another design was read as one of this company"
+        }
+      ]
+    },
+    {
+      "name": "approved-text-names-the-answers",
+      "claim": "What is live was approved with these very answers: the text that a person approved names them by a digest, and a text that names others makes the history unreadable (release approved that should be refused).",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "                ? text?.endsWith(`\\n${answersMark(upgrade.answers)}`)\n",
+      "replacement": "                ? true\n",
+      "test": {
+        "files": ["test/postgres/upgrade-answers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/upgrade-answers.test.ts",
+          "name": "what stops an upgrade is answered, approved and live, holds in the next one, and one step back shows all again",
+          "expected": "answers that nobody approved are taken for the approved ones"
+        }
+      ]
+    },
+    {
+      "name": "answers-closed-in-the-sign-in",
+      "claim": "In the real sign-in no answered upgrade can be written at all, by whichever way, until one migration opens it (permissions).",
+      "file": "db/migrations/0449_upgrade_answers_closed.sql",
+      "original": "    AND EXISTS (SELECT FROM platform.staff_accounts a WHERE (a.tenant_id,a.environment_id)=(NEW.tenant_id,NEW.environment_id)) THEN\n",
+      "replacement": "    AND false THEN\n",
+      "test": {
+        "files": ["test/postgres/staff-sole-owner-upgrade.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-sole-owner-upgrade.test.ts",
+          "name": "a sole owner takes a new version that carries the changes of the company, and only while nobody else could approve it",
+          "expected": "an answered upgrade was written in the real sign-in"
         }
       ]
     }

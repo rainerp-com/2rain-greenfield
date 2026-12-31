@@ -21,34 +21,21 @@ import { workLogRevision } from './work-log.js';
 /** What a change can hold that is lost without it. */
 export type Held = 'right' | 'check' | 'money' | 'stock';
 
-/** What can be under way in it, so that somebody would be stuck without it. The
- * list is closed: each is counted in the database (`under_way`, 0447). */
-export const RUNNING = Object.freeze([
-  /** Somebody is on the clock. */
-  'clock',
-  /** A run that waits. */
-  'workflow',
-  /** Somebody asked for a yes. */
-  'approval',
-  /** A thing is handed over. */
-  'out',
-  /** A thing is booked for later. */
-  'held',
-  /** Somebody outside was asked to sign or answer. */
-  'outside',
-] as const);
-export type Running = (typeof RUNNING)[number];
-
 export type TakenOff<P = SingleCustomizationPatch> =
   | {
-      /** It cannot be left out of a design at all, and why, in plain words. */
+      /** It is never left out as if it had never been made, and why, in plain
+       * words. It says nothing about ending it later on a live design. */
       readonly cannot: string;
     }
   | {
-      /** The strictest it can hold in any of its forms; `nothing` only where
-       * nobody may do more, and nothing is checked, billed or booked less. */
-      readonly holds: 'nothing' | readonly Held[];
-      readonly running?: readonly Running[];
+      /** What it holds, worked out from the change where not every form of it
+       * holds the same; `nothing` only where nobody may do more, and nothing is
+       * checked, billed or booked less. Each option of a kind that says nothing
+       * is placed in `taken-off-options.test.ts`. */
+      readonly holds:
+        | 'nothing'
+        | readonly Held[]
+        | ((patch: P) => 'nothing' | readonly Held[]);
       /** The fields it fills in by itself, by their IDs. */
       readonly fills?: (patch: P) => readonly string[];
       /** What of it stays, where records can stand at what it made: the same
@@ -65,6 +52,27 @@ type Of<K extends Kind> = Extract<SingleCustomizationPatch, { kind: K }>;
 const nothing = Object.freeze({ holds: 'nothing' as const });
 const holds = (...held: readonly Held[]) => Object.freeze({ holds: held });
 
+/** What this very change holds. */
+export function heldBy(
+  stated: TakenOff,
+  patch: SingleCustomizationPatch,
+): readonly Held[] {
+  if ('cannot' in stated) return [];
+  const held =
+    typeof stated.holds === 'function' ? stated.holds(patch) : stated.holds;
+  return held === 'nothing' ? [] : held;
+}
+
+/** What a rule on an action holds beside the check that it is. */
+const GUARDS: Readonly<Record<string, readonly Held[]>> = Object.freeze({
+  creditLimit: ['money'],
+  billsPaid: ['money'],
+  partsBilled: ['money', 'stock'],
+  notBooked: ['stock'],
+  partsTaken: ['stock'],
+  partsBack: ['stock'],
+});
+
 /** The kinds without a descriptor. */
 const STATED = Object.freeze({
   addField: nothing,
@@ -74,8 +82,11 @@ const STATED = Object.freeze({
   addLink: nothing,
   addLineTable: nothing,
   addRecordType: nothing,
-  addUploadCategory: nothing,
-  addDocumentField: { holds: ['check'], running: ['outside'] },
+  // A paper that has to be there.
+  addUploadCategory: {
+    holds: ({ required }) => (required ? ['check'] : 'nothing'),
+  },
+  addDocumentField: { holds: ['check'] },
   amendSignatureConsent: {
     cannot:
       'Words that people sign never go back to older ones. Change them to fit instead.',
@@ -86,21 +97,33 @@ const STATED = Object.freeze({
   },
   addDocumentTemplateRevision: holds('check'),
   retireDocumentTemplate: holds('check'),
-  declareCustomerLink: { holds: ['right'], running: ['outside'] },
+  declareCustomerLink: { holds: ['right'] },
   arrangeLayout: nothing,
-  addLayoutRevision: nothing,
-  saveListView: nothing,
+  // The form that asks whether a record of that name is there already.
+  addLayoutRevision: {
+    holds: ({ edits }) =>
+      edits.some(({ kind }) => kind === 'sameName') ? ['check'] : 'nothing',
+  },
+  // Each record stands in one file, and only who may post or change makes it.
+  saveListView: {
+    holds: ({ fileOnce }) =>
+      fileOnce ? ['right', 'check', 'money'] : 'nothing',
+  },
   addPopupActionRevision: nothing,
   addPresentationRevision: nothing,
   addMapPlacement: nothing,
   addMapViewRevision: nothing,
-  addRecordTemplateBindingRevision: nothing,
+  // A later one can keep a field from being copied, or from an audience.
+  addRecordTemplateBindingRevision: {
+    holds: ({ predecessor }) => (predecessor ? ['right', 'check'] : 'nothing'),
+  },
   addReportRevision: nothing,
   addMeasureRevision: nothing,
   addMetricCard: nothing,
   addCalculatedDisplayField: nothing,
+  // Who may write, correct and withdraw, and what has to be there.
   addWorkLog: {
-    holds: 'nothing',
+    holds: ['right', 'check'],
     seal: (patch) => ({
       ...patch,
       revision: workLogRevision(patch.blockId, patch.choices),
@@ -108,14 +131,18 @@ const STATED = Object.freeze({
   },
   addDerivedValue: holds('money'),
   addValidation: holds('check'),
-  guardMove: holds('check'),
+  guardMove: {
+    holds: ({ requires }) => ['check', ...(GUARDS[requires.kind] ?? [])],
+  },
   narrowPermission: holds('right'),
   unNarrowPermission: holds('right'),
   saveStaffRole: holds('right'),
-  declareLifecycle: { holds: ['check'], running: ['approval'] },
+  declareLifecycle: {
+    holds: ({ receiveStock, sendStockBack }) =>
+      receiveStock || sendStockBack ? ['check', 'stock'] : ['check'],
+  },
   extendLifecycle: {
-    holds: ['check'],
-    running: ['approval'],
+    holds: ({ stock }) => (stock ? ['check', 'stock'] : ['check']),
     // A record that stands at a stage of its own has its way on from there;
     // the steps that lead into it go.
     stays: ({ kind, entity, states, transitions }) =>
@@ -130,9 +157,9 @@ const STATED = Object.freeze({
           }
         : null,
   },
-  requireApproval: { holds: ['right', 'check'], running: ['approval'] },
+  requireApproval: { holds: ['right', 'check'] },
   addLinkedStep: holds('check', 'stock', 'money'),
-  saveWorkflow: { holds: ['check'], running: ['workflow'] },
+  saveWorkflow: { holds: ['check'] },
   saveLogicBlock: {
     holds: ['check'],
     fills: ({ block }) =>
@@ -143,7 +170,6 @@ const STATED = Object.freeze({
   removeCompanyRule: holds('check'),
   addTimeEntries: {
     holds: ['right', 'money'],
-    running: ['clock'],
     seal: (patch) => ({
       ...patch,
       revision: timeEntriesRevision(patch.blockId, patch.choices),
@@ -171,16 +197,15 @@ const STATED = Object.freeze({
   declareBookableResource: holds('check'),
   declareResourceBlock: holds('check'),
   declareResourceEligibility: holds('check'),
-  declareBookingClass: { holds: ['check', 'stock'], running: ['out', 'held'] },
+  declareBookingClass: { holds: ['check', 'stock'] },
   declareBookingSlot: {
     holds: ['check', 'stock'],
-    running: ['out', 'held'],
     seal: (patch) => ({
       ...patch,
       slotRevision: slotRevision(patch.slotId, patch.choices),
     }),
   },
-  addBookingSlotTasks: { holds: ['check', 'stock'], running: ['out', 'held'] },
+  addBookingSlotTasks: { holds: ['check', 'stock'] },
   limitBookingStates: holds('check'),
 } satisfies Partial<{ readonly [K in Kind]: TakenOff<Of<K>> }>);
 export type StatedKind = keyof typeof STATED;
