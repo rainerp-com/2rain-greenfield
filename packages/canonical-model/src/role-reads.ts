@@ -132,6 +132,8 @@ const OWN_PARTS: ReadonlySet<string> = new Set([
   'rowRules',
   // GOING-OUT-1: says how far ahead a date lies; it reads no record.
   'farDates',
+  // ASKED-SHORT-1: says of which types an ask is kept; it reads no record.
+  'askedShort',
   // NEW-BESIDE-1: says which form opens beside a link; it reads no record.
   'newBeside',
   'fields',

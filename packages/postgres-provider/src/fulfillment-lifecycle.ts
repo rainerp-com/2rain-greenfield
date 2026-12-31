@@ -1,3 +1,4 @@
+import { toldShort } from '../../runtime/src/asked-short.js';
 import { columnOf } from './record-table.js';
 import { exactText } from './exact-quantity.js';
 import { randomUUID } from 'node:crypto';
@@ -445,12 +446,22 @@ async function reserve(
   ]);
   const freeHere = unheld(itemId, locationId, onHand - identityReserved);
   if (freeHere < quantity)
-    throw fulfillmentError(
-      'FULFILLMENT_RESERVATION_SHORTAGE',
-      'The requested quantity is not fully available at this location',
+    throw toldShort(
+      fulfillmentError(
+        'FULFILLMENT_RESERVATION_SHORTAGE',
+        'The requested quantity is not fully available at this location',
+        {
+          available: exactText(freeHere),
+          requested: exactText(quantity),
+        },
+      ),
       {
-        available: exactText(freeHere),
-        requested: exactText(quantity),
+        asking: { entityId: binding.order.entityId, recordId: orderId },
+        thing: { entityId: binding.item.entityId, recordId: itemId },
+        place: { entityId: binding.location.entityId, recordId: locationId },
+        asked: exactText(quantity),
+        short: exactText(quantity - (freeHere > 0n ? freeHere : 0n)),
+        unit: unitId,
       },
     );
   if (held !== null) {
