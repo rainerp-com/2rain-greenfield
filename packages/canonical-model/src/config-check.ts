@@ -2009,7 +2009,14 @@ export class Walk {
       const raw = path
         ? (operand.relationIds as string[])[0]!
         : operandKeyOf(operand);
-      if (!raw.startsWith('made ')) return this.domain(act, stage, operand);
+      if (!raw.startsWith('made ')) {
+        const domain = this.domain(act, stage, operand);
+        // What the new record has to have is there, or nothing is made.
+        return !path &&
+          copies.some(({ from, to }) => from === raw && this.#isMust(to))
+          ? { ...domain, empty: false }
+          : domain;
+      }
       const id = raw.slice('made '.length);
       const name = `“${this.name(id)}” of the new ${this.name(entityId)}`;
       const unsure = (how: string) =>

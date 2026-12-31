@@ -475,3 +475,27 @@ test('who may link there and is not followed is no “no”', () => {
     ),
   );
 });
+
+test('a button copies what the new record has to have: its checks are asked with that filled in', () => {
+  const report = checkConfig(
+    designOf([
+      type('Bolt', [{ label: 'Width', type: 'number' }]),
+      type('Cut', [
+        { label: 'Least', type: 'number', required: true },
+        { label: 'Most', type: 'number', required: true },
+      ]),
+      link('cut', 'Bolt', 'bolt', true),
+      check(
+        'cut',
+        'order',
+        compare(own('cut_least'), 'lessThan', own('cut_most')),
+      ),
+      button('bolt', 'Make cut', 'cut', 'bolt', [
+        ['name', 'name'],
+        ['width', 'least'],
+        ['width', 'most'],
+      ]),
+    ]),
+  );
+  assert.notEqual(report.types.get(entity('bolt')), 'holds');
+});
