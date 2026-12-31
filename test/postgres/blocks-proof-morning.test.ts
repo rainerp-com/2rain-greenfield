@@ -1,4 +1,4 @@
-// postgres-suite: postgres-987 (estimate 120 s)
+// postgres-suite: postgres-911 (estimate 120 s)
 /**
  * BLOCKS-PROOF-1 (f) on PostgreSQL: what is due opens its visit by itself each
  * morning, once. The company is made of blocks alone and one workflow of its

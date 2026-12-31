@@ -1,4 +1,4 @@
-// postgres-suite: postgres-991 (estimate 120 s)
+// postgres-suite: postgres-915 (estimate 120 s)
 /**
  * BLOCKS-PROOF-1 (h) by clicking, in a real browser: a company with field
  * reports, a type no code names, puts the rule "closed only when every device
