@@ -164,17 +164,6 @@ test('SHOP-STOCK-1 expiry', { timeout: 600_000 }, async (t) => {
               /have no expiry date in any company of yours/u,
             );
             assert.equal((await setup.turn(flour, true)).given, true);
-            // An owner's own hand alone: nobody else finds the button, and a
-            // form of theirs changes nothing.
-            const buyer = 'northstar-demo-actor=buyer';
-            const button = /Expiry dates for its lots/u;
-            assert.match((await open(at(flour))).html, button);
-            const theirs = await open(at(flour), buyer);
-            assert.equal(theirs.status, 200);
-            assert.doesNotMatch(theirs.html, button);
-            const other = lotSetup(w.app.baseUrl, buyer);
-            assert.equal((await other.turn(flour, false)).given, false);
-            assert.equal((await other.rule('refuse')).given, false);
             for (const [name, expires] of [
               ['X', soon],
               ['Y', later],
@@ -197,6 +186,23 @@ test('SHOP-STOCK-1 expiry', { timeout: 600_000 }, async (t) => {
               ['Y', '8'],
               ['Z', ''],
             ]);
+          },
+        );
+
+        await t.test(
+          'nobody but an owner is offered whether an item has dates',
+          async () => {
+            // An owner's own hand alone: nobody else finds the button, and a
+            // form of theirs changes nothing.
+            const buyer = 'northstar-demo-actor=buyer';
+            const button = /Expiry dates for its lots/u;
+            assert.match((await open(at(flour))).html, button);
+            const theirs = await open(at(flour), buyer);
+            assert.equal(theirs.status, 200);
+            assert.doesNotMatch(theirs.html, button);
+            const other = lotSetup(w.app.baseUrl, buyer);
+            assert.equal((await other.turn(flour, false)).given, false);
+            assert.equal((await other.rule('refuse')).given, false);
           },
         );
 

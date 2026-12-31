@@ -1,11 +1,10 @@
 /**
- * SHOP-STOCK-1: two pages where the stock engine asks a company for its own
- * choices: which records take goods from stock, and which items have lots with
- * a last good day, the day of each lot and the yes to an expired one. What is
- * to be taken and what ends soon are reports a company makes. Both pages exist
- * only where they were opened here; the database and the reader's own rights
- * decide everything shown and written. The markup is the composition
- * interpreter's (`renderDailyStockPage`).
+ * SHOP-STOCK-1: the page where a company says which of its records take goods
+ * from stock, and the days typed beside lots that come in. What is to be taken
+ * and which lots end soon are reports a company makes; the lots of an item are
+ * parts of its page (HAND-SCREENS-2). The page exists only where it was opened
+ * here; the database and the reader's own rights decide everything shown and
+ * written. The markup is the composition interpreter's (`renderPickChoice`).
  */
 export const PICK_LIST_PARAMETER = 'pickList';
 export const TO_TAKE_TITLE = 'What is to be taken from stock';

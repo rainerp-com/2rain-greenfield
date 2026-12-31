@@ -193,7 +193,8 @@ export interface StockPartsShown {
 }
 /**
  * The page of an item, a Task that brings stock in and Customize ask this, so a
- * page's read snapshot carries it in its opening statement (BATCH-272). The database decides every right in it.
+ * page's read snapshot carries it in its opening statement (BATCH-272). The
+ * database decides every right in it.
  */
 export const STOCK_PARTS_SHOWN: SnapshotOpeningRead = Object.freeze({
   sql: `SELECT jsonb_build_object('lotExpiry',lot_expiry,'pickList',pick_list,'owner',owner,'added',added) FROM platform.stock_parts_shown()`,

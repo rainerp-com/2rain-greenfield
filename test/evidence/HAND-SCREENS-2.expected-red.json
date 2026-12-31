@@ -48,7 +48,7 @@
       "kills": [
         {
           "file": "test/postgres/shop-stock-expiry.test.ts",
-          "name": "the owner turns it on for one item, a lot gets its date, and 7 is 5 of X and 2 of Y",
+          "name": "nobody but an owner is offered whether an item has dates",
           "expected": "was expected to not match"
         }
       ]
