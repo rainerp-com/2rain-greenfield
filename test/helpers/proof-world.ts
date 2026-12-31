@@ -88,6 +88,14 @@ const CLOCKED = [
   'booking_owner_page',
 ];
 
+/** What Customize takes as a change of its own, never inside a set. */
+const ALONE = new Set([
+  'addValidation',
+  'guardMove',
+  'saveLogicBlock',
+  'saveWorkflow',
+]);
+
 type Database = Parameters<Parameters<typeof withEphemeralPostgres>[1]>[0];
 
 /** The world, for as long as its database lives. */
@@ -140,7 +148,7 @@ export async function openProofWorld(
         together = [];
       };
       for (const patch of patches) {
-        if (['addValidation', 'guardMove'].includes(patch.kind)) {
+        if (ALONE.has(patch.kind)) {
           await flush();
           await saveOne([patch]);
         } else {
