@@ -1,0 +1,33 @@
+{
+  "packet": "BANK-RULES-1",
+  "rationale": {
+    "unobserved": "What a company makes of a row of a list by itself (`rowRules`) is written only by declareRowRule for a company that says it; no first-party package or coverage sample declares one. rowRuleProblem is its one check, called by Customize apply and the compiler. test/unit/declare-row-rule-customize.test.ts declares, changes and refuses every member, and test/postgres/row-make.test.ts, row-make-all.test.ts, row-rule-lists.test.ts and row-rule-again.test.ts book, ask and look back by them, on lines of a bank and on records of a made-up type."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.rowRules.$presence",
+    "authoredLanguage:$.rowRules[].alone",
+    "authoredLanguage:$.rowRules[].alone.$presence",
+    "authoredLanguage:$.rowRules[].amount.$presence",
+    "authoredLanguage:$.rowRules[].amount.is",
+    "authoredLanguage:$.rowRules[].direction",
+    "authoredLanguage:$.rowRules[].direction.$presence",
+    "authoredLanguage:$.rowRules[].make.fields[].value.currency.$presence",
+    "authoredLanguage:$.rowRules[].make.fields[].value.from",
+    "authoredLanguage:$.rowRules[].make.fields[].value.or.$presence",
+    "authoredLanguage:$.rowRules[].make.lines.$presence",
+    "authoredLanguage:$.rowRules[].make.lines.asks.$presence",
+    "authoredLanguage:$.rowRules[].make.lines.asks.linkIds.$presence",
+    "authoredLanguage:$.rowRules[].make.lines.numberFieldId.$presence",
+    "authoredLanguage:$.rowRules[].make.lines.parts[].fields[].value.currency.$presence",
+    "authoredLanguage:$.rowRules[].make.lines.parts[].fields[].value.from",
+    "authoredLanguage:$.rowRules[].make.lines.parts[].fields[].value.or.$presence",
+    "authoredLanguage:$.rowRules[].make.lines.parts[].take.kind",
+    "authoredLanguage:$.rowRules[].make.lines.whole.$presence",
+    "authoredLanguage:$.rowRules[].make.lines.whole[].value.currency.$presence",
+    "authoredLanguage:$.rowRules[].make.lines.whole[].value.from",
+    "authoredLanguage:$.rowRules[].make.lines.whole[].value.or.$presence",
+    "authoredLanguage:$.rowRules[].once",
+    "authoredLanguage:$.rowRules[].once.$presence",
+    "authoredLanguage:$.rowRules[].when.$presence"
+  ]
+}

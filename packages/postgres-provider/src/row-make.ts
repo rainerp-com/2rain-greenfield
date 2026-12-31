@@ -31,12 +31,17 @@ import { startingValues } from '../../canonical-model/src/starting-value-schema.
 import { chosenWords } from '../../canonical-model/src/starting-value.js';
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
+import { warnsBeforeMove } from '../../operations-agent/src/catalog.js';
 import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
 import {
   trustedContextForRequestRuntimeView,
   type ImmutableJsonValue,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
+import {
+  readByAPerson,
+  type Warned,
+} from '../../runtime/src/review-warnings.js';
 import {
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
@@ -241,6 +246,7 @@ export function rowMakeEngines(options: {
     | 'invoke'
     | 'previewTaskEligibility'
     | 'prepareIssueConfirmation'
+    | 'previewMoveWarnings'
     | 'proposeChoices'
   >;
   readonly mediation: SemanticOperationMediationAuthority;
@@ -457,6 +463,8 @@ export function rowMakeEngines(options: {
       company: string,
       key: string,
       channel: 'UI' | 'AGENT' = 'UI',
+      /** What is looked at on the way, for the warnings of the company. */
+      looked: Warned[] = [],
     ) =>
     async (
       part: string,
@@ -482,9 +490,26 @@ export function rowMakeEngines(options: {
                 );
           const input = (issue?.review.input ??
             (await inputOf(child))) as unknown as ImmutableJsonValue;
-          const { confirmation } = catalogOf(child).find(
+          const catalog = catalogOf(child);
+          const operation = catalog.find(
             (one) => one.operationId === operationId,
           )!;
+          const { confirmation } = operation;
+          if (issue) looked.push(issue.review);
+          // BATCH-296: what the company wants a person to read before this move.
+          else if (
+            (operation.effect.kind === 'transitionStateEffect' ||
+              operation.effect.kind === 'archiveRecordEffect') &&
+            warnsBeforeMove(catalog, operation)
+          )
+            looked.push({
+              warnings: await operationGateway.previewMoveWarnings(
+                child as View,
+                operationId,
+                (input as { readonly recordId: string }).recordId,
+                company,
+              ),
+            });
           const done = await operationGateway.invoke(
             child as View,
             {
@@ -529,6 +554,14 @@ export function rowMakeEngines(options: {
     key: string,
   ) => `row.make:${tenantId}:${environmentId}:${company}:${thing}:${key}`;
   const recordOf = (key: string) => openedRecordKey(key, 'row record');
+  /** The yes is to the warnings that were read: others end it. */
+  const sameWarnings = (
+    looked: readonly Warned[],
+    read: readonly string[] | null,
+  ) => {
+    if (JSON.stringify(readByAPerson(...looked)) !== JSON.stringify(read))
+      throw new RowRefusal('changed');
+  };
 
   /** Makes it and ties it, or only tries. */
   const make = async (
@@ -543,7 +576,13 @@ export function rowMakeEngines(options: {
     stillSo: (() => Promise<boolean>) | null,
     /** The run of the AI it is done in, with nobody asked. */
     run?: string,
-  ): Promise<{ readonly books: boolean }> => {
+    /** The warnings the person read, or null for none. Left out: nobody reads
+     * them here, and a warning ends it. */
+    read?: readonly string[] | null,
+  ): Promise<{
+    readonly books: boolean;
+    readonly warnings: readonly string[] | null;
+  }> => {
     const channel = run === undefined ? 'UI' : 'AGENT';
     const how = stillSo ? 'yes' : 'try';
     const posts = plan.acts.some((one) => one.posts);
@@ -554,7 +593,8 @@ export function rowMakeEngines(options: {
     const books = host !== null && posts;
     const { entityId, rule } = plan;
     const made: RowMade = { entityId, recordId: recordOf(key) };
-    const step = stepOf(view, company, key, channel);
+    const looked: Warned[] = [];
+    const step = stepOf(view, company, key, channel, looked);
     const inputFor = (
       operationId: string,
       recordId: string,
@@ -640,6 +680,15 @@ export function rowMakeEngines(options: {
               ? made.recordId
               : null,
           );
+        if (read !== undefined) sameWarnings(looked, read);
+        else if (stillSo || run !== undefined) {
+          const words = readByAPerson(...looked);
+          if (words)
+            throw new RowRefusal(
+              'refused',
+              ['A person has to read a warning first.', ...words].join(' '),
+            );
+        }
         // Kept first: a match with nobody asked looks for it.
         await withRecordWrite(pool, context, (client) =>
           client.query('SELECT platform.row_make_keep($1,$2,$3)', [
@@ -679,7 +728,7 @@ export function rowMakeEngines(options: {
           );
       },
     );
-    return { books };
+    return { books, warnings: readByAPerson(...looked) };
   };
 
   // ---- What a person reads ------------------------------------------------------
@@ -1152,6 +1201,7 @@ export function rowMakeEngines(options: {
             {
               kind: 'follows',
               sentences: [
+                ...(tried.warnings ?? []),
                 ...(said ? [said] : []),
                 ...waits.map(({ says }) => says),
                 ...plan.figures.map(
@@ -1171,7 +1221,10 @@ export function rowMakeEngines(options: {
               ],
             },
           ],
-          agreed: agreed as never,
+          agreed: {
+            ...agreed,
+            ...(tried.warnings && { warnings: tried.warnings }),
+          } as never,
           locks: null,
           run: async ({ requestKey }) => {
             try {
@@ -1183,6 +1236,8 @@ export function rowMakeEngines(options: {
                 requestKey,
                 proof,
                 stillSo,
+                undefined,
+                tried.warnings,
               );
               return {
                 ...doneAs(view, company, plan.entityId, requestKey, books),
@@ -1321,8 +1376,13 @@ export function rowMakeEngines(options: {
     found: Kept,
     revision: number | null,
     key: string,
-    how: 'try' | 'yes',
-  ): Promise<readonly StepPart[]> => {
+    /** With the yes: the warnings that were read. */
+    how: 'try' | { readonly read: readonly string[] | null },
+  ): Promise<{
+    readonly parts: readonly StepPart[];
+    readonly warnings: readonly string[] | null;
+  }> => {
+    const looked: Warned[] = [];
     const host = hostOf(found.thing);
     const made: RowMade = {
       entityId: found.recordTypeId,
@@ -1361,12 +1421,19 @@ export function rowMakeEngines(options: {
         if (back.how === 'archive') {
           if (!back.operationId || revision === null)
             throw new RowRefusal('notAllowed');
-          await stepOf(view, company, key)('row undo', back.operationId, () =>
+          await stepOf(
+            view,
+            company,
+            key,
+            'UI',
+            looked,
+          )('row undo', back.operationId, () =>
             Promise.resolve({
               recordId: found.recordId,
               expectedRevision: revision,
             }),
           );
+          if (how !== 'try') sameWarnings(looked, how.read);
           return;
         }
         parts = await withConfirmedStepRequest(
@@ -1408,7 +1475,7 @@ export function rowMakeEngines(options: {
         );
       },
     );
-    return parts;
+    return { parts, warnings: readByAPerson(...looked) };
   };
   const undo: StepEngine = {
     kind: 'undoMake',
@@ -1461,7 +1528,7 @@ export function rowMakeEngines(options: {
         const revision = isBack(found)
           ? null
           : await revisionOf(view, company, found);
-        const parts = await undoing(
+        const { parts, warnings } = await undoing(
           view,
           company,
           rowId,
@@ -1496,6 +1563,7 @@ export function rowMakeEngines(options: {
             {
               kind: 'follows',
               sentences: [
+                ...(warnings ?? []),
                 ...(found.books ? ['The match of the row is undone.'] : []),
                 isBack(found)
                   ? `${BACK_ALREADY[found.back as keyof typeof BACK_ALREADY]} Only the row is let go.${found.back === 'turnedBack' ? ' The record stays, and can be booked again. Remove it, if it is not wanted.' : ''}`
@@ -1511,19 +1579,14 @@ export function rowMakeEngines(options: {
             makeId: rowId,
             revision,
             back: found.back,
+            ...(warnings && { warnings }),
           },
           locks: null,
           run: async ({ requestKey }) => {
             try {
-              await undoing(
-                view,
-                company,
-                rowId,
-                found,
-                revision,
-                requestKey,
-                'yes',
-              );
+              await undoing(view, company, rowId, found, revision, requestKey, {
+                read: warnings,
+              });
               return { kind: 'done', says: ['The booking is undone.'] };
             } catch (error) {
               const why = rowRefusal(error);

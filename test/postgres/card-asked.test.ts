@@ -422,9 +422,18 @@ test(
               w.timedMatch(CARD, ids, records, wall);
             const [without, whole] = [await press(false), await press(true)];
             s.diagnostic(
-              `500 lines with 500 posted papers: ${String(Math.round(whole))} ms, without the wall ${String(Math.round(without))} ms`,
+              `500 lines with 500 posted papers: ${String(Math.round(whole.took))} ms, without the wall ${String(Math.round(without.took))} ms`,
             );
-            assert.ok(whole - without < 5000, String(whole - without));
+            // A busy machine is slower at both, so the wall is held beside the rest.
+            assert.ok(
+              whole.took - without.took < Math.max(5000, without.took / 2),
+              String(whole.took - without.took),
+            );
+            // BATCH-296: of each entry its own lines, never the books of the company.
+            assert.ok(
+              whole.looked < 20 * ids.length,
+              `${String(whole.looked)} lines of the books were looked at`,
+            );
           },
         );
       },
