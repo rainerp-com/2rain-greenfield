@@ -150,10 +150,21 @@ test(
       );
 
       await t.test('one yes does all of it', async () => {
-        const done = await w.toEnd(
-          at,
-          await at.press((await at.open()).form('goOn')),
+        // The list takes longer than one press has. What stopped it before is
+        // over: the page goes on by itself and says nothing of it.
+        const stopped = await at.open();
+        assert.match(stopped.text, /It stopped here/u);
+        await w.pool
+          .query(`CREATE FUNCTION public.lists_slow() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+        IF NEW.state='running' AND OLD.state<>'running' THEN PERFORM pg_sleep(8.5); END IF; RETURN NEW; END $$`);
+        await w.pool.query(
+          'CREATE TRIGGER lists_slow BEFORE UPDATE ON platform.bulk_jobs FOR EACH ROW EXECUTE FUNCTION public.lists_slow()',
         );
+        const going = await at.press(stopped.form('goOn'));
+        await w.pool.query('DROP FUNCTION public.lists_slow() CASCADE');
+        assert.match(going.html, /data-step-go-on/u, going.text.slice(0, 900));
+        assert.doesNotMatch(going.text, /It stopped here/u);
+        const done = await w.toEnd(at, going);
         assert.match(done.text, /All of it is done/u, done.text.slice(0, 3000));
         assert.equal(await w.firstDay(), DAY);
         assert.deepEqual(await w.net(), OPENED);

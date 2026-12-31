@@ -38,7 +38,12 @@ Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: 
 - **Behind lists that go back, the first day and the accounts are read again at their turn**, because nothing of them can be tried while the lists stand.
 - A list of accounts goes back after the first day, as the typed ones do.
 
-**Limits.** A file is kept for seven days, for the person who gave it. Only who brought a list in takes it back here, and within 90 days. Old months are held against the balances when their turn comes, not before the yes. With more than 250 rows of accounts, the words of the lists behind them are asked at their turn. Where a company has several accounts that customers' papers could stand on, only the ledger compares them. A shop's own invoice type gets its page of open papers in Customize, by hand.
+**Found by the last run, and cured**
+- *A page of accounts that did nothing.* Where BOOKS-PARTS-1 and BOOKS-IN-1 meet: a company without the button "Put account" could publish "Accounts from a file" in Customize and got no page, because the act was closed as one that nobody placed. A page of rows on a list that is there now keeps its act (`placed-things.ts`, test there).
+- *An old stop told again.* While a list came in for longer than one press lasts (8 s), the page showed what had stopped it before and did not go on by itself. Nothing was booked twice or missed. A stop now belongs to its step, and a press that is still at work tells none. Test and control `bs3-an-old-stop-told-again`.
+- *Kept to one's own journals.* The three lists of the beginning of the books (slice 2) are now asked whole, as every other list over the books: whoever may only see their own journals is told nothing there. A test on this branch had been red for it.
+
+**Limits.** Customize offers a page of rows also on a list this company has not placed (the journals, before the step "Books"); once published it is not there until the list is. A file is kept for seven days, for the person who gave it. Only who brought a list in takes it back here, and within 90 days. Old months are held against the balances when their turn comes, not before the yes. With more than 250 rows of accounts, the words of the lists behind them are asked at their turn. Where a company has several accounts that customers' papers could stand on, only the ledger compares them. A shop's own invoice type gets its page of open papers in Customize, by hand.
 
 **Old months** stand last in the run. With the cure of must M1 they come in first to last and go back last to first, and the balances under them stay while one of them stays. A set takes one list of months; a longer one comes in on that page, where the months that stand are read with it.
 

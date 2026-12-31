@@ -830,7 +830,8 @@ export function createReadySetGateway(options: {
         ...(goes.has(one.key) && { back: goes.get(one.key)! }),
       };
     });
-    const left = steps.some(({ state }) => state === 'todo');
+    const next = steps.find(({ state }) => state === 'todo');
+    const left = next !== undefined;
     return {
       set,
       lists,
@@ -851,7 +852,8 @@ export function createReadySetGateway(options: {
       by: run.by,
       ...(run.state === 'agreed' && !left && { onceBy: onceIn(set) }),
       steps,
-      stop: left ? (run.stop?.said ?? null) : null,
+      // A stop is of the step it stands at: one that was got over is told no more.
+      stop: run.stop && run.stop.key === next?.key ? run.stop.said : null,
     };
   };
 
@@ -1800,7 +1802,8 @@ export function createReadySetGateway(options: {
               enter,
               Math.max(500, until - now()),
             );
-            if (came.kind === 'going') return shownOf(found);
+            // It is being done, whatever stopped it before.
+            if (came.kind === 'going') return { ...shownOf(found), stop: null };
             if (came.kind === 'stopped') throw new Stopped(step.key, came.why);
             ({ left } = came);
           } else

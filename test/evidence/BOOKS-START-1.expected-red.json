@@ -686,6 +686,23 @@
           "expected": "tried too often under one yes"
         }
       ]
+    },
+    {
+      "name": "bs3-an-old-stop-told-again",
+      "claim": "A step that is being done says nothing of what stopped it before, and its page goes on by itself. The mutant tells the old stop while the list is coming in, so the page stands still and looks stopped.",
+      "file": "packages/postgres-provider/src/ready-set-run.ts",
+      "original": "if (came.kind === 'going') return { ...shownOf(found), stop: null };",
+      "replacement": "if (came.kind === 'going') return shownOf(found);",
+      "test": {
+        "files": ["test/postgres/ready-set-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists.test.ts",
+          "name": "one yes does all of it",
+          "expected": "It stopped here"
+        }
+      ]
     }
   ]
 }
