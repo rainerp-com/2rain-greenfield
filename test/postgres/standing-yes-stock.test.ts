@@ -376,11 +376,11 @@ test(
                   ]);
                 assert.equal(await may(), true);
                 // In the companies where its owner works, and the robot in none.
-                const other = randomUUID();
+                const elsewhere = randomUUID();
                 await client.query(
                   'SET LOCAL session_replication_role=replica',
                 );
-                for (const company of [COMPANY, other])
+                for (const company of [COMPANY, elsewhere])
                   await client.query(
                     `INSERT INTO platform.current_policy_memberships
                        SELECT (jsonb_populate_record(m,jsonb_build_object('membership_id',gen_random_uuid(),'legal_entity_id',$2::uuid))).*
@@ -393,7 +393,7 @@ test(
                   await said(
                     '(SELECT array_agg(c::text ORDER BY c::text) FROM north_star_internal.standing_companies() c)',
                   ),
-                  [COMPANY, other].sort(),
+                  [COMPANY, elsewhere].sort(),
                 );
                 // What an earlier transaction used answers for nothing in this one; a person
                 // answers for what they did, with no use beside it.
