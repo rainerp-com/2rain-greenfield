@@ -11,7 +11,6 @@ import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { randomUUID } from 'node:crypto';
-import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { COMPANY } from '../../test/agent/agent-world.js';
 import {
   hireRelease,
@@ -227,32 +226,14 @@ at('R4', DESIGNS.R4!, async (desk) => {
     await desk.papers.press('wick_bills', 'issue', bill),
   );
 });
-at('W3C', DESIGNS.W3C!, async (desk) => {
-  const { papers, say, world, driver } = desk;
+at('W3E', DESIGNS.W3E!, async (desk) => {
+  const { papers, say } = desk;
   await desk.begin();
-  const bill = await papers.paper('wick_bills', BILL);
-  say('Issue without a yes', await papers.press('wick_bills', 'issue', bill));
-  const { revision } = await world.world.read('custom_wick_bills', bill);
-  const { recordApprovals } = world.runtime;
-  const actId = operation('wick_bills_action_issue');
-  const asked = await driver
-    .owner()((view) =>
-      recordApprovals.submit(
-        view,
-        actId,
-        { recordId: bill, expectedRevision: revision },
-        COMPANY,
-      ),
-    )
-    .catch((error: unknown) => `not asked: ${(error as Error).message}`);
-  say('a yes is asked for', asked);
-  for (const who of ['the owner', 'somebody with the role “Checker”'])
-    say(
-      `the yes of ${who}`,
-      await world.people.get(who)!((view) =>
-        recordApprovals.decide(view, asked, 'APPROVED', 'I looked at it'),
-      ).catch((error: unknown) => (error as Error).message),
-    );
+  const { id: job } = await papers.job('wick_jobs', {
+    rows: [{ ...jobRow, amount: '-5' }],
+  });
+  say('Bill it', await papers.act('wick_jobs', 'job_bills_generate', job));
+  await desk.ways();
 });
 at('W4', DESIGNS.W4!, async (desk) => {
   const { papers, say } = desk;
@@ -330,26 +311,6 @@ for (const name of ['R3', 'W2'])
       await receiveAs(desk, 'the owner', await ready(desk)),
     );
   });
-at(
-  'GOODS',
-  () => designOf([...wickGoods(true)]),
-  async (desk) => {
-    const { say, books } = desk;
-    await books.trusted(
-      ['SET LOCAL session_replication_role = replica', []],
-      [
-        `UPDATE north_star_module.${physicalNameFor('table', id('entity.legal_entity'))}
-          SET ${physicalNameFor('column', id('field.legal_entity_status'))} = $2 WHERE record_id = $1`,
-        [COMPANY, id('option.legal_entity_status_inactive')],
-      ],
-    );
-    say(
-      'the company is not active any more',
-      await receiveAs(desk, 'the owner', await ready(desk)),
-    );
-  },
-);
-
 /** Issue with the bank account it goes to, and what the bank shows. */
 const issueTo = async (
   { world, driver }: Desk,

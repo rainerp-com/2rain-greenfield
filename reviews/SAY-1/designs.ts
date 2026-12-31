@@ -155,6 +155,22 @@ export const DESIGNS: Readonly<Record<string, () => Row>> = {
         approver: { kind: 'role', roleKey: 'checker' },
       },
     ]),
+  W3E: () =>
+    designOf([
+      ...wickJobs(true),
+      check(
+        'wick_jobs_lines',
+        'what_is_owed_is_below_nothing',
+        compare(
+          own('wick_jobs_lines_amount'),
+          'lessThan',
+          fixed({
+            ...{ kind: 'decimal', value: '0', precision: 18, scale: 2 },
+            ...{ currency: null, unit: null },
+          }),
+        ),
+      ),
+    ]),
   W4: () =>
     designOf([
       ...oilPapers(),
