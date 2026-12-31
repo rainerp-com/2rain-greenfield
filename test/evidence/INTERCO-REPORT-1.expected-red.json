@@ -99,8 +99,8 @@
       "name": "ir1-owed-taken-out",
       "claim": "What two chosen companies owe each other is taken out.",
       "file": "packages/postgres-provider/src/companies-together.ts",
-      "original": "held.line.between -= held.amount;",
-      "replacement": "held.line.between -= 0n;",
+      "original": "takeOff(held, held.amount);",
+      "replacement": "takeOff(held, 0n);",
       "test": {
         "files": ["test/postgres/companies-together.test.ts"]
       },
@@ -148,8 +148,8 @@
       "name": "ir1-fee-taken-out",
       "claim": "An income of one that is a cost of the other does not count twice.",
       "file": "packages/postgres-provider/src/companies-together.ts",
-      "original": "line.between -= BigInt(taken.amount);",
-      "replacement": "line.between -= 0n;",
+      "original": "takeOff(held, BigInt(taken.amount));",
+      "replacement": "takeOff(held, 0n);",
       "test": {
         "files": ["test/postgres/companies-together.test.ts"]
       },

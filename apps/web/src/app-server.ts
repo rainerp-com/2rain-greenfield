@@ -175,6 +175,7 @@ import {
   renderStaffReviewWithdrawn,
   type CustomizeScreenService,
   type QueryTrial,
+  type RuleTrial,
 } from './customize-screen.js';
 
 import {
@@ -387,6 +388,37 @@ const queryTrial =
     };
   };
 
+/** BANK-RULES-1: the same for a rule for rows nobody agreed to yet. */
+const ruleTrial =
+  (
+    view: RequestRuntimeView,
+    gateways: SurfaceRuntimeGateways,
+    { tries, looked }: NonNullable<SurfaceRuntimeGateways['ruleTrial']>,
+  ): RuleTrial =>
+  async (rules) => {
+    // A rule holds in every company, so each this person opens is shown, the main
+    // one first.
+    const companies = [
+      ...(await openAccountsCompanies(view, gateways.queryGateway)),
+    ].sort((a, b) => Number(b.main) - Number(a.main));
+    const shown = [];
+    const looks = [];
+    for (const { label, recordId } of companies.slice(0, RULE_COMPANIES)) {
+      const tried = await tries(view, recordId, rules);
+      shown.push({ company: label, tried });
+      for (const { whole } of tried)
+        if (whole) looks.push({ company: recordId, rule: whole });
+    }
+    // Only now all of the page is there.
+    await looked(view, looks);
+    return {
+      shown,
+      left: companies.slice(RULE_COMPANIES).map(({ label }) => label),
+    };
+  };
+/** So many companies on one page; the others are named. */
+const RULE_COMPANIES = 12;
+
 /** HTTP composition owns transport only; the issued view owns definition. */
 export function createSurfaceRuntimeServer(
   entry: AuthenticatedRequestRuntimeEntryAdapter,
@@ -414,6 +446,15 @@ export function createSurfaceRuntimeServer(
         surfaceId === sourceId &&
         ofSource?.isNew === true &&
         ofSource.ready !== undefined,
+    );
+  };
+  const draftsChange: SurfaceRuntimeGateways['draftsChange'] = async (
+    view,
+    kind,
+  ) => {
+    const service = await customize?.(view);
+    return (
+      !!service && (!service.review || service.review.kinds.includes(kind))
     );
   };
   const tourMemory: GuideTourMemory = { tasks: new Map() };
@@ -551,7 +592,7 @@ export function createSurfaceRuntimeServer(
         listeningForSide(() =>
           handleRequest(
             entry,
-            gateways && { ...gateways, offersList },
+            gateways && { ...gateways, offersList, draftsChange },
             request,
             response,
             demoActors,
@@ -2282,6 +2323,8 @@ async function handleRequest(
                   trustedContextForRequestRuntimeView(view),
                   gateways?.companyQueries &&
                     queryTrial(view, gateways, gateways.companyQueries),
+                  gateways?.ruleTrial &&
+                    ruleTrial(view, gateways, gateways.ruleTrial),
                   heldByFormerCopy(view).map((one) => ({
                     ...one,
                     label: pageFieldLabels(view)(one.fieldId),

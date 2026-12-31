@@ -12,6 +12,7 @@ import type { EngineSourceDeclaration } from '../../canonical-model/src/engine-s
 import {
   perOf,
   ROWS_COLUMN,
+  type SourceLine,
   type SourceReportChoices,
 } from '../../canonical-model/src/source-report.js';
 import {
@@ -34,6 +35,7 @@ import {
 } from './condition-sql.js';
 import { conditionKind, engineRelationSql } from './engine-relation-sql.js';
 import type { EngineRelation } from './engine-source-reads.js';
+import type { SourceTaking } from '../../canonical-model/src/source-ask.js';
 
 /** What a reader answered with, when it tells anything. */
 export type SourceStatement = Extract<
@@ -86,14 +88,18 @@ export interface SqlInput {
   readonly period?: SourcePeriod | undefined;
   /** Rows that may come out; one more is a refusal. */
   readonly most: number;
+  /** BOOKS-ASK-1: what the assistant asks beside the choices of a report. */
+  readonly taking?: SourceTaking | undefined;
 }
 
+const currencyCode = (code: string) => {
+  if (!/^[A-Z]{3}$/u.test(code)) throw new Error('A currency is no code');
+  return code;
+};
 /** The parts every statement here is made of. Two sides of one statement bind
  * into the same `values`. */
-export function parts(
-  { source, now, relation, kept, day, period }: SqlInput,
-  values: unknown[] = [],
-) {
+export function parts(input: SqlInput, values: unknown[] = []) {
+  const { source, now, relation, kept, day, period, taking = {} } = input;
   const bind = (value: unknown) => `$${String(values.push(value))}`;
   const typed = engineRelationSql(relation, source.columns, bind);
   const raw = (id: string) =>
@@ -102,8 +108,10 @@ export function parts(
     const { value } = sourceColumn(source, id);
     if (kept.has(id)) return `${bind(NOT_SHOWN_TO_YOU)}::text`;
     switch (value.kind) {
-      case 'date':
-        return `to_char(${raw(id)},'YYYY-MM-DD')`;
+      case 'date': {
+        const span = taking.spans?.get(id);
+        return `to_char(${raw(id)},'${span === 'year' ? 'YYYY' : span === 'month' ? 'YYYY-MM' : 'YYYY-MM-DD'}')`;
+      }
       case 'yesNo':
         return `CASE WHEN ${raw(id)} THEN 'yes' WHEN NOT ${raw(id)} THEN 'no' END`;
       case 'record': {
@@ -137,19 +145,55 @@ export function parts(
               sql: raw(operand.valueId),
               as: conditionKind(column),
               ...(value.kind === 'money' && {
+                // Written out: what only asks whether it is filled in reads no
+                // currency, and a value a statement does not use is refused.
                 currency:
                   typeof value.currency === 'string'
-                    ? `${bind(value.currency)}::text`
+                    ? `'${currencyCode(value.currency)}'::text`
                     : raw(value.currency.columnId),
               }),
             };
           },
         });
+  /** The line of a report a row stands in: the first that it fits. */
+  const lineSql = (lines: readonly SourceLine[]) => {
+    const sorted = lines.flatMap((line) =>
+      line.kind === 'sorted'
+        ? [`WHEN ${all(line.when)} THEN ${bind(line.lineId)}::text`]
+        : [],
+    );
+    return `CASE ${sorted.join(' ')} END`;
+  };
+  const taken = () => [
+    ...(taking.line
+      ? [
+          taking.line.ids === null
+            ? `${lineSql(taking.line.lines)} IS NULL`
+            : `coalesce(${lineSql(taking.line.lines)}=ANY(${bind(taking.line.ids)}::text[]),false)`,
+        ]
+      : []),
+    ...(taking.holds ?? []).map(({ columnId, how, value }) => {
+      switch (how) {
+        case 'record':
+          return `coalesce(right(${raw(columnId)},37)=' '||${bind(value)}::text,false)`;
+        case 'same':
+          return `coalesce(left(encode(sha256(convert_to(${text(columnId)},'UTF8')),'hex'),24)=${bind(value)}::text,false)`;
+        case 'holds':
+          return `coalesce(strpos(lower(split_part(${text(columnId)},${bind(RECORD_MARK)}::text,1)),lower(${bind(value)}::text))>0,false)`;
+      }
+    }),
+  ];
   /** The rows that count: those kept, on a day of the period. */
   const counts = (condition: BoundCondition | undefined) =>
-    day !== undefined && period
-      ? `coalesce(${raw(day)} BETWEEN ${bind(period.from)}::date AND ${bind(period.through)}::date,false) AND ${all(condition)}`
-      : all(condition);
+    [
+      ...(day !== undefined && period
+        ? [
+            `coalesce(${raw(day)} BETWEEN ${bind(period.from)}::date AND ${bind(period.through)}::date,false)`,
+          ]
+        : []),
+      all(condition),
+      ...taken(),
+    ].join(' AND ');
   const per = (id: string) => {
     const unit = perOf(sourceColumn(source, id));
     return unit === null
@@ -161,7 +205,18 @@ export function parts(
   const back = source.takesBack
     ? `coalesce(${raw(source.takesBack.columnId)},false)`
     : 'false';
-  return { values, bind, raw, text, all, counts, per, back, from: typed.text };
+  return {
+    values,
+    bind,
+    raw,
+    text,
+    lineSql,
+    counts,
+    all,
+    per,
+    back,
+    from: typed.text,
+  };
 }
 /** A figure as text. An engine that divides gives more decimals than a report
  * keeps, most often zeros that say nothing: hours are hundredths of an hour. */
@@ -171,7 +226,7 @@ const cents = (expression: string) =>
   figureSqlText(`coalesce(${expression},0)`);
 /** What came in is above 0; what takes an earlier one back is taken off on the
  * side where that one stood. */
-const SUMS = `${cents('sum(value)')} AS net,
+export const SUMS = `${cents('sum(value)')} AS net,
   ${cents('sum(value) FILTER (WHERE value<>0 AND (value>0)<>back)')} AS came,
   ${cents('-sum(value) FILTER (WHERE value<>0 AND (value>0)=back)')} AS went`;
 
@@ -205,16 +260,19 @@ export async function sortSourceStatement(
         (c, i) => `${p.text(c.columnId)} AS k${String(i)}`,
       );
       const names = keys.map((_, i) => `k${String(i)}`);
+      // BOOKS-ASK-1: by nothing at all is one row, the whole.
+      const each = (all: readonly string[]) =>
+        all.map((one) => `${one},`).join('');
       const value =
         figureId === null ? 'NULL::numeric' : `${p.raw(figureId)}::numeric`;
       const per = figureId === null ? 'NULL::text' : p.per(figureId);
       const found = await run(
         client,
-        `WITH src AS (SELECT ${keys.join(',')},${value} AS value,${p.back} AS back,
+        `WITH src AS (SELECT ${each(keys)}${value} AS value,${p.back} AS back,
             CASE WHEN ${value} IS NOT NULL THEN ${per} END AS per
           FROM (${p.from}) r WHERE ${p.counts(keep)})
-        SELECT per,${names.join(',')},${SUMS},count(*) FILTER (WHERE value IS NULL)::int AS unknown
-          FROM src GROUP BY per,${names.join(',')}`,
+        SELECT ${each(names)}${SUMS},per,count(*) FILTER (WHERE value IS NULL)::int AS unknown
+          FROM src GROUP BY ${each(names)}per`,
         p.values,
         most,
       );
@@ -238,12 +296,7 @@ export async function sortSourceStatement(
   let bundles: z.infer<typeof bundleRows> = [];
   for (const [index, figureId] of figures.entries()) {
     const p = parts(input);
-    const sorted = into.lines.flatMap((line) =>
-      line.kind === 'sorted'
-        ? [`WHEN ${p.all(line.when)} THEN ${p.bind(line.lineId)}::text`]
-        : [],
-    );
-    const line = `CASE ${sorted.join(' ')} END`;
+    const line = p.lineSql(into.lines);
     const day = dayColumnOf(source);
     const src = `src AS (SELECT s.*,CASE WHEN s.line IS NULL THEN s.other END AS own FROM (
         SELECT ${p.raw(figureId)}::numeric AS value,${p.per(figureId)} AS per,${p.back} AS back,(${p.counts(keep)}) AS kept,
@@ -354,4 +407,86 @@ export async function sortLevelStatement(
       net: figureText.parse(row.net),
     })) ?? null
   );
+}
+
+/** BOOKS-ASK-1: the rows behind a sum. */
+export interface SourceRowsRead {
+  readonly rows: readonly {
+    readonly rowId: string;
+    /** By column; a record as its title, the mark, its type and its ID. */
+    readonly values: Readonly<Record<string, string | null>>;
+  }[];
+  /** Of all of them, not only of those on this page. */
+  readonly count: number;
+  readonly sums: readonly {
+    readonly figureId: string;
+    readonly per: string | null;
+    readonly net: string;
+    readonly unknown: number;
+  }[];
+}
+/** The single rows, the largest first, with the sums of all of them. */
+export async function listSourceRows(
+  client: PoolClient,
+  input: SqlInput,
+): Promise<SourceRowsRead> {
+  const { source, choices, hidden, taking } = input;
+  const { offset, most } = taking!.rows!;
+  const figures = figureColumnsOf(choices).filter((id) => !hidden.has(id));
+  const sums: SourceRowsRead['sums'][number][] = [];
+  let all = 0;
+  for (const figureId of figures.length ? figures : [ROWS_COLUMN]) {
+    const p = parts(input);
+    const { rows } = await client.query(
+      `SELECT CASE WHEN v IS NOT NULL THEN per END AS per,${cents('sum(v)')} AS net,count(*) FILTER (WHERE v IS NULL)::int AS unknown,count(*)::int AS n
+         FROM (SELECT ${p.raw(figureId)}::numeric AS v,${p.per(figureId)} AS per FROM (${p.from}) r WHERE ${p.counts(choices.keep)}) s GROUP BY 1`,
+      p.values,
+    );
+    const found = z
+      .array(
+        z.object({ per: words, net: figureText, unknown: count, n: count }),
+      )
+      .parse(rows);
+    all = found.reduce((sum, { n }) => sum + n, 0);
+    if (figures.length)
+      sums.push(
+        ...found.map(({ per, net, unknown }) => ({
+          figureId,
+          per,
+          net,
+          unknown,
+        })),
+      );
+  }
+  const p = parts(input);
+  const first = figures.find((id) => id !== ROWS_COLUMN);
+  const order = [
+    ...(first === undefined ? [] : [`abs(${p.raw(first)}) DESC NULLS LAST`]),
+    ...source.order
+      .filter(({ columnId }) => !input.kept.has(columnId))
+      .map(
+        ({ columnId, direction }) =>
+          `${p.raw(columnId)} ${direction === 'descending' ? 'DESC' : 'ASC'} NULLS LAST`,
+      ),
+    'r.row_id',
+  ];
+  const { rows } = await client.query<Record<string, string | null>>(
+    `SELECT r.row_id${source.columns.map(({ columnId }, i) => `,${p.text(columnId)} AS v${String(i)}`).join('')}
+       FROM (${p.from}) r WHERE ${p.counts(choices.keep)} ORDER BY ${order.join(',')}
+       OFFSET ${p.bind(offset)}::int LIMIT ${p.bind(most)}::int`,
+    p.values,
+  );
+  return {
+    count: all,
+    sums,
+    rows: rows.map((row) => ({
+      rowId: row.row_id!,
+      values: Object.fromEntries(
+        source.columns.map(({ columnId }, i) => [
+          columnId,
+          row[`v${String(i)}`] ?? null,
+        ]),
+      ),
+    })),
+  };
 }

@@ -1,3 +1,4 @@
+import { oddRuleOfferTold } from './change-kinds/declare-odd-rule.js';
 import { formulaFields } from './formula-fields.js';
 import { formulaText, parseFormula } from './formula-text.js';
 import {
@@ -892,6 +893,13 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Live buttons that can be there only while something holds of their record (declareDocumentGeneration with kind, the listed label and buttonWhen: {button, facts}; facts are up to three, all must hold: {kind: "choice", field, options}, {kind: "link", link, is: "filled" | "empty"}, {kind: "field", field, is} or {kind: "yes", field}, listed IDs only; none takes the condition off):',
           ...targets.conditionButtons.map((t) => JSON.stringify(t)),
+        ]
+      : []),
+    // OUTSIDE-1-A5: what the answers of a copied choice become.
+    ...(targets.answerButtons?.length
+      ? [
+          'Live buttons that copy a choice (declareDocumentGeneration with kind, the listed label and buttonAnswers: {button, to, map: [{from, to}]}, one pair for every listed answer; an answer without now was added since and has no partner yet):',
+          ...targets.answerButtons.map((t) => JSON.stringify(t)),
         ]
       : []),
     // STAGE-BILLS-1: what the lines of a live billing button are.
@@ -2340,6 +2348,10 @@ function draftContext(
         : { reports: [] }),
       ...(sourceReports &&
         selected.has('addReportRevision') && { sourceReports }),
+      // EXPLAIN-1: long, and only a rule for odd entries needs it.
+      oddRuleOffers: selected.has('declareOddRule')
+        ? (targets.oddRuleOffers ?? []).map(oddRuleOfferTold)
+        : [],
       ...(selected.has('addPresentationRevision') ? {} : { presentation: [] }),
       // BOOKS-PARTS-1: every part on every page; only its own kind needs it.
       ...(selected.has('declareEnginePart') ? {} : { enginePartOffers: [] }),

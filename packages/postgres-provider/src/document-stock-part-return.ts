@@ -5,6 +5,7 @@ import {
   type Rational,
 } from '../../canonical-model/src/costing/rational.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
+import { trimmedText } from '../../canonical-model/src/money-text.js';
 
 /** One movement of the original issue, with what is back of it. `own` is what
  * this return itself posted: stated only once it has. */
@@ -29,13 +30,9 @@ const refuse = (message: string): never => {
     message,
   );
 };
-const text = (value: Rational): string => {
-  // Both operands are numeric(38,18), so the difference ends within 18 places.
-  const units = (value.n * 10n ** 18n) / value.d;
-  const digits = String(units).padStart(19, '0');
-  const fraction = digits.slice(-18).replace(/0+$/u, '');
-  return digits.slice(0, -18) + (fraction && '.' + fraction);
-};
+// Both operands are numeric(38,18), so the difference ends within 18 places.
+const text = (value: Rational): string =>
+  trimmedText((value.n * 10n ** 18n) / value.d, 18);
 
 /** What a refusal calls the original and its goods. */
 const PUT_BACK_WORDS = {

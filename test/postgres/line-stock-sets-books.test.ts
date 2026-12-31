@@ -1,4 +1,4 @@
-// postgres-suite: postgres-862 (estimate 300 s)
+// postgres-suite: postgres-896 (estimate 300 s)
 /**
  * SETS-1 on PostgreSQL, in a workshop with stock in its books: 5 sets of a
  * frame at 20.00 and 2 wheels at 5.00, sold for one price. The books are those

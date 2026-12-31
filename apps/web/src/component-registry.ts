@@ -439,6 +439,7 @@ import {
 import { DRAWING } from './drawings.js';
 import { LINE_STOCK_SENTENCES } from '../../../packages/customization/src/apply/line-stock.js';
 import { PUT_BACK_ACCOUNTS_CAUTION } from '../../../packages/customization/src/existing-record-cautions.js';
+import { nothingYetWords } from '../../../packages/canonical-model/src/engine-sources.js';
 import type { SurfaceList } from '../../../packages/canonical-model/src/index.js';
 import type { SharedListCoverage } from '../../../packages/runtime/src/list-behavior/index.js';
 import type { QueryDiagnosticCode } from './message-catalog.js';
@@ -8002,9 +8003,31 @@ function renderSections(context: SurfaceComponentContext): string {
   );
   return slotPanel(
     context,
-    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}">${fields.summary}<div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context) + fromTimeline + (beside?.address ?? ''))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${beside?.key ?? randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${escapeHtml(posted?.revision ?? String(record.revision))}">` : ''}${posted?.list ? `<input type="hidden" name="${ROW_LIST}" value="${escapeHtml(posted.list)}">` : ''}${record && posted && posted.revision !== String(record.revision) ? `<p role="alert" data-form-changed>Somebody changed this record after you opened it. What you typed is kept here, but it cannot be saved over that change: <a href="${escapeHtml(surfaceHref(context.surface, record.recordId, false, context))}">open the record as it is now</a>.</p>` : ''}${besideDefault(relationContent.controls + fields.html, '<button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>') || (beside && sameName ? '<button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>' : '')}${fields.legend}${beside ? '' : renderFillButton({ surfaceId: context.surface.surfaceId, operationId: operation.operationId, mode: record ? 'edit' : 'create', recordId: record?.recordId ?? null, fieldIds: fields.fillable })}<div class="form-fields">${sameName ? sameNamePart(sameName, (id) => (home ? surfaceHref(home, id, false, context) : null), !!beside) : ''}${pressCompany}${layoutBound ? '' : relationContent.controls}${fields.html}</div>${beside ? besideFormPart(beside) : renderFormFilesFields(context, record)}</form></section>`,
+    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}">${fields.summary}<div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context) + fromTimeline + (beside?.address ?? ''))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${beside?.key ?? randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${escapeHtml(posted?.revision ?? String(record.revision))}">` : ''}${posted?.list ? `<input type="hidden" name="${ROW_LIST}" value="${escapeHtml(posted.list)}">` : ''}${record && posted && posted.revision !== String(record.revision) ? `<p role="alert" data-form-changed>Somebody changed this record after you opened it. What you typed is kept here, but it cannot be saved over that change: <a href="${escapeHtml(surfaceHref(context.surface, record.recordId, false, context))}">open the record as it is now</a>.</p>` : ''}${besideDefault(relationContent.controls + fields.html, '<button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>') || (beside && sameName ? '<button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>' : '')}${fields.legend}${beside ? '' : renderFillButton({ surfaceId: context.surface.surfaceId, operationId: operation.operationId, mode: record ? 'edit' : 'create', recordId: record?.recordId ?? null, filesAt: formFilesAt(context, record), fieldIds: fields.fillable })}<div class="form-fields">${sameName ? sameNamePart(sameName, (id) => (home ? surfaceHref(home, id, false, context) : null), !!beside) : ''}${pressCompany}${layoutBound ? '' : relationContent.controls}${fields.html}</div>${beside ? besideFormPart(beside) : renderFormFilesFields(context, record)}</form></section>`,
     'sections-slot',
   );
+}
+
+/** Whether files can be put on the record of a form: a saved record whose type
+ * has no record page has no upload address. */
+const formTakesFiles = (context: SurfaceComponentContext): boolean =>
+  Boolean(relatedSurface(context, 'record')) &&
+  context.data?.status === 'READY' &&
+  context.data.documentsUploads === true;
+
+/** CARD-1: the door for files of the saved record a form shows; null where
+ * there is none. The door asks for every right again. */
+function formFilesAt(
+  context: SurfaceComponentContext,
+  record: SemanticRecordDto | null,
+): string | null {
+  if (!record || !formTakesFiles(context)) return null;
+  const company = context.legalEntitySelection?.[0];
+  return `/documents?${new URLSearchParams({
+    surface: relatedSurface(context, 'record')!.surfaceId,
+    record: record.recordId,
+    ...(company && { company }),
+  }).toString()}`;
 }
 
 /**
@@ -8021,11 +8044,7 @@ function renderFormFilesFields(
   if (!entityId) return '';
   const home = relatedSurface(context, 'record');
   const companyId = context.legalEntitySelection?.[0] ?? null;
-  // A saved record whose type has no record page has no upload address.
-  const uploads =
-    Boolean(home) &&
-    context.data?.status === 'READY' &&
-    context.data.documentsUploads === true;
+  const uploads = formTakesFiles(context);
   return renderFilesFields(
     context.view,
     { surfaceId: home?.surfaceId ?? '', entityId, companyId },
@@ -10879,6 +10898,9 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const unread = coverage.unread?.length
     ? `<p role="status" data-list-unread>${escapeHtml(unreadWords(coverage.unread, input.engine?.answersText))}</p>`
     : '';
+  const notYet = coverage.notYet?.length
+    ? `<p role="status" data-list-not-yet>${escapeHtml(nothingYetWords(coverage.notYet))}</p>`
+    : '';
   const untold = coverage.untold
     ? `<p role="status" data-list-untold>${escapeHtml(coverage.untold)}</p>`
     : '';
@@ -10897,7 +10919,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     !drawn && typed.size > 0 && input.records.length > 0
       ? `<a class="secondary-action" data-list-typing="${state.typing ? 'on' : 'off'}" href="${escapeHtml(`/?${declaredListParameters({ ...state, typing: undefined }, base, state.typing ? {} : { typing: 'on' }).toString()}`)}">${state.typing ? 'Done editing' : 'Edit rows'}</a>`
       : '';
-  const controlBar = `${workedOut}${explains}${reaches}${partly}${untold}${more}${unread}<div class="list-bar">${notes}${controls}<div class="list-tools">${display}${typingControl}${exportControl}</div></div>`;
+  const controlBar = `${workedOut}${explains}${reaches}${partly}${untold}${more}${unread}${notYet}<div class="list-bar">${notes}${controls}<div class="list-tools">${display}${typingControl}${exportControl}</div></div>`;
   const sortState = new Map(
     state.sort.map((sort) => [sort.columnId, sort.direction]),
   );

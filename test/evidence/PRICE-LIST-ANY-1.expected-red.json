@@ -358,7 +358,7 @@
     {
       "name": "pla-word-open-in-the-sign-in",
       "claim": "The word that keeps typed amounts stays closed in the real sign-in.",
-      "file": "db/migrations/0432_files_made.sql",
+      "file": "db/migrations/0445_explain_closed.sql",
       "original": "      ('addDerivedValue','$.**.savedRecords'),",
       "replacement": "      ('addDerivedValue','$.**.savedRecordsOpen'),",
       "test": {

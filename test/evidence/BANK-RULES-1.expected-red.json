@@ -1,0 +1,568 @@
+{
+  "version": 1,
+  "packet": "BANK-RULES-1",
+  "entries": [
+    {
+      "name": "row-books-once",
+      "claim": "Repeated posting: a row has one live make that books it, whoever writes; without the index a second one stands beside it.",
+      "file": "db/migrations/0439_row_makes.sql",
+      "original": "CREATE UNIQUE INDEX row_makes_books_once ON",
+      "replacement": "CREATE INDEX row_makes_books_once ON",
+      "test": {
+        "files": ["test/postgres/row-make-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-walls.test.ts",
+          "name": "a row is booked once, and asked for once",
+          "expected": "did not match the regular expression /row_makes_books_once/u"
+        }
+      ]
+    },
+    {
+      "name": "row-asked-once",
+      "claim": "Repeated making: a row has one live make of each type that books nothing; without the index one line asks for its paper twice.",
+      "file": "db/migrations/0439_row_makes.sql",
+      "original": "CREATE UNIQUE INDEX row_makes_type_once ON",
+      "replacement": "CREATE INDEX row_makes_type_once ON",
+      "test": {
+        "files": ["test/postgres/row-make-beside.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-beside.test.ts",
+          "name": "a record that books nothing holds its line and stands beside the booking",
+          "expected": "expected to not match the regular expression /data-step-review/u"
+        }
+      ]
+    },
+    {
+      "name": "row-make-has-its-match",
+      "claim": "Wrong amount: a make says that it books a line only while the line is matched with an entry of that record, asked at commit.",
+      "file": "db/migrations/0439_row_makes.sql",
+      "original": "(NEW.record_type_id, NEW.record_id)) THEN RAISE EXCEPTION 'rowMake.notTied'; END IF;",
+      "replacement": "(NEW.record_type_id, NEW.record_id)) THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/row-make-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-walls.test.ts",
+          "name": "a make that books stands only with its match, and goes only with what was made",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/row-make-walls.test.ts",
+          "name": "another company and a type that is not theirs to read tell nothing",
+          "expected": "deep-equal|deepEqual"
+        }
+      ]
+    },
+    {
+      "name": "row-make-goes-with-its-record",
+      "claim": "Repeated posting: a row is let go only when what was made of it is taken back; without the check it is booked again beside an entry that stands.",
+      "file": "db/migrations/0439_row_makes.sql",
+      "original": "    RAISE EXCEPTION 'rowMake.notTakenBack'; END IF;",
+      "replacement": "    NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/row-make-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-walls.test.ts",
+          "name": "a make that books stands only with its match, and goes only with what was made",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "row-make-of-this-press",
+      "claim": "A record nobody made of the row: a make is kept only for a record its person made in this very transaction.",
+      "file": "db/migrations/0439_row_makes.sql",
+      "original": "     OR NOT EXISTS (SELECT FROM platform.record_writer_attempts m",
+      "replacement": "     OR false AND NOT EXISTS (SELECT FROM platform.record_writer_attempts m",
+      "test": {
+        "files": ["test/postgres/row-make-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-walls.test.ts",
+          "name": "a make is kept only for a record that was made just now",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "row-makes-of-one-company",
+      "claim": "Crossed company: the list of makes holds those of the company that is asked for alone.",
+      "file": "db/migrations/0439_row_makes.sql",
+      "original": "WHERE (m.tenant_id, m.environment_id, m.company_id) = (t, e, company)),",
+      "replacement": "WHERE (m.tenant_id, m.environment_id) = (t, e)),",
+      "test": {
+        "files": ["test/postgres/row-make-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-walls.test.ts",
+          "name": "another company and a type that is not theirs to read tell nothing",
+          "expected": "deep-equal|deepEqual"
+        }
+      ]
+    },
+    {
+      "name": "row-makes-of-readable-types",
+      "claim": "Wider reading: a make of a record type this person may not read is not told.",
+      "file": "db/migrations/0439_row_makes.sql",
+      "original": "    WHERE m.record_type_id IN (SELECT s.record_type_id FROM seen s)",
+      "replacement": "    WHERE m.record_type_id IS NOT NULL OR EXISTS (SELECT FROM seen s)",
+      "test": {
+        "files": ["test/postgres/row-make-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-walls.test.ts",
+          "name": "another company and a type that is not theirs to read tell nothing",
+          "expected": "deep-equal|deepEqual"
+        }
+      ]
+    },
+    {
+      "name": "row-match-not-undone-alone",
+      "claim": "Wrong books: the match of a booked line is undone only with its booking; without the check the entry stands and the line is open.",
+      "file": "db/migrations/0439_row_makes.sql",
+      "original": "AND m.live AND north_star_internal.bank_line_made(m.line_id, true)) THEN RAISE EXCEPTION 'bank.lineBooked'; END IF;",
+      "replacement": "AND m.live AND north_star_internal.bank_line_made(m.line_id, true)) THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/row-make.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make.test.ts",
+          "name": "one press undoes entry and match; neither goes alone",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "row-make-holds-its-line",
+      "claim": "Repeated making: a line that something was made of is not taken back with its file, or it comes in anew and is made a second time.",
+      "file": "db/migrations/0439_row_makes.sql",
+      "original": "IF north_star_internal.bank_line_made(NEW.line_id, false) THEN RAISE EXCEPTION 'bank.lineBooked'; END IF;",
+      "replacement": "IF north_star_internal.bank_line_made(NEW.line_id, false) THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/row-make-beside.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-beside.test.ts",
+          "name": "a record that books nothing holds its line and stands beside the booking",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "row-rule-goes-one-way",
+      "claim": "Wrong amount: a rule for money out does not fit money that comes back.",
+      "file": "packages/postgres-provider/src/row-rule-judge.ts",
+      "original": "else if (direction && row.cents! < 0n !== (direction === 'out'))",
+      "replacement": "else if (!direction && row.cents! < 0n !== (direction === 'out'))",
+      "test": {
+        "files": ["test/postgres/row-make.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make.test.ts",
+          "name": "a line of 851.00 names its best guess and the reason; money that comes back fits nothing",
+          "expected": "almost fits"
+        }
+      ]
+    },
+    {
+      "name": "row-rule-once-names-the-other",
+      "claim": "Paid twice: a rule for one line in a month names the other one it fits, whatever that was booked by.",
+      "file": "packages/postgres-provider/src/row-rule-waits.ts",
+      "original": "  if (rule.once) {",
+      "replacement": "  if (rule.once && rule.alone) {",
+      "test": {
+        "files": ["test/postgres/row-make-beside.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-beside.test.ts",
+          "name": "once in a month: the other line is named, whatever it was booked by",
+          "expected": "RENT UNIT 4"
+        }
+      ]
+    },
+    {
+      "name": "row-balance-read-behind-the-lock",
+      "claim": "Wrong amount: a part worked out from a balance is worked out again when nobody else can book; without it two presses at once book the interest of June on the balance before May.",
+      "file": "packages/postgres-provider/src/row-make.ts",
+      "original": "if (stillSo && !(await stillSo())) throw",
+      "replacement": "if (stillSo && plan.acts.length > 99 && !(await stillSo())) throw",
+      "test": {
+        "files": ["test/postgres/row-make-beside.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-beside.test.ts",
+          "name": "a part of a balance: the earlier line is named, and the figure is asked again behind the lock",
+          "expected": "It is made and booked"
+        }
+      ]
+    },
+    {
+      "name": "row-balance-of-the-right-side",
+      "claim": "Wrong amount: interest is taken on what is owed, never on what was paid too much.",
+      "file": "packages/postgres-provider/src/row-rule-judge.ts",
+      "original": "return owed > 0n ? owed : 0n;",
+      "replacement": "return owed > 0n ? owed : -owed;",
+      "test": {
+        "files": ["test/postgres/row-make-beside.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-beside.test.ts",
+          "name": "a part of a balance: the earlier line is named, and the figure is asked again behind the lock",
+          "expected": "comes to 0"
+        }
+      ]
+    },
+    {
+      "name": "row-undo-asks-what-stands",
+      "claim": "Repeated posting: a bill that a person issued and that still stands holds its line; were it told as voided, the line would be free and booked a second time.",
+      "file": "db/migrations/0439_row_makes.sql",
+      "original": "THEN NULL ELSE 'issued' END; END IF;",
+      "replacement": "THEN NULL ELSE 'voided' END; END IF;",
+      "test": {
+        "files": ["test/postgres/row-make-undo.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-undo.test.ts",
+          "name": "a draft bill that a person issued holds its line until it is voided, with its entries",
+          "expected": "expected to not match the regular expression /data-step-review/u"
+        },
+        {
+          "file": "test/postgres/row-make-undo.test.ts",
+          "name": "a draft bill that a person issued holds its line until it is voided, also where it writes none",
+          "expected": "expected to not match the regular expression /data-step-review/u"
+        }
+      ]
+    },
+    {
+      "name": "row-undo-without-a-rule",
+      "claim": "Held for good: what a rule made can be undone when every rule is taken off; were the rules asked that stand now, the line could never be opened again.",
+      "file": "packages/postgres-provider/src/row-make.ts",
+      "original": "      company !== null &&\n      (await rowsOf(view, {",
+      "replacement": "      company !== null &&\n      rulesOf(view).length > 0 &&\n      (await rowsOf(view, {",
+      "test": {
+        "files": ["test/postgres/row-make-undo.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-undo.test.ts",
+          "name": "what a rule made is undone when every rule is taken off",
+          "expected": "The button “Undo the booking” is missing where every rule is taken off."
+        }
+      ]
+    },
+    {
+      "name": "row-rule-keeps-its-undo",
+      "claim": "Held for good: a change of the design after which the undo of a rule would not run is refused; without it a row is booked and cannot be opened again.",
+      "file": "packages/customization/src/apply.ts",
+      "original": "    if (without)\n",
+      "replacement": "    if (without && patches.length > 99)\n",
+      "test": {
+        "files": ["test/unit/declare-row-rule-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-row-rule-customize.test.ts",
+          "name": "a later change that takes the undo of a rule away is refused, by the name of the rule",
+          "expected": "refused"
+        },
+        {
+          "file": "test/unit/declare-row-rule-customize.test.ts",
+          "name": "a rule goes by itself only by a second change of a person",
+          "expected": "applied"
+        }
+      ]
+    },
+    {
+      "name": "row-two-lines-two-people",
+      "claim": "Nothing is lost between two bookkeepers: a booking takes the company as the record that is made next takes it; taken shared, two people at two lines each hold a share, and one of them is stopped.",
+      "file": "db/migrations/0439_row_makes.sql",
+      "original": "($1, $2, $3) FOR NO KEY UPDATE) c', master)",
+      "replacement": "($1, $2, $3) FOR SHARE) c', master)",
+      "test": {
+        "files": ["test/postgres/row-make-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-edges.test.ts",
+          "name": "two people at two different lines at once: both are booked",
+          "expected": "somebody else is working on the same records"
+        }
+      ]
+    },
+    {
+      "name": "row-exact-asks-what-is-open",
+      "claim": "Booked twice: a rule books a row with nobody reading it only where nothing open could be it; without the question the rent is booked beside its open bill.",
+      "file": "packages/postgres-provider/src/row-bank-beside.ts",
+      "original": "  const found = find();\n",
+      "replacement": "  const found = null as ReturnType<typeof find>;\n",
+      "test": {
+        "files": ["test/postgres/row-make-all.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-all.test.ts",
+          "name": "whatever is open and could be the row instead makes it ask, however old it is",
+          "expected": "this row|these"
+        }
+      ]
+    },
+    {
+      "name": "row-exact-asks-own-money",
+      "claim": "Booked wrongly: money between two own accounts is no cost, so a line with its other side open is never exact.",
+      "file": "packages/postgres-provider/src/row-bank-beside.ts",
+      "original": "  if (move)\n",
+      "replacement": "  if (move && move.other)\n",
+      "test": {
+        "files": ["test/postgres/row-make-all.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-all.test.ts",
+          "name": "whatever is open and could be the row instead makes it ask, however old it is",
+          "expected": "this row|these"
+        }
+      ]
+    },
+    {
+      "name": "row-refused-stops-no-other",
+      "claim": "Lost bookings: a row that is refused in the middle stops no other, and the answer names it.",
+      "file": "packages/postgres-provider/src/row-make-all.ts",
+      "original": "              says.push(`${nameOf(one.row)}: ${whyWords(why)}`);\n",
+      "replacement": "              if (why) break;\n              says.push(`${nameOf(one.row)}: ${whyWords(why)}`);\n",
+      "test": {
+        "files": ["test/postgres/row-make-all.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-all.test.ts",
+          "name": "a row that is refused in the middle stops no other, and is named with the reason",
+          "expected": "(?:Nothing was|One row is|2 rows are) booked\\. (?!1 was not booked)"
+        }
+      ]
+    },
+    {
+      "name": "row-alone-where-it-was-looked-at",
+      "claim": "Nobody asked: a rule goes by itself only in a company for which somebody saw what it would have done.",
+      "file": "db/migrations/0439_row_makes.sql",
+      "original": "    AND EXISTS (SELECT FROM platform.row_rule_looks l WHERE",
+      "replacement": "    AND NOT EXISTS (SELECT FROM platform.row_rule_looks l WHERE false AND",
+      "test": {
+        "files": ["test/postgres/row-make-itself.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-itself.test.ts",
+          "name": "not before it was looked at for this company; then what is exact, told as its own",
+          "expected": "\"booked\":[1-9]"
+        },
+        {
+          "file": "test/postgres/row-make-itself.test.ts",
+          "name": "only in an open run of the person it is done for",
+          "expected": "A person is asked"
+        }
+      ]
+    },
+    {
+      "name": "row-alone-in-their-own-run",
+      "claim": "Nobody asked: only in an open run of the person whose rights hold.",
+      "file": "db/migrations/0439_row_makes.sql",
+      "original": "= (t, e, company, made#>>'{proof,run}', 'open', person))\n",
+      "replacement": "= (t, e, company, made#>>'{proof,run}', 'open', person) OR true)\n",
+      "test": {
+        "files": ["test/postgres/row-make-itself.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-itself.test.ts",
+          "name": "only in an open run of the person it is done for",
+          "expected": "A person is asked"
+        }
+      ]
+    },
+    {
+      "name": "row-alone-counts-the-run",
+      "claim": "Limits passed by: what the run booked before counts in the company's limit; else ten rents pass a limit for one.",
+      "file": "packages/postgres-provider/src/row-make-all.ts",
+      "original": "          [...run.done, ...mine],",
+      "replacement": "          [...run.done],",
+      "test": {
+        "files": ["test/postgres/row-make-itself.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-itself.test.ts",
+          "name": "the limits of the AI count what the run did, each deed written down first",
+          "expected": "\"booked\":3"
+        }
+      ]
+    },
+    {
+      "name": "row-alone-asks-the-account",
+      "claim": "Nobody asked: a company that said for an account that a person is asked, or up to which amount, is held to it before a deed is written down, and reads why; the match refuses it as well.",
+      "file": "packages/postgres-provider/src/row-make-all.ts",
+      "original": "        asksAPerson ??\n",
+      "replacement": "        (asksAPerson && null) ??\n",
+      "test": {
+        "files": ["test/postgres/row-make-itself.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-itself.test.ts",
+          "name": "what the company said of the account holds over the rule",
+          "expected": "A person is asked for this one here"
+        },
+        {
+          "file": "test/postgres/row-make-itself.test.ts",
+          "name": "nothing goes alone while another own company was not looked at",
+          "expected": "\"booked\":1"
+        }
+      ]
+    },
+    {
+      "name": "row-exact-again-behind-the-locks",
+      "claim": "Booked twice: a row is looked at whole once more when nobody else can book; a bill that came since is found.",
+      "file": "packages/postgres-provider/src/row-make-all.ts",
+      "original": "        if (now) return now.digest === digest;\n        const [why] = again.left;\n        if (why) throw new RowRefusal('refused', why.why);\n        return false;",
+      "replacement": "        void now;\n        void digest;\n        return true;",
+      "test": {
+        "files": ["test/postgres/row-make-itself.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-itself.test.ts",
+          "name": "a bill that comes after the look is found behind the locks, and nothing is booked",
+          "expected": "\"booked\":1"
+        }
+      ]
+    },
+    {
+      "name": "row-exact-knows-whose-a-payment-is",
+      "claim": "Booked twice: two payments to one party that the bank took in one sum are open entries of that party; without whose they are the rent is booked once more.",
+      "file": "packages/postgres-provider/src/row-bank-beside.ts",
+      "original": "          if (named.length)\n",
+      "replacement": "          if (named.length && !pays)\n",
+      "test": {
+        "files": ["test/postgres/row-make-open.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-open.test.ts",
+          "name": "two payments to one party that the bank took in one sum are not booked as rent once more",
+          "expected": "this row"
+        },
+        {
+          "file": "test/postgres/row-make-open.test.ts",
+          "name": "a payment of another amount to whom the text names, or whose number it says, makes it ask",
+          "expected": "this row"
+        },
+        {
+          "file": "test/postgres/row-make-open.test.ts",
+          "name": "the button that matches a line and the rules are asked about the same lines",
+          "expected": "is booked by a rule, and the match knows"
+        }
+      ]
+    },
+    {
+      "name": "row-exact-asks-who-may-not-see-a-payment",
+      "claim": "Booked twice: who may not read payments is told that an open entry of one was not seen, and nothing of that account is exact.",
+      "file": "packages/postgres-provider/src/row-bank-beside.ts",
+      "original": "      else if (type.pays) keptTypes.add(type.item.entityId);\n",
+      "replacement": "      else if (type.pays) keptTypes.clear();\n",
+      "test": {
+        "files": ["test/postgres/row-make-open.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-open.test.ts",
+          "name": "whoever may not read payments is told so, on the account they stand on alone",
+          "expected": "books these 2 rows[\\s\\S]*NOTHING OPEN"
+        }
+      ]
+    },
+    {
+      "name": "row-exact-asks-what-the-match-lets-pass",
+      "claim": "Booked twice: a bill that the match takes with the difference the company allows is not booked beside it by a rule.",
+      "file": "packages/postgres-provider/src/row-bank-beside.ts",
+      "original": "                within: allowedOn(told.accounts[line.accountId], row),\n",
+      "replacement": "                within: 0 * allowedOn(told.accounts[line.accountId], row),\n",
+      "test": {
+        "files": ["test/postgres/row-make-open.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-open.test.ts",
+          "name": "the button that matches a line and the rules are asked about the same lines",
+          "expected": "is booked by a rule, and the match knows"
+        }
+      ]
+    },
+    {
+      "name": "row-kept-column-hides-no-rule",
+      "claim": "Booked wrongly: a rule that goes by a column kept from the person seems not to fit, so the other one is alone; the list counts as not shown whole.",
+      "file": "packages/postgres-provider/src/row-make-all.ts",
+      "original": "        const kept = seen && readsKept(source, rules, seen.withheld);\n",
+      "replacement": "        const kept = seen && readsKept(source, rules, []);\n",
+      "test": {
+        "files": ["test/postgres/row-make-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-kept.test.ts",
+          "name": "two rules fit: who is not shown the column of one is told the list is not whole",
+          "expected": "North pier 7 Loose moorings Berth check"
+        }
+      ]
+    },
+    {
+      "name": "row-kept-column-is-no-look",
+      "claim": "Nobody asked: who was not shown a column that a rule of the list goes by did not see what the rule would have done, and no look is noted.",
+      "file": "packages/postgres-provider/src/row-rule-trial.ts",
+      "original": "readsKept(source, [rule, ...others], seen.withheld)",
+      "replacement": "readsKept(source, [rule, ...others], [])",
+      "test": {
+        "files": ["test/postgres/row-make-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-kept.test.ts",
+          "name": "nor is it noted that such a person was shown what the rule would have done",
+          "expected": "the rule may go by itself in this company"
+        }
+      ]
+    },
+    {
+      "name": "row-alone-not-beside-an-unseen-company",
+      "claim": "Nobody asked: while lines of another own company were not looked at, no line goes alone; it may be money between the two.",
+      "file": "packages/postgres-provider/src/row-bank-beside.ts",
+      "original": "      if (told.elsewhere) alone.set(row.key, ELSEWHERE);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/row-make-itself.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-itself.test.ts",
+          "name": "nothing goes alone while another own company was not looked at",
+          "expected": "\"booked\":1"
+        }
+      ]
+    }
+  ]
+}

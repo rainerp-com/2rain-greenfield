@@ -462,7 +462,9 @@ import {
   momentCell,
 } from '../../runtime/src/excel-file.js';
 import { csvOfCells } from '../../runtime/src/report-csv-cell.js';
+import type { SourceAskAnswer } from '../../runtime/src/sources-answer.js';
 import {
+  runSource,
   runSourceReport,
   sourceReadable,
   type SourceRun,
@@ -1301,24 +1303,39 @@ export type RecordFactReader = (
   queryCatalog: unknown,
 ) => Promise<SemanticRecordDto>;
 
+/** The rows of a raised record by the table they go into, in table order. */
+export const raisedByTable = ({
+  tables,
+  rows,
+}: Pick<RaisedCreateLines, 'tables' | 'rows'>) =>
+  tables.map((into, at) => ({
+    into,
+    rows: rows.filter(({ parentRelationId }) =>
+      parentRelationId === undefined
+        ? at === 0
+        : parentRelationId === into.parentRelationId,
+    ),
+  }));
+
 /**
  * The only PostgreSQL interpreter for compiled Q0/Q1/O0 module projections.
  * Canonical registration stays data: no module name or handler appears here.
  */
 /** X5-DOCGEN slice 1: the lines Raise hands the target's create (N1). */
 export interface RaisedCreateLines {
-  /** Absent when the target has no line table (then `rows` is empty). */
-  readonly lines?:
-    | {
-        readonly lineEntityId: string;
-        readonly parentRelationId: string;
-        readonly lineNumberFieldId?: string | undefined;
-        /** MAKE-STOCK-1: the one line is made from the record itself. (The
-         * rules of every made line read what it links to, ROLE-LINE-1.) */
-        readonly readsLinks?: true;
-      }
-    | undefined;
+  /** The line tables its rows go into, in this order (OUTSIDE-1-A5: several);
+   * none when the target has no line table (then `rows` is empty). */
+  readonly tables: readonly {
+    readonly lineEntityId: string;
+    readonly parentRelationId: string;
+    readonly lineNumberFieldId?: string | undefined;
+    /** MAKE-STOCK-1: the one line is made from the record itself. (The
+     * rules of every made line read what it links to, ROLE-LINE-1.) */
+    readonly readsLinks?: true;
+  }[];
   readonly rows: readonly {
+    /** Which of `tables`; the first one if not said. */
+    readonly parentRelationId?: string | undefined;
     readonly values: Readonly<Record<string, ImmutableJsonValue>>;
     /** Copied line links (fix round 1, P2); the parent link is added here. */
     readonly relations: Readonly<Record<string, string>>;
@@ -1664,6 +1681,7 @@ export class PostgresModuleRuntimeInterpreter
       storage: (client) =>
         this.#loadPinnedStorageTarget(client, { view, context }),
       ask: queries.askRests(view, company),
+      askIn: (other) => queries.askRests(view, other),
       queries,
       remaining,
       groups,
@@ -1680,13 +1698,19 @@ export class PostgresModuleRuntimeInterpreter
     const verifyAuthority = (client: PoolClient) =>
       verifyReportAuthority(client, view, remaining);
     const answer = await runSourceReport(
-      this.#sourceRun(view, input.company, queries, remaining, limits),
+      {
+        ...this.#sourceRun(view, input.company, queries, remaining, limits),
+        ...(input.export && { figuresOnly: true as const }),
+      },
       engine,
       input.parameters,
     );
     if (answer.kind !== 'source') return answer;
     // The minute it was made is no part of what it says: a file asked for a
-    // little later holds the same.
+    // little later holds the same. Nor is by what its lines are taken apart:
+    // the file has the figures alone.
+    const { explained: _apart, ...figures } = answer;
+    void _apart;
     const resultDigest = reportHash([
       view.principalId,
       view.tenantId,
@@ -1698,7 +1722,7 @@ export class PostgresModuleRuntimeInterpreter
       report.revision.revisionId,
       input.parameters,
       {
-        ...answer,
+        ...figures,
         made: null,
         ...(answer.workedOut && {
           workedOut: { ...answer.workedOut, asAt: null },
@@ -1706,17 +1730,9 @@ export class PostgresModuleRuntimeInterpreter
       },
     ]);
     const page = { ...answer, resultDigest };
+    if (!input.export) return this.#toldSource(view, page, remaining, limits);
     if (Buffer.byteLength(JSON.stringify(page)) > limits.bytes)
       return { kind: 'narrow' };
-    if (!input.export) {
-      await withTrustedRequestTransaction(
-        this.pool,
-        trustedContextForRequestRuntimeView(view),
-        verifyAuthority,
-        remaining,
-      );
-      return page;
-    }
     // The file holds what the page showed; when that changed, look again.
     if (input.export.resultDigest !== resultDigest) return { kind: 'refresh' };
     const called = input.export.companyName ?? input.company;
@@ -1745,6 +1761,50 @@ export class PostgresModuleRuntimeInterpreter
       today: page.today,
       rows: page.parts.reduce((all, part) => all + part.rows.length, 0),
     });
+  }
+
+  /** The one step after a reading, for a page and for a question: not too much,
+   * and the person's right asked once more. Whoever lost it is told nothing. */
+  async #toldSource<T extends object>(
+    view: GroupedExecution['view'],
+    page: T,
+    remaining: () => number,
+    { bytes }: Pick<ReportLimits, 'bytes'>,
+  ): Promise<T | { readonly kind: 'narrow' }> {
+    if (Buffer.byteLength(JSON.stringify(page)) > bytes)
+      return { kind: 'narrow' };
+    await withTrustedRequestTransaction(
+      this.pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) => verifyReportAuthority(client, view, remaining),
+      remaining,
+    );
+    return page;
+  }
+
+  /** BOOKS-ASK-1: the same reading for whoever asks it in words. */
+  async executeSourceAsk({
+    view,
+    company,
+    reads,
+    parameters,
+    taking,
+    queries,
+    remaining,
+  }: Parameters<
+    NonNullable<SemanticQueryExecutor['executeSourceAsk']>
+  >[0]): Promise<SourceAskAnswer> {
+    return this.#toldSource(
+      view,
+      await runSource(
+        this.#sourceRun(view, company, queries, remaining, this.#reportLimits),
+        reads,
+        parameters,
+        taking,
+      ),
+      remaining,
+      this.#reportLimits,
+    );
   }
 
   /** Whether the engine shows this person anything here (menus, links). */
@@ -5168,18 +5228,19 @@ export class PostgresModuleRuntimeInterpreter
       ? templateCreateSurface(request.view, request.definition.operationId)
       : undefined;
     const verifier = this.#documentNumbers === 'verificationSentinel';
-    const lines =
-      surface?.recordTemplateBinding.body.lineEntityId ??
-      raised?.lines?.lineEntityId;
+    const templateLines = surface?.recordTemplateBinding.body.lineEntityId;
+    const lines = templateLines
+      ? [templateLines]
+      : (raised?.tables.map(({ lineEntityId }) => lineEntityId) ?? []);
     const needsQuantityLock =
       request.definition.inputContract?.quantityEntries?.length ||
-      (lines &&
+      (lines.length > 0 &&
         parsePinnedOperationCatalog(
           request.view.projections.operation.payload,
         ).some(
           (op) =>
             op.effect.kind === 'createRecordEffect' &&
-            op.effect.entity.targetId === lines &&
+            lines.includes(op.effect.entity.targetId) &&
             'inputContract' in op &&
             Boolean(op.inputContract?.quantityEntries?.length),
         ));
@@ -5359,9 +5420,22 @@ export class PostgresModuleRuntimeInterpreter
               ([fieldId, value]) =>
                 value !== null && dateTimeCheck(currentEntity, fieldId),
             );
-            const calendar = touchesDateTime
-              ? await readBusinessCalendar(client)
-              : null;
+            // OUTSIDE-1-A5: and the lines a button makes with it.
+            const linesTouchDateTime = (raised?.tables ?? []).some(
+              ({ lineEntityId }) => {
+                const line = requiredEntity(currentStorage, lineEntityId);
+                return raised!.rows.some(({ values }) =>
+                  Object.entries(values).some(
+                    ([fieldId, value]) =>
+                      value !== null && dateTimeCheck(line, fieldId),
+                  ),
+                );
+              },
+            );
+            const calendar =
+              touchesDateTime || linesTouchDateTime
+                ? await readBusinessCalendar(client)
+                : null;
             const dated = datedBindings(
               request.view.projections.operation.payload,
             );
@@ -5597,18 +5671,19 @@ export class PostgresModuleRuntimeInterpreter
                         ),
                       ],
                     },
-                    ...(raised?.lines
-                      ? [
-                          {
-                            entityId: raised.lines.lineEntityId,
-                            links: [
-                              ...raised.rows,
-                              ...(raised.further ?? []).flatMap(
-                                ({ rows }) => rows,
-                              ),
-                            ].map((row) => row.relations ?? {}),
-                          },
-                        ]
+                    ...(raised
+                      ? raisedByTable({
+                          tables: raised.tables,
+                          rows: [
+                            ...raised.rows,
+                            ...(raised.further ?? []).flatMap(
+                              ({ rows }) => rows,
+                            ),
+                          ],
+                        }).map(({ into, rows }) => ({
+                          entityId: into.lineEntityId,
+                          links: rows.map((row) => row.relations ?? {}),
+                        }))
                       : []),
                   ],
                   entered.editCompany ?? writerCompany(currentEntity, entered),
@@ -5982,14 +6057,30 @@ export class PostgresModuleRuntimeInterpreter
                       },
                       surfacePayload,
                     );
+                    // OUTSIDE-1-A5: a date with a time, as the create of such a
+                    // line takes it.
+                    const timed = Object.keys(given.patch).some((fieldId) =>
+                      dateTimeCheck(line, fieldId),
+                    )
+                      ? await resolveDateTimeInput(
+                          client,
+                          line,
+                          currentStorage,
+                          create.effect.kind,
+                          given,
+                          calendar,
+                          null,
+                          null,
+                        )
+                      : given;
                     const seed = verifier
-                      ? given
+                      ? timed
                       : await withCostFor(
                           client,
                           request.view,
                           line,
                           create,
-                          given,
+                          timed,
                           true,
                         );
                     // ADR-0094 gap d: the template path derives, locks and
@@ -6140,28 +6231,35 @@ export class PostgresModuleRuntimeInterpreter
                 } else if (raised && raised.rows.length > 0) {
                   // X5-DOCGEN slice 1 (N1): Raise's lines, built by the server
                   // from the source's stored lines, through the same path.
-                  const into = raised.lines;
                   // The button's own cap, 100 for most, was asked before this.
-                  if (!into || raised.rows.length > DOCGEN_BACK_LINE_CAP)
+                  const lists = raisedByTable(raised);
+                  if (
+                    raised.rows.length > DOCGEN_BACK_LINE_CAP ||
+                    lists.reduce((sum, one) => sum + one.rows.length, 0) !==
+                      raised.rows.length
+                  )
                     throw failure(
                       'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
-                      `Raise copies up to ${String(DOCGEN_BACK_LINE_CAP)} lines into a line table.`,
+                      `Raise copies up to ${String(DOCGEN_BACK_LINE_CAP)} lines into its line tables.`,
                       request.definition.operationId,
                     );
-                  await insertCreatedLines(
-                    lineCreateFor(into.lineEntityId),
-                    into.parentRelationId,
-                    raised.rows.map((row, index) => ({
-                      recordId: randomUUID(),
-                      relations: row.relations,
-                      values: into.lineNumberFieldId
-                        ? {
-                            ...row.values,
-                            [into.lineNumberFieldId]: String(index + 1),
-                          }
-                        : row.values,
-                    })),
-                  );
+                  // OUTSIDE-1-A5: list after list, then the totals once.
+                  for (const { into, rows } of lists)
+                    if (rows.length)
+                      await insertCreatedLines(
+                        lineCreateFor(into.lineEntityId),
+                        into.parentRelationId,
+                        rows.map((row, index) => ({
+                          recordId: randomUUID(),
+                          relations: row.relations,
+                          values: into.lineNumberFieldId
+                            ? {
+                                ...row.values,
+                                [into.lineNumberFieldId]: String(index + 1),
+                              }
+                            : row.values,
+                        })),
+                      );
                   await requireCreatedTotals();
                 }
                 return Object.freeze({

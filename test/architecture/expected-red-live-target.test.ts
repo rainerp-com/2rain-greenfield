@@ -811,7 +811,7 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 2905;
+const CLASSIFIED = 2952;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -822,12 +822,12 @@ const CLASSIFIED = 2905;
  * into functions that stand (WEAR-1).
  */
 const PINNED_UNCLASSIFIED = [
-  'as-closed-sql', // DO block (it adds the steps' own name to staff_part_waits; nothing later rewrites it)
   // ASK-PERSON-1: it changes a body by its text, in a DO; read by hand, and run red.
   'ask-own-person-answers',
   // BATCH-294: they change the text a DO puts into staff_part_waits; read by hand, and run red.
   'b294-by-itself-in-a-set',
   'b294-words-in-a-set',
+  'b296-closed-part-inside-a-set', // DO-block clause (0444 staff_part_waits; the text that stands, nothing later restates it)
   'bank-explicit-only', // DO-block UPDATE (0201 bank engine grant rows explicit-only; nothing later rewrites them)
   'batch-257-send-recorded-by-a-robot', // DO-block trigger list (0245: the sends' rows)
   'batch-257-tracking-yes-by-a-robot', // DO-block trigger list (0245: the tracking switch's row)
@@ -879,6 +879,7 @@ const PINNED_UNCLASSIFIED = [
   'x30-refuse-pending-legacy-amendment', // one-shot DO check (0122)
   'x30-refuse-pending-legacy-approval', // one-shot DO check (0122)
   'x38-edition-across-definitions', // unnamed UNIQUE (0124 customer_statement_captures)
+  'xp1-every-pair', // a setting of a function (0446 ledger_source_lines; nothing later restates it)
 ];
 
 test('every migration-targeted expected-red control mutates the live definition', () => {

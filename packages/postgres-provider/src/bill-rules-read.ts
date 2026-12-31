@@ -6,6 +6,7 @@
  * only, in the transaction of whoever asks, under the module role.
  */
 import {
+  agreedMinor,
   agreedOptions,
   BILL_RULE_WORDS,
   depositParts,
@@ -579,7 +580,7 @@ export async function followingDeposit(
   ).rows[0];
   if (kept?.currency && kept.currency !== currency)
     return { parts: new Map(), left: 0n, otherCurrency: kept.currency };
-  const agreed = minor(kept?.amount);
+  const agreed = agreedMinor(kept?.amount);
   const stage = stageFieldOf(view, record.entityId);
   // Beside the one that is billed now, only what the design says was taken up
   // takes a part, as for the rest of an agreed price (`restOf`): a stage that a
@@ -635,16 +636,8 @@ export async function followingDeposit(
       )
       .map(({ id, amount }): DepositLine => ({
         id,
-        agreedMinor: minor(amount),
+        agreedMinor: agreedMinor(amount),
         fixedMinor: fixed.get(id) ?? null,
       })),
   );
 }
-
-const minor = (value: string | null | undefined): bigint => {
-  const match = /^(-?)(\d+)(?:\.(\d{1,2})0*)?$/u.exec(value?.trim() ?? '');
-  if (!match) return 0n;
-  const units =
-    BigInt(match[2]!) * 100n + BigInt((match[3] ?? '').padEnd(2, '0'));
-  return match[1] ? -units : units;
-};

@@ -6,8 +6,8 @@
       "name": "b282-linked-papers-taken-out",
       "claim": "What an invoice and its bill between two own companies both have open is taken out of receivable and of payable, the same amount.",
       "file": "packages/postgres-provider/src/companies-together.ts",
-      "original": "mine.line.between -= taken;",
-      "replacement": "mine.line.between -= taken - taken;",
+      "original": "takeOff(mine.held, taken);",
+      "replacement": "takeOff(mine.held, taken - taken);",
       "test": {
         "files": ["test/unit/companies-together-sums.test.ts"]
       },
@@ -23,7 +23,7 @@
       "name": "b282-unread-is-not-nothing",
       "claim": "Linked papers that could not be read are named as not taken out, never passed over.",
       "file": "packages/postgres-provider/src/companies-together.ts",
-      "original": "if (!rows) return [{ ...between, taken: null, why: 'unread' }];",
+      "original": "if (!rows) return [{ seller, buyer, taken: null, why: 'unread' }];",
       "replacement": "if (!rows) return [];",
       "test": {
         "files": ["test/unit/companies-together-sums.test.ts"]

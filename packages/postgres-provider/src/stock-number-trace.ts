@@ -16,6 +16,7 @@ import {
 import { documentStockCompanionId } from './inventory-posting-service.js';
 import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 import { mayReadMovements, moduleRead } from './stock-numbers-read.js';
+import { exactText } from './exact-quantity.js';
 
 /**
  * LOT-SERIAL-2 part C: "Where did this number go". Every movement of one lot
@@ -457,8 +458,4 @@ function scaled(value: string): bigint {
   const units = BigInt(whole! + fraction.padEnd(18, '0'));
   return negative ? -units : units;
 }
-function text(value: bigint): string {
-  const digits = (value < 0n ? -value : value).toString().padStart(19, '0');
-  const fraction = digits.slice(-18).replace(/0+$/u, '');
-  return `${value < 0n ? '-' : ''}${digits.slice(0, -18)}${fraction ? `.${fraction}` : ''}`;
-}
+const text = exactText;

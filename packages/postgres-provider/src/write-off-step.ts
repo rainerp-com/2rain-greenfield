@@ -31,6 +31,7 @@ import {
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import { readByAPerson } from '../../runtime/src/review-warnings.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { TickRowsLeft } from '../../runtime/src/tick-engine.js';
 import { storageOf } from './charge-so-far.js';
@@ -522,11 +523,13 @@ export function writeOffEngine(options: {
       } catch (error) {
         return whyNot(error);
       }
+      const words = readByAPerson(review);
       const agreed = {
         row: { ...row },
         reason: wanted.reason,
         day,
         account: [chosen.accountId, chosen.code, chosen.label],
+        ...(words && { warnings: words }),
         columns: review.columns.map(String),
         rows: review.rows.map((cells) => cells.map(String)),
       };
@@ -556,6 +559,7 @@ export function writeOffEngine(options: {
           {
             kind: 'follows',
             sentences: [
+              ...(words ?? []),
               'One credit note is made, issued and used on this invoice. The customer’s statement shows it, and nothing is owed on the invoice any more.',
               'If the customer pays after all: take the credit note off the invoice and void it, use the payment, and write off again what stays unpaid.',
             ],
@@ -573,7 +577,10 @@ export function writeOffEngine(options: {
                 const now = await press(view, shape, wanted, requestKey);
                 const same = (cells: readonly (readonly unknown[])[]) =>
                   JSON.stringify(cells.map((one) => one.map(String)));
-                if (same(now.rows) !== same(agreed.rows))
+                if (
+                  same(now.rows) !== same(agreed.rows) ||
+                  same([readByAPerson(now) ?? []]) !== same([words ?? []])
+                )
                   throw new TickRowsLeft([row.recordId]);
               },
             );

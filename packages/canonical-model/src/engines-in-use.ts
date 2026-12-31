@@ -10,6 +10,7 @@
  */
 import { conditionWords } from './condition.js';
 import { withChargeAsFigure } from './charge-figure-source.js';
+import { noBillYetRulesOf } from './no-bill-yet.js';
 import {
   engineCatalogue,
   engineSourceIndex,
@@ -21,7 +22,12 @@ import { formSourcesOnPages } from './first-page.js';
 import { hasCondition } from './list-conditions.js';
 import { isPageEntry, PAGE_FIGURES } from './page-entries.js';
 import type { RecordPart } from './record-parts.js';
-import { recordSourceList } from './record-sources.js';
+import {
+  RECORDS_PROVIDER,
+  recordSource,
+  recordSourceList,
+} from './record-sources.js';
+import { rowRulesIn, sourcesOfRules } from './row-rule.js';
 import type { SurfaceList } from './schemas.js';
 import { conditionValuesOf } from './source-list.js';
 import {
@@ -80,6 +86,27 @@ interface Design {
   readonly workflows?: readonly {
     readonly grants?: { readonly reads?: readonly string[] };
   }[];
+}
+
+/** The lists of the company in use: of a rule for rows, whole (BANK-RULES-1), and
+ * those a question of a button is picked from. A list of both stands once. */
+function listsOfTheCompany(
+  definition: unknown,
+  ofRules: readonly string[],
+  surfaces: NonNullable<Design['surfaces']>,
+) {
+  const whole = ofRules.flatMap((id) => {
+    const source =
+      recordSourceList(id) === null ? null : recordSource(definition, id);
+    return source ? [{ ...source, provider: RECORDS_PROVIDER }] : [];
+  });
+  const held = new Set<string>(whole.map(({ sourceId }) => sourceId));
+  return [
+    ...whole,
+    ...pickedRecords(definition, surfaces).filter(
+      ({ sourceId }) => !held.has(sourceId),
+    ),
+  ];
 }
 
 /** BOOKS-EASE-1: the lists of the company that a question is picked from, with
@@ -170,6 +197,10 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
       sources.add(id);
       figures.add(id);
     }
+  // BANK-RULES-1: a rule reads its rows, and figures of other sources. The lists
+  // of the company are worked out below, for its catalogue does not hold them.
+  const ofRules = sourcesOfRules(rowRulesIn(definition));
+  for (const id of ofRules) if (recordSourceList(id) === null) sources.add(id);
   // BOOKS-REPORT-1: so does a report; the lists of the company are no engine's.
   for (const { lifecycle, report } of surfaces) {
     const engine = lifecycle === 'retired' ? undefined : report?.body.engine;
@@ -177,6 +208,9 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
       if (read !== undefined && recordSourceList(read) === null)
         sources.add(read);
   }
+  // ACCRUE-1: a rule of what is expected adds up a list of another engine.
+  for (const { counted } of noBillYetRulesOf(definition))
+    if (counted) sources.add(counted.sourceId);
   // BOOKS-EASE-1: a question of a button names the list it is picked from.
   for (const sourceId of askedSources(surfaces, true)) sources.add(sourceId);
   // BOOKS-EASE-1: a field of a record's form is picked from a source.
@@ -185,7 +219,13 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
     if (fills?.length) sources.add(sourceId);
   const compared = lists.filter(({ list }) => list.views.some(hasCondition));
   const tickActions = bindTickActions(definition);
-  if (!sources.size && !figures.size && !compared.length && !tickActions.length)
+  if (
+    !sources.size &&
+    !figures.size &&
+    !compared.length &&
+    !tickActions.length &&
+    !ofRules.length
+  )
     return null;
   return Object.freeze({
     tickActions,
@@ -201,7 +241,7 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
         void ready;
         return sources.has(source.sourceId) ? [source] : [];
       }),
-      ...pickedRecords(definition, surfaces),
+      ...listsOfTheCompany(definition, ofRules, surfaces),
     ],
     figures: [...catalogue.figures.values()].filter(({ figureId }) =>
       figures.has(figureId),

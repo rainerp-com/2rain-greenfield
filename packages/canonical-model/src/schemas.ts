@@ -89,8 +89,10 @@ import { openItemSchemas } from './open-item-schema.js';
 import { documentEmailSchemas } from './document-email-schema.js';
 import { changeHistorySchemas } from './change-history.js';
 import { amountMatchingSchemas } from './amount-matching.js';
+import { rowRuleSchemas } from './row-rule.js';
 import { farDatesSchemas } from './far-dates.js';
 import { fileImportSchemas } from './file-import.js';
+import { oddRuleSchemas } from './odd-rules.js';
 import { partnerCodeSchemas } from './partner-codes.js';
 import { readyBeforeSchemas } from './ready-before.js';
 import { recordCodeSchemas } from './record-codes.js';
@@ -102,6 +104,7 @@ import {
   SOURCE_REPORT_VERSION,
   SourceReportChoicesSchema,
 } from './source-report.js';
+import { noBillYetSchemas } from './no-bill-yet.js';
 import { monthlyBookSchemas } from './monthly-books.js';
 import { placedThingSchemas } from './placed-things-schema.js';
 import { ownCompanyBillSchemas } from './own-company-bills.js';
@@ -3999,11 +4002,14 @@ const changeHistory = {
   ...changeHistorySchemas(CanonicalIdSchema),
   ...farDatesSchemas(CanonicalIdSchema),
   ...amountMatchingSchemas,
+  ...rowRuleSchemas,
 };
 // IMPORT-FILE-1: the record types whose list takes a file of records.
 const fileImport = fileImportSchemas(CanonicalIdSchema);
 // SCAN-1: the record types whose records can have codes.
 const recordCodes = recordCodeSchemas(CanonicalIdSchema);
+// EXPLAIN-1: what a company calls worth a look.
+const oddRules = oddRuleSchemas(CanonicalIdSchema);
 // COPY-RECORD-1: what a record takes along into a new one.
 const recordCopies = recordCopySchemas(CanonicalIdSchema);
 // PARTNER-CODES-1: the record types whose rows are the codes of a partner.
@@ -4014,7 +4020,11 @@ const readyBefore = readyBeforeSchemas(CanonicalIdSchema);
 // BUDGET-CHARTS-1: the owner-built type a company calls its budget.
 const companyBudget = companyBudgetSchemas(CanonicalIdSchema);
 // BOOKS-MONTH-1: which parts of the monthly books a company added.
-const monthlyBooks = monthlyBookSchemas(CanonicalIdSchema);
+const monthlyBooks = {
+  ...monthlyBookSchemas(CanonicalIdSchema),
+  // ACCRUE-1: what comes every month, so that it is missed when it does not.
+  ...noBillYetSchemas(CanonicalIdSchema),
+};
 // BOOKS-PARTS-1: the pages and statements of engines' parts that are placed.
 const placedThings = placedThingSchemas(CanonicalIdSchema);
 // INTERCO-BILL-1: which bill type an invoice becomes in our other companies.
@@ -4621,6 +4631,7 @@ const v6NormalizedShape = {
   ...changeHistory,
   ...fileImport,
   ...recordCodes,
+  ...oddRules,
   ...recordCopies,
   ...partnerCodes,
   ...newBeside,
@@ -4832,6 +4843,7 @@ const v6AuthoredShape = {
   ...changeHistory,
   ...fileImport,
   ...recordCodes,
+  ...oddRules,
   ...recordCopies,
   ...partnerCodes,
   ...newBeside,

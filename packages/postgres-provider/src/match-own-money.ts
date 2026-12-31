@@ -107,7 +107,7 @@ export function ownMoneyMatch(options: {
   readonly pool: Pool;
   readonly operationGateway: Pick<
     SemanticOperationGateway,
-    'invoke' | 'previewTaskEligibility'
+    'invoke' | 'previewTaskEligibility' | 'prepareIssueConfirmation'
   >;
   readonly mediation: SemanticOperationMediationAuthority;
   readonly deeds: MatchDeeds;

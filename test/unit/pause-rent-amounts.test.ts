@@ -16,6 +16,7 @@ import {
 import { endedStillTooMuch } from '../../packages/postgres-provider/src/billing-credited.js';
 import { refuseUnreadPauses } from '../../packages/postgres-provider/src/billing-generate.js';
 import { LONG, press, pressAll } from '../helpers/bill-at-cap.js';
+import { quoteUnder2025c } from '../helpers/billing-zone-data-label.js';
 import {
   at,
   atOnce,
@@ -343,20 +344,21 @@ test('a planned stop that is taken back says what stays uncharged if it begins f
 
 test('a quote made before this packet has the same digests, with and without a pause', () => {
   // Read from the code before the packet: who entered a time, when and why
-  // are words beside the figures and never part of them.
+  // are words beside the figures and never part of them. The result digest
+  // holds the machine's zone data version, so it is read under one label.
   for (const [use, input, result] of [
     [
       hire(7),
       '1a126ff900aaf7ea7d7882e8d61aa58951a522aa3fb76ce77b78ce8765c9ff9a',
-      '5c392d45182322b64409e4377be16dd74cc789e957457233660c4d7cc1297a02',
+      '35e06c1047035cc3802487d9931482f4856c58da5925e7bb9c2a533724828faf',
     ],
     [
       hire(9, { prices: { day: 100, week: 400 }, pauses: [[d(3), d(5)]] }),
       'c21003137c91575c6dc2e4f9e15fee55ea390a2aec43e68453b018c54312c94f',
-      'b64417d829687f574843da959cb50f1ca835c06c46bf1734ce783b036cdee564',
+      'f5f3015ec97f0aa14c83261ad69bc232cf15f2085060b062cddf1d549a5aff79',
     ],
   ] as const) {
-    const quote = atOnce(use);
+    const quote = quoteUnder2025c(atOnce(use));
     assert.deepEqual([quote.inputDigest, quote.resultDigest], [input, result]);
   }
 });

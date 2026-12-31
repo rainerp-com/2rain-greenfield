@@ -1,0 +1,568 @@
+{
+  "version": 1,
+  "packet": "ACCRUE-1",
+  "entries": [
+    {
+      "name": "ac1-second-made",
+      "claim": "The second of two people is given the draft of the first one. Without it they are told that something changed.",
+      "file": "packages/postgres-provider/src/no-bill-yet-action.ts",
+      "original": "again.found.row.state === 'drafted'",
+      "replacement": "again.found.row.state === 'here'",
+      "test": {
+        "files": ["test/postgres/no-bill-yet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet.test.ts",
+          "name": "two people press at one moment: one draft, dated the last day, that turns back the day after",
+          "expected": "the second person was not given the first one’s draft"
+        },
+        {
+          "file": "test/postgres/no-bill-yet.test.ts",
+          "name": "a bill of a later month stops nothing; the month carries 410.00 and the next 22.00",
+          "expected": "recordId must be a UUID"
+        }
+      ]
+    },
+    {
+      "name": "ac1-paper-came",
+      "claim": "A draft is not posted once the paper it was made for stands in its month: the month would carry both.",
+      "file": "packages/postgres-provider/src/no-bill-yet-post.ts",
+      "original": "if (all && found?.row.state === 'drafted') return null;",
+      "replacement": "if (all) return null;",
+      "test": {
+        "files": ["test/postgres/no-bill-yet-twice.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet-twice.test.ts",
+          "name": "the bill came before the Post: refused, with its name and amount",
+          "expected": "The input did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-twice.test.ts",
+          "name": "the bill is here and not posted: nothing is drafted beside it, and a draft made before is not posted",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "ac1-refusal-tells",
+      "claim": "Who may not read the bills cannot post past them: without the question their missing right would hide the bill that came, and the entry would stand beside it. What they read is the same whether one came or not.",
+      "file": "packages/postgres-provider/src/no-bill-yet-post.ts",
+      "original": "    !policy ||\n    !(await mayReadNoBillYet(queryGateway, policy, view, company, rules))\n",
+      "replacement": "    !policy\n",
+      "test": {
+        "files": ["test/postgres/no-bill-yet-twice.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet-twice.test.ts",
+          "name": "the bill came before the Post: refused, with its name and amount",
+          "expected": "it was posted, or something was told"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-twice.test.ts",
+          "name": "nothing came, and the person may not read the bills: the same words",
+          "expected": "it was posted, or something was told"
+        }
+      ]
+    },
+    {
+      "name": "ac1-carried",
+      "claim": "What is still not here is owed at every later month-end too. Without it the cost falls out of the books after one month.",
+      "file": "packages/canonical-model/src/no-bill-yet-work.ts",
+      "original": "if (month > end) continue;",
+      "replacement": "if (month !== end) continue;",
+      "test": {
+        "files": ["test/unit/no-bill-yet-work.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/no-bill-yet-work.test.ts",
+          "name": "a bill that stays away is carried to every month-end: January shows 410.00, not 0.00",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/unit/no-bill-yet-work.test.ts",
+          "name": "a supplier who stopped is not expected for ever, and what is carried stays",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/unit/no-bill-yet-work.test.ts",
+          "name": "a bill that is taken back later stood until then: that month owes nothing, the next one owes it again",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/no-bill-yet-work.test.ts",
+          "name": "an entry by hand that was it counts while it stands: after its way back January is 0.00 and not -410.00",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ac1-later-paper",
+      "claim": "Only a paper of the month itself, or before, settles it: one of a later month neither takes the row away nor stops the Post.",
+      "file": "packages/canonical-model/src/no-bill-yet-work.ts",
+      "original": "const inTime = all.filter(({ day }) => day <= lastDay);",
+      "replacement": "const inTime = all;",
+      "test": {
+        "files": ["test/unit/no-bill-yet-work.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/no-bill-yet-work.test.ts",
+          "name": "the power bill is missing: 410.00 from six months, and the difference falls into the next",
+          "expected": "strictly equal"
+        },
+        {
+          "file": "test/unit/no-bill-yet-work.test.ts",
+          "name": "a paper of a later month takes no row away and overtakes no draft",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ac1-average-of-five",
+      "claim": "A late bill beside its own month’s one counts for the empty month before it, so the average is of six months.",
+      "file": "packages/canonical-model/src/no-bill-yet-work.ts",
+      "original": "(left > usual &&",
+      "replacement": "(left > usual + 9 &&",
+      "test": {
+        "files": ["test/unit/no-bill-yet-work.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/no-bill-yet-work.test.ts",
+          "name": "whose month a paper is: the average counts six months, not five",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "ac1-closed-month",
+      "claim": "Nothing is offered for a month whose books are closed.",
+      "file": "packages/canonical-model/src/no-bill-yet-work.ts",
+      "original": "...(closedThrough === null ? [] : [monthOf(dayAfter(closedThrough))]),",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/no-bill-yet-work.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/no-bill-yet-work.test.ts",
+          "name": "a bill that stays away is carried to every month-end: January shows 410.00, not 0.00",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/unit/no-bill-yet-work.test.ts",
+          "name": "a supplier who stopped is not expected for ever, and what is carried stays",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/unit/no-bill-yet-work.test.ts",
+          "name": "a type without money, the smallest amount, a closed month, and what a company says of it",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/unit/no-bill-yet-work.test.ts",
+          "name": "whose month a paper is: the average counts six months, not five",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/no-bill-yet-work.test.ts",
+          "name": "the bill of finished work that is taken back later: 1,140.00 is owed again from the next month-end on",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ac1-part-read",
+      "claim": "Who sees only a part of the papers is told nothing: what they do not see would be called missing.",
+      "file": "packages/canonical-model/src/no-bill-yet-source.ts",
+      "original": "    wholeQueryIds: queryIds,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/declare-no-bill-yet-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-no-bill-yet-customize.test.ts",
+          "name": "without a rule no list is offered; with one it rests on everything it is worked out from",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ac1-other-company",
+      "claim": "The records of another company never count and never show.",
+      "file": "packages/postgres-provider/src/no-bill-yet-read.ts",
+      "original": " AND x.${q(entity.legalEntity.column)}=$1::uuid`,\n  };",
+      "replacement": " AND $1::uuid IS NOT NULL`,\n  };",
+      "test": {
+        "files": ["test/postgres/no-bill-yet-carry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet-carry.test.ts",
+          "name": "a report that comes every month and has no money is missed; nothing can be drafted for it",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ac1-goods-again",
+      "claim": "A paper that clears goods received is not expected: the receipt has booked it.",
+      "file": "packages/postgres-provider/src/no-bill-yet-read.ts",
+      "original": "FROM l WHERE code=ANY($6::text[])),",
+      "replacement": "FROM l WHERE code=ANY($6::text[]) AND false),",
+      "test": {
+        "files": ["test/postgres/no-bill-yet-carry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet-carry.test.ts",
+          "name": "journals by hand and papers of goods are not expected",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ac1-known-in-two-ways",
+      "claim": "One thing that is known in two ways, finished work of a supplier who also bills every month, is asked for once.",
+      "file": "packages/postgres-provider/src/no-bill-yet-read.ts",
+      "original": "  const once = onlyOnce(rows, kept);",
+      "replacement": "  const once = rows;",
+      "test": {
+        "files": ["test/postgres/no-bill-yet-done.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet-done.test.ts",
+          "name": "the same supplier bills every month and finished work too: one row, and one draft",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ac1-billed-part-again",
+      "claim": "What a bill took of finished work is not owed any more: the hours that are left count, not all of them.",
+      "file": "packages/canonical-model/src/no-bill-yet-work.ts",
+      "original": "    const left = lessQuantities(priced.quantity, quantities);",
+      "replacement": "    const left = lessQuantities(priced.quantity, quantities.map(() => '0'));",
+      "test": {
+        "files": ["test/unit/no-bill-yet-work.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/no-bill-yet-work.test.ts",
+          "name": "12 hours of finished work without a bill: 1,140.00, and what is left of a bill in part",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/unit/no-bill-yet-work.test.ts",
+          "name": "work whose bill comes in March: January carries it too, and shows 0.00",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/unit/no-bill-yet-work.test.ts",
+          "name": "a bill in another currency: no amount without a quantity, and nothing is taken off",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "ac1-paid-hours-again",
+      "claim": "Hours whose pay stands in the books already do not count again: half a month paid leaves the other half.",
+      "file": "packages/postgres-provider/src/no-bill-yet-read.ts",
+      "original": "day <= lastDay && (through === undefined || day > through),",
+      "replacement": "day <= lastDay,",
+      "test": {
+        "files": ["test/postgres/no-bill-yet-hours.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet-hours.test.ts",
+          "name": "paid up to the 15th: only the second half is owed, 1,200.00 and not 2,400.00",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-hours.test.ts",
+          "name": "it is drafted once; pay that is booked in the next month changes nothing, pay booked in this one does",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-hours.test.ts",
+          "name": "the pay record is archived and entered again on a later day: last month is neither offered 1,200.00 a second time nor taken away, a person says which it is",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-hours.test.ts",
+          "name": "our own entry of 1,200.00 is posted and right, then the wrong day of the pay is set right: the entry stands and the row asks",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ac1-paid-later",
+      "claim": "Pay that goes into the books in a later month leaves the month it was earned in as it was.",
+      "file": "packages/postgres-provider/src/no-bill-yet-read.ts",
+      "original": "            .filter(({ on }) => on <= endOfMonth(end))\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/no-bill-yet-hours.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet-hours.test.ts",
+          "name": "it is drafted once; pay that is booked in the next month changes nothing, pay booked in this one does",
+          "expected": "did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-hours.test.ts",
+          "name": "the pay record is archived and entered again on a later day: last month is neither offered 1,200.00 a second time nor taken away, a person says which it is",
+          "expected": "it is taken for known what nobody can know"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-hours.test.ts",
+          "name": "our own entry of 1,200.00 is posted and right, then the wrong day of the pay is set right: the entry stands and the row asks",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ac1-any-stage",
+      "claim": "Finished work counts only in the stages the company chose, and never once it is called off. Without the stage, work that is only planned would be owed.",
+      "file": "packages/postgres-provider/src/no-bill-yet-read.ts",
+      "original": "const state = table.column(own ?? stageFieldOf(view, staged));",
+      "replacement": "const state = table.column(own && undefined);",
+      "test": {
+        "files": ["test/postgres/no-bill-yet-done.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet-done.test.ts",
+          "name": "work in a stage the company did not choose is not owed, nor is work that is called off",
+          "expected": "it is only planned"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-done.test.ts",
+          "name": "the record of the work is archived and made anew, its bill of 1,140.00 names the old one: last month holds 1,140.00 and not 2,280.00",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-done.test.ts",
+          "name": "two real jobs of one day and one name, the billed one is called off: the other one is shown with the reason, and is owed once a person says that it is something else",
+          "expected": "what was taken off whole leaves no trace"
+        }
+      ]
+    },
+    {
+      "name": "ac1-taken-back-later",
+      "claim": "A bill that is taken back in a later month stood until then. Asked only for what stands today, its month is offered a draft beside it: 842.00 in place of 432.00.",
+      "file": "packages/canonical-model/src/no-bill-yet-work.ts",
+      "original": "      one.day <= day ? stoodAt(one.stood, day) : one.stood.at(-1)?.amount;",
+      "replacement": "      one.stood.at(-1)?.amount;",
+      "test": {
+        "files": ["test/postgres/no-bill-yet-taken-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet-taken-back.test.ts",
+          "name": "a bill of last month that is taken back today: last month holds it, so nothing is drafted or posted beside it",
+          "expected": "the bill that was taken back later is not seen"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-taken-back.test.ts",
+          "name": "an entry by hand was it, and is turned back: the next month-end owes it again and shows 0.00",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ac1-record-alone",
+      "claim": "An entry is known by its record alone. With the supplier in its key, the same work is drafted a second time once the supplier is corrected.",
+      "file": "packages/postgres-provider/src/no-bill-yet-read.ts",
+      "original": "            key: knownKey(`done:${line.id}`),",
+      "replacement": "            key: `${party?.id ?? ''}|done:${line.id}|`,",
+      "test": {
+        "files": ["test/postgres/no-bill-yet-corrected.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet-corrected.test.ts",
+          "name": "corrected to another supplier: one row, and no second draft",
+          "expected": "the same work is asked for a second time"
+        }
+      ]
+    },
+    {
+      "name": "ac1-other-currency",
+      "claim": "A bill in another currency is never taken off finished work as if it were the same money.",
+      "file": "packages/canonical-model/src/no-bill-yet-work.ts",
+      "original": "  if (bills.some(({ otherCurrency }) => otherCurrency)) return null;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/no-bill-yet-work.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/no-bill-yet-work.test.ts",
+          "name": "a bill in another currency: no amount without a quantity, and nothing is taken off",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "ac1-two-lists",
+      "claim": "Two lists that are counted are two things. With one key for both the second is given the draft of the first, and the month is short of it.",
+      "file": "packages/postgres-provider/src/no-bill-yet-read.ts",
+      "original": "        `counted:${counted.sourceId}:${counted.quantityColumnId}`,",
+      "replacement": "        `counted`,",
+      "test": {
+        "files": ["test/postgres/no-bill-yet-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet-lists.test.ts",
+          "name": "two lists, 1,200.00 and 900.00: two drafts, and the month holds 2,100.00",
+          "expected": "the second list was given the draft of the first"
+        }
+      ]
+    },
+    {
+      "name": "ac1-by-hand-chosen",
+      "claim": "An entry by hand on the account a person chooses for finished work is looked at before the draft. Without it the month carries both.",
+      "file": "packages/postgres-provider/src/no-bill-yet-action.ts",
+      "original": "  maybe.filter((one) => one.code === code);",
+      "replacement": "  maybe.filter((one) => one.code === code && one.entry === '');",
+      "test": {
+        "files": ["test/postgres/no-bill-yet-corrected.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet-corrected.test.ts",
+          "name": "an entry by hand on the account that is chosen is looked at before the review, and on a known one before the press",
+          "expected": "the entry by hand was not looked at"
+        }
+      ]
+    },
+    {
+      "name": "ac1-merged-supplier",
+      "claim": "The bills of a supplier that was merged away count for the one that stayed. Without it the one that went misses a bill that came.",
+      "file": "packages/postgres-provider/src/no-bill-yet-read.ts",
+      "original": "      found.set(`${typeId} ${from}`, into);",
+      "replacement": "      found.set(`${typeId} ${into}`, into);",
+      "test": {
+        "files": ["test/postgres/no-bill-yet-merged.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet-merged.test.ts",
+          "name": "the bill of last month came under the one that stayed: the other one misses nothing",
+          "expected": "the supplier that was merged away misses its bill"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-merged.test.ts",
+          "name": "what was posted for the one that went is there once, under the name of the one that stayed, and its bill can take it out",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "ac1-entered-again",
+      "claim": "A bill that says its days, taken back later and entered again, is one cost. Without the cure the month carries both: 620.00 and 650.00, so 1,270.00.",
+      "file": "packages/canonical-model/src/no-bill-yet-work.ts",
+      "original": "  if (!old || earned === 0n) return { papers: [], owed: earned };",
+      "replacement": "  if (!old || earned !== 0n) return { papers: [], owed: earned };",
+      "test": {
+        "files": ["test/postgres/no-bill-yet-done.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet-done.test.ts",
+          "name": "a bill of 620.00 for its days is taken back and entered again as 650.00, asked from 50.00 on: no row, 620.00 and 30.00",
+          "expected": "127000"
+        }
+      ]
+    },
+    {
+      "name": "ac1-which-one",
+      "claim": "Where more than one paper could be meant, nobody is offered an amount: one of them alone would be taken off.",
+      "file": "packages/canonical-model/src/no-bill-yet-work.ts",
+      "original": "  if (more.length || others || old.from !== one.from || old.to !== one.to)",
+      "replacement": "  if (old.from > old.to)",
+      "test": {
+        "files": ["test/postgres/no-bill-yet-taken-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet-taken-back.test.ts",
+          "name": "two that were taken back, or days that overlap in part: looked at first, each is named, nothing is drafted",
+          "expected": "Look first -"
+        }
+      ]
+    },
+    {
+      "name": "ac1-older-bill",
+      "claim": "A bill booked before the months that are read, and taken back since, stood all the same: entered again it is one cost.",
+      "file": "packages/postgres-provider/src/no-bill-yet-read.ts",
+      "original": "  let amount = older ? -moved[0]! : 0n;",
+      "replacement": "  let amount = 0n;",
+      "test": {
+        "files": ["test/postgres/no-bill-yet-taken-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet-taken-back.test.ts",
+          "name": "booked before the months that are read, and taken back since: it stood, and it is no credit in an average",
+          "expected": "an old bill is not seen, or counts as a credit of last month"
+        }
+      ]
+    },
+    {
+      "name": "ac1-lost-row",
+      "claim": "An entry whose record is not owed any more keeps its row. Without it 1,140.00 stand in the month and nobody sees them.",
+      "file": "packages/canonical-model/src/no-bill-yet-work.ts",
+      "original": "      (one) => one.end === end && !one.opposite?.posted,",
+      "replacement": "      (one) =>\n        known !== null && one.end === end && !one.opposite?.posted,",
+      "test": {
+        "files": ["test/postgres/no-bill-yet-corrected.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet-corrected.test.ts",
+          "name": "moved to a later month after its entry: the row stays, and the opposite brings the month back to 0.00",
+          "expected": "the entry lost its row"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-corrected.test.ts",
+          "name": "called off after its entry: the row stays, and the opposite brings the month back to 0.00",
+          "expected": "the entry lost its row"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-corrected.test.ts",
+          "name": "archived after its entry: the row stays, and the opposite brings the month back to 0.00",
+          "expected": "the entry lost its row"
+        }
+      ]
+    },
+    {
+      "name": "ac1-said-here",
+      "claim": "What a person said at one month-end takes nothing off a month-end before it, which they were not shown.",
+      "file": "packages/postgres-provider/src/no-bill-yet-read.ts",
+      "original": "never !== undefined && end >= never",
+      "replacement": "never !== undefined",
+      "test": {
+        "files": ["test/postgres/no-bill-yet-corrected.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/no-bill-yet-corrected.test.ts",
+          "name": "what does not come any more counts from the month-end it was said at: the month before is still offered",
+          "expected": "more was taken off than the person was shown"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,135 @@
+{
+  "version": 1,
+  "packet": "OUTSIDE-1-A5",
+  "entries": [
+    {
+      "name": "a5-half-of-the-lines-stay",
+      "claim": "A record whose second list is refused is never made with the first one alone.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "await insertCreatedLines(\n                        lineCreateFor(into.lineEntityId),\n                        into.parentRelationId,\n                        rows.map((row, index) => ({\n                          recordId: randomUUID(),\n                          relations: row.relations,\n                          values: into.lineNumberFieldId\n                            ? {\n                                ...row.values,\n                                [into.lineNumberFieldId]: String(index + 1),\n                              }\n                            : row.values,\n                        })),\n                      );",
+      "replacement": "await insertCreatedLines(\n                        lineCreateFor(into.lineEntityId),\n                        into.parentRelationId,\n                        rows.map((row, index) => ({\n                          recordId: randomUUID(),\n                          relations: row.relations,\n                          values: into.lineNumberFieldId\n                            ? {\n                                ...row.values,\n                                [into.lineNumberFieldId]: String(index + 1),\n                              }\n                            : row.values,\n                        })),\n                      ).catch(() => undefined);",
+      "test": {
+        "files": ["test/postgres/button-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/button-lists.test.ts",
+          "name": "an error in the last list leaves no record and no line of the first",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "a5-line-in-both-lists-while-read",
+      "claim": "A line whose answer changes while the lists are read never stands in two of them.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "if (from.some((id) => stand.get(id) !== read.stood?.get(id)))",
+      "replacement": "if (from.some((id) => stand.get(id) === undefined))",
+      "test": {
+        "files": ["test/postgres/button-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/button-lists.test.ts",
+          "name": "a line that changes sides between two readings makes nothing",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "a5-lists-share-an-answer",
+      "claim": "A button whose two lists take the same answer of one line is never made.",
+      "file": "packages/canonical-model/src/created-lists.ts",
+      "original": "list.only.optionIds.some((one) => other.only!.optionIds.includes(one))",
+      "replacement": "list.only.optionIds.length === 0",
+      "test": {
+        "files": ["test/unit/button-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/button-lists.test.ts",
+          "name": "OUTSIDE-1-A5: a line never stands in two lists: the design says so",
+          "expected": "nothing was refused"
+        }
+      ]
+    },
+    {
+      "name": "a5-two-presses-make-two",
+      "claim": "Two presses on one record never make two records with several lists.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "        // Q: once means once, while a live raised record stands (the store;\n        // pre-tenant, no record was raised before it, so nothing else is read).\n        if (taken.size)",
+      "replacement": "        // Q: once means once, while a live raised record stands (the store;\n        // pre-tenant, no record was raised before it, so nothing else is read).\n        if (taken.size > 1)",
+      "test": {
+        "files": ["test/postgres/button-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/button-lists.test.ts",
+          "name": "two presses at once make one record",
+          "expected": "already raised one"
+        }
+      ]
+    },
+    {
+      "name": "a5-chosen-lines-closed",
+      "claim": "A signed-in person never sends a button with chosen lines for review before that part has its own.",
+      "file": "db/migrations/0445_explain_closed.sql",
+      "original": "      ('declareDocumentGeneration','$.**.only'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/button-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/button-lists.test.ts",
+          "name": "each part is closed by a word of its own",
+          "expected": "only"
+        }
+      ]
+    },
+    {
+      "name": "a5-parts-closed-in-sets-sql",
+      "claim": "A part of a button that is closed alone is closed inside a set of kinds that ready forms write, in the database.",
+      "file": "db/migrations/0438_button_lists_closed.sql",
+      "original": "exists(@.moreLines) || ",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/closed-parts-in-sets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "with nothing opened",
+          "expected": "moreLines"
+        },
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "with everything opened",
+          "expected": "moreLines"
+        },
+        {
+          "file": "test/postgres/closed-parts-in-sets.test.ts",
+          "name": "each new part of a button, beside a new field",
+          "expected": "moreLines"
+        }
+      ]
+    },
+    {
+      "name": "a5-parts-closed-in-sets-program",
+      "claim": "And the program holds the same list, so a part put on the first list only is found.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "            // OUTSIDE-1-A5: several lists, chosen lines, choices, addresses.\n            'moreLines',\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/closed-parts-kept.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/closed-parts-kept.test.ts",
+          "name": "every closed part of a kind that a ready form writes waits inside a set too",
+          "expected": "moreLines"
+        }
+      ]
+    }
+  ]
+}

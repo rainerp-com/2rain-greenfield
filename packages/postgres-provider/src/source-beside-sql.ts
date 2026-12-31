@@ -9,6 +9,7 @@ import type { PoolClient } from 'pg';
 import { z } from 'zod';
 
 import {
+  besideSide,
   meetingsOf,
   recordSaidBy,
   type Meeting,
@@ -196,13 +197,22 @@ function sideSql(
   side: SqlInput,
   number: 0 | 1,
   how: readonly Meeting[],
-  { choices }: BesideSql,
+  { choices }: Pick<BesideSql, 'choices'>,
   values: unknown[],
+  /** Only these of its columns, by their place; absent: all of them. */
+  only?: readonly number[],
 ): string {
   const p = parts(side, values);
   const { figures, beside } = choices;
-  const keys = keyColumns(side).map(({ columnId }, i) =>
-    keySql(p, side, columnId, how[i]!, number ? 'theirs' : 'ours'),
+  const keys = keyColumns(side).flatMap(({ columnId }, at) =>
+    only && !only.includes(at)
+      ? []
+      : [
+          {
+            at,
+            ...keySql(p, side, columnId, how[at]!, number ? 'theirs' : 'ours'),
+          },
+        ],
   );
   const shown = figures.map((one, at) =>
     figureSql(
@@ -215,15 +225,39 @@ function sideSql(
   );
   return `SELECT ${String(number)} AS side,${keys
     .map(
-      ({ key, label }, i) =>
-        `${key} AS k${String(i)},${label()} AS l${String(i)}`,
+      ({ key, label, at }) =>
+        `${key} AS k${String(at)},${label()} AS l${String(at)}`,
     )
-    .join(
-      ',',
-    )},concat_ws('|',${keys.map((one) => one.behind).join(',')}) COLLATE "C" AS d,f.pair,f.value,CASE WHEN f.value IS NOT NULL THEN f.per END AS per
+    .join(',')}${
+    // What a line is taken apart by says of each word which record it stands for.
+    only
+      ? keys
+          .map(({ behind, at }) => `,${behind} COLLATE "C" AS d${String(at)}`)
+          .join('')
+      : ''
+  },concat_ws('|',${keys.map((one) => one.behind).join(',')}) COLLATE "C" AS d,f.pair,f.value,CASE WHEN f.value IS NOT NULL THEN f.per END AS per
     FROM (${p.from}) r CROSS JOIN LATERAL (VALUES ${shown
       .map(({ value, per }, at) => `(${String(at)},${value},${per})`)
       .join(',')}) f(pair,value,per) WHERE ${p.counts(side.choices.keep)}`;
+}
+
+/** EXPLAIN-1: both sides under each other by other choices of the same report:
+ * its own columns and more behind them, those that are asked. */
+export function besideSideSql(
+  { ours, theirs }: BesideSql,
+  choices: SourceReportChoices,
+  only: readonly number[],
+): (values: unknown[]) => string {
+  const { rows, beside } = choices;
+  if (rows.kind !== 'by' || !beside) throw new Error('A report of one side');
+  const mine = { ...ours, choices: { ...ours.choices, rows } };
+  const other = {
+    ...theirs,
+    choices: { ...theirs.choices, rows: besideSide(beside).rows },
+  };
+  const how = meetings({ ours: mine, theirs: other, choices });
+  return (values) =>
+    `${sideSql(mine, 0, how, { choices }, values, only)} UNION ALL ${sideSql(other, 1, how, { choices }, values, only)}`;
 }
 
 /** Which rows differ: what is on one side only, not known, or in another unit

@@ -229,7 +229,8 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
       'BILLING_SOURCE_FIELDS_REQUIRED INVENTORY_LEGAL_ENTITY_PROVISIONING_UNDECLARED INVENTORY_TENANT_CALENDAR_UNDECLARED LIST_EXPORT_UNSUPPORTED LOGIC_BLOCK_COMPILE_REFUSED LOGIC_BLOCK_NONDETERMINISTIC LOGIC_BLOCK_OUTPUT_INVALID LOGIC_BLOCK_OUTPUT_TOO_LARGE MATCH_DEFINITION_UNAVAILABLE MATCH_PAYABLE_BINDING_REQUIRED MATCH_RULE_INVALID MODULE_CHANGE_APPROVAL_WRITER_INVALID MODULE_CHANGE_APPROVAL_WRITER_UNAVAILABLE MODULE_ENTITY_UNSUPPORTED MODULE_FIELD_UNSUPPORTED MODULE_LOGIC_BLOCK_REFUSED MODULE_LOGIC_VALUE_INVALID MODULE_OPERATION_PRECONDITION_UNSUPPORTED MODULE_PERIOD_LOCK_DIRECTION_INVALID MODULE_RELATION_UNSUPPORTED MODULE_SEARCH_CAPABILITY_UNAVAILABLE MODULE_SEMANTIC_CONTRACT_UNSUPPORTED PROGRESS_OPERATION_UNBOUND UNIT_ENTRY_CONTRACT_MISMATCH UNSUPPORTED_RUNTIME_CAPABILITY',
   },
   check: {
-    agent: 'clock isolation kept',
+    agent: 'clock isolation kept noProof proofKept',
+    noBillYet: 'immutable invalid',
     ai_employee: 'historyImmutable',
     bulk: 'kept',
     companyMove: 'half tried',
@@ -431,6 +432,13 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Set the accounts for this partner in both companies first.',
   'ledger.intercompanyOffsetRefused':
     'The accounts between the two companies are booked by this step itself. Choose another account on each side.',
+  'noBillYet.changed':
+    'Something changed since you looked. Nothing was made. Look at the row again.',
+  'noBillYet.notAllowed':
+    'You may not make a journal draft here. Nothing was made.',
+  'noBillYet.notEnded': 'The month has not ended yet. Nothing was made.',
+  'noBillYet.notNow':
+    'This entry was drafted for something that is expected and not here, and it cannot be posted now. Look at “Expected and not here”.',
   'ledger.repeatAccount':
     'One of the accounts is not active in this company. Correct it on the journal first.',
   'ledger.repeatAmount':
@@ -789,9 +797,9 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'bank.lateLines':
     'Lines of finished days came in later. Start from the lines, and tick which of them this statement shows.',
   'bank.lineBound':
-    'A line that would change stands in a reconciliation, or is matched. Discard that one, or undo the match, first.',
+    'A line that would change stands in a reconciliation, is matched, or something was made of it. Discard that one, undo the match, or undo what was made, first.',
   'bank.linesBound':
-    'Lines of this statement stand in a reconciliation, or are matched. Discard that one, or undo the matches, first.',
+    'Lines of this statement stand in a reconciliation, are matched, or something was made of them. Discard that one, undo the matches, or undo what was made, first.',
   'bank.linesUnsure':
     'Some lines may be here already, and nobody can tell. Say which they are.',
   'bank.noLines': 'This file has no lines of a statement. Choose another one.',
@@ -811,6 +819,24 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The entry is in another currency than this bank account. Choose another one.',
   'bank.depositBeforeReceipt':
     'The deposit is dated before some of its money came in. Date it that day or later.',
+  'bank.countsTwice':
+    'The paper on this line is in the books too, so one purchase would count twice. Match the line with the entry of its paper, or take the paper off the line.',
+  'bank.paperLineBooked':
+    'This record is on a line of the bank that something else booked already, so it would count twice. Ask who matches the bank: they undo that match, or take the record off the line.',
+  'bank.paperNotNow':
+    'This line cannot take this paper now. Ask who matches the bank.',
+  'bank.lineNotThere':
+    'This line is not there any more, or it is not yours to see. Look again.',
+  'bank.paperThere': 'This record is on that line already.',
+  'bank.paperNotThere': 'This record is not on that line any more. Look again.',
+  'bank.paperAsked':
+    'This record was asked for from its line. Undo that on the list of what was made from rows.',
+  'bank.holderUnavailable':
+    'What this record says about the account changed. Look again, then say it again.',
+  'bank.holderNamesNobody':
+    'This record names nobody who can sign in. Name the person on it first.',
+  'bank.accountHeld':
+    'It is said already who holds this account from that very day. Take that back first, or choose another day.',
   'bank.depositExists': 'This deposit was recorded already.',
   'bank.depositReconciled':
     'This deposit is matched with a bank statement. Reopen that month of the bank first.',
@@ -830,6 +856,20 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'It is matched with a bank statement that is finished, and it can only be taken back on its own day. Reopen the statement first.',
   'bank.lineMatched':
     'This line of the bank is matched, so it stays. Undo the match first.',
+  'bank.lineBooked':
+    'Something was made of this line of the bank. Undo that first, on the list of what was made.',
+  'rowMake.taken': 'Somebody did this just now. Look again.',
+  'rowMake.undone': 'This was undone already.',
+  'rowMake.asksAPerson':
+    'A person is asked for this one: the rule may not go by itself here. Nothing was done.',
+  'rowMake.refused':
+    'You need the right to make what this makes, and to do each step of it here.',
+  'rowMake.notTakenBack':
+    'What was made still stands, so its row is not let go. Nothing was changed.',
+  'rowMake.kept':
+    'What was made of a row stays written down as it was. It is undone, never changed or deleted.',
+  'rowMake.notTied':
+    'What was made does not stand with the line of the bank. Nothing was changed.',
   'bank.lineTaken': 'Somebody matched this line just now. Look again.',
   'bank.lineUnavailable':
     'That line of the bank is not there any more. Look again.',
@@ -2014,8 +2054,11 @@ export function refusalWords(error: unknown): RefusalWords | null {
       const closed = code === 'ledger.closedBooks';
       const own = closed
         ? closedBooksSentence(at.message)
-        : ((Object.hasOwn(OWN, code) ? OWN[code]! : null) ??
-          (code.includes('.') ? elsewhere(new Error(code)) : null));
+        : // ACCRUE-1: the check at the Post says what came, to who may read it.
+          code === 'noBillYet.notNow' && at.message.startsWith(`${code}: `)
+          ? at.message.slice(code.length + 2)
+          : ((Object.hasOwn(OWN, code) ? OWN[code]! : null) ??
+            (code.includes('.') ? elsewhere(new Error(code)) : null));
       if (own) return { code, sentence: own, certain: true };
       const kind = KIND_OF.get(code);
       if (kind) {

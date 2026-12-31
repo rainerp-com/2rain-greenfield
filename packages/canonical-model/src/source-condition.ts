@@ -106,6 +106,8 @@ function eachOperand(
 ): Condition {
   switch (one.kind) {
     case 'required':
+    case 'hasWords':
+    case 'dayOfMonth':
       return { ...one, operand: change(one.operand) };
     case 'comparison':
       return { ...one, left: change(one.left), right: change(one.right) };

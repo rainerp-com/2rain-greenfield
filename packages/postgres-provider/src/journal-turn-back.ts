@@ -7,6 +7,8 @@
  */
 import type { Pool } from 'pg';
 
+import { canonicalizeAndHash } from '../../canonical-model/src/index.js';
+import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import { JOURNAL_ENGINE } from '../../canonical-model/src/monthly-books.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -31,6 +33,8 @@ import type {
   StepThing,
 } from './step-engines.js';
 
+const digestOf = (input: unknown) =>
+  canonicalizeAndHash(input as never).contentHash;
 interface Told {
   readonly entryNumber: number;
   readonly postedOn: string;
@@ -121,7 +125,7 @@ export function turnBackEngine(options: {
   readonly pool: Pool;
   readonly operationGateway: Pick<
     SemanticOperationGateway,
-    'invoke' | 'previewTaskEligibility'
+    'invoke' | 'previewTaskEligibility' | 'prepareIssueConfirmation'
   >;
   readonly mediation: SemanticOperationMediationAuthority;
   readonly queryGateway: Pick<SemanticQueryGateway, 'authorizeWholeTypes'>;
@@ -271,6 +275,24 @@ export function turnBackEngine(options: {
         locks: null,
         run: async ({ requestKey }) => {
           try {
+            // A journal whose lines name what they are for gets its yes only
+            // from a review of the server: the very one that was read.
+            const issue = declaresJournalCostObject(post)
+              ? await options.operationGateway.prepareIssueConfirmation(
+                  view as never,
+                  post.operationId,
+                  thing.recordId!,
+                  thing.company!,
+                  undefined,
+                  undefined,
+                  true,
+                  undefined,
+                  undefined,
+                  day,
+                )
+              : null;
+            if (issue && digestOf(issue.review.input) !== digestOf(input))
+              return refused('changed');
             const done = await options.operationGateway.invoke(
               view as never,
               {
@@ -279,11 +301,13 @@ export function turnBackEngine(options: {
                 input,
                 idempotencyKey: requestKey,
                 // The person's one yes covers what `agreed` holds.
-                confirmationGrant: options.mediation.issueConfirmationGrant(
-                  view as never,
-                  post.operationId,
-                  input,
-                ),
+                confirmationGrant: issue
+                  ? issue.grant
+                  : options.mediation.issueConfirmationGrant(
+                      view as never,
+                      post.operationId,
+                      input,
+                    ),
               },
               options.mediation.issueInvocation(
                 view as never,

@@ -1341,6 +1341,9 @@ export interface OperationReview {
   readonly summary: string;
   readonly columns: readonly string[];
   readonly rows: readonly (readonly string[])[];
+  /** AI-WARNS-1: what the company wants a person to read before this. Its text
+   * says it too; only `withWarnings` writes them, `readByAPerson` decides. */
+  readonly warnings?: readonly string[];
   /** REPEAT-BILL-1: the total an issue books, for a review of several. */
   readonly money?: { readonly currency: string; readonly total: string };
   /** CREDIT-PART-1: the summary names credit of the customer on no invoice, so
@@ -1806,6 +1809,8 @@ export interface IssueReviewRequest {
   /** CREDIT-FREES-1: whether what a credit takes back whole is billed again;
    * "ask" is a page that can put the question. */
   readonly creditAgain?: CreditAgainAnswer;
+  /** BANK-RULES-1: the day on which a posted journal is turned back. */
+  readonly turnBackOn?: string;
   readonly view: IssuedRequestRuntimeView;
   readonly context: TrustedRequestContext;
   readonly definition: RegisteredCapabilityOperationDefinition;
@@ -3865,6 +3870,7 @@ export class SemanticOperationGateway {
     rendered = true,
     endsRecord?: string,
     creditAgain?: CreditAgainAnswer,
+    turnBackOn?: string,
   ) {
     await this.#requireOwn(view, operationId, recordId);
     assertRequestRuntimeView(view);
@@ -3938,6 +3944,7 @@ export class SemanticOperationGateway {
       ...(cashAccount !== undefined && { cashAccount }),
       ...(endsRecord !== undefined && { endsRecord }),
       ...(creditAgain !== undefined && { creditAgain }),
+      ...(turnBackOn !== undefined && { turnBackOn }),
       view,
       context: trustedContextForRequestRuntimeView(view),
       definition,

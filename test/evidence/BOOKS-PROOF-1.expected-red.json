@@ -1,0 +1,220 @@
+{
+  "version": 1,
+  "packet": "BOOKS-PROOF-1",
+  "entries": [
+    {
+      "name": "bp1-figure-for-all",
+      "claim": "A figure in a proof is told only to who may read today all that it was worked out from. The mutant tells it to whoever sees the row.",
+      "file": "packages/postgres-provider/src/agent-trail-read.ts",
+      "original": "        ? today.whole\n        : row.mine;",
+      "replacement": "        ? today.whole || true\n        : row.mine;",
+      "test": {
+        "files": ["test/postgres/books-proof.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-proof.test.ts",
+          "name": "told only to who may read it today",
+          "expected": "a figure was told to who may not read it"
+        },
+        {
+          "file": "test/postgres/books-proof.test.ts",
+          "name": "a report by a linked record that is kept is not whole",
+          "expected": "a name was told to who may not read that record"
+        }
+      ]
+    },
+    {
+      "name": "bp1-any-record",
+      "claim": "An act is told only to who may open its very record today. The mutant goes by the type of the record alone.",
+      "file": "packages/postgres-provider/src/agent-trail-read.ts",
+      "original": "return record === null || openable.has(record);",
+      "replacement": "return record === null || openable.size >= 0;",
+      "test": {
+        "files": ["test/postgres/books-proof-own.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-proof-own.test.ts",
+          "name": "who is kept to their own records sees the proof of those alone",
+          "expected": "an act on somebody else’s record was told"
+        }
+      ]
+    },
+    {
+      "name": "bp1-any-value",
+      "claim": "A record that was read is told only to who may open it today. The mutant tells its values to whoever sees the row.",
+      "file": "packages/postgres-provider/src/agent-trail-read.ts",
+      "original": "const fields = state && openable.get(`${state.typeId} ${recordId}`);",
+      "replacement": "const fields =\n        openable.get(`${state?.typeId ?? ''} ${recordId}`) ??\n        new Set(Object.keys(values));",
+      "test": {
+        "files": ["test/postgres/books-proof-own.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-proof-own.test.ts",
+          "name": "who is kept to their own records sees the proof of those alone",
+          "expected": "a value was told that this person may not read"
+        }
+      ]
+    },
+    {
+      "name": "bp1-answer-for-all",
+      "claim": "An answer is told to who asked it, and to nobody else. The mutant tells it to the company.",
+      "file": "db/migrations/0441_agent_trail.sql",
+      "original": "WHEN 'answer' THEN t.principal_id=who AND record IS NULL",
+      "replacement": "WHEN 'answer' THEN record IS NULL",
+      "test": {
+        "files": ["test/postgres/books-proof.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-proof.test.ts",
+          "name": "told only to who may read it today",
+          "expected": "a colleague was told of an answer"
+        },
+        {
+          "file": "test/postgres/books-proof.test.ts",
+          "name": "an act of any age is taken back",
+          "expected": "an ID alone told an answer to others"
+        }
+      ]
+    },
+    {
+      "name": "bp1-other-company",
+      "claim": "A proof is told in its own company alone. The mutant tells it in every one.",
+      "file": "db/migrations/0441_agent_trail.sql",
+      "original": "AND (t.company_id=c OR (t.company_id IS NULL",
+      "replacement": "AND (true OR (t.company_id IS NULL",
+      "test": {
+        "files": ["test/postgres/books-proof.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-proof.test.ts",
+          "name": "told only to who may read it today",
+          "expected": "another company was told of it"
+        }
+      ]
+    },
+    {
+      "name": "bp1-act-without",
+      "claim": "An act that names a proof which is not there is not done. The mutant lets it pass without a word.",
+      "file": "db/migrations/0441_agent_trail.sql",
+      "original": "      RAISE EXCEPTION 'agent.noProof' USING ERRCODE='55000'; END IF;",
+      "replacement": "      RETURN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/books-proof.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-proof.test.ts",
+          "name": "no act without its proof",
+          "expected": "an act was done under a proof that is not there"
+        }
+      ]
+    },
+    {
+      "name": "bp1-changed-after",
+      "claim": "A proof is never changed. The mutant lets the owner of the table change it.",
+      "file": "db/migrations/0441_agent_trail.sql",
+      "original": "  RAISE EXCEPTION 'agent.proofKept' USING ERRCODE='55000'; END",
+      "replacement": "  RETURN NEW; END",
+      "test": {
+        "files": ["test/postgres/books-proof.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-proof.test.ts",
+          "name": "nobody can change or take away a proof",
+          "expected": "a proof was changed"
+        }
+      ]
+    },
+    {
+      "name": "bp1-newest-only",
+      "claim": "An act is looked up by the ID of its proof, however many are newer. The mutant gives the newest ones.",
+      "file": "packages/postgres-provider/src/agent-trail-read.ts",
+      "original": "        proofIds: rows.map(({ rowId }) => rowId),\n",
+      "replacement": "        since: new Date(0).toISOString(),\n",
+      "test": {
+        "files": ["test/postgres/books-proof.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-proof.test.ts",
+          "name": "an act of any age is taken back",
+          "expected": "an act that is not among the newest is told as no change"
+        }
+      ]
+    },
+    {
+      "name": "bp1-hidden-link",
+      "claim": "A report that groups by a linked record which is kept from somebody is not theirs whole. The mutant calls it whole as soon as the report opens.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "return !!report && report.linkLists.every(({ hidden }) => !hidden);",
+      "replacement": "return !!report;",
+      "test": {
+        "files": ["test/postgres/books-proof.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-proof.test.ts",
+          "name": "a report by a linked record that is kept is not whole",
+          "expected": "a name was told to who may not read that record"
+        }
+      ]
+    },
+    {
+      "name": "bp1-other-source",
+      "claim": "An old figure of a report that reads something else now is told to who asked alone. The mutant goes by the right to what it reads now.",
+      "file": "packages/postgres-provider/src/agent-trail-read.ts",
+      "original": "        ? today.whole\n        : row.mine;",
+      "replacement": "        ? today.whole\n        : today.whole || row.mine;",
+      "test": {
+        "files": ["test/postgres/books-proof.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-proof.test.ts",
+          "name": "a report that reads something else now tells its old figures to who asked alone",
+          "expected": "an old figure was told by a right to what the report reads now"
+        }
+      ]
+    },
+    {
+      "name": "bp1-same-name",
+      "claim": "“Now” is the figure of the very record. The mutant goes by its name.",
+      "file": "packages/postgres-provider/src/agent-trail-read.ts",
+      "original": "(was.is === null ? one.row === was.row : one.is === was.is);",
+      "replacement": "one.row === was.row;",
+      "test": {
+        "files": ["test/postgres/books-proof.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-proof.test.ts",
+          "name": "two of one name are told apart",
+          "expected": "a figure of another record of the same name stands as “now”"
+        }
+      ]
+    },
+    {
+      "name": "bp1-other-question",
+      "claim": "Where the conditions or sums of a report were changed, no difference is told. The mutant tells one, as if the books had moved.",
+      "file": "packages/postgres-provider/src/agent-trail-read.ts",
+      "original": "now && today.asks !== part.body.asks",
+      "replacement": "now && !today.from.length",
+      "test": {
+        "files": ["test/postgres/books-proof.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-proof.test.ts",
+          "name": "a report that asks something else now gives no difference",
+          "expected": "another sum stands as if the records had changed"
+        }
+      ]
+    }
+  ]
+}

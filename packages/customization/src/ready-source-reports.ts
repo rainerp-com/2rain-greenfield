@@ -21,6 +21,12 @@ import {
   isOneOf,
 } from '../../canonical-model/src/source-condition.js';
 import type { SourceReportChoices } from '../../canonical-model/src/source-report.js';
+import {
+  TOGETHER_COLUMNS as T,
+  TOGETHER_DIFFERS_SOURCE,
+  TOGETHER_LINES_SOURCE,
+  TOGETHER_SOURCE,
+} from '../../canonical-model/src/together-sources.js';
 
 export interface ReadySourceReport {
   readonly id: string;
@@ -51,6 +57,32 @@ const lineOf =
   });
 const paid = lineOf(C.what, WHEN_PAID);
 const why = lineOf(C.reason, WHY_PAID);
+/** TOGETHER-1: one statement of several companies, by group and shared line. */
+const together = (
+  statement: 'income' | 'balance',
+  total: string,
+): SourceReportChoices => ({
+  sourceId: TOGETHER_SOURCE,
+  keep: { where: isOneOf(T.statement, [statement]) },
+  rows: {
+    kind: 'by',
+    columns: [
+      { columnId: T.group, label: 'Group' },
+      { columnId: T.line, label: 'Line' },
+      { columnId: T.company },
+    ],
+    sums: [T.group, T.line],
+    ask: [T.company],
+  },
+  figures: [
+    { columnId: T.own, label: 'In the companies', show: 'net' },
+    { columnId: T.out, label: 'Taken out between them', show: 'net' },
+    { columnId: T.together, label: 'Together', show: 'net' },
+  ],
+  total,
+  opens: 'thisYear',
+  csv: true,
+});
 
 export const READY_SOURCE_REPORTS: readonly ReadySourceReport[] = [
   {
@@ -225,6 +257,70 @@ export const READY_SOURCE_REPORTS: readonly ReadySourceReport[] = [
         onlyFilled: true,
       },
       figures: [{ columnId: C.paidAmount, label: 'Amount', show: 'net' }],
+      csv: true,
+    },
+  },
+  {
+    id: 'income_together',
+    label: 'Income statement of your companies as one',
+    words:
+      'Income above zero and costs below, by shared line and company, with what is taken out between them; it ends at the result.',
+    choices: together('income', 'Result'),
+  },
+  {
+    id: 'balance_together',
+    label: 'Balance sheet of your companies as one',
+    words:
+      'What is owned above zero, what is owed and equity below, at the last day, with what is taken out between the companies and what they do not agree on; it ends at 0.00.',
+    choices: together('balance', 'Must be 0.00'),
+  },
+  {
+    id: 'lines_together',
+    label: 'The entries behind it',
+    words:
+      'Every posted line of each company by shared line, day and entry number: the way down from a figure of the two statements.',
+    choices: {
+      sourceId: TOGETHER_LINES_SOURCE,
+      rows: {
+        kind: 'by',
+        columns: [
+          { columnId: T.line, label: 'Line' },
+          { columnId: T.company },
+          { columnId: T.account },
+          { columnId: T.day },
+          { columnId: T.entry },
+        ],
+        sums: [T.line],
+        ask: [T.line, T.company],
+      },
+      figures: [{ columnId: T.amount, label: 'Amount', show: 'net' }],
+      csv: true,
+    },
+  },
+  {
+    id: 'differs_together',
+    label: 'What does not match between your companies',
+    words:
+      'What two companies do not say the same of at the last day, with both papers, and what could not be taken out.',
+    choices: {
+      sourceId: TOGETHER_DIFFERS_SOURCE,
+      rows: {
+        kind: 'by',
+        columns: [
+          { columnId: T.first },
+          { columnId: T.second },
+          { columnId: T.why },
+          { columnId: T.firstPaper },
+          { columnId: T.secondPaper },
+        ],
+      },
+      figures: [
+        { columnId: T.firstSays, label: 'The company says', show: 'net' },
+        { columnId: T.secondSays, label: 'The other says', show: 'net' },
+        { columnId: T.difference, label: 'Difference', show: 'net' },
+        { columnId: T.twice, label: 'Still counted twice', show: 'net' },
+      ],
+      opens: 'thisYear',
       csv: true,
     },
   },

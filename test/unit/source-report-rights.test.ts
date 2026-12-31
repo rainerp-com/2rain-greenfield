@@ -47,6 +47,9 @@ void test('every list a source rests on is asked whole', () => {
       ...source.columns.flatMap((column) => column.rests ?? []),
     ];
     assert.ok(source.parts.length, sourceId);
+    // BOOKS-PROOF-1: one that asks each record as whoever looks may be read by
+    // who sees a part of a list: a row that is not theirs is not in it.
+    if (source.judged) continue;
     for (const { queryIds, wholeQueryIds = [] } of rests)
       assert.deepEqual(
         [...wholeQueryIds],
@@ -55,6 +58,7 @@ void test('every list a source rests on is asked whole', () => {
       );
   }
   assert.deepEqual([...seen].sort(), [
+    'northstar.aitrail',
     'northstar.bank',
     'northstar.ledger',
     'northstar.ledger.accounts',

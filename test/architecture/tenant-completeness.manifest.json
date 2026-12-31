@@ -1,7 +1,7 @@
 {
   "schemaVersion": "northstar.tenant-completeness-manifest/v1",
   "tenantIndependentDefinition": "A table is tenant-independent only when its rows represent a database-wide kernel mechanism or immutable content deliberately shared across tenants; business records are never tenant-independent, and absence of a tenant column is not evidence.",
-  "expectedTableCount": 426,
+  "expectedTableCount": 435,
   "tables": [
     {
       "schema": "north_star_internal",
@@ -2171,6 +2171,18 @@
     },
     {
       "schema": "platform",
+      "table": "no_bill_yet_words",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "no_bill_yet_takes",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "ledger_journal_repeats",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
@@ -2285,25 +2297,6 @@
     },
     {
       "schema": "platform",
-      "table": "fixed_asset_wear_changes",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
-      "table": "fixed_asset_wear_choices",
-      "classification": "tenant-scoped",
-      "tenantColumn": "tenant_id"
-    },
-    {
-      "schema": "platform",
-      "table": "wear_ways",
-      "classification": "tenant-independent",
-      "reasonCode": "shared-immutable-catalog",
-      "reason": "WEAR-1: the ways an asset can wear, each with its words and the function that works it out, written by migrations only; what a company chose lives in tenant-scoped tables."
-    },
-    {
-      "schema": "platform",
       "table": "ai_employee_accounts",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
@@ -2400,6 +2393,18 @@
     },
     {
       "schema": "platform",
+      "table": "bank_account_holders",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "bank_line_papers",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "bank_match_sets",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
@@ -2419,6 +2424,18 @@
     {
       "schema": "platform",
       "table": "bank_entry_totals",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "row_makes",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "row_rule_looks",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
@@ -2571,6 +2588,43 @@
       "table": "agent_task_lists",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "agent_trail",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "agent_trail_contents",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "agent_trail_ties",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "fixed_asset_wear_changes",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "fixed_asset_wear_choices",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "wear_ways",
+      "classification": "tenant-independent",
+      "reasonCode": "shared-immutable-catalog",
+      "reason": "WEAR-1: the ways an asset can wear, each with its words and the function that works it out, written by migrations only; what a company chose lives in tenant-scoped tables."
     },
     {
       "schema": "platform",

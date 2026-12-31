@@ -183,6 +183,7 @@ export async function everyColumnToldTruly({
             company,
             storage: () => storageOf(read, view),
             ask,
+            askIn: () => ask,
             queries,
             remaining: () => 60_000,
             groups: 100_000,

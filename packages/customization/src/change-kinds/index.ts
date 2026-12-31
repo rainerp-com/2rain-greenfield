@@ -10,6 +10,7 @@ import { calendarView } from './calendar-view.js';
 import { resourceRowsView } from './resource-rows-view.js';
 import { timelineView } from './timeline-view.js';
 import { bookingSet } from './booking-set.js';
+import { oddRuleKind } from './declare-odd-rule.js';
 import { expectedNeedKind } from './declare-expected-need.js';
 import { recordCopyKind } from './declare-record-copy.js';
 import { takenLimitKind } from './declare-taken-limit.js';
@@ -18,6 +19,7 @@ import { menuCountKind } from './declare-menu-count.js';
 import { enginePartKind } from './declare-engine-part.js';
 import { readyBeforeKind } from './declare-ready-before.js';
 import { matchingKind } from './declare-matching.js';
+import { rowRuleKind } from './declare-row-rule.js';
 import { farDatesKind } from './declare-far-dates.js';
 import { outsidePageKind } from './declare-outside-page.js';
 import { outsideViewKind } from './declare-outside-view.js';
@@ -47,6 +49,7 @@ import { clockStagesKind } from './declare-clock-stages.js';
 import { timeCorrectionsKind } from './declare-time-corrections.js';
 import { dayClockKind } from './declare-day-clock.js';
 import { preparedBillsKind } from './declare-prepared-bills.js';
+import { noBillYetKind } from './declare-no-bill-yet.js';
 import { monthlyBooksKind } from './declare-monthly-books.js';
 import { startingValueKind } from './declare-starting-value.js';
 import { keptWhileKind } from './declare-kept-while.js';
@@ -65,6 +68,7 @@ import { openingBillsKind } from './opening-bills.js';
 export * from './descriptor.js';
 export * from './builder.js';
 export { boardView, calendarView, resourceRowsView, timelineView, bookingSet };
+export { oddRuleKind } from './declare-odd-rule.js';
 export { expectedNeedKind } from './declare-expected-need.js';
 export { recordCopyKind } from './declare-record-copy.js';
 export { takenLimitKind } from './declare-taken-limit.js';
@@ -103,6 +107,7 @@ export { clockStagesKind } from './declare-clock-stages.js';
 export { timeCorrectionsKind } from './declare-time-corrections.js';
 export { dayClockKind } from './declare-day-clock.js';
 export { preparedBillsKind } from './declare-prepared-bills.js';
+export { noBillYetKind } from './declare-no-bill-yet.js';
 export { monthlyBooksKind } from './declare-monthly-books.js';
 export { keptWhileKind } from './declare-kept-while.js';
 export { keptLinksKind } from './declare-kept-links.js';
@@ -146,6 +151,7 @@ export const CHANGE_KINDS = Object.freeze([
   preparedBillsKind,
   buyingOrdersKind,
   monthlyBooksKind,
+  noBillYetKind,
   madePlanKind,
   costPlanKind,
   numberingKind,
@@ -171,12 +177,14 @@ export const CHANGE_KINDS = Object.freeze([
   expectedNeedKind,
   menuCountKind,
   matchingKind,
+  rowRuleKind,
   farDatesKind,
   recordCopyKind,
   takenLimitKind,
   newBesideKind,
   outsideViewKind,
   outsidePageKind,
+  oddRuleKind,
   enginePartKind,
   readyBeforeKind,
 ] as const);

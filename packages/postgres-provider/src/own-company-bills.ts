@@ -29,6 +29,7 @@ import {
   type OpenItemTypeBinding,
 } from '../../canonical-model/src/open-item.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
+import { itemCostFieldIds } from '../../runtime/src/item-costs.js';
 import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -48,7 +49,9 @@ import { storageOf } from './charge-so-far.js';
 import { LineStockStorage } from './line-stock-guard.js';
 import { fieldOf, queryOf } from './line-stock-position-read.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import type { LinkedPapers, ReadsBetween } from './companies-together.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
+import { typeLabel } from './pick-list-read.js';
 import {
   commitConfirmedSteps,
   rehearseConfirmedSteps,
@@ -328,7 +331,10 @@ export function ownCompanyBills(
   const readsInvoice = (
     view: RequestRuntimeView,
     company: string,
-    { part, invoice }: Shape,
+    {
+      part,
+      invoice,
+    }: Pick<Shape, 'invoice'> & { readonly part?: Shape['part'] | undefined },
   ) =>
     readsWhole(
       view,
@@ -336,21 +342,24 @@ export function ownCompanyBills(
       [invoice.entityId, invoice.lines!.entityId],
       [
         ...cellsOf(invoice),
-        ...part.copies.map((c) => c.from),
-        part.invoiceDates.documentDateFieldId,
-        part.invoiceDates.dueDateFieldId,
+        ...(part?.copies ?? []).map((c) => c.from),
+        part?.invoiceDates.documentDateFieldId,
+        part?.invoiceDates.dueDateFieldId,
       ],
     );
   const readsBill = (
     view: RequestRuntimeView,
     company: string,
-    { part, bill }: Shape,
+    {
+      part,
+      bill,
+    }: Pick<Shape, 'bill'> & { readonly part?: Shape['part'] | undefined },
   ) =>
     readsWhole(
       view,
       company,
       [bill.entityId, bill.lines!.entityId],
-      [...cellsOf(bill), ...part.copies.map((c) => c.to)],
+      [...cellsOf(bill), ...(part?.copies ?? []).map((c) => c.to)],
     );
 
   const factsOf = async (
@@ -692,6 +701,66 @@ export function ownCompanyBills(
     )?.physicalName;
     return derived ? `"${derived}"` : storage.column(entity, fieldId);
   };
+  /** What takes something off a paper of this type, and all that is read of it:
+   * a credit that names the paper, and one that is used on it and is no money;
+   * `uses`: all that says what the latter were used on. */
+  const creditsOn = (view: RequestRuntimeView, item: OpenItemTypeBinding) => {
+    const named = itemsOf(view).filter(
+      (one) => one.credits?.invoice.entityId === item.entityId,
+    );
+    const every = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).flatMap((op) => {
+      const binding = 'openItem' in op ? op.openItem : undefined;
+      return op.lifecycle === 'active' &&
+        binding?.bindingVersion === 'openItem.apply/v1'
+        ? [binding]
+        : [];
+    });
+    const used = every.filter(
+      ({ source, target }) =>
+        target.entityId === item.entityId &&
+        !named.some((one) => one.entityId === source.entityId) &&
+        !MONEY_ROLES.has(source.posting?.counterRole.defaultRoleId ?? ''),
+    );
+    const uses = every.filter(({ source }) =>
+      used.some((one) => one.source.entityId === source.entityId),
+    );
+    return { named, used, uses };
+  };
+  /** Whether this person sees all that was credited of such papers, and what a
+   * credit was used on. */
+  const readsCredits = async (
+    view: RequestRuntimeView,
+    company: string,
+    item: OpenItemTypeBinding,
+  ) => {
+    const { named, uses } = creditsOn(view, item);
+    return (
+      (!named.length && !uses.length) ||
+      readsWhole(
+        view,
+        company,
+        [
+          ...new Set([
+            ...named.map((one) => one.entityId),
+            ...uses.flatMap((one) => [
+              one.application.entityId,
+              one.source.entityId,
+            ]),
+          ]),
+        ],
+        [
+          ...named.flatMap((one) => [one.totalFieldId, one.stateFieldId]),
+          ...uses.flatMap(({ application, source }) => [
+            application.amountFieldId,
+            source.counterpartyRelationId,
+            source.totalFieldId,
+          ]),
+        ],
+      )
+    );
+  };
   /** What credits took off each of these papers; null when this person may not
    * see all of them. */
   const creditedOf = async (
@@ -702,40 +771,9 @@ export function ownCompanyBills(
     target: StorageTargetPayloadV1,
   ): Promise<ReadonlyMap<string, string> | null> => {
     const storage = new LineStockStorage(target);
-    const named = itemsOf(view).filter(
-      (one) => one.credits?.invoice.entityId === item.entityId,
-    );
-    const used = parsePinnedOperationCatalog(
-      view.projections.operation.payload,
-    ).flatMap((op) => {
-      const binding = 'openItem' in op ? op.openItem : undefined;
-      return op.lifecycle === 'active' &&
-        binding?.bindingVersion === 'openItem.apply/v1' &&
-        binding.target.entityId === item.entityId &&
-        !named.some((one) => one.entityId === binding.source.entityId) &&
-        !MONEY_ROLES.has(
-          binding.source.posting?.counterRole.defaultRoleId ?? '',
-        )
-        ? [{ application: binding.application, source: binding.source }]
-        : [];
-    });
+    const { named, used } = creditsOn(view, item);
     if (!named.length && !used.length) return new Map();
-    const types = [
-      ...named.map((one) => one.entityId),
-      ...used.flatMap((one) => [one.application.entityId, one.source.entityId]),
-    ];
-    if (
-      !(await readsWhole(
-        view,
-        company,
-        [...new Set(types)],
-        [
-          ...named.flatMap((one) => [one.totalFieldId, one.stateFieldId]),
-          ...used.map((one) => one.application.amountFieldId),
-        ],
-      ))
-    )
-      return null;
+    if (!(await readsCredits(view, company, item))) return null;
     const values: unknown[] = [recordIds, company];
     const sums = [
       // A credit note that names the invoice counts whole once it is issued,
@@ -1145,6 +1183,9 @@ export function ownCompanyBills(
            * day; null where the company's papers and its books do not agree. */
           readonly sellerBooks: string | null;
           readonly buyerBooks: string | null;
+          /** TOGETHER-1: the invoices and their bills that were not open for the
+           * same that day. */
+          readonly papers: readonly LinkedPapers[];
         }[]
       | null
     > {
@@ -1189,6 +1230,31 @@ export function ownCompanyBills(
           ? row.ledger
           : null;
       };
+      const papersIn = (currency: string): LinkedPapers[] =>
+        // One row for an invoice, with the bill of it that stands that day: one
+        // that was voided and made again has two links.
+        [...Map.groupBy(own, ({ invoice }) => invoice)].flatMap(
+          ([invoice, links]) => {
+            const bill = (
+              links.find((l) => payable.openPapers?.has(l.bill)) ?? links[0]!
+            ).bill;
+            const [one, other] = [
+              receivable.openPapers?.get(invoice),
+              payable.openPapers?.get(bill),
+            ].map((paper) =>
+              paper?.currency === currency ? paper : undefined,
+            );
+            const open = [one, other].map((paper) => paper?.amount ?? '0');
+            return Number(open[0]) === Number(open[1])
+              ? []
+              : [
+                  {
+                    invoice: { number: one?.number ?? null, open: open[0]! },
+                    bill: { number: other?.number ?? null, open: open[1]! },
+                  },
+                ];
+          },
+        );
       return [...new Set([...to, ...by].map((r) => r.currency))]
         .sort()
         .map((currency) => ({
@@ -1197,7 +1263,121 @@ export function ownCompanyBills(
           owedByBuyer: amount(by, currency),
           sellerBooks: books(receivable, currency),
           buyerBooks: books(payable, currency),
+          papers: papersIn(currency),
         }));
+    },
+
+    /**
+     * TOGETHER-1: between which of these companies this person reads every
+     * invoice, every bill and every credit of either, none of it hidden, and
+     * where no cost of goods is hidden from them. Said by the rights alone,
+     * whether there is a paper or not: `unread` names the pairs that are not. A
+     * pair of which one kind of paper is not read is unread whole.
+     *
+     * A kind that was taken off in Customize is read on between two companies
+     * that have links of it: its papers stay, and would count twice. Between
+     * every other two of these it is asked for as well, so that an invoice of
+     * it without a bill is still named; who may not read it there keeps what
+     * else the two have. Only when a type of such links cannot be read by
+     * anybody any more, it is left out alone: `gone`, for whoever may read both
+     * types; for others it is unread.
+     */
+    async readBetween(
+      view: RequestRuntimeView,
+      companies: readonly string[],
+      /** Of which types the links between them are (0443). */
+      links: ReadsBetween['pairs'],
+    ): Promise<ReadsBetween> {
+      const pairs: ReadsBetween['pairs'][number][] = [];
+      const unread = new Map<string, readonly [string, string]>();
+      const gone = new Set<string>();
+      const parts = partsOf(view);
+      const items = itemsOf(view);
+      // A kind that is declared now stands last, so it is the one that is kept.
+      const kinds = new Map(
+        [
+          ...links.map((one) => ({
+            invoiceType: one.invoice,
+            billType: one.bill,
+            part: undefined,
+          })),
+          ...parts.map((part) => ({
+            invoiceType: part.invoiceEntityId,
+            billType: part.billEntityId,
+            part,
+          })),
+        ].map((kind) => [`${kind.invoiceType} ${kind.billType}`, kind]),
+      );
+      const everyPair = companies.flatMap((seller) =>
+        companies.flatMap((buyer) =>
+          seller === buyer ? [] : [{ seller, buyer }],
+        ),
+      );
+      for (const { invoiceType, billType, part } of kinds.values()) {
+        const [invoice, bill] = [invoiceType, billType].map((type) =>
+          items.find((item) => item.entityId === type && item.lines),
+        );
+        const linked = links.filter(
+          (one) => one.invoice === invoiceType && one.bill === billType,
+        );
+        const between = invoice && bill ? everyPair : linked;
+        const sells = new Set<string>();
+        const buys = new Set<string>();
+        for (const company of new Set(between.map(({ seller }) => seller)))
+          if (
+            invoice && bill
+              ? (await readsInvoice(view, company, { part, invoice })) &&
+                (await readsCredits(view, company, invoice))
+              : await readsWhole(view, company, [invoiceType], [])
+          )
+            sells.add(company);
+        for (const company of new Set(between.map(({ buyer }) => buyer)))
+          if (
+            invoice && bill
+              ? (await readsBill(view, company, { part, bill })) &&
+                (await readsCredits(view, company, bill))
+              : await readsWhole(view, company, [billType], [])
+          )
+            buys.add(company);
+        for (const { seller, buyer } of between)
+          if (!(sells.has(seller) && buys.has(buyer))) {
+            if (
+              part ||
+              linked.some((one) => one.seller === seller && one.buyer === buyer)
+            )
+              unread.set(`${seller} ${buyer}`, [seller, buyer]);
+          } else if (invoice && bill)
+            pairs.push({ seller, invoice: invoiceType, buyer, bill: billType });
+          else gone.add(typeLabel(view, invoiceType));
+      }
+      const costs = [
+        ...itemCostFieldIds(view),
+        ...parsePinnedOperationCatalog(
+          view.projections.operation.payload,
+        ).flatMap((op) => {
+          const cost = (
+            op as {
+              documentPosting?: { roles?: { unitCost?: unknown } };
+            }
+          ).documentPosting?.roles?.unitCost;
+          return typeof cost === 'string' ? [cost] : [];
+        }),
+      ];
+      const costed: string[] = [];
+      for (const company of companies)
+        if (
+          !(await fieldsHiddenFromRoles(policy, view, costs, [company])).length
+        )
+          costed.push(company);
+      return {
+        pairs: pairs.filter(
+          ({ seller, buyer }) => !unread.has(`${seller} ${buyer}`),
+        ),
+        unread: [...unread.values()],
+        gone: [...gone],
+        noKind: kinds.size === 0,
+        costed,
+      };
     },
 
     /** Our other companies and the records that stand for them here. */
