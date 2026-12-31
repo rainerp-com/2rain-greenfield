@@ -49,7 +49,7 @@
         {
           "file": "test/unit/declare-menu-customize.test.ts",
           "name": "without the key the menu is that of the design, and nothing is written",
-          "expected": "ERR_ASSERTION"
+          "expected": "ownMenu"
         }
       ]
     }
