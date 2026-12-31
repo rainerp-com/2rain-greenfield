@@ -21,7 +21,7 @@ import { staffRoleChoices } from '../../packages/customization/src/index.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { releaseOf } from '../helpers/clocks-fixture.js';
-import { pressOnPage } from '../helpers/engine-press.js';
+import { engineForm, pressOnPage } from '../helpers/engine-press.js';
 import {
   changeTimes,
   bookedSet,
@@ -80,6 +80,34 @@ const initial = () => {
       datesFollow(NORP),
       // The plan says what is booked; no button of the three is there.
       ...fittedPlan,
+      // What a piece of work rides on is suggested from what goes out, and the
+      // two make a tree: a change of its link asks for both inside the press.
+      {
+        kind: 'addLink',
+        entity: n.stopType,
+        label: 'Rides on',
+        target: `${N}entity.custom_${n.things}`,
+        required: false,
+      },
+      {
+        kind: 'declareLinkLater',
+        entity: n.stopType,
+        links: [`${N}relation.${STOP}_rides_on`],
+        change: 'yes',
+      },
+      {
+        kind: 'declareStartingValue',
+        entity: n.stopType,
+        fieldId: `${N}relation.${STOP}_rides_on`,
+        from: `${n.tripLink} ${link('Quax')}`,
+        suggest: 'yes',
+      },
+      {
+        kind: 'declareRecordTree',
+        stands: 'yes',
+        name: 'What goes out',
+        links: [n.tripLink],
+      },
     ]),
     package: shipped.package,
   };
@@ -465,6 +493,19 @@ test(
         const typed = into('Tight')(
           (await who.visit(path, { stepButton: pressed.id })).html,
         );
+        // The very yes that the owner's page would send for it, kept back.
+        const { _csrf: _own, ...ownYes } = engineForm(
+          (
+            await who.visit(path, {
+              stepButton: pressed.id,
+              stepStage: 'review',
+              'ask:place': typed.place,
+            })
+          ).html,
+          'review',
+        );
+        void _own;
+        assert.ok(ownYes.stepDigest, 'the owner reads no plan of it');
         const shut = async (visit: Visit, what: string) => {
           const before = [await tripsOf(more), await hoursOf(tight)];
           const { done } = await pressOnPage(
@@ -472,6 +513,7 @@ test(
             pressed.id,
             typed,
           );
+          await visit(path, ownYes);
           assert.deepEqual(
             [await tripsOf(more), await hoursOf(tight)],
             before,
@@ -518,7 +560,8 @@ test(
         const nobody = ((to, form) =>
           transport(f, 'x'.repeat(43))(
             to,
-            form && new URLSearchParams({ _csrf: 'none', ...form }),
+            form &&
+              new URLSearchParams({ _csrf: csrf('x'.repeat(43)), ...form }),
             { authorization: `Bearer ${'k'.repeat(43)}` },
           )) as Visit;
         assert.notEqual((await shut(nobody, 'an app reached it')).status, 200);

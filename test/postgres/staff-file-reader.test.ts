@@ -238,6 +238,15 @@ test(
               },
               /must sign in as north_star_file_reader/u,
             ],
+            // Another login within reach of a process that opens files.
+            [
+              {
+                NORTH_STAR_FILE_TEXT: 'on',
+                NORTH_STAR_FILE_TEXT_DATABASE_URL: db(FILE_READER_LOGIN),
+                STAFF_INSTALLER_DATABASE_URL: db('postgres'),
+              },
+              /will not start files while its environment holds STAFF_INSTALLER_DATABASE_URL/u,
+            ],
           ] as const) {
             const refused = background([MAIN, 'files'], { ...settings });
             closing.push(refused.stop);
