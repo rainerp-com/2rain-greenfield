@@ -15,12 +15,21 @@ import {
   type Act,
 } from '../../packages/canonical-model/src/config-contract.js';
 import type { Row } from '../helpers/company-rule-fixture.js';
-import { entity, field, id, operation } from '../helpers/config-made-up.js';
+import {
+  entity,
+  field,
+  id,
+  operation,
+  stages,
+  type,
+} from '../helpers/config-made-up.js';
 import {
   benchJob,
   errand,
+  lends,
   outing,
   roleOf,
+  rowsDesign,
   windowRound,
   withRows,
 } from '../helpers/config-rows.js';
@@ -232,3 +241,28 @@ test('a button that is there only while a box is filled in asks nobody for it', 
   assert.equal(told(benchJob(false)), 1);
   assert.equal(told(benchJob()), 0);
 });
+
+test('the bound: three things lent at once beside the stages are followed, a fourth is “not known” by the check', () =>
+  withRows(() => {
+    const lending = (...things: readonly string[]) =>
+      checkConfig(
+        rowsDesign([
+          ...things.map((one) => type(one)),
+          type('Outing'),
+          stages(
+            'outing',
+            ['Planned', 'Agreed', 'Agree'],
+            ['Agreed', 'Over', 'End'],
+          ),
+          ...things.map((one) => lends('outing', one.toLowerCase())),
+        ]),
+      );
+    assert.equal(lending('Sled', 'Tent', 'Boat').types.get(OUTING), 'holds');
+    const four = lending('Sled', 'Tent', 'Boat', 'Lamp');
+    assert.equal(four.types.get(OUTING), 'notKnown');
+    assert.ok(
+      four.findings.some(({ story }) =>
+        /more ways than are followed/u.test(story),
+      ),
+    );
+  }));

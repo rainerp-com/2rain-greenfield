@@ -520,7 +520,7 @@ export function together(
   }
   open.push(...unstated(design));
   // What starts by itself asks its needs of the record that starts it.
-  for (const { runId, block, label, startedBy, needs, does } of runs) {
+  for (const { runId, block, label, startedBy, needs } of runs) {
     if (!needs?.length) continue;
     const entityId =
       'makes' in startedBy

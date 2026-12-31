@@ -72,7 +72,7 @@ export function rowsDesign(changes: readonly Change[]): Row {
 export const roleOf = (owner: string, thing: string) =>
   id(`slot.custom_${owner}_${thing}`);
 /** This type lends one of those, only while it stands in these stages. */
-const lends =
+export const lends =
   (owner: string, thing: string): Change =>
   (design) => {
     const offers = bookableResourceTargets(design as never);
