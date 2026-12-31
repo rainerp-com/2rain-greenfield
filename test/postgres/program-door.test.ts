@@ -1520,6 +1520,8 @@ test('a program reads one list through the door, and nothing else', async (t) =>
               'its own scope: names it',
             'north_star_internal.agent_caller':
               'lets the worker of runs pass; of all others a person at the pages alone',
+            'north_star_internal.agent_trail_person':
+              'for the pages’ login alone',
             'north_star_internal.connection_guard':
               'lets the connector worker pass; all others need a right',
             'north_star_internal.connection_kind_guard':
@@ -1565,6 +1567,7 @@ test('a program reads one list through the door, and nothing else', async (t) =>
               'for whoever opens the keys of that kind alone',
             'platform.person_ask_answer': 'for the pages’ login alone',
             'platform.person_asks': 'for the pages’ login alone',
+            'platform.person_tell': 'for the pages’ login alone',
             'platform.program_act_close': 'for it alone',
             'platform.program_act_number': 'for it alone',
             'platform.program_act_write': 'for it alone',

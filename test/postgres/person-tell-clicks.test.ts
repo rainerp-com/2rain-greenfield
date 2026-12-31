@@ -105,9 +105,10 @@ test(
               await ana.getByText('Custom actions', { exact: true }).click();
               await ana.getByRole('button', { name: ADD_LIMIT }).click();
               const form = ana.locator('[data-step-ask]');
-              await form.getByLabel('What', { exact: true }).selectOption({
-                label: 'Asking or telling a colleague something',
-              });
+              // So many kinds are a box to type in, which finds the one it names.
+              await form
+                .getByLabel('What', { exact: true })
+                .fill('Asking or telling a colleague something');
               const many = form.getByLabel(/^Only above so many/u);
               const amount = form.getByLabel(/^Only above this amount/u);
               for (const [number, money, says] of [
