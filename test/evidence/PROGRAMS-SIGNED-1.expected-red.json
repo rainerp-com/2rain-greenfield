@@ -151,7 +151,7 @@
         {
           "file": "test/postgres/workflow-mail.test.ts",
           "name": "PROGRAMS-SIGNED-1: with the real sign-in an email starts nothing until the word is on",
-          "expected": "Missing expected rejection"
+          "expected": "division by zero"
         }
       ]
     },
