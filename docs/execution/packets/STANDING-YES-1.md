@@ -20,7 +20,14 @@ Branch `packet/STANDING-YES-1` from `packet/BATCH-298` at 4e894de20a. Critical: 
 - **What a taken-over page server could do:** what it can do today without any of this, for that login writes the records of whoever is signed in; and one act of a program at a time inside its numbers, which the database counts. It cannot make up the words that you sign: the database takes them from your design.
 - **What you read before you sign** also names what the act sets off: a workflow that starts, what people outside see, what is billed; when a record comes into a stage and when it leaves one. When a part of that changes, the yes ends and you read which part.
 - **To know before it opens:** of an outside app we cannot see the program. Its yes ends when who made it or where its data goes changes, not when the app itself does.
-- **It opens on a word of its own** (`aloneRecords`). One more thing will need your word by itself: for money to go by a standing yes, the books must learn to say "done by a program, for which this owner answers". Today they accept a person only. That page is written (`STANDING-YES-1-kernel.md`) and waits for its read; nothing of it is built.
+- **It opens on a word of its own** (`aloneRecords`).
+
+**What there is now (slice 3), and it is closed.** The same yes for goods and drafts. A program may bring goods in, send them back, take parts out of stock, make the slip for a job, and put hours or lines on the draft of a bill. Goods are counted by their quantity, in one unit: "up to 5 each, and 12 a day". A draft is counted by what the lines come to that it makes; a person still issues it.
+- **To know:** goods book what they cost, as they do today when a person presses. **Only the quantity is counted, not that amount.** The signing page says so. What is dated on another day than today is a person's, unless you allow days back.
+- **New in the database** (migration 0491, provisional): no table, no right, no login; three columns: in which transaction a piece of stock was moved, under which use of a yes a stock document was posted, and under which lease a wish was taken. Two functions that a login may call. In nine older questions about rights the owner who signed counts, for that one act, in that one company, with the rights of today.
+- **What a taken-over program could do at worst, within one yes:** move as much of that unit a day as you allowed, on documents of that type. **What a taken-over page server could do:** as in slice 2; it cannot post goods for a program without a use of the yes that is under way, and the use is compared once more when the document is posted.
+- **Not by itself, and why:** changing a link (it can decide who sees a record or what is billed) and filling lines (nothing says in one place what they come to); finished goods, counts and corrections; older stock, bookings and what is lent out.
+- **It opens on a word of its own** (`aloneStock`), and not before the records. For money to go by a standing yes the books must learn to say "done by a program, for which this owner answers"; that page is accepted (`STANDING-YES-1-kernel.md`) and is slice 4, on a word of yours.
 
 ## Where this stands
 - **Slice 1a** is done, here and on `packet/STANDING-YES-1A` (`STANDING-YES-1A.md`). It was carried over by its change and not merged: a merge brings 370 commits of batch 296, which this branch takes from 298.
@@ -65,6 +72,13 @@ The ten musts of 7d4379bf7, all taken; none was wrong. The reads are on `claude/
 - **Run by this cure for the first time, and put right:** every architecture test. The new refusals had no sentence, the six tables were on no list of what a company owns, and two controls named a text that 0490 replaces.
 - **What it costs:** the judge walks through a design in 4 to 7 ms for each act (measured on the application as shipped, 0.8 MB); compiling the statements first had taken 600, so that is off for these functions.
 - **Controls, run red and put back:** the act writes only what was signed; what was done was counted; an act under all its names; and, changed with the cure, the closed list in the database, `sy1-prepares-more-closed` and `door-2-a-burst-is-silent` at their live place.
+
+## Slice 3: what was run, and what it showed
+- **Goods** (`standing-yes-stock`), on the company with own equipment and made-up types: goods in up to the limit and above it; a slip made and what it takes, once; another unit; another day, and the same with days back; closed by its word. After each, stock and books agree to nothing. The robot reads the very review that the owner reads. The stock document says who answers and under which use, and no person confirmed; a person's document has no such mark.
+- **Asked past the application:** a grant for a robot without its lease, beside a person, with a made-up use, or after it was used; a grant that names another use at the posting; a use of an earlier transaction; a right that was signed for another act; the companies of the owner; and each of the other places where a person signs, by the database's own list: a robot stands in none.
+- **Drafts** (`standing-yes-bills`): hours of 80.00 and lines of 45.00 on one draft, each counted by what it adds.
+- **One place signs a yes** (`standing-yes-reads`), and with nobody present only for the act of a leased standing yes, with a mark that no person's yes has.
+- **Controls, run red and put back:** a use is of its own transaction; a grant needs its lease; the grant names its use; a right is for its own act; the companies of the owner.
 
 ## Not in it, and why
 - A move that also does steps, made goods into stock, hand-over and return: a person's press on the record's page until there is one general review.

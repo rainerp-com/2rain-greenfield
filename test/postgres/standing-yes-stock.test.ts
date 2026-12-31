@@ -14,6 +14,7 @@ import {
   deriveLineStockIds,
 } from '../../packages/customization/src/index.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { leasedAsk } from '../../packages/runtime/src/request-context.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
 import {
@@ -339,6 +340,123 @@ test(
                 /standing\.notAPerson/u,
               );
               await nothingApart();
+            },
+          );
+
+          await t.test(
+            'a right counts for its own act and with its owner, a use for its own transaction, and nowhere else does a robot stand for a person',
+            async () => {
+              const { proposal } = await arrival('1', 'KERNEL');
+              const lease = (await y.lease())!;
+              const { context } = await y.robotOf(lease);
+              const standing = leasedAsk(context)!;
+              const client = await pool.connect();
+              const said = async <T>(text: string, values: unknown[] = []) =>
+                (await client.query<{ it: T }>(`SELECT ${text} AS it`, values))
+                  .rows[0]?.it;
+              const may = () =>
+                said<boolean>('north_star_internal.standing_may($1,$2,$3)', [
+                  COMPANY,
+                  `${ns}permission.${ARRIVAL}_action_receive_stock`,
+                  `${ns}entity.${ARRIVAL}`,
+                ]);
+              try {
+                await client.query('BEGIN');
+                for (const [name, value] of Object.entries({
+                  tenant_id: context.tenantId,
+                  environment_id: context.environmentId,
+                  principal_id: context.principalId,
+                  standing_authority_id: standing.authorityId,
+                  standing_work: standing.work,
+                  standing_lease: standing.leaseToken,
+                }))
+                  await client.query('SELECT set_config($1,$2,true)', [
+                    `north_star.${name}`,
+                    value,
+                  ]);
+                assert.equal(await may(), true);
+                // In the companies where its owner works, and the robot in none.
+                assert.deepEqual(
+                  await said(
+                    '(SELECT array_agg(c::text ORDER BY c) FROM north_star_internal.standing_companies() c)',
+                  ),
+                  await said(
+                    '(SELECT array_agg(DISTINCT m.legal_entity_id::text ORDER BY m.legal_entity_id::text) FROM platform.current_policy_memberships m WHERE m.principal_id=$1 AND m.revoked_at IS NULL AND m.legal_entity_id IS NOT NULL)',
+                    [standing.holderId],
+                  ),
+                );
+                // What an earlier transaction used answers for nothing in this one; a person
+                // answers for what they did, with no use beside it.
+                const answers = (kind: string) =>
+                  said(
+                    `(SELECT coalesce(jsonb_agg(jsonb_build_object('person',w.person IS NOT NULL,'ask',w.ask)),'[]') FROM platform.trust_action_invocations i,
+                        LATERAL north_star_internal.invocation_answers(i) w WHERE i.execution_principal_kind=$1 AND i.action_id=$2)`,
+                    [kind, RECEIVE],
+                  );
+                assert.deepEqual(await answers('AUTOMATION'), []);
+                // Every other place where a person signs, by the list of the database itself.
+                const { rows: places } = await client.query<{
+                  name: string;
+                  columns: string[];
+                }>(
+                  `SELECT c.oid::regclass::text AS name, string_to_array(rtrim(encode(g.tgargs,'escape'),'\\000'),'\\000') AS columns
+                     FROM pg_trigger g JOIN pg_class c ON c.oid=g.tgrelid WHERE g.tgname='standing_never_a_person' ORDER BY 1`,
+                );
+                assert.ok(places.length > 5, J(places));
+                for (const { columns, name } of places) {
+                  await client.query('SAVEPOINT s');
+                  await assert.rejects(
+                    client.query(
+                      `INSERT INTO ${name} SELECT (jsonb_populate_record(NULL::${name},$1::jsonb)).*`,
+                      [
+                        J({
+                          tenant_id: context.tenantId,
+                          environment_id: context.environmentId,
+                          ...Object.fromEntries(
+                            columns.map((one) => [one, context.principalId]),
+                          ),
+                        }),
+                      ],
+                    ),
+                    /standing\.notAPerson/u,
+                    name,
+                  );
+                  await client.query('ROLLBACK TO SAVEPOINT s');
+                }
+                // The right to press this act is no right for another one.
+                await client.query(
+                  'SET LOCAL session_replication_role=replica',
+                );
+                await client.query(
+                  `UPDATE platform.standing_authorities SET allowed=(SELECT jsonb_agg(CASE WHEN x->>'operation' IS NULL THEN x ELSE x||'{"operation":"northstar.app:operation.another"}' END) FROM jsonb_array_elements(allowed) x) WHERE authority_id=$1`,
+                  [standing.authorityId],
+                );
+                assert.equal(await may(), false);
+              } finally {
+                await client.query('ROLLBACK');
+                client.release();
+              }
+              // A grant of another use than the one that this transaction took posts nothing.
+              await pool.query(`
+                CREATE FUNCTION public.another_use() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+                  UPDATE platform.inventory_document_grants SET standing_ask=gen_random_uuid() WHERE grant_id=NEW.grant_id; RETURN NULL; END $$;
+                CREATE TRIGGER zz_another_use AFTER INSERT ON platform.inventory_document_grants FOR EACH ROW EXECUTE FUNCTION public.another_use();`);
+              const end = await y.answer(lease);
+              await pool.query(
+                'DROP TRIGGER zz_another_use ON platform.inventory_document_grants; DROP FUNCTION public.another_use();',
+              );
+              assert.equal(end.kind, 'waits', J(end));
+              y.faults.splice(0);
+              assert.equal(await y.status(proposal), 'open');
+              await nothingApart();
+              assert.equal((await y.answer(lease)).kind, 'done');
+              await nothingApart();
+              // Whatever a person posted here says so as it always did.
+              const { rows: persons } = await pool.query<{ n: number }>(
+                `SELECT count(*)::int AS n FROM platform.inventory_document_grants g WHERE g.standing_ask IS NULL AND g.consumed_at IS NOT NULL
+                    AND NOT EXISTS (SELECT FROM platform.standing_robots r WHERE r.principal_id IN (g.principal_id,g.human_id))`,
+              );
+              assert.ok(persons[0]!.n > 0);
             },
           );
 

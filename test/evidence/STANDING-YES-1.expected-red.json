@@ -216,6 +216,91 @@
           "expected": "a hold is placed at it"
         }
       ]
+    },
+    {
+      "name": "sy1-a-use-is-of-its-own-transaction",
+      "claim": "Kernel 1: the owner answers for an act only in the transaction that took the proposal. Without it one use of a yes answers for every later posting.",
+      "file": "db/migrations/0491_standing_yes_stock.sql",
+      "original": "AND p.taken_xid=pg_current_xact_id() AND q.used_lease IS NOT NULL",
+      "replacement": "AND q.used_lease IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/standing-yes-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-stock.test.ts",
+          "name": "a right counts for its own act and with its owner, a use for its own transaction, and nowhere else does a robot stand for a person",
+          "expected": "person"
+        }
+      ]
+    },
+    {
+      "name": "sy1-a-grant-needs-its-lease",
+      "claim": "Kernel 3: a grant names a robot only under the lease that its own yes has now. Without it a page server writes one for any robot at any time.",
+      "file": "db/migrations/0491_standing_yes_stock.sql",
+      "original": "AND a.allowed @> jsonb_build_array(jsonb_build_object('operation',NEW.operation_id)))\n    THEN RAISE",
+      "replacement": "AND a.allowed @> jsonb_build_array(jsonb_build_object('operation',NEW.operation_id)))\n    AND false THEN RAISE",
+      "test": {
+        "files": ["test/postgres/standing-yes-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-stock.test.ts",
+          "name": "the robot reads the review that the owner reads, and has no right beside the act",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "sy1-the-grant-names-its-use",
+      "claim": "Kernel 4: at the commit the grant has to name the very use that this transaction took. Without it a grant of one proposal posts another one.",
+      "file": "db/migrations/0491_standing_yes_stock.sql",
+      "original": "WHERE (w.person,w.ask) IS NOT DISTINCT FROM (NEW.human_id,NEW.standing_ask))'",
+      "replacement": "WHERE w.person IS NOT DISTINCT FROM NEW.human_id)'",
+      "test": {
+        "files": ["test/postgres/standing-yes-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-stock.test.ts",
+          "name": "a right counts for its own act and with its owner, a use for its own transaction, and nowhere else does a robot stand for a person",
+          "expected": "\"kind\":\"done\""
+        }
+      ]
+    },
+    {
+      "name": "sy1-a-right-is-for-its-own-act",
+      "claim": "Kernel 5: a right signed for one act answers for no other. Without it the right to one posting is the right to all.",
+      "file": "db/migrations/0491_standing_yes_stock.sql",
+      "original": "AND (x->>'operation' IS NULL OR x->>'operation'=a.act OR q.pairs @> jsonb_build_array(jsonb_build_object('operation',x->>'operation')))",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/standing-yes-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-stock.test.ts",
+          "name": "a right counts for its own act and with its owner, a use for its own transaction, and nowhere else does a robot stand for a person",
+          "expected": "true !== false"
+        }
+      ]
+    },
+    {
+      "name": "sy1-the-companies-of-the-owner",
+      "claim": "Kernel 6: what things cost is asked in every company where the owner works. Without it the robot, who works in none, sees costs that its owner may not.",
+      "file": "db/migrations/0491_standing_yes_stock.sql",
+      "original": "=(a.tenant_id,a.environment_id,a.holder_principal_id)\n   WHERE coalesce(",
+      "replacement": "=(a.tenant_id,a.environment_id,a.robot_principal_id)\n   WHERE coalesce(",
+      "test": {
+        "files": ["test/postgres/standing-yes-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/standing-yes-stock.test.ts",
+          "name": "a right counts for its own act and with its owner, a use for its own transaction, and nowhere else does a robot stand for a person",
+          "expected": "null"
+        }
+      ]
     }
   ]
 }

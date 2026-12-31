@@ -4,6 +4,7 @@
  * text nor a name decides it.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -83,4 +84,28 @@ test('a move that sends out a thing for which later bookings may stand', () => {
     },
   } as unknown as Catalog[number];
   assert.equal(reads('open', [], [...catalog, booked]), true);
+});
+
+test('one function signs a yes, and with nobody present only for an act of a leased standing yes', () => {
+  const source = readFileSync(
+    'packages/runtime/src/semantic-operation-gateway.ts',
+    'utf8',
+  );
+  // The key is private to its class; the second place compares and signs nothing.
+  assert.equal(
+    source.split("createHmac('sha256', this.#confirmationKey)").length,
+    3,
+  );
+  const from = source.indexOf('  issueConfirmationGrant(\n');
+  const asks = source.indexOf(
+    '!standing?.operations?.includes(operationId)',
+    from,
+  );
+  const signs = source.indexOf('const signature = createHmac(', from);
+  assert.ok(from > 0 && asks > from && signs > asks);
+  // And what it signs then is no person's yes.
+  assert.match(
+    source.slice(signs, signs + 200),
+    /standingProofOf\(standing\)/u,
+  );
 });

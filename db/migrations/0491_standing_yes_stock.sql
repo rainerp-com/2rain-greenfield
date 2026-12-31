@@ -24,7 +24,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       CROSS JOIN jsonb_array_elements(a.allowed) x
      WHERE a.asker IS NOT NULL AND a.company_id=company AND a.robot_principal_id=coalesce(actor,a.robot_principal_id)
        AND (x->>'permission',x->>'resource')=(standing_may.permission,standing_may.resource)
-       AND (x->>'operation' IS NULL OR x->>'operation'=a.act OR q.pairs IS NULL OR q.pairs @> jsonb_build_array(jsonb_build_object('operation',x->>'operation')))
+       AND (x->>'operation' IS NULL OR x->>'operation'=a.act OR q.pairs @> jsonb_build_array(jsonb_build_object('operation',x->>'operation')))
        AND EXISTS (SELECT FROM north_star_internal.standing_live_grants(a.tenant_id,a.environment_id,a.holder_principal_id,company,standing_may.permission,standing_may.resource))) $$;
 -- The same where some roles are left out: the holder has it by another one.
 CREATE FUNCTION north_star_internal.standing_may_but(company uuid, permission text, resource text, actor uuid, excluded jsonb) RETURNS boolean
