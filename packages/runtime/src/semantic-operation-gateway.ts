@@ -2708,10 +2708,18 @@ function preparedByRun(
   definition: RegisteredOperationDefinition,
   token: string | null,
 ): boolean {
+  const who = whoActs(trustedContextForRequestRuntimeView(view));
+  if (token !== null || who.kind !== 'scheduledRun') return false;
+  // STANDING-YES-1: one proposal of a program that an owner signed for. Which act,
+  // on which record and up to which figure is the database's to hold it to
+  // (`standing_yes_take`); only a move and the making of a record come this far.
+  if (who.claim.work.startsWith('ask:'))
+    return (
+      definition.effect.kind === 'transitionStateEffect' ||
+      (isRegisteredCapabilityOperation(definition) &&
+        definition.effect.capability.targetId === DOCGEN_CAPABILITY)
+    );
   return (
-    token === null &&
-    whoActs(trustedContextForRequestRuntimeView(view)).kind ===
-      'scheduledRun' &&
     isRegisteredCapabilityOperation(definition) &&
     definition.effect.capability.targetId === BILLING_GENERATE_CAPABILITY &&
     preparedGenerates(view.projections.surface.payload).includes(

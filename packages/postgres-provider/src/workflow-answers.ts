@@ -809,6 +809,26 @@ export function askedReads(
   };
 }
 
+/** The input the act's own button sends, for the record as it stands now.
+ * What the act asks of whoever does it is `given`, by the person alone:
+ * what an older plan says of it is left out, also where nothing is asked now. */
+export const inputOfProposal = (
+  definition: RegisteredOperationDefinition,
+  row: { readonly plan: { readonly input: Values } },
+  revision: number,
+  given: Values,
+): Values => ({
+  ...Object.fromEntries(
+    Object.entries(row.plan.input).filter(([key]) => key !== 'arguments'),
+  ),
+  ...(Object.keys(given).length && { arguments: given }),
+  // A slip is made of what is owed at that moment, whatever the version.
+  ...(definition.inputContract?.closedArgumentKeys.includes(
+    'expectedRevision',
+  ) &&
+    !actedElsewhere(definition) && { expectedRevision: revision }),
+});
+
 export function createWorkflowAnswers(options: {
   readonly pool: Pool;
   readonly operations: Operations;
@@ -1171,26 +1191,6 @@ export function createWorkflowAnswers(options: {
         becomes: becomes[fieldId]!,
       }));
 
-  /** The input the act's own button sends, for the record as it stands now.
-   * What the act asks of whoever does it is `given`, by the person alone:
-   * what an older plan says of it is left out, also where nothing is asked now. */
-  const inputOf = (
-    definition: RegisteredOperationDefinition,
-    row: Row,
-    revision: number,
-    given: Values,
-  ): Values => ({
-    ...Object.fromEntries(
-      Object.entries(row.plan.input).filter(([key]) => key !== 'arguments'),
-    ),
-    ...(Object.keys(given).length && { arguments: given }),
-    // A slip is made of what is owed at that moment, whatever the version.
-    ...(definition.inputContract?.closedArgumentKeys.includes(
-      'expectedRevision',
-    ) &&
-      !actedElsewhere(definition) && { expectedRevision: revision }),
-  });
-
   /** MONEY-TO-BANK-1: which cash account it moves, where the company has several.
    * None is ever picked for a person. */
   const cashAsk = async (
@@ -1259,7 +1259,7 @@ export function createWorkflowAnswers(options: {
     const input =
       review?.input ??
       (before
-        ? inputOf(definition, row, before.revision, given)
+        ? inputOfProposal(definition, row, before.revision, given)
         : row.plan.input);
     const result = await operations.invoke(
       own,

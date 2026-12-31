@@ -1,0 +1,90 @@
+/**
+ * STANDING-YES-1: an owner writes down what a program of theirs may have done by
+ * itself. It gives nothing until they sign it with their passkey (the decision
+ * `standingYes`). The rights it lists are the least that the act needs: reading
+ * its record and what it makes, and the act itself, each cut to what the owner has.
+ */
+import type { StandingAct } from '../../canonical-model/src/standing-acts.js';
+import { standingActLine } from '../../canonical-model/src/standing-act-line.js';
+import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
+import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import { registeredSemanticQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
+import { CURRENT_POLICY_RUNTIME_BINDINGS } from './current-policy.js';
+import type { StandingAuthorityEntry } from './standing-authority.js';
+
+/** The signed decisions' kinds (0092's registry). */
+export const STANDING_YES_DECISION = 'standingYes';
+export const STANDING_YES_GO_ON_DECISION = 'standingYesGoOn';
+
+export interface StandingYesTerms {
+  readonly most_count: number;
+  readonly measure: 'none' | 'field';
+  readonly measure_field?: string;
+  readonly currency?: string;
+  readonly currency_field?: string;
+  /** In whole hundredths. */
+  readonly most_one?: number;
+  readonly most_day?: number;
+  readonly last_day?: string;
+  readonly untouched_field?: string;
+  readonly fields?: readonly string[];
+  readonly full_day?: 'person' | 'nextDay';
+  readonly waiting?: 'person' | 'too';
+  readonly fixed?: Readonly<Record<string, string>>;
+  /** What the program, the act, the type and each field are called now. */
+  readonly words: Readonly<Record<string, unknown>> & {
+    readonly program: string;
+    readonly act: string;
+    readonly type: string;
+  };
+}
+
+export function standingYesRights(
+  view: RequestRuntimeView,
+  act: Pick<StandingAct, 'actId' | 'typeId' | 'reads'>,
+): readonly StandingAuthorityEntry[] {
+  const operation = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find(({ operationId }) => operationId === act.actId);
+  if (!operation) throw new Error('standing.unavailable');
+  const reads = [act.typeId, ...act.reads].flatMap((entityId) => {
+    const query = pinnedRecordReadQuery(view, entityId);
+    const read =
+      query && registeredSemanticQueryFromPinnedView(view, query.queryId);
+    return read
+      ? [
+          {
+            operation: null,
+            permission: read.permissionId,
+            resource: read.sourceEntityId,
+          },
+        ]
+      : [];
+  });
+  const entries: StandingAuthorityEntry[] = [
+    ...CURRENT_POLICY_RUNTIME_BINDINGS.map(({ permissionId, resourceId }) => ({
+      operation: null,
+      permission: permissionId,
+      resource: resourceId,
+    })),
+    ...reads,
+    {
+      operation: operation.operationId,
+      permission: operation.permissionId,
+      resource: act.typeId,
+    },
+  ];
+  return [
+    ...new Map(entries.map((one) => [JSON.stringify(one), one])).values(),
+  ];
+}
+
+/** The line of the catalogue that is signed with it. */
+export const lineOfAct = (view: RequestRuntimeView, actId: string): string => {
+  const operation = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find(({ operationId }) => operationId === actId);
+  if (!operation) throw new Error('standing.unavailable');
+  return standingActLine(operation.effect);
+};

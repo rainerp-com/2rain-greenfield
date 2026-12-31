@@ -998,7 +998,7 @@ export interface SettableField {
  * invoice of CAD lines would issue the same digits as other money. The company
  * and the customer are links, which no step writes.
  */
-function fieldsWithMeaning(revision: unknown): ReadonlySet<string> {
+export function fieldsWithMeaning(revision: unknown): ReadonlySet<string> {
   const source = revision as Readonly<
     Record<string, readonly Readonly<Record<string, unknown>>[] | undefined>
   > | null;
