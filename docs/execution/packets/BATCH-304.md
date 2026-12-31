@@ -1,11 +1,11 @@
-# BATCH-304 — trees on a page, what ends a fee, goods beyond the list, what was asked for in vain, old books as lists, a clash answered
+# BATCH-304 — trees on a page, what ends a fee, goods beyond the list, what was asked for in vain, old books as lists, a clash answered, an act prepared
 
 Status: BUILDING
 CI tier: pull request
-Branch `packet/BATCH-304`, on batch 303 as JOINED (9e62aba19d, with main and batch 298). Integrator: no new feature. Critical: rights, money, stock, migrations. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Its own record types, trees, price rules, buttons, parts, work plans, roles, lists and sets, all added, changed and taken off in Customize (records of the pieces). The join adds no page, block, button, table or right.
+Branch `packet/BATCH-304`, on batch 303 at 11df449c3e, as its read accepted it (with main and batch 298). Integrator: no new feature. Critical: rights, money, stock, migrations. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Its own record types, trees, price rules, buttons, parts, work plans, roles, lists and sets, all added, changed and taken off in Customize (records of the pieces). The join adds no page, block, button, table or right.
 
 ## For the owner: everything new, checked against the picture of the database
-**Four new tables; no login reads or writes them. No new login, role of the database, tick of a clock or night job.** 29 new functions; a login may call the fourteen below, the others work inside.
+**Four new tables; no login reads or writes them. No new login, role of the database, tick of a clock or night job.** 31 new functions; a login may call the fourteen below, the others work inside.
 | New | What it is |
 |---|---|
 | Table `asked_short`; `asked_short_keep` (the pages), `asked_short_rows` (the lists) | What somebody asked for and was not to be had: what, when, how many, for whom, its worth. Kept only where a company chose it; told to who may read such records. |
@@ -15,12 +15,13 @@ Branch `packet/BATCH-304`, on batch 303 as JOINED (9e62aba19d, with main and bat
 | `billing_things_back` (the pages) | Of what was handed over for some records: how many are back, and when the first and the last came. No name. |
 | `ledger_costs_of` (the lists) | The cost of many records at once, as each record's page tells it, to who may read the journals. |
 | `ledger_start_rests` (the pages) | What keeps the first day of the books where it is; it only reads. |
+| `code_open`, `workflow_prepares_more` (inside alone) | The word that keeps shut that a program or a workflow prepares more kinds of acts, and which acts those are. |
 | Two triggers `upgrade_answers_closed` | Nobody can answer a new version of ours in the real sign-in. |
 
-Changed, each in the text that stands, compared function by function after each merge: `staff_choice_grants`, `staff_member_closed_part`, `staff_part_waits`, `require_record_archivable` (a record is not put away while goods used on it stand open), `opening_bills_read`, `ready_set_step_done`, `ledger_set_books_start` (the same answers); and the four that say whose record is whose, which know a tree: `record_kept_from_roles`, `paper_kept_from_roles` and their copies for a page of ended links.
+Changed, each in the text that stands, compared function by function after each merge: the five that take a prepared act (`workflow_proposal_done`, `workflow_unanswerable`, `workflow_take_proposal`, `workflow_open_proposal`, `program_ask_open`), `staff_choice_grants`, `staff_member_closed_part`, `staff_part_waits`, `require_record_archivable` (a record is not put away while goods used on it stand open), `opening_bills_read`, `ready_set_step_done`, `ledger_set_books_start` (the same answers); and the four that say whose record is whose, which know a tree: `record_kept_from_roles`, `paper_kept_from_roles` and their copies for a page of ended links.
 
 **Two new rights, in no role until a company ticks them, and that waits for your yes too:** "May use more than the list of stock says there is" and "May say another cost of used goods, for one record only". An app gets neither, whatever its role says (new in the join).
-**Waits for your yes, and is shut in the real sign-in until then:** (1) **whoever may bring old open papers in sees which currency the company keeps its books in** (board: `owner-books-start-lists`): the installer's word `openPapersHome`, new in the join; until then a set takes no old papers and says why. (2) `usedBeyond`, `workCost`. (3) Alone and inside a set: `ownUnder` (what is a role's own passes down a tree), `blockHours`, `serviceEnds`, `workedOut`, `refused`, `afterRows`, `intoRelationId`, `passing`, `stands`, `askedShort`. (4) The trees, the page of sets, answering a new version, the buttons for lots, the pick list and goods. 170 parts are closed where 159 were; none was lost.
+**Waits for your yes, and is shut in the real sign-in until then:** (1) **whoever may bring old open papers in sees which currency the company keeps its books in** (board: `owner-books-start-lists`): the installer's word `openPapersHome`, new in the join; until then a set takes no old papers and says why. (2) `usedBeyond`, `workCost`. (3) Alone and inside a set: `ownUnder` (what is a role's own passes down a tree), `blockHours`, `serviceEnds`, `workedOut`, `refused`, `afterRows`, `intoRelationId`, `passing`, `stands`, `askedShort`. (4) `preparesMore`: a workflow or an app prepares almost any ordinary act, and a person does it by their own press. (5) The trees, the page of sets, answering a new version, the buttons for lots, the pick list and goods. 170 parts are closed where 159 were; none was lost.
 **Live from the first day:** an item, a sales order and a purchase order can get a link to their own kind where adding links is open; the two pages drawn by hand for lots and for the pick list are gone (nobody has either open today); a figure over a type that all companies share holds "own records only" as its list does; a design with "own records only" beside a link that may change later is no longer refused, for the page of the link answers for it.
 
 ## The pieces, each a merge commit of its own
@@ -36,6 +37,7 @@ Changed, each in the text that stands, compared function by function after each 
 | ASKED-SHORT-1 `afda3f15b3` | `read-ASKED-SHORT-1-2` | 0491 | operations 420 |
 | BOOKS-START-1 `237e144c6a` | `read-BOOKS-START-1-6` | 0489 | none |
 | UPGRADE-REPAIR-1, slices 2 to 5 `df79e0b854` | `read-UPGRADE-REPAIR-1-ANSWERS` | 0490 | none |
+| STANDING-YES-1, slice 1 `fdcdff833b` | `read-STANDING-YES-1-SLICE-1` | 0497 | none |
 
 ## What git joined and was not right
 - **The cost of everything under a record was told in two currencies** where the page of the record tells one at home (batch 301). `ledger_costs_of` tells each line at home now and compares the balances at home as well; `b304-costs-under-at-home`.
@@ -52,7 +54,7 @@ Changed, each in the text that stands, compared function by function after each 
 CHECKS
 
 ## Open, none a must of its read
-The shoulds of the pieces stand on the board (`open-record-tree-page-small`, `open-role-tree-small`, `open-hand-screens-rest`, `open-time-price-small`, `open-goods-odd-small`). STANDING-YES-1 slice 1 goes with the next batch.
+The shoulds of the pieces stand on the board (`open-record-tree-page-small`, `open-role-tree-small`, `open-hand-screens-rest`, `open-time-price-small`, `open-goods-odd-small`).
 
 ## Test it yourself
 In the demo as owner: the walks of the pieces (their records, the same heading). For the join: a company with books in CAD, a job with another job under it and a bill in USD booked on the lower one. Put "with everything under it" on the upper job: its cost is in CAD, and is what the two pages tell together.
