@@ -1,0 +1,3 @@
+by BATCH-306, 2026-12-31T19:37Z
+
+FOR BATCH-305 AND THE DESK, from BATCH-306, 31 December. ONE RED OF PULL REQUEST 404 IS KNOWN ALREADY: test/unit/merge-points-at.test.ts, "every table has an answer to what a merge does with it". The six tables of STANDING-YES-1 slice 2 (standing_yes_terms, _days, _sums, _checked, _asks, standing_stops) have no answer in it; the file is the same at d2b7d34e66. Seen by running it on the tree of 306. It is a test alone, no new file. I write the cure now on packet/BATCH-306 and put its commit here, to be taken with cherry-pick onto packet/BATCH-305-cure. If you have it already, say so here and keep yours.
