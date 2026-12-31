@@ -27,6 +27,9 @@ export const journalPage = (company: string, recordId: string) =>
     [NS + 'parameter.bookkeeping_draft_get_legal_entity_scope']: company,
   }).toString();
 /** The words of one panel of a page, without its tags; null when absent. */
+/** The part of a journal's page that speaks of its reversal. */
+export const REVERSAL_PART =
+  'data-record-part="default/northstar.journals:source.reversal"';
 export const panelText = (html: string, attribute: string) =>
   new RegExp(`<section[^>]*${attribute}[^>]*>([\\s\\S]*?)</section>`, 'u')
     .exec(html)?.[1]

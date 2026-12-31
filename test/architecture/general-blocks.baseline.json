@@ -55,7 +55,6 @@
       "${h(title)}": 1
     },
     "apps/web/src/surface-runtime.ts": {
-      "${escapeHtml(STOCK_NUMBER_TITLE)}": 1,
       "${escapeHtml(label)}": 1,
       "${escapeHtml(operation.label)}": 4,
       "${escapeHtml(operation.label)} unavailable": 2,
@@ -186,14 +185,6 @@
     "TAX_PARAMETER": {
       "page": "Sales tax",
       "replacedBy": "after BUTTON-ACTS-1"
-    },
-    "STOCK_NUMBER_PARAMETER": {
-      "page": "Where did this number go",
-      "replacedBy": "after BOOKS-REPORT-1"
-    },
-    "STOCK_NUMBER_ITEM_PARAMETER": {
-      "page": "Where did this number go",
-      "replacedBy": "after BOOKS-REPORT-1"
     },
     "MY_RESULT_PARAMETER": {
       "page": "My result",

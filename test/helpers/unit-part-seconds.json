@@ -540,6 +540,7 @@
     "test/unit/record-invoiced-words.test.ts": 7,
     "test/unit/record-move-after.test.ts": 15,
     "test/unit/record-pairs-customize.test.ts": 18,
+    "test/unit/hand-screens-parts.test.ts": 3,
     "test/unit/record-parts.test.ts": 12,
     "test/unit/record-profitability-web.test.ts": 7,
     "test/unit/record-read-query.test.ts": 13,

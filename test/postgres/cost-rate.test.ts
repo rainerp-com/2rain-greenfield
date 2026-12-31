@@ -584,9 +584,10 @@ test('the page asks each thing and lists it in words', async () => {
       w.world.runtime as never,
     ),
   );
-  const list = /<section class="panel pay-rates"[\s\S]*?<\/section>/u.exec(
-    html,
-  )![0];
+  const list =
+    /data-known="northstar\.time:source\.pay_rates"[\s\S]*?<\/section>/u.exec(
+      html,
+    )![0];
   assert.match(list, /Toxic: No/u);
   assert.match(list, /Kiln: Shed: n 2/u);
   assert.match(list, /Litres: 2\.5</u);

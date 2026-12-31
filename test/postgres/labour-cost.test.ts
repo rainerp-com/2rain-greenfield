@@ -510,8 +510,11 @@ test('pay rate list: a holder sees every rate of the company, nobody else any', 
   );
   // The page: Ana opens the list by clicking; Ben's page has no such section.
   const page = await recordPage(w, w.ana.actor, job);
-  assert.match(page, /data-pay-rates/u);
-  assert.match(page, /<td>42\.125<\/td>/u);
+  assert.match(
+    page,
+    /northstar\.time:source\.pay_rates"><details><summary>Show \d+ pay rates/u,
+  );
+  assert.match(page, />42\.125<\/td>/u);
   assert.equal(
     await rateList(w, w.ben.actor, job),
     null,
@@ -519,7 +522,7 @@ test('pay rate list: a holder sees every rate of the company, nobody else any', 
   );
   assert.doesNotMatch(
     await recordPage(w, w.ben.actor, job),
-    /data-pay-rates|42\.125/u,
+    /pay_rates|Pay rates|42\.125/u,
   );
   // Given the read in the other company only, Ben still gets none of this one.
   await giveByName(w, w.ben, w.companyB, [RATE_READ]);

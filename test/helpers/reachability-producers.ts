@@ -183,6 +183,7 @@ export const reachabilityProducers = [
     'test/unit/words-agreed.test.ts',
     'test/unit/scanner-limits.test.ts',
     'test/unit/erasing-customize.test.ts',
+    'test/unit/hand-screens-parts.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',

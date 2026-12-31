@@ -130,17 +130,23 @@ test(
               );
           };
 
-          const first = layoutCommand(page, {
-            action: 'addPart',
-            part: {
-              label: 'Everything',
-              entries: placed({
-                ...engines,
-                sources: engines.sources.filter((one) => !keptOfAll(one)),
-              }),
-            },
+          // One part holds at most 24 things: what there is stands in two.
+          const known = placed({
+            ...engines,
+            sources: engines.sources.filter((one) => !keptOfAll(one)),
           });
+          const add = (of: typeof design, label: string, from: number) =>
+            layoutCommand(pageOf(of), {
+              action: 'addPart',
+              part: { label, entries: known.slice(from, from + 24) },
+            });
+          assert.ok(known.length <= 48);
+          const first = add(design, 'Everything', 0);
           await w.publish(first);
+          const one = changed(design, first);
+          const second = add(one, 'Everything else', 24);
+          await w.publish(second);
+          const both = changed(one, second);
           const after = await loaded();
           assert.match(after.html, /<h2>Everything<\/h2>/u);
           assert.ok(
@@ -150,7 +156,7 @@ test(
           noMoreThan(after);
 
           await w.publish(
-            layoutCommand(pageOf(changed(design, first)), {
+            layoutCommand(pageOf(both), {
               action: 'addPart',
               part: {
                 label: 'Kept of everything',

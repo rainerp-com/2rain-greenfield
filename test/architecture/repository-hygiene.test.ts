@@ -362,6 +362,7 @@ const suiteDefinitions = [
       'test/unit/goods-between.test.ts',
       'test/unit/goods-marks-customize.test.ts',
       'test/unit/guard-move-customize.test.ts',
+      'test/unit/hand-screens-parts.test.ts',
       'test/unit/hire-correct-customize.test.ts',
       'test/unit/hire-correct-one-sum.test.ts',
       'test/unit/hire-correct-put-right.test.ts',

@@ -39,7 +39,7 @@
       ]
     },
     {
-      "file": "apps/web/src/component-registry.ts",
+      "file": "apps/web/src/engine-answers/papers.ts",
       "test": {
         "files": ["apps/web/test/surface-runtime-contract.test.ts"],
         "namePattern": "the saved price comparison keeps each linked quantity, unit and currency separate"
@@ -53,11 +53,11 @@
       ],
       "name": "builder-source-precision",
       "claim": "Preserve the exact saved price even beyond numeric precision.",
-      "original": "canonicalStoredDecimal(item.price)",
-      "replacement": "String(Number(item.price))"
+      "original": "canonicalStoredDecimal(one.price)",
+      "replacement": "String(Number(one.price))"
     },
     {
-      "file": "apps/web/src/component-registry.ts",
+      "file": "apps/web/src/engine-answers/papers.ts",
       "test": {
         "files": ["apps/web/test/surface-runtime-contract.test.ts"],
         "namePattern": "the saved price comparison keeps each linked quantity, unit and currency separate"
@@ -71,8 +71,8 @@
       ],
       "name": "builder-source-charge",
       "claim": "Keep the charge price and currency independent of the receipt.",
-      "original": "row('Charge', sources.charge)",
-      "replacement": "row('Charge', sources.receipt)"
+      "original": "line('Charge', sources.charge)",
+      "replacement": "line('Charge', sources.receipt)"
     },
     {
       "file": "apps/web/src/component-registry.ts",
@@ -89,11 +89,11 @@
       ],
       "name": "builder-source-labels",
       "claim": "Escape text supplied by the saved order.",
-      "original": "escapeHtml(sources.order.unit)",
-      "replacement": "sources.order.unit"
+      "original": "(all ?? []).map((one) => `<p>${escapeHtml(one)}</p>`)",
+      "replacement": "(all ?? []).map((one) => `<p>${one}</p>`)"
     },
     {
-      "file": "apps/web/src/component-registry.ts",
+      "file": "apps/web/src/engine-answers/papers.ts",
       "test": {
         "files": ["apps/web/test/surface-runtime-contract.test.ts"],
         "namePattern": "the saved price comparison keeps each linked quantity, unit and currency separate"
@@ -148,9 +148,9 @@
     },
     {
       "name": "builder-source-selection",
-      "file": "apps/web/src/surface-runtime.ts",
+      "file": "apps/web/src/charge-line.ts",
       "claim": "Never choose the first of several charge lines automatically.",
-      "original": "choices.length === 0 && lines.rows.length === 1",
+      "original": "choices.length === 0 && all.length === 1",
       "replacement": "choices.length === 0",
       "test": {
         "files": ["test/postgres/staff-booked-inflow.test.ts"],
@@ -184,10 +184,10 @@
     },
     {
       "name": "builder-source-stale",
-      "file": "apps/web/src/surface-runtime.ts",
+      "file": "apps/web/src/charge-line.ts",
       "claim": "Withhold a stale explicit line selection.",
-      "original": "? page.selections[lines.definition.datasetId]",
-      "replacement": "? page.selections[lines.definition.datasetId] ?? lines.rows[0]!.record",
+      "original": ")?.[lines.definition.datasetId]",
+      "replacement": ")?.[lines.definition.datasetId] ?? all[0]",
       "test": {
         "files": ["test/postgres/staff-booked-inflow.test.ts"],
         "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"

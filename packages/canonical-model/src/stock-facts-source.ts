@@ -1,3 +1,4 @@
+import { givesTimeBack } from './document-generation-schema.js';
 import { sourceOfOneRecord, toldColumns } from './engine-source-shape.js';
 import { registerEngineSourceProvider } from './engine-sources.js';
 import { active, rows, stockOfType, target, type Json } from './record-fact.js';
@@ -43,6 +44,14 @@ export const CREDIT_EXPECTED_COLUMNS = toldColumns(N, [
   ['open', 'Not credited yet'],
   ['went_back', 'Went back'],
   ['amount', 'Credit expected'],
+]);
+/** RETURN-CREDIT-1 and CREDIT-AHEAD-1: what a button drafts a credit for. */
+export const CREDIT_TO_GIVE_SOURCE = `${N}:source.credit_to_give`;
+export const UNUSED_TIME_SOURCE = `${N}:source.unused_time`;
+export const DRAFT_CREDIT_WAY = `${N}:way.draft_credit`;
+export const CREDIT_SAID_COLUMNS = toldColumns(N, [
+  ['said', 'In words'],
+  ['record', 'Record'],
 ]);
 
 registerEngineSourceProvider({
@@ -91,7 +100,38 @@ registerEngineSourceProvider({
           ),
         ]
       : [];
+    const buttons = rows(revision, 'documentGenerations').map((one) => ({
+      on: String(one.sourceEntityId),
+      kind: String((one.target as Json | undefined)?.kind),
+    }));
+    const credited = new Set(
+      buttons.flatMap(({ on, kind }) => (kind === 'credit' ? [on] : [])),
+    );
     return [
+      ...sourceOfOneRecord(revision, {
+        sourceId: CREDIT_TO_GIVE_SOURCE,
+        label: 'Credit for what came back',
+        row: 'What a button of the record the goods came back from would credit.',
+        columns: CREDIT_SAID_COLUMNS,
+        ways: [{ wayId: DRAFT_CREDIT_WAY, label: 'Draft the credit' }],
+        // Told on the slips and returns; on the record the button stands itself.
+        typeIds: taking
+          .filter((one) => credited.has(String((one.host as Json).entity)))
+          .flatMap((one) => [
+            ...actsOn((one.slip as Json).issueOperation),
+            ...actsOn((one.return as Json | undefined)?.returnOperation),
+          ])
+          .filter(Boolean),
+      }),
+      ...sourceOfOneRecord(revision, {
+        sourceId: UNUSED_TIME_SOURCE,
+        label: 'Credit for time not used',
+        row: 'What was billed ahead and not used, and what is left out.',
+        columns: CREDIT_SAID_COLUMNS,
+        typeIds: buttons.flatMap(({ on, kind }) =>
+          givesTimeBack({ kind }) ? [on] : [],
+        ),
+      }),
       ...sourceOfOneRecord(revision, {
         sourceId: TAKEN_SOURCE,
         label: 'Taken and still owed',
