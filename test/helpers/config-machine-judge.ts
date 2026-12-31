@@ -337,7 +337,10 @@ export function shapeOf(world: World, find: Find): string {
     }
   };
   return [
-    `${find.kind}${find.how ? ` ${find.how}` : ''} ${find.of.replace(/^\S+ /u, '').replace(/^\S+>\S+$/u, 'move')}`,
+    // Never done, stuck or not told: three looks of one and the same thing.
+    `${find.kind === 'alarm' ? `alarm ${String(find.how)}` : 'nothing found'} ${find.of
+      .replace(/^\S+ /u, '')
+      .replace(/^\S+>\S+$|^at \S+$/u, 'move')}`,
     ...world.parts.flatMap((part) => told(part) ?? []).sort(),
     ...(world.staff ? ['only these people'] : []),
   ].join(' | ');

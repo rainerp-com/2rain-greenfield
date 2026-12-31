@@ -89,7 +89,7 @@ const main = async (): Promise<number> => {
   const refused = all.flatMap((one) => one.refused ?? []).length;
   console.log(
     [
-      `${String(maps.size)} worlds; the compiler refuses ${count((one) => one.not === 'the compiler refuses it')}, ${count((one) => one.not === 'it cannot go live')} cannot go live; Customize refused ${String(refused)} parts`,
+      `${String(maps.size)} worlds; the compiler refuses ${count((one) => one.not === 'the compiler refuses it')}, ${count((one) => one.not === 'it cannot go live')} cannot go live, ${count((one) => one.not === 'the walk broke off')} broke off; Customize refused ${String(refused)} parts`,
       `${count((one) => one.open?.length === 0)} were walked to the end, ${String(all.reduce((sum, one) => sum + (one.pressed?.length ?? 0), 0))} presses`,
       `types: ${[...verdicts].map(([word, many]) => `${word} ${String(many)}`).join(', ')}; ${String(clean)} worlds have one that reads “nothing found”`,
       `finds: ${[...kinds].map(([word, many]) => `${word} ${String(many)}`).join(', ') || 'none'}, in ${String(new Set(found.map(({ number }) => number)).size)} worlds`,

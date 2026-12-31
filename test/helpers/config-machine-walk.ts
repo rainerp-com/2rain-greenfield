@@ -781,15 +781,13 @@ export class Walk {
     );
     const names = new Map([...going.ids].map(([name, one]) => [one, name]));
     for (const [one, rows] of found) {
-      let count = [...going.ids.keys()].filter(
-        (name) => typeOf(name) === one,
-      ).length;
+      let count = 0;
       for (const row of rows) {
         const recordId = String(row.record_id);
         this.#known.add(recordId);
         if (names.has(recordId)) continue;
+        while (going.ids.has(`${one}${String(count)}`)) count += 1;
         const name = `${one}${String(count)}`;
-        count += 1;
         names.set(recordId, name);
         going.ids.set(name, recordId);
       }
@@ -835,8 +833,20 @@ export class Walk {
           ),
         });
       }
-    stands.sort((left, right) => (left.name < right.name ? -1 : 1));
-    going.at = this.#stateOf(stands);
+    // An archived record that nobody who is still there links to is gone, and
+    // its name is free for the next one.
+    const left = stands.filter(
+      ({ name, archived }) =>
+        !archived ||
+        stands.some(
+          (other) =>
+            !other.archived && Object.values(other.links).includes(name),
+        ),
+    );
+    for (const { name } of stands)
+      if (!left.some((one) => one.name === name)) going.ids.delete(name);
+    left.sort((one, other) => (one.name < other.name ? -1 : 1));
+    going.at = this.#stateOf(left);
   }
   #plain(value: string, prefix: string): string {
     const word = value.startsWith(prefix) ? value.slice(prefix.length) : value;
@@ -860,18 +870,7 @@ export class Walk {
       .join('; ');
     if (!this.#states.has(key)) {
       const left: State['left'] = [];
-      // With an archived one that stands alone nothing more is learned.
-      const over = stands.some(
-        ({ name, archived, links }) =>
-          archived &&
-          !stands.some(
-            (other) =>
-              !other.archived &&
-              (Object.values(other.links).includes(name) ||
-                Object.values(links).includes(other.name)),
-          ),
-      );
-      for (const { does, weight } of over ? [] : this.#acts(stands)) {
+      for (const { does, weight } of this.#acts(stands)) {
         const [first, ...others] = this.#who(does);
         left.push({ does, who: first!, weight });
         for (const who of others) left.push({ does, who, weight: weight + 7 });

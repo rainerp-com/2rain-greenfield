@@ -632,6 +632,12 @@ const ORDER = [
   'ownLines',
   'hidden',
 ] as const satisfies readonly Part['part'][];
+/** A check at an action stands at each one that leads to the same stage: the
+ * compiler takes it no other way. */
+const into = (world: World, one: string, move: Move): string[] =>
+  movesIn(world.parts, one)
+    .filter(([, to]) => to === move[1])
+    .map((other) => `action_${slug(moveName(other))}`);
 /** The changes of one part. `asked`: the rights its role gets for what it says
  * yes to, once those are there. */
 function changesOfPart(world: World, part: Part, at: number, n: Names): Row[] {
@@ -750,7 +756,7 @@ function changesOfPart(world: World, part: Part, at: number, n: Names): Row[] {
             part.than,
             whole(part.by),
           ),
-          [`action_${slug(moveName(part.move))}`],
+          into(world, part.type, part.move),
         ),
       ];
     }
@@ -771,7 +777,7 @@ function changesOfPart(world: World, part: Part, at: number, n: Names): Row[] {
         predicate,
         part.at === 'save'
           ? ['create', 'update']
-          : [`action_${slug(moveName(part.at))}`],
+          : into(world, part.type, part.at),
       );
       return [asked ? { ...made, whenThen: true } : made];
     }
@@ -1319,11 +1325,11 @@ function behaviour(chance: Chance, parts: Part[]): readonly Part[] | null {
     [2, 'save check'],
     [3, 'action check'],
     [link_ ? 3 : 0, 'button'],
-    [1, 'once'],
+    [2, 'once'],
     [byLink ? 2 : 0, 'later'],
     [1, 'editable'],
     [byLink ? 1 : 0, 'kept'],
-    [1, 'worked'],
+    [1.5, 'worked'],
     [link_ ? 1 : 0, 'count'],
     [links.length > 2 ? 2 : 0, 'linksAgree'],
   ] as const);

@@ -53,19 +53,30 @@ export function put(
   base: Row = hireBase(),
 ): { readonly design: Row } | { readonly refused: Part; readonly why: string } {
   const all = changesOf(world, tag);
-  const applied = applyCustomizationPatches(
+  const sent = (from: Row, changes: readonly Row[]) => {
+    try {
+      return applyCustomizationPatches(
+        from,
+        changes as unknown as CustomizationPatch[],
+      );
+    } catch (error) {
+      // Some changes are not refused in words: Customize stops over them.
+      return { status: 'threw', why: (error as Error).message } as const;
+    }
+  };
+  const applied = sent(
     base,
-    all.flatMap(({ changes }) => changes) as unknown as CustomizationPatch[],
+    all.flatMap(({ changes }) => changes),
   );
-  if (applied.status !== 'applied') {
-    let at = (applied as { patchIndex?: number }).patchIndex ?? 0;
-    const refused = all.find(({ changes }) => (at -= changes.length) < 0)!;
-    return {
-      refused: refused.part,
-      why: JSON.stringify(applied).slice(0, 300),
-    };
+  if (applied.status === 'applied') return { design: applied.authored as Row };
+  // Which one it was: one part after another.
+  let design = base;
+  for (const { part, changes } of all) {
+    const one = sent(design, changes);
+    if (one.status !== 'applied')
+      return { refused: part, why: JSON.stringify(one).slice(0, 300) };
+    design = one.authored as Row;
   }
-  const design = applied.authored as Row;
   return { design };
 }
 const kindOf = (part: Part) =>
@@ -125,7 +136,8 @@ interface Kept {
   readonly world: World;
   readonly refused?: readonly string[];
   /** Why there is no map. */
-  readonly not?: 'the compiler refuses it' | 'it cannot go live';
+  readonly not?:
+    'the compiler refuses it' | 'it cannot go live' | 'the walk broke off';
   readonly why?: string;
   readonly states?: readonly (readonly [
     string,
@@ -180,24 +192,34 @@ async function walked(
         );
         const left = [...jobs];
         await Promise.all(
-          [0, 1, 2].map(async () => {
+          // Every write of one application waits for the one before it.
+          [0, 1].map(async () => {
             for (let one = left.shift(); one; one = left.shift()) {
               const from = performance.now();
-              const map = await new Walk(
-                one.world,
-                one.tag,
-                at,
-                driver,
-                limits,
-              ).run();
-              kept.push({
-                tag: one.tag,
-                world: one.world,
-                states: [...map.states],
-                pressed: map.pressed,
-                open: [...map.open],
-                seconds: Number(seconds(from)),
-              });
+              try {
+                const map = await new Walk(
+                  one.world,
+                  one.tag,
+                  at,
+                  driver,
+                  one.want ? { ...limits, want: one.want } : limits,
+                ).run();
+                kept.push({
+                  tag: one.tag,
+                  world: one.world,
+                  states: [...map.states],
+                  pressed: map.pressed,
+                  open: [...map.open],
+                  seconds: Number(seconds(from)),
+                });
+              } catch (error) {
+                // One world less, and not all that stand beside it.
+                kept.push({
+                  ...{ tag: one.tag, world: one.world },
+                  not: 'the walk broke off',
+                  why: String((error as Error).message).slice(0, 600),
+                });
+              }
             }
           }),
         );
@@ -413,7 +435,7 @@ function holdsIn(small: string, large: string): boolean {
 }
 
 /** Smaller worlds of one find in one round. */
-const MOST = 14;
+const MOST = 9;
 /** Makes finds small: whatever can go while the find stays goes, a round for
  * all of them at a time. */
 async function shrunk(
@@ -505,7 +527,7 @@ async function shrunk(
         })),
       })),
       setting,
-      { ...setting.limits, presses: 300 },
+      { ...setting.limits, presses: 220 },
       (kept) => {
         for (const { tag, world, ...rest } of kept) {
           const map = mapOf({ tag, world, ...rest });
@@ -558,6 +580,17 @@ async function shrunk(
   return now.map(({ found }) => found);
 }
 
+/** What stands on the act itself, and how the program put it: finds that look
+ * alike are likely to have one cause, so one of them is made small first. */
+function lookOf({ world, find }: Found): string {
+  const [head, ...parts] = shapeOf(world, find).split(' | ');
+  const code = /^[A-Z_]+|"outcome":"\w+"|"kind":"\w+"/u.exec(find.said)?.[0];
+  return [
+    head,
+    ...parts.filter((one) => / this act | save |^button|^own yes/u.test(one)),
+    find.kind === 'alarm' ? '' : String(code),
+  ].join(' | ');
+}
 /** The causes behind these finds. A few of each look are made small; what a
  * small one explains is counted with it, until nothing is left over. */
 export async function causesOf(
@@ -596,8 +629,7 @@ export async function causesOf(
     const looks = new Map<string, Found[]>();
     for (const found of finds) {
       if (triedAlready.has(found) || explains(found)) continue;
-      const { find } = found;
-      const look = `${find.kind} ${find.of.replace(/^\S+ /u, '').replace(/^\S+>\S+$/u, 'move')} ${find.said.slice(0, 40)}`;
+      const look = lookOf(found);
       looks.set(look, [...(looks.get(look) ?? []), found]);
     }
     if (!looks.size) break;
@@ -610,7 +642,7 @@ export async function causesOf(
           sizeOf(left.world) - sizeOf(right.world),
       ),
     );
-    for (let at = 0; next.length < most && at < 4; at += 1)
+    for (let at = 0; next.length < most && at < 1; at += 1)
       for (const heap of heaps)
         if (heap[at] && next.length < most) next.push(heap[at]!);
     for (const one of next) triedAlready.add(one);
@@ -624,7 +656,12 @@ export async function causesOf(
   const add = (one: Found, number: number) => {
     const shape = shapeOf(one.world, one.find);
     const cause = causes.get(shape) ?? { small: one, came: new Set<number>() };
-    if (sizeOf(one.world) < sizeOf(cause.small.world)) cause.small = one;
+    // Shown by who is stuck for good, before by who is refused once.
+    const worth = ({ world, find }: Found) =>
+      sizeOf(world) +
+      (find.sure ? 0 : 1e6) +
+      ['stuck', 'never', 'alarm', 'untold'].indexOf(find.kind) * 1e5;
+    if (worth(one) < worth(cause.small)) cause.small = one;
     cause.came.add(number);
     causes.set(shape, cause);
   };
