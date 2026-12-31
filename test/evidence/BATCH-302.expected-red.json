@@ -122,12 +122,12 @@
         {
           "file": "test/postgres/batch-302-some-warned.test.ts",
           "name": "of many rows only the one it is asked of is left out, with the words",
-          "expected": "2 were not booked"
+          "expected": "South pier: A person has to read a warning first"
         },
         {
           "file": "test/postgres/batch-302-some-warned.test.ts",
           "name": "at the row itself the words stand before the yes, and the yes is to them",
-          "expected": "AssertionError|strictEqual|1"
+          "expected": "0 !== 1"
         }
       ]
     },
