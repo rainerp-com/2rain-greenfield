@@ -1,4 +1,4 @@
-// postgres-suite: postgres-962 (estimate 120 s)
+// postgres-suite: postgres-92 (estimate 119 s)
 /**
  * FILE-SEARCH-1 on PostgreSQL: a file on a record of a made-up type is read
  * after it is saved, and the search over everything finds the record by a code

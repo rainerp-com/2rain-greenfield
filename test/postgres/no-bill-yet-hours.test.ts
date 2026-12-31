@@ -1,4 +1,4 @@
-// postgres-suite: postgres-865 (estimate 90 s)
+// postgres-suite: postgres-259 (estimate 76 s)
 /**
  * ACCRUE-1 on PostgreSQL: hours that people worked and that are not paid yet, by
  * the list of clocked time, at one average a person of the company says. What is

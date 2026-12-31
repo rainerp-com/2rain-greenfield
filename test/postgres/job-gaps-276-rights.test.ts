@@ -1,4 +1,4 @@
-// postgres-suite: postgres-618 (estimate 200 s)
+// postgres-suite: postgres-618 (estimate 104 s)
 /**
  * JOB-GAPS-276 on PostgreSQL, the crossings. A price of a ready-made list that
  * starts from an item's cost, once copied, stays hidden from a person who may

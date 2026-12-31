@@ -1,4 +1,4 @@
-// postgres-suite: postgres-878 (estimate 90 s)
+// postgres-suite: postgres-566 (estimate 92 s)
 /**
  * OUTSIDE-1-A5 clicked in a real browser: an owner makes the button in
  * Customize, with two lists, a choice and an address, presses it on a record,

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-932 (estimate 130 s)
+// postgres-suite: postgres-431 (estimate 87 s)
 /**
  * OUTSIDE-1-A1 on PostgreSQL: a rule that is asked only of some records takes
  * nothing away from the others. The check for running clocks stays with those

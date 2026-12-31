@@ -1,4 +1,4 @@
-// postgres-suite: postgres-867 (estimate 110 s)
+// postgres-suite: postgres-180 (estimate 55 s)
 /**
  * BANK-MATCH-1, slice 3, on real pages: money between two own accounts, and between two own
  * companies, finds its other side among the lines of the bank. One press writes the one entry

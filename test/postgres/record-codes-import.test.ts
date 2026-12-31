@@ -1,4 +1,4 @@
-// postgres-suite: postgres-702 (estimate 100 s)
+// postgres-suite: postgres-702 (estimate 53 s)
 /**
  * SCAN-1 slice 7 on PostgreSQL, over the page's own forms: codes come in with
  * the rows of a file, by the import there is. The type is one a shop made up.

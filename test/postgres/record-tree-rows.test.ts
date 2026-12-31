@@ -1,4 +1,4 @@
-// postgres-suite: postgres-913 (estimate 90 s)
+// postgres-suite: postgres-872 (estimate 90 s)
 /**
  * RECORD-TREE-1 on PostgreSQL: the rows of an engine kept to everything under
  * one record. Clocked time names a job, a job is on a machine or part of another

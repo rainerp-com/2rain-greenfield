@@ -1,4 +1,4 @@
-// postgres-suite: postgres-633 (estimate 180 s)
+// postgres-suite: postgres-633 (estimate 95 s)
 /**
  * LOT-EXPIRY-1 on PostgreSQL, through the application's own pages: the day a
  * lot is good to is asked where a person confirms that it comes in, a company

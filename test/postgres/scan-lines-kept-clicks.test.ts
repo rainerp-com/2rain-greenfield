@@ -1,4 +1,4 @@
-// postgres-suite: postgres-696 (estimate 200 s)
+// postgres-suite: postgres-696 (estimate 50 s)
 /**
  * SCAN-1 slice 2 in Chromium: a scan never loses what somebody typed and never
  * says a number that is not saved. An answer that got lost, or a draft that waits, leaves the lines as

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-859 (estimate 60 s)
+// postgres-suite: postgres-427 (estimate 45 s)
 /**
  * FIRST-GUESS-1 on PostgreSQL: the exam opened without its five months. The
  * books stand where the old program left them, the sitter gets the question

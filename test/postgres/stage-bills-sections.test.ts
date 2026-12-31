@@ -1,4 +1,4 @@
-// postgres-suite: postgres-780 (estimate 220 s)
+// postgres-suite: postgres-780 (estimate 63 s)
 /**
  * STAGE-BILLS-1 on PostgreSQL, work in sections: a deposit of 1,000.00 against
  * sections of 4,000.00 and 6,000.00 comes off as 400.00 and 600.00, to the

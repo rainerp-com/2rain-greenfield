@@ -1,4 +1,4 @@
-// postgres-suite: postgres-869 (estimate 60 s)
+// postgres-suite: postgres-450 (estimate 14 s)
 /**
  * OUTSIDE-1, E (migration `erasing_rules`): the sealed copy outside the database
  * and what a restore does. A "backup" here is the state of the rows written down
