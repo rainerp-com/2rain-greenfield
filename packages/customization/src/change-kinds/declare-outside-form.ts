@@ -201,6 +201,7 @@ export const NOT_OFFERED =
 export const outsideFormKind = defineChangeKind({
   kind: 'declareOutsideForm',
   upgrade: true,
+  takenOff: { holds: ['right'] },
   replayEntity: (patch) => patch.entity,
   refusal: {
     code: 'CUSTOMIZE_OUTSIDE_FORM_INVALID',

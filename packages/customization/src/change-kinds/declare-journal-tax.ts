@@ -26,6 +26,7 @@ export const journalTaxOffers = (
 export const journalTaxKind = defineChangeKind({
   kind: 'declareJournalTax',
   upgrade: true,
+  takenOff: { holds: ['check', 'money'] },
   refusal: {
     code: 'CUSTOMIZE_JOURNAL_TAX_INVALID',
     repairable: false,

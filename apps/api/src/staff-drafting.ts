@@ -192,8 +192,9 @@ export async function openStaffDraftingService(
         // `draftByAi`); a model's answer never holds the queue up.
         draftFromRequest: (...args) => service.draftFromRequest(...args),
       }),
-      close: () => {
+      close: async () => {
         headStart.stop();
+        await service.stop();
         return runtimePool.end();
       },
     };

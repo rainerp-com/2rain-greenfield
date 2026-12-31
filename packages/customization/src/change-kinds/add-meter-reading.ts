@@ -71,6 +71,7 @@ const pick =
 export const meterReadingKind = defineChangeKind({
   kind: 'addMeterReading',
   upgrade: true,
+  takenOff: { holds: ['check'] },
   refusal: {
     code: 'CUSTOMIZE_METER_READING_INVALID',
     repairable: false,

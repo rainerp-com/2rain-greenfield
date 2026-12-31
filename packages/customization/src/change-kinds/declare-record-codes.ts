@@ -127,6 +127,7 @@ export function recordCodesSentences(
 export const recordCodesKind = defineChangeKind({
   kind: 'declareRecordCodes',
   upgrade: true,
+  takenOff: { holds: 'nothing' },
   refusal: {
     code: 'CUSTOMIZE_RECORD_CODES_INVALID',
     repairable: true,

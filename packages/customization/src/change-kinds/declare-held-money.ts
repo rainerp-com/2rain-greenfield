@@ -57,6 +57,7 @@ export function heldMoneySentences(
 export const heldMoneyKind = defineChangeKind({
   kind: 'declareHeldMoney',
   upgrade: true,
+  takenOff: { holds: ['check', 'money'] },
   refusal: {
     code: 'CUSTOMIZE_HELD_MONEY_INVALID',
     repairable: true,

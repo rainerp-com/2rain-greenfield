@@ -1340,6 +1340,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'A line has another unit than its order or arrival. Use the same unit.',
 
   // ---- Records --------------------------------------------------------------
+  'upgrade.answersClosed':
+    'What a new version of the application asks cannot be answered here yet. Your current version keeps working, and you can go on changing it.',
   'release.underWay':
     'Something is under way that nobody could end any more in that design: somebody is on the clock, or a booking is out or still to come. End it first.',
   MODULE_ARCHIVE_RESTRICTED:

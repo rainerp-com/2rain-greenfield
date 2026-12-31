@@ -618,6 +618,8 @@ export interface LayoutReplay {
   sourceContracts: Map<string, Record<string, unknown>>;
   findings: LayoutReplayFinding[];
   externalFailures?: ReadonlyMap<string, EditLocation>;
+  /** UPGRADE-REPAIR-1: the edits that were answered with "leave it out". */
+  leftOut?: ReadonlySet<number>;
   blocked: { editIndex: number; blockedBy: number | EditLocation }[];
 }
 
@@ -886,6 +888,11 @@ export function applyLayoutRevision(
           contracts,
         );
         applyEdit(original, edit, false);
+        if (replay.leftOut?.has(editIndex)) {
+          if (edit.kind === 'createSection' || edit.kind === 'placePart')
+            failed.set(edit.id, editIndex);
+          continue;
+        }
         const waits = edit.kind === 'showWhen' ? waitRule(edit) : null;
         const asked = waits && showWhenAnswers(waits);
         if (asked && !conflict && !locate(body, asked.on)) {
@@ -1466,4 +1473,50 @@ function readWords(definition: unknown) {
       return partValues(definition, typeOfField.get(first ?? '') ?? '');
     },
   };
+}
+
+/** UPGRADE-REPAIR-1: what one edit is about, by the words on the page. */
+export function editInWords(edit: unknown, designs: readonly unknown[]) {
+  const { kind, id, label } = edit as {
+    readonly kind: Edit['kind'];
+    readonly id: string;
+    readonly label?: { readonly text: string };
+  };
+  const found = (value: unknown): string | undefined => {
+    if (!value || typeof value !== 'object') return undefined;
+    const one = value as {
+      readonly id?: unknown;
+      readonly fieldId?: unknown;
+      readonly label?: string | { readonly text?: string };
+    };
+    if (one.id === id || one.fieldId === id) {
+      const text = typeof one.label === 'string' ? one.label : one.label?.text;
+      if (text) return text;
+    }
+    for (const child of Object.values(value)) {
+      const text = found(child);
+      if (text) return text;
+    }
+    return undefined;
+  };
+  const name =
+    label?.text ??
+    designs.reduce<string | undefined>(
+      (text, one) => text ?? found(one),
+      undefined,
+    ) ??
+    '';
+  const of = name ? `“${name}”` : 'a part of it';
+  switch (kind) {
+    case 'createSection':
+      return `the section ${of}`;
+    case 'rename':
+      return `the name ${of}`;
+    case 'move':
+      return `the place of ${of}`;
+    case 'showWhen':
+      return `when ${of} is shown`;
+    default:
+      return 'what stands on the page';
+  }
 }

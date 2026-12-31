@@ -74,6 +74,7 @@ export function labourCostOffers(
 export const labourCostKind = defineChangeKind({
   kind: 'declareLabourCost',
   upgrade: true,
+  takenOff: { holds: ['right', 'money'] },
   refusal: {
     code: 'CUSTOMIZE_LABOUR_COST_INVALID',
     repairable: false,

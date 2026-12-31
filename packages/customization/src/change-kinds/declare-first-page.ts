@@ -271,6 +271,7 @@ const [texts, parts] = pageFormFields<FirstPageOffer>(
 export const firstPageKind = defineChangeKind({
   kind: 'declareFirstPage',
   upgrade: true,
+  takenOff: { holds: 'nothing' },
   refusal: {
     code: 'CUSTOMIZE_FIRST_PAGE_INVALID',
     repairable: true,

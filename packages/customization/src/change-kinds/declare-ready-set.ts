@@ -135,6 +135,7 @@ export function readySetSentences(from: unknown, to: unknown): string[] {
 export const readySetKind = defineChangeKind({
   kind: 'declareReadySet',
   upgrade: true,
+  takenOff: { holds: 'nothing' },
   refusal: {
     code: 'CUSTOMIZE_READY_SET_INVALID',
     repairable: true,

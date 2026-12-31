@@ -164,6 +164,7 @@ const offered = (offer: unknown) => offer as TakenLimitOffer;
 export const takenLimitKind = defineChangeKind({
   kind: 'declareTakenLimit',
   upgrade: true,
+  takenOff: { holds: ['check'] },
   refusal: {
     code: 'CUSTOMIZE_TAKEN_LIMIT_INVALID',
     repairable: true,

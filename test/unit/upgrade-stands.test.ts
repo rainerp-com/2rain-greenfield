@@ -62,6 +62,11 @@ const STATES: {
     says: /is approved and not live yet/u,
     never: /Decisions/u,
   },
+  wentBack: {
+    from: [{ waiting: { ...waiting, putUp: false, wentBack: true } }],
+    says: /your company went back from it\. It stands ready with the answers it was given, and is not put up for a decision by itself/u,
+    never: /finds it under Decisions/u,
+  },
   notPutUp: {
     from: [
       { waiting, told: { code: 'STORAGE_REFUSED', staging: true } },
@@ -94,7 +99,8 @@ const STATES: {
         finding(),
         finding({ code: 'INCOMPATIBLE_TYPE' }),
         finding({ memberIndex: 1 }),
-        finding({ patchId: 'two' }),
+        // One change that is refused can be answered, whatever its code.
+        finding({ patchId: 'two', code: 'WHOLE_PACKAGE_FAILURE' }),
       ),
     ],
     stands: { answers: 3 },
@@ -126,8 +132,7 @@ const STATES: {
     from: [
       told(),
       told(nobodys),
-      told(finding({ code: 'WHOLE_PACKAGE_FAILURE' })),
-      told(finding(), finding({ code: 'WHOLE_PACKAGE_FAILURE' })),
+      told(finding(), { ...nobodys, code: 'WHOLE_PACKAGE_FAILURE' }),
       { told: { code: 'WHOLE_PACKAGE_FAILURE' } },
     ],
     says: /could not be prepared\. .*can see why/u,

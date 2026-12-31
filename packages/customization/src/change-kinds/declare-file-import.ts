@@ -487,6 +487,11 @@ const choices = (
 export const fileImportKind = defineChangeKind({
   kind: 'declareFileImport',
   upgrade: true,
+  takenOff: {
+    // The totals of the file have to agree, or no row comes in twice.
+    holds: ({ mustTotal, same }) =>
+      mustTotal || same?.length ? ['check'] : 'nothing',
+  },
   refusal: {
     code: 'CUSTOMIZE_FILE_IMPORT_INVALID',
     repairable: true,

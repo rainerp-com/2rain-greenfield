@@ -54,6 +54,7 @@ const lineOf = (offer: unknown, kind: GatheredLine['kind']) =>
 export const costLinesKind = defineChangeKind({
   kind: 'declareCostLines',
   upgrade: true,
+  takenOff: { holds: ['money'] },
   refusal: {
     code: 'CUSTOMIZE_COST_LINES_INVALID',
     repairable: true,

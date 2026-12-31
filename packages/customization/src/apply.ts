@@ -931,7 +931,7 @@ const declares = (patch: SingleCustomizationPatch, removal: Json): boolean =>
   );
 
 /** Whether a part says something the other does not; words are not asked. */
-function saysMore(stood: unknown, written: unknown): boolean {
+export function saysMore(stood: unknown, written: unknown): boolean {
   if (stood === undefined || stood === null) return false;
   if (typeof stood !== 'object')
     return typeof stood === 'string' && !/^[^\s:]+:[^\s:]+$/u.test(stood)

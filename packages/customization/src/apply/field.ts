@@ -241,9 +241,17 @@ export function addField(
       `"${field.label}" already exists. Uniqueness can be declared when adding a new field.`,
     );
   if (!bindExisting && fieldExists) {
+    const away = siblings.every(
+      (one) =>
+        one.lifecycle === 'retired' ||
+        (one.fieldId !== fieldId &&
+          String(one.label).toLowerCase() !== field.label.trim().toLowerCase()),
+    );
     return refusal(
       'CUSTOMIZE_DUPLICATE_LABEL',
-      `${String(entity.label)} already has a field called "${field.label.trim()}".`,
+      away
+        ? `${String(entity.label)} had a field called "${field.label.trim()}" that was put away with what is saved in it. Choose another name.`
+        : `${String(entity.label)} already has a field called "${field.label.trim()}".`,
     );
   }
   if (!bindExisting)

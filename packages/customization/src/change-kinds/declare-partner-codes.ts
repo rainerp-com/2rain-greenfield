@@ -149,6 +149,7 @@ const stands =
 export const partnerCodesKind = defineChangeKind({
   kind: 'declarePartnerCodes',
   upgrade: true,
+  takenOff: { holds: 'nothing' },
   refusal: {
     code: 'CUSTOMIZE_PARTNER_CODES_INVALID',
     repairable: true,

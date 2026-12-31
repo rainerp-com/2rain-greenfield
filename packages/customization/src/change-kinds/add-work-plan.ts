@@ -1,3 +1,5 @@
+import { timelineDigest } from '@north-star/canonical-model';
+
 import { refusal } from '../apply/shared.js';
 import {
   WorkPlanDraft,
@@ -12,6 +14,10 @@ import { defineChangeKind } from './descriptor.js';
 export const workPlanKind = defineChangeKind({
   kind: 'addWorkPlan',
   upgrade: true,
+  takenOff: {
+    holds: 'nothing',
+    seal: (patch) => ({ ...patch, resultDigest: timelineDigest(patch.body) }),
+  },
   boardRevision: true,
   replayBlockingId: { expected: (patch) => patch.revisionId },
   refusal: {

@@ -156,6 +156,10 @@ const begins = (offer: unknown) => !(offer as ChangeHistoryOffer).shown;
 export const changeHistoryKind = defineChangeKind({
   kind: 'declareChangeHistory',
   upgrade: true,
+  takenOff: {
+    // It can take the list off a page; without it everybody there reads it.
+    holds: ({ show }) => (show ? 'nothing' : ['right']),
+  },
   refusal: {
     code: 'CUSTOMIZE_CHANGE_HISTORY_INVALID',
     repairable: true,

@@ -139,6 +139,7 @@ export function roleReadsOffers(
 export const roleReadsKind = defineChangeKind({
   kind: 'declareRoleReads',
   upgrade: true,
+  takenOff: { holds: ['right'] },
   refusal: {
     code: 'CUSTOMIZE_ROLE_READS_INVALID',
     repairable: true,
