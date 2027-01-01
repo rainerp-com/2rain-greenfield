@@ -279,7 +279,6 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
   type Gateways = ReturnType<typeof composeServingGateways> & {
     readonly closedFields: (
       view: RequestRuntimeView,
-      entityId: string,
     ) => Promise<ReadonlySet<string>>;
   };
   const composed = new Map<string, Promise<Gateways>>();
@@ -460,8 +459,8 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
         )
       )[0]?.stand;
       if (!stand || !operation) throw new Refused('notHere', 'notAllowed');
-      const wrong = await wrongInAsk(operation, asked, (entityId) =>
-        closedFields(view, entityId),
+      const wrong = await wrongInAsk(operation, asked, () =>
+        closedFields(view),
       );
       if (wrong !== null)
         throw new Refused('wrongValue', 'malformed', wrong || undefined);
@@ -556,7 +555,7 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
                     : { [definition.companyParameter]: call.company_id }),
                 },
               });
-              const closed = await closedFields(view, definition.entityId);
+              const closed = await closedFields(view);
               const records = result.records.map((record) =>
                 without(record, closed),
               );
@@ -717,7 +716,7 @@ const NOT_ASKED: Readonly<
 async function wrongInAsk(
   operation: RegisteredOperationDefinition,
   { record, values, links }: ActAsked,
-  closedOf: (entityId: string) => Promise<ReadonlySet<string>>,
+  closedOf: () => Promise<ReadonlySet<string>>,
 ): Promise<string | null> {
   const { effect, inputContract } = operation;
   const writes =
@@ -733,7 +732,7 @@ async function wrongInAsk(
       assigned.has(field.fieldId) ? [] : [[field.fieldId, field] as const],
     ),
   );
-  const closed = await closedOf(effect.entity.targetId);
+  const closed = await closedOf();
   for (const [id, value] of Object.entries(values)) {
     const field = fields.get(id);
     if (!field || closed.has(id)) return '';
@@ -840,7 +839,7 @@ function closedFieldsOf(
       new TextDecoder().decode(release.normalizedDefinitionBytes),
     ) as Design;
   let held = { releaseId: first.releaseId, design: designOf(first) };
-  return async (view: RequestRuntimeView, entityId: string) => {
+  return async (view: RequestRuntimeView) => {
     const releaseId = view.release.releaseId as typeof first.releaseId;
     let { design } = held;
     if (held.releaseId !== releaseId) {
@@ -858,7 +857,7 @@ function closedFieldsOf(
         ).rows[0]?.signed,
     );
     if (!signed) throw new Refused('notHere', 'notAllowed');
-    return fieldsClosed(design, signed, entityId, view);
+    return fieldsClosed(design, signed, view);
   };
 }
 /** The record without the values of these fields, and which it had. */

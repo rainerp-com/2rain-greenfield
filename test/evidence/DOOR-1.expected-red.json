@@ -698,7 +698,7 @@
       "name": "door-1c-unhidden-is-not-given",
       "claim": "What tells a field that was hidden at the yes is not given either.",
       "file": "packages/postgres-provider/src/program-lists.ts",
-      "original": "        ...signed.hidden,\n",
+      "original": "      ...signed.hidden,\n",
       "replacement": "",
       "test": {
         "files": ["test/unit/program-fields-closed.test.ts"]
@@ -725,6 +725,11 @@
           "file": "test/unit/program-fields-closed.test.ts",
           "name": "a confidential field, and what tells it, waits until a yes names it",
           "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/unit/program-fields-closed.test.ts",
+          "name": "an approved copy still depends on the fields on the other record type",
+          "expected": "a copy told a field that became confidential on another record type"
         }
       ]
     },
@@ -866,6 +871,11 @@
           "file": "test/unit/program-fields-closed.test.ts",
           "name": "any field that the yes did not tell waits, also an ordinary new one",
           "expected": "Expected values to be strictly"
+        },
+        {
+          "file": "test/unit/program-fields-closed.test.ts",
+          "name": "an approved copy still depends on the fields on the other record type",
+          "expected": "a copy told a new field from another record type"
         }
       ]
     },

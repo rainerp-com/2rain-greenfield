@@ -16,6 +16,11 @@
           "file": "test/unit/program-fields-closed.test.ts",
           "name": "a field hidden at the yes stays closed, with what tells it",
           "expected": "an ended rule exposed what the owner kept from the app"
+        },
+        {
+          "file": "test/unit/program-fields-closed.test.ts",
+          "name": "an approved copy still depends on the fields on the other record type",
+          "expected": "a copy told a new field from another record type"
         }
       ]
     },
@@ -23,7 +28,7 @@
       "name": "signed-value-pending",
       "claim": "An unresolved earlier value and everything that depends on it wait for the read.",
       "file": "packages/postgres-provider/src/program-lists.ts",
-      "original": "        ...unread,\n",
+      "original": "      ...unread,\n",
       "replacement": "",
       "test": {
         "files": ["test/unit/program-fields-closed.test.ts"]
@@ -57,8 +62,8 @@
       "name": "signed-value-preview",
       "claim": "The list preview respects what was withheld from this app when signed.",
       "file": "packages/postgres-provider/src/program-kit-read.ts",
-      "original": "...fieldsClosed(design, app.fields, entityId, at.view),",
-      "replacement": "...fieldsClosed(design, app.fields, entityId, { ...at.view, formerCopies: [] }),",
+      "original": "...fieldsClosed(design, app.fields, at.view),",
+      "replacement": "...fieldsClosed(design, app.fields, { ...at.view, formerCopies: [] }),",
       "test": {
         "files": ["test/unit/program-fields-closed.test.ts"]
       },
@@ -67,6 +72,23 @@
           "file": "test/unit/program-fields-closed.test.ts",
           "name": "a field hidden at the yes stays closed, with what tells it",
           "expected": "the preview offered a field withheld when the owner signed"
+        }
+      ]
+    },
+    {
+      "name": "signed-value-source",
+      "claim": "A copy of a field on another record type waits until the source is approved.",
+      "file": "packages/postgres-provider/src/program-lists.ts",
+      "original": "signed.hidden.length || unread.length || waits.length",
+      "replacement": "signed.hidden.length || unread.length",
+      "test": {
+        "files": ["test/unit/program-fields-closed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/program-fields-closed.test.ts",
+          "name": "an approved copy still depends on the fields on the other record type",
+          "expected": "a copy told a new field from another record type"
         }
       ]
     },

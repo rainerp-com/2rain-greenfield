@@ -38,7 +38,7 @@ const closed = (
   shown: string[] = [],
 ) =>
   [
-    ...fieldsClosed(design, { told, named, hidden, shown, does: [] }, JOB, {
+    ...fieldsClosed(design, { told, named, hidden, shown, does: [] }, {
       projections: {
         operation: { payload: { operations: [] } },
         query: { payload: { queries: [] } },
@@ -125,6 +125,56 @@ test('a field hidden at the yes stays closed, with what tells it', async () => {
     'a value was given before its source was known',
   );
   await checkPreview(named);
+});
+
+test('an approved copy still depends on the fields on the other record type', () => {
+  const named = [field('rate'), field('health')];
+  const source = of(
+    'source',
+    'confidential',
+    'northstar.app:entity.custom_supplier',
+  );
+  const signedBefore = (told: string[], named: string[]) =>
+    [
+      ...fieldsClosed(
+        { fields: [...design.fields, source] },
+        { told, named, hidden: [], shown: [], does: [] },
+        {
+          projections: {
+            operation: { payload: { operations: [] } },
+            query: { payload: { queries: [] } },
+            surface: { payload: {} },
+          },
+          formerCopies: [
+            {
+              entityId: JOB,
+              fieldId: field('rate'),
+              from: source.fieldId,
+              by: 'a field on a linked record',
+              prices: [],
+            },
+          ],
+        } as unknown as RequestRuntimeView,
+      ),
+    ].sort();
+  const told = [...all, source.fieldId];
+  const approved = [...named, source.fieldId];
+  const waits = ['bonus', 'rate', 'source'].map(field);
+  assert.deepEqual(
+    signedBefore(all, approved),
+    waits,
+    'a copy told a new field from another record type',
+  );
+  assert.deepEqual(
+    signedBefore(told, named),
+    waits,
+    'a copy told a field that became confidential on another record type',
+  );
+  assert.deepEqual(
+    signedBefore(told, approved),
+    [],
+    'the signed field and its approved copy were withheld',
+  );
 });
 
 // The preview must keep two apps' choices apart even on the same list.

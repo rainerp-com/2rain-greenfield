@@ -28,7 +28,6 @@ export interface FieldsSigned {
 export function fieldsClosed(
   design: Design,
   signed: FieldsSigned,
-  entityId: string,
   view: RequestRuntimeView,
 ): ReadonlySet<string> {
   const told = new Set(signed.told);
@@ -43,26 +42,21 @@ export function fieldsClosed(
   // then still follows old lookups and copies, including through today's
   // figures. Withhold any possible target until its history has been read.
   const unread = (view.formerUnread ?? []).map(({ fieldId }) => fieldId);
-  const earlier = view.formerStarts || view.formerCopies || unread.length;
-  const waitingHere = waits.flatMap(({ fieldId, entity }) =>
-    entity.targetId === entityId ? [fieldId] : [],
+  // An already approved field on one type may have copied a field
+  // that waits on a different type. Follow the whole signed choice once.
+  return hiddenWith(
+    design,
+    [
+      // Fields the owner withheld continue to wait after the role widens.
+      ...signed.hidden,
+      ...unread,
+      ...waits.map(({ fieldId }) => fieldId),
+    ],
+    signed.shown,
+    signed.hidden.length || unread.length || waits.length
+      ? workedOut(view, new Set(signed.shown))
+      : [],
   );
-  return new Set([
-    ...waits.map(({ fieldId }) => fieldId),
-    ...hiddenWith(
-      design,
-      [
-        // The signed list spans every record type it covers.
-        ...signed.hidden,
-        ...unread,
-        ...waitingHere,
-      ],
-      signed.shown,
-      earlier && (signed.hidden.length || unread.length || waitingHere.length)
-        ? workedOut(view, new Set(signed.shown))
-        : [],
-    ),
-  ]);
 }
 
 /** The registered list, and the parameter that says of which company. */
