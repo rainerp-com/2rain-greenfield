@@ -2,6 +2,7 @@
 import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -28,7 +29,9 @@ import {
 } from '../../packages/runtime/src/semantic-query-gateway.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { governedStorageTarget } from '../helpers/governed-storage-target.js';
+import { rentalApplication } from '../helpers/line-totals-fixture.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
+import { fixed, kitePart, without } from '../helpers/parts-away-world.js';
 
 const ns = 'northstar.app';
 const shipTo = {
@@ -70,13 +73,14 @@ async function receivablesKit(fixture: Fixture) {
     return result.readBack!;
   };
   const order = async (
-    lines: readonly { quantity: string; price: string }[],
+    lines: readonly { quantity: string; price: string; discount?: string }[],
+    currency = 'CAD',
   ) => {
     const header = await fixture.create('sales_order', {
       customer_party_id: fixture.customer,
       order_date: now,
       requested_date: null,
-      currency: 'CAD',
+      currency,
       notes: null,
       payment_terms: `${ns}:option.sales_order_payment_terms_net_30`,
       // Freight taxed at its frozen 5%; an untaxed other fee.
@@ -99,7 +103,7 @@ async function receivablesKit(fixture: Fixture) {
             line_number: String(index + 1),
             ordered_quantity: line.quantity,
             unit_price: line.price,
-            discount_percent: '10',
+            discount_percent: line.discount ?? '10',
             tax_code_id: fixture.taxCode,
             tax_rate_percent: '5',
           },
@@ -651,5 +655,112 @@ test(
       });
       assert.equal(await toInvoice(c.header.recordId), '0');
     });
+  },
+);
+
+test(
+  'PARTS-1: with currencies and discounts put away, an invoice in another currency or with a discount is refused by name and nothing is written',
+  { timeout: 300_000 },
+  async () => {
+    const design = JSON.parse(
+      readFileSync('apps/web/release/app.authored.json', 'utf8'),
+    ) as { entities: Record<string, unknown>[] };
+    // What the reports sum by currency would keep that box; this shop has none.
+    const plain = {
+      ...design,
+      entities: design.entities.map(({ reportSource: _sums, ...entity }) => {
+        void _sums;
+        return entity;
+      }),
+    };
+    const box = (name: string) => `${ns}:field.customer_invoice_${name}`;
+    const release = rentalApplication(
+      without(
+        plain,
+        kitePart('Currencies', {
+          boxes: () => [{ fieldId: box('currency'), fill: fixed('CAD') }],
+        }),
+        kitePart('Discounts', {
+          boxes: () => [
+            { fieldId: box('line_discount_percent'), fill: fixed('0') },
+          ],
+        }),
+      ) as never,
+    );
+    await withOrderEntryFixture(
+      async (fixture) => {
+        const { order, reserve, ship, draftInvoice, operate, reread } =
+          await receivablesKit(fixture);
+        const { document, line } = settlementBinding(
+          RECEIVABLES_SETTLEMENT_SPEC,
+          await governedStorageTarget(),
+        );
+        const column = (entity: typeof document, name: string) =>
+          q(
+            entity.columns.find(
+              ({ canonicalFieldId }) => canonicalFieldId === box(name),
+            )!.physicalName,
+          );
+        const written = async () => ({
+          documents: (
+            await fixture.pool.query(
+              `SELECT record_id::text AS id, ${column(document, 'state')} AS state, ${column(document, 'currency')} AS currency, ${column(document, 'total')}::float AS total
+                 FROM ${fulfillmentTable(document)} WHERE archived_at IS NULL ORDER BY 1`,
+            )
+          ).rows as Record<string, unknown>[],
+          lines: (
+            await fixture.pool.query(
+              `SELECT ${column(line, 'line_discount_percent')}::float AS discount
+                 FROM ${fulfillmentTable(line)} WHERE archived_at IS NULL`,
+            )
+          ).rows as Record<string, unknown>[],
+        });
+        const shipped = async (discount: string, currency?: string) => {
+          const made = await order(
+            [{ quantity: '2', price: '10', discount }],
+            currency,
+          );
+          const [first] = made.lines;
+          const held = await reserve(first!.recordId, '2');
+          await ship(made.header.recordId, first!.recordId, held.recordId, '2');
+          return draftInvoice(made.header.recordId);
+        };
+
+        // 2 x 10.00 = 20.00, freight 25.00 and a fee of 10.00, tax 2.25.
+        const good = await shipped('0');
+        await operate('customer_invoice_post', good);
+        const before = await written();
+        assert.deepEqual(before, {
+          documents: [
+            {
+              id: good.recordId,
+              state: `${ns}:option.customer_invoice_state_open`,
+              currency: 'CAD',
+              total: 57.25,
+            },
+          ],
+          lines: [{ discount: 0 }],
+        });
+
+        for (const [discount, currency, told] of [
+          ['10', 'CAD', /“Discount %” belongs to “Discounts”, which this/u],
+          ['0', 'USD', /“Currency” belongs to “Currencies”, which this/u],
+        ] as const) {
+          const draft = await shipped(discount, currency);
+          const then = await written();
+          await assert.rejects(operate('customer_invoice_post', draft), told);
+          assert.deepEqual(await written(), then);
+          assert.equal(
+            (await reread('customer_invoice', draft.recordId)).revision,
+            draft.revision,
+          );
+          assert.deepEqual(then.lines, before.lines);
+        }
+      },
+      'demo',
+      0,
+      0,
+      release,
+    );
   },
 );

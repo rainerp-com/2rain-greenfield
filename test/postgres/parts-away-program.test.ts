@@ -105,7 +105,7 @@ for (const away of [false, true])
           const send = async (
             values: Record<string, unknown>,
             asked: object = { act: act('create') },
-            path = 'do',
+            path: 'ask' | 'do' = 'do',
           ) => {
             await app.forgetCalls();
             return app.call(

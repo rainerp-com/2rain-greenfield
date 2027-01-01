@@ -653,6 +653,8 @@ test('whoever runs a stored release reads the design in use; the others are name
     'record-with-lines.ts': 'takes labels by the IDs the release names',
     'release-diff-binding.ts': 'compares two designs',
     'request-runtime-view-service.ts': 'hands the bytes to the two admissions',
+    'reviewed-additions.ts': 'compares two designs for whoever says yes',
+    'reviewed-text.ts': 'compares two designs for whoever says yes',
     'serving-gateways.ts': 'hands the bytes on; what it reads is still needed',
     'staff-approval-draft.ts': 'Customize works on the whole design',
     'staff-charge-sources.ts': 'Customize works on the whole design',
@@ -662,6 +664,7 @@ test('whoever runs a stored release reads the design in use; the others are name
     'staff-refund-draft.ts': 'Customize works on the whole design',
     'staff-role-draft.ts': 'Customize works on the whole design',
     'stored-charge-preview.ts': 'reads charges, which still need their boxes',
+    'workflow-admission.ts': 'says the text that Customize showed its author',
   };
   const readers = sources(PROVIDER).filter(([, text]) =>
     /desired_?state|parseNormalizedApplicationPackageJson\(|normalizedDefinitionBytes\)/iu.test(

@@ -3,15 +3,18 @@
  * PARTS-1, slice 2: the engines that store rows by themselves, with the units away
  * and the filler "EA": a hold, a slip taken from stock, what comes back, the lines
  * of a count, and the slip beside each posting. What they leave empty is filled in,
- * also a box that a company put on these slips itself. An item that still says "kg"
- * is refused by name at each of them, and nothing is stored: else its 8 kg would
- * lie there as 8 pieces. On an order that an owner builds in Customize.
+ * also a box that a company put on these slips itself. A rope that was kept in "kg"
+ * before is refused by name at each of them, and nothing is stored: else its 8 kg
+ * would lie there as 8 pieces. (To put the units away while it is kept so is refused
+ * too, by another slice; here the wall stands alone.) On an order that an owner
+ * builds in Customize.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
+import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 import { baseAuthored } from '../helpers/change-history-fixture.js';
 import {
   applyChain,
@@ -28,6 +31,7 @@ import {
   SLIP_LINES,
 } from '../helpers/line-stock-world.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
+import { goLiveOn } from '../helpers/parts-away-doors-world.js';
 import { fixed, kitePart, without } from '../helpers/parts-away-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -52,6 +56,10 @@ const TYPES = [
   TRANSACTION_LINE,
   COUNT_LINE,
 ];
+const LOCATION = {
+  [`${NS}field.location_code`]: 'SHED-1',
+  [`${NS}field.location_name`]: 'Shed',
+};
 const move = (name: string) => op(`repair_order_action_${name}`);
 /** The boxes that hold a unit, by what the engines read and write. */
 const UNIT = {
@@ -75,9 +83,14 @@ const PACKING = kitePart('Packing', {
       fill: fixed('Nobody said'),
     })),
 });
-const TOLD = /“Unit” belongs to “Units”, which this company does not have\./u;
+const told = (box: string) =>
+  new RegExp(
+    `“${box}” belongs to “Units”, which this company does not have\\.`,
+    'u',
+  );
 
-function release() {
+/** Whole, and then with both parts away. */
+function releases() {
   const made = applyChain([
     hostChange(),
     lineStockMember(
@@ -98,10 +111,16 @@ function release() {
   ]);
   assert.ok(made.status === 'applied', JSON.stringify(made));
   const design = { ...made.authored, package: baseAuthored().package };
-  return rentalApplication(
-    without(design, UNITS, PACKING) as never,
-    customPermissionBindings(design),
-  );
+  const bindings = customPermissionBindings(design);
+  const whole = rentalApplication(design as never, bindings);
+  return {
+    whole,
+    away: nextPlatformRelease(
+      whole,
+      without(design, UNITS, PACKING) as never,
+      bindings,
+    ),
+  };
 }
 
 test(
@@ -111,26 +130,30 @@ test(
     await withEphemeralPostgres(
       'parts-away-stock',
       async ({ connection, pool }) => {
-        const w = await prepareLineStockWorld(
-          connection,
-          pool,
-          'parts-away-stock',
-          { release: release() },
-        );
+        const { whole, away } = releases();
+        const w = await prepareLineStockWorld(connection, pool, 'order-entry', {
+          release: whole,
+        });
         try {
-          const all = async <T extends object>(
+          const seen = new Set<string>();
+          /** The live records of a type since it was asked last. */
+          const made = async (
             entity: string,
             columns: Record<string, string>,
-          ) =>
-            (
-              await pool.query<T>(
-                `SELECT ${Object.entries(columns)
-                  .map(
-                    ([name, field]) => `${w.column(entity, field)} AS ${name}`,
-                  )
-                  .join(', ')} FROM ${w.table(entity)}`,
-              )
-            ).rows;
+          ) => {
+            const { rows } = await pool.query<Record<string, string | null>>(
+              `SELECT record_id::text AS id${Object.entries(columns)
+                .map(
+                  ([name, field]) => `, ${w.column(entity, field)} AS ${name}`,
+                )
+                .join('')} FROM ${w.table(entity)} WHERE archived_at IS NULL`,
+            );
+            return rows.flatMap(({ id, ...rest }) => {
+              if (seen.has(id!)) return [];
+              seen.add(id!);
+              return [rest];
+            });
+          };
           const many = async () =>
             Object.fromEntries(
               await Promise.all(
@@ -145,13 +168,13 @@ test(
               ),
             ) as Record<string, number>;
           /** Refused by name, and not one row is stored. */
-          const refused = async (act: () => Promise<unknown>) => {
+          const refused = async (box: string, act: () => Promise<unknown>) => {
             const before = await many();
-            const told = await act().then(
+            const said = await act().then(
               (done) => `not refused: ${JSON.stringify(done)}`,
               (error: Error) => `${error.name}: ${error.message}`,
             );
-            assert.match(told, TOLD);
+            assert.match(said, told(box));
             assert.deepEqual(await many(), before);
           };
           const press = async (recordId: string, name: string) => {
@@ -161,38 +184,11 @@ test(
               expectedRevision: order.revision,
             });
           };
-          /** As an item that was kept in kg from before would lie there. */
-          const inKilos = async (
-            entity: string,
-            field: string,
-            where: string,
-            id: string,
-          ) => {
-            const client = await pool.connect();
-            try {
-              await client.query('BEGIN');
-              await client.query(
-                "SET LOCAL session_replication_role = 'replica'",
-              );
-              const { rowCount } = await client.query(
-                `UPDATE ${w.table(entity)} SET ${w.column(entity, field)} = 'kg' WHERE ${where} = $1`,
-                [id],
-              );
-              assert.ok(rowCount);
-              await client.query('COMMIT');
-            } finally {
-              client.release();
-            }
-          };
           const ready = async (recordId: string) =>
             (await w.slips(recordId)).find((one) =>
               one.state.endsWith('_ready'),
             )!.id;
-          const putBack = async (
-            recordId: string,
-            slipId: string,
-            quantity: string,
-          ) => {
+          const putBack = async (slipId: string, quantity: string) => {
             const { rows } = await pool.query<{ id: string }>(
               `SELECT record_id::text AS id FROM ${w.table(SLIP_LINES)}
                 WHERE ${w.relation(`${NS}relation.custom_repair_order_lines_stock_slip_lines_parent`)} = $1`,
@@ -205,15 +201,45 @@ test(
             } as never);
           };
 
+          const shed = await w.master('location', LOCATION);
           const kit = await w.stockItem('KIT-1', '20');
+          await w.stockItem('KIT-2', '5', 'EA', shed);
           const order = await w.order('RO-1', [
             { description: 'Kits', qty: '5', item: kit },
           ]);
-          const rope = await w.stockItem('ROPE-1', '20');
+
+          // There: a rope is kept in kg. One slip waits and one was taken.
+          const rope = await w.stockItem('ROPE-1', '20', 'kg');
+          const ropes = async (name: string, qty: string) => {
+            const { recordId } = await w.order(name, [
+              { description: 'Rope', qty, item: rope },
+            ]);
+            return recordId;
+          };
+          const held = await ropes('RO-2', '2');
+          const idle = await ropes('RO-3', '3');
+          w.succeeded(await w.take(idle));
+          const slip = await ready(idle);
+          const gone = await ropes('RO-4', '4');
+          w.succeeded(await w.take(gone));
+          const taken = await ready(gone);
+          w.succeeded(await w.post(await w.review(taken)));
+          assert.equal(await w.onHand(rope), 16);
+          assert.deepEqual(
+            new Set(
+              (await made(TRANSACTION_LINE, { unit: UNIT.line })).map(
+                ({ unit }) => unit,
+              ),
+            ).has('kg'),
+            true,
+          );
+
+          await goLiveOn(pool)(away);
+          for (const entity of TYPES) await made(entity, {});
 
           await t.test('a hold', async () => {
             w.succeeded(await press(order.recordId, 'parts_used'));
-            assert.deepEqual(await all(RESERVATION, { unit: UNIT.hold }), [
+            assert.deepEqual(await made(RESERVATION, { unit: UNIT.hold }), [
               { unit: 'EA' },
             ]);
           });
@@ -221,37 +247,38 @@ test(
           await t.test(
             'a slip and its lines, and the slip beside the posting',
             async () => {
-              const before = (await many())[TRANSACTION_LINE]!;
               w.succeeded(await w.take(order.recordId));
               for (const entity of [SLIP, SLIP_LINES])
                 assert.deepEqual(
-                  await all(entity, { packed: packed(entity) }),
+                  await made(entity, { packed: packed(entity) }),
                   [{ packed: 'Nobody said' }],
                 );
               w.succeeded(
                 await w.post(await w.review(await ready(order.recordId))),
               );
               assert.equal(await w.onHand(kit), 15);
-              const lines = await all(TRANSACTION_LINE, { unit: UNIT.line });
-              assert.equal(lines.length, before + 1);
-              assert.ok(
-                lines.every((one) => (one as { unit: string }).unit === 'EA'),
+              assert.deepEqual(
+                await made(TRANSACTION_LINE, { unit: UNIT.line }),
+                [{ unit: 'EA' }],
               );
             },
           );
 
-          const taken = (await w.slips(order.recordId))[0]!.id;
+          const used = (await w.slips(order.recordId))[0]!.id;
           await t.test('a return and its lines', async () => {
-            w.succeeded(await putBack(order.recordId, taken, '2'));
-            for (const entity of [RETURN, RETURN_LINES])
-              assert.deepEqual(await all(entity, { packed: packed(entity) }), [
-                { packed: 'Nobody said' },
-              ]);
-            assert.deepEqual(await all(RETURN_LINES, { unit: UNIT.back }), [
-              { unit: 'EA' },
+            w.succeeded(await putBack(used, '2'));
+            assert.deepEqual(await made(RETURN, { packed: packed(RETURN) }), [
+              { packed: 'Nobody said' },
             ]);
+            assert.deepEqual(
+              await made(RETURN_LINES, {
+                packed: packed(RETURN_LINES),
+                unit: UNIT.back,
+              }),
+              [{ packed: 'Nobody said', unit: 'EA' }],
+            );
             const { rows } = await pool.query<{ id: string }>(
-              `SELECT record_id::text AS id FROM ${w.table(RETURN)}`,
+              `SELECT record_id::text AS id FROM ${w.table(RETURN)} WHERE archived_at IS NULL`,
             );
             w.succeeded(
               await w.post(await w.review(rows[0]!.id, PUT_IN), PUT_IN),
@@ -259,14 +286,14 @@ test(
             assert.equal(await w.onHand(kit), 17);
           });
 
-          const count = async () => {
+          const count = async (place: string) => {
             const recordId = randomUUID();
             const { revision } = await w.world.create(
               'stock_count',
               {
                 kind: `${NS}option.stock_count_kind_initial`,
                 state: `${NS}option.stock_count_state_draft`,
-                location_id: w.van,
+                location_id: place,
                 counted_at: new Date().toISOString(),
               } as never,
               {},
@@ -278,64 +305,35 @@ test(
             });
           };
           await t.test('the lines of a count', async () => {
-            w.succeeded(await count());
-            const lines = await all(COUNT_LINE, { unit: UNIT.count });
-            assert.ok(lines.length >= 2);
-            assert.ok(
-              lines.every((one) => (one as { unit: string }).unit === 'EA'),
-            );
+            w.succeeded(await count(shed));
+            assert.deepEqual(await made(COUNT_LINE, { unit: UNIT.count }), [
+              { unit: 'EA' },
+            ]);
           });
-
-          // From here on the rope says "kg", as if it had been there from before.
-          const idle = await w.order('RO-2', [
-            { description: 'Rope', qty: '3', item: rope },
-          ]);
-          const held = await w.order('RO-3', [
-            { description: 'Rope', qty: '2', item: rope },
-          ]);
-          w.succeeded(await w.take(idle.recordId));
-          const slip = await ready(idle.recordId);
-          await inKilos(`${NS}entity.item`, UNIT.item, 'record_id', rope);
 
           await t.test(
             '“kg”: no hold, and the order stays where it was',
             async () => {
-              await refused(() => press(held.recordId, 'parts_used'));
-              const state = await w.world.read(
-                'custom_repair_order',
-                held.recordId,
-              );
+              await refused('Base unit', () => press(held, 'parts_used'));
+              const state = await w.world.read('custom_repair_order', held);
               assert.match(JSON.stringify(state), /repair_order_open/u);
             },
           );
-          await t.test('“kg”: no count', () => refused(count));
+          await t.test('“kg”: no count', () =>
+            refused('Unit id', () => count(w.van)),
+          );
           await t.test(
             '“kg”: no slip beside a posting, and no goods move',
             async () => {
-              // Slip and item agree; only the slip beside the posting has the box.
-              await inKilos(
-                SLIP_LINES,
-                fld('repair_order_lines_stock_slip_lines_unit'),
-                w.relation(
-                  `${NS}relation.custom_repair_order_lines_stock_slip_lines_parent`,
-                ),
-                slip,
-              );
               const before = await w.onHand(rope);
-              await refused(async () => w.post(await w.review(slip)));
+              await refused('Unit id', async () =>
+                w.post(await w.review(slip)),
+              );
               assert.equal(await w.onHand(rope), before);
             },
           );
           await t.test('“kg”: no return', async () => {
-            await inKilos(
-              SLIP_LINES,
-              fld('repair_order_lines_stock_slip_lines_unit'),
-              w.relation(
-                `${NS}relation.custom_repair_order_lines_stock_slip_lines_parent`,
-              ),
-              taken,
-            );
-            await refused(() => putBack(order.recordId, taken, '1'));
+            await refused('Unit', () => putBack(taken, '1'));
           });
         } finally {
           await w.close();

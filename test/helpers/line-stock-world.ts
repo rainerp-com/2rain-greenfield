@@ -276,20 +276,25 @@ async function furnishLineStockWorld(
    * the van, posted as the opening balance was, so each scenario owns its
    * stock.
    */
-  const stockItem = async (label: string, qty: string, unit = baseUnit) => {
+  const stockItem = async (
+    label: string,
+    qty: string,
+    unit = baseUnit,
+    at = van,
+  ) => {
     const itemId = await master('item', {
       [`${NS}field.item_sku`]: label,
       [`${NS}field.item_name`]: label,
       ...(unit !== baseUnit && { [`${NS}field.item_base_unit`]: unit }),
     });
     const transaction = randomUUID();
-    const at = new Date().toISOString();
+    const now = new Date().toISOString();
     await world.create(
       'inventory_transaction',
       {
         actor_id: 'fixture',
-        effective_at: at,
-        recorded_at: at,
+        effective_at: now,
+        recorded_at: now,
         reason_code: 'SETUP',
         reason_narrative: `Opening balance ${label}`,
         source_id: transaction,
@@ -304,7 +309,7 @@ async function furnishLineStockWorld(
       'inventory_transaction_line',
       {
         item_id: itemId,
-        to_location_id: van,
+        to_location_id: at,
         line_number: '1',
         quantity: qty,
         unit_id: unit,
@@ -508,6 +513,7 @@ async function furnishLineStockWorld(
     order,
     reloadPlan,
     stockItem,
+    master,
     take,
     slips,
     review,
