@@ -4,6 +4,7 @@
  * price: whatever a void frees, a credit "billed again" frees, and nothing is
  * billed twice when that credit is voided.
  */
+import '../helpers/use-books-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
