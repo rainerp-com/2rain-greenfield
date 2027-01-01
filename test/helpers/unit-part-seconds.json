@@ -490,6 +490,7 @@
     "test/unit/parts-away-places.test.ts": 25,
     "test/unit/parts-away-read.test.ts": 59,
     "test/unit/parts-away-wall.test.ts": 26,
+    "test/unit/part-put-away.test.ts": 87,
     "test/unit/parts-away.test.ts": 74,
     "test/unit/parts-by-section.test.ts": 56,
     "test/unit/party-definition.test.ts": 8,

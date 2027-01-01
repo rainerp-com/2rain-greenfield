@@ -541,6 +541,30 @@ function bodyOf(
     order,
   };
 }
+/** PARTS-1: an arrangement on a page that lost answers or boxes, or has them again:
+ * each field keeps its place and its words, and says of the page what it is now. */
+export function reboundLayout(
+  body: LayoutBody,
+  base: LayoutBody | null,
+): LayoutBody {
+  if (!base) return body;
+  const now = new Map(
+    base.sections.flatMap(({ fields }) =>
+      fields.map((field) => [field.id, field] as const),
+    ),
+  );
+  return {
+    ...body,
+    sections: body.sections.map((section) => ({
+      ...section,
+      fields: section.fields.map((field) => ({
+        ...field,
+        ...now.get(field.id),
+        label: field.label,
+      })),
+    })),
+  };
+}
 export function layoutProblem(
   layout: SurfaceLayout,
   base: LayoutBody | null,

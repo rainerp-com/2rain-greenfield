@@ -30,6 +30,13 @@ import {
 } from '../../canonical-model/src/placed-things.js';
 import { active, rows, target } from '../../canonical-model/src/record-fact.js';
 import { hasSource } from '../../canonical-model/src/source-list.js';
+import {
+  boxId,
+  partAwayOf,
+  partsAwayOf,
+  usedOf,
+  type PartAway,
+} from '../../canonical-model/src/parts-away.js';
 import { buttonOffers } from '../../canonical-model/src/step-catalog.js';
 import { sourceListSurfaceId } from './apply/source-list-id.js';
 import { fixedUuid, plainButton } from './plain-button.js';
@@ -44,6 +51,9 @@ export interface EnginePartWrites {
   readonly lists: readonly string[];
   /** The pages and statements that are placed, or taken off. */
   readonly things: readonly string[];
+  /** PARTS-1: its boxes and answers, as they are put away; or they are back. */
+  readonly away?: PartAway | undefined;
+  readonly back?: true | undefined;
 }
 export interface EnginePartPlan extends EnginePartWrites {
   readonly part: EnginePart;
@@ -114,11 +124,155 @@ const thingsOf = (design: Design, part: EnginePart) => [
   ...(part.statements?.(design) ?? []),
 ];
 
+/** PARTS-1: what of a part is not away yet, with what is: null where nothing of
+ * it is there. A box that the design itself retired is read by nobody. */
+export function partGoesAway(
+  design: Design,
+  part: EnginePart,
+  /** What was counted for it already (`part-away-count.ts`): it stays so. */
+  counted?: PartAway,
+): PartAway | null {
+  if (!part.boxes && !part.choices) return null;
+  const now = partsAwayOf(design).find(({ partId }) => partId === part.partId);
+  const retired = new Set(
+    [...rows(design, 'fields'), ...rows(design, 'relations')].flatMap((one) =>
+      one.lifecycle === 'retired'
+        ? [String(one.fieldId ?? one.relationId)]
+        : [],
+    ),
+  );
+  const found = partAwayOf(design, part);
+  const boxes = found.boxes.filter(
+    (box) =>
+      !retired.has(boxId(box)) &&
+      !now?.boxes.some((one) => boxId(one) === boxId(box)),
+  );
+  const choices = found.choices.filter(
+    ({ optionId, fieldId }) =>
+      !retired.has(fieldId) &&
+      !now?.choices.some((one) => one.optionId === optionId),
+  );
+  if (!boxes.length && !choices.length) return null;
+  return {
+    ...found,
+    boxes: [
+      ...(now?.boxes ?? []),
+      ...boxes.map(
+        (box) => counted?.boxes.find((one) => boxId(one) === boxId(box)) ?? box,
+      ),
+    ],
+    choices: [...(now?.choices ?? []), ...choices],
+  };
+}
+export const withPartAway = (
+  design: Design,
+  { away, partId }: { readonly away?: PartAway; readonly partId: string },
+): Design => {
+  const { partsAway: _was, ...rest } = design;
+  void _was;
+  const all = [
+    ...partsAwayOf(design).filter((one) => one.partId !== partId),
+    ...(away ? [away] : []),
+  ];
+  return all.length ? { ...rest, partsAway: all } : rest;
+};
+/** Why boxes cannot go yet: each place that still needs one, as its owner calls
+ * it. Nothing goes then. */
+function stillNeeded(design: Design, away: PartAway): string | null {
+  const names = new Map([
+    ...rows(design, 'fields').flatMap((field) => [
+      [String(field.fieldId), `“${String(field.label)}”`] as const,
+      ...rows(field.fieldType, 'options').map(
+        (one) => [String(one.optionId), `“${String(one.label)}”`] as const,
+      ),
+    ]),
+    // A saved list that goes by one goes too, and something may rest on it.
+    ...rows(design, 'surfaces').flatMap(({ list }) =>
+      rows(list, 'views').map(
+        (one) =>
+          [
+            String(one.viewId),
+            `the saved list “${String(one.label)}”`,
+          ] as const,
+      ),
+    ),
+  ]);
+  const said = new Set(
+    usedOf(withPartAway(design, { away, partId: away.partId })).still.map(
+      ({ id, where }) => `“${where}” needs ${names.get(id) ?? 'a link of it'}`,
+    ),
+  );
+  const first = [...said].slice(0, 12);
+  return first.length
+    ? `“${away.label}” cannot be put away yet, and nothing of it goes. ${first.join('. ')}.${said.size > first.length ? ` So do ${String(said.size - first.length)} more places.` : ''} Take it off there first, or keep “${away.label}”.`
+    : null;
+}
+/**
+ * PARTS-1: boxes that the design has now and belong to a part that is away, as
+ * when a company adds such a box to a type of its own. Whoever saved it is asked
+ * what they meant. What stood in the live design before says nothing.
+ */
+export function newBoxOfAwayPart(live: Design, next: Design): string | null {
+  const open = (design: Design) =>
+    partsAwayOf(design).flatMap(({ partId, label, ...had }) => {
+      const part = enginePart(partId);
+      const away = part && partGoesAway(design, part);
+      return away
+        ? [
+            {
+              label,
+              ids: [
+                ...away.boxes
+                  .map(boxId)
+                  .filter((id) => !had.boxes.some((one) => boxId(one) === id)),
+                ...away.choices
+                  .map(({ optionId }) => optionId)
+                  .filter(
+                    (id) => !had.choices.some((one) => one.optionId === id),
+                  ),
+              ],
+            },
+          ]
+        : [];
+    });
+  const before = new Set(open(live).flatMap(({ ids }) => ids));
+  for (const { label, ids } of open(next)) {
+    const id = ids.find((one) => !before.has(one));
+    if (id === undefined) continue;
+    const field = rows(next, 'fields').find((one) => one.fieldId === id);
+    const name = field ? `“${String(field.label)}”` : 'What you add';
+    return `${name} belongs to “${label}”, which you put away. Bring “${label}” back in the same change, or put it away again in the same change: then this is left away too.`;
+  }
+  return null;
+}
+
+/**
+ * PARTS-1: a check that reads boxes of two parts went when both were away. One of
+ * them cannot come back alone: the check would read a box that nobody can fill in.
+ * Asked of the whole change, which may bring both.
+ */
+export function comesBackAlone(before: Design, after: Design): string | null {
+  const away = partsAwayOf(after);
+  const back = partsAwayOf(before).filter(
+    ({ partId }) => !away.some((one) => one.partId === partId),
+  );
+  const [first] = back.length ? usedOf(after).still : [];
+  if (!first) return null;
+  const other = away.find(
+    ({ boxes, choices }) =>
+      boxes.some((box) => boxId(box) === first.id) ||
+      choices.some(({ optionId }) => optionId === first.id),
+  );
+  const label = (other ?? away[0]!).label;
+  return `“${back[0]!.label}” cannot come back alone: “${first.where}” also needs something of “${label}”, which is still away. Add “${label}” again in the same change. Nothing was changed.`;
+}
+
 /** What it would do, or in words why it cannot be done. */
 export function enginePartPlan(
   design: Design,
   { part: partId, page, show }: EnginePartAsked,
   reads = new PartReads(design),
+  counted?: PartAway,
 ): EnginePartPlan | string {
   const part = enginePart(partId);
   if (!part) return `There is no part “${partId}”. Choose one of the list.`;
@@ -140,7 +294,7 @@ export function enginePartPlan(
     sourceId,
     list: madeList(reads, sourceId),
   }));
-  if (!show) return takenOff(reads, part, surface, things, made);
+  if (!show) return takenOff(reads, part, surface, things, made, counted);
 
   const offered: readonly PopupOption[] = surface
     ? stepOptions(
@@ -186,6 +340,7 @@ export function enginePartPlan(
     !acts.some((act) => offered.some(({ engine }) => engine?.kind === act))
   )
     return `“${label}” cannot stand on this page. Choose another one.`;
+  const away = partsAwayOf(design).some((one) => one.partId === partId);
   const back = made.flatMap(({ list }) =>
     list?.lifecycle === 'retired' ? [String(list.surfaceId)] : [],
   );
@@ -194,10 +349,19 @@ export function enginePartPlan(
     !buttons.length &&
     !back.length &&
     !make.length &&
-    !(placed && things.length)
+    !(placed && things.length) &&
+    !away
   )
     return `“${label}” is there already.`;
-  return { part, buttons, lists: back, things, along, make };
+  return {
+    part,
+    buttons,
+    lists: back,
+    things,
+    along,
+    make,
+    ...(away && { back: true }),
+  };
 }
 
 /** It goes from one page; what is of no page goes with the last of them. */
@@ -207,6 +371,7 @@ function takenOff(
   surface: Row | undefined,
   things: readonly string[],
   made: readonly { readonly list: Row | undefined }[],
+  counted: PartAway | undefined,
 ): EnginePartPlan | string {
   const { acts = [], label } = part;
   const isOf = (one: PopupRevision) =>
@@ -246,9 +411,24 @@ function takenOff(
         list && active(list) ? [String(list.surfaceId)] : [],
       );
   const left = elsewhere.size ? [] : things;
-  if (!buttons.length && !lists.length && !left.length)
+  // PARTS-1: its boxes go with the last of its buttons.
+  const away =
+    elsewhere.size || gone.length > buttons.length
+      ? null
+      : partGoesAway(design, part, counted);
+  if (!buttons.length && !lists.length && !left.length && !away)
     return `“${label}” does not stand there, so there is nothing to take off.`;
-  return { part, buttons, lists, things: left, along: [], make: [] };
+  const needed = away && stillNeeded(design, away);
+  if (needed) return needed;
+  return {
+    part,
+    buttons,
+    lists,
+    things: left,
+    along: [],
+    make: [],
+    ...(away && { away }),
+  };
 }
 
 /** The pages a part can stand on, by type: a design is walked once for all. */

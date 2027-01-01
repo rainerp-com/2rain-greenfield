@@ -44,6 +44,7 @@ import type { Pool, PoolClient } from 'pg';
 import { beginCreditLimits } from './credit-limit-zero.js';
 import { partsGoLive } from './part-rows.js';
 import { assertNoLiveRowsUnderSwap } from './derived-value-admission.js';
+import { assertPartsAwayHold } from './part-away-count.js';
 import { assertStoredTreesFit } from './record-tree-swap.js';
 import {
   atIsolation,
@@ -896,6 +897,13 @@ export class PostgresReleaseActivationService {
           );
           // RECORD-TREE-1: records that are there already fit their tree.
           await assertStoredTreesFit(
+            client,
+            context,
+            locked.release_id,
+            record.target_release_id,
+          );
+          // PARTS-1: no record holds another value in a box that goes.
+          await assertPartsAwayHold(
             client,
             context,
             locked.release_id,

@@ -698,10 +698,10 @@ test('the answer to an outside program reads the whole design, and only closes m
 test('whoever runs a stored release reads the design in use; the others are named, with why', () => {
   const WHOLE: Readonly<Record<string, string>> = {
     'credit-limit-zero.ts': 'compares two designs at a switch',
-    'customization-service.ts': 'Customize works on the whole design',
     'derived-value-admission.ts': 'compares what two designs work out',
     'drawings.ts': 'a program of a company still needs what it draws',
     'former-starting-values.ts': 'reads what designs of before said',
+    'part-away-count.ts': 'compares two designs at a switch',
     'published-stock-access-read.ts': 'Customize works on the whole design',
     'record-file-import.ts': 'takes labels by the IDs the release names',
     'record-tree-swap.ts': 'compares two designs at a switch',

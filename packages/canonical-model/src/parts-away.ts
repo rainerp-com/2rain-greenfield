@@ -22,9 +22,13 @@ import {
 import { fieldValueProblem, type FieldValueContract } from './field-value.js';
 import {
   layoutDigest,
+  pageLayout,
+  reboundLayout,
   showWhenAnswers,
   showWhenCondition,
+  type LayoutDefinition,
   type LayoutShowWhen,
+  type SurfaceLayout,
 } from './layout.js';
 import { linkLabels } from './link-labels.js';
 import {
@@ -48,6 +52,7 @@ export const PART_STATEMENT_OPERATION_READER = 424;
 
 /** A binary rule names the other part, in both declarations. */
 type Shared = {
+  readonly oneValue?: true | undefined;
   readonly and?: string | undefined;
   readonly or?: string | undefined;
 };
@@ -214,8 +219,8 @@ const isObject = (value: unknown): value is Row =>
  * The ID of these that a text says: itself, or one inside a longer ID. A column of
  * a linked record is called by the links it goes by and its box
  * (`x:linked.relation.a.to.field.b`, `record-sources.ts`), and so may be whatever
- * else is called by what it shows. No form of such a name is known here: every ID
- * that stands whole between the dots is asked.
+ * else is called by what it shows. How an ID looks is not asked: one of these
+ * stands in the text, whole, between two dots or at its end.
  */
 const namedIn = (
   text: string,
@@ -223,12 +228,11 @@ const namedIn = (
 ): string | undefined => {
   if (among.has(text)) return text;
   const at = text.indexOf(':');
-  if (at < 0 || !/^[a-z0-9_.:]+$/u.test(text)) return undefined;
-  const parts = text.slice(at + 1).split('.');
-  for (let k = 1; k < parts.length - 1; k += 1) {
-    const id = `${text.slice(0, at)}:${parts[k]!}.${parts[k + 1]!}`;
-    if (among.has(id)) return id;
-  }
+  if (at < 0 || !text.includes('.', at) || /\s/u.test(text)) return undefined;
+  const [space, rest] = [text.slice(0, at + 1), `${text.slice(at + 1)}.`];
+  for (const id of among)
+    if (id.startsWith(space) && rest.includes(`.${id.slice(space.length)}.`))
+      return id;
   return undefined;
 };
 
@@ -478,17 +482,26 @@ const namedThings = (design: Row): string[] => [
       rows(list, 'views').map(({ viewId }) => String(viewId)),
     ),
 ];
-/** Each arrangement that lost a box carries its own digest again. */
-const digested = (surface: Row, before: Row): Row =>
-  surface === before || !Array.isArray(surface.layouts)
-    ? surface
-    : {
-        ...surface,
-        layouts: (surface.layouts as readonly Row[]).map((one) => ({
-          ...one,
-          resultLayoutDigest: layoutDigest(one.body),
-        })),
-      };
+/** Each arrangement says of its page what that is now, and carries its own digest
+ * again: a field that lost an answer is another field to it, and a shorter page has
+ * other boxes under "More details". */
+const arranged = (surface: Row, design: Row): Row => {
+  if (!Array.isArray(surface.layouts) || surface.lifecycle === 'retired')
+    return surface;
+  let same = true;
+  const layouts = (surface.layouts as readonly SurfaceLayout[]).map((one) => {
+    const body = reboundLayout(
+      one.body,
+      pageLayout(design as unknown as LayoutDefinition, surface, one.body.mode)
+        ?.body ?? null,
+    );
+    const resultLayoutDigest = layoutDigest(body);
+    if (resultLayoutDigest === one.resultLayoutDigest) return one;
+    same = false;
+    return { ...one, body, resultLayoutDigest };
+  });
+  return same ? surface : { ...surface, layouts };
+};
 
 export interface UsedDesign<T> {
   /** The very same object where nothing was put away, so that no byte of such a
@@ -515,12 +528,11 @@ export function usedOf<T>(design: T): UsedDesign<T> {
     const left = new Set(namedThings(looked.design));
     for (const id of namedThings(whole)) if (!left.has(id)) ids.add(id);
   }
-  const surfaces = rows(whole, 'surfaces');
   const found = {
     design: {
       ...looked.design,
-      surfaces: rows(looked.design, 'surfaces').map((one, index) =>
-        digested(one, surfaces[index]!),
+      surfaces: rows(looked.design, 'surfaces').map((one) =>
+        arranged(one, looked.design),
       ),
     },
     still: looked.still,
@@ -549,18 +561,16 @@ export const partAwayOf = (design: unknown, part: EnginePart): PartAway => {
     partId,
     label,
     ...statementOf(design, part),
-    boxes: (boxes?.(design) ?? []).map(
-      ({ readByEngine: _readByEngine, ...box }): BoxAway => {
-        void _readByEngine;
-        const id = 'fieldId' in box ? box.fieldId : box.relationId;
-        const entityId = typeOf.get(id);
-        if (!entityId)
-          throw new Error(
-            `Engine part ${partId} names no box of this design: ${id}`,
-          );
-        return { ...box, entityId };
-      },
-    ),
+    boxes: (boxes?.(design) ?? []).map((box): BoxAway => {
+      const id = 'fieldId' in box ? box.fieldId : box.relationId;
+      const entityId = typeOf.get(id);
+      if (!entityId)
+        throw new Error(
+          `Engine part ${partId} names no box of this design: ${id}`,
+        );
+      const { readByEngine, ...rest } = box;
+      return { ...rest, entityId, ...(readByEngine && { oneValue: true }) };
+    }),
     choices: [...(choices?.(design) ?? [])],
   };
 };
@@ -652,6 +662,12 @@ export function partsAwayProblem(
         continue;
       }
       if (!box.fill) {
+        if (box.oneValue && row.defaultSemantics === 'declaredDefault')
+          return refuse(
+            id,
+            name,
+            'the records are empty here, but a new record would get the default value.',
+          );
         if (
           row.presence === 'required' &&
           row.defaultSemantics !== 'declaredDefault'
@@ -701,6 +717,17 @@ export function partsAwayProblem(
         return refuse(optionId, name, `it is of “${other}” already.`);
       away.set(optionId, part);
       if (!active(row)) continue;
+      const declared = row.defaultValue;
+      if (
+        row.defaultSemantics === 'declaredDefault' &&
+        (declared === optionId ||
+          (declared as Row | undefined)?.value === optionId)
+      )
+        return refuse(
+          optionId,
+          name,
+          `it is the default answer in “${String(row.label)}”. Change the default first.`,
+        );
       const past = written(optionId, name, target(row.entity));
       if (past) return past;
       if (
