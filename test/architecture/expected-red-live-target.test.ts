@@ -909,6 +909,7 @@ const PINNED_UNCLASSIFIED = [
   'p2j-unit-gone-by-old-number',
   'p2r-carried-switch-is-on', // INSERT (0527 carries the rows of 0306 and 0514 over; nothing later rewrites them)
   'parts1-closed-in-the-database', // DO block (0536, a line it puts into staff_member_closed_part; nothing later restates it)
+  'b312-part-db-finishes', // DO block (0536, the finishing field in that same function)
   'parts1-count-for-two-logins', // GRANT (part_boxes_held to the two logins of the switch, 0536; no later migration grants it more)
   'parts1-program-written-company', // DO block (0535 binds program_act_write's read of its result to the company; no later restatement)
   // PROGRAMS-APPS-SIGNED-1 (0508): what a DO puts into connection_key_live; nothing later restates it.
