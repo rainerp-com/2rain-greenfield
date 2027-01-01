@@ -263,6 +263,9 @@ type Tail<All extends readonly unknown[]> = All extends readonly [
   ? Rest
   : never;
 
+/** Nothing a person would read: blanks count as nothing, as where they save. */
+const blank = (value: unknown): boolean =>
+  empty(value) || (typeof value === 'string' && value.trim() === '');
 function empty(value: unknown): boolean {
   return value === undefined || value === null || value === '';
 }
@@ -327,7 +330,7 @@ export async function applyLogicBlockUses(input: {
       const source = field(binding.fieldId);
       if (
         ring?.needs.includes(binding.fieldId) &&
-        empty(values[binding.fieldId])
+        blank(values[binding.fieldId])
       )
         throw new LogicBlockUseRefusal(
           'MODULE_LOGIC_RING_REFUSED',
