@@ -142,7 +142,7 @@
     },
     {
       "name": "rule-account-splits-a-debt",
-      "claim": "No account is named that takes over the payments of papers whose amount stands on another one.",
+      "claim": "An account that holds nothing itself is not named while another one of its kind still holds an amount or an unsettled paper.",
       "file": "db/migrations/0512_rule_account.sql",
       "original": "    IF FOUND THEN RETURN format('ledger.nameSplits:",
       "replacement": "    IF FOUND AND false THEN RETURN format('ledger.nameSplits:",
