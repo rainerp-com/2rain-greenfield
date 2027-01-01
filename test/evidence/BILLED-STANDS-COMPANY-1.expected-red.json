@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "packet": "BILLED-STANDS-COMPANY-1",
+  "entries": [
+    {
+      "name": "bst-company-credit-header",
+      "claim": "A same-ID credit header elsewhere cannot double what a job was credited.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "AND h.legal_entity_id=$3 AND l.legal_entity_id=$3",
+      "replacement": "AND l.legal_entity_id=$3",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "a credit in full lets it go, a credit in part does not",
+          "expected": "a credit in the other company changed the outstanding amount"
+        }
+      ]
+    },
+    {
+      "name": "bst-company-credit-line",
+      "claim": "A same-ID credit line elsewhere cannot reduce a job's outstanding amount.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "AND h.legal_entity_id=$3 AND l.legal_entity_id=$3",
+      "replacement": "AND h.legal_entity_id=$3",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "a credit in full lets it go, a credit in part does not",
+          "expected": "a credit in the other company changed the outstanding amount"
+        }
+      ]
+    },
+    {
+      "name": "bst-company-claim",
+      "claim": "An issued bill does not hold a same-ID job in another company.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "JOIN LATERAL platform.open_item_supplied_state(ARRAY[s.line_id]) origin ON origin.legal_entity_id=$1",
+      "replacement": "JOIN LATERAL platform.open_item_supplied_state(ARRAY[s.line_id]) origin ON true",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "a credit in full lets it go, a credit in part does not",
+          "expected": "a job in the other company acquired this bill"
+        }
+      ]
+    },
+    {
+      "name": "bst-type-line-parent",
+      "claim": "A credit line on a different header cannot hide an invoice line with the same ID.",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "original": "if (headers.get(id) !== bill) continue;",
+      "replacement": "if (!headers.has(id)) continue;",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "a credit in full lets it go, a credit in part does not",
+          "expected": "a matching credit line hid the debt"
+        }
+      ]
+    },
+    {
+      "name": "bst-type-draft-pair",
+      "claim": "Where two types contain the exact same draft pair, Undo must refuse the receipt before planning any removal.",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "original": "found.has(id) ? null : { binding, itemId: bill, live }",
+      "replacement": "{ binding, itemId: bill, live }",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "two draft types with the same bill and line stop Undo",
+          "expected": "Undo chose one of two matching drafts"
+        }
+      ]
+    },
+    {
+      "name": "bst-type-credit-subset",
+      "claim": "Crediting one line cannot silently exclude a second type under the same header.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "supplied.some(\n        ({ id }) => bills.get(id)?.binding.item.entityId !== itemType,",
+      "replacement": "mine.some(\n        ({ id }) => bills.get(id)?.binding.item.entityId !== itemType,",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "two draft types with the same bill and line stop Undo",
+          "expected": "a partial credit ignored a second type on the same header"
+        }
+      ]
+    },
+    {
+      "name": "bst-type-agreed-source",
+      "claim": "A covered part and an extra can have the same ID without one taking the other’s mark.",
+      "file": "packages/postgres-provider/src/bill-rules-read.ts",
+      "original": "const key = (entityId: string, id: string) => `${entityId} ${id}`;",
+      "replacement": "const key = (_entityId: string, id: string) => id;",
+      "test": {
+        "files": ["test/postgres/stage-bills-shop.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stage-bills-shop.test.ts",
+          "name": "an extra on top: 150.00 and 32.00",
+          "expected": "an extra with the same ID left a covered part billable"
+        }
+      ]
+    }
+  ]
+}

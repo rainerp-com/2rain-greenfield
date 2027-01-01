@@ -704,11 +704,13 @@ const withoutItem = (
       source.recordId,
     );
     if (!found.length) return found;
-    const { lines } = await standingOf(
+    const standing = await standingOf(
       { client, storage, view, company },
       source,
     );
-    return found.filter(({ id }) => !needsNoItem(lines.get(id)));
+    return found.filter(
+      ({ id }) => !needsNoItem(standing.line(lineEntityId, id)),
+    );
   });
 
 /** Their amount at the prices this person may read. */
@@ -1084,17 +1086,18 @@ export function unbilledLinesRead(
           standing &&
           (standing.totals.length > 1 ||
             standing.totals.some(
-              ({ id }) => !standing.lines.get(id)?.amount?.trim(),
+              ({ id, entityId }) =>
+                !standing.line(entityId, id)?.amount?.trim(),
             ))
         )
           return { status: 'withheld' };
         const lines = every.filter((line) => {
-          const is = standing?.lines.get(line.recordId);
+          const is = standing?.line(lineEntityId, line.recordId);
           return !is || (!is.covered && is.mark !== 'never');
         });
         const waitsOf = (ids: ReadonlySet<string>) =>
           lines.flatMap((line) => {
-            const is = standing?.lines.get(line.recordId);
+            const is = standing?.line(lineEntityId, line.recordId);
             return is?.waits && !ids.has(line.recordId)
               ? [BILL_RULE_WORDS.waits(is.name, null, is.waits)]
               : [];
@@ -1109,7 +1112,7 @@ export function unbilledLinesRead(
               // Of a line the rules leave out nothing is owed; one that is
               // gone is still not known.
               units.filter(({ lineId }) => {
-                const is = standing?.lines.get(lineId);
+                const is = standing?.line(lineEntityId, lineId);
                 return !is || (!is.covered && is.mark !== 'never');
               }),
             ),
@@ -1221,7 +1224,7 @@ export function unbilledLinesRead(
           if (
             !difference ||
             unchosen.has(line.recordId) ||
-            standing?.lines.get(line.recordId)?.waits
+            standing?.line(lineEntityId, line.recordId)?.waits
           )
             return sum;
           const of = (id: string) => {
@@ -1230,7 +1233,8 @@ export function unbilledLinesRead(
           };
           const typed = of(difference.actualFieldId);
           const cost = costs?.get(line.recordId);
-          const agreed = standing?.lines.get(line.recordId)?.mark === 'agreed';
+          const agreed =
+            standing?.line(lineEntityId, line.recordId)?.mark === 'agreed';
           const came = differenceOf(difference, {
             price: of(amountFieldId),
             expected: of(difference.expectedFieldId),

@@ -25,6 +25,7 @@ import { billButtonsOf, stageFieldOf } from '../../runtime/src/bill-stages.js';
 import {
   agreedPriceOf,
   billedLines,
+  billedRowsIn,
   columnOf,
   entityOf,
   HERE,
@@ -86,9 +87,13 @@ export const needsNoItem = (line: LineStanding | undefined): boolean =>
   (line.mark === 'agreed' || line.mark === 'never' || line.covered);
 export interface RecordStanding {
   /** Its lines that are marked as the agreed total: one, or it is refused. */
-  readonly totals: readonly { readonly id: string; readonly name: string }[];
+  readonly totals: readonly {
+    readonly id: string;
+    readonly entityId: string;
+    readonly name: string;
+  }[];
   /** Every live line of the tables that say what a line is. */
-  readonly lines: ReadonlyMap<string, LineStanding>;
+  readonly line: (entityId: string, id: string) => LineStanding | undefined;
 }
 
 /** The tables of a record type whose lines say what they are, each once. */
@@ -120,7 +125,7 @@ export async function standingOf(
   record: RecordKey,
 ): Promise<RecordStanding> {
   const { client, storage, view } = scope;
-  const totals: { id: string; name: string }[] = [];
+  const totals: { id: string; entityId: string; name: string }[] = [];
   const found: {
     id: string;
     name: string;
@@ -138,6 +143,7 @@ export async function standingOf(
         .sourceEntityId,
     );
     const text = nameColumnOf(lines);
+    const here = billedRowsIn(lines, scope.company, record.recordId);
     const { rows } = await client.query<{
       id: string;
       name: string | null;
@@ -148,14 +154,15 @@ export async function standingOf(
               ${columnOf(storage, lines, marks.fieldId)}::text AS mark,
               ${amountFieldId ? `${columnOf(storage, lines, amountFieldId)}::text` : 'NULL::text'} AS amount
          FROM ${fulfillmentTable(lines)}
-        WHERE ${HERE} AND ${columnOf(storage, lines, relationId)} = $1 AND archived_at IS NULL
+        WHERE ${here.where} AND ${columnOf(storage, lines, relationId)} = $1 AND archived_at IS NULL
         ORDER BY record_id`,
-      [record.recordId],
+      here.values,
     );
     for (const row of rows) {
       const mark = lineMark(marks, row.mark);
       const name = row.name?.trim() || 'a line of it';
-      if (mark.kind === 'agreed') totals.push({ id: row.id, name });
+      if (mark.kind === 'agreed')
+        totals.push({ id: row.id, entityId: lines.entityId, name });
       found.push({
         id: row.id,
         name,
@@ -166,6 +173,7 @@ export async function standingOf(
     }
   }
   const lines = new Map<string, LineStanding>();
+  const key = (entityId: string, id: string) => `${entityId} ${id}`;
   for (const { id, name, amount, entityId, mark } of found) {
     const covered = totals.length > 0 && mark.kind === 'ordinary';
     const waits =
@@ -177,7 +185,7 @@ export async function standingOf(
             mark.until,
           )
         : null;
-    lines.set(id, {
+    lines.set(key(entityId, id), {
       name,
       mark: mark.kind,
       covered,
@@ -186,23 +194,19 @@ export async function standingOf(
       amount,
     });
   }
-  return { totals, lines };
+  return { totals, line: (entityId, id) => lines.get(key(entityId, id)) };
 }
 
-/** Of these billed records (a line, or the record itself), the work that the
+/** Of the billed records (a line, or the record itself), the work that the
  * agreed total of the record covers. A line that is gone counts as covered. */
-export async function coveredSources(
-  scope: StandsScope,
-  record: RecordKey,
-  sources: readonly string[],
-): Promise<ReadonlySet<string>> {
-  const { lines } = await standingOf(scope, record);
-  return new Set(
-    sources.filter((id) => {
-      const line = lines.get(id);
+export async function coveredSources(scope: StandsScope, record: RecordKey) {
+  const standing = await standingOf(scope, record);
+  return {
+    has({ entityId, recordId }: RecordKey) {
+      const line = standing.line(entityId, recordId);
       return !line || line.covered || line.mark === 'never';
-    }),
-  );
+    },
+  };
 }
 
 /**
@@ -215,6 +219,7 @@ export async function requireOneTotal(
   view: StandsScope['view'],
   storage: StandsScope['storage'],
   write: {
+    readonly company: () => Promise<string>;
     readonly effectKind: string;
     readonly entityId: string;
     readonly recordId: string;
@@ -253,6 +258,7 @@ export async function requireOneTotal(
         columnOf(storage, lines, c.canonicalFieldId) === nameColumnOf(lines),
     )?.canonicalFieldId;
     const name = text ? `${nameColumnOf(lines)!}::text` : 'NULL::text';
+    const company = await write.company();
     const own = (
       await client.query<{
         mark: string | null;
@@ -261,8 +267,8 @@ export async function requireOneTotal(
       }>(
         `SELECT ${columnOf(storage, lines, marks.fieldId)}::text AS mark, ${name} AS name,
                 ${columnOf(storage, lines, link.relationId)}::text AS parent
-           FROM ${fulfillmentTable(lines)} WHERE ${HERE} AND record_id = $1`,
-        [write.recordId],
+           FROM ${fulfillmentTable(lines)} WHERE ${HERE} AND record_id = $1 AND legal_entity_id=$2`,
+        [write.recordId, company],
       )
     ).rows[0];
     const mark = given === undefined ? own?.mark : given;
@@ -276,10 +282,10 @@ export async function requireOneTotal(
       continue;
     const { rows } = await client.query<{ name: string | null }>(
       `SELECT ${name} AS name FROM ${fulfillmentTable(lines)}
-        WHERE ${HERE} AND ${columnOf(storage, lines, link.relationId)} = $1 AND record_id <> $2
+        WHERE ${HERE} AND ${columnOf(storage, lines, link.relationId)} = $1 AND record_id <> $2 AND legal_entity_id=$4
           AND archived_at IS NULL AND ${columnOf(storage, lines, marks.fieldId)}::text = ANY($3::text[])
         ORDER BY record_id LIMIT 1`,
-      [parent, write.recordId, marks.agreed],
+      [parent, write.recordId, marks.agreed, company],
     );
     if (!rows[0]) continue;
     const typed = text === undefined ? undefined : write.values[text];
@@ -344,14 +350,20 @@ export const billKeyOrder = (a: string, b: string): number => {
 
 /** The draft bill lines made from this record or from any line of it. */
 export async function draftLinesOf(
-  { client, storage }: Pick<StandsScope, 'client' | 'storage'>,
+  {
+    client,
+    storage,
+    company,
+  }: Pick<StandsScope, 'client' | 'storage' | 'company'>,
   record: RecordKey,
 ): Promise<readonly { readonly line: string; readonly item: string }[]> {
   const found = (
     await client.query<{ line: string; item: string }>(
       `SELECT s.line_id::text AS line, s.item_id::text AS item
-         FROM platform.open_item_supplied_by_source($1::text, $2::uuid) s WHERE NOT s.issued`,
-      [record.entityId, record.recordId],
+         FROM platform.open_item_supplied_by_source($1::text, $2::uuid) s
+         JOIN LATERAL platform.open_item_supplied_state(ARRAY[s.line_id]) origin ON origin.legal_entity_id=$3
+        WHERE NOT s.issued`,
+      [record.entityId, record.recordId, company],
     )
   ).rows;
   for (const link of storage.relations) {
@@ -361,19 +373,22 @@ export async function draftLinesOf(
     )
       continue;
     const lines = entityOf(storage, link.sourceEntityId);
+    const here = billedRowsIn(lines, company, record.recordId);
     const ids = (
       await withModuleRuntimeRole(client, () =>
         client.query<{ id: string }>(
           `SELECT record_id::text AS id FROM ${fulfillmentTable(lines)}
-            WHERE ${HERE} AND ${columnOf(storage, lines, link.relationId)} = $1`,
-          [record.recordId],
+            WHERE ${here.where} AND ${columnOf(storage, lines, link.relationId)} = $1`,
+          here.values,
         ),
       )
     ).rows.map(({ id }) => id);
     const drafts = await client.query<{ line: string; item: string }>(
       `SELECT s.line_id::text AS line, s.item_id::text AS item FROM unnest($2::uuid[]) l(id)
-        CROSS JOIN LATERAL platform.open_item_supplied_by_source($1, l.id) s WHERE NOT s.issued`,
-      [link.sourceEntityId, ids],
+        CROSS JOIN LATERAL platform.open_item_supplied_by_source($1, l.id) s
+        JOIN LATERAL platform.open_item_supplied_state(ARRAY[s.line_id]) origin ON origin.legal_entity_id=$3
+        WHERE NOT s.issued`,
+      [link.sourceEntityId, ids, company],
     );
     found.push(...drafts.rows);
   }
@@ -383,11 +398,13 @@ export async function draftLinesOf(
  * asked what is issued: whoever issues one of them now is waited for. */
 export async function holdDraftsOf(
   client: StandsScope['client'],
-  { storage, view }: StandsScope,
+  { storage, view, company }: StandsScope,
   record: RecordKey,
 ): Promise<void> {
   const items = new Set(
-    (await draftLinesOf({ client, storage }, record)).map(({ item }) => item),
+    (await draftLinesOf({ client, storage, company }, record)).map(
+      ({ item }) => item,
+    ),
   );
   if (!items.size) return;
   await withModuleRuntimeRole(client, async () => {
@@ -397,8 +414,8 @@ export async function holdDraftsOf(
     ))
       await client.query(
         `SELECT 1 FROM ${fulfillmentTable(entityOf(storage, item.entityId))}
-          WHERE ${HERE} AND record_id = ANY($1::uuid[]) ORDER BY record_id FOR SHARE`,
-        [[...items]],
+          WHERE ${HERE} AND record_id = ANY($1::uuid[]) AND legal_entity_id=$2 ORDER BY record_id FOR SHARE`,
+        [[...items], company],
       );
   });
 }
@@ -417,23 +434,22 @@ export async function billedBeforeTotal(
   ).filter((line) => line.stands);
   if (!standing.length) return [];
   const { rows } = await asRuntime(client, () =>
-    client.query<{ line_id: string; source: string | null }>(
-      `SELECT line_id::text, sources#>>'{0,recordId}' AS source
-         FROM platform.open_item_supplied_state($1::uuid[])`,
-      [standing.map(({ lineId }) => lineId)],
+    client.query<{ line_id: string; source: RecordKey | null }>(
+      `SELECT line_id::text, sources->0 AS source
+         FROM platform.open_item_supplied_state($1::uuid[]) WHERE legal_entity_id=$2`,
+      [standing.map(({ lineId }) => lineId), scope.company],
     ),
   );
-  const covered = await coveredSources(
-    scope,
-    record,
-    rows.flatMap(({ source }) => (source ? [source] : [])),
-  );
+  const covered = await coveredSources(scope, record);
   const source = new Map(rows.map((row) => [row.line_id, row.source]));
-  const bills = new Map<string, string | null>();
-  for (const { lineId, itemId, typeId } of standing)
-    if (covered.has(source.get(lineId) ?? '')) bills.set(itemId, typeId);
+  const bills = new Map<string, { itemId: string; typeId: string | null }>();
+  for (const { lineId, itemId, typeId } of standing) {
+    const of = source.get(lineId);
+    if (!of || covered.has(of))
+      bills.set(`${typeId ?? ''} ${itemId}`, { itemId, typeId });
+  }
   const found: { itemId: string; number: string }[] = [];
-  for (const [itemId, typeId] of bills) {
+  for (const { itemId, typeId } of bills.values()) {
     const item = invoiceTypesOf(view.projections.operation.payload, '').find(
       (one) => one.item.entityId === typeId,
     )?.item;
@@ -442,8 +458,8 @@ export async function billedBeforeTotal(
       ? (
           await client.query<{ number: string | null }>(
             `SELECT ${columnOf(storage, type!, item.numberFieldId)}::text AS number
-               FROM ${fulfillmentTable(type!)} WHERE ${HERE} AND record_id = $1`,
-            [itemId],
+               FROM ${fulfillmentTable(type!)} WHERE ${HERE} AND record_id = $1 AND legal_entity_id=$2`,
+            [itemId, scope.company],
           )
         ).rows[0]?.number
       : null;
@@ -455,30 +471,33 @@ export async function billedBeforeTotal(
 /** Why a line still waits, in the words that follow "it is billed once"; null
  * when it does not, and `neverBooked` where there was nothing to wait for. */
 async function stillWaits(
-  { client, storage, view }: StandsScope,
+  { client, storage, view, company }: StandsScope,
   record: RecordKey,
   line: RecordKey,
   until: BillWait,
 ): Promise<string | null> {
   if (until.kind === 'back') {
-    const owners = [record.recordId];
+    const owners: RecordKey[] = [record];
     for (const link of storage.relations)
       if (
         link.targetEntityId === record.entityId &&
         link.relationId.endsWith('_parent')
       ) {
         const lines = entityOf(storage, link.sourceEntityId);
+        const here = billedRowsIn(lines, company, record.recordId);
         const { rows } = await client.query<{ id: string }>(
           `SELECT record_id::text AS id FROM ${fulfillmentTable(lines)}
-            WHERE ${HERE} AND ${columnOf(storage, lines, link.relationId)} = $1`,
-          [record.recordId],
+            WHERE ${here.where} AND ${columnOf(storage, lines, link.relationId)} = $1`,
+          here.values,
         );
-        owners.push(...rows.map(({ id }) => id));
+        owners.push(
+          ...rows.map(({ id }) => ({ entityId: lines.entityId, recordId: id })),
+        );
       }
     const { rows } = await asRuntime(client, () =>
       client.query<{ now: 'none' | 'open' | 'over' }>(
         'SELECT platform.bookings_of_records($1::uuid[]) AS now',
-        [owners],
+        [owners.map(({ recordId }) => recordId)],
       ),
     );
     return rows[0]!.now === 'over'
@@ -497,6 +516,8 @@ async function stillWaits(
   // names this record and was not called off counts, and there has to be one.
   const otherId = from ? link.targetEntityId : link.sourceEntityId;
   const other = entityOf(storage, otherId);
+  const source = from && entityOf(storage, from.entityId);
+  const owned = source?.legalEntity || other.legalEntity;
   const stage = stageFieldOf(view, otherId);
   const { rows } = stage
     ? await client.query<{ state: string | null }>(
@@ -505,11 +526,14 @@ async function stillWaits(
                FROM ${fulfillmentTable(other)} o
               WHERE o.tenant_id = north_star_internal.trusted_tenant_id()
                 AND o.environment_id = north_star_internal.trusted_environment_id()
-                AND o.record_id = (SELECT ${columnOf(storage, entityOf(storage, from.entityId), link.relationId)}
-                       FROM ${fulfillmentTable(entityOf(storage, from.entityId))} WHERE ${HERE} AND record_id = $1)`
+                ${other.legalEntity ? 'AND o.legal_entity_id=$2' : ''}
+                AND o.record_id = (SELECT ${columnOf(storage, source!, link.relationId)}
+                       FROM ${fulfillmentTable(source!)} WHERE ${HERE} AND record_id = $1
+                         ${source!.legalEntity ? 'AND legal_entity_id=$2' : ''})`
           : `SELECT ${columnOf(storage, other, stage)}::text AS state FROM ${fulfillmentTable(other)}
-              WHERE ${HERE} AND ${columnOf(storage, other, link.relationId)} = $1 AND archived_at IS NULL`,
-        [from?.recordId ?? record.recordId],
+              WHERE ${HERE} AND ${columnOf(storage, other, link.relationId)} = $1 AND archived_at IS NULL
+                ${other.legalEntity ? 'AND legal_entity_id=$2' : ''}`,
+        [from?.recordId ?? record.recordId, ...(owned ? [company] : [])],
       )
     : { rows: [] };
   const live = liveStagesIn(view, storage, otherId);
@@ -564,18 +588,19 @@ export async function followingDeposit(
     ? (
         await client.query<{ id: string | null }>(
           `SELECT ${columnOf(storage, source, parent)}::text AS id FROM ${fulfillmentTable(source)}
-            WHERE ${HERE} AND record_id = $1`,
-          [record.recordId],
+            WHERE ${HERE} AND record_id = $1 AND legal_entity_id=$2`,
+          [record.recordId, company],
         )
       ).rows[0]?.id
     : record.recordId;
   if (!above) return null;
+  const here = billedRowsIn(holder, company, above);
   const kept = (
     await client.query<{ amount: string | null; currency: string | null }>(
       `SELECT ${columnOf(storage, holder, deposit.fieldId)}::text AS amount,
               ${deposit.currencyFieldId ? `${columnOf(storage, holder, deposit.currencyFieldId)}::text` : 'NULL::text'} AS currency
-         FROM ${fulfillmentTable(holder)} WHERE ${HERE} AND record_id = $1`,
-      [above],
+         FROM ${fulfillmentTable(holder)} WHERE ${here.where} AND record_id = $1`,
+      here.values,
     )
   ).rows[0];
   if (kept?.currency && kept.currency !== currency)
@@ -612,9 +637,10 @@ export async function followingDeposit(
       WHERE l.tenant_id = north_star_internal.trusted_tenant_id()
         AND l.environment_id = north_star_internal.trusted_environment_id()
         AND l.archived_at IS NULL AND r.archived_at IS NULL
+        AND l.legal_entity_id=$3 AND r.legal_entity_id=$3
         AND ${parent ? `r.${columnOf(storage, source, parent)}` : 'r.record_id'} = $1
       ORDER BY (r.record_id = $2) DESC, l.record_id`,
-    [above, record.recordId],
+    [above, record.recordId, company],
   );
   const shares = await asRuntime(client, () =>
     client.query<{ line: string; of: string; agreed: string | null }>(
