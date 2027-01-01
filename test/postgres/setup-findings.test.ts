@@ -14,7 +14,11 @@ import {
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
 import { renderCustomizeScreen } from '../../apps/web/src/customize-screen.js';
-import { setupFindingsOf } from '../../packages/postgres-provider/src/setup-findings.js';
+import { setUpChecker } from '../../packages/postgres-provider/src/setup-check.js';
+import {
+  setupFindingsOf,
+  type SetUpPin,
+} from '../../packages/postgres-provider/src/setup-findings.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import {
   designOf,
@@ -222,6 +226,77 @@ test(
               const approved = await page({ action: 'approve', patchId });
               assert.match(approved, SAYS);
               assert.match(approved, /data-customize-action="activate"/u);
+            },
+          );
+          await t.test(
+            'a changed release or policy withholds the new private type even from a warm cache',
+            async () => {
+              const current = async () => {
+                const { rows } = await pool.query<SetUpPin>(
+                  `SELECT p.pointer_id AS "pointerId", p.release_id AS "releaseId",
+                          p.fence::integer AS fence, COALESCE(e.policy_version::text, '0') AS "policyEpoch"
+                     FROM platform.active_release_pointers AS p
+                     LEFT JOIN platform.current_policy_epochs AS e USING (tenant_id, environment_id)
+                    WHERE p.tenant_id = $1 AND p.environment_id = $2`,
+                  [manager.tenantId, manager.environmentId],
+                );
+                return rows[0]!;
+              };
+              await service.activate(patchId);
+              const old = await current();
+              const label = 'Private lantern';
+              const added = await draft(type(label));
+              await service.approve(added);
+              await service.activate(added);
+              const live = await current();
+              assert.notEqual(live.releaseId, old.releaseId);
+              const runtime = new pg.Pool({
+                ...connection,
+                user: 'north_star_runtime',
+                max: 2,
+              });
+              try {
+                let runs = 0;
+                const find = setupFindingsOf(runtime, {
+                  check: setUpChecker({
+                    broke: (error) => assert.fail(String(error)),
+                    run: async (bytes) => {
+                      runs += 1;
+                      assert.ok(
+                        Buffer.from(bytes).toString('utf8').includes(label),
+                      );
+                      return {
+                        findings: [],
+                        hints: [],
+                        unknown: [{ typeId: entity('private_lantern'), label }],
+                      };
+                    },
+                  }),
+                });
+                // The earlier visibility decision has no entry for this type.
+                const stale = { ...old, policyEpoch: live.policyEpoch };
+                assert.equal(await find(manager, null, stale), null);
+                assert.equal(runs, 0);
+                assert.match(
+                  JSON.stringify(await find(manager, null, live)),
+                  /Private lantern/u,
+                );
+                assert.equal(await find(manager, null, stale), null);
+                assert.equal(
+                  await find(manager, null, {
+                    ...live,
+                    policyEpoch: 'earlier',
+                  }),
+                  null,
+                );
+                assert.equal(
+                  await find(manager, null, { ...live, fence: live.fence - 1 }),
+                  null,
+                );
+                assert.equal(runs, 1);
+              } finally {
+                await runtime.end();
+              }
             },
           );
         } finally {

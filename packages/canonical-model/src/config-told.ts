@@ -42,6 +42,9 @@ export interface CheckedSetUp {
   readonly unknown: readonly ToldType[];
 }
 
+/** One wait for a warning, from the first read to the links to each cure. */
+export const SETUP_WAIT_MS = 3_000;
+
 /** What a change brings, or what stands in one design. */
 export type ToldSetUp =
   | {

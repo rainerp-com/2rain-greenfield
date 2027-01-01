@@ -139,14 +139,19 @@ test('what people still answer on a line as they work is good to know, and no fa
 test('a way back that is shut for good is no fault, and a way on that is, is one', () => {
   // A wick is trimmed in the light; once its lamp is spent, no light comes back,
   // and nobody here may archive a wick.
-  const spent = (from: string, to: string, label: string) =>
+  const spent = (from: string, to: string, label: string, shortcut = false) =>
     checkedSetUp(
       designOf([
         type('Lamp', []),
         stages('lamp', ['Lit', 'Spent', 'Burn']),
         type('Wick', []),
         link('wick', 'Lamp', 'lamp', true),
-        stages('wick', ['Whole', 'Trimmed', 'Trim'], [from, to, label]),
+        stages(
+          'wick',
+          ['Whole', 'Trimmed', 'Trim'],
+          [from, to, label],
+          ...(shortcut ? [['Whole', 'Burning', 'Ignite'] as const] : []),
+        ),
         waits('wick', label, {
           kind: 'linkedIn',
           link: 'northstar.app:relation.custom_wick_lamp',
@@ -157,6 +162,7 @@ test('a way back that is shut for good is no fault, and a way on that is, is one
             ['create', 'read', 'update'].map((does) => `${of}_${does}`),
           ),
           ...['lamp_action_burn', 'wick_action_trim'],
+          ...(shortcut ? ['wick_action_ignite'] : []),
           `wick_action_${label.toLowerCase()}`,
         ]),
       ]),
@@ -172,6 +178,10 @@ test('a way back that is shut for good is no fault, and a way on that is, is one
   const on = spent('Trimmed', 'Burning', 'Light');
   assert.equal(stuck(on).length, 1, JSON.stringify(on.findings));
   assert.match(stuck(on)[0]!.says, /it is stuck for ever/u);
+  const shortcut = spent('Trimmed', 'Burning', 'Light', true);
+  assert.equal(stuck(shortcut).length, 1, JSON.stringify(shortcut.findings));
+  assert.match(stuck(shortcut)[0]!.says, /it is stuck for ever/u);
+  assert.ok(!shortcut.hints.some(({ kind }) => kind === 'wayBack'));
 });
 
 test('one cause is told once: stuck for good says more than that no box said so', () => {
@@ -358,6 +368,14 @@ test('nobody waits longer than they said; the answer is there the next time', as
   assert.equal((await waiting).is, 'checked');
   assert.equal((await ask(0)).is, 'checked');
   assert.equal(runs, 1);
+});
+
+test('a blocked design read cannot hold up the warning', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const check = setUpChecker({ broke: (error) => assert.fail(String(error)) });
+  const read = check('stalled', () => new Promise(() => {}), 3_000);
+  t.mock.timers.tick(3_000);
+  assert.deepEqual(await read, { is: 'notInTime' });
 });
 
 test('a break and an answer nobody knows are “broke”, told of, and not kept', async () => {

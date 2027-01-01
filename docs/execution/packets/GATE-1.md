@@ -26,6 +26,23 @@ CI tier: pull request
 - The program did not build, and in the built server the thread found no package, so it would always have said "not checked". A test stands on the compiled thread; it is red without the cure.
 - "Stuck for ever" was told of work that is over and only has a way back ("Open it again"). It is good to know now (`wayBack`), and no fault.
 
+## Independent review repairs
+
+A way back must lead to a stage the record already passed on every route
+to this point. If a shortcut can also reach the destination, a blocked
+forward step still appears in the live list.
+
+One three-second wait covers the revision lookup, reading the design,
+the worker and the links to each cure. If the warning breaks, the server
+logs the failure. A saved draft still offers approval. An approved change
+still offers activation.
+
+When the staff switch is tested, the same release, pointer, fence and
+policy version must apply to visibility and to the findings. The server
+checks them before looking up a cached answer. A saved change must also
+start from that release. A mismatch withholds the answer. The switch
+stays off. There is no migration or change to anyone's access.
+
 ## Point 5, the wrong warnings
 - **149 designs of the repository** (2 more are no valid design; 42 exports make none alone): 91 faults in 51 of them, 30 different ones.
 - **All 30 pressed on PostgreSQL, and each was refused.** One was pressed by hand, for the proof stopped before its cause: "Fill lines from Recipes" wants a "Charge" that nobody can type. **Wrong: none of the 30.** The 31st was the way back above.

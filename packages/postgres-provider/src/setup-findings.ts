@@ -6,12 +6,14 @@
 import type { Pool } from 'pg';
 
 import {
+  SETUP_WAIT_MS,
   toldChange,
   toldDesign,
   type ToldSetUp,
 } from '../../canonical-model/src/config-told.js';
 import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
-import { withTrustedRequestRead } from './request-context.js';
+import { withinTime } from '../../runtime/src/request-deadline.js';
+import { isStaffRequest, withTrustedRequestRead } from './request-context.js';
 import {
   setUpChecker,
   type SetUpAnswer,
@@ -19,8 +21,13 @@ import {
 } from './setup-check.js';
 import { workerLogDetail } from './worker-log-detail.js';
 
-/** So long a page waits for the answer, for both designs together. */
-export const SETUP_WAIT_MS = 3_000;
+/** The same release and policy used to decide which types may be named. */
+export interface SetUpPin {
+  readonly pointerId: string;
+  readonly releaseId: string;
+  readonly fence: number;
+  readonly policyEpoch: string;
+}
 
 /** A change by its own ID: the design it was saved on, and the one it gives. With
  * none, the live design. The right stands in the statement itself: only who
@@ -43,12 +50,21 @@ const REVISIONS_SQL = `
     JOIN platform.app_package_revisions AS after
       ON after.tenant_id = $1 AND after.revision_id = asked.after
    WHERE EXISTS (SELECT FROM platform.customization_permission_roles())
+     AND ($4::uuid IS NULL OR EXISTS (
+       SELECT FROM platform.active_release_pointers AS active
+       JOIN platform.tenant_releases AS live USING (tenant_id, environment_id, release_id)
+       WHERE active.tenant_id = $1 AND active.environment_id = $2
+         AND active.pointer_id = $4 AND active.release_id = $5 AND active.fence = $6
+         AND live.app_package_revision_id = asked.before
+         AND COALESCE((SELECT policy_version::text FROM platform.current_policy_epochs
+           WHERE tenant_id = $1 AND environment_id = $2), '0') = $7))
    LIMIT 1`;
 
 export type SetupFindings = (
   context: TrustedRequestContext,
   /** Null: the live design. */
   patchId: string | null,
+  pin?: SetUpPin,
 ) => Promise<ToldSetUp | null>;
 
 /** What a server asks for its findings: it keeps what was worked out. Where the
@@ -69,9 +85,15 @@ export function setupFindingsOf(
   const broke = (error: unknown) =>
     log(`SETUP_CHECK_FAILED ${workerLogDetail(error)}\n`);
   const checker = check ?? setUpChecker({ broke });
-  return async (context, patchId) => {
+  return async (context, patchId, pin) => {
     try {
-      return await findingsOf(pool, context, checker, patchId, waitMs);
+      if (isStaffRequest(context) && !pin?.pointerId) return null;
+      if (waitMs <= 0) return { state: 'notInTime' };
+      // The pointer and the policy are checked before even a cached answer.
+      const found = await withinTime(waitMs, async (remaining) => ({
+        said: await findingsOf(pool, context, checker, patchId, remaining, pin),
+      }));
+      return found === null ? { state: 'notInTime' } : found.said;
     } catch (error) {
       broke(error);
       return { state: 'notChecked' };
@@ -85,9 +107,9 @@ async function findingsOf(
   context: TrustedRequestContext,
   check: SetUpChecker,
   patchId: string | null,
-  waitMs: number,
+  remaining: () => number,
+  pin?: SetUpPin,
 ): Promise<ToldSetUp | null> {
-  const until = performance.now() + waitMs;
   const [found] = await withTrustedRequestRead(
     pool,
     context,
@@ -98,7 +120,15 @@ async function findingsOf(
           before_hash: string;
           after_id: string;
           after_hash: string;
-        }>(REVISIONS_SQL, [context.tenantId, context.environmentId, patchId])
+        }>(REVISIONS_SQL, [
+          context.tenantId,
+          context.environmentId,
+          patchId,
+          pin?.pointerId ?? null,
+          pin?.releaseId ?? null,
+          pin?.fence ?? null,
+          pin?.policyEpoch ?? null,
+        ])
       ).rows,
   );
   if (!found) return null;
@@ -115,7 +145,7 @@ async function findingsOf(
           if (!rows[0]) throw new Error('The design to check is not there.');
           return rows[0].desired_state;
         }),
-      Math.max(0, until - performance.now()),
+      remaining(),
     );
   const after = answer(found.after_id, found.after_hash);
   const before =

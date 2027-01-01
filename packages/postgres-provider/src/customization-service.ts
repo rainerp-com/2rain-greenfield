@@ -52,6 +52,8 @@ import { countedAtZero, emptiedBy, emptiedNote } from './credit-limit-zero.js';
 import { askedOfLastSentence } from './asked-of-last.js';
 import { issuedBeforeSentence } from './issued-before.js';
 import { setupFindingsOf, type SetupFindings } from './setup-findings.js';
+import { SETUP_WAIT_MS } from '../../canonical-model/src/config-told.js';
+import { withinTime } from '../../runtime/src/request-deadline.js';
 import { partClockSentence } from './part-clock-due.js';
 import {
   leadWithVerificationSentence,
@@ -5675,11 +5677,22 @@ export class PostgresCustomizationService {
   async setupFindings(
     patchId: string | null,
     actor?: TrustedRequestContext,
+    pin?: Parameters<SetupFindings>[2],
   ): ReturnType<SetupFindings> {
-    const context = await this.#context(actor);
     if (patchId !== null && !/^[0-9a-f-]{36}$/u.test(patchId)) return null;
-    this.#findings ??= setupFindingsOf(this.connection.runtimePool);
-    return this.#findings(context, patchId);
+    try {
+      const found = await withinTime(SETUP_WAIT_MS, async () => {
+        const context = await this.#context(actor);
+        this.#findings ??= setupFindingsOf(this.connection.runtimePool);
+        return { said: await this.#findings(context, patchId, pin) };
+      });
+      return found === null ? { state: 'notInTime' } : found.said;
+    } catch (error) {
+      console.error('SETUP_CHECK_FAILED', {
+        error: error instanceof Error ? error.name : 'unknown',
+      });
+      return { state: 'notChecked' };
+    }
   }
 
   /**

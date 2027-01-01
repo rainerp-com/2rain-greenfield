@@ -4177,18 +4177,25 @@ function inTime({
   return { findings, hints, follows, because };
 }
 
-/** Whether all that leads out of a stage leads back: to where the record can have
- * been before it came there for the first time. */
+/** A return leads to a stage this record must already have visited. Reaching
+ * the destination some other way does not make a forward step a return. */
 function onlyBack(acts: readonly Act[], first: string, stage: string): boolean {
-  const before = new Set(first === stage ? [] : [first]);
   const moves = acts.filter(({ to }) => to !== undefined);
-  for (const at of before)
-    for (const { from, to } of moves)
-      if (to !== stage && from?.includes(at) !== false) before.add(to!);
-  const out = moves.filter(
-    ({ from, to }) => to !== stage && from?.includes(stage) !== false,
+  const reaches = (without?: string) => {
+    const seen = new Set(first === without ? [] : [first]);
+    for (const at of seen) {
+      if (at === stage) return true;
+      for (const { from, to } of moves)
+        if (to !== without && from?.includes(at) !== false) seen.add(to!);
+    }
+    return false;
+  };
+  const out = new Set(
+    moves.flatMap(({ from, to }) =>
+      to !== stage && from?.includes(stage) !== false ? [to!] : [],
+    ),
   );
-  return out.length > 0 && out.every(({ to }) => before.has(to!));
+  return out.size > 0 && reaches() && [...out].every((to) => !reaches(to));
 }
 
 /** What an act waits for in a set-up that is right. */

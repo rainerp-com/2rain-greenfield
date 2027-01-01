@@ -14,6 +14,7 @@ import {
   isCheckedSetUp,
   type CheckedSetUp,
 } from '../../canonical-model/src/config-told.js';
+import { withinTime } from '../../runtime/src/request-deadline.js';
 
 /** Designs checked at once by one server, and how many more may wait. */
 const AT_ONCE = 2;
@@ -96,12 +97,10 @@ export function setUpChecker(options: SetUpCheckerOptions): SetUpChecker {
       kept.delete(old);
     }
   };
-  return async (digest, design, waitMs) => {
-    const known = kept.get(digest);
-    if (known) {
-      keep(digest, known);
-      return known;
-    }
+  const readAndCheck = async (
+    digest: string,
+    design: () => Promise<Uint8Array>,
+  ): Promise<SetUpAnswer> => {
     let asked = under.get(digest);
     if (!asked) {
       let bytes: Uint8Array;
@@ -118,17 +117,19 @@ export function setUpChecker(options: SetUpCheckerOptions): SetUpChecker {
         under.set(digest, asked);
       }
     }
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      return await Promise.race([
-        asked,
-        new Promise<{ readonly is: 'notInTime' }>((resolve) => {
-          timer = setTimeout(() => resolve({ is: 'notInTime' }), waitMs);
-        }),
-      ]);
-    } finally {
-      clearTimeout(timer);
+    return asked;
+  };
+  return async (digest, design, waitMs) => {
+    const known = kept.get(digest);
+    if (known) {
+      keep(digest, known);
+      return known;
     }
+    return (
+      (await withinTime(waitMs, () => readAndCheck(digest, design))) ?? {
+        is: 'notInTime',
+      }
+    );
   };
 }
 

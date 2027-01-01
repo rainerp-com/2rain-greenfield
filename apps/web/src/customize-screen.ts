@@ -941,6 +941,8 @@ import {
   type LogicBlockForm,
 } from '../../../packages/customization/src/logic-block-draft.js';
 import { canonicalize as canonicalJson } from '../../../packages/canonical-model/src/canonicalize.js';
+import { SETUP_WAIT_MS } from '../../../packages/canonical-model/src/config-told.js';
+import { withinTime } from '../../../packages/runtime/src/request-deadline.js';
 import { FONT_STYLESHEET_HREF } from './surface-assets.js';
 import {
   pageOf,
@@ -4253,6 +4255,31 @@ export const SIGNED_IN_FORMS: Readonly<
 /** GATE-1: the findings of a change, or of the live design, each with the part of
  * this very page where it is cured. */
 async function setupFindingsOn(
+  service: CustomizeScreenService,
+  patchId: string | null,
+  loadTargets: LoadTargets,
+  actor?: TrustedRequestContext,
+): Promise<string> {
+  if (!service.setupFindings) return '';
+  // A saved change stays saved, even when finding a link to a cure breaks.
+  const unavailable = (state: 'notChecked' | 'notInTime') =>
+    setupFindingsPanel({ state }, () => undefined, patchId === null);
+  try {
+    return (
+      (await withinTime(SETUP_WAIT_MS, () =>
+        warningAndLinks(service, patchId, loadTargets, actor),
+      )) ?? unavailable('notInTime')
+    );
+  } catch (error) {
+    // Error messages can name types that this person cannot see.
+    console.error('SETUP_CHECK_FAILED', {
+      error: error instanceof Error ? error.name : 'unknown',
+    });
+    return unavailable('notChecked');
+  }
+}
+
+async function warningAndLinks(
   service: CustomizeScreenService,
   patchId: string | null,
   loadTargets: LoadTargets,

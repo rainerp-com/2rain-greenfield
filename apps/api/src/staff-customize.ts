@@ -813,7 +813,7 @@ export function staffCustomize(
         async setupFindings(patchId, actor) {
           const author = required(actor);
           if (patchId !== null && !(await saved(patchId))) return null;
-          const said = await source.setupFindings!(patchId, author);
+          const said = await source.setupFindings!(patchId, author, generation);
           return said && toldTo(said, (one) => namesHidden(one, read));
         },
       }),
