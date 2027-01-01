@@ -50,6 +50,7 @@ function move(
     entityId: ENTITY,
     recordId: 'rec',
     companyOwned: true,
+    company: 'locked-company',
     verifying: false,
   } as unknown as RecordMoveWritten;
 }
@@ -114,6 +115,77 @@ test('totals, posting, steps and counting run in this order, for a press', async
     'count',
     'post:null',
   ]);
+});
+
+test('the posting and its receipt use the locked company and the right at the press', async () => {
+  const actor = move('press', { rules: [rule('x.app:transition.finish')] });
+  const w = world();
+  const booked = {
+    paper: 'CAD',
+    bookedOn: '2026-06-10',
+    home: true,
+    lines: [{ account: '6000 Costs', amount: '83.47', side: 'D' }],
+  };
+  const reviewed =
+    'This step books on 10 June 2026: CAD 83.47 to 6000 Costs (debit).';
+  const hidden =
+    'This step books on 10 June 2026 to 6000 Costs (debit). You may not see the amount.';
+  const press = async (
+    worth: string,
+    visible: boolean,
+    told: typeof booked | null = booked,
+  ) => {
+    const checks: string[] = [];
+    const after = recordMoveAfter({
+      ...actor,
+      read: {
+        worth,
+        mayReadAmount: async (company) => {
+          checks.push(company);
+          return visible;
+        },
+      },
+    });
+    await after.totals(w.parts());
+    const client = {
+      query: async (sql: string, values: readonly unknown[]) => {
+        if (sql.includes('books_first_day_of')) return { rows: [] };
+        if (sql.includes('posting_rule_step')) {
+          assert.equal(values[4], actor.company);
+          return { rows: [] };
+        }
+        assert.ok(sql.includes('posting_rule_worth_read'));
+        assert.equal(values[3], actor.company);
+        return { rows: [{ told }] };
+      },
+    } as never;
+    try {
+      await after.engines(client);
+      return 'accepted';
+    } catch (error) {
+      if (
+        !(error instanceof Error) ||
+        !error.message.includes('changed since you read it')
+      )
+        throw error;
+      return error.message;
+    } finally {
+      assert.deepEqual(checks, [actor.company]);
+    }
+  };
+  assert.equal(await press(reviewed, true), 'accepted');
+  assert.equal(await press(hidden, false), 'accepted');
+  assert.equal(await press(hidden, true), 'accepted');
+  for (const seen of ['what was read before', reviewed]) {
+    const answer = await press(seen, false);
+    assert.ok(
+      answer.includes(hidden),
+      'an old or invented answer disclosed the amount',
+    );
+    assert.ok(!answer.includes('83.47'));
+  }
+  assert.match(await press('old', true), /83\.47/u);
+  assert.match(await press(reviewed, true, null), /nothing was booked/u);
 });
 
 test('a move nothing reads keeps its change list as it was, and counts nothing', async () => {

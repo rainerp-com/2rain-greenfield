@@ -1549,11 +1549,12 @@ test(
           );
           await assert.rejects(
             w.asOwner(
-              'SELECT platform.posting_rule_worth_read($1,$2,$3,NULL)',
+              'SELECT platform.posting_rule_worth_read($1,$2,$3,$4,NULL)',
               [
                 w.releaseId,
                 `${NS}:operation.custom_deposit_action_forfeit`,
                 await kept(day),
+                COMPANY,
               ],
             ),
             /ledger\.unavailable/u,

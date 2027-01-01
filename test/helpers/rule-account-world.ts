@@ -124,8 +124,13 @@ export function ruleAccountWorld(w: MonthlyBooksWorld) {
           },
         }),
       /** A record that nobody booked yet. */
-      async toll(amount: string, currency = 'CAD', type = TOLL, day = DAY) {
-        const recordId = randomUUID();
+      async toll(
+        amount: string,
+        currency = 'CAD',
+        type = TOLL,
+        day = DAY,
+        recordId: string = randomUUID(),
+      ) {
         const own = (local: string) => `${NS}:field.${type}_${local}`;
         await done(`${type}_create`, {
           recordId,

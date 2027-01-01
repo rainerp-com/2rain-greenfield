@@ -4,7 +4,6 @@ import {
   currencySentence,
   dayInWords,
   ruleBooksWords,
-  withoutAmount,
   worthChanged,
   worthWords,
   type CurrencyWorth,
@@ -242,19 +241,21 @@ export async function postRuleStep(
   entityId: string,
   transitionId: string | null,
   recordId: string,
+  company: string,
   write: PostingRuleWrite = 'post',
 ): Promise<void> {
   // BOOKS-WORDS-1: asked first, because nothing can be read after a refusal.
   const day =
     write === 'post'
-      ? await firstDayOfRecord(client, releaseId, entityId, recordId)
+      ? await firstDayOfRecord(client, releaseId, entityId, recordId, company)
       : null;
   try {
-    await client.query('SELECT platform.posting_rule_step($1,$2,$3,$4)', [
+    await client.query('SELECT platform.posting_rule_step($1,$2,$3,$4,$5)', [
       releaseId,
       entityId,
       transitionId,
       recordId,
+      company,
     ]);
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
@@ -293,6 +294,7 @@ export async function ruleWorthWords(
   releaseId: string,
   operationId: string,
   recordId: string,
+  company: string,
   amount: boolean,
   answers: StepAnswered = null,
   abroad = false,
@@ -302,6 +304,7 @@ export async function ruleWorthWords(
     releaseId,
     operationId,
     recordId,
+    company,
     answers,
   );
   return told && !(abroad && told.home) ? told.said[amount ? 0 : 1] : null;
@@ -314,6 +317,7 @@ async function ruleWorthOf(
   releaseId: string,
   operationId: string,
   recordId: string,
+  company: string,
   answers: StepAnswered = null,
 ): Promise<{
   readonly said: readonly [string, string];
@@ -329,10 +333,11 @@ async function ruleWorthOf(
             readonly type: string;
           }
         | null;
-    }>('SELECT platform.posting_rule_worth_read($1,$2,$3,$4) AS told', [
+    }>('SELECT platform.posting_rule_worth_read($1,$2,$3,$4,$5) AS told', [
       releaseId,
       operationId,
       recordId,
+      company,
       answers && JSON.stringify(answers),
     ])
   ).rows[0]!.told;
@@ -341,7 +346,7 @@ async function ruleWorthOf(
     const why = refusalWords(
       told.refused,
       'post',
-      await firstDayOfRecord(client, releaseId, told.type, recordId),
+      await firstDayOfRecord(client, releaseId, told.type, recordId, company),
     );
     return { said: [why, why], home: told.home };
   }
@@ -367,9 +372,17 @@ export async function requireRuleWorthRead(
   releaseId: string,
   operationId: string,
   recordId: string,
+  company: string,
   seen: string | undefined,
+  mayReadAmount: boolean,
 ): Promise<void> {
-  const booked = await ruleWorthOf(client, releaseId, operationId, recordId);
+  const booked = await ruleWorthOf(
+    client,
+    releaseId,
+    operationId,
+    recordId,
+    company,
+  );
   if (seen === undefined) {
     if (!booked || booked.home) return;
     throw new PostingRuleRefusal(
@@ -377,9 +390,16 @@ export async function requireRuleWorthRead(
       'This step books an amount in another currency, and nobody read its rate and what it is worth. Open the record, press the step there and read it first. Nothing was booked.',
     );
   }
-  if (!booked || booked.said.includes(seen)) return;
-  // The amount only to who read one before.
-  const now = booked.said[withoutAmount(seen) ? 1 : 0];
+  if (!booked)
+    throw new PostingRuleRefusal(
+      'postingRule.worthChanged',
+      'What this step books changed since you read it, so nothing was booked. Look again.',
+    );
+  if (booked.said[1] === seen) return;
+  // The sentence submitted with the press may be stale or invented. Only the
+  // person's current rights for the company of the write choose the figures.
+  const now = booked.said[mayReadAmount ? 0 : 1];
+  if (mayReadAmount && now === seen) return;
   throw new PostingRuleRefusal(
     'postingRule.worthChanged',
     booked.home ? booksOtherwise(now) : worthChanged([now]),
@@ -391,6 +411,7 @@ type StorageEntity = StorageTargetPayloadV1['entities'][number];
 /** The write the shared mutation preparation is about to make, as it will be written. */
 export interface PostingRuleLockWrite {
   readonly effectKind: string;
+  readonly company: () => Promise<string | null>;
   /** The step a move takes (null for every other write). */
   readonly transitionId: string | null;
   readonly recordId: string;
@@ -495,12 +516,17 @@ export async function requirePostingRuleUnlocked(
       )
       .map((relation) => relation.relationId),
   );
-  // Fourth review F6: by tenant, environment and record id, without the
-  // company. It reads only the written record's own row and state (and, for a
-  // line, its document by the stored parent link); the press has already
-  // scoped the write to the authorized company.
-  const scope =
-    'tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()';
+  // The row and its parent are in the same locked company. A record ID
+  // alone can name another company's document, even when it names a line.
+  const company = await write.company();
+  if (!company)
+    throw new Error('a posting rule needs the company of its write');
+  const scope = (source: StorageEntity) => {
+    if (!source.legalEntity)
+      throw new Error('a posting rule needs company-owned storage');
+    return `tenant_id = north_star_internal.trusted_tenant_id() AND environment_id = north_star_internal.trusted_environment_id()
+             AND ${quote(source.legalEntity.column)} = $2`;
+  };
   let documentId: string | null = write.recordId;
   let changed = false;
   if (kind === 'createRecordEffect')
@@ -508,7 +534,7 @@ export async function requirePostingRuleUnlocked(
   else {
     // The written values against the stored row, compared in the column's
     // own type (a parameter takes the type of the column it is compared to).
-    const values: unknown[] = [write.recordId];
+    const values: unknown[] = [write.recordId, company];
     const distinct: string[] = [];
     const links: Record<string, string | null> = { ...write.relations };
     if (write.linkSet) links[write.linkSet.relationId] = write.linkSet.target;
@@ -529,7 +555,7 @@ export async function requirePostingRuleUnlocked(
                 ${quote(entity.archive.archivedAtColumn)} IS NOT NULL AS archived,
                 ${distinct.length ? distinct.join(' OR ') : 'false'} AS changed
            FROM north_star_module.${quote(entity.physicalTableName)}
-          WHERE ${scope} AND ${quote(entity.recordIdentity.column)} = $1 FOR NO KEY UPDATE`,
+          WHERE ${scope(entity)} AND ${quote(entity.recordIdentity.column)} = $1 FOR NO KEY UPDATE`,
         values,
       )
     ).rows[0];
@@ -553,8 +579,8 @@ export async function requirePostingRuleUnlocked(
       `SELECT ${quote(columnOf(documentEntity, rule.stateFieldId))}::text AS state,
               ${quote(documentEntity.archive.archivedAtColumn)} IS NOT NULL AS archived
          FROM north_star_module.${quote(documentEntity.physicalTableName)}
-        WHERE ${scope} AND ${quote(documentEntity.recordIdentity.column)} = $1${header ? '' : ' FOR SHARE'}`,
-      [documentId],
+        WHERE ${scope(documentEntity)} AND ${quote(documentEntity.recordIdentity.column)} = $1${header ? '' : ' FOR SHARE'}`,
+      [documentId, company],
     )
   ).rows[0];
   if (!document || document.archived || document.state !== rule.post?.toStateId)
