@@ -15,6 +15,7 @@ import {
   standingMembers,
 } from '../../packages/customization/src/index.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import { bindLineTotals } from '../../packages/canonical-model/src/line-totals.js';
 import { literalValidationDraft } from '../../packages/customization/src/validation-draft.js';
 import {
   onLive,
@@ -744,6 +745,9 @@ test('a retained field and a create button end on the actual design, one at a ti
   const press = one.ship(
     recordGenerationIds(DeclareDocumentGenerationSchema.parse(button)),
   );
+  const binding = bindLineTotals(normalizeApplicationPackage(one.design()));
+  assert.ok(binding.status === 'bound', JSON.stringify(binding));
+  assert.ok(binding.binding.derived.has(entity('zorble')));
   const end = (of: string) => {
     const before = one.design();
     const change = one.drafted({ kind: 'declareLiveChange', of });
@@ -784,7 +788,7 @@ test('a previous source cannot silently return when a newer starting value ends'
   one.ship({
     kind: 'addField',
     entity: entity('nimble'),
-    field: { label: 'Spare', type: 'number' },
+    field: { label: 'Spare', type: 'decimal', scale: 0 },
   });
   const later = one.ship({
     ...lookup,

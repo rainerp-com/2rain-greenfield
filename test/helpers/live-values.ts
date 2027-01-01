@@ -8,7 +8,9 @@ import {
 
 export const box = (name: string) => id('field', name);
 export const relation = (name: string) => id('relation', name);
-const number = (label: string) => ({ label, type: 'number' });
+// The stored calculation reads exact whole decimals. A plain number
+// is an integer field and cannot be the target of a decimal formula.
+const number = (label: string) => ({ label, type: 'decimal', scale: 0 });
 export const forms = [
   recordType('Zorble', ['Quantity', 'Price', 'Amount', 'Usual'].map(number)),
   recordType('Nimble', [number('Normal')]),
