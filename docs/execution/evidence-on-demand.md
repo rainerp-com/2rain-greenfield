@@ -41,7 +41,7 @@ gh workflow run evidence.yml --ref <branch carrying the workflow> -f ref=<branch
 gh run list --workflow evidence.yml --limit 3
 ```
 
-Unless `-f mode=snapshots` is given (CI-9, below), a dispatch runs only the controls, never `regen-snapshot`. Each dispatch has its
+A dispatch without a mode runs only the controls. Each dispatch has its
 own concurrency group, so two lanes never cancel each other. GitHub accepts a
 dispatch only for a workflow file that exists on the ref it runs from, so
 until this workflow is on `main`, run it from the branch that carries it.
@@ -290,6 +290,21 @@ One job beside them builds the program and checks all types at that commit (EARL
 one commit, give all but the first `-f program=false`.
 GitHub takes the workflow from `--ref`: from a branch older than this there is no such job, and nothing says so. Use `--ref main`.
 With `-f day=2027-01-02T12:00Z` the runner's clock, and the database with it, stands at that moment when each file starts (NEW-YEAR-1).
+
+## Checking a join before a pull request
+
+Push the commit to test, then dispatch from a branch that carries `mode=join`.
+
+```bash
+gh workflow run evidence.yml --ref <branch carrying the workflow> -f mode=join -f ref=<full sha>
+```
+
+The 21 parallel jobs share one resolved commit. Check the SHA in their names.
+They run all 11 unit parts, compile timing, upgrade replays, walkthroughs, both
+architecture suites, compiler, integration, agent, contracts and preflight.
+Preflight includes type checking. The test jobs build where CI does. For named
+files at the same commit, `-f program=false` avoids another build and type check.
+These jobs leave pull request checks and required evidence unchanged.
 
 ## PostgreSQL shard time budget (CI-9)
 
