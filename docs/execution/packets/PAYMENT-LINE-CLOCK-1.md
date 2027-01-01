@@ -20,6 +20,8 @@ The writer then uses the private clock check from 0525 for that company, type an
 
 ## Evidence
 
-The PostgreSQL open-items fixture uses a home-currency company, two lines, a credit of another type and a payment in a second company with matching line IDs. It checks the stored amounts at both ends after refusal, the unrelated lines and retry after clock-out. The two controls remove the private clock check or the company condition on the line read. The earlier funded-hold control retains its full refusal while carrying the company through the ledger check.
+The PostgreSQL open-items fixture uses a home-currency company, two lines, a credit of another type and a payment in a second company with matching line IDs. It checks the stored amounts at both ends after refusal, the unrelated lines and retry after clock-out. The two controls remove the private clock check or the company condition on the line read.
 
-Local checks cover compilation of the combined synthetic design, both exact function edits, all 540 migration files, formatting and lint. Hosted PostgreSQL, schema, controls and the independent read remain.
+The earlier funded-hold control now removes the refusal that explains the amount already applied as well as the state, applied field and ledger checks. The explanation alone was stopping the attempted void after the other checks were removed. The proof still requires the funded refusal and a full balance owed afterwards.
+
+Local checks cover compilation of the combined synthetic design, both exact function edits, all 540 migration files, formatting and lint. At e785307354 the open-items file passed in 53128849010 and both new control jobs passed in 53128852399. The widened funded-hold control requires its own run.
